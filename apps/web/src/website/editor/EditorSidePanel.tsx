@@ -5,6 +5,7 @@ import {
   SITE_PAGE_MAX_SECTIONS,
   SITE_THEME_IDS,
   SITE_THEMES,
+  type SiteBrand,
   type SiteLook,
   type SiteSectionType,
 } from "@veolms/contracts";
@@ -409,6 +410,119 @@ function ThemeTab({
           How sections come into view and how cards react to the mouse. Visitors
           who ask their phone for less motion get none.
         </p>
+      </div>
+      <BrandFields look={look} onLook={onLook} />
+    </div>
+  );
+}
+
+/** A look with one brand setting changed; an empty brand is left out. */
+function withBrand(look: SiteLook, patch: Partial<SiteBrand>): SiteLook {
+  const brand: Record<string, unknown> = { ...look.brand };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) delete brand[key];
+    else brand[key] = value;
+  }
+  const { brand: _brand, ...rest } = look;
+  return Object.keys(brand).length > 0
+    ? { ...rest, brand: brand as SiteBrand }
+    : rest;
+}
+
+/**
+ * "Make it yours": the brand colour, button shape and corners laid over
+ * whichever theme is chosen, tried here first like a theme.
+ */
+function BrandFields({
+  look,
+  onLook,
+}: {
+  look: SiteLook;
+  onLook: (look: SiteLook) => void;
+}) {
+  const brand = look.brand ?? {};
+  return (
+    <div className="grid gap-4 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] pt-4">
+      <div>
+        <h3 className="m-0 text-[13px] font-bold text-(--text)">
+          Make it yours
+        </h3>
+        <p className="m-0 mt-1 text-[11.5px] text-(--muted)">
+          Works with every theme. Words on your colour turn light or dark to
+          stay readable.
+        </p>
+      </div>
+      <div className="flex items-center gap-3">
+        <input
+          type="color"
+          aria-label="Brand colour"
+          value={brand.colour ?? "#6366f1"}
+          onChange={(event) =>
+            onLook(
+              withBrand(look, { colour: event.target.value.toLowerCase() }),
+            )
+          }
+          className="size-10 cursor-pointer rounded-lg border-none bg-transparent p-0"
+        />
+        <span className="flex-1 text-[13px] text-(--text)">
+          {brand.colour ? `Brand colour ${brand.colour}` : "Theme's colour"}
+        </span>
+        {brand.colour ? (
+          <button
+            type="button"
+            onClick={() => onLook(withBrand(look, { colour: undefined }))}
+            className="cursor-pointer border-none bg-transparent p-0 text-[12px] font-semibold text-(--muted) underline hover:text-(--text)"
+          >
+            Use the theme's
+          </button>
+        ) : null}
+      </div>
+      <div>
+        <span className={fieldLabelClasses}>Buttons</span>
+        <Segmented
+          label="Buttons"
+          value={brand.buttonShape ?? "theme"}
+          options={[
+            { value: "theme", label: "Theme" },
+            { value: "square", label: "Square" },
+            { value: "rounded", label: "Rounded" },
+            { value: "pill", label: "Pill" },
+          ]}
+          onChange={(value) =>
+            onLook(
+              withBrand(look, {
+                buttonShape:
+                  value === "theme"
+                    ? undefined
+                    : (value as SiteBrand["buttonShape"]),
+              }),
+            )
+          }
+        />
+      </div>
+      <div>
+        <span className={fieldLabelClasses}>Corners of cards and pictures</span>
+        <Segmented
+          label="Corners"
+          value={brand.corners ?? "theme"}
+          options={[
+            { value: "theme", label: "Theme" },
+            { value: "none", label: "Sharp" },
+            { value: "sm", label: "Soft" },
+            { value: "md", label: "Round" },
+            { value: "lg", label: "Rounder" },
+          ]}
+          onChange={(value) =>
+            onLook(
+              withBrand(look, {
+                corners:
+                  value === "theme"
+                    ? undefined
+                    : (value as SiteBrand["corners"]),
+              }),
+            )
+          }
+        />
       </div>
     </div>
   );

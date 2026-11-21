@@ -791,12 +791,28 @@ export function sitePageProblems(
 export const SITE_COLOUR_MODES = ["system", "light", "dark"] as const;
 
 /** How the whole site looks. Stored apart from every page's content. */
+export const SITE_BUTTON_SHAPES = ["square", "rounded", "pill"] as const;
+export const SITE_CORNERS = ["none", "sm", "md", "lg"] as const;
+
+/**
+ * The creator's own touch on any theme: a brand colour (buttons, links,
+ * highlights; the words on it turn light or dark to stay readable), the
+ * shape of buttons and how round corners are. Left out, the theme decides.
+ */
+export const siteBrandSchema = z.strictObject({
+  colour: z.string().trim().toLowerCase().regex(SITE_HEX_COLOUR).optional(),
+  buttonShape: z.enum(SITE_BUTTON_SHAPES).optional(),
+  corners: z.enum(SITE_CORNERS).optional(),
+});
+export type SiteBrand = z.infer<typeof siteBrandSchema>;
+
 export const siteLookSchema = z.strictObject({
   themeId: z.enum(SITE_THEME_IDS),
   /** "system" follows the visitor's phone or computer setting. */
   colourMode: z.enum(SITE_COLOUR_MODES),
   /** Left out: the theme's own motion level. */
   motion: z.enum(SITE_MOTION_LEVELS).optional(),
+  brand: siteBrandSchema.optional(),
 });
 export type SiteLook = z.infer<typeof siteLookSchema>;
 

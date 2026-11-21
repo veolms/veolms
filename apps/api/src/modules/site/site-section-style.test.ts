@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   SITE_PAGE_SCHEMA_VERSION,
+  siteLookSchema,
   sitePageDocumentSchema,
   sitePageDraftSchema,
   type SitePageDocument,
@@ -148,5 +149,38 @@ void describe("a section's own design", () => {
     const one = styled({ style: { anchor: "offer" } });
     const two = { ...styled({ style: { anchor: "offer" } }), id: "other" };
     assert.ok(!sitePageDraftSchema.safeParse(page([one, two])).success);
+  });
+});
+
+void describe("the creator's own brand", () => {
+  void test("a brand colour sets the accent, with readable words on it", () => {
+    const document = page([newSection("hero", "coach")]);
+    const yellow = renderSitePage({
+      document,
+      look: {
+        ...look,
+        brand: { colour: "#facc15", buttonShape: "square", corners: "none" },
+      },
+      context,
+    }).html;
+    assert.ok(yellow.includes("--accent:#facc15"));
+    assert.ok(yellow.includes("--on-accent:#111827"));
+    assert.ok(yellow.includes("--btn-radius:6px"));
+    assert.ok(yellow.includes("--radius:0px"));
+    const navy = renderSitePage({
+      document,
+      look: { ...look, brand: { colour: "#1e3a8a" } },
+      context,
+    }).html;
+    assert.ok(navy.includes("--on-accent:#ffffff"));
+  });
+
+  void test("a brand colour must be #rrggbb", () => {
+    for (const colour of ["blue", "#12", "#1e3a8a;}body{x:y"]) {
+      assert.ok(
+        !siteLookSchema.safeParse({ ...look, brand: { colour } }).success,
+        colour,
+      );
+    }
   });
 });

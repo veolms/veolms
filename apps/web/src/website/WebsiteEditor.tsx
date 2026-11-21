@@ -595,7 +595,7 @@ function LoadedEditor({
         : lookDraft
           ? [
               <span key="theme">
-                Trying the {themeName} theme on this screen only.{" "}
+                Trying a new look ({themeName} theme) on this screen only.{" "}
                 <button
                   type="button"
                   className={linkButton}

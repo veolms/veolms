@@ -118,7 +118,7 @@ export function renderSectionHtml(
  * page uses (all of them when `types` is left out, as in the editor).
  */
 export function siteCss(
-  look: Pick<SiteLook, "themeId">,
+  look: Pick<SiteLook, "themeId" | "brand">,
   types?: Iterable<SiteSectionType>,
   /** The design classes the page's sections use; all of them when left out. */
   styleClasses?: ReadonlySet<string>,
@@ -126,7 +126,7 @@ export function siteCss(
   const used = new Set(types ?? (Object.keys(RENDERERS) as SiteSectionType[]));
   const sectionCss = [...used].sort().map((type) => RENDERERS[type].css.trim());
   return [
-    themeCss(SITE_THEMES[look.themeId]),
+    themeCss(SITE_THEMES[look.themeId], look.brand),
     BASE_CSS.trim(),
     sectionStyleCss(styleClasses),
     ...sectionCss,

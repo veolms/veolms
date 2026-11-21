@@ -1,4 +1,5 @@
 import type {
+  SiteBrand,
   SiteLook,
   SiteMotionLevel,
   SiteTheme,
@@ -40,7 +41,59 @@ const SHADOW: Record<SiteTheme["shadow"], string> = {
  * The theme as CSS variables on `.vp-site`. `data-mode` picks light, dark,
  * or (for "system") whatever the visitor's device prefers, with no script.
  */
-export function themeCss(theme: SiteTheme): string {
+const BRAND_BUTTON_RADIUS: Record<string, string> = {
+  square: "6px",
+  rounded: "14px",
+  pill: "999px",
+};
+const BRAND_CORNERS: Record<string, string> = {
+  none: "0px",
+  sm: "8px",
+  md: "16px",
+  lg: "26px",
+};
+
+/** Whether white words read better than near-black ones on `hex`. */
+function lightWordsOn(hex: string): boolean {
+  const channel = (at: number) => {
+    const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  return 1.05 / (luminance + 0.05) > (luminance + 0.05) / 0.06;
+}
+
+/** The brand's own variables, laid over the theme's (light and dark). */
+function brandCss(brand: SiteBrand | undefined): string[] {
+  if (!brand) return [];
+  const shared: string[] = [];
+  if (brand.buttonShape) {
+    shared.push(`--btn-radius:${BRAND_BUTTON_RADIUS[brand.buttonShape]}`);
+  }
+  if (brand.corners) shared.push(`--radius:${BRAND_CORNERS[brand.corners]}`);
+  const colour = brand.colour;
+  const accent = colour
+    ? [
+        `--accent:${colour}`,
+        `--on-accent:${lightWordsOn(colour) ? "#ffffff" : "#111827"}`,
+        `--soft:color-mix(in srgb,${colour} 14%,var(--bg))`,
+      ]
+    : [];
+  const rules: string[] = [];
+  if (shared.length || accent.length) {
+    rules.push(`.vp-site{${[...shared, ...accent].join(";")}}`);
+  }
+  if (accent.length) {
+    rules.push(
+      `.vp-site[data-mode="dark"]{${accent.join(";")}}`,
+      `@media (prefers-color-scheme:dark){.vp-site[data-mode="system"]{${accent.join(";")}}}`,
+    );
+  }
+  return rules;
+}
+
+export function themeCss(theme: SiteTheme, brand?: SiteBrand): string {
   const shared = [
     `--font-heading:${theme.fonts.heading}`,
     `--font-body:${theme.fonts.body}`,
@@ -58,6 +111,7 @@ export function themeCss(theme: SiteTheme): string {
     `.vp-site{${shared};${colourVariables(theme.light)};color-scheme:light}`,
     `.vp-site[data-mode="dark"]{${dark}}`,
     `@media (prefers-color-scheme:dark){.vp-site[data-mode="system"]{${dark}}}`,
+    ...brandCss(brand),
   ].join("\n");
 }
 
