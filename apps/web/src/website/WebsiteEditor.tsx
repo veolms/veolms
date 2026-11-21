@@ -32,7 +32,17 @@ import {
   useWebsitePage,
   websiteKeys,
 } from "../services/website";
-import { EditorCanvas, type EditorDevice } from "./editor/EditorCanvas";
+import {
+  EditorCanvas,
+  type EditorDevice,
+  type EditorZoom,
+  type SectionAction,
+} from "./editor/EditorCanvas";
+import { indexForDrop } from "./editor/listDrag";
+import {
+  SECTION_CLIPBOARD_KEY,
+  sectionFromClipboard,
+} from "./editor/sectionClipboard";
 import { EditorInspector } from "./editor/EditorInspector";
 import { EditorSidePanel, type SidePanelTab } from "./editor/EditorSidePanel";
 import { canAddSection } from "./editor/pageDocument";
@@ -214,6 +224,8 @@ function LoadedEditor({
       : "desktop",
   );
   const [previewing, setPreviewing] = useState(false);
+  const [zoom, setZoom] = useState<EditorZoom>("fit");
+  const [fullScreen, setFullScreen] = useState(false);
   const [previewMode, setPreviewMode] = useState<"light" | "dark" | null>(null);
   const [showVersions, setShowVersions] = useState(false);
   const [publishProblems, setPublishProblems] = useState<string[] | null>(null);
@@ -315,6 +327,23 @@ function LoadedEditor({
   selectedRef.current = selectedId;
   const retrySaveRef = useRef(editor.retrySave);
   retrySaveRef.current = editor.retrySave;
+  const sectionIds = page.sections.map((section) => section.id);
+  const moveSelectedRef = useRef((by: number) => {
+    void by;
+  });
+  moveSelectedRef.current = (by: number) => {
+    const sectionId = selectedRef.current;
+    const from = sectionId ? sectionIds.indexOf(sectionId) : -1;
+    if (
+      sectionId &&
+      from >= 0 &&
+      from + by >= 0 &&
+      from + by < sectionIds.length
+    ) {
+      edit({ type: "move", sectionId, toIndex: from + by });
+    }
+  };
+
   const onKeyDown = useCallback(
     (event: KeyboardEvent) => {
       const typing = isTypingTarget(event.target);
@@ -330,6 +359,19 @@ function LoadedEditor({
       } else if (modifier && key === "s") {
         event.preventDefault();
         retrySaveRef.current();
+      } else if (modifier && key === "d" && selectedRef.current && !typing) {
+        event.preventDefault();
+        edit({ type: "duplicate", sectionId: selectedRef.current });
+      } else if (
+        event.altKey &&
+        (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        selectedRef.current &&
+        !typing
+      ) {
+        event.preventDefault();
+        moveSelectedRef.current(event.key === "ArrowUp" ? -1 : 1);
+      } else if (key === "f" && !modifier && !event.altKey && !typing) {
+        setFullScreen((on) => !on);
       } else if (event.key === "Escape" && !typing) {
         setSelectedId(null);
       } else if (
@@ -347,6 +389,93 @@ function LoadedEditor({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onKeyDown]);
+
+  // Copy and paste whole sections, between pages and tabs too: what is
+  // copied is the section's settings, marked as ours.
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const onCopy = useCallback(
+    (event: ClipboardEvent) => {
+      if (isTypingTarget(event.target)) return;
+      const selection = (
+        event.target as Node | null
+      )?.ownerDocument?.getSelection();
+      if (selection && !selection.isCollapsed) return;
+      const section = pageRef.current.sections.find(
+        (entry) => entry.id === selectedRef.current,
+      );
+      if (!section || !event.clipboardData) return;
+      event.preventDefault();
+      event.clipboardData.setData(
+        "text/plain",
+        JSON.stringify({ [SECTION_CLIPBOARD_KEY]: section }),
+      );
+      setNotice?.("Section copied. Paste it on any page with Ctrl+V.");
+    },
+    [setNotice],
+  );
+  const insertCopied = useCallback(
+    (text: string) => {
+      const section = sectionFromClipboard(text);
+      if (!section) return false;
+      const current = pageRef.current;
+      const at = current.sections.findIndex(
+        (entry) => entry.id === selectedRef.current,
+      );
+      const index = at >= 0 ? at + 1 : current.sections.length;
+      edit({ type: "insert", section, index });
+      setSelectIndexAfterAdd(index);
+      return true;
+    },
+    [edit],
+  );
+  const onPaste = useCallback(
+    (event: ClipboardEvent) => {
+      if (isTypingTarget(event.target)) return;
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      if (insertCopied(text)) event.preventDefault();
+    },
+    [insertCopied],
+  );
+  useEffect(() => {
+    window.addEventListener("copy", onCopy);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("copy", onCopy);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, [onCopy, onPaste]);
+
+  function sectionAction(action: SectionAction, sectionId: string) {
+    const from = sectionIds.indexOf(sectionId);
+    switch (action) {
+      case "up":
+      case "down": {
+        const to = from + (action === "up" ? -1 : 1);
+        if (to >= 0 && to < sectionIds.length) {
+          edit({ type: "move", sectionId, toIndex: to });
+        }
+        return;
+      }
+      case "duplicate":
+        edit({ type: "duplicate", sectionId });
+        return;
+      case "delete":
+        edit({ type: "remove", sectionId });
+        setNotice?.("Section deleted. Ctrl+Z brings it back.");
+        return;
+      case "copy": {
+        const section = page.sections[from];
+        if (!section) return;
+        void navigator.clipboard
+          ?.writeText(JSON.stringify({ [SECTION_CLIPBOARD_KEY]: section }))
+          .then(() =>
+            setNotice?.("Section copied. Paste it on any page with Ctrl+V."),
+          )
+          .catch(() => setNotice?.("Copying isn't allowed in this browser."));
+      }
+    }
+  }
 
   const insertIndex =
     insertAt ?? (selectedIndex >= 0 ? selectedIndex + 1 : page.sections.length);
@@ -553,6 +682,19 @@ function LoadedEditor({
     noticeTone,
     previewing,
     onTogglePreview: () => setPreviewing((on) => !on),
+    zoom,
+    onZoom: () =>
+      setZoom((current) =>
+        current === "fit"
+          ? 0.5
+          : current === 0.5
+            ? 0.75
+            : current === 0.75
+              ? 1
+              : "fit",
+      ),
+    fullScreen,
+    onToggleFullScreen: () => setFullScreen((on) => !on),
     onBack: () => void goBack(),
     onUndo: undo,
     onRedo: redo,
@@ -612,7 +754,8 @@ function LoadedEditor({
         <div className="relative flex min-h-0 flex-1">
           <aside
             className={cn(
-              "hidden w-76 shrink-0 border-r bg-(--surface) lg:block",
+              "hidden w-76 shrink-0 border-r bg-(--surface)",
+              !fullScreen && "lg:block",
               panelBorder,
             )}
           >
@@ -624,6 +767,21 @@ function LoadedEditor({
             context={renderContext}
             device={device}
             preview={previewing}
+            zoom={zoom}
+            onAction={sectionAction}
+            onDropSection={(sectionId, beforeId) =>
+              edit({
+                type: "move",
+                sectionId,
+                toIndex: indexForDrop(sectionIds, sectionId, beforeId),
+              })
+            }
+            onClipboard={(event) =>
+              event.type === "copy" ? onCopy(event) : onPaste(event)
+            }
+            onWords={(sectionId, patch, coalesceKey) =>
+              edit({ type: "settings", sectionId, patch, coalesceKey })
+            }
             selectedId={selectedId}
             problemIds={problemIds}
             onKeyDown={onKeyDown}
@@ -641,7 +799,7 @@ function LoadedEditor({
               setMobilePanel("side");
             }}
           />
-          {inspector ? (
+          {inspector && !fullScreen ? (
             <aside
               className={cn(
                 "hidden w-84 shrink-0 border-l bg-(--surface) lg:block",

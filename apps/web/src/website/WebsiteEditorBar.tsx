@@ -7,13 +7,15 @@ import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-ic
 import { DesktopIcon as Desktop } from "@phosphor-icons/react/Desktop";
 import { DeviceMobileIcon as DeviceMobile } from "@phosphor-icons/react/DeviceMobile";
 import { DeviceTabletIcon as DeviceTablet } from "@phosphor-icons/react/DeviceTablet";
+import { ArrowsInIcon as ArrowsIn } from "@phosphor-icons/react/ArrowsIn";
+import { ArrowsOutIcon as ArrowsOut } from "@phosphor-icons/react/ArrowsOut";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { MoonIcon as Moon } from "@phosphor-icons/react/Moon";
 import { SunIcon as Sun } from "@phosphor-icons/react/Sun";
 import type { ReactNode } from "react";
 import { Button } from "../components/Button";
 import { cn } from "../lib/utils";
-import type { EditorDevice } from "./editor/EditorCanvas";
+import type { EditorDevice, EditorZoom } from "./editor/EditorCanvas";
 import { pageStatusClass, pageStatusLabel } from "./websiteHelpers";
 
 /** What the bar shows and does. */
@@ -36,6 +38,10 @@ export interface WebsiteEditorBarState {
   /** The live page with its animations, read-only. */
   previewing: boolean;
   onTogglePreview: () => void;
+  zoom: EditorZoom;
+  onZoom: () => void;
+  fullScreen: boolean;
+  onToggleFullScreen: () => void;
   onBack: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -156,6 +162,22 @@ export function WebsiteEditorBar({ bar }: { bar: WebsiteEditorBarState }) {
           onClick={bar.onTogglePreviewMode}
         >
           {bar.previewMode === "light" ? <Moon size={18} /> : <Sun size={18} />}
+        </IconButton>
+        <button
+          type="button"
+          onClick={bar.onZoom}
+          title="Zoom: click for the next size"
+          aria-label={`Zoom ${bar.zoom === "fit" ? "to fit" : `${bar.zoom * 100}%`}. Change zoom`}
+          className={cn(iconButtonClass, "w-auto px-2 text-xs font-semibold")}
+        >
+          {bar.zoom === "fit" ? "Fit" : `${bar.zoom * 100}%`}
+        </button>
+        <IconButton
+          label={bar.fullScreen ? "Show the panels (F)" : "Hide the panels (F)"}
+          pressed={bar.fullScreen}
+          onClick={bar.onToggleFullScreen}
+        >
+          {bar.fullScreen ? <ArrowsIn size={18} /> : <ArrowsOut size={18} />}
         </IconButton>
         <IconButton
           label={

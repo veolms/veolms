@@ -1,6 +1,7 @@
 import { ArrowDownIcon as ArrowDown } from "@phosphor-icons/react/ArrowDown";
 import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/ArrowUp";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { DotsSixVerticalIcon as DotsSixVertical } from "@phosphor-icons/react/DotsSixVertical";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type {
@@ -11,7 +12,7 @@ import type {
   SitePageSummary,
 } from "@veolms/contracts";
 import { newItemId } from "@veolms/site-render";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Checkbox } from "../../components/Checkbox";
 import { ToggleSwitch } from "../../components/ToggleSwitch";
 import { ThemedSelect } from "../../ThemedSelect";
@@ -27,6 +28,7 @@ import {
   textInputClasses,
 } from "./editorStyles";
 import { ImageField } from "./ImageField";
+import { reorderForDrop, startListDrag } from "./listDrag";
 import type { ConditionalField, FieldSpec } from "./sectionCatalog";
 
 export interface FieldChoices {
@@ -541,6 +543,7 @@ function ListField({
   onChange: (value: unknown, options?: { typing?: boolean }) => void;
   choices: FieldChoices;
 }) {
+  const rowsRef = useRef<HTMLDivElement>(null);
   // Items are found by their id when a change lands, so an upload that
   // finishes after the list was reordered or edited still changes the
   // right item, and nothing typed meanwhile is lost.
@@ -572,8 +575,10 @@ function ListField({
       next.splice(to, 0, item!);
       return next;
     });
+  const drop = (itemId: string, beforeId: string | null) =>
+    onChange((list: Values[]) => reorderForDrop(list, itemId, beforeId));
   return (
-    <div className="grid gap-2">
+    <div ref={rowsRef} className="grid gap-2">
       <span className={`${fieldLabelClasses} mb-0`}>
         {field.label} ({value.length})
       </span>
@@ -584,9 +589,40 @@ function ListField({
         return (
           <div
             key={itemId}
+            data-item-id={itemId}
             className="rounded-xl border border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]"
           >
-            <div className="flex items-center gap-1 py-1 pr-1 pl-3">
+            <div className="flex items-center gap-1 py-1 pr-1 pl-1">
+              <button
+                type="button"
+                className={`${iconButtonClasses} cursor-grab touch-none`}
+                aria-label={`Drag to move this ${field.itemLabel.toLowerCase()}`}
+                title="Drag to move"
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  startListDrag({
+                    doc: document,
+                    pointerId: event.pointerId,
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    draggedId: itemId,
+                    scrollBox:
+                      rowsRef.current?.closest<HTMLElement>(".overflow-y-auto"),
+                    items: () =>
+                      [
+                        ...(rowsRef.current?.querySelectorAll<HTMLElement>(
+                          ":scope > [data-item-id]",
+                        ) ?? []),
+                      ].map((element) => ({
+                        id: element.dataset["itemId"] ?? "",
+                        element,
+                      })),
+                    onDrop: (beforeId) => drop(itemId, beforeId),
+                  });
+                }}
+              >
+                <DotsSixVertical size={14} aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 aria-expanded={isOpen}

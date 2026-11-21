@@ -10,9 +10,16 @@ import {
 } from "@veolms/site-render";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EditablePage } from "./pageDocument";
+import { markEditableWords, patchForWords } from "./canvasText";
+import { startListDrag } from "./listDrag";
+import type { SettingUpdate } from "./pageDocument";
 import { SECTION_CATALOG } from "./sectionCatalog";
 
 export type EditorDevice = "phone" | "tablet" | "desktop";
+/** "fit" scales the page to the space there is. */
+export type EditorZoom = "fit" | 0.5 | 0.75 | 1;
+/** What the selected section's own toolbar asks for. */
+export type SectionAction = "up" | "down" | "duplicate" | "copy" | "delete";
 
 const DEVICE_WIDTH: Record<EditorDevice, number> = {
   phone: 390,
@@ -45,6 +52,16 @@ a{cursor:default}
 .ed-empty{min-height:60vh;display:grid;place-items:center;font:500 15px/1.5 system-ui,sans-serif;color:#64748b;text-align:center;padding:24px}
 .ed-empty button{margin-top:12px;font:600 14px/1 system-ui,sans-serif;color:#fff;background:var(--ed-accent);border:0;border-radius:10px;padding:12px 16px;cursor:pointer}
 .ed-hidden-note{position:absolute;top:8px;right:8px;z-index:3;font:600 11px/1 system-ui,sans-serif;color:#0f172a;background:#fde68a;border-radius:6px;padding:5px 7px}
+.ed-bar{position:absolute;top:8px;right:8px;z-index:61;display:none;gap:2px;padding:3px;border-radius:10px;background:#0f172a;box-shadow:0 8px 24px -10px rgb(0 0 0/.6)}
+[data-ed-section][data-selected] .ed-bar{display:flex}
+.ed-bar button{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:#e2e8f0;cursor:pointer;padding:0}
+.ed-bar button:hover,.ed-bar button:focus-visible{background:rgb(255 255 255/.14);color:#fff}
+.ed-bar button[data-ed-action=drag]{cursor:grab;touch-action:none}
+.ed-bar button[data-ed-action=delete]:hover{background:var(--ed-danger)}
+.ed-bar svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+[data-ed-section][data-selected] [data-ed-field]{cursor:text}
+[data-ed-section][data-selected] [data-ed-field]:hover{outline:1px dashed color-mix(in srgb,var(--ed-accent) 70%,transparent);outline-offset:3px}
+[data-ed-field][contenteditable]{outline:2px solid var(--ed-accent)!important;outline-offset:3px;cursor:text}
 .vp-buybar{position:relative!important}
 .vp-buybar-space{display:none}
 @media (max-width:719px){.vp-hide-phone{display:block!important;opacity:.45}}
@@ -60,6 +77,46 @@ interface DrawnSection {
   element: HTMLElement;
 }
 
+const ICON = (path: string) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+
+/** The selected section's own buttons, drawn inside the page. */
+const SECTION_BAR = [
+  [
+    "drag",
+    "Drag to move",
+    ICON(
+      `<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>`,
+    ),
+  ],
+  ["up", "Move up", ICON(`<path d="M12 19V5M5 12l7-7 7 7"/>`)],
+  ["down", "Move down", ICON(`<path d="M12 5v14M19 12l-7 7-7-7"/>`)],
+  [
+    "duplicate",
+    "Duplicate (Ctrl+D)",
+    ICON(
+      `<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>`,
+    ),
+  ],
+  [
+    "copy",
+    "Copy (Ctrl+C), then paste on any page",
+    ICON(
+      `<path d="M9 5h6M9 3h6a1 1 0 0 1 1 1v1H8V4a1 1 0 0 1 1-1z"/><path d="M16 5h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2"/>`,
+    ),
+  ],
+  [
+    "delete",
+    "Delete (Ctrl+Z brings it back)",
+    ICON(`<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>`),
+  ],
+]
+  .map(
+    ([action, label, icon]) =>
+      `<button type="button" data-ed-action="${action}" aria-label="${label}" title="${label}">${icon}</button>`,
+  )
+  .join("");
+
 function sectionInner(section: SiteSection, context: SiteRenderContext) {
   const html =
     renderSectionHtml(section, context) ||
@@ -69,7 +126,7 @@ function sectionInner(section: SiteSection, context: SiteRenderContext) {
     hideOn && hideOn !== "none"
       ? `<span class="ed-hidden-note">Hidden on ${hideOn}</span>`
       : "";
-  return `<span class="ed-tag">${escapeHtml(SECTION_CATALOG[section.type].label)}</span>${hiddenNote}${html}`;
+  return `<span class="ed-tag">${escapeHtml(SECTION_CATALOG[section.type].label)}</span><div class="ed-bar" role="toolbar" aria-label="Section">${SECTION_BAR}</div>${hiddenNote}${html}`;
 }
 
 /** The theme's styles and the editor's own outline colours. */
@@ -114,6 +171,8 @@ function reconcile(
   drawn: Map<string, DrawnSection>,
   page: EditablePage,
   context: SiteRenderContext,
+  /** A section whose words are being typed on the page: left as it is. */
+  editingId: string | null,
 ) {
   const root = frameDocument.getElementById("ed-page");
   if (!root) return;
@@ -137,10 +196,15 @@ function reconcile(
       const element = frameDocument.createElement("div");
       element.setAttribute("data-ed-section", section.id);
       element.innerHTML = sectionInner(section, context);
+      markEditableWords(element, section);
       entry = { section, context, element };
       drawn.set(section.id, entry);
-    } else if (entry.section !== section || entry.context !== context) {
+    } else if (
+      section.id !== editingId &&
+      (entry.section !== section || entry.context !== context)
+    ) {
       entry.element.innerHTML = sectionInner(section, context);
+      markEditableWords(entry.element, section);
       entry.section = section;
       entry.context = context;
     }
@@ -191,9 +255,14 @@ export function EditorCanvas({
   preview,
   selectedId,
   problemIds,
+  zoom,
   onSelect,
   onInsertAt,
   onKeyDown,
+  onAction,
+  onDropSection,
+  onWords,
+  onClipboard,
 }: {
   page: EditablePage;
   look: SiteLook;
@@ -204,16 +273,46 @@ export function EditorCanvas({
   problemIds: ReadonlySet<string>;
   onSelect: (sectionId: string | null) => void;
   onInsertAt: (index: number) => void;
+  zoom: EditorZoom;
   /** Keys pressed while the page has the focus, for the editor's shortcuts. */
   onKeyDown: (event: KeyboardEvent) => void;
+  onAction: (action: SectionAction, sectionId: string) => void;
+  /** A section dragged on the page, dropped before another (or last). */
+  onDropSection: (sectionId: string, beforeId: string | null) => void;
+  /** Words typed on the page, as a settings patch for that section. */
+  onWords: (
+    sectionId: string,
+    patch: Record<string, SettingUpdate>,
+    coalesceKey: string,
+  ) => void;
+  /** Copy and paste inside the page, for copying whole sections. */
+  onClipboard: (event: ClipboardEvent) => void;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const drawn = useRef(new Map<string, DrawnSection>());
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [ready, setReady] = useState(false);
-  const handlers = useRef({ onSelect, onInsertAt, onKeyDown });
-  handlers.current = { onSelect, onInsertAt, onKeyDown };
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const stopEditing = useRef<() => void>(() => undefined);
+  const handlers = useRef({
+    onSelect,
+    onInsertAt,
+    onKeyDown,
+    onAction,
+    onDropSection,
+    onWords,
+    onClipboard,
+  });
+  handlers.current = {
+    onSelect,
+    onInsertAt,
+    onKeyDown,
+    onAction,
+    onDropSection,
+    onWords,
+    onClipboard,
+  };
 
   // The frame's size follows the space it has.
   useLayoutEffect(() => {
@@ -237,9 +336,143 @@ export function EditorCanvas({
     if (!frame || !ready) return;
     const frameDocument = frame.contentDocument;
     if (!frameDocument) return;
+    const root = frameDocument.getElementById("ed-page");
+    const sectionOf = (node: Element) =>
+      node.closest("[data-ed-section]")?.getAttribute("data-ed-section") ??
+      null;
+
+    /** Lets the creator type in a marked element of the selected section. */
+    const startEditing = (
+      sectionId: string,
+      element: HTMLElement,
+      point: { x: number; y: number },
+    ) => {
+      stopEditing.current();
+      const path = element.getAttribute("data-ed-field") ?? "";
+      const coalesceKey = `${sectionId}:${path.split(/[.#]/u)[0]}`;
+      let composing = false;
+      const send = () =>
+        handlers.current.onWords(
+          sectionId,
+          patchForWords(
+            path,
+            (element.textContent ?? "").replace(/\s+/gu, " "),
+          ),
+          coalesceKey,
+        );
+      const onInput = () => {
+        if (!composing) send();
+      };
+      const onCompositionStart = () => {
+        composing = true;
+      };
+      const onCompositionEnd = () => {
+        composing = false;
+        send();
+      };
+      const onKey = (keyEvent: KeyboardEvent) => {
+        if (
+          (keyEvent.key === "Enter" && !keyEvent.shiftKey) ||
+          keyEvent.key === "Escape"
+        ) {
+          keyEvent.preventDefault();
+          element.blur();
+        }
+      };
+      const onPaste = (pasteEvent: ClipboardEvent) => {
+        pasteEvent.preventDefault();
+        const text = pasteEvent.clipboardData?.getData("text/plain") ?? "";
+        frameDocument.execCommand(
+          "insertText",
+          false,
+          text.replace(/\s+/gu, " "),
+        );
+      };
+      const finish = () => {
+        element.removeEventListener("input", onInput);
+        element.removeEventListener("compositionstart", onCompositionStart);
+        element.removeEventListener("compositionend", onCompositionEnd);
+        element.removeEventListener("keydown", onKey);
+        element.removeEventListener("paste", onPaste);
+        element.removeEventListener("blur", finish);
+        element.removeAttribute("contenteditable");
+        const entry = drawn.current.get(sectionId);
+        // Drawn again from the saved words once typing ends.
+        if (entry) entry.context = { ...entry.context };
+        stopEditing.current = () => undefined;
+        setEditingId(null);
+      };
+      element.setAttribute("contenteditable", "plaintext-only");
+      if (element.contentEditable !== "plaintext-only") {
+        element.setAttribute("contenteditable", "true");
+      }
+      element.addEventListener("input", onInput);
+      element.addEventListener("compositionstart", onCompositionStart);
+      element.addEventListener("compositionend", onCompositionEnd);
+      element.addEventListener("keydown", onKey);
+      element.addEventListener("paste", onPaste);
+      element.addEventListener("blur", finish);
+      stopEditing.current = () => element.blur();
+      setEditingId(sectionId);
+      element.focus();
+      const range = frameDocument.caretRangeFromPoint?.(point.x, point.y);
+      if (range) {
+        const selection = frameDocument.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      const handle = target?.closest("[data-ed-action=drag]");
+      if (!handle || !root || event.button !== 0) return;
+      const sectionId = sectionOf(handle);
+      if (!sectionId) return;
+      event.preventDefault();
+      startListDrag({
+        doc: frameDocument,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        draggedId: sectionId,
+        items: () =>
+          [
+            ...root.querySelectorAll<HTMLElement>(":scope > [data-ed-section]"),
+          ].map((element) => ({
+            id: element.getAttribute("data-ed-section") ?? "",
+            element,
+          })),
+        onDrop: (beforeId) =>
+          handlers.current.onDropSection(sectionId, beforeId),
+      });
+    };
+
     const onClick = (event: MouseEvent) => {
       const target = event.target as Element | null;
       if (!target) return;
+      const action = target.closest<HTMLElement>("[data-ed-action]");
+      if (action) {
+        event.preventDefault();
+        const name = action.dataset["edAction"];
+        const sectionId = sectionOf(action);
+        if (sectionId && name && name !== "drag") {
+          handlers.current.onAction(name as SectionAction, sectionId);
+        }
+        return;
+      }
+      const field = target.closest<HTMLElement>("[data-ed-field]");
+      const sectionElement = target.closest("[data-ed-section]");
+      if (field?.isContentEditable) return;
+      if (field && sectionElement?.hasAttribute("data-selected")) {
+        event.preventDefault();
+        startEditing(
+          sectionElement.getAttribute("data-ed-section") ?? "",
+          field,
+          { x: event.clientX, y: event.clientY },
+        );
+        return;
+      }
       const insert = target.closest("[data-ed-insert]");
       if (insert) {
         event.preventDefault();
@@ -257,9 +490,17 @@ export function EditorCanvas({
     const onKey = (event: KeyboardEvent) => handlers.current.onKeyDown(event);
     frameDocument.addEventListener("click", onClick);
     frameDocument.addEventListener("keydown", onKey);
+    frameDocument.addEventListener("pointerdown", onPointerDown);
+    const onClip = (event: ClipboardEvent) =>
+      handlers.current.onClipboard(event);
+    frameDocument.addEventListener("copy", onClip);
+    frameDocument.addEventListener("paste", onClip);
     return () => {
+      frameDocument.removeEventListener("copy", onClip);
+      frameDocument.removeEventListener("paste", onClip);
       frameDocument.removeEventListener("click", onClick);
       frameDocument.removeEventListener("keydown", onKey);
+      frameDocument.removeEventListener("pointerdown", onPointerDown);
     };
   }, [ready]);
 
@@ -276,8 +517,13 @@ export function EditorCanvas({
   useEffect(() => {
     const frameDocument = frameRef.current?.contentDocument;
     if (!ready || !frameDocument) return;
-    reconcile(frameDocument, drawn.current, page, context);
-  }, [page, context, ready]);
+    reconcile(frameDocument, drawn.current, page, context, editingId);
+  }, [page, context, ready, editingId]);
+
+  // Typing on the page ends when another section is chosen.
+  useEffect(() => {
+    if (editingId && editingId !== selectedId) stopEditing.current();
+  }, [editingId, selectedId]);
 
   // Selection and problem marks: two attributes, nothing redrawn.
   useEffect(() => {
@@ -309,20 +555,26 @@ export function EditorCanvas({
 
   const width = DEVICE_WIDTH[device];
   const available = Math.max(box.width - 32, 200);
-  const scale = Math.min(1, available / width);
+  const scale = zoom === "fit" ? Math.min(1, available / width) : zoom;
   const frameHeight = Math.max(box.height - 32, 200) / scale;
 
   return (
     <div
       ref={boxRef}
-      className="relative min-h-0 flex-1 overflow-hidden bg-[color-mix(in_srgb,var(--canvas)_70%,var(--surface))]"
+      className="relative min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden bg-[color-mix(in_srgb,var(--canvas)_70%,var(--surface))]"
     >
+      {/* Room for a page zoomed wider than the space: it scrolls sideways. */}
       <div
-        className="absolute top-4 left-1/2 origin-top overflow-hidden rounded-xl bg-white shadow-[0_0_0_1px_color-mix(in_srgb,var(--text)_10%,transparent),0_24px_60px_-30px_rgb(0_0_0/.5)]"
+        aria-hidden="true"
+        style={{ width: width * scale + 32, height: 1 }}
+      />
+      <div
+        className="absolute top-4 origin-top-left overflow-hidden rounded-xl bg-white shadow-[0_0_0_1px_color-mix(in_srgb,var(--text)_10%,transparent),0_24px_60px_-30px_rgb(0_0_0/.5)]"
         style={{
+          left: Math.max(16, (box.width - width * scale) / 2),
           width,
           height: frameHeight,
-          transform: `translateX(-50%) scale(${scale})`,
+          transform: `scale(${scale})`,
         }}
       >
         <iframe

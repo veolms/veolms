@@ -8,7 +8,7 @@ import {
   type SiteLook,
   type SiteSectionType,
 } from "@veolms/contracts";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ThemeSwatch } from "../WebsiteThemePicker";
 import {
@@ -17,6 +17,7 @@ import {
   textInputClasses,
 } from "./editorStyles";
 import { Segmented } from "./FieldControls";
+import { indexForDrop, startListDrag } from "./listDrag";
 import type { EditablePage, PageEdit } from "./pageDocument";
 import { SECTION_CATALOG, SECTION_GROUPS } from "./sectionCatalog";
 
@@ -194,8 +195,17 @@ function LayersTab({
   onSelect: (sectionId: string) => void;
   onEdit: (edit: PageEdit) => void;
 }) {
+  const listRef = useRef<HTMLOListElement>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<number | null>(null);
+  const [said, setSaid] = useState("");
+  const ids = page.sections.map((section) => section.id);
+  const moveBy = (sectionId: string, by: number) => {
+    const from = ids.indexOf(sectionId);
+    const to = from + by;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    onEdit({ type: "move", sectionId, toIndex: to });
+    setSaid(`Moved to place ${to + 1} of ${ids.length}.`);
+  };
   if (page.sections.length === 0) {
     return (
       <p className="m-0 text-[13px] text-(--muted)">
@@ -204,86 +214,106 @@ function LayersTab({
     );
   }
   return (
-    <ol className="m-0 grid list-none gap-1.5 p-0">
-      {page.sections.map((section, index) => {
-        const meta = SECTION_CATALOG[section.type];
-        const summary = sectionSummary(
-          section.settings as Record<string, unknown>,
-        );
-        const hidden =
-          section.settings.hideOn && section.settings.hideOn !== "none";
-        return (
-          <li
-            key={section.id}
-            draggable
-            onDragStart={(event) => {
-              setDragging(section.id);
-              event.dataTransfer.effectAllowed = "move";
-            }}
-            onDragEnd={() => {
-              setDragging(null);
-              setOver(null);
-            }}
-            onDragOver={(event) => {
-              event.preventDefault();
-              setOver(index);
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              if (dragging) {
-                onEdit({ type: "move", sectionId: dragging, toIndex: index });
-              }
-              setDragging(null);
-              setOver(null);
-            }}
-            className={cn(
-              "rounded-xl border transition-colors",
-              section.id === selectedId
-                ? "border-(--accent) bg-(--accent)/8"
-                : "border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]",
-              over === index &&
-                dragging !== section.id &&
-                "border-(--accent)/60",
-              dragging === section.id && "opacity-50",
-            )}
-          >
-            <button
-              type="button"
-              onClick={() => onSelect(section.id)}
-              className="flex w-full cursor-pointer items-center gap-2.5 border-none bg-transparent px-2.5 py-2.5 text-left"
+    <>
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
+      <ol ref={listRef} className="m-0 grid list-none gap-1.5 p-0">
+        {page.sections.map((section) => {
+          const meta = SECTION_CATALOG[section.type];
+          const summary = sectionSummary(
+            section.settings as Record<string, unknown>,
+          );
+          const hidden =
+            section.settings.hideOn && section.settings.hideOn !== "none";
+          return (
+            <li
+              key={section.id}
+              data-layer-id={section.id}
+              className={cn(
+                "flex items-center rounded-xl border transition-colors",
+                section.id === selectedId
+                  ? "border-(--accent) bg-(--accent)/8"
+                  : "border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]",
+                dragging === section.id && "opacity-50",
+              )}
             >
-              <DotsSixVertical
-                size={16}
-                className="shrink-0 cursor-grab text-(--muted)"
-                aria-hidden="true"
-              />
-              <meta.Icon
-                size={16}
-                className="shrink-0 text-(--accent)"
-                aria-hidden="true"
-              />
-              <span className="grid min-w-0 flex-1">
-                <span className="truncate text-[13px] font-semibold text-(--text)">
-                  {meta.label}
-                </span>
-                {summary ? (
-                  <span className="truncate text-[11.5px] text-(--muted)">
-                    {summary}
-                  </span>
-                ) : null}
-              </span>
-              {hidden ? (
-                <EyeSlash
-                  size={14}
-                  className="shrink-0 text-(--muted)"
-                  aria-label={`Hidden on ${section.settings.hideOn}`}
+              <button
+                type="button"
+                aria-label={`Move ${meta.label}: drag, or use the up and down arrow keys`}
+                title="Drag to move"
+                className="ml-1 flex h-9 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg border-none bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text)"
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  setDragging(section.id);
+                  startListDrag({
+                    doc: document,
+                    pointerId: event.pointerId,
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    draggedId: section.id,
+                    scrollBox:
+                      listRef.current?.closest<HTMLElement>(".overflow-y-auto"),
+                    items: () =>
+                      [
+                        ...(listRef.current?.querySelectorAll<HTMLElement>(
+                          "[data-layer-id]",
+                        ) ?? []),
+                      ].map((element) => ({
+                        id: element.dataset["layerId"] ?? "",
+                        element,
+                      })),
+                    onDrop: (beforeId) =>
+                      onEdit({
+                        type: "move",
+                        sectionId: section.id,
+                        toIndex: indexForDrop(ids, section.id, beforeId),
+                      }),
+                    onEnd: () => setDragging(null),
+                  });
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                    event.preventDefault();
+                    moveBy(section.id, event.key === "ArrowUp" ? -1 : 1);
+                  }
+                }}
+              >
+                <DotsSixVertical size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelect(section.id)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-none bg-transparent py-2.5 pr-2.5 pl-1 text-left"
+              >
+                <meta.Icon
+                  size={16}
+                  className="shrink-0 text-(--accent)"
+                  aria-hidden="true"
                 />
-              ) : null}
-            </button>
-          </li>
-        );
-      })}
-    </ol>
+                <span className="grid min-w-0 flex-1">
+                  <span className="truncate text-[13px] font-semibold text-(--text)">
+                    {meta.label}
+                  </span>
+                  {summary ? (
+                    <span className="truncate text-[11.5px] text-(--muted)">
+                      {summary}
+                    </span>
+                  ) : null}
+                </span>
+                {hidden ? (
+                  <EyeSlash
+                    size={14}
+                    className="shrink-0 text-(--muted)"
+                    aria-label={`Hidden on ${section.settings.hideOn}`}
+                  />
+                ) : null}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }
 

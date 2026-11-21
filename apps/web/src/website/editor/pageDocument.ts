@@ -54,7 +54,9 @@ export type PageEdit =
   | { type: "move"; sectionId: string; toIndex: number }
   | { type: "seo"; patch: Partial<EditablePage["seo"]>; coalesceKey?: string }
   /** The whole page at once: a copy restored, the other tab's version. */
-  | { type: "replace"; document: EditablePage };
+  | { type: "replace"; document: EditablePage }
+  /** A section made elsewhere (pasted), placed at index. */
+  | { type: "insert"; section: SiteSection; index: number };
 
 export type HistoryAction =
   | { type: "edit"; edit: PageEdit; at: number }
@@ -141,6 +143,15 @@ function applyEdit(page: EditablePage, edit: PageEdit): EditablePage {
       return { ...page, seo: { ...page.seo, ...edit.patch } };
     case "replace":
       return edit.document;
+    case "insert": {
+      if (!canAddSection(page)) return page;
+      const next = [...sections];
+      next.splice(Math.max(0, Math.min(edit.index, next.length)), 0, {
+        ...edit.section,
+        id: newSectionId(),
+      } as SiteSection);
+      return { ...page, sections: next };
+    }
   }
 }
 
