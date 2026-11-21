@@ -109,7 +109,8 @@ test("a page made from a template holds the template's sections", async () => {
 });
 
 test("a copy is a draft at a free address with the same sections", async () => {
-  const page = await newPage(address("orig"), "home-classic");
+  // A template without sample portraits, so it can be published as it is.
+  const page = await newPage(address("orig"), "soon");
   ok(await admin.post(`/v1/site/pages/${page.page.id}/publish`), 200);
 
   const copy = ok(

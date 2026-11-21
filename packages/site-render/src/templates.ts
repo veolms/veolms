@@ -214,7 +214,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         name: "Rahul Verma",
         role: "Founder · 8 years building products",
         bio: "Rahul has reviewed 2,000+ resumes and sat on the other side of the interview. Everything here is taught the way hiring teams check it.",
-        photo: sample("portrait", "Rahul Verma, founder"),
+        photo: sample("teacher-man", "Rahul Verma, founder"),
         stats: [
           { value: "8 yrs", label: "at product companies" },
           { value: "2,000+", label: "resumes reviewed" },
@@ -279,7 +279,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         heading: "I help self-taught designers land their first UX job.",
         subheading:
           "9 years designing at product companies. Now I teach the parts bootcamps skip.",
-        image: sample("portrait", "Priya, the teacher"),
+        image: sample("teacher-woman", "Priya, the teacher"),
         primary: button("See my courses"),
         secondary: button("Free portfolio checklist"),
       }),
@@ -569,7 +569,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
           name: "Arjun Mehta",
           role: "Your teacher · 7 years shipping React at scale",
           bio: "Ex-frontend lead at a large e-commerce company. 300K learners on YouTube. Still writes code every day.",
-          photo: sample("portrait", "Arjun Mehta"),
+          photo: sample("teacher-man", "Arjun Mehta"),
           stats: [
             { value: "300K", label: "YouTube subscribers" },
             { value: "7 yrs", label: "in production React" },
@@ -794,7 +794,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         name: "Neha Kapoor, CA",
         role: "6 years in equity research",
         bio: "Neha builds the models analysts use every day and teaches them the way interviewers test them.",
-        photo: sample("portrait", "Neha Kapoor"),
+        photo: sample("teacher-woman-2", "Neha Kapoor"),
         stats: [],
         button: noButton,
       }),
@@ -903,7 +903,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
           name: "Vikram Rao",
           role: "Lead mentor, with 3 industry mentors",
           bio: "Vikram has led design teams for 11 years and hired 60+ designers. You present to him every Saturday.",
-          photo: sample("portrait", "Vikram Rao"),
+          photo: sample("teacher-man", "Vikram Rao"),
           stats: [
             { value: "11 yrs", label: "leading design teams" },
             { value: "60+", label: "designers hired" },
@@ -1020,7 +1020,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
             "Build your startup's operating system in Notion, live with me.",
           subheading:
             "Leave with a working CRM, hiring tracker and weekly-review template, built in the session. Recording included. 312 founders booked.",
-          image: sample("portrait", "Kabir Shah, your host"),
+          image: sample("teacher-man", "Kabir Shah, your host"),
           primary: button("Book my seat – ₹499"),
           secondary: noButton,
         },
@@ -1058,7 +1058,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         name: "Kabir Shah",
         role: "Your host · Notion ambassador",
         bio: "Kabir has set up Notion for 200+ startups, from 3-person teams to 300.",
-        photo: sample("portrait", "Kabir Shah"),
+        photo: sample("teacher-man", "Kabir Shah"),
         stats: [{ value: "200+", label: "startups set up" }],
         button: noButton,
       }),
@@ -1158,7 +1158,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
             "How to land your first 10 freelance clients without cold-DMing strangers.",
           subheading:
             "60 minutes, live Q&A, and the exact proposal template I use. 2,180 registered. Replay for registrants only.",
-          image: sample("portrait", "Meera Joshi, your host"),
+          image: sample("teacher-woman", "Meera Joshi, your host"),
           primary: button("Save my free seat"),
           secondary: noButton,
         },
@@ -1193,7 +1193,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         name: "Meera Joshi",
         role: "Freelance copywriter · ₹1.2 Cr billed",
         bio: "Meera has taught 9,000 freelancers how to find clients who pay on time.",
-        photo: sample("portrait", "Meera Joshi"),
+        photo: sample("teacher-woman", "Meera Joshi"),
         stats: [],
         button: noButton,
       }),
@@ -1245,7 +1245,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         {
           name: "Rohan Verma",
           bio: "Personal finance for your first salary · 410K on Instagram",
-          image: sample("portrait", "Rohan Verma"),
+          image: sample("teacher-man", "Rohan Verma"),
           items: [
             {
               label: "Salary to SIP: 21-day money course · ₹999",
@@ -1330,7 +1330,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         eyebrow: "Made by",
         heading: "Sameer started on a ₹9,000 phone.",
         text: "Today his channel has 640K subscribers. The kit is everything he wishes he had on day one.",
-        image: sample("portrait", "Sameer"),
+        image: sample("teacher-man", "Sameer"),
         facts: [{ text: "640K subscribers" }, { text: "12,000 students" }],
         button: noButton,
       }),
@@ -1454,7 +1454,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         eyebrow: "The founder",
         heading: "Why Rahul quit his job to teach.",
         text: "After eight years building products, Rahul kept meeting graduates who knew theory and couldn't ship. So he started teaching the way teams actually work, one project at a time.",
-        image: sample("portrait", "Rahul, our founder"),
+        image: sample("teacher-man", "Rahul, our founder"),
         facts: [
           { text: "8 years in product" },
           { text: "2,000+ resumes reviewed" },

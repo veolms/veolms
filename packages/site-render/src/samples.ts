@@ -16,7 +16,34 @@ function wash(id: string, from = "var(--s-accent)", to = "var(--soft)") {
 const PERSON = (x: number, y: number, scale: number, fill: string) =>
   `<g transform="translate(${x} ${y}) scale(${scale})" style="fill:${fill}"><circle cx="0" cy="-58" r="34"/><path d="M-70 60 C -64 0 -34 -18 0 -18 C 34 -18 64 0 70 60 Z"/></g>`;
 
+/**
+ * Sample photos (Pexels licence, see assets/samples/CREDITS.json), served
+ * by the API next to the pages. Without a place to serve them the drawing
+ * of the same kind is shown.
+ */
+export const SAMPLE_PHOTOS: Partial<Record<SiteSampleImage, string>> = {
+  "teacher-woman": "teacher-woman.webp",
+  "teacher-woman-2": "teacher-woman-2.webp",
+  "teacher-man": "teacher-man.webp",
+  learner: "learner.webp",
+  team: "team.webp",
+  workspace: "workspace.webp",
+};
+
+/** Whether `file` is one of the sample photos (for the route serving them). */
+export function isSamplePhoto(file: string): boolean {
+  return Object.values(SAMPLE_PHOTOS).includes(file);
+}
+
+const PORTRAIT_ART = {
+  box: [400, 500] as [number, number],
+  body: "",
+};
+
 const ART: Record<SiteSampleImage, { box: [number, number]; body: string }> = {
+  "teacher-woman": PORTRAIT_ART,
+  "teacher-woman-2": PORTRAIT_ART,
+  "teacher-man": PORTRAIT_ART,
   portrait: {
     box: [400, 500],
     body: `${wash("g")}<rect width="400" height="500" style="fill:url(#g);opacity:.35"/><circle cx="300" cy="110" r="120" style="fill:var(--s-accent);opacity:.18"/><circle cx="200" cy="235" r="74" style="fill:var(--s-text);opacity:.78"/><path d="M58 500 C 66 380 140 330 200 330 C 260 330 334 380 342 500 Z" style="fill:var(--s-text);opacity:.78"/><rect x="24" y="444" width="118" height="32" rx="16" style="fill:var(--s-card);opacity:.92"/><circle cx="46" cy="460" r="7" style="fill:var(--s-accent)"/><rect x="60" y="455" width="66" height="10" rx="5" style="fill:var(--s-muted);opacity:.6"/>`,
@@ -49,13 +76,24 @@ const ART: Record<SiteSampleImage, { box: [number, number]; body: string }> = {
 
 let drawn = 0;
 
-/** A sample picture as an inline drawing, sized like the picture it stands in for. */
+/** A sample picture: its photo where samples are served, else a drawing. */
 export function sampleImage(
   kind: SiteSampleImage,
   className: string,
   label: string,
+  sampleUrl?: (file: string) => string,
 ): Html {
-  const art = ART[kind];
+  const photo = SAMPLE_PHOTOS[kind];
+  if (photo && sampleUrl) {
+    return html`<img
+      class="${className}"
+      src="${sampleUrl(photo)}"
+      alt="${label}"
+      loading="lazy"
+      decoding="async"
+    />`;
+  }
+  const art = ART[kind].body ? ART[kind] : ART.portrait;
   // Ids inside one page must differ: each drawing has its own gradient.
   drawn = (drawn + 1) % 100000;
   const body = art.body

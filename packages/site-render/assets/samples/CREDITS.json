@@ -1,0 +1,11 @@
+{
+  "licence": "Pexels License (https://www.pexels.com/license/): free to use, including in templates; no attribution required. Not to be used to imply a person endorses a product: portraits are sample photos only, and publishing asks for the creator's own.",
+  "photos": {
+    "teacher-woman.webp": "https://www.pexels.com/photo/7688183/",
+    "teacher-man.webp": "https://www.pexels.com/photo/7580994/",
+    "teacher-woman-2.webp": "https://www.pexels.com/photo/7580822/",
+    "learner.webp": "https://www.pexels.com/photo/3807755/",
+    "team.webp": "https://www.pexels.com/photo/4308093/",
+    "workspace.webp": "https://www.pexels.com/photo/7657401/"
+  }
+}

@@ -82,6 +82,8 @@ export function editorRenderContext(input: {
     latestCourses: input.courses,
     pageSlugs: new Map(input.pages.map((page) => [page.id, page.slug])),
     fontUrl: siteFontUrl,
+    sampleUrl: (file) =>
+      getApiRequestUrl(`/site/samples/${encodeURIComponent(file)}`),
     // The same CDN copies the live page offers.
     imageUrl: (assetId, width) =>
       getCourseThumbnailCdnUrl(assetId, width) ?? null,

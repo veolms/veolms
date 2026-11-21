@@ -47,6 +47,7 @@ export type { SiteRenderContext } from "./context.ts";
 export { resolveLink } from "./context.ts";
 export { escapeHtml } from "./html.ts";
 export { SITE_IMAGE_WIDTHS, imageSrcSet } from "./images.ts";
+export { SAMPLE_PHOTOS, isSamplePhoto } from "./samples.ts";
 export {
   SITE_FONTS,
   brandFonts,

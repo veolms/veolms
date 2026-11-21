@@ -31,6 +31,8 @@ export interface SiteRenderContext {
    * keep their single address.
    */
   imageUrl?: (assetId: string, width: number) => string | null;
+  /** Where a sample photo is served; left out, samples are drawings. */
+  sampleUrl?: (file: string) => string;
   /** Where a font file is served; left out, the theme's own fonts stay. */
   fontUrl?: (file: string) => string;
   urls: {

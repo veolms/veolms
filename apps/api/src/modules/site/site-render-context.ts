@@ -103,6 +103,7 @@ export function createSiteRenderContextBuilder({
       pageSlugs,
       // Next to the page: pages are `…/site/p/<slug>`, fonts `…/site/fonts/<file>`.
       fontUrl: (file) => `../fonts/${encodeURIComponent(file)}`,
+      sampleUrl: (file) => `../samples/${encodeURIComponent(file)}`,
       // Uploaded pictures in the widths the CDN makes, like course pictures.
       imageUrl: (assetId, width) =>
         services.storage.getPublicObjectUrl(

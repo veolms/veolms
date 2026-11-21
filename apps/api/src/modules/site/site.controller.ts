@@ -10,7 +10,13 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-import { MOTION_SCRIPT, fontFilePackage } from "@veolms/site-render";
+import { dirname, join } from "node:path";
+
+import {
+  MOTION_SCRIPT,
+  fontFilePackage,
+  isSamplePhoto,
+} from "@veolms/site-render";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { SiteService } from "./site.service.ts";
 
@@ -61,6 +67,15 @@ function fontFile(pkg: string, file: string): Promise<Buffer> {
   }
   return loaded;
 }
+
+/** Where site-render keeps its sample photos. */
+const SAMPLES_DIR = join(
+  dirname(fileURLToPath(import.meta.resolve("@veolms/site-render"))),
+  "..",
+  "assets",
+  "samples",
+);
+const sampleFiles = new Map<string, Promise<Buffer>>();
 
 export function createSiteController({ service }: { service: SiteService }) {
   return {
@@ -154,6 +169,30 @@ export function createSiteController({ service }: { service: SiteService }) {
           .header("Cross-Origin-Resource-Policy", "cross-origin")
           .send(body)
       );
+    },
+    /**
+     * A template's sample photo, by file name. Only the listed photos are
+     * served, so no other file can be read this way.
+     */
+    showSample: async (
+      request: FastifyRequest<{ Params: { file: string } }>,
+      reply: FastifyReply,
+    ) => {
+      const { file } = request.params;
+      if (!isSamplePhoto(file)) {
+        return reply.code(404).header("Cache-Control", "no-store").send();
+      }
+      let body = sampleFiles.get(file);
+      if (!body) {
+        body = readFile(join(SAMPLES_DIR, file));
+        body.catch(() => sampleFiles.delete(file));
+        sampleFiles.set(file, body);
+      }
+      return reply
+        .type("image/webp")
+        .header("Cache-Control", "public, max-age=86400")
+        .header("Cross-Origin-Resource-Policy", "cross-origin")
+        .send(await body);
     },
     showLivePage: async (
       request: FastifyRequest<{ Params: { slug: string } }>,

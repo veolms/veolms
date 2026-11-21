@@ -74,6 +74,23 @@ const siteRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.get(
+    "/site/samples/:file",
+    {
+      config: { rateLimit: { max: 600, timeWindow: "1 minute" } },
+      schema: {
+        operationId: "showSiteSample",
+        tags: TAGS,
+        summary: "A sample photo templates show",
+        description: "Shown until a creator adds their own picture. Public.",
+        params: z.strictObject({
+          file: z.string().regex(/^[a-z0-9-]{1,80}.webp$/u),
+        }),
+      },
+    },
+    controller.showSample,
+  );
+
+  app.get(
     "/site/fonts/:file",
     {
       config: { rateLimit: { max: 600, timeWindow: "1 minute" } },

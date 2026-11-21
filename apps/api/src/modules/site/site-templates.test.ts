@@ -5,6 +5,8 @@ import {
   SITE_SECTION_TYPES,
   SITE_THEME_IDS,
   sitePageDocumentSchema,
+  sitePageDraftSchema,
+  sitePageProblems,
   type SiteLook,
   type SitePageDocument,
 } from "@veolms/contracts";
@@ -13,6 +15,7 @@ import {
   SITE_TEMPLATES,
   presetSection,
   renderSitePage,
+  siteTemplate,
   templatePage,
   type SiteRenderContext,
 } from "@veolms/site-render";
@@ -47,15 +50,22 @@ void describe("page templates", () => {
     assert.equal(ids.size, SITE_TEMPLATES.length);
   });
 
-  void test("every template can be published and renders in every theme", () => {
+  void test("every template can be published once its sample portraits are replaced, in every theme", () => {
     for (const template of SITE_TEMPLATES) {
       for (const themeId of SITE_THEME_IDS) {
         const document = templatePage(template, template.name, themeId);
-        const parsed = sitePageDocumentSchema.safeParse(document);
         assert.ok(
-          parsed.success,
-          `${template.id}/${themeId}: ${issues(parsed)}`,
+          sitePageDraftSchema.safeParse(document).success,
+          `${template.id}/${themeId}: ${issues(sitePageDraftSchema.safeParse(document))}`,
         );
+        // The only thing publishing asks for: real photos of sample people.
+        const parsed = sitePageDocumentSchema.safeParse(document);
+        const others = parsed.success
+          ? []
+          : parsed.error.issues.filter(
+              (issue) => issue.path.at(-1) !== "sample",
+            );
+        assert.deepEqual(others, [], `${template.id}/${themeId}`);
         for (const colourMode of ["light", "dark"] as const) {
           const look: SiteLook = { themeId, colourMode };
           const { html } = renderSitePage({ document, look, context });
@@ -127,5 +137,40 @@ void describe("sample pictures and words in templates", () => {
     }).html;
     assert.ok(preview.includes("They were stuck too."));
     assert.ok(preview.includes("vp-quote-avatar"));
+  });
+});
+
+void describe("sample photos", () => {
+  const document = templatePage(siteTemplate("home-teacher")!, "Home", "coach");
+  const look: SiteLook = { themeId: "coach", colourMode: "light" };
+
+  void test("where samples are served, a sample portrait is a photo", () => {
+    const { html } = renderSitePage({
+      document,
+      look,
+      context: { ...context, sampleUrl: (file) => `../samples/${file}` },
+    });
+    assert.ok(html.includes('src="../samples/teacher-woman.webp"'));
+  });
+
+  void test("a page with a stranger's sample portrait can't be published", () => {
+    const problems = sitePageProblems(document);
+    assert.ok(
+      problems.some((problem) =>
+        problem.message.includes("replace the sample photo"),
+      ),
+      JSON.stringify(problems),
+    );
+    const replaced = JSON.parse(
+      JSON.stringify(document).replaceAll(
+        '"src":"","alt":"Priya, the teacher","sample":"teacher-woman"',
+        '"src":"https://cdn.example/me.webp","alt":"Me"',
+      ),
+    );
+    assert.ok(
+      !sitePageProblems(replaced).some((problem) =>
+        problem.message.includes("sample photo"),
+      ),
+    );
   });
 });

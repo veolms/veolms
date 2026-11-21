@@ -94,7 +94,7 @@ export function image(
     /** Ready-made smaller copies (course pictures), as `srcset`. */
     srcset?: string;
   },
-  context: Pick<SiteRenderContext, "imageUrl">,
+  context: Pick<SiteRenderContext, "imageUrl" | "sampleUrl">,
 ): Html | null {
   if (!value.src) {
     return value.sample
@@ -102,6 +102,7 @@ export function image(
           value.sample,
           options.className,
           value.alt || "Sample picture",
+          context.sampleUrl,
         )
       : null;
   }

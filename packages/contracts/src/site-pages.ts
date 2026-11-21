@@ -128,6 +128,9 @@ export const SITE_GRADIENTS = [1, 2, 3, 4, 5, 6] as const;
 /** Sample pictures templates start with (site-render/samples.ts). */
 export const SITE_SAMPLE_IMAGES = [
   "portrait",
+  "teacher-woman",
+  "teacher-woman-2",
+  "teacher-man",
   "learner",
   "device",
   "workspace",
@@ -136,6 +139,12 @@ export const SITE_SAMPLE_IMAGES = [
   "video",
 ] as const;
 export type SiteSampleImage = (typeof SITE_SAMPLE_IMAGES)[number];
+/** Sample photos of real people: a page can't be published with them. */
+export const SITE_SAMPLE_PORTRAITS: ReadonlySet<SiteSampleImage> = new Set([
+  "teacher-woman",
+  "teacher-woman-2",
+  "teacher-man",
+]);
 
 /** Directions a creator's own gradient can run, in degrees. */
 export const SITE_GRADIENT_ANGLES = [
@@ -297,15 +306,25 @@ function sectionSchemas(mode: CheckMode) {
    * uploads also name their media asset and natural size, so a live page
    * can offer smaller copies to small screens (`srcset`).
    */
-  const image = z.strictObject({
-    src: z.union([z.literal(""), href]),
-    alt: text(200),
-    assetId: z.uuid().optional(),
-    width: z.number().int().positive().max(20_000).optional(),
-    height: z.number().int().positive().max(20_000).optional(),
-    /** A sample picture drawn in the theme's colours until one is added. */
-    sample: z.enum(SITE_SAMPLE_IMAGES).optional(),
-  });
+  const image = z
+    .strictObject({
+      src: z.union([z.literal(""), href]),
+      alt: text(200),
+      assetId: z.uuid().optional(),
+      width: z.number().int().positive().max(20_000).optional(),
+      height: z.number().int().positive().max(20_000).optional(),
+      /** A sample picture shown until one is added. */
+      sample: z.enum(SITE_SAMPLE_IMAGES).optional(),
+    })
+    .refine(
+      // A stranger's portrait must not go live as if it were the teacher.
+      (value) =>
+        draft ||
+        value.src !== "" ||
+        !value.sample ||
+        !SITE_SAMPLE_PORTRAITS.has(value.sample),
+      { path: ["sample"], message: "replace the sample photo with your own" },
+    );
   /** A list of items, each with its own id. */
   const items = <Shape extends z.core.$ZodLooseShape>(
     shape: Shape,
@@ -880,6 +899,7 @@ export function readStoredSitePage(stored: unknown): {
 
 /** Plain names of the fields publishing most often asks for. */
 const PROBLEM_FIELD_NAMES: Record<string, string> = {
+  sample: "Picture",
   heading: "Headline",
   title: "Title",
   question: "Question",
