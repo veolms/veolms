@@ -378,3 +378,48 @@ void describe("own gradients, glows and blurred pictures", () => {
     }
   });
 });
+
+void describe("edge colours and own text colour", () => {
+  void test("a shaped edge is drawn in its colour, the page background by default", () => {
+    const html = renderSitePage({
+      document: page([
+        styled({
+          style: {
+            dividerBottom: "curve",
+            dividerBottomColour: "#ffffff",
+            dividerTop: "wave",
+          },
+        }),
+      ]),
+      look,
+      context,
+    }).html;
+    assert.ok(html.includes('class="vp-edge-b"'));
+    assert.ok(html.includes('class="vp-edge-t"'));
+    assert.ok(html.includes("--edge-b:#ffffff"));
+    assert.ok(!html.includes("--edge-t:"));
+    assert.ok(html.includes("background:var(--edge-b,var(--bg))"));
+  });
+
+  void test("an own text colour wins over the background's choice", () => {
+    const html = renderSitePage({
+      document: page([
+        styled({
+          style: {
+            background: { kind: "colour", value: "#0f172a" },
+            textColour: "#fde68a",
+          },
+        }),
+      ]),
+      look,
+      context,
+    }).html;
+    const style = /style="([^"]*--s-bg:#0f172a[^"]*)"/u.exec(html)?.[1] ?? "";
+    assert.ok(style.indexOf("--s-text:#fde68a") > 0, style);
+    assert.ok(
+      !sitePageDraftSchema.safeParse(
+        page([styled({ style: { textColour: "yellow" } })]),
+      ).success,
+    );
+  });
+});

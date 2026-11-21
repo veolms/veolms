@@ -38,3 +38,18 @@
     padding: 0;
   }
 }
+
+/*
+ * Buttons and fields inside the editor take their size and weight from
+ * their own classes. The app-wide `button, input { font: inherit }` in
+ * foundation.css is outside any layer, so it beat every Tailwind size
+ * class (text-[12.5px], font-semibold) and the editor's controls all came
+ * out at 16px. `revert-layer` hands the font back to the layered rules
+ * (the classes, else Tailwind's own inherit), here only.
+ *
+ * Why plain CSS: an unlayered rule can only be undone by another
+ * unlayered rule; no utility class can do it.
+ */
+.site-editor :where(button, input, select, textarea) {
+  font: revert-layer;
+}

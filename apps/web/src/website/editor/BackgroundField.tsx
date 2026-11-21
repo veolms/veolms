@@ -176,7 +176,7 @@ export function BackgroundField({
             aria-checked={kind === option.value}
             onClick={() => choose(option.value)}
             className={cn(
-              "grid cursor-pointer gap-1 rounded-lg border bg-transparent p-1 text-center text-[11px] font-semibold transition-colors",
+              "grid min-w-0 cursor-pointer gap-1 rounded-lg border bg-transparent p-1 transition-colors",
               kind === option.value
                 ? "border-(--accent) text-(--text)"
                 : "border-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--muted) hover:text-(--text)",
@@ -187,7 +187,11 @@ export function BackgroundField({
               className="block aspect-[4/3] w-full rounded-md border border-[color-mix(in_srgb,var(--text)_10%,transparent)]"
               style={{ background: option.swatch }}
             />
-            {option.label}
+            {/* The size sits here, apart from cn(): it reads the colour
+                class text-(--text) as a size and would drop it. */}
+            <span className="block truncate text-center text-[11px] leading-tight font-semibold">
+              {option.label}
+            </span>
           </button>
         ))}
       </div>

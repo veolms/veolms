@@ -38,35 +38,25 @@ function maskFor(path: string, flip: boolean): string {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
+/**
+ * Shaped edges. A strip at the top or bottom of the section is painted in
+ * the edge colour (the page background unless the creator picks one) and
+ * cut to the shape, so the section's own background shows above or below
+ * the wave and the chosen colour beyond it.
+ */
 function dividerCss(): string[] {
-  const rules: string[] = [];
-  const kinds = Object.keys(DIVIDER_SVG);
   const h = "clamp(24px,4vw,56px)";
-  const solid = (from: string, to: string) =>
-    `linear-gradient(#000,#000) ${from}/100% calc(100% - ${to}) no-repeat`;
-  for (const top of ["", ...kinds]) {
-    for (const bottom of ["", ...kinds]) {
-      if (!top && !bottom) continue;
-      const layers: string[] = [];
-      if (top && bottom) {
-        layers.push(
-          `linear-gradient(#000,#000) center/100% calc(100% - 2 * ${h}) no-repeat`,
-        );
-      } else if (top) layers.push(solid("bottom", h));
-      else layers.push(solid("top", h));
-      if (top) {
-        layers.push(
-          `${maskFor(DIVIDER_SVG[top]!, false)} top/100% ${h} no-repeat`,
-        );
-      }
-      if (bottom) {
-        layers.push(
-          `${maskFor(DIVIDER_SVG[bottom]!, true)} bottom/100% ${h} no-repeat`,
-        );
-      }
-      const cls = `.vp-s${top ? `.vp-dt-${top}` : ":not([class*=vp-dt-])"}${bottom ? `.vp-db-${bottom}` : ":not([class*=vp-db-])"}`;
+  const rules: string[] = [];
+  for (const [kind, path] of Object.entries(DIVIDER_SVG)) {
+    for (const [edge, flip] of [
+      ["t", false],
+      ["b", true],
+    ] as const) {
+      // The section's part of the strip, taken out of a full strip: what is
+      // left is the part beyond the edge.
+      const mask = `linear-gradient(#000 0 0),${maskFor(path, flip)}`;
       rules.push(
-        `${cls}{-webkit-mask:${layers.join(",")};mask:${layers.join(",")}}`,
+        `.vp-d${edge}-${kind}>.vp-edge-${edge}{position:absolute;left:0;right:0;${edge === "t" ? "top" : "bottom"}:-1px;height:${h};z-index:1;pointer-events:none;background:var(--edge-${edge},var(--bg));-webkit-mask-image:${mask};-webkit-mask-size:100% 100%;-webkit-mask-repeat:no-repeat;-webkit-mask-composite:xor;mask-image:${mask};mask-size:100% 100%;mask-repeat:no-repeat;mask-composite:exclude}`,
       );
     }
   }
@@ -280,8 +270,24 @@ export function sectionLook(
     />`;
   }
   if (style.card) classes.push(`vp-cs-${style.card}`);
-  if (style.dividerTop) classes.push(`vp-dt-${style.dividerTop}`);
-  if (style.dividerBottom) classes.push(`vp-db-${style.dividerBottom}`);
+  if (style.dividerTop) {
+    classes.push(`vp-dt-${style.dividerTop}`);
+    if (style.dividerTopColour) {
+      variables.push(`--edge-t:${style.dividerTopColour}`);
+    }
+  }
+  if (style.dividerBottom) {
+    classes.push(`vp-db-${style.dividerBottom}`);
+    if (style.dividerBottomColour) {
+      variables.push(`--edge-b:${style.dividerBottomColour}`);
+    }
+  }
+  // Last, so it wins over what a background chose.
+  if (style.textColour) {
+    variables.push(
+      `--s-text:${style.textColour};--s-muted:color-mix(in srgb,${style.textColour} 78%,transparent)`,
+    );
+  }
   if (style.hover) classes.push(`vp-hv-${style.hover}`);
   if (style.animationDelay) {
     variables.push(`--anim-delay:${style.animationDelay}ms`);

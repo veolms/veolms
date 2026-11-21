@@ -129,7 +129,8 @@ export function EditorInspector({
         </button>
       </div>
 
-      <div className="px-4 pt-3">
+      {/* A line under the tabs: settings scroll up to it, not into them. */}
+      <div className="border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 pt-3 pb-3">
         <Segmented
           label="Settings"
           value={tab}

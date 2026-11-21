@@ -70,7 +70,7 @@ export function EditorSidePanel({
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="px-3 pt-3">
+      <div className="border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 pt-3 pb-3">
         <Segmented
           label="Panel"
           value={tab}

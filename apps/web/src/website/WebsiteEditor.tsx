@@ -761,7 +761,7 @@ function LoadedEditor({
       {/* The editor fills the shell's main area (siteEditor.css), as Chats
           does; on a phone it stops at the bottom navigation's top edge. */}
       <div
-        className="flex flex-col overflow-hidden bg-(--surface) min-[641px]:absolute min-[641px]:inset-0 max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:top-0 max-[640px]:bottom-[calc(58px+var(--app-viewport-safe-area-max-bottom,0px))]"
+        className="site-editor flex flex-col overflow-hidden bg-(--surface) min-[641px]:absolute min-[641px]:inset-0 max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:top-0 max-[640px]:bottom-[calc(58px+var(--app-viewport-safe-area-max-bottom,0px))]"
         {...{ [MOBILE_NAV_KEEP_ATTRIBUTE]: "" }}
       >
         <WebsiteEditorBar bar={bar} />

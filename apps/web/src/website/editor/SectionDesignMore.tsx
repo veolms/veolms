@@ -14,7 +14,32 @@ import { cn } from "../../lib/utils";
 import type { EditorDevice } from "./EditorCanvas";
 import { fieldLabelClasses, textInputClasses } from "./editorStyles";
 import { Segmented } from "./FieldControls";
+import { ColorChoice } from "../../marketing/MarketingControls";
 import { BackgroundField } from "./BackgroundField";
+
+/** Colours offered for what shows beyond a shaped edge. */
+const EDGE_COLOURS = [
+  "#FFFFFF",
+  "#F8FAFC",
+  "#0F172A",
+  "#111827",
+  "#FEF3C7",
+  "#E0F2FE",
+  "#6366F1",
+  "#F97316",
+] as const;
+
+/** Colours offered for a section's words. */
+const TEXT_COLOURS = [
+  "#FFFFFF",
+  "#F8FAFC",
+  "#111827",
+  "#334155",
+  "#FDE68A",
+  "#F97316",
+  "#6366F1",
+  "#0EA5E9",
+] as const;
 import type { PageEdit } from "./pageDocument";
 
 /** Sections whose items sit in a grid a phone or tablet can re-count. */
@@ -179,6 +204,25 @@ export function SectionDesignMore({
                 },
               },
             })
+          }
+        />
+      </Field>
+      <Field
+        label="Text colour"
+        onReset={
+          style.textColour
+            ? () => setStyle({ textColour: undefined })
+            : undefined
+        }
+      >
+        <ColorChoice
+          label="Words and headings"
+          value={style.textColour?.toUpperCase() ?? null}
+          options={TEXT_COLOURS}
+          defaultLabel="Automatic"
+          defaultColor="var(--text)"
+          onChange={(colour) =>
+            setStyle({ textColour: colour?.toLowerCase() ?? undefined })
           }
         />
       </Field>
@@ -388,6 +432,22 @@ export function SectionDesignMore({
                     })
                   }
                 />
+                {style[key] ? (
+                  <div className="mt-2.5">
+                    <ColorChoice
+                      label="Colour beyond the edge"
+                      value={style[`${key}Colour`]?.toUpperCase() ?? null}
+                      options={EDGE_COLOURS}
+                      defaultLabel="Page background"
+                      defaultColor="var(--canvas)"
+                      onChange={(colour) =>
+                        setStyle({
+                          [`${key}Colour`]: colour?.toLowerCase() ?? undefined,
+                        })
+                      }
+                    />
+                  </div>
+                ) : null}
               </Field>
             ))}
 
@@ -453,10 +513,8 @@ export function SectionDesignMore({
                 }}
               />
               <span
-                className={cn(
-                  "mt-1 block text-[12px]",
-                  anchorOk ? "text-(--muted)" : "text-rose-500",
-                )}
+                // Not cn(): it would read text-(--muted) as a size and drop text-[12px].
+                className={`mt-1 block text-[12px] ${anchorOk ? "text-(--muted)" : "text-rose-500"}`}
               >
                 {anchorOk
                   ? anchor

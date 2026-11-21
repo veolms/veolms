@@ -9,7 +9,7 @@ import { FileIcon as File } from "@phosphor-icons/react/File";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { PageHeading } from "../components/PageHeading";
-import { SegmentedChoice } from "../marketing/MarketingControls";
+import { PageTabs } from "../components/PageTabs";
 import type { NavigateTo } from "../routing/navigation";
 import { useWebsiteOverview } from "../services/website";
 import { surfaceClass } from "../workshops/workshopHelpers";
@@ -50,13 +50,19 @@ export default function WebsiteTemplates({
   );
   const groupOptions = useMemo(
     () => [
-      { value: "all" as GroupFilter, label: "All" },
-      ...SITE_TEMPLATE_GROUPS.filter((entry) =>
-        SITE_TEMPLATES.some((template) => template.group === entry.id),
-      ).map((entry) => ({
-        value: entry.id as GroupFilter,
-        label: entry.label,
-      })),
+      {
+        value: "all" as GroupFilter,
+        label: "All",
+        count: SITE_TEMPLATES.length,
+      },
+      ...SITE_TEMPLATE_GROUPS.flatMap((entry) => {
+        const count = SITE_TEMPLATES.filter(
+          (template) => template.group === entry.id,
+        ).length;
+        return count
+          ? [{ value: entry.id as GroupFilter, label: entry.label, count }]
+          : [];
+      }),
     ],
     [],
   );
@@ -90,16 +96,12 @@ export default function WebsiteTemplates({
         </Button>
       </header>
 
-      <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
-        <div className="w-max">
-          <SegmentedChoice
-            label="Show templates for"
-            value={group}
-            options={groupOptions}
-            onChange={setGroup}
-          />
-        </div>
-      </div>
+      <PageTabs
+        label="Show templates for"
+        value={group}
+        tabs={groupOptions}
+        onChange={setGroup}
+      />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start">
         <ul

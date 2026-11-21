@@ -61,7 +61,7 @@ export function frame(
     ${animation === "none" ? null : html` data-anim="${animation}"`}
     ${label ? html` aria-label="${label}"` : null}
   >
-    ${own.backdrop}
+    ${own.backdrop}${section.style?.dividerTop ? raw('<span class="vp-edge-t" aria-hidden="true"></span>') : null}${section.style?.dividerBottom ? raw('<span class="vp-edge-b" aria-hidden="true"></span>') : null}
     <div class="vp-wrap">${inner}</div>
   </section>`;
 }

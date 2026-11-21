@@ -321,6 +321,11 @@ function sectionSchemas(mode: CheckMode) {
     card: z.enum(SITE_SECTION_CARDS).optional(),
     dividerTop: z.enum(SITE_DIVIDERS).optional(),
     dividerBottom: z.enum(SITE_DIVIDERS).optional(),
+    /** What shows beyond a shaped edge; absent: the page background. */
+    dividerTopColour: hexColour.optional(),
+    dividerBottomColour: hexColour.optional(),
+    /** The section's own text colour; absent: the colours above choose. */
+    textColour: hexColour.optional(),
     hover: z.enum(SITE_HOVERS).optional(),
     animationDelay: z
       .union(SITE_DELAYS.map((value) => z.literal(value)))
