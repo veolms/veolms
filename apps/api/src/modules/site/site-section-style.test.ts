@@ -184,3 +184,31 @@ void describe("the creator's own brand", () => {
     }
   });
 });
+
+void describe("rich text and columns", () => {
+  void test("rich text marks become formatting, and words stay escaped", async () => {
+    const { inlineMarks } =
+      await import("../../../../../packages/site-render/src/sections/richtext.ts");
+    const out = inlineMarks(
+      "**Bold** and *soft* <b>x</b> [ok](https://a.example) [bad](javascript:alert(1))",
+    ).value;
+    assert.ok(out.includes("<strong>Bold</strong>"));
+    assert.ok(out.includes("<em>soft</em>"));
+    assert.ok(out.includes("&lt;b&gt;x&lt;/b&gt;"));
+    assert.ok(out.includes('href="https://a.example"'));
+    assert.ok(!out.includes("javascript:"));
+  });
+
+  void test("a Columns section draws each piece in its column", () => {
+    const section = newSection("columns", "coach");
+    assert.ok(sitePageDocumentSchema.safeParse(page([section])).success);
+    const { html } = renderSitePage({
+      document: page([section]),
+      look,
+      context,
+    });
+    assert.ok(html.includes("vp-cols"));
+    assert.ok(html.includes("Learn by doing"));
+    assert.ok(html.includes("<li>Real projects</li>"));
+  });
+});

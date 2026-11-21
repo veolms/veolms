@@ -116,26 +116,30 @@ function toSummary(row: repository.SitePageSummaryRow): SitePageSummary {
   };
 }
 
-/** Course ids a document picks by hand, which the newest list may lack. */
+/** Every course a link anywhere in `value` goes to. */
+function linkedCourseIds(value: unknown, ids: Set<string>) {
+  if (Array.isArray(value)) {
+    for (const item of value) linkedCourseIds(item, ids);
+  } else if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (record.kind === "course" && typeof record.courseId === "string") {
+      ids.add(record.courseId);
+    }
+    for (const inner of Object.values(record)) linkedCourseIds(inner, ids);
+  }
+}
+
+/**
+ * Course ids a document picks by hand or links to (from any button, in
+ * any section), which the newest list may lack.
+ */
 export function pickedCourseIds(document: SitePageDocument): string[] {
   const ids = new Set<string>();
   for (const section of document.sections) {
     if (section.type === "courses" && section.settings.source === "picked") {
       section.settings.courseIds.forEach((id) => ids.add(id));
     }
-    const buttons =
-      section.type === "hero"
-        ? [section.settings.primary, section.settings.secondary]
-        : section.type === "cta"
-          ? [section.settings.button]
-          : section.type === "links"
-            ? section.settings.items
-            : section.type === "footer"
-              ? section.settings.links
-              : [];
-    for (const item of buttons) {
-      if (item.link.kind === "course") ids.add(item.link.courseId);
-    }
+    linkedCourseIds(section.settings, ids);
   }
   return [...ids];
 }

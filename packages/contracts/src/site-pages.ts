@@ -182,7 +182,45 @@ export const SITE_SECTION_LAYOUTS = {
   gallery: ["grid", "masonry", "row"],
   text: ["narrow", "columns"],
   buybar: ["bar"],
+  instructor: ["card", "left", "right"],
+  social: ["row", "cards"],
+  richtext: ["narrow", "wide"],
+  columns: ["equal", "wide-left", "wide-right", "sidebar"],
 } as const;
+
+/** Places a social link can point to; the address is the creator's. */
+export const SITE_SOCIAL_NETWORKS = [
+  "youtube",
+  "instagram",
+  "x",
+  "linkedin",
+  "facebook",
+  "whatsapp",
+  "telegram",
+  "github",
+  "website",
+  "email",
+] as const;
+
+/** A block of rich text: words with **bold**, *italic* and [links](url). */
+export const SITE_RICH_BLOCKS = [
+  "paragraph",
+  "heading",
+  "list",
+  "quote",
+] as const;
+
+/** What one element of a Columns section is. */
+export const SITE_ELEMENT_KINDS = [
+  "heading",
+  "text",
+  "image",
+  "button",
+  "list",
+  "video",
+  "divider",
+  "spacer",
+] as const;
 
 export type SiteSectionType = keyof typeof SITE_SECTION_LAYOUTS;
 export const SITE_SECTION_TYPES = Object.keys(
@@ -463,6 +501,70 @@ function sectionSchemas(mode: CheckMode) {
       /** Paragraphs split by an empty line. */
       body: text(6000),
     }),
+    instructor: z.strictObject({
+      ...look,
+      name: requiredText(80),
+      /** "Senior engineer at a bank", "Yoga teacher since 2012". */
+      role: text(120),
+      bio: text(1500),
+      photo: image,
+      stats: items(
+        {
+          value: requiredText(16),
+          label: requiredText(60),
+        },
+        3,
+      ),
+      button,
+    }),
+    social: z.strictObject({
+      ...look,
+      heading: text(140),
+      items: items(
+        {
+          network: z.enum(SITE_SOCIAL_NETWORKS),
+          label: text(60),
+          link,
+        },
+        10,
+      ),
+    }),
+    richtext: z.strictObject({
+      ...look,
+      heading: text(140),
+      blocks: items(
+        {
+          kind: z.enum(SITE_RICH_BLOCKS),
+          /** Lists: one point per line. */
+          text: text(4000),
+        },
+        40,
+      ),
+    }),
+    columns: z.strictObject({
+      ...look,
+      heading: text(140),
+      intro: text(400),
+      columns: items(
+        {
+          elements: items(
+            {
+              kind: z.enum(SITE_ELEMENT_KINDS),
+              /** Heading, text, list (one point per line), button words. */
+              text: text(3000),
+              image,
+              button,
+              /** Where a video plays (YouTube, Vimeo, a free lesson). */
+              url: z.union([z.literal(""), href]),
+              ratio: z.enum(["auto", "1:1", "4:3", "16:9"]),
+              size: z.enum(["sm", "md", "lg"]),
+            },
+            12,
+          ),
+        },
+        4,
+      ),
+    }),
     buybar: z.strictObject({
       ...look,
       /** What is for sale: "React from zero". */
@@ -511,6 +613,10 @@ function sectionSchemas(mode: CheckMode) {
     section("gallery", settings.gallery),
     section("text", settings.text),
     section("buybar", settings.buybar),
+    section("instructor", settings.instructor),
+    section("social", settings.social),
+    section("richtext", settings.richtext),
+    section("columns", settings.columns),
   ]);
 
   const documentSchema = z

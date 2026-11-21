@@ -18,7 +18,12 @@ import { ShieldCheckIcon } from "@phosphor-icons/react/ShieldCheck";
 import { ShoppingCartIcon } from "@phosphor-icons/react/ShoppingCart";
 import { TextAlignLeftIcon } from "@phosphor-icons/react/TextAlignLeft";
 import { TimerIcon } from "@phosphor-icons/react/Timer";
+import { ArticleIcon } from "@phosphor-icons/react/Article";
+import { ChalkboardTeacherIcon } from "@phosphor-icons/react/ChalkboardTeacher";
+import { ColumnsIcon } from "@phosphor-icons/react/Columns";
+import { ShareNetworkIcon } from "@phosphor-icons/react/ShareNetwork";
 import type { SiteSectionType } from "@veolms/contracts";
+import { newItemId } from "@veolms/site-render";
 
 /**
  * What the editor knows about each section: its name, where it sits in the
@@ -66,7 +71,7 @@ export type FieldSpec =
       itemLabel: string;
       /** The field whose words name an item in the list. */
       titleKey: string;
-      fields: readonly FieldSpec[];
+      fields: readonly ConditionalField[];
       newItem: () => Record<string, unknown>;
       max: number;
     };
@@ -616,10 +621,246 @@ export const SECTION_CATALOG: Record<SiteSectionType, SectionMeta> = {
       button("button", "Button"),
     ],
   },
+  instructor: {
+    label: "Instructor",
+    description: "Who teaches: photo, name, role, story and a few numbers.",
+    group: "proof",
+    Icon: ChalkboardTeacherIcon,
+    fields: [
+      { kind: "text", key: "name", label: "Name", max: 80 },
+      { kind: "text", key: "role", label: "Role", max: 120 },
+      { kind: "textarea", key: "bio", label: "Story", rows: 5, max: 1500 },
+      { kind: "image", key: "photo", label: "Photo" },
+      {
+        kind: "list",
+        key: "stats",
+        label: "Numbers",
+        itemLabel: "Number",
+        titleKey: "label",
+        max: 3,
+        newItem: () => ({ value: "100+", label: "Something to count" }),
+        fields: [
+          { kind: "text", key: "value", label: "Number", max: 16 },
+          { kind: "text", key: "label", label: "What it counts", max: 60 },
+        ],
+      },
+      button("button", "Button"),
+    ],
+  },
+  social: {
+    label: "Social links",
+    description: "Where people can follow you: YouTube, Instagram and more.",
+    group: "end",
+    Icon: ShareNetworkIcon,
+    fields: [
+      { kind: "text", key: "heading", label: "Heading", max: 140 },
+      {
+        kind: "list",
+        key: "items",
+        label: "Links",
+        itemLabel: "Link",
+        titleKey: "network",
+        max: 10,
+        newItem: () => ({
+          network: "website",
+          label: "",
+          link: { kind: "url", href: "https://" },
+        }),
+        fields: [
+          {
+            kind: "choice",
+            key: "network",
+            label: "Where",
+            options: [
+              { value: "youtube", label: "YouTube" },
+              { value: "instagram", label: "Instagram" },
+              { value: "x", label: "X" },
+              { value: "linkedin", label: "LinkedIn" },
+              { value: "facebook", label: "Facebook" },
+              { value: "whatsapp", label: "WhatsApp" },
+              { value: "telegram", label: "Telegram" },
+              { value: "github", label: "GitHub" },
+              { value: "website", label: "Website" },
+              { value: "email", label: "Email" },
+            ],
+          },
+          {
+            kind: "text",
+            key: "label",
+            label: "Words on it (left empty: the name)",
+            max: 60,
+          },
+          { kind: "link", key: "link", label: "Goes to" },
+        ],
+      },
+    ],
+  },
+  richtext: {
+    label: "Rich text",
+    description: "Longer writing with headings, lists, quotes, bold and links.",
+    group: "content",
+    Icon: ArticleIcon,
+    fields: [
+      { kind: "text", key: "heading", label: "Heading", max: 140 },
+      {
+        kind: "list",
+        key: "blocks",
+        label: "Blocks",
+        itemLabel: "Block",
+        titleKey: "text",
+        max: 40,
+        newItem: () => ({ kind: "paragraph", text: "New paragraph." }),
+        fields: [
+          {
+            kind: "choice",
+            key: "kind",
+            label: "Kind",
+            options: [
+              { value: "paragraph", label: "Paragraph" },
+              { value: "heading", label: "Heading" },
+              { value: "list", label: "List" },
+              { value: "quote", label: "Quote" },
+            ],
+          },
+          {
+            kind: "textarea",
+            key: "text",
+            label:
+              "Words: **bold**, *italic*, [link](https://…); lists one point per line",
+            rows: 5,
+            max: 4000,
+          },
+        ],
+      },
+    ],
+  },
+  columns: {
+    label: "Columns",
+    description:
+      "Up to four columns of headings, words, pictures, buttons and lists.",
+    group: "content",
+    Icon: ColumnsIcon,
+    fields: [
+      { kind: "text", key: "heading", label: "Heading", max: 140 },
+      { kind: "textarea", key: "intro", label: "Introduction", max: 400 },
+      {
+        kind: "list",
+        key: "columns",
+        label: "Columns",
+        itemLabel: "Column",
+        // No words name a column: they are numbered.
+        titleKey: "title",
+        max: 4,
+        newItem: () => ({
+          elements: [{ id: newItemId(), ...newElement("text") }],
+        }),
+        fields: [
+          {
+            kind: "list",
+            key: "elements",
+            label: "In this column",
+            itemLabel: "Piece",
+            titleKey: "kind",
+            max: 12,
+            newItem: () => newElement("text"),
+            fields: [
+              {
+                kind: "choice",
+                key: "kind",
+                label: "Kind",
+                options: [
+                  { value: "heading", label: "Heading" },
+                  { value: "text", label: "Words" },
+                  { value: "image", label: "Picture" },
+                  { value: "button", label: "Button" },
+                  { value: "list", label: "List" },
+                  { value: "video", label: "Video" },
+                  { value: "divider", label: "Line" },
+                  { value: "spacer", label: "Space" },
+                ],
+              },
+              {
+                kind: "textarea",
+                key: "text",
+                label: "Words",
+                rows: 3,
+                max: 3000,
+                showIf: (values) =>
+                  ["heading", "text", "list", "video"].includes(
+                    String(values.kind),
+                  ),
+              },
+              {
+                kind: "image",
+                key: "image",
+                label: "Picture",
+                showIf: (values) =>
+                  values.kind === "image" || values.kind === "video",
+              },
+              {
+                kind: "choice",
+                key: "ratio",
+                label: "Shape",
+                options: [
+                  { value: "auto", label: "As it is" },
+                  { value: "1:1", label: "Square" },
+                  { value: "4:3", label: "4:3" },
+                  { value: "16:9", label: "Wide" },
+                ],
+                showIf: (values) => values.kind === "image",
+              },
+              {
+                kind: "button",
+                key: "button",
+                label: "Button",
+                showIf: (values) => values.kind === "button",
+              },
+              {
+                kind: "text",
+                key: "url",
+                label: "Video address",
+                max: 2000,
+                showIf: (values) => values.kind === "video",
+              },
+              {
+                kind: "choice",
+                key: "size",
+                label: "Size",
+                options: [
+                  { value: "sm", label: "Small" },
+                  { value: "md", label: "Medium" },
+                  { value: "lg", label: "Large" },
+                ],
+                showIf: (values) =>
+                  values.kind === "heading" || values.kind === "spacer",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
 };
+
+/** A new piece for a Columns section, with every field it may need. */
+function newElement(kind: string): Record<string, unknown> {
+  return {
+    kind,
+    text: kind === "heading" ? "A heading" : "A few words.",
+    image: { src: "", alt: "" },
+    button: { label: "", link: NO_LINK },
+    url: "",
+    ratio: "auto",
+    size: "md",
+  };
+}
 
 /** What each layout is called in the Design tab. */
 export const LAYOUT_LABELS: Record<string, string> = {
+  equal: "Equal columns",
+  "wide-left": "Wide left",
+  "wide-right": "Wide right",
+  sidebar: "With a side column",
   centered: "Centred",
   split: "Text and picture",
   banner: "Big banner",

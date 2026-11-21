@@ -28,6 +28,10 @@ import { stats } from "./sections/stats.ts";
 import { testimonials } from "./sections/testimonials.ts";
 import { text } from "./sections/text.ts";
 import { video } from "./sections/video.ts";
+import { columns } from "./sections/columns.ts";
+import { instructor } from "./sections/instructor.ts";
+import { richtext } from "./sections/richtext.ts";
+import { social } from "./sections/social.ts";
 import {
   BASE_CSS,
   MOTION_SCRIPT,
@@ -77,6 +81,10 @@ const RENDERERS: { [Type in SiteSectionType]: SectionRenderer<Type> } = {
   gallery,
   text,
   buybar,
+  instructor,
+  social,
+  richtext,
+  columns,
 };
 
 function renderSection(

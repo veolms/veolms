@@ -577,13 +577,19 @@ function ListField({
     });
   const drop = (itemId: string, beforeId: string | null) =>
     onChange((list: Values[]) => reorderForDrop(list, itemId, beforeId));
+  const titleField = field.fields.find((inner) => inner.key === field.titleKey);
+  const titleChoice = titleField?.kind === "choice" ? titleField : undefined;
   return (
     <div ref={rowsRef} className="grid gap-2">
       <span className={`${fieldLabelClasses} mb-0`}>
         {field.label} ({value.length})
       </span>
       {value.map((item, index) => {
-        const title = String(item[field.titleKey] ?? "").trim();
+        const raw = String(item[field.titleKey] ?? "").trim();
+        // A title taken from a choice shows that choice's words.
+        const title =
+          titleChoice?.options.find((option) => option.value === raw)?.label ??
+          raw;
         const itemId = String(item.id ?? index);
         const isOpen = open === itemId;
         return (

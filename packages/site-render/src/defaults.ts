@@ -17,15 +17,21 @@ const NO_IMAGE = { src: "", alt: "" };
  * Settings as written here: list items without their ids, which every new
  * section gets fresh (`newSection`).
  */
-export type SectionDefaultSettings<Type extends SiteSectionType> = {
-  [
-    Key in keyof SiteSectionSettings<Type>
-  ]: SiteSectionSettings<Type>[Key] extends readonly (infer Item)[]
-    ? Item extends { id: string }
-      ? Omit<Item, "id">[]
-      : SiteSectionSettings<Type>[Key]
-    : SiteSectionSettings<Type>[Key];
-};
+/** A value with every list item's `id` left out, at any depth. */
+type WithoutItemIds<Value> = Value extends readonly (infer Item)[]
+  ? WithoutItemIds<Item>[]
+  : Value extends { id: string }
+    ? {
+        [Key in keyof Value as Key extends "id" ? never : Key]: WithoutItemIds<
+          Value[Key]
+        >;
+      }
+    : Value extends object
+      ? { [Key in keyof Value]: WithoutItemIds<Value[Key]> }
+      : Value;
+
+export type SectionDefaultSettings<Type extends SiteSectionType> =
+  WithoutItemIds<SiteSectionSettings<Type>>;
 
 /** What a newly added section says before the creator changes it. */
 export const SECTION_DEFAULTS: {
@@ -236,6 +242,91 @@ export const SECTION_DEFAULTS: {
     heading: "",
     body: "Write anything here.\n\nLeave an empty line between paragraphs.",
   },
+  instructor: {
+    tone: "default",
+    spacing: "md",
+    name: "Your name",
+    role: "What you do, and for how long",
+    bio: "A few lines on who you are, what you have built and why you teach it.",
+    photo: NO_IMAGE,
+    stats: [
+      { value: "10+", label: "years of practice" },
+      { value: "5,000+", label: "students" },
+    ],
+    button: { label: "", link: NO_LINK },
+  },
+  social: {
+    tone: "muted",
+    spacing: "sm",
+    heading: "Follow along",
+    items: [
+      {
+        network: "youtube",
+        label: "",
+        link: { kind: "url", href: "https://www.youtube.com/" },
+      },
+      {
+        network: "instagram",
+        label: "",
+        link: { kind: "url", href: "https://www.instagram.com/" },
+      },
+    ],
+  },
+  richtext: {
+    tone: "default",
+    spacing: "md",
+    heading: "A few words",
+    blocks: [
+      {
+        kind: "paragraph",
+        text: "Write as much as you like here. Use **bold**, *italic* and [links](https://example.com) with these marks.",
+      },
+      { kind: "list", text: "One point per line\nAnother point" },
+    ],
+  },
+  columns: {
+    tone: "default",
+    spacing: "md",
+    heading: "",
+    intro: "",
+    columns: [
+      {
+        elements: [
+          {
+            kind: "heading",
+            text: "Learn by doing",
+            image: NO_IMAGE,
+            button: { label: "", link: NO_LINK },
+            url: "",
+            ratio: "auto",
+            size: "md",
+          },
+          {
+            kind: "text",
+            text: "Each lesson ends with something you build yourself.",
+            image: NO_IMAGE,
+            button: { label: "", link: NO_LINK },
+            url: "",
+            ratio: "auto",
+            size: "md",
+          },
+        ],
+      },
+      {
+        elements: [
+          {
+            kind: "list",
+            text: "Short videos\nReal projects\nHelp when you are stuck",
+            image: NO_IMAGE,
+            button: { label: "", link: NO_LINK },
+            url: "",
+            ratio: "auto",
+            size: "md",
+          },
+        ],
+      },
+    ],
+  },
   buybar: {
     tone: "inverse",
     spacing: "sm",
@@ -271,10 +362,13 @@ export function withItemIds<Settings extends object>(
   for (const [key, value] of Object.entries(settings)) {
     result[key] = Array.isArray(value)
       ? value.map((item: unknown) =>
-          typeof item === "object" &&
-          item !== null &&
-          typeof (item as { id?: unknown }).id !== "string"
-            ? { id: newItemId(), ...item }
+          typeof item === "object" && item !== null
+            ? withItemIds({
+                ...(typeof (item as { id?: unknown }).id === "string"
+                  ? {}
+                  : { id: newItemId() }),
+                ...item,
+              })
             : item,
         )
       : value;
