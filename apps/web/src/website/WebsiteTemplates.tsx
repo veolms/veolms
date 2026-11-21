@@ -40,6 +40,11 @@ export default function WebsiteTemplates({
   const [group, setGroup] = useState<GroupFilter>("all");
   const [selected, setSelected] = useState<SiteTemplate>(SITE_TEMPLATES[0]!);
   const [start, setStart] = useState<NewPageStart | null>(null);
+  // Seen in light or dark, whatever this computer is set to.
+  const [mode, setMode] = useState<"light" | "dark" | null>(null);
+  const siteLook = overview.data?.look;
+  const previewMode =
+    mode ?? (siteLook?.colourMode === "dark" ? "dark" : "light");
   const previewRef = useRef<HTMLDivElement>(null);
   const shown = useMemo(
     () =>
@@ -154,17 +159,28 @@ export default function WebsiteTemplates({
                 sections.
               </p>
             </div>
-            <Button
-              onClick={() =>
-                setStart({
-                  templateId: selected.id,
-                  name: selected.name,
-                  pageType: selected.pageType,
-                })
-              }
-            >
-              Use this template
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <PageTabs
+                label="Preview in"
+                value={previewMode}
+                tabs={[
+                  { value: "light", label: "Light" },
+                  { value: "dark", label: "Dark" },
+                ]}
+                onChange={setMode}
+              />
+              <Button
+                onClick={() =>
+                  setStart({
+                    templateId: selected.id,
+                    name: selected.name,
+                    pageType: selected.pageType,
+                  })
+                }
+              >
+                Use this template
+              </Button>
+            </div>
           </div>
           {overview.data ? (
             <Suspense
@@ -175,7 +191,10 @@ export default function WebsiteTemplates({
                 />
               }
             >
-              <TemplatePreview template={selected} look={overview.data.look} />
+              <TemplatePreview
+                template={selected}
+                look={{ ...overview.data.look, colourMode: previewMode }}
+              />
             </Suspense>
           ) : (
             <CenteredLoadingSpinner

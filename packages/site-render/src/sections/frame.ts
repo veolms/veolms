@@ -11,6 +11,7 @@ import type {
 } from "@veolms/contracts";
 import type { SiteRenderContext } from "../context.ts";
 import { imageSrcSet } from "../images.ts";
+import { sampleImage } from "../samples.ts";
 import { sectionLook } from "../section-style.ts";
 import { html, raw, type Html } from "../html.ts";
 
@@ -95,7 +96,15 @@ export function image(
   },
   context: Pick<SiteRenderContext, "imageUrl">,
 ): Html | null {
-  if (!value.src) return null;
+  if (!value.src) {
+    return value.sample
+      ? sampleImage(
+          value.sample,
+          options.className,
+          value.alt || "Sample picture",
+        )
+      : null;
+  }
   const srcset = options.srcset ?? imageSrcSet(value, context);
   const sizes = options.sizes ?? `(max-width: 719px) 100vw, ${options.width}px`;
   return html`<img

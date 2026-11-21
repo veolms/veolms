@@ -106,7 +106,7 @@ const SECTION_STYLE_RULES: readonly string[] = [
   ".vp-bg-g3{background:radial-gradient(circle at 20% 10%,color-mix(in srgb,var(--accent) 22%,var(--bg)),var(--bg) 60%)}",
   ".vp-bg-g4{background:linear-gradient(135deg,var(--inverse-bg),color-mix(in srgb,var(--accent) 35%,var(--inverse-bg)));--s-text:var(--inverse-text);--s-muted:var(--inverse-muted);--s-card:color-mix(in srgb,var(--inverse-text) 8%,transparent);--s-border:color-mix(in srgb,var(--inverse-text) 20%,transparent);--s-accent:var(--accent)}",
   ".vp-bg-g5{background:linear-gradient(90deg,var(--soft),var(--surface),var(--soft))}",
-  ".vp-bg-g6{background:conic-gradient(from 210deg at 70% 30%,color-mix(in srgb,var(--accent) 30%,var(--bg)),var(--bg),color-mix(in srgb,var(--accent) 18%,var(--bg)),var(--bg))}",
+  ".vp-bg-g6{background:conic-gradient(from 210deg at 70% 30%,color-mix(in srgb,var(--accent) 30%,var(--bg)),var(--bg),color-mix(in srgb,var(--accent) 18%,var(--bg)),var(--bg),color-mix(in srgb,var(--accent) 30%,var(--bg)))}",
   ".vp-bg-colour{background:var(--s-bg)}",
   // A creator's own gradient: its colours come in as checked #rrggbb.
   ".vp-bg-blend{background:linear-gradient(var(--bg-angle,135deg),var(--bg-a),var(--bg-b))}",

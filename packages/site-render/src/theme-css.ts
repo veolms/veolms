@@ -144,6 +144,7 @@ export function siteAttributes(look: SiteLook): Record<string, string> {
 
 /** What every page needs, whatever its sections. */
 export const BASE_CSS = `
+.vp-sample{display:block;overflow:hidden}
 .vp-site{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:1rem;line-height:1.6;-webkit-text-size-adjust:100%;text-rendering:optimizeLegibility;--ease:cubic-bezier(.16,1,.3,1)}
 .vp-site *,.vp-site *::before,.vp-site *::after{box-sizing:border-box}
 .vp-site img{max-width:100%}

@@ -125,6 +125,18 @@ export const SITE_DELAYS = [0, 100, 200, 300] as const;
 export const SITE_OVERLAYS = [0, 20, 40, 60, 80] as const;
 /** Ready gradients, drawn from the theme's own colours. */
 export const SITE_GRADIENTS = [1, 2, 3, 4, 5, 6] as const;
+/** Sample pictures templates start with (site-render/samples.ts). */
+export const SITE_SAMPLE_IMAGES = [
+  "portrait",
+  "learner",
+  "device",
+  "workspace",
+  "guide",
+  "team",
+  "video",
+] as const;
+export type SiteSampleImage = (typeof SITE_SAMPLE_IMAGES)[number];
+
 /** Directions a creator's own gradient can run, in degrees. */
 export const SITE_GRADIENT_ANGLES = [
   0, 45, 90, 135, 180, 225, 270, 315,
@@ -291,6 +303,8 @@ function sectionSchemas(mode: CheckMode) {
     assetId: z.uuid().optional(),
     width: z.number().int().positive().max(20_000).optional(),
     height: z.number().int().positive().max(20_000).optional(),
+    /** A sample picture drawn in the theme's colours until one is added. */
+    sample: z.enum(SITE_SAMPLE_IMAGES).optional(),
   });
   /** A list of items, each with its own id. */
   const items = <Shape extends z.core.$ZodLooseShape>(

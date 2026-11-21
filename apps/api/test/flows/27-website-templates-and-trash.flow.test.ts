@@ -90,11 +90,14 @@ test.after(async () => {
 
 test("a page made from a template holds the template's sections", async () => {
   const page = await newPage(address("tpl"), "sales-short");
+  // The same sections, in the same order and layouts, as the template.
+  const { templateSections, siteTemplate } =
+    await import("@veolms/site-render");
+  const expected = templateSections(siteTemplate("sales-short")!, "coach");
   assert.deepEqual(
-    page.document.sections.map((section) => section.type),
-    ["hero", "features", "pricing", "guarantee", "faq", "footer"],
+    page.document.sections.map((section) => [section.type, section.layout]),
+    expected.map((section) => [section.type, section.layout]),
   );
-  assert.equal(page.document.sections[2]!.layout, "single");
 
   const unknown = await admin.post("/v1/site/pages", {
     title: "Nope",

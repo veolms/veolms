@@ -12,8 +12,11 @@ import { html, type Html } from "./html.ts";
  * so the preview and the live page come out of the same code.
  */
 export interface SiteRenderContext {
-  /** "editor" shows placeholders for empty or hidden sections. */
-  mode: "live" | "editor";
+  /**
+   * "editor" shows placeholders for empty or hidden sections; "template"
+   * draws a template as it will look, its sample quotes included.
+   */
+  mode: "live" | "editor" | "template";
   academyName: string;
   year: number;
   /** Published courses by id, for picked course grids and course links. */

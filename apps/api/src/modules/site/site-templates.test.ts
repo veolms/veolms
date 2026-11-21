@@ -105,3 +105,27 @@ void describe("section presets", () => {
     }
   });
 });
+
+void describe("sample pictures and words in templates", () => {
+  const template = SITE_TEMPLATES.find((entry) => entry.id === "sales-long")!;
+  const document = templatePage(template, "Sales", "coach");
+  const look: SiteLook = { themeId: "coach", colourMode: "light" };
+
+  void test("an empty picture with a sample draws it, in the theme's colours", () => {
+    const { html } = renderSitePage({ document, look, context });
+    assert.ok(html.includes('class="vp-hero-img vp-sample"'));
+    assert.ok(html.includes("var(--s-accent)"));
+  });
+
+  void test("sample quotes show in a template preview, never on a live page", () => {
+    const live = renderSitePage({ document, look, context }).html;
+    assert.ok(!live.includes("They were stuck too."));
+    const preview = renderSitePage({
+      document,
+      look,
+      context: { ...context, mode: "template" },
+    }).html;
+    assert.ok(preview.includes("They were stuck too."));
+    assert.ok(preview.includes("vp-quote-avatar"));
+  });
+});

@@ -2,12 +2,21 @@ import { editorNote } from "../context.ts";
 import { html, lines } from "../html.ts";
 import { frame, header, type SectionRenderer } from "./frame.ts";
 
+/** One or two letters for a quote's round avatar. */
+function initials(name: string): string {
+  const parts = name.trim().split(/s+/u);
+  return (
+    (parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")
+  ).toUpperCase();
+}
+
 export const testimonials: SectionRenderer<"testimonials"> = {
   css: `
 .vp-quotes{list-style:none;margin:0;padding:0;display:grid;gap:20px}
 .vp-quote{margin:0;padding:24px;display:flex;flex-direction:column;gap:16px}
 .vp-quote blockquote{margin:0;font-size:1.02rem}
-.vp-quote figcaption{color:var(--s-muted);font-size:.92rem}
+.vp-quote figcaption{color:var(--s-muted);font-size:.92rem;display:flex;align-items:center;gap:12px}
+.vp-quote-avatar{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:color-mix(in srgb,var(--s-accent) 18%,var(--s-card));color:var(--s-accent);font-weight:700;font-size:.9rem;letter-spacing:.02em}
 .vp-quote figcaption strong{color:var(--s-text);display:block}
 @media (min-width:760px){.vp-testimonials--grid .vp-quotes{grid-template-columns:repeat(2,1fr)}}
 @media (min-width:1080px){.vp-testimonials--grid .vp-quotes{grid-template-columns:repeat(3,1fr)}}
@@ -29,12 +38,22 @@ export const testimonials: SectionRenderer<"testimonials"> = {
 `,
   render(section, context) {
     const { settings } = section;
-    if (!settings.confirmedReal || settings.items.length === 0) {
+    // Unconfirmed words: shown in the editor (marked as samples), never live.
+    const unconfirmed =
+      !settings.confirmedReal && settings.items.length > 0
+        ? editorNote(
+            context,
+            "Sample words. Visitors see this once you replace them with real students' words and confirm.",
+          )
+        : null;
+    const showSamples = context.mode === "template";
+    if (
+      settings.items.length === 0 ||
+      (!settings.confirmedReal && !unconfirmed && !showSamples)
+    ) {
       const note = editorNote(
         context,
-        settings.items.length === 0
-          ? "Add a student's words to show this section."
-          : "Visitors see this once you confirm these are real students' words.",
+        "Add a student's words to show this section.",
       );
       return note
         ? frame(
@@ -50,7 +69,11 @@ export const testimonials: SectionRenderer<"testimonials"> = {
         html`<li>
           <figure class="vp-quote vp-card">
             <blockquote>${lines(item.quote)}</blockquote>
-            <figcaption><strong>${item.name}</strong>${item.detail}</figcaption>
+            <figcaption>
+              <span class="vp-quote-avatar" aria-hidden="true"
+                >${initials(item.name)}</span
+              ><span><strong>${item.name}</strong>${item.detail}</span>
+            </figcaption>
           </figure>
         </li>`,
     );
@@ -59,7 +82,7 @@ export const testimonials: SectionRenderer<"testimonials"> = {
       settings,
       context,
       section.layout === "marquee"
-        ? html`${header(settings.heading)}
+        ? html`${header(settings.heading)}${unconfirmed}
             <div class="vp-quote-marquee">
               <div class="vp-quote-track">
                 <ul class="vp-quotes">
@@ -70,7 +93,7 @@ export const testimonials: SectionRenderer<"testimonials"> = {
                 </ul>
               </div>
             </div>`
-        : html`${header(settings.heading)}
+        : html`${header(settings.heading)}${unconfirmed}
             <ul class="vp-quotes">
               ${items}
             </ul>`,

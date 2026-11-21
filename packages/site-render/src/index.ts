@@ -201,7 +201,11 @@ export function renderSitePage(input: {
   const styleClasses = new Set<string>();
   const courseIds = new Set<string>();
   for (const section of orderSections(document.sections)) {
-    const rendered = renderSection(section, { ...context, mode: "live" });
+    // As visitors see it; a template preview also shows its sample quotes.
+    const rendered = renderSection(section, {
+      ...context,
+      mode: context.mode === "template" ? "template" : "live",
+    });
     if (!rendered) continue;
     types.add(section.type);
     for (const name of sectionLook(section).classes) styleClasses.add(name);

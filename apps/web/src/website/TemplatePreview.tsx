@@ -30,11 +30,15 @@ export default function TemplatePreview({
   const academyName = brand.data?.name ?? "Your academy";
   const courses = courseCards.data?.courses;
   const html = useMemo(() => {
-    const context = editorRenderContext({
-      academyName,
-      courses: courses ?? [],
-      pages: [],
-    });
+    // "template": as visitors will see it, with its sample quotes.
+    const context = {
+      ...editorRenderContext({
+        academyName,
+        courses: courses ?? [],
+        pages: [],
+      }),
+      mode: "template" as const,
+    };
     const document = templatePage(template, template.name, look.themeId);
     // A picture of the page: no scroll bar at the side of it.
     return renderSitePage({ document, look, context }).html.replace(

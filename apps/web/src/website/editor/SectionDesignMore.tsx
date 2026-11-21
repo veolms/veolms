@@ -68,7 +68,7 @@ const GRADIENT_SWATCH: Record<number, string> = {
   3: "radial-gradient(circle at 20% 10%,color-mix(in srgb,var(--accent) 30%,var(--surface)),var(--surface) 70%)",
   4: "linear-gradient(135deg,#0f172a,color-mix(in srgb,var(--accent) 40%,#0f172a))",
   5: "linear-gradient(90deg,color-mix(in srgb,var(--accent) 14%,var(--surface)),var(--surface),color-mix(in srgb,var(--accent) 14%,var(--surface)))",
-  6: "conic-gradient(from 210deg at 70% 30%,color-mix(in srgb,var(--accent) 34%,var(--surface)),var(--surface),color-mix(in srgb,var(--accent) 20%,var(--surface)),var(--surface))",
+  6: "conic-gradient(from 210deg at 70% 30%,color-mix(in srgb,var(--accent) 34%,var(--surface)),var(--surface),color-mix(in srgb,var(--accent) 20%,var(--surface)),var(--surface),color-mix(in srgb,var(--accent) 34%,var(--surface)))",
 };
 
 function Field({

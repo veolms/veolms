@@ -10,7 +10,7 @@ export const stats: SectionRenderer<"stats"> = {
   css: `
 .vp-stat-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,1fr);gap:clamp(16px,3vw,28px)}
 @media (min-width:860px){.vp-stat-list{grid-template-columns:repeat(var(--n,4),1fr)}}
-.vp-stat-value{display:block;font-family:var(--font-heading);font-weight:var(--heading-weight);letter-spacing:var(--heading-tracking);font-size:calc(clamp(2rem,5vw,3.2rem)*var(--hs));line-height:1.05;color:var(--s-accent);font-variant-numeric:tabular-nums}
+.vp-stat-value{display:block;font-family:var(--font-heading);font-weight:var(--heading-weight);letter-spacing:var(--heading-tracking);font-size:calc(clamp(1.75rem,3.6vw,2.6rem)*var(--hs));line-height:1.05;color:var(--s-accent);font-variant-numeric:tabular-nums}
 .vp-stat-label{display:block;margin-top:8px;color:var(--s-muted);font-weight:600}
 .vp-stats--inline .vp-stat{text-align:center}
 .vp-stats--cards .vp-stat{padding:clamp(18px,3vw,28px)}
