@@ -1,4 +1,5 @@
 import type { SiteLook, SiteSection } from "@veolms/contracts";
+import { siteFontUrl } from "../websiteHelpers";
 import {
   escapeHtml,
   orderSections,
@@ -510,7 +511,10 @@ export function EditorCanvas({
   }, [ready]);
 
   // The theme's styles: written again only when the look changes.
-  const css = useMemo(() => siteCss(look), [look]);
+  const css = useMemo(
+    () => siteCss(look, undefined, undefined, siteFontUrl),
+    [look],
+  );
   const attributes = useMemo(() => siteAttributes(look), [look]);
   useEffect(() => {
     const frameDocument = frameRef.current?.contentDocument;

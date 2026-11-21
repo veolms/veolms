@@ -949,10 +949,30 @@ export const SITE_CORNERS = ["none", "sm", "md", "lg"] as const;
  * highlights; the words on it turn light or dark to stay readable), the
  * shape of buttons and how round corners are. Left out, the theme decides.
  */
+/** Fonts a site can choose, served from our own address (site-render/fonts.ts). */
+export const SITE_FONT_IDS = [
+  "inter",
+  "poppins",
+  "plus-jakarta-sans",
+  "dm-sans",
+  "manrope",
+  "outfit",
+  "montserrat",
+  "nunito",
+  "space-grotesk",
+  "playfair-display",
+  "lora",
+  "fraunces",
+] as const;
+export type SiteFontId = (typeof SITE_FONT_IDS)[number];
+
 export const siteBrandSchema = z.strictObject({
   colour: z.string().trim().toLowerCase().regex(SITE_HEX_COLOUR).optional(),
   buttonShape: z.enum(SITE_BUTTON_SHAPES).optional(),
   corners: z.enum(SITE_CORNERS).optional(),
+  /** Left out: the theme's own fonts. */
+  headingFont: z.enum(SITE_FONT_IDS).optional(),
+  bodyFont: z.enum(SITE_FONT_IDS).optional(),
 });
 export type SiteBrand = z.infer<typeof siteBrandSchema>;
 

@@ -423,3 +423,38 @@ void describe("edge colours and own text colour", () => {
     );
   });
 });
+
+void describe("the site's own fonts", () => {
+  void test("chosen fonts load from our own address, the heading one first", () => {
+    const html = renderSitePage({
+      document: page([newSection("hero", "coach")]),
+      look: {
+        ...look,
+        brand: { headingFont: "playfair-display", bodyFont: "inter" },
+      },
+      context: { ...context, fontUrl: (file) => `../fonts/${file}` },
+    }).html;
+    assert.ok(
+      html.includes(
+        'rel="preload" as="font" type="font/woff2" href="../fonts/playfair-display-latin-wght-normal.woff2"',
+      ),
+    );
+    assert.ok(html.includes("url('../fonts/inter-latin-wght-normal.woff2')"));
+    assert.ok(html.includes("--font-heading:'Playfair Display Variable'"));
+  });
+
+  void test("without a choice, no font is downloaded", () => {
+    const html = renderSitePage({
+      document: page([newSection("hero", "coach")]),
+      look,
+      context: { ...context, fontUrl: (file) => `../fonts/${file}` },
+    }).html;
+    assert.ok(!html.includes("@font-face"));
+    assert.ok(
+      !siteLookSchema.safeParse({
+        ...look,
+        brand: { headingFont: "comic-sans" },
+      }).success,
+    );
+  });
+});

@@ -74,6 +74,24 @@ const siteRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.get(
+    "/site/fonts/:file",
+    {
+      config: { rateLimit: { max: 600, timeWindow: "1 minute" } },
+      schema: {
+        operationId: "showSiteFont",
+        tags: TAGS,
+        summary: "A font file a website uses",
+        description:
+          "One of the fonts a site can choose, as WOFF2, cached for a year. Public.",
+        params: z.strictObject({
+          file: z.string().regex(/^[a-z0-9-]{1,80}.woff2$/u),
+        }),
+      },
+    },
+    controller.showFont,
+  );
+
+  app.get(
     "/site",
     {
       preHandler: canRead,

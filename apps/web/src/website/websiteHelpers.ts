@@ -11,6 +11,11 @@ export const WEBSITE_NEW_PATH = `${WEBSITE_PATH}/new`;
 export const websitePagePath = (pageId: string) =>
   `${WEBSITE_PATH}/pages/${pageId}`;
 
+/** A font file the site's pages use, served by the API. */
+export function siteFontUrl(file: string): string {
+  return getApiRequestUrl(`/site/fonts/${encodeURIComponent(file)}`);
+}
+
 /** The live page's full address, served by the API for now. */
 export function livePageUrl(page: Pick<SitePageSummary, "livePath">) {
   return page.livePath ? getApiRequestUrl(page.livePath) : null;
@@ -76,6 +81,7 @@ export function editorRenderContext(input: {
     courses: new Map(input.courses.map((course) => [course.id, course])),
     latestCourses: input.courses,
     pageSlugs: new Map(input.pages.map((page) => [page.id, page.slug])),
+    fontUrl: siteFontUrl,
     // The same CDN copies the live page offers.
     imageUrl: (assetId, width) =>
       getCourseThumbnailCdnUrl(assetId, width) ?? null,

@@ -7,7 +7,10 @@ import type {
 } from "@veolms/contracts";
 import { createHash } from "node:crypto";
 
-import { MOTION_SCRIPT } from "@veolms/site-render";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+
+import { MOTION_SCRIPT, fontFilePackage } from "@veolms/site-render";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { SiteService } from "./site.service.ts";
 
@@ -25,6 +28,8 @@ export const LIVE_PAGE_CSP = [
   `script-src 'sha256-${createHash("sha256").update(MOTION_SCRIPT).digest("base64")}'`,
   "style-src 'unsafe-inline'",
   "img-src 'self' https: data:",
+  // The site's chosen fonts, served by this API (GET /site/fonts/:file).
+  "font-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'self'",
@@ -40,6 +45,21 @@ function alreadyHeld(header: string | string[] | undefined, etag: string) {
     .split(",")
     .map((value) => value.trim().replace(/^W\//u, ""))
     .some((value) => value === etag || value === "*");
+}
+
+/** Font files read once and kept: twelve fonts, a few hundred KB in all. */
+const fontFiles = new Map<string, Promise<Buffer>>();
+
+function fontFile(pkg: string, file: string): Promise<Buffer> {
+  let loaded = fontFiles.get(file);
+  if (!loaded) {
+    loaded = readFile(
+      fileURLToPath(import.meta.resolve(`${pkg}/files/${file}`)),
+    );
+    loaded.catch(() => fontFiles.delete(file));
+    fontFiles.set(file, loaded);
+  }
+  return loaded;
 }
 
 export function createSiteController({ service }: { service: SiteService }) {
@@ -112,6 +132,29 @@ export function createSiteController({ service }: { service: SiteService }) {
     listDeletedPages: async () => await service.listDeletedPages(),
     restoreDeletedPage: async (request: PageRequest) =>
       await service.restoreDeletedPage(request.params.pageId),
+    /**
+     * A font a site chose, by its file name. Only names in the site-render
+     * font list are served, so no other file can be read this way.
+     */
+    showFont: async (
+      request: FastifyRequest<{ Params: { file: string } }>,
+      reply: FastifyReply,
+    ) => {
+      const pkg = fontFilePackage(request.params.file);
+      if (!pkg) {
+        return reply.code(404).header("Cache-Control", "no-store").send();
+      }
+      const body = await fontFile(pkg, request.params.file);
+      return (
+        reply
+          .type("font/woff2")
+          .header("Cache-Control", "public, max-age=31536000, immutable")
+          // The editor (another address) previews pages with these fonts.
+          .header("Access-Control-Allow-Origin", "*")
+          .header("Cross-Origin-Resource-Policy", "cross-origin")
+          .send(body)
+      );
+    },
     showLivePage: async (
       request: FastifyRequest<{ Params: { slug: string } }>,
       reply: FastifyReply,

@@ -1,3 +1,4 @@
+import { siteFont } from "./fonts.ts";
 import type {
   SiteBrand,
   SiteLook,
@@ -72,6 +73,12 @@ function brandCss(brand: SiteBrand | undefined): string[] {
     shared.push(`--btn-radius:${BRAND_BUTTON_RADIUS[brand.buttonShape]}`);
   }
   if (brand.corners) shared.push(`--radius:${BRAND_CORNERS[brand.corners]}`);
+  const heading = siteFont(brand.headingFont);
+  const body = siteFont(brand.bodyFont);
+  if (heading) shared.push(`--font-heading:${heading.stack}`);
+  if (body) {
+    shared.push(`--font-body:${body.stack}`, `--font-eyebrow:${body.stack}`);
+  }
   const colour = brand.colour;
   const accent = colour
     ? [

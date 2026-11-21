@@ -18,7 +18,24 @@ import {
   textInputClasses,
 } from "./editorStyles";
 import { ApplyTemplate } from "./ApplyTemplate";
+import { ColorChoice } from "../../marketing/MarketingControls";
 import { EditorAddPanel } from "./EditorAddPanel";
+import { FontPicker } from "./FontPicker";
+
+/** Brand colours offered first; any other is one click away. */
+const BRAND_COLOURS = [
+  "#6366F1",
+  "#2563EB",
+  "#0EA5E9",
+  "#14B8A6",
+  "#22C55E",
+  "#EAB308",
+  "#F97316",
+  "#EF4444",
+  "#EC4899",
+  "#8B5CF6",
+  "#0F172A",
+] as const;
 import { Segmented } from "./FieldControls";
 import { indexForDrop, startListDrag } from "./listDrag";
 import type { EditablePage, PageEdit } from "./pageDocument";
@@ -369,31 +386,23 @@ function BrandFields({
           stay readable.
         </p>
       </div>
-      <div className="flex items-center gap-3">
-        <input
-          type="color"
-          aria-label="Brand colour"
-          value={brand.colour ?? "#6366f1"}
-          onChange={(event) =>
-            onLook(
-              withBrand(look, { colour: event.target.value.toLowerCase() }),
-            )
-          }
-          className="size-10 cursor-pointer rounded-lg border-none bg-transparent p-0"
-        />
-        <span className="flex-1 text-[13px] text-(--text)">
-          {brand.colour ? `Brand colour ${brand.colour}` : "Theme's colour"}
-        </span>
-        {brand.colour ? (
-          <button
-            type="button"
-            onClick={() => onLook(withBrand(look, { colour: undefined }))}
-            className="cursor-pointer border-none bg-transparent p-0 text-[12px] font-semibold text-(--muted) underline hover:text-(--text)"
-          >
-            Use the theme’s
-          </button>
-        ) : null}
-      </div>
+      <ColorChoice
+        label="Brand colour"
+        value={brand.colour?.toUpperCase() ?? null}
+        options={BRAND_COLOURS}
+        defaultLabel="Theme's colour"
+        defaultColor="var(--accent)"
+        onChange={(colour) =>
+          onLook(
+            withBrand(look, { colour: colour?.toLowerCase() ?? undefined }),
+          )
+        }
+      />
+      <FontPicker
+        heading={brand.headingFont}
+        body={brand.bodyFont}
+        onChange={(fonts) => onLook(withBrand(look, fonts))}
+      />
       <div>
         <span className={fieldLabelClasses}>Buttons</span>
         <Segmented

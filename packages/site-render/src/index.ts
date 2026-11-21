@@ -1,3 +1,4 @@
+import { brandFonts, fontFaceCss } from "./fonts.ts";
 import {
   SITE_THEMES,
   type SiteLook,
@@ -46,6 +47,14 @@ export type { SiteRenderContext } from "./context.ts";
 export { resolveLink } from "./context.ts";
 export { escapeHtml } from "./html.ts";
 export { SITE_IMAGE_WIDTHS, imageSrcSet } from "./images.ts";
+export {
+  SITE_FONTS,
+  brandFonts,
+  fontFaceCss,
+  fontFilePackage,
+  siteFont,
+  type SiteFont,
+} from "./fonts.ts";
 export {
   SECTION_DEFAULTS,
   newItemId,
@@ -146,10 +155,13 @@ export function siteCss(
   types?: Iterable<SiteSectionType>,
   /** The design classes the page's sections use; all of them when left out. */
   styleClasses?: ReadonlySet<string>,
+  /** Where the brand's font files are served; without it, none load. */
+  fontUrl?: (file: string) => string,
 ): string {
   const used = new Set(types ?? (Object.keys(RENDERERS) as SiteSectionType[]));
   const sectionCss = [...used].sort().map((type) => RENDERERS[type].css.trim());
   return [
+    fontUrl ? fontFaceCss(brandFonts(look.brand), fontUrl) : "",
     themeCss(SITE_THEMES[look.themeId], look.brand),
     BASE_CSS.trim(),
     sectionStyleCss(styleClasses),
@@ -214,6 +226,12 @@ export function renderSitePage(input: {
   const attributes = Object.entries(siteAttributes(look))
     .map(([name, value]) => `${name}="${value}"`)
     .join(" ");
+  // The heading font is in view first: fetched with the page, not after.
+  const headingFile = brandFonts(look.brand)[0]?.faces.find(
+    (face) => face.weight === "700" || face.weight.includes(" "),
+  )?.file;
+  const preloadFont =
+    headingFile && context.fontUrl ? context.fontUrl(headingFile) : null;
   const page = html`<!doctype html>
     <html lang="en">
       <head>
@@ -230,8 +248,9 @@ export function renderSitePage(input: {
           content="${look.colourMode === "system" ? "light dark" : look.colourMode}"
         />
         <meta name="theme-color" content="${themeColour}" />
+        ${preloadFont ? html`<link rel="preload" as="font" type="font/woff2" href="${preloadFont}" crossorigin />` : null}
         <style>
-          ${raw(siteCss(look, types, styleClasses))}
+          ${raw(siteCss(look, types, styleClasses, context.fontUrl))}
         </style>
       </head>
       <body class="vp-site" ${raw(attributes)}>
