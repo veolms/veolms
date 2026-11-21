@@ -10,6 +10,7 @@ import type {
   SiteTone,
 } from "@veolms/contracts";
 import type { SiteRenderContext } from "../context.ts";
+import { imageSrcSet } from "../images.ts";
 import { sectionLook } from "../section-style.ts";
 import { html, raw, type Html } from "../html.ts";
 
@@ -41,6 +42,8 @@ export function frame(
     animation?: SiteAnimation | undefined;
     hideOn?: SiteHideOn | undefined;
   },
+  /** For the background picture's smaller copies. */
+  context: Pick<SiteRenderContext, "imageUrl">,
   inner: Html,
   label?: string,
   /** More classes of our own (never creator text), as `vp-header--sticky`. */
@@ -49,7 +52,7 @@ export function frame(
   const animation = look.animation ?? "auto";
   const hidden =
     look.hideOn && look.hideOn !== "none" ? ` vp-hide-${look.hideOn}` : "";
-  const own = sectionLook(section);
+  const own = sectionLook(section, context);
   const extra = [extraClass, ...own.classes].filter(Boolean).join(" ");
   return html`<section
     id="${own.anchor ?? section.id}"
@@ -82,12 +85,23 @@ export function image(
     width: number;
     height: number;
     eager?: boolean;
+    /**
+     * How wide it is drawn, for the browser to pick a size; by default the
+     * full screen on a phone and `width` pixels at most elsewhere.
+     */
+    sizes?: string;
+    /** Ready-made smaller copies (course pictures), as `srcset`. */
+    srcset?: string;
   },
+  context: Pick<SiteRenderContext, "imageUrl">,
 ): Html | null {
   if (!value.src) return null;
+  const srcset = options.srcset ?? imageSrcSet(value, context);
+  const sizes = options.sizes ?? `(max-width: 719px) 100vw, ${options.width}px`;
   return html`<img
     class="${options.className}"
     src="${value.src}"
+    ${srcset ? html`srcset="${srcset}" sizes="${sizes}"` : null}
     alt="${value.alt}"
     width="${options.width}"
     height="${options.height}"

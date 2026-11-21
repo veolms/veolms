@@ -36,7 +36,7 @@ export const features: SectionRenderer<"features"> = {
     const { settings } = section;
     if (settings.items.length === 0) {
       const note = editorNote(context, "Add a point to show this section.");
-      return note ? frame(section, settings, note) : null;
+      return note ? frame(section, settings, context, note) : null;
     }
     const items = settings.items.map(
       (item) =>
@@ -51,6 +51,7 @@ export const features: SectionRenderer<"features"> = {
     return frame(
       section,
       settings,
+      context,
       html`${header(settings.heading, settings.intro)}
         <ul class="vp-feat-list">
           ${items}

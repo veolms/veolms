@@ -20,11 +20,15 @@ export const instructor: SectionRenderer<"instructor"> = {
 `,
   render(section, context) {
     const { settings } = section;
-    const photo = image(settings.photo, {
-      className: "vp-teacher-photo",
-      width: 600,
-      height: 600,
-    });
+    const photo = image(
+      settings.photo,
+      {
+        className: "vp-teacher-photo",
+        width: 600,
+        height: 600,
+      },
+      context,
+    );
     const action = button(settings.button, context);
     const words = html`<div>
       <h2 class="vp-h2">${settings.name}</h2>
@@ -47,6 +51,7 @@ export const instructor: SectionRenderer<"instructor"> = {
     return frame(
       section,
       settings,
+      context,
       section.layout === "card"
         ? html`<div class="vp-teacher vp-card">${photo}${words}</div>`
         : html`${photo}${words}`,

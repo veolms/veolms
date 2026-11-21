@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type {
   MediaDeliveryResponse,
+  MediaImageLibraryQuery,
   MediaUploadCompleteResponse,
   MultipartUploadAbortResponse,
   MultipartUploadPartUrlsRequest,
@@ -353,6 +354,19 @@ export function createMediaController({ service }: { service: MediaService }) {
     return reply.send(result.stream);
   }
 
+  async function listImageLibrary(
+    request: FastifyRequest<{ Querystring: MediaImageLibraryQuery }>,
+    reply: FastifyReply,
+  ) {
+    const result = await service.listImageLibrary(
+      request.user!.id,
+      request.user?.roles,
+      request.query,
+    );
+    reply.header("Cache-Control", "private, no-store");
+    return result;
+  }
+
   async function getImageVariantManifest(
     request: FastifyRequest<{ Params: { mediaId: string } }>,
     reply: FastifyReply,
@@ -424,6 +438,7 @@ export function createMediaController({ service }: { service: MediaService }) {
     cancelVideoJob,
     streamVideoJobProgress,
     getImageVariantManifest,
+    listImageLibrary,
     getImageVariantStream,
     streamHlsResource,
     handleMediaConvertWebhook,

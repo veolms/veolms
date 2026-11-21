@@ -49,7 +49,7 @@ export const pricing: SectionRenderer<"pricing"> = {
       section.layout === "single" ? settings.plans.slice(0, 1) : settings.plans;
     if (plans.length === 0) {
       const note = editorNote(context, "Add a plan to show this section.");
-      return note ? frame(section, settings, note) : null;
+      return note ? frame(section, settings, context, note) : null;
     }
     const items = plans.map((plan) => {
       const features = plan.features
@@ -78,6 +78,7 @@ export const pricing: SectionRenderer<"pricing"> = {
     return frame(
       section,
       settings,
+      context,
       html`${header(settings.heading, settings.intro)}
         <ul class="vp-plans" style="--n:${String(Math.min(plans.length, 3))}">
           ${items}

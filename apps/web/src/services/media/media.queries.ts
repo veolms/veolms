@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { mediaKeys } from "./media.keys";
 import { mediaService } from "./media.service";
 
@@ -104,5 +104,17 @@ export function useMediaImageVariantManifest(
     queryFn: () => mediaService.getImageVariantManifest(mediaAssetId!),
     enabled: Boolean(mediaAssetId) && enabled,
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+/** The picture library, read when it is opened, a page at a time. */
+export function useImageLibrary(enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: mediaKeys.imageLibrary(),
+    queryFn: ({ pageParam }) => mediaService.listImageLibrary(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled,
+    staleTime: 30_000,
   });
 }

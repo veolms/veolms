@@ -61,11 +61,12 @@ export const social: SectionRenderer<"social"> = {
     });
     if (links.length === 0) {
       const note = editorNote(context, "Add a link to show this section.");
-      return note ? frame(section, settings, note) : null;
+      return note ? frame(section, settings, context, note) : null;
     }
     return frame(
       section,
       settings,
+      context,
       html`${header(settings.heading)}
         <ul class="vp-social-list">
           ${links}

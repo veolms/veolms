@@ -212,3 +212,80 @@ void describe("rich text and columns", () => {
     assert.ok(html.includes("<li>Real projects</li>"));
   });
 });
+
+void describe("smaller copies of uploaded pictures", () => {
+  const assetId = "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7";
+  const cdn: SiteRenderContext = {
+    ...context,
+    imageUrl: (id, width) =>
+      `https://cdn.example/public/thumbnails/${id}/${width}.webp`,
+  };
+  const hero = (image: Record<string, unknown>) =>
+    page([
+      {
+        ...newSection("hero", "coach"),
+        layout: "split",
+        settings: {
+          ...newSection("hero", "coach").settings,
+          image: { src: "https://cdn.example/full.webp", alt: "Me", ...image },
+        },
+      } as SiteSection,
+    ]);
+
+  void test("an upload offers every width up to its own, and no larger", () => {
+    const { html } = renderSitePage({
+      document: hero({ assetId, width: 700, height: 500 }),
+      look,
+      context: cdn,
+    });
+    assert.ok(html.includes(`${assetId}/160.webp 160w`));
+    assert.ok(html.includes(`${assetId}/640.webp 640w`));
+    assert.ok(!html.includes(`${assetId}/960.webp`));
+    assert.ok(html.includes('sizes="(max-width: 719px) 100vw'));
+  });
+
+  void test("an outside address, or no CDN, keeps a single address", () => {
+    const outside = renderSitePage({
+      document: hero({}),
+      look,
+      context: cdn,
+    }).html;
+    assert.ok(!outside.includes("srcset="));
+    const noCdn = renderSitePage({
+      document: hero({ assetId, width: 2000, height: 1000 }),
+      look,
+      context,
+    }).html;
+    assert.ok(!noCdn.includes("srcset="));
+  });
+
+  void test("a background picture gets copies too, sized to the screen", () => {
+    const section = styled({
+      style: {
+        background: {
+          kind: "image",
+          overlay: 40,
+          image: {
+            src: "https://cdn.example/full.webp",
+            alt: "",
+            assetId,
+            width: 3000,
+            height: 2000,
+          },
+        },
+      },
+    });
+    assert.ok(sitePageDocumentSchema.safeParse(page([section])).success);
+    const { html } = renderSitePage({
+      document: page([section]),
+      look,
+      context: cdn,
+    });
+    assert.ok(html.includes(`${assetId}/1280.webp 1280w`));
+    assert.ok(html.includes('sizes="100vw"'));
+  });
+
+  void test("an asset id must be a uuid", () => {
+    assert.ok(!sitePageDraftSchema.safeParse(hero({ assetId: "x" })).success);
+  });
+});

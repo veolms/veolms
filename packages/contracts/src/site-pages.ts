@@ -250,10 +250,17 @@ function sectionSchemas(mode: CheckMode) {
   ]);
   const buttonShape = { label: text(60), link };
   const button = z.strictObject(buttonShape);
-  /** An image by address, with words for people who can't see it. */
+  /**
+   * An image by address, with words for people who can't see it. Our own
+   * uploads also name their media asset and natural size, so a live page
+   * can offer smaller copies to small screens (`srcset`).
+   */
   const image = z.strictObject({
     src: z.union([z.literal(""), href]),
     alt: text(200),
+    assetId: z.uuid().optional(),
+    width: z.number().int().positive().max(20_000).optional(),
+    height: z.number().int().positive().max(20_000).optional(),
   });
   /** A list of items, each with its own id. */
   const items = <Shape extends z.core.$ZodLooseShape>(
@@ -936,6 +943,12 @@ export const siteCourseCardSchema = z.strictObject({
   title: z.string(),
   summary: z.string(),
   imageUrl: z.string().nullable(),
+  /** Smaller copies of the picture, for `srcset`. */
+  imageSrcSet: z
+    .array(
+      z.strictObject({ url: z.string(), width: z.number().int().positive() }),
+    )
+    .optional(),
   /** "Free", "₹4,999", or null when prices are hidden. */
   priceLabel: z.string().nullable(),
   /** The struck-through price, when on sale. */

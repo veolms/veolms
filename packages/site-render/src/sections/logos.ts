@@ -28,7 +28,7 @@ export const logos: SectionRenderer<"logos"> = {
         context,
         "Add a logo or a name to show this section.",
       );
-      return note ? frame(section, settings, note) : null;
+      return note ? frame(section, settings, context, note) : null;
     }
     const list = (hidden: boolean): Html =>
       html`<ul class="vp-logo-list" ${hidden ? html`aria-hidden="true"` : null}>
@@ -45,6 +45,7 @@ export const logos: SectionRenderer<"logos"> = {
                     width: 160,
                     height: 64,
                   },
+                  context,
                 ) ?? item.name
               }
             </li>`,
@@ -59,6 +60,6 @@ export const logos: SectionRenderer<"logos"> = {
             <div class="vp-marquee-track">${list(false)}${list(true)}</div>
           </div>`
         : list(false);
-    return frame(section, settings, html`${title}${body}`);
+    return frame(section, settings, context, html`${title}${body}`);
   },
 };

@@ -31,6 +31,14 @@ export function toCourseCard(course: CourseSummary): SiteCourseCard {
     title: course.title,
     summary: course.shortDescription,
     imageUrl: course.thumbnailUrl ?? null,
+    ...(course.thumbnailSrcSet?.length
+      ? {
+          imageSrcSet: course.thumbnailSrcSet.map(({ url, width }) => ({
+            url,
+            width,
+          })),
+        }
+      : {}),
     priceLabel:
       pricing.pricingType === "free" || pricing.price === 0
         ? "Free"
@@ -93,6 +101,11 @@ export function createSiteRenderContextBuilder({
       ),
       latestCourses: latest,
       pageSlugs,
+      // Uploaded pictures in the widths the CDN makes, like course pictures.
+      imageUrl: (assetId, width) =>
+        services.storage.getPublicObjectUrl(
+          `public/thumbnails/${assetId}/${width}.webp`,
+        ) ?? null,
       urls: {
         course: (slug) => `${webUrl}/courses/${encodeURIComponent(slug)}`,
         // Pages are served side by side (`…/site/p/<slug>`).

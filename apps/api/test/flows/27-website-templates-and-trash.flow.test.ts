@@ -198,3 +198,77 @@ test("only staff who may publish can delete, see or restore deleted pages", asyn
     403,
   );
 });
+
+test("the picture library lists uploaded public pictures, newest first, page by page", async () => {
+  const owner = learnerAccount.userId;
+  const base = {
+    owner_id: owner,
+    storage_provider: "s3",
+    mime_type: "image/jpeg",
+    size_bytes: 1000,
+    duration_seconds: null,
+    metadata: JSON.stringify({}),
+    status: "uploaded" as const,
+    upload_id: null,
+    upload_part_size: null,
+  };
+  const older = crypto.randomUUID();
+  const newer = crypto.randomUUID();
+  const hidden = crypto.randomUUID();
+  await flow.database
+    .insertInto("media_assets")
+    .values([
+      {
+        ...base,
+        id: older,
+        type: "image",
+        storage_key: `public/thumbnails/${older}/original.jpg`,
+        original_filename: "older.jpg",
+        width: 1600,
+        height: 900,
+        created_at: new Date(Date.now() - 60_000),
+      },
+      {
+        ...base,
+        id: newer,
+        type: "image",
+        storage_key: `public/thumbnails/${newer}/original.jpg`,
+        original_filename: "newer.jpg",
+        width: 800,
+        height: 600,
+      },
+      {
+        ...base,
+        id: hidden,
+        type: "image",
+        storage_key: `protected/thumbnails/${hidden}/original.jpg`,
+        original_filename: "private.jpg",
+        width: 800,
+        height: 600,
+      },
+    ])
+    .execute();
+
+  interface Library {
+    images: { id: string; url: string; width: number | null }[];
+    nextCursor: string | null;
+  }
+  // An admin sees everyone's public pictures; a private one never shows.
+  const first = ok(await admin.get<Library>("/v1/media/images?limit=1"));
+  assert.equal(first.images[0]?.id, newer);
+  assert.ok(first.images[0]!.url.includes(`${newer}/full.webp`));
+  assert.ok(first.nextCursor);
+  const second = ok(
+    await admin.get<Library>(
+      `/v1/media/images?limit=1&cursor=${encodeURIComponent(first.nextCursor)}`,
+    ),
+  );
+  assert.equal(second.images[0]?.id, older);
+  assert.equal(second.images[0]?.width, 1600);
+
+  const all = ok(await admin.get<Library>("/v1/media/images?limit=60"));
+  assert.ok(!all.images.some((image) => image.id === hidden));
+
+  // A learner can't open the library.
+  assert.equal((await learner.get("/v1/media/images")).status, 403);
+});

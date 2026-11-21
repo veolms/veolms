@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  mediaImageLibraryQuerySchema,
+  mediaImageLibraryResponseSchema,
   multipartUploadAbortResponseSchema,
   multipartUploadCompleteRequestSchema,
   multipartUploadPartUrlsRequestSchema,
@@ -448,6 +450,26 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       ],
     },
     controller.streamHlsResource,
+  );
+
+  app.get(
+    "/media/images",
+    {
+      schema: {
+        operationId: "listMediaImageLibrary",
+        tags: ["Media"],
+        summary: "Uploaded pictures to reuse, newest first",
+        querystring: mediaImageLibraryQuerySchema,
+        response: {
+          200: jsonResponse(
+            "One page of pictures",
+            mediaImageLibraryResponseSchema,
+          ),
+        },
+      },
+      preHandler: requireMediaAuthor,
+    },
+    controller.listImageLibrary,
   );
 
   app.get(

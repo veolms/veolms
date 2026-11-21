@@ -24,19 +24,25 @@ export const gallery: SectionRenderer<"gallery"> = {
     if (pictures.length === 0) {
       const note = editorNote(context, "Add pictures to show this section.");
       return note
-        ? frame(section, settings, html`${header(settings.heading)}${note}`)
+        ? frame(
+            section,
+            settings,
+            context,
+            html`${header(settings.heading)}${note}`,
+          )
         : null;
     }
     return frame(
       section,
       settings,
+      context,
       html`${header(settings.heading)}
         <ul class="vp-gallery-list">
           ${pictures.map(
             (item) =>
               html`<li>
                 <figure>
-                  ${image(item.image, { className: "vp-gallery-img", width: 900, height: 675 })}
+                  ${image(item.image, { className: "vp-gallery-img", width: 900, height: 675, sizes: "(max-width: 719px) 100vw, 33vw" }, context)}
                   ${item.caption ? html`<figcaption>${item.caption}</figcaption>` : null}
                 </figure>
               </li>`,

@@ -44,7 +44,7 @@ export const richtext: SectionRenderer<"richtext"> = {
 .vp-prose blockquote{margin-inline:0;padding:4px 0 4px 18px;border-inline-start:3px solid var(--s-accent);color:var(--s-muted);font-size:1.12rem}
 .vp-prose a{color:var(--s-accent);text-underline-offset:3px}
 `,
-  render(section) {
+  render(section, context) {
     const { settings } = section;
     const blocks = settings.blocks.flatMap((block) => {
       const words = block.text.trim();
@@ -73,6 +73,7 @@ export const richtext: SectionRenderer<"richtext"> = {
     return frame(
       section,
       settings,
+      context,
       html`${header(settings.heading)}
         <div class="vp-prose">${blocks}</div>`,
     );

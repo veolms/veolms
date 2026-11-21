@@ -23,7 +23,12 @@ export const faq: SectionRenderer<"faq"> = {
     if (settings.items.length === 0) {
       const note = editorNote(context, "Add a question to show this section.");
       return note
-        ? frame(section, settings, html`${header(settings.heading)}${note}`)
+        ? frame(
+            section,
+            settings,
+            context,
+            html`${header(settings.heading)}${note}`,
+          )
         : null;
     }
     const body =
@@ -46,6 +51,11 @@ export const faq: SectionRenderer<"faq"> = {
                 </details>`,
             )}
           </div>`;
-    return frame(section, settings, html`${header(settings.heading)}${body}`);
+    return frame(
+      section,
+      settings,
+      context,
+      html`${header(settings.heading)}${body}`,
+    );
   },
 };

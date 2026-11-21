@@ -31,7 +31,21 @@ function card(
   const thumb =
     image(
       { src: course.imageUrl ?? "", alt: "" },
-      { className: "vp-course-img", width: 640, height: 360 },
+      {
+        className: "vp-course-img",
+        width: 640,
+        height: 360,
+        // A card is a third of the page on a computer, half on a tablet.
+        sizes: "(max-width: 719px) 100vw, (max-width: 1023px) 50vw, 400px",
+        ...(course.imageSrcSet?.length
+          ? {
+              srcset: course.imageSrcSet
+                .map(({ url, width }) => `${url} ${width}w`)
+                .join(", "),
+            }
+          : {}),
+      },
+      context,
     ) ??
     html`<span
       class="vp-course-img vp-course-img--empty"
@@ -80,6 +94,7 @@ export const courses: SectionRenderer<"courses"> = {
         ? frame(
             section,
             settings,
+            context,
             html`${header(settings.heading, settings.intro)}${note}`,
           )
         : null;
@@ -87,6 +102,7 @@ export const courses: SectionRenderer<"courses"> = {
     return frame(
       section,
       settings,
+      context,
       html`${header(settings.heading, settings.intro)}
         <ul class="vp-course-list">
           ${picked.map((course) => card(course, settings.showPrice, context))}

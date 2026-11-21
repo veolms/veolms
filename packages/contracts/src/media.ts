@@ -272,6 +272,37 @@ export const mediaDeliveryResponseSchema = z.strictObject({
   expiresAt: z.number().int().positive().optional(),
 });
 
+/** One page of uploaded public pictures, newest first (the picture library). */
+export const mediaImageLibraryQuerySchema = z.strictObject({
+  /** From the previous page's `nextCursor`. */
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(60).default(30),
+});
+export type MediaImageLibraryQuery = z.infer<
+  typeof mediaImageLibraryQuerySchema
+>;
+
+export const mediaImageLibraryItemSchema = z.strictObject({
+  id: z.uuid(),
+  /** The picture at full size, as pages use it. */
+  url: z.string(),
+  /** A small copy for the library's grid. */
+  thumbnailUrl: z.string(),
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+  filename: z.string(),
+  createdAt: z.iso.datetime(),
+});
+export type MediaImageLibraryItem = z.infer<typeof mediaImageLibraryItemSchema>;
+
+export const mediaImageLibraryResponseSchema = z.strictObject({
+  images: z.array(mediaImageLibraryItemSchema),
+  nextCursor: z.string().nullable(),
+});
+export type MediaImageLibraryResponse = z.infer<
+  typeof mediaImageLibraryResponseSchema
+>;
+
 export const mediaImageVariantManifestSchema = z.object({
   width: z.number().int().positive().nullable(),
   height: z.number().int().positive().nullable(),

@@ -163,22 +163,27 @@ export function WebsiteEditorBar({ bar }: { bar: WebsiteEditorBarState }) {
         >
           {bar.previewMode === "light" ? <Moon size={18} /> : <Sun size={18} />}
         </IconButton>
-        <button
-          type="button"
-          onClick={bar.onZoom}
-          title="Zoom: click for the next size"
-          aria-label={`Zoom ${bar.zoom === "fit" ? "to fit" : `${bar.zoom * 100}%`}. Change zoom`}
-          className={cn(iconButtonClass, "w-auto px-2 text-xs font-semibold")}
-        >
-          {bar.zoom === "fit" ? "Fit" : `${bar.zoom * 100}%`}
-        </button>
-        <IconButton
-          label={bar.fullScreen ? "Show the panels (F)" : "Hide the panels (F)"}
-          pressed={bar.fullScreen}
-          onClick={bar.onToggleFullScreen}
-        >
-          {bar.fullScreen ? <ArrowsIn size={18} /> : <ArrowsOut size={18} />}
-        </IconButton>
+        {/* On a phone the page always fits and the panels are sheets. */}
+        <span className="hidden lg:contents">
+          <button
+            type="button"
+            onClick={bar.onZoom}
+            title="Zoom: click for the next size"
+            aria-label={`Zoom ${bar.zoom === "fit" ? "to fit" : `${bar.zoom * 100}%`}. Change zoom`}
+            className={cn(iconButtonClass, "w-auto px-2 text-xs font-semibold")}
+          >
+            {bar.zoom === "fit" ? "Fit" : `${bar.zoom * 100}%`}
+          </button>
+          <IconButton
+            label={
+              bar.fullScreen ? "Show the panels (F)" : "Hide the panels (F)"
+            }
+            pressed={bar.fullScreen}
+            onClick={bar.onToggleFullScreen}
+          >
+            {bar.fullScreen ? <ArrowsIn size={18} /> : <ArrowsOut size={18} />}
+          </IconButton>
+        </span>
         <IconButton
           label={
             bar.previewing ? "Back to editing" : "Preview as visitors see it"

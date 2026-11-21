@@ -22,7 +22,7 @@ export const stats: SectionRenderer<"stats"> = {
     const { settings } = section;
     if (settings.items.length === 0) {
       const note = editorNote(context, "Add a number to show this section.");
-      return note ? frame(section, settings, note) : null;
+      return note ? frame(section, settings, context, note) : null;
     }
     const cards = section.layout === "cards";
     const items = settings.items.map(
@@ -35,6 +35,7 @@ export const stats: SectionRenderer<"stats"> = {
     return frame(
       section,
       settings,
+      context,
       html`${header(settings.heading, settings.intro)}
         <ul class="vp-stat-list" style="--n:${String(settings.items.length)}">
           ${items}

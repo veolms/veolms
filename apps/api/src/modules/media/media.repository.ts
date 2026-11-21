@@ -154,6 +154,41 @@ export async function findMediaAssetsByIds(
   return await query.execute();
 }
 
+/**
+ * Uploaded public pictures, newest first, after `before` when given; only
+ * `ownerId`'s when given.
+ */
+export async function listPublicImages(
+  database: Kysely<Database>,
+  input: {
+    ownerId?: string;
+    before?: { createdAt: Date; id: string };
+    limit: number;
+  },
+) {
+  let query = database
+    .selectFrom("media_assets")
+    .select(["id", "original_filename", "width", "height", "created_at"])
+    .where("type", "=", "image")
+    .where("storage_key", "like", "public/%")
+    .where("status", "in", ["uploaded", "processing", "ready"]);
+  if (input.ownerId) query = query.where("owner_id", "=", input.ownerId);
+  if (input.before) {
+    const { createdAt, id } = input.before;
+    query = query.where((eb) =>
+      eb.or([
+        eb("created_at", "<", createdAt),
+        eb.and([eb("created_at", "=", createdAt), eb("id", "<", id)]),
+      ]),
+    );
+  }
+  return await query
+    .orderBy("created_at", "desc")
+    .orderBy("id", "desc")
+    .limit(input.limit)
+    .execute();
+}
+
 export async function deleteMediaAssets(
   database: Kysely<Database>,
   mediaIds: string[],

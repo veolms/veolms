@@ -38,6 +38,7 @@ export const cta: SectionRenderer<"cta"> = {
     return frame(
       section,
       settings,
+      context,
       html`<div
         class="vp-cta-box${section.layout === "card" ? " vp-card" : ""}"
       >

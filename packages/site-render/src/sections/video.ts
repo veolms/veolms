@@ -34,11 +34,15 @@ a.vp-video-frame:hover .vp-video-play{transform:scale(1.08)}
     const href = settings.url
       ? resolveLink({ kind: "url", href: settings.url }, context)
       : null;
-    const poster = image(settings.poster, {
-      className: "vp-video-img",
-      width: 1280,
-      height: 720,
-    });
+    const poster = image(
+      settings.poster,
+      {
+        className: "vp-video-img",
+        width: 1280,
+        height: 720,
+      },
+      context,
+    );
     const inner = html`${poster}<span class="vp-video-play">${PLAY}</span>`;
     const player = href
       ? html`<a
@@ -53,6 +57,7 @@ a.vp-video-frame:hover .vp-video-play{transform:scale(1.08)}
     return frame(
       section,
       settings,
+      context,
       section.layout === "split"
         ? html`<div>${words}</div>
             ${player}`

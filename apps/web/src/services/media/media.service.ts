@@ -1,5 +1,6 @@
 import type {
   MediaDeliveryResponse,
+  MediaImageLibraryResponse,
   MediaImageVariantManifest,
   MediaSourceResponse,
   MediaUploadCompleteResponse,
@@ -45,6 +46,13 @@ export const mediaService = {
     return api.get<MediaImageVariantManifest>(
       `/media/${mediaAssetId}/image-variants`,
     );
+  },
+
+  /** Uploaded public pictures to reuse, newest first, a page at a time. */
+  listImageLibrary(cursor?: string): Promise<MediaImageLibraryResponse> {
+    const query = new URLSearchParams({ limit: "24" });
+    if (cursor) query.set("cursor", cursor);
+    return api.get<MediaImageLibraryResponse>(`/media/images?${query}`);
   },
 
   getImageVariantUrl(mediaAssetId: string, width: number): string {

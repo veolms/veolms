@@ -749,7 +749,9 @@ function LoadedEditor({
 
   return (
     <>
-      <div className="flex h-full min-h-130 flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface)">
+      {/* On a phone the shell gives no height: the editor takes the screen
+          above the bottom navigation. */}
+      <div className="flex min-h-130 flex-col overflow-hidden rounded-xl lg:h-full max-lg:h-[calc(100dvh-5.5rem)] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface)">
         <WebsiteEditorBar bar={bar} />
         <div className="relative flex min-h-0 flex-1">
           <aside

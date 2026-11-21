@@ -22,6 +22,12 @@ export interface SiteRenderContext {
   latestCourses: readonly SiteCourseCard[];
   /** Page slugs by page id, for links between pages. */
   pageSlugs: ReadonlyMap<string, string>;
+  /**
+   * The address of one width of an uploaded picture (WebP from the CDN),
+   * or null. Left out where no CDN makes smaller copies: pictures then
+   * keep their single address.
+   */
+  imageUrl?: (assetId: string, width: number) => string | null;
   urls: {
     course: (slug: string) => string;
     page: (slug: string) => string;

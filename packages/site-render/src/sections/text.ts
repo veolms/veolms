@@ -11,7 +11,7 @@ export const text: SectionRenderer<"text"> = {
 .vp-text--columns .vp-wrap{max-width:var(--width)}
 @media (min-width:860px){.vp-text--columns .vp-text-body{columns:2;column-gap:48px}}
 `,
-  render(section) {
+  render(section, context) {
     const { settings } = section;
     const paragraphs = settings.body
       .split(/\r?\n\s*\r?\n/u)
@@ -20,6 +20,7 @@ export const text: SectionRenderer<"text"> = {
     return frame(
       section,
       settings,
+      context,
       html`${settings.heading ? html`<h2 class="vp-h2">${settings.heading}</h2>` : null}
         <div class="vp-text-body">
           ${paragraphs.map((paragraph) => html`<p>${lines(paragraph)}</p>`)}

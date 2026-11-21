@@ -6,6 +6,7 @@ import type { Kysely } from "kysely";
 import type { Database, MediaAssetStatus } from "@veolms/database";
 import type {
   LessonResourceDownloadResponse,
+  MediaImageLibraryResponse,
   MediaImageVariantManifest,
   MediaSourceResponse,
   MultipartUploadPartUrlsRequest,
@@ -356,6 +357,18 @@ export interface VideoAssetForPlayback {
   status: string | null;
   storageKey: string | null;
   durationSeconds: number | string | null;
+}
+
+/** A library page's cursor back to where it ends; null when unreadable. */
+function decodeLibraryCursor(
+  cursor: string | undefined,
+): { createdAt: Date; id: string } | null {
+  if (!cursor) return null;
+  const [at, id] = Buffer.from(cursor, "base64url").toString("utf8").split("|");
+  const createdAt = new Date(at ?? "");
+  return id && /^[0-9a-f-]{36}$/u.test(id) && !Number.isNaN(createdAt.getTime())
+    ? { createdAt, id }
+    : null;
 }
 
 export function createMediaService({
@@ -1356,6 +1369,59 @@ export function createMediaService({
       width: media.width,
       height: media.height,
       variants: variants.sort((left, right) => left.width - right.width),
+    };
+  }
+
+  /**
+   * The picture library: uploaded public pictures, newest first. Staff who
+   * manage every course or the website see everyone's (they are public
+   * already); others see their own.
+   */
+  async function listImageLibrary(
+    userId: string,
+    userRoles: readonly string[] | undefined,
+    query: { cursor?: string; limit: number },
+  ): Promise<MediaImageLibraryResponse> {
+    const seesAll =
+      (await reachesAllMedia(userId, userRoles, "manage")) ||
+      (await hasAcademyPermission(database, userId, "website.update"));
+    const before = decodeLibraryCursor(query.cursor);
+    const rows = await mediaRepo.listPublicImages(database, {
+      ...(seesAll ? {} : { ownerId: userId }),
+      ...(before ? { before } : {}),
+      limit: query.limit + 1,
+    });
+    const page = rows.slice(0, query.limit);
+    const images = page.flatMap((row) => {
+      const url = services.storage.getPublicObjectUrl(
+        `public/thumbnails/${row.id}/full.webp`,
+      );
+      const thumbnailUrl = services.storage.getPublicObjectUrl(
+        `public/thumbnails/${row.id}/240.webp`,
+      );
+      return url && thumbnailUrl
+        ? [
+            {
+              id: row.id,
+              url,
+              thumbnailUrl,
+              width: row.width,
+              height: row.height,
+              filename: row.original_filename,
+              createdAt: row.created_at.toISOString(),
+            },
+          ]
+        : [];
+    });
+    const last = page.at(-1);
+    return {
+      images,
+      nextCursor:
+        rows.length > query.limit && last
+          ? Buffer.from(`${last.created_at.toISOString()}|${last.id}`).toString(
+              "base64url",
+            )
+          : null,
     };
   }
 
@@ -2723,6 +2789,7 @@ export function createMediaService({
     getMediaAsset,
     getMediaAssets,
     getImageVariantManifest,
+    listImageLibrary,
     getMediaSource,
     getVideoJobProgress,
     getPlaybackBootstrap,

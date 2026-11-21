@@ -21,15 +21,20 @@ export const links: SectionRenderer<"links"> = {
         button(item, context, index === 0 ? "primary" : "secondary"),
       )
       .filter(Boolean);
-    const photo = image(settings.image, {
-      className: "vp-links-photo",
-      width: 224,
-      height: 224,
-      eager: true,
-    });
+    const photo = image(
+      settings.image,
+      {
+        className: "vp-links-photo",
+        width: 224,
+        height: 224,
+        eager: true,
+      },
+      context,
+    );
     return frame(
       section,
       settings,
+      context,
       html`${photo}${settings.name ? html`<h1>${settings.name}</h1>` : null}${settings.bio ? html`<p class="vp-bio">${settings.bio}</p>` : null}${
         items.length
           ? html`<ul class="vp-links-list">

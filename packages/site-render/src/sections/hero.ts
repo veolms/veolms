@@ -34,12 +34,16 @@ export const hero: SectionRenderer<"hero"> = {
       <h1>${settings.heading}</h1>
       ${settings.subheading ? html`<p class="vp-sub">${settings.subheading}</p>` : null}${actions.length ? html`<div class="vp-actions">${actions}</div>` : null}
     </div>`;
-    const picture = image(settings.image, {
-      className: "vp-hero-img",
-      width: 1200,
-      height: 900,
-      eager: true,
-    });
-    return frame(section, settings, html`${text}${picture}`);
+    const picture = image(
+      settings.image,
+      {
+        className: "vp-hero-img",
+        width: 1200,
+        height: 900,
+        eager: true,
+      },
+      context,
+    );
+    return frame(section, settings, context, html`${text}${picture}`);
   },
 };

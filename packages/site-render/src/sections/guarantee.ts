@@ -17,11 +17,12 @@ export const guarantee: SectionRenderer<"guarantee"> = {
 .vp-guarantee--row .vp-trust{justify-content:center}
 .vp-guarantee--badge .vp-badge-line{display:none}
 `,
-  render(section) {
+  render(section, context) {
     const { settings } = section;
     return frame(
       section,
       settings,
+      context,
       html`<div class="vp-seal" aria-hidden="true">${settings.badge}</div>
         <div>
           <p class="vp-badge-line">${settings.badge}</p>

@@ -1,5 +1,6 @@
 import type { SiteCourseCard, SitePageSummary } from "@veolms/contracts";
 import type { SiteRenderContext } from "@veolms/site-render";
+import { getCourseThumbnailCdnUrl } from "../courses/courseMedia";
 import { getApiRequestUrl } from "../lib/api-client";
 
 export const WEBSITE_PATH = "/website";
@@ -75,6 +76,9 @@ export function editorRenderContext(input: {
     courses: new Map(input.courses.map((course) => [course.id, course])),
     latestCourses: input.courses,
     pageSlugs: new Map(input.pages.map((page) => [page.id, page.slug])),
+    // The same CDN copies the live page offers.
+    imageUrl: (assetId, width) =>
+      getCourseThumbnailCdnUrl(assetId, width) ?? null,
     urls: {
       course: (slug) => `${origin}/courses/${encodeURIComponent(slug)}`,
       page: (slug) => `./${encodeURIComponent(slug)}`,

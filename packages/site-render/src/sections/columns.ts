@@ -27,11 +27,15 @@ function element(item: Element, context: SiteRenderContext): Html | null {
         : null;
     case "image": {
       const [width, height] = RATIO[item.ratio];
-      return image(item.image, {
-        className: `vp-col-img vp-col-img--${item.ratio.replace(":", "-")}`,
-        width,
-        height,
-      });
+      return image(
+        item.image,
+        {
+          className: `vp-col-img vp-col-img--${item.ratio.replace(":", "-")}`,
+          width,
+          height,
+        },
+        context,
+      );
     }
     case "button": {
       const action = button(item.button, context);
@@ -50,11 +54,15 @@ function element(item: Element, context: SiteRenderContext): Html | null {
         ? resolveLink({ kind: "url", href: item.url }, context)
         : null;
       if (!href) return null;
-      const poster = image(item.image, {
-        className: "vp-col-img vp-col-img--16-9",
-        width: 1280,
-        height: 720,
-      });
+      const poster = image(
+        item.image,
+        {
+          className: "vp-col-img vp-col-img--16-9",
+          width: 1280,
+          height: 720,
+        },
+        context,
+      );
       return html`<a class="vp-col-video" ${linkAttributes(href)}
         >${poster ?? null}<span>${item.text || "Watch the video"}</span></a
       >`;
@@ -99,11 +107,12 @@ export const columns: SectionRenderer<"columns"> = {
     );
     if (filled.every((column) => column.length === 0)) {
       const note = editorNote(context, "Add something to a column to show it.");
-      return note ? frame(section, settings, note) : null;
+      return note ? frame(section, settings, context, note) : null;
     }
     return frame(
       section,
       settings,
+      context,
       html`${header(settings.heading, settings.intro)}
         <div
           class="vp-cols"

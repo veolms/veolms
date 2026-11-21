@@ -19,15 +19,20 @@ export const about: SectionRenderer<"about"> = {
 `,
   render(section, context) {
     const { settings } = section;
-    const photo = image(settings.image, {
-      className: "vp-about-photo",
-      width: 800,
-      height: 1000,
-    });
+    const photo = image(
+      settings.image,
+      {
+        className: "vp-about-photo",
+        width: 800,
+        height: 1000,
+      },
+      context,
+    );
     const action = button(settings.button, context);
     return frame(
       section,
       settings,
+      context,
       html`${photo}
         <div>
           ${settings.eyebrow ? html`<p class="vp-eyebrow">${settings.eyebrow}</p>` : null}

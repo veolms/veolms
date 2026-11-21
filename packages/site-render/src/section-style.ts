@@ -3,7 +3,9 @@ import type {
   SiteSectionResponsive,
   SiteSectionStyle,
 } from "@veolms/contracts";
+import type { SiteRenderContext } from "./context.ts";
 import { html, type Html } from "./html.ts";
+import { imageSrcSet } from "./images.ts";
 
 /**
  * A section's own design (width, alignment, spacing, background, cards,
@@ -189,10 +191,14 @@ export interface SectionLook {
 }
 
 /** A section's design as classes, its own variables and its backdrop. */
-export function sectionLook(section: {
-  style?: SiteSectionStyle | undefined;
-  responsive?: SiteSectionResponsive | undefined;
-}): SectionLook {
+export function sectionLook(
+  section: {
+    style?: SiteSectionStyle | undefined;
+    responsive?: SiteSectionResponsive | undefined;
+  },
+  /** For the background picture's smaller copies; left out, none. */
+  context: Pick<SiteRenderContext, "imageUrl"> = {},
+): SectionLook {
   const style = section.style ?? {};
   const classes: string[] = [];
   const variables: string[] = [];
@@ -218,9 +224,11 @@ export function sectionLook(section: {
     classes.push("vp-bg-img");
     variables.push(`--ov:${background.overlay / 100}`);
     if (background.overlay >= 40) classes.push("vp-bg-dark");
+    const srcset = imageSrcSet(background.image, context);
     backdrop = html`<img
       class="vp-bgimg"
       src="${background.image.src}"
+      ${srcset ? html`srcset="${srcset}" sizes="100vw"` : null}
       alt="${background.image.alt}"
       loading="lazy"
       decoding="async"

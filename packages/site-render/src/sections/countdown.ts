@@ -75,6 +75,7 @@ export const countdown: SectionRenderer<"countdown"> = {
     return frame(
       section,
       settings,
+      context,
       html`<div class="vp-cd-words">
           ${settings.heading ? html`<h2 class="vp-h2">${settings.heading}</h2>` : null}
           ${settings.text ? html`<p>${settings.text}</p>` : null}

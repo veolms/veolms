@@ -52,6 +52,7 @@ export const header: SectionRenderer<"header"> = {
     return frame(
       section,
       settings,
+      context,
       html`<a class="vp-brand" href="./">${context.academyName}</a>
         ${links.length ? html`<nav class="vp-nav" aria-label="Site">${links}</nav>` : null}
         ${cta ? html`<span class="vp-nav-cta">${cta}</span>` : null}${menu}`,

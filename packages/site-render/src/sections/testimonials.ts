@@ -37,7 +37,12 @@ export const testimonials: SectionRenderer<"testimonials"> = {
           : "Visitors see this once you confirm these are real students' words.",
       );
       return note
-        ? frame(section, settings, html`${header(settings.heading)}${note}`)
+        ? frame(
+            section,
+            settings,
+            context,
+            html`${header(settings.heading)}${note}`,
+          )
         : null;
     }
     const items = settings.items.map(
@@ -52,6 +57,7 @@ export const testimonials: SectionRenderer<"testimonials"> = {
     return frame(
       section,
       settings,
+      context,
       section.layout === "marquee"
         ? html`${header(settings.heading)}
             <div class="vp-quote-marquee">
