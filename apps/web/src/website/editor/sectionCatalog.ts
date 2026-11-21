@@ -40,6 +40,7 @@ export type FieldSpec =
       label: string;
       placeholder?: string;
       max?: number;
+      help?: string;
     }
   | {
       kind: "textarea";
@@ -48,6 +49,7 @@ export type FieldSpec =
       placeholder?: string;
       rows?: number;
       max?: number;
+      help?: string;
     }
   | { kind: "toggle"; key: string; label: string; help?: string }
   | {
@@ -104,6 +106,9 @@ export interface SectionMeta {
 
 const NO_LINK = { kind: "none" } as const;
 
+const HEADLINE_HELP =
+  "Put *stars* round words to make them stand out, or ==two equals signs== to highlight them.";
+
 const button = (key: string, label: string): FieldSpec => ({
   kind: "button",
   key,
@@ -124,11 +129,30 @@ export const SECTION_CATALOG: Record<SiteSectionType, SectionMeta> = {
         label: "Headline",
         rows: 2,
         max: 140,
+        help: HEADLINE_HELP,
       },
       { kind: "textarea", key: "subheading", label: "Text under it", max: 400 },
       { kind: "image", key: "image", label: "Picture" },
       button("primary", "Main button"),
       button("secondary", "Second button"),
+      {
+        kind: "list",
+        key: "badges",
+        label: "Proof lines",
+        itemLabel: "Line",
+        titleKey: "text",
+        max: 4,
+        newItem: () => ({ text: "★ 4.9 from 1,200 students" }),
+        fields: [{ kind: "text", key: "text", label: "Words", max: 60 }],
+      },
+      {
+        kind: "text",
+        key: "bigWord",
+        label: "Big word",
+        max: 24,
+        placeholder: "Your academy's name",
+        help: "Set across the page in the Big word design.",
+      },
     ],
   },
   features: {
@@ -853,6 +877,29 @@ function newElement(kind: string): Record<string, unknown> {
     ratio: "auto",
     size: "md",
   };
+}
+
+/** A layout's name for one kind of section, where it differs. */
+const TYPE_LAYOUT_LABELS: Partial<
+  Record<SiteSectionType, Record<string, string>>
+> = {
+  hero: {
+    editorial: "Magazine",
+    spotlight: "Spotlight",
+    poster: "Full photo",
+    wordmark: "Big word",
+    chips: "Arch with proof",
+  },
+  features: { stack: "Stacked cards", index: "Big index" },
+  faq: { split: "Big heading", chat: "Chat" },
+  stats: { strip: "Ruled strip", stairs: "Staircase" },
+  pricing: { lifted: "Raised middle", receipt: "Receipt" },
+  footer: { wordmark: "Giant name" },
+};
+
+/** What a layout is called in the Design tab and the Add panel. */
+export function layoutLabel(type: SiteSectionType, layout: string): string {
+  return TYPE_LAYOUT_LABELS[type]?.[layout] ?? LAYOUT_LABELS[layout] ?? layout;
 }
 
 /** What each layout is called in the Design tab. */

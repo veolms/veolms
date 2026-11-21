@@ -13,7 +13,7 @@ import type { SiteRenderContext } from "../context.ts";
 import { imageSrcSet } from "../images.ts";
 import { sampleImage } from "../samples.ts";
 import { sectionLook } from "../section-style.ts";
-import { html, raw, type Html } from "../html.ts";
+import { accented, html, raw, type Html } from "../html.ts";
 
 export interface SectionRenderer<Type extends SiteSectionType> {
   /** The section's own styles, sent only on pages that use it. */
@@ -71,7 +71,7 @@ export function frame(
 export function header(heading: string, intro = ""): Html | null {
   if (!heading && !intro) return null;
   return html`<header class="vp-head">
-    ${heading ? html`<h2 class="vp-h2">${heading}</h2>` : null}${intro ? html`<p class="vp-lead">${intro}</p>` : null}
+    ${heading ? html`<h2 class="vp-h2">${accented(heading)}</h2>` : null}${intro ? html`<p class="vp-lead">${intro}</p>` : null}
   </header>`;
 }
 
@@ -103,6 +103,7 @@ export function image(
           options.className,
           value.alt || "Sample picture",
           context.sampleUrl,
+          options.eager,
         )
       : null;
   }

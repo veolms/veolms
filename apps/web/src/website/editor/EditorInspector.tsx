@@ -24,8 +24,8 @@ import { SectionDesignMore } from "./SectionDesignMore";
 import type { PageEdit } from "./pageDocument";
 import {
   ANIMATION_CHOICES,
-  LAYOUT_LABELS,
   SECTION_CATALOG,
+  layoutLabel,
 } from "./sectionCatalog";
 
 type Tab = "content" | "design";
@@ -224,9 +224,9 @@ function DesignTab({
                       : "border-[color-mix(in_srgb,var(--text)_10%,transparent)] hover:border-(--accent)/50",
                   )}
                 >
-                  <LayoutThumb layout={layout} />
+                  <LayoutThumb type={section.type} layout={layout} />
                   <span className="text-[12px] font-semibold">
-                    {LAYOUT_LABELS[layout] ?? layout}
+                    {layoutLabel(section.type, layout)}
                   </span>
                 </button>
               );

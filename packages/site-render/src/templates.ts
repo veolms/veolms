@@ -1,6 +1,7 @@
 import {
   SITE_PAGE_SCHEMA_VERSION,
   type SitePageDocument,
+  type SiteLook,
   type SitePageType,
   type SiteSampleImage,
   type SiteSection,
@@ -36,6 +37,11 @@ export interface SiteTemplate {
   bestFor: string;
   /** The page type it is filed under (a hint only). */
   pageType: SitePageType;
+  /**
+   * The template's own style: theme, fonts, colours and shapes. It is shown
+   * in its preview, and the creator may take it for the whole site.
+   */
+  look: SiteLook;
   sections: readonly TemplateSection[];
 }
 
@@ -116,6 +122,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Classic academy",
     bestFor: "A school with several courses that wants a full home page.",
     pageType: "home",
+    look: { themeId: "clean", colourMode: "light" },
     sections: [
       section("header-classic", {
         links: [
@@ -124,22 +131,23 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         ],
         button: button("Start learning"),
       }),
-      section(
-        "hero-split",
-        {
-          eyebrow: "Job-ready skills, in Hindi and English",
-          heading: "Learn to code the way companies actually hire.",
-          subheading:
-            "Project-first courses in Web Dev, DSA and Data, with mentors who reply within 24 hours.",
-          image: sample("learner", "A learner coding at a laptop"),
-          primary: button("Browse courses"),
-          secondary: button("Watch a free lesson"),
-        },
-        glowHero,
-      ),
+      section("hero-chips", {
+        eyebrow: "Job-ready skills, in Hindi and English",
+        heading: "Learn to code the way companies *actually hire*.",
+        subheading:
+          "Project-first courses in Web Dev, DSA and Data, with mentors who reply within 24 hours.",
+        image: sample("learner", "A learner coding at a laptop"),
+        primary: button("Browse courses"),
+        secondary: button("Watch a free lesson"),
+        badges: [
+          { text: "★ 4.8 from 12,400 reviews" },
+          { text: "Mentor replies in 24 h" },
+          { text: "38,000+ learners" },
+        ],
+      }),
       logos("Our learners now work at"),
       section("courses-grid", {
-        heading: "Pick a path. Finish with a portfolio.",
+        heading: "Pick a path. *Finish with a portfolio.*",
         intro:
           "Every course ends with three projects you can show in an interview.",
         tone: "default",
@@ -177,9 +185,9 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         { card: "bordered" },
       ),
       section(
-        "stats-band",
+        "stats-strip",
         {
-          tone: "inverse",
+          tone: "default",
           spacing: "sm",
           items: [
             { value: "38,000+", label: "learners from 900+ colleges" },
@@ -189,7 +197,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         },
         inverseBand(),
       ),
-      section("testimonials-grid", {
+      section("testimonials-wall", {
         heading: "Real people, real offer letters.",
         items: [
           quote(
@@ -221,35 +229,30 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         ],
         button: noButton,
       }),
-      section(
-        "faq-accordion",
-        {
-          heading: "Questions, answered.",
-          items: [
-            {
-              question: "Are the courses in Hindi or English?",
-              answer:
-                "Both. Every lesson has Hindi and English subtitles, and the doubt sessions run in Hinglish.",
-            },
-            {
-              question: "I'm a complete beginner. Is this for me?",
-              answer:
-                "Yes. Every path starts from zero and builds up with small projects.",
-            },
-            {
-              question: "What if it isn't for me?",
-              answer:
-                "Ask for a refund within 7 days and get every rupee back.",
-            },
-            {
-              question: "Is there EMI?",
-              answer:
-                "Yes, from ₹1,250 a month on most courses, with 0% interest.",
-            },
-          ],
-        },
-        { width: "narrow" },
-      ),
+      section("faq-split", {
+        heading: "Questions, answered.",
+        items: [
+          {
+            question: "Are the courses in Hindi or English?",
+            answer:
+              "Both. Every lesson has Hindi and English subtitles, and the doubt sessions run in Hinglish.",
+          },
+          {
+            question: "I'm a complete beginner. Is this for me?",
+            answer:
+              "Yes. Every path starts from zero and builds up with small projects.",
+          },
+          {
+            question: "What if it isn't for me?",
+            answer: "Ask for a refund within 7 days and get every rupee back.",
+          },
+          {
+            question: "Is there EMI?",
+            answer:
+              "Yes, from ₹1,250 a month on most courses, with 0% interest.",
+          },
+        ],
+      }),
       section(
         "cta-gradient",
         {
@@ -260,7 +263,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         },
         { ...brandGradient, dividerTop: "curve" },
       ),
-      section("footer-columns", {
+      section("footer-wordmark", {
         tone: "inverse",
         tagline: "Learn what jobs actually need.",
       }),
@@ -272,18 +275,24 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "One teacher",
     bestFor: "A single creator whose face and story sell the courses.",
     pageType: "home",
+    look: { themeId: "paper", colourMode: "light" },
     sections: [
       section("header-minimal", { links: [], button: button("My courses") }),
-      section("hero-split", {
+      section("hero-editorial", {
         eyebrow: "Hi, I'm Priya 👋",
-        heading: "I help self-taught designers land their first UX job.",
+        heading: "I help self-taught designers land their *first UX job*.",
         subheading:
           "9 years designing at product companies. Now I teach the parts bootcamps skip.",
         image: sample("teacher-woman", "Priya, the teacher"),
         primary: button("See my courses"),
         secondary: button("Free portfolio checklist"),
+        badges: [
+          { text: "9 years in product design" },
+          { text: "4,200 students" },
+          { text: "Mumbai" },
+        ],
       }),
-      section("stats-inline", {
+      section("stats-strip", {
         tone: "muted",
         spacing: "sm",
         items: [
@@ -361,19 +370,25 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Bold and colourful",
     bestFor: "Creative skills and young audiences: video, content, music.",
     pageType: "home",
+    look: { themeId: "sticker", colourMode: "light" },
     sections: [
       section("header-classic", {
         links: [{ label: "Courses", link: COURSES }],
         button: button("Join free"),
       }),
-      section("hero-gradient", {
+      section("hero-split", {
         eyebrow: "New: Reels Editing 2.0 is live",
-        heading: "Edit videos people can't scroll past.",
+        heading: "Edit videos people *can't scroll past*.",
         subheading:
           "Premiere, CapCut and DaVinci, taught by editors who've cut for channels with 10M+ subscribers.",
         image: sample("device", "The editing course on a laptop"),
         primary: button("Start for ₹0"),
         secondary: button("See student reels"),
+        badges: [
+          { text: "12,000 editors" },
+          { text: "★ 4.9 rating" },
+          { text: "Free first lesson" },
+        ],
         spacing: "lg",
       }),
       logos("Our students edit for"),
@@ -407,7 +422,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         { tone: "brand", heading: "Choose your track.", intro: "" },
         inverseBand("tilt"),
       ),
-      section("testimonials-marquee", {
+      section("testimonials-wall", {
         heading: "12,000 editors and counting.",
         items: [
           quote(
@@ -460,25 +475,27 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Full sales page",
     bestFor: "A flagship course that needs every reason to buy.",
     pageType: "landing",
+    look: { themeId: "spotlight", colourMode: "dark" },
     sections: [
       section("header-minimal", {
         links: [],
         button: button("Enroll – ₹4,999"),
       }),
-      section(
-        "hero-split",
-        {
-          eyebrow: "Self-paced · 62 lessons · Hindi + English",
-          heading:
-            "Go from “I know some JavaScript” to shipping React apps in 60 days.",
-          subheading:
-            "Five real projects, code reviews and an interview-prep module. ₹4,999 (MRP ₹9,999), or ₹1,250 a month. 7-day refund.",
-          image: sample("video", "Course trailer"),
-          primary: button("Enroll for ₹4,999"),
-          secondary: button("Watch the trailer"),
-        },
-        glowHero,
-      ),
+      section("hero-spotlight", {
+        eyebrow: "Self-paced · 62 lessons · Hindi + English",
+        heading:
+          "Go from “I know some JavaScript” to *shipping React apps* in 60 days.",
+        subheading:
+          "Five real projects, code reviews and an interview-prep module. ₹4,999 (MRP ₹9,999), or ₹1,250 a month. 7-day refund.",
+        image: sample("video", "Course trailer"),
+        primary: button("Enroll for ₹4,999"),
+        secondary: button("Watch the trailer"),
+        badges: [
+          { text: "4.8/5 from 2,140 learners" },
+          { text: "7-day refund" },
+          { text: "Hindi + English" },
+        ],
+      }),
       logos("Learners now ship React at"),
       section(
         "text-narrow",
@@ -664,37 +681,33 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         heading: "7-day, no-questions refund.",
         text: "Watch the first two modules. If it's not for you, email us and get 100% back.",
       }),
-      section(
-        "faq-accordion",
-        {
-          heading: "Still deciding?",
-          items: [
-            {
-              question: "Do I need to know JavaScript?",
-              answer:
-                "The basics: variables, functions and arrays. A free refresher is included.",
-            },
-            {
-              question: "How long per day?",
-              answer:
-                "About 45 minutes, five days a week, finishes it in 60 days.",
-            },
-            {
-              question: "Hindi or English?",
-              answer: "English videos with Hindi and English subtitles.",
-            },
-            {
-              question: "Will I get a certificate?",
-              answer: "Yes, with a link you can share on LinkedIn.",
-            },
-            {
-              question: "What if I fall behind?",
-              answer: "You keep lifetime access, so go at your own pace.",
-            },
-          ],
-        },
-        { width: "narrow" },
-      ),
+      section("faq-split", {
+        heading: "Still deciding?",
+        items: [
+          {
+            question: "Do I need to know JavaScript?",
+            answer:
+              "The basics: variables, functions and arrays. A free refresher is included.",
+          },
+          {
+            question: "How long per day?",
+            answer:
+              "About 45 minutes, five days a week, finishes it in 60 days.",
+          },
+          {
+            question: "Hindi or English?",
+            answer: "English videos with Hindi and English subtitles.",
+          },
+          {
+            question: "Will I get a certificate?",
+            answer: "Yes, with a link you can share on LinkedIn.",
+          },
+          {
+            question: "What if I fall behind?",
+            answer: "You keep lifetime access, so go at your own pace.",
+          },
+        ],
+      }),
       section(
         "cta-gradient",
         {
@@ -720,25 +733,27 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Short and sharp",
     bestFor: "Low-priced courses where people decide quickly.",
     pageType: "landing",
+    look: { themeId: "brutal", colourMode: "light" },
     sections: [
       section("header-minimal", {
         links: [],
         button: button("Get it – ₹1,499"),
       }),
-      section(
-        "hero-split",
-        {
-          eyebrow: "4 hours · 28 lessons · certificate",
-          heading: "The Excel your finance interviewer expects you to know.",
-          subheading:
-            "VLOOKUP to pivot tables to a 3-statement model, in one weekend. ₹1,499 (MRP ₹3,999), instant access.",
-          image: sample("device", "The course on a laptop"),
-          primary: button("Get it for ₹1,499"),
-          secondary: noButton,
-        },
-        glowHero,
-      ),
-      section("stats-inline", {
+      section("hero-centered", {
+        eyebrow: "4 hours · 28 lessons · certificate",
+        heading: "The Excel your finance interviewer ==expects you to know==.",
+        subheading:
+          "VLOOKUP to pivot tables to a 3-statement model, in one weekend. ₹1,499 (MRP ₹3,999), instant access.",
+        image: sample("device", "The course on a laptop"),
+        primary: button("Get it for ₹1,499"),
+        secondary: noButton,
+        badges: [
+          { text: "9,800 students" },
+          { text: "4.9★ from 1,320 reviews" },
+          { text: "Instant access" },
+        ],
+      }),
+      section("stats-cards", {
         tone: "default",
         spacing: "sm",
         items: [
@@ -747,7 +762,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
           { value: "4 hrs", label: "start to finish" },
         ],
       }),
-      section("features-list", {
+      section("features-cards", {
         tone: "muted",
         heading: "What you'll be able to do by Sunday night.",
         items: [
@@ -773,7 +788,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
           },
         ],
       }),
-      section("testimonials-grid", {
+      section("testimonials-wall", {
         heading: "Freshers who used it in interviews.",
         items: [
           quote(
@@ -797,6 +812,25 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         photo: sample("teacher-woman-2", "Neha Kapoor"),
         stats: [],
         button: noButton,
+      }),
+      section("pricing-receipt", {
+        heading: "Everything in the box",
+        intro: "",
+        tone: "accent",
+        plans: [
+          {
+            name: "Excel for Finance Interviews",
+            price: "₹1,499",
+            compareAt: "₹4,996",
+            period: "one-time · instant access",
+            features:
+              "28 video lessons — ₹2,999\nPractice workbook, 40 sheets — ₹799\n3-statement model template — ₹499\nInterview question bank — ₹699\nCertificate with a shareable link",
+            button: button("Get it for ₹1,499"),
+            highlight: true,
+            badge: "Weekend price",
+          },
+        ],
+        note: "7-day refund if it isn't for you.",
       }),
       section("faq-columns", {
         heading: "Quick answers",
@@ -842,6 +876,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Launch with a deadline",
     bestFor: "A cohort or early-bird offer with a closing date.",
     pageType: "landing",
+    look: { themeId: "poster", colourMode: "light" },
     sections: [
       section("countdown-banner", {
         tone: "brand",
@@ -850,21 +885,22 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         button: button("Reserve my seat"),
       }),
       section("header-minimal", { links: [], button: button("Apply now") }),
-      section(
-        "hero-split",
-        {
-          eyebrow: "Cohort 4 · 6 weeks live · Tue and Sat, 8 PM IST",
-          heading: "Design, test and present a real product in 6 weeks.",
-          subheading:
-            "Max 40 seats so every project gets feedback. ₹14,999 early-bird (₹19,999 after). 23 of 40 seats left.",
-          image: sample("team", "A live cohort session"),
-          primary: button("Reserve my seat – ₹14,999"),
-          secondary: noButton,
-        },
-        glowHero,
-      ),
+      section("hero-wordmark", {
+        eyebrow: "Cohort 4 · 6 weeks live · Tue and Sat, 8 PM IST",
+        heading: "Design it. Test it. *Present it.*",
+        subheading:
+          "Max 40 seats so every project gets feedback. ₹14,999 early-bird (₹19,999 after). 23 of 40 seats left.",
+        image: sample("teacher-woman-2", "Ananya Rao, who leads the cohort"),
+        primary: button("Reserve my seat – ₹14,999"),
+        secondary: noButton,
+        bigWord: "Ship it",
+        badges: [
+          { text: "Cohort 4 · 6 weeks live" },
+          { text: "23 of 40 seats left" },
+        ],
+      }),
       logos("Past members work at"),
-      section("features-steps", {
+      section("features-stack", {
         heading: "Six weeks. One shipped case study.",
         items: [
           { mark: "1", title: "Research", text: "Talk to real users." },
@@ -921,7 +957,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         },
         glowHero,
       ),
-      section("pricing-cards", {
+      section("pricing-lifted", {
         heading: "Pick your price while it lasts.",
         intro: "GST included. Pay in 3 parts at no extra cost.",
         plans: [
@@ -956,32 +992,27 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         heading: "Attend week 1 risk-free.",
         text: "If it's not right for you, get a full refund before week 2 starts.",
       }),
-      section(
-        "faq-accordion",
-        {
-          heading: "Before you apply",
-          items: [
-            {
-              question: "How much time each week?",
-              answer: "About 6 hours: two live sessions and project work.",
-            },
-            {
-              question: "Are sessions recorded?",
-              answer: "Yes, every session, for life.",
-            },
-            {
-              question: "I'm a beginner. Can I join?",
-              answer:
-                "Yes, if you have tried Figma once. We share a prep pack.",
-            },
-            {
-              question: "What if seats fill?",
-              answer: "You join the Cohort 5 waitlist with the same price.",
-            },
-          ],
-        },
-        { width: "narrow" },
-      ),
+      section("faq-split", {
+        heading: "Before you apply",
+        items: [
+          {
+            question: "How much time each week?",
+            answer: "About 6 hours: two live sessions and project work.",
+          },
+          {
+            question: "Are sessions recorded?",
+            answer: "Yes, every session, for life.",
+          },
+          {
+            question: "I'm a beginner. Can I join?",
+            answer: "Yes, if you have tried Figma once. We share a prep pack.",
+          },
+          {
+            question: "What if seats fill?",
+            answer: "You join the Cohort 5 waitlist with the same price.",
+          },
+        ],
+      }),
       section(
         "cta-banner",
         {
@@ -1010,22 +1041,34 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Live workshop",
     bestFor: "A paid live session on a set date.",
     pageType: "landing",
+    look: { themeId: "magazine", colourMode: "light" },
     sections: [
       section("header-minimal", { links: [], button: button("Book – ₹499") }),
-      section(
-        "hero-split",
-        {
-          eyebrow: "LIVE WORKSHOP · SAT 11 AM–2 PM IST",
-          heading:
-            "Build your startup's operating system in Notion, live with me.",
-          subheading:
-            "Leave with a working CRM, hiring tracker and weekly-review template, built in the session. Recording included. 312 founders booked.",
-          image: sample("teacher-man", "Kabir Shah, your host"),
-          primary: button("Book my seat – ₹499"),
-          secondary: noButton,
-        },
-        glowHero,
-      ),
+      section("hero-poster", {
+        eyebrow: "LIVE WORKSHOP · SAT 11 AM–2 PM IST",
+        heading:
+          "Build your startup's operating system in Notion, *live with me*.",
+        subheading:
+          "Leave with a working CRM, hiring tracker and weekly-review template, built in the session. Recording included. 312 founders booked.",
+        image: sample("workspace", "The workshop desk"),
+        primary: button("Book my seat – ₹499"),
+        secondary: noButton,
+        badges: [
+          { text: "Sat · 11 AM–2 PM IST" },
+          { text: "3 hours, hands-on" },
+          { text: "312 founders booked" },
+          { text: "Recording included" },
+        ],
+      }),
+      section("stats-stairs", {
+        heading: "The last four workshops",
+        intro: "",
+        items: [
+          { value: "1,140", label: "founders taught" },
+          { value: "4.9/5", label: "average rating" },
+          { value: "92%", label: "finished their system in the room" },
+        ],
+      }),
       section("countdown-boxes", {
         tone: "muted",
         spacing: "sm",
@@ -1101,7 +1144,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         },
         glowHero,
       ),
-      section("faq-columns", {
+      section("faq-split", {
         tone: "muted",
         heading: "Good to know",
         items: [
@@ -1124,7 +1167,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         ],
       }),
       section(
-        "cta-gradient",
+        "cta-split",
         {
           heading: "Saturday, 11 AM. Bring your laptop.",
           text: "",
@@ -1148,24 +1191,26 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Free webinar",
     bestFor: "A free online class that leads to a course.",
     pageType: "landing",
+    look: { themeId: "glass", colourMode: "light" },
     sections: [
       section("header-minimal", { links: [], button: noButton }),
+      section("hero-chips", {
+        eyebrow: "FREE MASTERCLASS · THU 7 PM IST",
+        heading:
+          "Land your first 10 freelance clients *without cold-DMing strangers*.",
+        subheading:
+          "60 minutes, live Q&A, and the exact proposal template I use. 2,180 registered. Replay for registrants only.",
+        image: sample("teacher-woman", "Meera Joshi, your host"),
+        primary: button("Save my free seat"),
+        secondary: noButton,
+        badges: [
+          { text: "Thu · 7 PM IST · free" },
+          { text: "2,180 registered" },
+          { text: "Live Q&A" },
+        ],
+      }),
       section(
-        "hero-split",
-        {
-          eyebrow: "FREE MASTERCLASS · THU 7 PM IST",
-          heading:
-            "How to land your first 10 freelance clients without cold-DMing strangers.",
-          subheading:
-            "60 minutes, live Q&A, and the exact proposal template I use. 2,180 registered. Replay for registrants only.",
-          image: sample("teacher-woman", "Meera Joshi, your host"),
-          primary: button("Save my free seat"),
-          secondary: noButton,
-        },
-        glowHero,
-      ),
-      section(
-        "features-list",
+        "features-cards",
         {
           heading: "In 60 minutes you'll learn",
           items: [
@@ -1217,6 +1262,27 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
           ),
         ],
       }),
+      section("faq-chat", {
+        heading: "Before you sign up",
+        tone: "default",
+        items: [
+          {
+            question: "Is it really free?",
+            answer:
+              "Yes. No card, no catch. You get the replay too if you register.",
+          },
+          {
+            question: "I'm a complete beginner. Is this for me?",
+            answer:
+              "It is built for people with zero clients. Bring one skill you can sell.",
+          },
+          {
+            question: "Will you sell something at the end?",
+            answer:
+              "I'll mention my course for 2 minutes. The template is yours either way.",
+          },
+        ],
+      }),
       section(
         "cta-card",
         {
@@ -1239,6 +1305,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Link in bio",
     bestFor: "The one link on your Instagram or YouTube profile.",
     pageType: "link_in_bio",
+    look: { themeId: "sticker", colourMode: "light" },
     sections: [
       section(
         "links-stack",
@@ -1280,41 +1347,39 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Free guide",
     bestFor: "Giving away a free guide to grow your list.",
     pageType: "landing",
+    look: { themeId: "paper", colourMode: "light" },
     sections: [
       section("header-minimal", { links: [], button: noButton }),
-      section(
-        "hero-split",
-        {
-          eyebrow: "FREE · 42-page PDF + planner",
-          heading:
-            "Post your first 8 YouTube videos in 30 days, even with a phone camera.",
-          subheading:
-            "The day-by-day plan I gave my first 100 students. Join 31,000 creators. Unsubscribe anytime.",
-          image: sample("guide", "The free starter kit"),
-          primary: button("Send me the kit"),
-          secondary: noButton,
-        },
-        glowHero,
-      ),
-      section(
-        "features-checklist",
-        {
-          tone: "muted",
-          heading: "Inside the kit",
-          items: [
-            { mark: "✓", title: "Niche finder worksheet (p. 4)", text: "" },
-            {
-              mark: "✓",
-              title: "30 video ideas you can use (p. 11)",
-              text: "",
-            },
-            { mark: "✓", title: "Phone filming set-up (p. 18)", text: "" },
-            { mark: "✓", title: "Thumbnail checklist (p. 27)", text: "" },
-            { mark: "✓", title: "30-day planner", text: "" },
-          ],
-        },
-        { width: "narrow" },
-      ),
+      section("hero-editorial", {
+        eyebrow: "FREE · 42-page PDF + planner",
+        heading:
+          "Post your first 8 YouTube videos in 30 days, *even with a phone camera*.",
+        subheading:
+          "The day-by-day plan I gave my first 100 students. Join 31,000 creators. Unsubscribe anytime.",
+        image: sample("guide", "The free starter kit"),
+        primary: button("Send me the kit"),
+        secondary: noButton,
+        badges: [
+          { text: "42 pages" },
+          { text: "30-day planner" },
+          { text: "31,000 creators" },
+        ],
+      }),
+      section("features-index", {
+        tone: "muted",
+        heading: "Inside the kit",
+        items: [
+          { mark: "✓", title: "Niche finder worksheet (p. 4)", text: "" },
+          {
+            mark: "✓",
+            title: "30 video ideas you can use (p. 11)",
+            text: "",
+          },
+          { mark: "✓", title: "Phone filming set-up (p. 18)", text: "" },
+          { mark: "✓", title: "Thumbnail checklist (p. 27)", text: "" },
+          { mark: "✓", title: "30-day planner", text: "" },
+        ],
+      }),
       section("testimonials-spotlight", {
         heading: "",
         items: [
@@ -1356,24 +1421,26 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "Coming soon",
     bestFor: "Before your first course opens.",
     pageType: "landing",
+    look: { themeId: "spotlight", colourMode: "dark" },
     sections: [
-      section(
-        "hero-centered",
-        {
-          tone: "inverse",
-          eyebrow: "Opening January",
-          heading: "A data analytics bootcamp built for working professionals.",
-          subheading:
-            "Weekend live classes, real company datasets, placement support. Founding members get 40% off. 1,460 people already waiting.",
-          image: { src: "", alt: "" },
-          primary: button("Join the waitlist"),
-          secondary: noButton,
-          spacing: "lg",
-        },
-        { background: { kind: "gradient", preset: 4 } },
-      ),
+      section("hero-spotlight", {
+        tone: "default",
+        eyebrow: "Opening January",
+        heading: "A data analytics bootcamp *built for working professionals*.",
+        subheading:
+          "Weekend live classes, real company datasets, placement support. Founding members get 40% off. 1,460 people already waiting.",
+        image: { src: "", alt: "" },
+        primary: button("Join the waitlist"),
+        secondary: noButton,
+        spacing: "lg",
+        badges: [
+          { text: "Weekend live classes" },
+          { text: "Real company datasets" },
+          { text: "40% off for founding members" },
+        ],
+      }),
       section("countdown-boxes", {
-        tone: "inverse",
+        tone: "muted",
         spacing: "sm",
         heading: "Doors open in",
         text: "",
@@ -1416,31 +1483,28 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
     name: "About us",
     bestFor: "Telling visitors who you are and why you teach.",
     pageType: "landing",
+    look: { themeId: "magazine", colourMode: "light" },
     sections: [
       section("header-classic", {
         links: [{ label: "Courses", link: COURSES }],
         button: button("Browse courses"),
       }),
-      section(
-        "hero-split",
-        {
-          eyebrow: "Our story",
-          heading:
-            "We started in a hostel room with one laptop and 14 students.",
-          subheading:
-            "Six years later: 38,000 learners in 900 colleges. Same promise: teach what jobs actually need.",
-          image: sample("team", "Our team"),
-          primary: button("Browse courses"),
-          secondary: noButton,
-        },
-        glowHero,
-      ),
+      section("hero-banner", {
+        eyebrow: "Our story",
+        heading:
+          "We started in a hostel room with *one laptop* and 14 students.",
+        subheading:
+          "Six years later: 38,000 learners in 900 colleges. Same promise: teach what jobs actually need.",
+        image: sample("team", "Our team"),
+        primary: button("Browse courses"),
+        secondary: noButton,
+      }),
       section("text-columns", {
         tone: "muted",
         heading: "What we believe",
         body: "Skills over certificates. Every course ends with work you can show.\n\nTeachers who still do the job. Our teachers ship code, designs and campaigns every week.\n\nHelp that shows up. A real person answers your doubt within 24 hours.",
       }),
-      section("stats-inline", {
+      section("stats-stairs", {
         spacing: "sm",
         items: [
           { value: "2019", label: "founded" },
@@ -1486,7 +1550,7 @@ export const SITE_TEMPLATES: readonly SiteTemplate[] = [
         },
         brandGradient,
       ),
-      section("footer-columns", {
+      section("footer-wordmark", {
         tone: "inverse",
         tagline: "Learn what jobs actually need.",
       }),

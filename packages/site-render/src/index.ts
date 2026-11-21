@@ -162,7 +162,7 @@ export function siteCss(
   const used = new Set(types ?? (Object.keys(RENDERERS) as SiteSectionType[]));
   const sectionCss = [...used].sort().map((type) => RENDERERS[type].css.trim());
   return [
-    fontUrl ? fontFaceCss(brandFonts(look.brand), fontUrl) : "",
+    fontUrl ? fontFaceCss(brandFonts(look), fontUrl) : "",
     themeCss(SITE_THEMES[look.themeId], look.brand),
     BASE_CSS.trim(),
     sectionStyleCss(styleClasses),
@@ -232,8 +232,9 @@ export function renderSitePage(input: {
     .map(([name, value]) => `${name}="${value}"`)
     .join(" ");
   // The heading font is in view first: fetched with the page, not after.
-  const headingFile = brandFonts(look.brand)[0]?.faces.find(
-    (face) => face.weight === "700" || face.weight.includes(" "),
+  const headingFile = brandFonts(look)[0]?.faces.find(
+    (face) =>
+      !face.italic && (face.weight === "700" || face.weight.includes(" ")),
   )?.file;
   const preloadFont =
     headingFile && context.fontUrl ? context.fontUrl(headingFile) : null;

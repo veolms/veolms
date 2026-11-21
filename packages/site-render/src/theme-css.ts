@@ -101,10 +101,14 @@ function brandCss(brand: SiteBrand | undefined): string[] {
 }
 
 export function themeCss(theme: SiteTheme, brand?: SiteBrand): string {
+  const heading = siteFont(theme.fontIds?.heading)?.stack;
+  const body = siteFont(theme.fontIds?.body)?.stack;
+  const pops = theme.style?.pops ?? [];
   const shared = [
-    `--font-heading:${theme.fonts.heading}`,
-    `--font-body:${theme.fonts.body}`,
-    `--font-eyebrow:${theme.fonts.eyebrow}`,
+    `--font-heading:${heading ?? theme.fonts.heading}`,
+    `--font-body:${body ?? theme.fonts.body}`,
+    `--font-eyebrow:${theme.fonts.eyebrow.includes("monospace") ? theme.fonts.eyebrow : (body ?? theme.fonts.eyebrow)}`,
+    ...pops.map((colour, index) => `--pop${index + 1}:${colour}`),
     `--heading-weight:${theme.headingWeight}`,
     `--heading-tracking:${theme.headingTracking}`,
     `--hs:${theme.headingScale}`,
@@ -134,13 +138,85 @@ export function motionLevel(look: SiteLook): SiteMotionLevel {
  */
 export function siteAttributes(look: SiteLook): Record<string, string> {
   const theme = SITE_THEMES[look.themeId];
-  return {
+  const style = theme.style ?? {};
+  const attributes: Record<string, string> = {
     "data-mode": look.colourMode,
     "data-btn": theme.buttonStyle,
     "data-card": theme.cardStyle,
     "data-motion": motionLevel(look),
   };
+  // The direction's signature details (SiteThemeStyle).
+  if (style.texture) attributes["data-texture"] = style.texture;
+  if (style.numbered) attributes["data-num"] = "";
+  if (style.capitals) attributes["data-caps"] = "";
+  if (style.eyebrow && style.eyebrow !== "plain") {
+    attributes["data-eyebrow"] = style.eyebrow;
+  }
+  if (style.accent) attributes["data-accent"] = style.accent;
+  if (style.brutal) attributes["data-brutal"] = "";
+  if (style.arrow) attributes["data-arrow"] = "";
+  if (style.pops) attributes["data-pops"] = "";
+  return attributes;
 }
+
+const MONO =
+  'ui-monospace,"SFMono-Regular","Cascadia Mono",Menlo,Consolas,monospace';
+/** A tile of film grain: dark specks for light pages, light for dark. */
+const grain = (ink: string) =>
+  `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
+const DARK = `.vp-site[data-mode="dark"]`;
+
+/**
+ * The design directions' details (SiteThemeStyle), switched on by the
+ * attributes `siteAttributes` sets. Rules that set a section background
+ * are wrapped in :where() so a section's own background still wins.
+ */
+const DIRECTION_CSS = `
+.vp-site{counter-reset:vpn}
+.vp-em{font-style:italic;color:var(--s-accent)}
+.vp-mark{background:linear-gradient(transparent 56%,var(--pop2,color-mix(in srgb,var(--s-accent) 30%,transparent)) 56%);color:inherit;padding:0 .06em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+${DARK} .vp-mark{background:linear-gradient(transparent 56%,color-mix(in srgb,var(--pop2,var(--s-accent)) 42%,transparent) 56%)}
+.vp-site[data-accent="gradient"] .vp-em{font-style:normal;background:linear-gradient(100deg,var(--s-accent),color-mix(in srgb,var(--s-accent) 35%,var(--s-text)));-webkit-background-clip:text;background-clip:text;color:transparent}
+.vp-site[data-accent="colour"] .vp-em{font-style:normal}
+.vp-site[data-accent="underline"] .vp-em{font-style:normal;text-decoration:underline wavy var(--s-accent);text-decoration-thickness:.07em;text-underline-offset:.16em;text-decoration-skip-ink:none}
+.vp-site[data-accent="outline"] .vp-em{font-style:normal;color:transparent;-webkit-text-stroke:max(1.5px,.025em) var(--s-text)}
+.vp-site[data-texture="grain"]{--grain:${grain("0")}}
+${DARK}[data-texture="grain"]{--grain:${grain("1")}}
+@media (prefers-color-scheme:dark){.vp-site[data-mode="system"][data-texture="grain"]{--grain:${grain("1")}}}
+:where(.vp-site[data-texture="grain"]) .vp-s{background-image:var(--grain);background-size:180px}
+:where(.vp-site[data-texture="grid"]) :is(.vp-hero,.vp-cta,.vp-countdown){background-image:radial-gradient(ellipse 62% 58% at 50% 32%,transparent 25%,var(--s-bg) 78%),linear-gradient(color-mix(in srgb,var(--s-text) 8%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--s-text) 8%,transparent) 1px,transparent 1px);background-size:100% 100%,56px 56px,56px 56px;background-position:center,center top,center top}
+:where(.vp-site[data-texture="dots"]) :is(.vp-hero,.vp-cta,.vp-stats,.vp-countdown){background-image:radial-gradient(ellipse 60% 62% at 50% 30%,transparent 20%,var(--s-bg) 80%),radial-gradient(circle,color-mix(in srgb,var(--s-text) 20%,transparent) 1.2px,transparent 1.7px);background-size:100% 100%,22px 22px}
+.vp-site[data-texture="mesh"]{--mesh:62%}
+${DARK}[data-texture="mesh"]{--mesh:16%}
+@media (prefers-color-scheme:dark){.vp-site[data-mode="system"][data-texture="mesh"]{--mesh:16%}}
+:where(.vp-site[data-texture="mesh"]) .vp-tone-default{background-image:radial-gradient(38% 52% at 12% 18%,color-mix(in srgb,var(--pop1,#ffd6c2) var(--mesh),transparent),transparent 72%),radial-gradient(34% 46% at 88% 14%,color-mix(in srgb,var(--pop2,#d9ccff) var(--mesh),transparent),transparent 72%),radial-gradient(46% 56% at 72% 96%,color-mix(in srgb,var(--pop3,#c7ecff) var(--mesh),transparent),transparent 72%)}
+:where(.vp-site[data-texture="mesh"]) .vp-tone-default:nth-of-type(even){background-image:radial-gradient(40% 50% at 86% 30%,color-mix(in srgb,var(--pop1,#ffd6c2) var(--mesh),transparent),transparent 72%),radial-gradient(40% 56% at 10% 80%,color-mix(in srgb,var(--pop3,#c7ecff) var(--mesh),transparent),transparent 72%)}
+.vp-site[data-num] .vp-head::before{counter-increment:vpn;content:"[" counter(vpn,decimal-leading-zero) "]";display:block;margin-bottom:14px;font:500 .8rem/1 ${MONO};letter-spacing:.04em;color:var(--s-muted)}
+.vp-site[data-caps] :is(.vp-hero h1,.vp-s h2){text-transform:uppercase;line-height:.96}
+.vp-site[data-eyebrow="mono"] .vp-eyebrow{font:500 .8rem/1.4 ${MONO};letter-spacing:.04em;color:var(--s-text)}
+.vp-site[data-eyebrow="mono"] .vp-eyebrow::before{content:"("}
+.vp-site[data-eyebrow="mono"] .vp-eyebrow::after{content:")"}
+.vp-site[data-eyebrow="pill"] .vp-eyebrow{display:inline-flex;align-items:center;gap:8px;padding:5px 14px 5px 10px;border:1px solid var(--s-border);border-radius:999px;background:color-mix(in srgb,var(--s-text) 5%,transparent);color:var(--s-text);font-size:.82rem;font-weight:600;letter-spacing:0;text-transform:none}
+.vp-site[data-eyebrow="pill"] .vp-eyebrow::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--s-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--s-accent) 22%,transparent)}
+.vp-site[data-eyebrow="bubble"] .vp-eyebrow{display:inline-block;padding:7px 16px 15px;background:var(--s-accent);color:var(--s-bg);font-size:.78rem;letter-spacing:.1em;clip-path:polygon(0 0,100% 0,100% 76%,30% 76%,20% 100%,19% 76%,0 76%)}
+.vp-site[data-eyebrow="sticker"] .vp-eyebrow{display:inline-block;padding:6px 14px;border-radius:999px;background:var(--pop2,var(--soft));color:#161616;letter-spacing:.04em;rotate:-2.5deg}
+.vp-site[data-brutal][data-eyebrow="sticker"] .vp-eyebrow{border:2px solid #000;box-shadow:3px 3px 0 #000}
+.vp-site[data-arrow] .vp-btn--primary::after{content:"\\2192";display:inline-grid;place-items:center;width:30px;height:30px;margin:-6px -14px -6px 4px;border-radius:calc(var(--btn-radius)*.7);background:color-mix(in srgb,currentColor 16%,transparent);font-weight:700}
+.vp-site[data-pops] :is(.vp-features .vp-card,.vp-stats .vp-card):nth-child(3n+1){--s-card:var(--pop1)}
+.vp-site[data-pops] :is(.vp-features .vp-card,.vp-stats .vp-card):nth-child(3n+2){--s-card:var(--pop2)}
+.vp-site[data-pops] :is(.vp-features .vp-card,.vp-stats .vp-card):nth-child(3n){--s-card:var(--pop3)}
+.vp-site[data-pops] :is(.vp-features .vp-card,.vp-stats .vp-card){--s-text:#161616;--s-muted:#3b3b3b;--s-accent:#161616;color:#161616;background:var(--s-card)}
+.vp-site[data-pops] .vp-links-list>:nth-child(3n+2) .vp-btn--secondary{background:var(--pop1);color:#161616;border-color:transparent}
+.vp-site[data-pops] .vp-links-list>:nth-child(3n) .vp-btn--secondary{background:var(--pop2);color:#161616;border-color:transparent}
+.vp-site[data-pops] .vp-links-list>:nth-child(3n+1) .vp-btn--secondary{background:var(--pop3);color:#161616;border-color:transparent}
+.vp-site[data-pops] .vp-links-list .vp-btn{min-height:58px;font-size:1.02rem}
+.vp-site[data-pops] .vp-links-photo{box-shadow:0 0 0 6px var(--s-bg),0 0 0 12px var(--pop2)}
+.vp-site[data-brutal] .vp-card,.vp-site[data-brutal] .vp-hero-img{border:2px solid var(--s-text);box-shadow:6px 6px 0 var(--s-text)}
+.vp-site[data-brutal] .vp-btn{border:2px solid var(--s-text);box-shadow:4px 4px 0 var(--s-text);transition:transform .15s,box-shadow .15s}
+.vp-site[data-brutal] .vp-btn--primary{background:var(--pop1,var(--accent));color:#161616}
+.vp-site[data-brutal] .vp-btn:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--s-text);filter:none}
+.vp-site[data-brutal] a.vp-card:hover,.vp-site[data-brutal][data-motion="lively"] .vp-card:hover{transform:translate(-3px,-3px);box-shadow:9px 9px 0 var(--s-text)}
+`;
 
 /** What every page needs, whatever its sections. */
 export const BASE_CSS = `
@@ -179,6 +255,7 @@ export const BASE_CSS = `
 .vp-site[data-card="glass"] .vp-card{background:color-mix(in srgb,var(--s-card) 72%,transparent);border-color:color-mix(in srgb,var(--s-text) 11%,transparent);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .vp-site[data-card="gradient"] .vp-card{border-color:transparent;background:linear-gradient(var(--s-card),var(--s-card)) padding-box,linear-gradient(135deg,var(--s-accent),var(--s-border)) border-box}
 .vp-site[data-card="minimal"] .vp-card{background:transparent;border-color:transparent}
+${DIRECTION_CSS}
 .vp-note{border:1px dashed var(--s-border);border-radius:var(--radius);padding:16px;color:var(--s-muted);margin:0;text-align:center}
 @media (max-width:719px){.vp-hide-phone{display:none}}
 @media (min-width:720px){.vp-hide-desktop{display:none}}

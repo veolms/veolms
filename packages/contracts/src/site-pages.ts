@@ -214,18 +214,37 @@ export const siteSectionResponsiveSchema = z.strictObject({
 export type SiteSectionResponsive = z.infer<typeof siteSectionResponsiveSchema>;
 
 export const SITE_SECTION_LAYOUTS = {
-  hero: ["centered", "split", "banner", "gradient"],
-  features: ["grid", "list", "cards", "bento", "steps", "checklist"],
+  hero: [
+    "centered",
+    "split",
+    "banner",
+    "gradient",
+    "editorial",
+    "spotlight",
+    "poster",
+    "wordmark",
+    "chips",
+  ],
+  features: [
+    "grid",
+    "list",
+    "cards",
+    "bento",
+    "steps",
+    "checklist",
+    "stack",
+    "index",
+  ],
   courses: ["grid", "list", "row"],
   testimonials: ["grid", "spotlight", "wall", "marquee"],
-  faq: ["accordion", "columns"],
+  faq: ["accordion", "columns", "split", "chat"],
   cta: ["banner", "card", "split", "gradient"],
   links: ["stack", "pills"],
-  footer: ["simple", "columns"],
+  footer: ["simple", "columns", "wordmark"],
   header: ["classic", "centered", "minimal"],
   logos: ["grid", "marquee"],
-  stats: ["inline", "cards", "band"],
-  pricing: ["cards", "single"],
+  stats: ["inline", "cards", "band", "strip", "stairs"],
+  pricing: ["cards", "single", "lifted", "receipt"],
   about: ["left", "right", "centered"],
   countdown: ["banner", "boxes"],
   guarantee: ["badge", "row"],
@@ -383,6 +402,13 @@ function sectionSchemas(mode: CheckMode) {
       image,
       primary: button,
       secondary: button,
+      /**
+       * Short proof lines ("★ 4.9 from 2,300 students") that some designs
+       * float beside the picture or set along the bottom.
+       */
+      badges: items({ text: requiredText(60) }, 4).optional(),
+      /** One giant word set across the page (the "Big word" design). */
+      bigWord: text(24).optional(),
     }),
     features: z.strictObject({
       ...look,

@@ -82,6 +82,8 @@ export function sampleImage(
   className: string,
   label: string,
   sampleUrl?: (file: string) => string,
+  /** The first thing on the page: fetched at once, not when scrolled to. */
+  eager = false,
 ): Html {
   const photo = SAMPLE_PHOTOS[kind];
   if (photo && sampleUrl) {
@@ -89,7 +91,7 @@ export function sampleImage(
       class="${className}"
       src="${sampleUrl(photo)}"
       alt="${label}"
-      loading="lazy"
+      ${eager ? raw('fetchpriority="high"') : raw('loading="lazy"')}
       decoding="async"
     />`;
   }

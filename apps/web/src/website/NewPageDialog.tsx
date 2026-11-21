@@ -1,8 +1,13 @@
 import { useState } from "react";
-import { sitePageSlugSchema, type SitePageType } from "@veolms/contracts";
+import {
+  sitePageSlugSchema,
+  type SiteLook,
+  type SitePageType,
+} from "@veolms/contracts";
+import { Checkbox } from "../components/Checkbox";
 import { BrowserIcon as Browser } from "@phosphor-icons/react/Browser";
 import { getApiError } from "../lib/api-error";
-import { useCreateWebsitePage } from "../services/website";
+import { useCreateWebsitePage, useSaveWebsiteLook } from "../services/website";
 import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { inputClass } from "../workshops/workshopHelpers";
 import { slugify } from "./websiteHelpers";
@@ -12,6 +17,8 @@ export interface NewPageStart {
   templateId: string | null;
   name: string;
   pageType: SitePageType;
+  /** The template's own style, which the site may take. */
+  look?: SiteLook;
 }
 
 /** Asks for the new page's name and address, then makes it. */
@@ -25,6 +32,9 @@ export function NewPageDialog({
   onCreated: (pageId: string) => void;
 }) {
   const create = useCreateWebsitePage();
+  const saveLook = useSaveWebsiteLook();
+  // A new site takes the template's style; it can be undone for a while.
+  const [useStyle, setUseStyle] = useState(Boolean(start.look));
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
@@ -45,6 +55,7 @@ export function NewPageDialog({
         type: start.pageType,
         ...(start.templateId ? { templateId: start.templateId } : {}),
       });
+      if (useStyle && start.look) await saveLook.mutateAsync(start.look);
       onCreated(created.page.id);
     } catch (failure) {
       setError(getApiError(failure).message);
@@ -55,7 +66,7 @@ export function NewPageDialog({
     <ConfirmActionModal
       id="website-new-page"
       isOpen
-      isPending={create.isPending}
+      isPending={create.isPending || saveLook.isPending}
       onClose={onClose}
       onConfirm={() => void submit()}
       icon={Browser}
@@ -97,6 +108,13 @@ export function NewPageDialog({
             />
           </span>
         </label>
+        {start.look ? (
+          <Checkbox
+            checked={useStyle}
+            onCheckedChange={setUseStyle}
+            label={`Use the ${start.name} style (theme, fonts and colours) for my whole site`}
+          />
+        ) : null}
         {error ? <p className="m-0 text-sm text-rose-500">{error}</p> : null}
       </div>
     </ConfirmActionModal>

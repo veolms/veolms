@@ -150,6 +150,11 @@ export function FieldControl({
             placeholder={field.placeholder}
             onChange={(event) => onChange(event.target.value, { typing: true })}
           />
+          {field.help ? (
+            <span className="mt-1 block text-[11.5px] leading-snug text-(--muted)">
+              {field.help}
+            </span>
+          ) : null}
         </label>
       );
     case "textarea":
@@ -165,6 +170,11 @@ export function FieldControl({
             placeholder={field.placeholder}
             onChange={(event) => onChange(event.target.value, { typing: true })}
           />
+          {field.help ? (
+            <span className="mt-1 block text-[11.5px] leading-snug text-(--muted)">
+              {field.help}
+            </span>
+          ) : null}
         </label>
       );
     case "toggle":

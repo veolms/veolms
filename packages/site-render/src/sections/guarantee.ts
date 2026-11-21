@@ -1,4 +1,4 @@
-import { html } from "../html.ts";
+import { accented, html } from "../html.ts";
 import { frame, type SectionRenderer } from "./frame.ts";
 
 /** The promise that removes the risk: a seal, its words, and trust points. */
@@ -26,7 +26,7 @@ export const guarantee: SectionRenderer<"guarantee"> = {
       html`<div class="vp-seal" aria-hidden="true">${settings.badge}</div>
         <div>
           <p class="vp-badge-line">${settings.badge}</p>
-          ${settings.heading ? html`<h2 class="vp-h2">${settings.heading}</h2>` : null}
+          ${settings.heading ? html`<h2 class="vp-h2">${accented(settings.heading)}</h2>` : null}
           ${settings.text ? html`<p class="vp-guarantee-text">${settings.text}</p>` : null}
           ${
             settings.items.length

@@ -1,4 +1,4 @@
-import type { SiteBrand, SiteFontId } from "@veolms/contracts";
+import { SITE_THEMES, type SiteFontId, type SiteLook } from "@veolms/contracts";
 
 /**
  * The fonts a site can choose (PRD D-6). Free (SIL Open Font Licence) and
@@ -14,7 +14,7 @@ export interface SiteFont {
   /** The npm package its files come from. */
   pkg: string;
   /** Its files (Latin), with the weights each covers. */
-  faces: ReadonlyArray<{ file: string; weight: string }>;
+  faces: ReadonlyArray<{ file: string; weight: string; italic?: boolean }>;
 }
 
 const SANS = "ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif";
@@ -32,7 +32,19 @@ function variable(
     category,
     stack: `'${family}',${category === "serif" ? SERIF : SANS}`,
     pkg: `@fontsource-variable/${id}`,
-    faces: [{ file: `${id}-latin-wght-normal.woff2`, weight: "100 900" }],
+    faces: [
+      { file: `${id}-latin-wght-normal.woff2`, weight: "100 900" },
+      // Serif headlines set a starred word in italic (theme "Paper").
+      ...(category === "serif"
+        ? [
+            {
+              file: `${id}-latin-wght-italic.woff2`,
+              weight: "100 900",
+              italic: true,
+            },
+          ]
+        : []),
+    ],
   };
 }
 
@@ -97,15 +109,24 @@ export function fontFaceCss(
     .flatMap((font) =>
       font.faces.map(
         (face) =>
-          `@font-face{font-family:'${familyOf(font)}';src:url('${url(face.file)}') format('woff2');font-weight:${face.weight};font-style:normal;font-display:swap}`,
+          `@font-face{font-family:'${familyOf(font)}';src:url('${url(face.file)}') format('woff2');font-weight:${face.weight};font-style:${face.italic ? "italic" : "normal"};font-display:swap}`,
       ),
     )
     .join("\n");
 }
 
-/** The fonts a site's brand picks, heading first, each once. */
-export function brandFonts(brand: SiteBrand | undefined): SiteFont[] {
-  const fonts = [siteFont(brand?.headingFont), siteFont(brand?.bodyFont)];
+/**
+ * The fonts a site uses, heading first, each once: the brand's own choice,
+ * else its theme's.
+ */
+export function brandFonts(
+  look: Pick<SiteLook, "themeId" | "brand">,
+): SiteFont[] {
+  const theme = SITE_THEMES[look.themeId].fontIds;
+  const fonts = [
+    siteFont(look.brand?.headingFont ?? theme?.heading),
+    siteFont(look.brand?.bodyFont ?? theme?.body),
+  ];
   return fonts.filter(
     (font, index): font is SiteFont =>
       Boolean(font) &&

@@ -38,7 +38,9 @@ export const footer: SectionRenderer<"footer"> = {
 .vp-foot-copy{color:var(--s-muted);margin:0}
 .vp-footer--simple .vp-wrap{justify-items:center;text-align:center}
 .vp-footer--simple .vp-foot-links{justify-content:center}
-@media (min-width:760px){.vp-footer--columns .vp-wrap{grid-template-columns:2fr 1fr 1fr}.vp-footer--columns .vp-foot-links{flex-direction:column}.vp-footer--columns .vp-foot-copy{grid-column:1/-1;border-top:1px solid var(--s-border);padding-top:16px}}
+@media (min-width:760px){:is(.vp-footer--columns,.vp-footer--wordmark) .vp-wrap{grid-template-columns:2fr 1fr 1fr}:is(.vp-footer--columns,.vp-footer--wordmark) .vp-foot-links{flex-direction:column}:is(.vp-footer--columns,.vp-footer--wordmark) .vp-foot-copy{grid-column:1/-1;border-top:1px solid var(--s-border);padding-top:16px}}
+.vp-footer--wordmark{padding-bottom:0}
+.vp-foot-word{grid-column:1/-1;margin:clamp(24px,5vw,56px) 0 -.13em;text-align:center;white-space:nowrap;font-family:var(--font-heading);font-weight:800;text-transform:uppercase;letter-spacing:-.05em;line-height:.8;font-size:min(calc(90vw/(var(--len)*.62)),calc(var(--width)/(var(--len)*.64)));color:var(--s-accent)}
 `,
   render(section, context) {
     const { settings } = section;
@@ -54,10 +56,20 @@ export const footer: SectionRenderer<"footer"> = {
     const copy = html`<p class="vp-foot-copy">
       © ${context.year} ${context.academyName}
     </p>`;
+    const word = Array.from(context.academyName.trim());
     const inner =
-      section.layout === "columns"
-        ? html`${brand}${linkList(own, "Site") ?? html`<span></span>`}${linkList(legal, "Legal") ?? html`<span></span>`}${copy}`
-        : html`${brand}${linkList([...own, ...legal], "Footer")}${copy}`;
+      section.layout === "wordmark"
+        ? html`${brand}${linkList(own, "Site") ?? html`<span></span>`}${linkList(legal, "Legal") ?? html`<span></span>`}${copy}
+            <p
+              class="vp-foot-word"
+              aria-hidden="true"
+              style="--len:${String(Math.max(3, word.length))}"
+            >
+              ${context.academyName}
+            </p>`
+        : section.layout === "columns"
+          ? html`${brand}${linkList(own, "Site") ?? html`<span></span>`}${linkList(legal, "Legal") ?? html`<span></span>`}${copy}`
+          : html`${brand}${linkList([...own, ...legal], "Footer")}${copy}`;
     return html`<footer
       id="${section.id}"
       class="vp-s vp-tone-${settings.tone} vp-sp-${settings.spacing} vp-footer vp-footer--${section.layout}"

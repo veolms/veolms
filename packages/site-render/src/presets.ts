@@ -67,6 +67,48 @@ export const SITE_PRESETS: readonly SitePreset[] = [
     heading: "The course you have been waiting for",
     secondary: { label: "Watch a free lesson", link: COURSES },
   }),
+  preset("hero-editorial", "hero", "editorial", "Magazine headline", {
+    eyebrow: "Online academy",
+    heading: "Learn the craft from *someone who does it*",
+    badges: [
+      { text: "12 courses" },
+      { text: "4,000+ students" },
+      { text: "Since 2019" },
+    ],
+  }),
+  preset("hero-spotlight", "hero", "spotlight", "Dark spotlight", {
+    eyebrow: "New: live cohort",
+    heading: "Ship *real projects* from week one",
+    badges: [
+      { text: "Lifetime access" },
+      { text: "Certificate" },
+      { text: "7-day refund" },
+    ],
+  }),
+  preset("hero-poster", "hero", "poster", "Full photo", {
+    eyebrow: "Live workshop",
+    heading: "Learn it live, *in one afternoon*",
+    image: { src: "", alt: "The workshop", sample: "workspace" },
+    badges: [
+      { text: "Sat, 11 AM" },
+      { text: "3 hours" },
+      { text: "Recording included" },
+    ],
+  }),
+  preset("hero-wordmark", "hero", "wordmark", "Big word", {
+    heading: "Learn it. Build it. *Get hired.*",
+    image: { src: "", alt: "Your teacher", sample: "portrait" },
+    badges: [{ text: "Online academy" }, { text: "100+ lessons" }],
+  }),
+  preset("hero-chips", "hero", "chips", "Arch with proof", {
+    heading: "Learn with a teacher who *answers you*",
+    image: { src: "", alt: "Your teacher", sample: "portrait" },
+    badges: [
+      { text: "★ 4.9 from 2,300 students" },
+      { text: "Next batch: Monday" },
+      { text: "Hindi + English" },
+    ],
+  }),
   preset(
     "hero-course",
     "hero",
@@ -105,6 +147,34 @@ export const SITE_PRESETS: readonly SitePreset[] = [
       { mark: "✓", title: "Certificate when you finish", text: "" },
     ],
   }),
+  preset("features-stack", "features", "stack", "Stacked cards", {
+    heading: "How it works",
+    items: [
+      {
+        mark: "",
+        title: "Pick your path",
+        text: "Start with a short quiz and get the right first course.",
+      },
+      {
+        mark: "",
+        title: "Learn by building",
+        text: "Every lesson ends with something you make yourself.",
+      },
+      {
+        mark: "",
+        title: "Get feedback",
+        text: "A mentor reviews your project, line by line.",
+      },
+      {
+        mark: "",
+        title: "Show your work",
+        text: "Finish with a portfolio and a certificate.",
+      },
+    ],
+  }),
+  preset("features-index", "features", "index", "Big index", {
+    heading: "What you will learn",
+  }),
   // Courses
   preset("courses-grid", "courses", "grid", "Course cards"),
   preset("courses-list", "courses", "list", "Course list", {
@@ -131,6 +201,10 @@ export const SITE_PRESETS: readonly SitePreset[] = [
   preset("faq-columns", "faq", "columns", "Two columns", {
     heading: "Before you join",
   }),
+  preset("faq-split", "faq", "split", "Big heading", {
+    heading: "Good questions.",
+  }),
+  preset("faq-chat", "faq", "chat", "Chat bubbles"),
   // Call to action
   preset("cta-banner", "cta", "banner", "Closing banner"),
   preset("cta-card", "cta", "card", "Card with button"),
@@ -156,6 +230,9 @@ export const SITE_PRESETS: readonly SitePreset[] = [
     tagline: "Learn something useful every day.",
   }),
   // Header
+  preset("footer-wordmark", "footer", "wordmark", "Giant name", {
+    tone: "inverse",
+  }),
   preset("header-classic", "header", "classic", "Logo left, links right"),
   preset("header-centered", "header", "centered", "Centred logo"),
   preset("header-minimal", "header", "minimal", "Just the button", {
@@ -170,6 +247,8 @@ export const SITE_PRESETS: readonly SitePreset[] = [
   preset("stats-inline", "stats", "inline", "Numbers in a line"),
   preset("stats-cards", "stats", "cards", "Number cards"),
   preset("stats-band", "stats", "band", "Coloured band", { tone: "brand" }),
+  preset("stats-strip", "stats", "strip", "Ruled strip", { tone: "default" }),
+  preset("stats-stairs", "stats", "stairs", "Staircase", { tone: "default" }),
   // Pricing
   preset("pricing-cards", "pricing", "cards", "Two plans"),
   preset("pricing-single", "pricing", "single", "One price", {
@@ -218,6 +297,56 @@ export const SITE_PRESETS: readonly SitePreset[] = [
         button: { label: "Choose Mentored", link: COURSES },
         highlight: false,
         badge: "",
+      },
+    ],
+  }),
+  preset("pricing-lifted", "pricing", "lifted", "Three plans, middle raised", {
+    plans: [
+      {
+        name: "Self-paced",
+        price: "₹999",
+        compareAt: "",
+        period: "one-time",
+        features: "Recorded lessons\nPractice exercises",
+        button: { label: "Choose", link: COURSES },
+        highlight: false,
+        badge: "",
+      },
+      {
+        name: "Pro",
+        price: "₹2,999",
+        compareAt: "",
+        period: "one-time",
+        features: "Everything in Self-paced\nProjects with review\nCertificate",
+        button: { label: "Choose Pro", link: COURSES },
+        highlight: true,
+        badge: "Most popular",
+      },
+      {
+        name: "Mentored",
+        price: "₹7,999",
+        compareAt: "",
+        period: "one-time",
+        features: "Everything in Pro\nWeekly live calls\n1:1 career review",
+        button: { label: "Choose", link: COURSES },
+        highlight: false,
+        badge: "",
+      },
+    ],
+  }),
+  preset("pricing-receipt", "pricing", "receipt", "Receipt", {
+    heading: "Everything you get",
+    plans: [
+      {
+        name: "Full course",
+        price: "₹2,999",
+        compareAt: "₹7,497",
+        period: "one-time",
+        features:
+          "Every lesson — ₹4,999\nPractice workbook — ₹999\nProject reviews — ₹1,499\nCertificate",
+        button: { label: "Enrol now", link: COURSES },
+        highlight: true,
+        badge: "Launch price",
       },
     ],
   }),

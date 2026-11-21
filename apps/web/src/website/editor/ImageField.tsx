@@ -184,7 +184,7 @@ export function ImageField({
       </div>
       <span className="text-[11.5px] text-(--muted)">
         {value.sample && !value.src
-          ? "A sample drawing shows until you add your own picture. Pages with your own face build more trust."
+          ? "A sample picture shows until you add your own. Pages with your own face build more trust."
           : "Or drop a picture on the square. Big photos are made smaller first."}
       </span>
       {state === "error" ? (

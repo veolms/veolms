@@ -1,5 +1,5 @@
 import { button } from "../context.ts";
-import { html, lines } from "../html.ts";
+import { accented, html, lines } from "../html.ts";
 import { frame, image, type SectionRenderer } from "./frame.ts";
 
 /** The person behind the courses: a photo, a short story and a few facts. */
@@ -36,7 +36,7 @@ export const about: SectionRenderer<"about"> = {
       html`${photo}
         <div>
           ${settings.eyebrow ? html`<p class="vp-eyebrow">${settings.eyebrow}</p>` : null}
-          <h2 class="vp-h2">${settings.heading}</h2>
+          <h2 class="vp-h2">${accented(settings.heading)}</h2>
           ${settings.text ? html`<p class="vp-about-text">${lines(settings.text)}</p>` : null}
           ${
             settings.facts.length

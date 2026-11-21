@@ -124,7 +124,7 @@ export function EditorAddPanel({
                           aria-label={`Add ${meta.label}: ${preset.label}`}
                           className="grid cursor-pointer gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-(--card-surface,var(--surface)) p-2 text-left text-(--text) transition-colors hover:border-(--accent)/50 disabled:cursor-default disabled:opacity-50"
                         >
-                          <LayoutThumb layout={preset.layout} />
+                          <LayoutThumb type={type} layout={preset.layout} />
                           <span className="text-[11.5px] leading-tight font-medium">
                             {preset.label}
                           </span>

@@ -60,6 +60,29 @@ export function lines(value: string): Html {
   );
 }
 
+/**
+ * A headline with its marks: `*word*` sets the words in the theme's accent
+ * (italic, gradient, outline…) and `==word==` highlights them, as with a
+ * marker pen. Line breaks are kept. Everything else is escaped.
+ */
+export function accented(value: string): Html {
+  return raw(
+    value
+      .split(/\r?\n/u)
+      .map((line) =>
+        escapeHtml(line)
+          .replace(/==([^=]+?)==/gu, '<mark class="vp-mark">$1</mark>')
+          .replace(/\*([^*]+?)\*/gu, '<em class="vp-em">$1</em>'),
+      )
+      .join("<br>"),
+  );
+}
+
+/** A headline's words without their marks, as a visitor reads them. */
+export function plainWords(value: string): string {
+  return value.replace(/==([^=]+?)==/gu, "$1").replace(/\*([^*]+?)\*/gu, "$1");
+}
+
 /** Joins classes, skipping empty ones. */
 export function classes(...names: Array<string | false | null | undefined>) {
   return names.filter(Boolean).join(" ");

@@ -1,5 +1,5 @@
 import { button } from "../context.ts";
-import { html } from "../html.ts";
+import { accented, html } from "../html.ts";
 import { frame, type SectionRenderer } from "./frame.ts";
 
 export const cta: SectionRenderer<"cta"> = {
@@ -24,7 +24,7 @@ export const cta: SectionRenderer<"cta"> = {
     const { settings } = section;
     const action = button(settings.button, context);
     const words = html`<div>
-      <h2 class="vp-h2">${settings.heading}</h2>
+      <h2 class="vp-h2">${accented(settings.heading)}</h2>
       ${settings.text && section.layout !== "split" ? html`<p class="vp-cta-text">${settings.text}</p>` : null}
     </div>`;
     const side =

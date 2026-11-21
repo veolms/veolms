@@ -1,4 +1,4 @@
-import { html, lines } from "../html.ts";
+import { accented, html, lines } from "../html.ts";
 import { frame, type SectionRenderer } from "./frame.ts";
 
 /** Plain words: paragraphs split by an empty line. */
@@ -21,7 +21,7 @@ export const text: SectionRenderer<"text"> = {
       section,
       settings,
       context,
-      html`${settings.heading ? html`<h2 class="vp-h2">${settings.heading}</h2>` : null}
+      html`${settings.heading ? html`<h2 class="vp-h2">${accented(settings.heading)}</h2>` : null}
         <div class="vp-text-body">
           ${paragraphs.map((paragraph) => html`<p>${lines(paragraph)}</p>`)}
         </div>`,

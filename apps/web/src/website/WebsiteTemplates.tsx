@@ -42,9 +42,9 @@ export default function WebsiteTemplates({
   const [start, setStart] = useState<NewPageStart | null>(null);
   // Seen in light or dark, whatever this computer is set to.
   const [mode, setMode] = useState<"light" | "dark" | null>(null);
-  const siteLook = overview.data?.look;
+  // Each template is shown in its own style; light or dark can be swapped.
   const previewMode =
-    mode ?? (siteLook?.colourMode === "dark" ? "dark" : "light");
+    mode ?? (selected.look.colourMode === "dark" ? "dark" : "light");
   const previewRef = useRef<HTMLDivElement>(null);
   const shown = useMemo(
     () =>
@@ -173,6 +173,7 @@ export default function WebsiteTemplates({
                 onClick={() =>
                   setStart({
                     templateId: selected.id,
+                    look: selected.look,
                     name: selected.name,
                     pageType: selected.pageType,
                   })
@@ -193,7 +194,7 @@ export default function WebsiteTemplates({
             >
               <TemplatePreview
                 template={selected}
-                look={{ ...overview.data.look, colourMode: previewMode }}
+                look={{ ...selected.look, colourMode: previewMode }}
               />
             </Suspense>
           ) : (

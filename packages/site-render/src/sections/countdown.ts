@@ -1,5 +1,5 @@
 import { button } from "../context.ts";
-import { html } from "../html.ts";
+import { accented, html } from "../html.ts";
 import { frame, type SectionRenderer } from "./frame.ts";
 
 const UNITS = ["Days", "Hours", "Minutes", "Seconds"] as const;
@@ -77,7 +77,7 @@ export const countdown: SectionRenderer<"countdown"> = {
       settings,
       context,
       html`<div class="vp-cd-words">
-          ${settings.heading ? html`<h2 class="vp-h2">${settings.heading}</h2>` : null}
+          ${settings.heading ? html`<h2 class="vp-h2">${accented(settings.heading)}</h2>` : null}
           ${settings.text ? html`<p>${settings.text}</p>` : null}
         </div>
         <div>${clock}</div>
