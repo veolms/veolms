@@ -2,6 +2,7 @@ import { DotsSixVerticalIcon as DotsSixVertical } from "@phosphor-icons/react/Do
 import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import {
+  SITE_PAGE_MAX_SECTIONS,
   SITE_THEME_IDS,
   SITE_THEMES,
   type SiteLook,
@@ -75,7 +76,11 @@ export function EditorSidePanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-6">
         {tab === "add" ? (
-          <AddTab insertLabel={insertLabel} onAdd={onAdd} />
+          <AddTab
+            insertLabel={insertLabel}
+            full={page.sections.length >= SITE_PAGE_MAX_SECTIONS}
+            onAdd={onAdd}
+          />
         ) : tab === "layers" ? (
           <LayersTab
             page={page}
@@ -95,9 +100,12 @@ export function EditorSidePanel({
 
 function AddTab({
   insertLabel,
+  full,
   onAdd,
 }: {
   insertLabel: string;
+  /** The page has as many sections as it may. */
+  full: boolean;
   onAdd: (type: SiteSectionType) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -129,7 +137,11 @@ function AddTab({
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      <p className="m-0 text-[12px] text-(--muted)">Adds it {insertLabel}.</p>
+      <p className="m-0 text-[12px] text-(--muted)">
+        {full
+          ? `A page holds up to ${SITE_PAGE_MAX_SECTIONS} sections. Remove one to add another.`
+          : `Adds it ${insertLabel}.`}
+      </p>
       {SECTION_GROUPS.map((group) => {
         const inGroup = entries.filter(
           (type) => SECTION_CATALOG[type].group === group.id,
@@ -146,8 +158,9 @@ function AddTab({
                 <button
                   key={type}
                   type="button"
+                  disabled={full}
                   onClick={() => onAdd(type)}
-                  className="flex cursor-pointer items-start gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] p-3 text-left transition-colors hover:border-(--accent)/50 hover:bg-(--hover)"
+                  className="flex cursor-pointer items-start gap-3 rounded-xl border disabled:cursor-default disabled:opacity-50 border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] p-3 text-left transition-colors hover:border-(--accent)/50 hover:bg-(--hover)"
                 >
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-(--accent)/12 text-(--accent)">
                     <meta.Icon size={18} aria-hidden="true" />
@@ -299,9 +312,10 @@ function ThemeTab({
   return (
     <div className="grid gap-5">
       <p className="m-0 text-[12px] leading-snug text-(--muted)">
-        The theme dresses every page of your site. Live pages change right away;
-        your words stay as they are.
-        {saving ? " Saving…" : ""}
+        The theme dresses every page of your site. Pick one to try it here; live
+        pages change only when you choose Apply to site. Your words stay as they
+        are.
+        {saving ? " Applying…" : ""}
       </p>
       <div
         role="radiogroup"

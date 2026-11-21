@@ -1,13 +1,23 @@
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { StackIcon as Stack } from "@phosphor-icons/react/Stack";
 import { PaletteIcon as Palette } from "@phosphor-icons/react/Palette";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   DEFAULT_SITE_LOOK,
+  SITE_THEMES,
   type SiteLook,
   type SitePageResponse,
   type SiteSectionType,
 } from "@veolms/contracts";
-import { useEffect, useMemo, useState } from "react";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { getApiError } from "../lib/api-error";
@@ -16,13 +26,16 @@ import type { NavigateTo } from "../routing/navigation";
 import { useAcademyBrand } from "../services/academy";
 import {
   useSaveWebsiteLook,
+  useUndoWebsiteLook,
   useWebsiteCourseCards,
   useWebsiteOverview,
   useWebsitePage,
+  websiteKeys,
 } from "../services/website";
 import { EditorCanvas, type EditorDevice } from "./editor/EditorCanvas";
 import { EditorInspector } from "./editor/EditorInspector";
 import { EditorSidePanel, type SidePanelTab } from "./editor/EditorSidePanel";
+import { canAddSection } from "./editor/pageDocument";
 import { SECTION_CATALOG } from "./editor/sectionCatalog";
 import { saveStateLabel, useWebsiteEditor } from "./editor/useWebsiteEditor";
 import {
@@ -60,27 +73,103 @@ export function WebsiteEditor({
   }
   if (page.isError || !page.data) {
     return (
-      <div className="grid place-items-center p-10 text-center">
-        <p className="m-0 text-sm text-(--muted)">This page couldn’t open.</p>
-        <div className="mt-3">
-          <Button
-            variant="quiet"
-            onClick={() => onNavigatePage?.(WEBSITE_PATH)}
-          >
-            Back to Website
-          </Button>
-        </div>
-      </div>
+      <EditorMessage
+        message="This page couldn’t open."
+        onBack={() => onNavigatePage?.(WEBSITE_PATH)}
+        onRetry={() => void page.refetch()}
+      />
     );
   }
   return (
-    <LoadedEditor
-      key={pageId}
-      initial={page.data}
-      onNavigatePage={onNavigatePage}
-      setNotice={setNotice}
-    />
+    <EditorErrorBoundary
+      onBack={() => onNavigatePage?.(WEBSITE_PATH)}
+      pageData={page.data}
+    >
+      <LoadedEditor
+        key={pageId}
+        initial={page.data}
+        onNavigatePage={onNavigatePage}
+        setNotice={setNotice}
+      />
+    </EditorErrorBoundary>
   );
+}
+
+function EditorMessage({
+  message,
+  onBack,
+  onRetry,
+  onDownload,
+}: {
+  message: string;
+  onBack: () => void;
+  onRetry?: () => void;
+  onDownload?: () => void;
+}) {
+  return (
+    <div className="grid place-items-center p-10 text-center">
+      <p className="m-0 text-sm text-(--muted)">{message}</p>
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
+        {onRetry ? <Button onClick={onRetry}>Try again</Button> : null}
+        {onDownload ? (
+          <Button variant="quiet" onClick={onDownload}>
+            Download a copy of this page
+          </Button>
+        ) : null}
+        <Button variant="quiet" onClick={onBack}>
+          Back to Website
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Saves the page's words as a file, so nothing is lost if the editor fails. */
+function downloadCopy(data: SitePageResponse) {
+  const blob = new Blob([JSON.stringify(data.document, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${data.page.slug}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * If the editor itself fails, the rest of the admin keeps working and the
+ * page's words can still be downloaded. Unsaved changes stay in this
+ * browser and come back when the page is opened again.
+ */
+class EditorErrorBoundary extends Component<
+  { children: ReactNode; onBack: () => void; pageData: SitePageResponse },
+  { failed: boolean; attempt: number }
+> {
+  state = { failed: false, attempt: 0 };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) {
+      return <div key={this.state.attempt}>{this.props.children}</div>;
+    }
+    return (
+      <EditorMessage
+        message="The editor stopped. Your saved work is safe; changes not yet saved are kept in this browser."
+        onBack={this.props.onBack}
+        onRetry={() =>
+          this.setState((state) => ({
+            failed: false,
+            attempt: state.attempt + 1,
+          }))
+        }
+        onDownload={() => downloadCopy(this.props.pageData)}
+      />
+    );
+  }
 }
 
 /** Typing in a field must not trigger the editor's shortcuts. */
@@ -103,10 +192,12 @@ function LoadedEditor({
   setNotice?: (message: string) => void;
 }) {
   const pageId = initial.page.id;
+  const queryClient = useQueryClient();
   const overview = useWebsiteOverview();
   const courseCards = useWebsiteCourseCards();
   const brand = useAcademyBrand();
   const saveLook = useSaveWebsiteLook();
+  const undoLook = useUndoWebsiteLook();
   const editor = useWebsiteEditor(initial);
   const { page, edit, undo, redo } = editor;
 
@@ -116,20 +207,39 @@ function LoadedEditor({
   const [selectIndexAfterAdd, setSelectIndexAfterAdd] = useState<number | null>(
     null,
   );
-  const [device, setDevice] = useState<EditorDevice>("desktop");
-  const [previewMode, setPreviewMode] = useState<"light" | "dark">("light");
+  // A phone-sized screen shows the phone view at full size.
+  const [device, setDevice] = useState<EditorDevice>(() =>
+    typeof window !== "undefined" && window.innerWidth < 768
+      ? "phone"
+      : "desktop",
+  );
+  const [previewing, setPreviewing] = useState(false);
+  const [previewMode, setPreviewMode] = useState<"light" | "dark" | null>(null);
   const [showVersions, setShowVersions] = useState(false);
-  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishProblems, setPublishProblems] = useState<string[] | null>(null);
+  // A theme being tried: shown here only, until applied to the site.
   const [lookDraft, setLookDraft] = useState<SiteLook | null>(null);
   // On a narrow screen the panels slide over the page, one at a time.
   const [mobilePanel, setMobilePanel] = useState<"side" | "inspector" | null>(
     null,
   );
 
-  const look: SiteLook = lookDraft ?? overview.data?.look ?? DEFAULT_SITE_LOOK;
+  const siteLook = overview.data?.look ?? DEFAULT_SITE_LOOK;
+  const look: SiteLook = lookDraft ?? siteLook;
+  // The canvas opens in the site's own colour mode.
+  const savedMode: "light" | "dark" =
+    look.colourMode === "dark"
+      ? "dark"
+      : look.colourMode === "light"
+        ? "light"
+        : typeof window !== "undefined" &&
+            window.matchMedia?.("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light";
+  const mode = previewMode ?? savedMode;
   const previewLook = useMemo(
-    (): SiteLook => ({ ...look, colourMode: previewMode }),
-    [look, previewMode],
+    (): SiteLook => ({ ...look, colourMode: mode }),
+    [look, mode],
   );
 
   const otherPages = useMemo(
@@ -141,17 +251,22 @@ function LoadedEditor({
     () => ({ courses: courses ?? [], pages: otherPages }),
     [courses, otherPages],
   );
+  // Only what the page draws from: a refreshed list with the same pages
+  // and courses keeps the same context, so nothing is redrawn.
+  const pageLinks = JSON.stringify(
+    (overview.data?.pages ?? []).map(({ id, slug }) => [id, slug]),
+  );
+  const academyName = brand.data?.name ?? "Your academy";
   const renderContext = useMemo(
     () =>
       editorRenderContext({
-        academyName: brand.data?.name ?? "Your academy",
+        academyName,
         courses: courses ?? [],
-        pages: (overview.data?.pages ?? []).map(({ id, slug }) => ({
-          id,
-          slug,
-        })),
+        pages: (JSON.parse(pageLinks) as [string, string][]).map(
+          ([id, slug]) => ({ id, slug }),
+        ),
       }),
-    [brand.data?.name, courses, overview.data?.pages],
+    [academyName, courses, pageLinks],
   );
 
   const selectedIndex = page.sections.findIndex(
@@ -159,12 +274,16 @@ function LoadedEditor({
   );
   const selected = selectedIndex >= 0 ? page.sections[selectedIndex]! : null;
   const problemIds = useMemo(
-    () =>
-      new Set(
-        editor.saveState.kind === "invalid" ? editor.saveState.sectionIds : [],
-      ),
-    [editor.saveState],
+    () => new Set(editor.problems.sectionIds),
+    [editor.problems.sectionIds],
   );
+
+  // Fixing what publishing asked for clears the list.
+  useEffect(() => {
+    if (publishProblems && editor.problems.problems.length === 0) {
+      setPublishProblems(null);
+    }
+  }, [editor.problems.problems.length, publishProblems]);
 
   // A section that was just added becomes the selected one.
   useEffect(() => {
@@ -182,39 +301,52 @@ function LoadedEditor({
     if (selectedId && selectedIndex < 0) setSelectedId(null);
   }, [selectedId, selectedIndex]);
 
-  // Undo, redo, delete and Escape from the keyboard.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+  // The page list on the Website page is read again after editing.
+  useEffect(
+    () => () => {
+      void queryClient.invalidateQueries({ queryKey: websiteKeys.overview() });
+    },
+    [queryClient],
+  );
+
+  // Undo, redo, delete and Escape from the keyboard, whether the focus is
+  // in the panels or in the page.
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
+  const retrySaveRef = useRef(editor.retrySave);
+  retrySaveRef.current = editor.retrySave;
+  const onKeyDown = useCallback(
+    (event: KeyboardEvent) => {
+      const typing = isTypingTarget(event.target);
       const modifier = event.ctrlKey || event.metaKey;
-      if (
-        modifier &&
-        event.key.toLowerCase() === "z" &&
-        !isTypingTarget(event.target)
-      ) {
+      const key = event.key.toLowerCase();
+      if (modifier && key === "z" && !typing) {
         event.preventDefault();
         if (event.shiftKey) redo();
         else undo();
-      } else if (
-        modifier &&
-        event.key.toLowerCase() === "y" &&
-        !isTypingTarget(event.target)
-      ) {
+      } else if (modifier && key === "y" && !typing) {
         event.preventDefault();
         redo();
-      } else if (event.key === "Escape") {
+      } else if (modifier && key === "s") {
+        event.preventDefault();
+        retrySaveRef.current();
+      } else if (event.key === "Escape" && !typing) {
         setSelectedId(null);
       } else if (
         (event.key === "Delete" || event.key === "Backspace") &&
-        selectedId &&
-        !isTypingTarget(event.target)
+        selectedRef.current &&
+        !typing
       ) {
         event.preventDefault();
-        edit({ type: "remove", sectionId: selectedId });
+        edit({ type: "remove", sectionId: selectedRef.current });
       }
-    };
+    },
+    [edit, redo, undo],
+  );
+  useEffect(() => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [edit, redo, selectedId, undo]);
+  }, [onKeyDown]);
 
   const insertIndex =
     insertAt ?? (selectedIndex >= 0 ? selectedIndex + 1 : page.sections.length);
@@ -226,6 +358,7 @@ function LoadedEditor({
         : `after ${SECTION_CATALOG[page.sections[insertIndex - 1]!.type].label}`;
 
   function addSection(type: SiteSectionType) {
+    if (!canAddSection(page)) return;
     edit({
       type: "add",
       sectionType: type,
@@ -236,55 +369,171 @@ function LoadedEditor({
     setInsertAt(null);
   }
 
-  async function changeLook(next: SiteLook) {
-    setLookDraft(next);
+  async function applyLook() {
+    if (!lookDraft) return;
     try {
-      await saveLook.mutateAsync(next);
-    } catch (failure) {
+      await saveLook.mutateAsync(lookDraft);
       setLookDraft(null);
+      setNotice?.("The new theme is on every page of your site.");
+    } catch (failure) {
+      setNotice?.(getApiError(failure).message);
+    }
+  }
+
+  async function putBackLook() {
+    try {
+      await undoLook.mutateAsync();
+      setNotice?.("The theme before is back.");
+    } catch (failure) {
       setNotice?.(getApiError(failure).message);
     }
   }
 
   async function publishPage() {
-    setPublishError(null);
-    const problem = await editor.publish();
-    if (problem) setPublishError(problem);
-    else setNotice?.("Your page is live.");
+    setPublishProblems(null);
+    const problems = await editor.publish();
+    if (problems) {
+      setPublishProblems(problems);
+      const first = editor.problems.sectionIds[0];
+      if (first) setSelectedId(first);
+    } else {
+      setNotice?.("Your page is live.");
+    }
+  }
+
+  async function goBack() {
+    await editor.settle();
+    onNavigatePage?.(WEBSITE_PATH);
   }
 
   const status = editor.current.page.status;
   const { saveState } = editor;
-  const notice =
-    saveState.kind === "invalid" ? (
-      <ul className="m-0 list-disc pl-5">
-        {saveState.problems.map((problem) => (
-          <li key={problem}>{problem}</li>
-        ))}
-      </ul>
-    ) : saveState.kind === "conflict" ? (
-      <span>
-        This page was changed in another tab.{" "}
-        <button
-          type="button"
-          className="cursor-pointer border-none bg-transparent p-0 font-semibold text-inherit underline"
-          onClick={() => window.location.reload()}
-        >
-          Reload to see it
-        </button>
-      </span>
-    ) : saveState.kind === "error" ? (
-      <span>{saveState.message}</span>
-    ) : publishError ? (
-      <span>{publishError}</span>
-    ) : null;
+  const linkButton =
+    "cursor-pointer border-none bg-transparent p-0 font-semibold text-inherit underline";
+  const themeName = lookDraft ? SITE_THEMES[lookDraft.themeId].name : "";
 
+  const [notice, noticeTone]: [ReactNode, "error" | "info"] = editor.conflict
+    ? [
+        <span key="conflict">
+          This page was changed somewhere else since you opened it.{" "}
+          <button
+            type="button"
+            className={linkButton}
+            onClick={editor.keepMine}
+          >
+            Keep my version
+          </button>{" "}
+          or{" "}
+          <button
+            type="button"
+            className={linkButton}
+            onClick={editor.takeTheirs}
+          >
+            use the other version
+          </button>
+          . The one you don’t choose stays in Undo.
+        </span>,
+        "error",
+      ]
+    : publishProblems
+      ? [
+          <div key="problems">
+            <p className="m-0 font-semibold">
+              Fill these in, then publish again:
+            </p>
+            <ul className="m-0 mt-1 list-disc pl-5">
+              {publishProblems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          </div>,
+          "error",
+        ]
+      : saveState.kind === "error"
+        ? [
+            <span key="error">
+              {saveState.message} Your changes are kept on this device.{" "}
+              <button
+                type="button"
+                className={linkButton}
+                onClick={editor.retrySave}
+              >
+                Try again
+              </button>
+            </span>,
+            "error",
+          ]
+        : lookDraft
+          ? [
+              <span key="theme">
+                Trying the {themeName} theme on this screen only.{" "}
+                <button
+                  type="button"
+                  className={linkButton}
+                  disabled={saveLook.isPending}
+                  onClick={() => void applyLook()}
+                >
+                  {saveLook.isPending ? "Applying…" : "Apply to site"}
+                </button>{" "}
+                or{" "}
+                <button
+                  type="button"
+                  className={linkButton}
+                  onClick={() => setLookDraft(null)}
+                >
+                  cancel
+                </button>
+                .
+              </span>,
+              "info",
+            ]
+          : overview.data?.previousLook
+            ? [
+                <span key="undo-theme">
+                  The site’s theme changed a moment ago.{" "}
+                  <button
+                    type="button"
+                    className={linkButton}
+                    disabled={undoLook.isPending}
+                    onClick={() => void putBackLook()}
+                  >
+                    Undo the theme change
+                  </button>
+                </span>,
+                "info",
+              ]
+            : editor.restoredCopy
+              ? [
+                  <span key="restored">
+                    Changes you hadn’t saved last time were kept in this browser
+                    and are back.{" "}
+                    <button
+                      type="button"
+                      className={linkButton}
+                      onClick={editor.dismissRestored}
+                    >
+                      OK
+                    </button>
+                  </span>,
+                  "info",
+                ]
+              : editor.otherTab
+                ? [
+                    <span key="tab">
+                      This page is also open in another tab. Edit it in one tab
+                      at a time.
+                    </span>,
+                    "info",
+                  ]
+                : [null, "info"];
+
+  const problemCount = editor.problems.problems.length;
   const bar: WebsiteEditorBarState = {
     title: editor.current.page.title,
     slug: editor.current.page.slug,
     status,
     saveLabel: saveStateLabel(saveState),
-    previewMode,
+    previewMode: mode,
     device,
     canUndo: editor.canUndo,
     canRedo: editor.canRedo,
@@ -293,20 +542,25 @@ function LoadedEditor({
       ? "Publishing…"
       : status === "draft"
         ? "Publish"
-        : status === "changed"
+        : status === "changed" || editor.unsaved
           ? "Publish changes"
           : "Published",
     publishDisabled:
       editor.publishing ||
       saveState.kind === "conflict" ||
-      (status === "published" && saveState.kind === "saved"),
+      (status === "published" && !editor.unsaved && problemCount === 0),
     notice,
-    onBack: () => onNavigatePage?.(WEBSITE_PATH),
+    noticeTone,
+    previewing,
+    onTogglePreview: () => setPreviewing((on) => !on),
+    onBack: () => void goBack(),
     onUndo: undo,
     onRedo: redo,
     onDevice: setDevice,
     onTogglePreviewMode: () =>
-      setPreviewMode((mode) => (mode === "light" ? "dark" : "light")),
+      setPreviewMode((current) =>
+        (current ?? savedMode) === "light" ? "dark" : "light",
+      ),
     onOpenVersions: () => setShowVersions(true),
     onPublish: () => void publishPage(),
   };
@@ -326,7 +580,11 @@ function LoadedEditor({
         setMobilePanel((panel) => (panel ? "inspector" : panel));
       }}
       onEdit={edit}
-      onLook={(next) => void changeLook(next)}
+      onLook={(next) =>
+        setLookDraft(
+          JSON.stringify(next) === JSON.stringify(siteLook) ? null : next,
+        )
+      }
     />
   );
   const inspector = selected ? (
@@ -365,8 +623,10 @@ function LoadedEditor({
             look={previewLook}
             context={renderContext}
             device={device}
+            preview={previewing}
             selectedId={selectedId}
             problemIds={problemIds}
+            onKeyDown={onKeyDown}
             onSelect={(id) => {
               setSelectedId(id);
               setInsertAt(null);
@@ -449,9 +709,13 @@ function LoadedEditor({
         isOpen={showVersions}
         onClose={() => setShowVersions(false)}
         page={editor.current}
-        onChanged={(next) => {
+        onChanged={(next, what) => {
           editor.setCurrent(next);
-          setNotice?.("The live page changed.");
+          setNotice?.(
+            what === "details"
+              ? "The page’s details are saved."
+              : "The live page changed.",
+          );
         }}
       />
     </>

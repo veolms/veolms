@@ -291,6 +291,7 @@ export const ROLE_CAPABILITY_MAPPINGS: Record<
     "analytics.overview.read",
     "coupon.read",
     "platform.settings.read",
+    "website.read",
     "team.read",
     "role.read",
   ],

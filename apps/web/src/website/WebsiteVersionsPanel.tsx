@@ -18,7 +18,8 @@ function PageDetailsForm({
   onChanged,
 }: {
   page: SitePageResponse;
-  onChanged: (page: SitePageResponse) => void;
+  /** "details": name or address saved; "live": the live page changed. */
+  onChanged: (page: SitePageResponse, what: "details" | "live") => void;
 }) {
   const update = useUpdateWebsitePage();
   const [title, setTitle] = useState(page.page.title);
@@ -35,6 +36,7 @@ function PageDetailsForm({
           id: page.page.id,
           body: { title: title.trim(), slug },
         }),
+        "details",
       );
     } catch (failure) {
       setError(getApiError(failure).message);
@@ -104,7 +106,8 @@ export function WebsiteVersionsPanel({
   isOpen: boolean;
   onClose: () => void;
   page: SitePageResponse;
-  onChanged: (page: SitePageResponse) => void;
+  /** "details": name or address saved; "live": the live page changed. */
+  onChanged: (page: SitePageResponse, what: "details" | "live") => void;
 }) {
   const restore = useRestoreWebsiteVersion();
   const unpublish = useUnpublishWebsitePage();
@@ -114,7 +117,7 @@ export function WebsiteVersionsPanel({
   async function run(action: () => Promise<SitePageResponse>) {
     setError(null);
     try {
-      onChanged(await action());
+      onChanged(await action(), "live");
     } catch (failure) {
       setError(getApiError(failure).message);
     }

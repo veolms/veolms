@@ -13,9 +13,23 @@ import {
 const NO_LINK = { kind: "none" } as const;
 const NO_IMAGE = { src: "", alt: "" };
 
+/**
+ * Settings as written here: list items without their ids, which every new
+ * section gets fresh (`newSection`).
+ */
+export type SectionDefaultSettings<Type extends SiteSectionType> = {
+  [
+    Key in keyof SiteSectionSettings<Type>
+  ]: SiteSectionSettings<Type>[Key] extends readonly (infer Item)[]
+    ? Item extends { id: string }
+      ? Omit<Item, "id">[]
+      : SiteSectionSettings<Type>[Key]
+    : SiteSectionSettings<Type>[Key];
+};
+
 /** What a newly added section says before the creator changes it. */
 export const SECTION_DEFAULTS: {
-  [Type in SiteSectionType]: SiteSectionSettings<Type>;
+  [Type in SiteSectionType]: SectionDefaultSettings<Type>;
 } = {
   hero: {
     tone: "default",
@@ -241,11 +255,38 @@ export function newSectionId(): string {
   return `s${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** A short id for an item in a section's list, unique within that list. */
+export function newItemId(): string {
+  return `i${newSectionId().slice(1)}`;
+}
+
+/**
+ * The same settings, with a fresh id on every list item that has none: a
+ * new or pasted section, or one copied from a template.
+ */
+export function withItemIds<Settings extends object>(
+  settings: Settings,
+): Settings {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(settings)) {
+    result[key] = Array.isArray(value)
+      ? value.map((item: unknown) =>
+          typeof item === "object" &&
+          item !== null &&
+          typeof (item as { id?: unknown }).id !== "string"
+            ? { id: newItemId(), ...item }
+            : item,
+        )
+      : value;
+  }
+  return result as Settings;
+}
+
 /** A new section with its default words and the theme's default layout. */
 export function newSection<Type extends SiteSectionType>(
   type: Type,
   themeId: SiteThemeId,
-  overrides: Partial<SiteSectionSettings<Type>> = {},
+  overrides: Partial<SectionDefaultSettings<Type>> = {},
 ): SiteSection {
   return {
     id: newSectionId(),
@@ -253,7 +294,9 @@ export function newSection<Type extends SiteSectionType>(
     layout:
       SITE_THEMES[themeId].defaultLayouts[type] ??
       SITE_SECTION_LAYOUTS[type][0],
-    settings: structuredClone({ ...SECTION_DEFAULTS[type], ...overrides }),
+    settings: withItemIds(
+      structuredClone({ ...SECTION_DEFAULTS[type], ...overrides }),
+    ),
   } as unknown as SiteSection;
 }
 

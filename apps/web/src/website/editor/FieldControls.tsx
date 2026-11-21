@@ -10,6 +10,7 @@ import type {
   SiteLink,
   SitePageSummary,
 } from "@veolms/contracts";
+import { newItemId } from "@veolms/site-render";
 import { useId, useState } from "react";
 import { Checkbox } from "../../components/Checkbox";
 import { ToggleSwitch } from "../../components/ToggleSwitch";
@@ -35,6 +36,67 @@ export interface FieldChoices {
 }
 
 type Values = Record<string, unknown>;
+
+/**
+ * A field's new value, or how to work it out from the value it has when
+ * the change lands. An upload that finishes later must change the picture
+ * as the page is then, not as it was when the upload began.
+ */
+export type FieldUpdate = unknown;
+
+/** The value an update gives, applied to `previous`. */
+export function resolveUpdate(next: FieldUpdate, previous: unknown): unknown {
+  return typeof next === "function"
+    ? (next as (value: unknown) => unknown)(previous)
+    : next;
+}
+
+/** A number field that can be cleared while typing; kept in range on leaving. */
+function NumberInput({
+  id,
+  min,
+  max,
+  value,
+  onChange,
+}: {
+  id: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+  return (
+    <input
+      id={id}
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      className={`${textInputClasses} max-w-28`}
+      value={focused ? text : String(value)}
+      onFocus={() => {
+        setText(String(value));
+        setFocused(true);
+      }}
+      onChange={(event) => {
+        setText(event.target.value);
+        const next = Math.round(Number(event.target.value));
+        if (event.target.value !== "" && next >= min && next <= max) {
+          onChange(next);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const next = Math.round(Number(text));
+        if (Number.isFinite(next) && text !== "") {
+          onChange(Math.min(max, Math.max(min, next)));
+        }
+      }}
+    />
+  );
+}
 
 /** An ISO date as the browser's date-time field shows it, in local time. */
 function toLocalInput(iso: string): string {
@@ -69,7 +131,7 @@ export function FieldControl({
 }: {
   field: FieldSpec;
   value: unknown;
-  onChange: (value: unknown, options?: { typing?: boolean }) => void;
+  onChange: (value: FieldUpdate, options?: { typing?: boolean }) => void;
   choices: FieldChoices;
 }) {
   const id = useId();
@@ -152,20 +214,12 @@ export function FieldControl({
       return (
         <label className="block" htmlFor={id}>
           <span className={fieldLabelClasses}>{field.label}</span>
-          <input
+          <NumberInput
             id={id}
-            type="number"
-            inputMode="numeric"
             min={field.min}
             max={field.max}
-            className={`${textInputClasses} max-w-28`}
             value={Number(value ?? field.min)}
-            onChange={(event) => {
-              const next = Math.round(Number(event.target.value));
-              if (Number.isFinite(next)) {
-                onChange(Math.min(field.max, Math.max(field.min, next)));
-              }
-            }}
+            onChange={(next) => onChange(next)}
           />
         </label>
       );
@@ -403,15 +457,26 @@ function ButtonField({
           value={value.label}
           maxLength={60}
           placeholder="Leave empty to hide the button"
-          onChange={(event) =>
-            onChange({ ...value, label: event.target.value }, { typing: true })
-          }
+          onChange={(event) => {
+            const label = event.target.value;
+            onChange((previous: SiteButton) => ({ ...previous, label }), {
+              typing: true,
+            });
+          }}
         />
       </label>
       <LinkField
         label="Goes to"
         value={value.link}
-        onChange={(link, options) => onChange({ ...value, link }, options)}
+        onChange={(link, options) =>
+          onChange(
+            (previous: SiteButton) => ({
+              ...previous,
+              link: resolveUpdate(link, previous.link) as SiteLink,
+            }),
+            options,
+          )
+        }
         choices={choices}
       />
     </div>
@@ -476,21 +541,37 @@ function ListField({
   onChange: (value: unknown, options?: { typing?: boolean }) => void;
   choices: FieldChoices;
 }) {
-  const [open, setOpen] = useState<number | null>(
-    value.length === 1 ? 0 : null,
+  // Items are found by their id when a change lands, so an upload that
+  // finishes after the list was reordered or edited still changes the
+  // right item, and nothing typed meanwhile is lost.
+  const [open, setOpen] = useState<string | null>(
+    value.length === 1 ? String(value[0]?.id ?? "") : null,
   );
-  const update = (index: number, next: Values, typing?: boolean) =>
+  const update = (
+    itemId: string,
+    key: string,
+    next: FieldUpdate,
+    typing?: boolean,
+  ) =>
     onChange(
-      value.map((item, at) => (at === index ? next : item)),
+      (list: Values[]) =>
+        list.map((item) =>
+          item.id === itemId
+            ? { ...item, [key]: resolveUpdate(next, item[key]) }
+            : item,
+        ),
       { typing },
     );
-  const move = (index: number, by: number) => {
-    const next = [...value];
-    const [item] = next.splice(index, 1);
-    next.splice(index + by, 0, item!);
-    onChange(next);
-    setOpen(index + by);
-  };
+  const move = (itemId: string, by: number) =>
+    onChange((list: Values[]) => {
+      const from = list.findIndex((item) => item.id === itemId);
+      const to = from + by;
+      if (from < 0 || to < 0 || to >= list.length) return list;
+      const next = [...list];
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item!);
+      return next;
+    });
   return (
     <div className="grid gap-2">
       <span className={`${fieldLabelClasses} mb-0`}>
@@ -498,17 +579,18 @@ function ListField({
       </span>
       {value.map((item, index) => {
         const title = String(item[field.titleKey] ?? "").trim();
-        const isOpen = open === index;
+        const itemId = String(item.id ?? index);
+        const isOpen = open === itemId;
         return (
           <div
-            key={index}
+            key={itemId}
             className="rounded-xl border border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]"
           >
             <div className="flex items-center gap-1 py-1 pr-1 pl-3">
               <button
                 type="button"
                 aria-expanded={isOpen}
-                onClick={() => setOpen(isOpen ? null : index)}
+                onClick={() => setOpen(isOpen ? null : itemId)}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-none bg-transparent py-1.5 text-left text-[13px] font-semibold text-(--text)"
               >
                 <CaretDown
@@ -525,7 +607,7 @@ function ListField({
                 className={iconButtonClasses}
                 aria-label={`Move ${field.itemLabel.toLowerCase()} up`}
                 disabled={index === 0}
-                onClick={() => move(index, -1)}
+                onClick={() => move(itemId, -1)}
               >
                 <ArrowUp size={14} />
               </button>
@@ -534,7 +616,7 @@ function ListField({
                 className={iconButtonClasses}
                 aria-label={`Move ${field.itemLabel.toLowerCase()} down`}
                 disabled={index === value.length - 1}
-                onClick={() => move(index, 1)}
+                onClick={() => move(itemId, 1)}
               >
                 <ArrowDown size={14} />
               </button>
@@ -543,7 +625,9 @@ function ListField({
                 className={`${iconButtonClasses} hover:bg-rose-500/10! hover:text-rose-500!`}
                 aria-label={`Remove ${field.itemLabel.toLowerCase()}`}
                 onClick={() => {
-                  onChange(value.filter((_, at) => at !== index));
+                  onChange((list: Values[]) =>
+                    list.filter((entry) => entry.id !== itemId),
+                  );
                   setOpen(null);
                 }}
               >
@@ -556,7 +640,7 @@ function ListField({
                   fields={field.fields}
                   values={item}
                   onChange={(key, next, options) =>
-                    update(index, { ...item, [key]: next }, options?.typing)
+                    update(itemId, key, next, options?.typing)
                   }
                   choices={choices}
                 />
@@ -570,8 +654,9 @@ function ListField({
         className={addButtonClasses}
         disabled={value.length >= field.max}
         onClick={() => {
-          onChange([...value, field.newItem()]);
-          setOpen(value.length);
+          const added = { id: newItemId(), ...field.newItem() };
+          onChange((list: Values[]) => [...list, added]);
+          setOpen(added.id);
         }}
       >
         <Plus size={14} weight="bold" aria-hidden="true" />

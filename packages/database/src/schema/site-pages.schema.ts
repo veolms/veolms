@@ -7,6 +7,17 @@ import type { ColumnType, Generated, JSONColumnType } from "kysely";
 export interface SiteTable {
   id: Generated<boolean>;
   look: JSONColumnType<Record<string, unknown>, string, string>;
+  /** The look before the last change, kept for an undo. */
+  previous_look: JSONColumnType<
+    Record<string, unknown> | null,
+    string | null,
+    string | null
+  >;
+  look_applied_at: ColumnType<
+    Date | null,
+    Date | string | null,
+    Date | string | null
+  >;
   updated_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -22,6 +33,7 @@ export interface SitePageTable {
   draft: JSONColumnType<Record<string, unknown>, string, string>;
   draft_updated_at: Generated<Date>;
   draft_is_live: Generated<boolean>;
+  draft_revision: Generated<number>;
   live_version_id: string | null;
   live_html: string | null;
   live_course_ids: ColumnType<string[], string[] | undefined, string[]>;

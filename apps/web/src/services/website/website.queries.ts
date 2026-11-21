@@ -13,7 +13,9 @@ export function useWebsitePage(id: string) {
   return useQuery({
     queryKey: websiteKeys.page(id),
     queryFn: () => websiteService.page(id),
-    // The editor holds its own copy while editing; never swap it mid-edit.
+    // The editor holds its own copy while editing and puts each saved
+    // draft back in the cache, so a page opened again shows the newest
+    // draft. It is read fresh when nothing is cached.
     refetchOnWindowFocus: false,
     staleTime: Infinity,
   });

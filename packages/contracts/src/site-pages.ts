@@ -2,7 +2,8 @@ import { z } from "zod";
 import { SITE_MOTION_LEVELS, SITE_THEME_IDS } from "./site-themes.ts";
 
 /**
- * The website builder (creator-features/40-page-builder-and-themes-plan.md).
+ * The website builder (creator-features/40-page-builder-and-themes-plan.md,
+ * Website Builder PRD).
  *
  * A page is a list of ready sections. Each section has a type, one of that
  * type's layouts, and settings that name roles (`tone: "accent"`,
@@ -10,9 +11,21 @@ import { SITE_MOTION_LEVELS, SITE_THEME_IDS } from "./site-themes.ts";
  * look without touching the words. Links are typed references (a course, a
  * page) so they survive a slug change. Text is plain: the renderer escapes
  * every character, and raw HTML is never stored.
+ *
+ * Every section is described once and checked two ways:
+ * - as a draft (`sitePageDraftSchema`): shapes and limits only, so a page
+ *   that is still being written (an empty headline, a half-typed address)
+ *   is saved anyway and no work is lost;
+ * - for publishing (`sitePageDocumentSchema`): everything a visitor will
+ *   see must be there and every address must be one a browser may follow.
+ *
+ * Version 2 gives every item in a section's lists (FAQ entries, features,
+ * plans, gallery pictures) an `id`, so the editor can change one item by
+ * its id however the list is reordered meanwhile. Older pages are upgraded
+ * when read (`readStoredSitePage`).
  */
 
-export const SITE_PAGE_SCHEMA_VERSION = 1;
+export const SITE_PAGE_SCHEMA_VERSION = 2;
 export const SITE_PAGE_MAX_SECTIONS = 25;
 
 // --- Shared pieces --------------------------------------------------------
@@ -33,7 +46,6 @@ export const SITE_SPACINGS = ["sm", "md", "lg"] as const;
 export type SiteSpacing = (typeof SITE_SPACINGS)[number];
 
 const text = (max: number) => z.string().trim().max(max);
-const requiredText = (max: number) => z.string().trim().min(1).max(max);
 
 /**
  * An address the visitor's browser may follow: https, http, mailto, tel, or
@@ -43,42 +55,35 @@ const requiredText = (max: number) => z.string().trim().min(1).max(max);
 export const SITE_SAFE_HREF =
   /^(?:https?:\/\/[^\s<>"']+|mailto:[^\s<>"']+|tel:\+?[0-9 ()-]{3,30}|\/(?!\/)[^\s<>"']*)$/u;
 
+/** Schemes no draft may hold, even half-typed. */
+const UNSAFE_SCHEME = /^\s*(?:javascript|data|vbscript|file|blob)\s*:/iu;
+
 export const siteHrefSchema = z
   .string()
   .trim()
   .max(2000)
   .regex(SITE_SAFE_HREF, "Use a web address that starts with https://");
 
-export const siteLinkSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("none") }),
-  z.strictObject({ kind: z.literal("url"), href: siteHrefSchema }),
-  z.strictObject({ kind: z.literal("course"), courseId: z.uuid() }),
-  z.strictObject({ kind: z.literal("page"), pageId: z.uuid() }),
-  /** The academy's course catalogue. */
-  z.strictObject({ kind: z.literal("courses") }),
-]);
-export type SiteLink = z.infer<typeof siteLinkSchema>;
+/**
+ * A draft may hold an address that is still being typed (`https://`,
+ * `www.example.com`), never one that could run script. The renderer checks
+ * every address again before it writes it, so a half-typed one shows as
+ * nothing until it is finished.
+ */
+const siteDraftHrefSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((value) => !UNSAFE_SCHEME.test(value), {
+    message: "This kind of address isn't allowed",
+  });
 
-export const siteButtonSchema = z.strictObject({
-  label: text(60),
-  link: siteLinkSchema,
-});
-export type SiteButton = z.infer<typeof siteButtonSchema>;
-
-/** An image by address, with words for people who can't see it. */
-export const siteImageSchema = z.strictObject({
-  src: z.union([z.literal(""), siteHrefSchema]),
-  alt: text(200),
-});
-export type SiteImage = z.infer<typeof siteImageSchema>;
-
-const sectionBase = {
-  id: z
-    .string()
-    .min(1)
-    .max(64)
-    .regex(/^[A-Za-z0-9_-]+$/u),
-};
+/** A list item's own name, kept when the list is reordered. */
+export const siteItemIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]+$/u);
 
 /** How a section comes into view as the visitor scrolls to it. */
 export const SITE_ANIMATIONS = [
@@ -95,16 +100,6 @@ export type SiteAnimation = (typeof SITE_ANIMATIONS)[number];
 /** Where a section is left out. */
 export const SITE_HIDE_ON = ["none", "phone", "desktop"] as const;
 export type SiteHideOn = (typeof SITE_HIDE_ON)[number];
-
-const look = {
-  tone: z.enum(SITE_TONES),
-  spacing: z.enum(SITE_SPACINGS),
-  /** Left out: the theme's motion level decides. */
-  animation: z.enum(SITE_ANIMATIONS).optional(),
-  hideOn: z.enum(SITE_HIDE_ON).optional(),
-};
-
-// --- Sections -------------------------------------------------------------
 
 export const SITE_SECTION_LAYOUTS = {
   hero: ["centered", "split", "banner", "gradient"],
@@ -135,277 +130,338 @@ export const SITE_SECTION_TYPES = Object.keys(
 export type SiteSectionLayout<Type extends SiteSectionType> =
   (typeof SITE_SECTION_LAYOUTS)[Type][number];
 
-const heroSettings = z.strictObject({
-  ...look,
-  eyebrow: text(80),
-  heading: requiredText(140),
-  subheading: text(400),
-  image: siteImageSchema,
-  primary: siteButtonSchema,
-  secondary: siteButtonSchema,
-});
+// --- Sections, described once for drafts and for publishing ----------------
 
-const featuresSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  intro: text(400),
-  items: z
-    .array(
-      z.strictObject({
-        /** One emoji or a short mark shown above the title. */
-        mark: text(8),
-        title: requiredText(100),
-        text: text(400),
-      }),
-    )
-    .max(12),
-});
+type CheckMode = "draft" | "publish";
 
-const coursesSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  intro: text(400),
-  /** "latest": the newest published courses; "picked": these, in order. */
-  source: z.enum(["latest", "picked"]),
-  courseIds: z.array(z.uuid()).max(12),
-  limit: z.number().int().min(1).max(12),
-  showPrice: z.boolean(),
-});
+function sectionSchemas(mode: CheckMode) {
+  const draft = mode === "draft";
+  /** Words a visitor must see: may be empty only while drafting. */
+  const requiredText = (max: number) =>
+    draft ? text(max) : z.string().trim().min(1).max(max);
+  const href = draft ? siteDraftHrefSchema : siteHrefSchema;
 
-const testimonialsSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  /**
-   * Shown only once the creator says these are real students' words
-   * (India's rules on fake reviews), as on the course sales page.
-   */
-  confirmedReal: z.boolean(),
-  items: z
-    .array(
-      z.strictObject({
-        quote: requiredText(600),
-        name: requiredText(80),
-        detail: text(120),
-      }),
-    )
-    .max(12),
-});
-
-const faqSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  items: z
-    .array(
-      z.strictObject({
-        question: requiredText(200),
-        answer: requiredText(1500),
-      }),
-    )
-    .max(30),
-});
-
-const ctaSettings = z.strictObject({
-  ...look,
-  heading: requiredText(140),
-  text: text(400),
-  button: siteButtonSchema,
-});
-
-const linksSettings = z.strictObject({
-  ...look,
-  name: text(80),
-  bio: text(300),
-  image: siteImageSchema,
-  items: z.array(siteButtonSchema).max(20),
-});
-
-const footerSettings = z.strictObject({
-  ...look,
-  tagline: text(200),
-  links: z.array(siteButtonSchema).max(12),
-  /** Links to Terms, Privacy and Refunds. */
-  showLegal: z.boolean(),
-});
-
-const headerSettings = z.strictObject({
-  ...look,
-  /** Shown beside the academy's name; the name itself comes from Platform. */
-  links: z.array(siteButtonSchema).max(6),
-  button: siteButtonSchema,
-  /** Stays at the top of the screen while the visitor scrolls. */
-  sticky: z.boolean(),
-});
-
-const logosSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  items: z
-    .array(
-      z.strictObject({
-        /** Shown as words when there is no picture. */
-        name: requiredText(60),
-        image: siteImageSchema,
-      }),
-    )
-    .max(16),
-});
-
-const statsSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  intro: text(400),
-  items: z
-    .array(
-      z.strictObject({
-        /** "12,000+", "4.9★", "98%": counts up when it starts with a number. */
-        value: requiredText(16),
-        label: requiredText(80),
-      }),
-    )
-    .max(6),
-});
-
-const pricingSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  intro: text(400),
-  plans: z
-    .array(
-      z.strictObject({
-        name: requiredText(60),
-        price: requiredText(24),
-        /** The struck-through price, when on offer. */
-        compareAt: text(24),
-        /** "one-time", "per month", "incl. GST". */
-        period: text(40),
-        /** One point per line. */
-        features: text(1200),
-        button: siteButtonSchema,
-        /** Drawn bigger, with its badge. */
-        highlight: z.boolean(),
-        badge: text(30),
-      }),
-    )
-    .max(4),
-  /** Under the plans: "30-day refund", "EMI available". */
-  note: text(200),
-});
-
-const aboutSettings = z.strictObject({
-  ...look,
-  eyebrow: text(80),
-  heading: requiredText(140),
-  text: text(1500),
-  image: siteImageSchema,
-  /** Short facts shown as chips: "10 years teaching", "IIT Delhi". */
-  facts: z.array(z.strictObject({ text: requiredText(60) })).max(6),
-  button: siteButtonSchema,
-});
-
-const countdownSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  text: text(400),
-  /**
-   * "date": everyone counts down to `endsAt`; "evergreen": each visitor gets
-   * `hours` from their first visit (kept in their browser).
-   */
-  mode: z.enum(["date", "evergreen"]),
-  endsAt: z.union([z.literal(""), z.iso.datetime({ offset: true })]),
-  hours: z.number().int().min(1).max(720),
-  button: siteButtonSchema,
-  /** Shown instead of the clock once it reaches zero. */
-  endedText: text(200),
-});
-
-const guaranteeSettings = z.strictObject({
-  ...look,
-  /** The seal's words: "30-day money-back guarantee". */
-  badge: requiredText(60),
-  heading: text(140),
-  text: text(600),
-  items: z
-    .array(
-      z.strictObject({
-        mark: text(8),
-        text: requiredText(80),
-      }),
-    )
-    .max(6),
-});
-
-const videoSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  text: text(600),
-  /** Where the video plays: YouTube, Vimeo, a free lesson. */
-  url: z.union([z.literal(""), siteHrefSchema]),
-  poster: siteImageSchema,
-  button: siteButtonSchema,
-});
-
-const gallerySettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  items: z
-    .array(
-      z.strictObject({
-        image: siteImageSchema,
-        caption: text(140),
-      }),
-    )
-    .max(24),
-});
-
-const textSettings = z.strictObject({
-  ...look,
-  heading: text(140),
-  /** Paragraphs split by an empty line. */
-  body: text(6000),
-});
-
-const buybarSettings = z.strictObject({
-  ...look,
-  /** What is for sale: "React from zero". */
-  title: requiredText(80),
-  price: text(24),
-  compareAt: text(24),
-  button: siteButtonSchema,
-});
-
-function section<Type extends SiteSectionType, Settings extends z.ZodType>(
-  type: Type,
-  settings: Settings,
-) {
-  return z.strictObject({
-    ...sectionBase,
-    type: z.literal(type),
-    layout: z.enum(SITE_SECTION_LAYOUTS[type]),
-    settings,
+  const link = z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("none") }),
+    z.strictObject({ kind: z.literal("url"), href }),
+    z.strictObject({ kind: z.literal("course"), courseId: z.uuid() }),
+    z.strictObject({ kind: z.literal("page"), pageId: z.uuid() }),
+    /** The academy's course catalogue. */
+    z.strictObject({ kind: z.literal("courses") }),
+  ]);
+  const buttonShape = { label: text(60), link };
+  const button = z.strictObject(buttonShape);
+  /** An image by address, with words for people who can't see it. */
+  const image = z.strictObject({
+    src: z.union([z.literal(""), href]),
+    alt: text(200),
   });
+  /** A list of items, each with its own id. */
+  const items = <Shape extends z.core.$ZodLooseShape>(
+    shape: Shape,
+    max: number,
+  ) => z.array(z.strictObject({ id: siteItemIdSchema, ...shape })).max(max);
+
+  const look = {
+    tone: z.enum(SITE_TONES),
+    spacing: z.enum(SITE_SPACINGS),
+    /** Left out: the theme's motion level decides. */
+    animation: z.enum(SITE_ANIMATIONS).optional(),
+    hideOn: z.enum(SITE_HIDE_ON).optional(),
+  };
+
+  const settings = {
+    hero: z.strictObject({
+      ...look,
+      eyebrow: text(80),
+      heading: requiredText(140),
+      subheading: text(400),
+      image,
+      primary: button,
+      secondary: button,
+    }),
+    features: z.strictObject({
+      ...look,
+      heading: text(140),
+      intro: text(400),
+      items: items(
+        {
+          /** One emoji or a short mark shown above the title. */
+          mark: text(8),
+          title: requiredText(100),
+          text: text(400),
+        },
+        12,
+      ),
+    }),
+    courses: z.strictObject({
+      ...look,
+      heading: text(140),
+      intro: text(400),
+      /** "latest": the newest published courses; "picked": these, in order. */
+      source: z.enum(["latest", "picked"]),
+      courseIds: z.array(z.uuid()).max(12),
+      limit: z.number().int().min(1).max(12),
+      showPrice: z.boolean(),
+    }),
+    testimonials: z.strictObject({
+      ...look,
+      heading: text(140),
+      /**
+       * Shown only once the creator says these are real students' words
+       * (India's rules on fake reviews), as on the course sales page.
+       */
+      confirmedReal: z.boolean(),
+      items: items(
+        {
+          quote: requiredText(600),
+          name: requiredText(80),
+          detail: text(120),
+        },
+        12,
+      ),
+    }),
+    faq: z.strictObject({
+      ...look,
+      heading: text(140),
+      items: items(
+        {
+          question: requiredText(200),
+          answer: requiredText(1500),
+        },
+        30,
+      ),
+    }),
+    cta: z.strictObject({
+      ...look,
+      heading: requiredText(140),
+      text: text(400),
+      button,
+    }),
+    links: z.strictObject({
+      ...look,
+      name: text(80),
+      bio: text(300),
+      image,
+      items: items(buttonShape, 20),
+    }),
+    footer: z.strictObject({
+      ...look,
+      tagline: text(200),
+      links: items(buttonShape, 12),
+      /** Links to Terms, Privacy and Refunds. */
+      showLegal: z.boolean(),
+    }),
+    header: z.strictObject({
+      ...look,
+      /** Shown beside the academy's name; the name itself comes from Platform. */
+      links: items(buttonShape, 6),
+      button,
+      /** Stays at the top of the screen while the visitor scrolls. */
+      sticky: z.boolean(),
+    }),
+    logos: z.strictObject({
+      ...look,
+      heading: text(140),
+      items: items(
+        {
+          /** Shown as words when there is no picture. */
+          name: requiredText(60),
+          image,
+        },
+        16,
+      ),
+    }),
+    stats: z.strictObject({
+      ...look,
+      heading: text(140),
+      intro: text(400),
+      items: items(
+        {
+          /** "12,000+", "4.9★", "98%": counts up when it starts with a number. */
+          value: requiredText(16),
+          label: requiredText(80),
+        },
+        6,
+      ),
+    }),
+    pricing: z.strictObject({
+      ...look,
+      heading: text(140),
+      intro: text(400),
+      plans: items(
+        {
+          name: requiredText(60),
+          price: requiredText(24),
+          /** The struck-through price, when on offer. */
+          compareAt: text(24),
+          /** "one-time", "per month", "incl. GST". */
+          period: text(40),
+          /** One point per line. */
+          features: text(1200),
+          button,
+          /** Drawn bigger, with its badge. */
+          highlight: z.boolean(),
+          badge: text(30),
+        },
+        4,
+      ),
+      /** Under the plans: "30-day refund", "EMI available". */
+      note: text(200),
+    }),
+    about: z.strictObject({
+      ...look,
+      eyebrow: text(80),
+      heading: requiredText(140),
+      text: text(1500),
+      image,
+      /** Short facts shown as chips: "10 years teaching", "IIT Delhi". */
+      facts: items({ text: requiredText(60) }, 6),
+      button,
+    }),
+    countdown: z.strictObject({
+      ...look,
+      heading: text(140),
+      text: text(400),
+      /**
+       * "date": everyone counts down to `endsAt`; "evergreen": each visitor
+       * gets `hours` from their first visit (kept in their browser).
+       */
+      mode: z.enum(["date", "evergreen"]),
+      endsAt: z.union([z.literal(""), z.iso.datetime({ offset: true })]),
+      hours: z.number().int().min(1).max(720),
+      button,
+      /** Shown instead of the clock once it reaches zero. */
+      endedText: text(200),
+    }),
+    guarantee: z.strictObject({
+      ...look,
+      /** The seal's words: "30-day money-back guarantee". */
+      badge: requiredText(60),
+      heading: text(140),
+      text: text(600),
+      items: items(
+        {
+          mark: text(8),
+          text: requiredText(80),
+        },
+        6,
+      ),
+    }),
+    video: z.strictObject({
+      ...look,
+      heading: text(140),
+      text: text(600),
+      /** Where the video plays: YouTube, Vimeo, a free lesson. */
+      url: z.union([z.literal(""), href]),
+      poster: image,
+      button,
+    }),
+    gallery: z.strictObject({
+      ...look,
+      heading: text(140),
+      items: items(
+        {
+          image,
+          caption: text(140),
+        },
+        24,
+      ),
+    }),
+    text: z.strictObject({
+      ...look,
+      heading: text(140),
+      /** Paragraphs split by an empty line. */
+      body: text(6000),
+    }),
+    buybar: z.strictObject({
+      ...look,
+      /** What is for sale: "React from zero". */
+      title: requiredText(80),
+      price: text(24),
+      compareAt: text(24),
+      button,
+    }),
+  };
+
+  function section<Type extends SiteSectionType, Settings extends z.ZodType>(
+    type: Type,
+    sectionSettings: Settings,
+  ) {
+    return z.strictObject({
+      id: z
+        .string()
+        .min(1)
+        .max(64)
+        .regex(/^[A-Za-z0-9_-]+$/u),
+      type: z.literal(type),
+      layout: z.enum(SITE_SECTION_LAYOUTS[type]),
+      settings: sectionSettings,
+    });
+  }
+
+  const sectionSchema = z.discriminatedUnion("type", [
+    section("hero", settings.hero),
+    section("features", settings.features),
+    section("courses", settings.courses),
+    section("testimonials", settings.testimonials),
+    section("faq", settings.faq),
+    section("cta", settings.cta),
+    section("links", settings.links),
+    section("footer", settings.footer),
+    section("header", settings.header),
+    section("logos", settings.logos),
+    section("stats", settings.stats),
+    section("pricing", settings.pricing),
+    section("about", settings.about),
+    section("countdown", settings.countdown),
+    section("guarantee", settings.guarantee),
+    section("video", settings.video),
+    section("gallery", settings.gallery),
+    section("text", settings.text),
+    section("buybar", settings.buybar),
+  ]);
+
+  const documentSchema = z
+    .strictObject({
+      schemaVersion: z.literal(SITE_PAGE_SCHEMA_VERSION),
+      seo: z.strictObject({
+        title: text(70),
+        description: text(170),
+      }),
+      sections: z.array(sectionSchema).max(SITE_PAGE_MAX_SECTIONS),
+    })
+    .superRefine((document, context) => {
+      const seen = new Set<string>();
+      document.sections.forEach((entry, index) => {
+        if (seen.has(entry.id)) {
+          context.addIssue({
+            code: "custom",
+            path: ["sections", index, "id"],
+            message: "Each section needs its own id.",
+          });
+        }
+        seen.add(entry.id);
+      });
+    });
+
+  return { link, button, image, sectionSchema, documentSchema };
 }
 
-export const siteSectionSchema = z.discriminatedUnion("type", [
-  section("hero", heroSettings),
-  section("features", featuresSettings),
-  section("courses", coursesSettings),
-  section("testimonials", testimonialsSettings),
-  section("faq", faqSettings),
-  section("cta", ctaSettings),
-  section("links", linksSettings),
-  section("footer", footerSettings),
-  section("header", headerSettings),
-  section("logos", logosSettings),
-  section("stats", statsSettings),
-  section("pricing", pricingSettings),
-  section("about", aboutSettings),
-  section("countdown", countdownSettings),
-  section("guarantee", guaranteeSettings),
-  section("video", videoSettings),
-  section("gallery", gallerySettings),
-  section("text", textSettings),
-  section("buybar", buybarSettings),
-]);
+const publishSchemas = sectionSchemas("publish");
+const draftSchemas = sectionSchemas("draft");
+
+export const siteLinkSchema = publishSchemas.link;
+export type SiteLink = z.infer<typeof siteLinkSchema>;
+export const siteButtonSchema = publishSchemas.button;
+export type SiteButton = z.infer<typeof siteButtonSchema>;
+export const siteImageSchema = publishSchemas.image;
+export type SiteImage = z.infer<typeof siteImageSchema>;
+
+/** A section as published: complete, every address safe to follow. */
+export const siteSectionSchema = publishSchemas.sectionSchema;
+/** A section as saved while being written. */
+export const siteDraftSectionSchema = draftSchemas.sectionSchema;
 export type SiteSection = z.infer<typeof siteSectionSchema>;
 export type SiteSectionOf<Type extends SiteSectionType> = Extract<
   SiteSection,
@@ -421,25 +477,10 @@ export const sitePageSeoSchema = z.strictObject({
   description: text(170),
 });
 
-export const sitePageDocumentSchema = z
-  .strictObject({
-    schemaVersion: z.literal(SITE_PAGE_SCHEMA_VERSION),
-    seo: sitePageSeoSchema,
-    sections: z.array(siteSectionSchema).max(SITE_PAGE_MAX_SECTIONS),
-  })
-  .superRefine((document, context) => {
-    const seen = new Set<string>();
-    document.sections.forEach((entry, index) => {
-      if (seen.has(entry.id)) {
-        context.addIssue({
-          code: "custom",
-          path: ["sections", index, "id"],
-          message: "Each section needs its own id.",
-        });
-      }
-      seen.add(entry.id);
-    });
-  });
+/** A page ready to publish. */
+export const sitePageDocumentSchema = publishSchemas.documentSchema;
+/** A page as autosaved: the same shape, with words still allowed empty. */
+export const sitePageDraftSchema = draftSchemas.documentSchema;
 export type SitePageDocument = z.infer<typeof sitePageDocumentSchema>;
 
 export const SITE_PAGE_TYPES = [
@@ -460,6 +501,184 @@ export const sitePageSlugSchema = z
     /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u,
     "Use lowercase letters, numbers and hyphens",
   );
+
+// --- Older pages, and what still needs fixing before publishing -----------
+
+/** A section that could not be read, left out of the page that opened. */
+export const siteUnreadableSectionSchema = z.strictObject({
+  /** Where it stood in the stored page, counting from 0. */
+  index: z.number().int().nonnegative(),
+  type: z.string(),
+  reason: z.string(),
+});
+export type SiteUnreadableSection = z.infer<typeof siteUnreadableSectionSchema>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Version 1 to 2: every object in a section's lists gets an `id`. The ids
+ * are worked out from the position (`item-1`, `item-2`), so reading the same
+ * stored page twice gives the same ids.
+ */
+function upgradeSectionV1(section: unknown): unknown {
+  if (!isRecord(section) || !isRecord(section.settings)) return section;
+  const settings: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(section.settings)) {
+    settings[key] = Array.isArray(value)
+      ? value.map((item, index) =>
+          isRecord(item) && typeof item.id !== "string"
+            ? { id: `item-${index + 1}`, ...item }
+            : item,
+        )
+      : value;
+  }
+  return { ...section, settings };
+}
+
+/**
+ * Brings a stored page (or section list) up to the current version. Pure:
+ * the stored copy is not changed, and a page already current is returned
+ * as it is.
+ */
+export function upgradeSitePage(stored: unknown): unknown {
+  if (!isRecord(stored)) return stored;
+  const version =
+    typeof stored.schemaVersion === "number" ? stored.schemaVersion : 1;
+  let page: Record<string, unknown> = stored;
+  if (version < 2) {
+    page = {
+      ...page,
+      schemaVersion: 2,
+      sections: Array.isArray(page.sections)
+        ? page.sections.map(upgradeSectionV1)
+        : page.sections,
+    };
+  }
+  return page;
+}
+
+/**
+ * A stored page as the editor can open it: upgraded, with every section
+ * that still reads as a draft, and the ones that don't listed apart so the
+ * page opens anyway. Search words that no longer fit are dropped.
+ */
+export function readStoredSitePage(stored: unknown): {
+  document: SitePageDocument;
+  unreadable: SiteUnreadableSection[];
+} {
+  const upgraded = upgradeSitePage(stored);
+  const page = isRecord(upgraded) ? upgraded : {};
+  const seo = sitePageSeoSchema.safeParse(page.seo);
+  const sections: SiteSection[] = [];
+  const unreadable: SiteUnreadableSection[] = [];
+  const seen = new Set<string>();
+  const storedSections = Array.isArray(page.sections) ? page.sections : [];
+  storedSections.forEach((entry, index) => {
+    const parsed = siteDraftSectionSchema.safeParse(entry);
+    const type =
+      isRecord(entry) && typeof entry.type === "string" ? entry.type : "";
+    if (!parsed.success) {
+      unreadable.push({
+        index,
+        type,
+        reason: parsed.error.issues[0]?.message ?? "Unreadable",
+      });
+    } else if (seen.has(parsed.data.id)) {
+      unreadable.push({ index, type, reason: "Repeats another section's id" });
+    } else if (sections.length >= SITE_PAGE_MAX_SECTIONS) {
+      unreadable.push({
+        index,
+        type,
+        reason: "Beyond the page's last section",
+      });
+    } else {
+      seen.add(parsed.data.id);
+      sections.push(parsed.data as SiteSection);
+    }
+  });
+  return {
+    document: {
+      schemaVersion: SITE_PAGE_SCHEMA_VERSION,
+      seo: seo.success ? seo.data : { title: "", description: "" },
+      sections,
+    },
+    unreadable,
+  };
+}
+
+/** Plain names of the fields publishing most often asks for. */
+const PROBLEM_FIELD_NAMES: Record<string, string> = {
+  heading: "Headline",
+  title: "Title",
+  question: "Question",
+  answer: "Answer",
+  quote: "Quote",
+  name: "Name",
+  label: "Button text",
+  href: "Web address",
+  src: "Picture address",
+  url: "Video address",
+  badge: "Badge words",
+  value: "Number",
+  price: "Price",
+  text: "Text",
+  endsAt: "End date",
+};
+
+export interface SitePageProblem {
+  /** The section to fix, or null for the page's own settings. */
+  sectionId: string | null;
+  /** Where, as `sections/<id>/settings/heading` or `seo/title`. */
+  path: string;
+  /** The field's plain name, as "Headline". */
+  field: string;
+  message: string;
+}
+
+/**
+ * What must be fixed before the page can go live, in plain words, at most
+ * `limit` of them. Empty when the page is ready to publish.
+ */
+export function sitePageProblems(
+  document: unknown,
+  limit = 20,
+): SitePageProblem[] {
+  const parsed = sitePageDocumentSchema.safeParse(document);
+  if (parsed.success) return [];
+  const sections =
+    isRecord(document) && Array.isArray(document.sections)
+      ? document.sections
+      : [];
+  return parsed.error.issues.slice(0, limit).map((issue) => {
+    const [first, index, ...rest] = issue.path;
+    const section =
+      first === "sections" && typeof index === "number"
+        ? sections[index]
+        : undefined;
+    const sectionId =
+      isRecord(section) && typeof section.id === "string" ? section.id : null;
+    const fieldKey = [...issue.path]
+      .reverse()
+      .find((part): part is string => typeof part === "string");
+    const field = fieldKey
+      ? (PROBLEM_FIELD_NAMES[fieldKey] ?? "A field")
+      : "A field";
+    const message =
+      issue.code === "too_small"
+        ? `${field} is needed`
+        : issue.code === "too_big"
+          ? `${field} is too long`
+          : fieldKey === "href" || fieldKey === "src" || fieldKey === "url"
+            ? `${field}: use one that starts with https://`
+            : `${field}: ${issue.message}`;
+    const path = sectionId
+      ? ["sections", sectionId, ...rest].join("/")
+      : issue.path.join("/");
+    return { sectionId, path, field, message };
+  });
+}
 
 // --- The site's look ------------------------------------------------------
 
@@ -520,33 +739,55 @@ export type SitePageSummary = z.infer<typeof sitePageSummarySchema>;
 
 export const siteOverviewResponseSchema = z.strictObject({
   look: siteLookSchema,
+  /** The look before the last change, while it can still be undone. */
+  previousLook: siteLookSchema.nullable(),
   pages: z.array(sitePageSummarySchema),
 });
 export type SiteOverviewResponse = z.infer<typeof siteOverviewResponseSchema>;
 
 export const createSitePageRequestSchema = z.strictObject({
-  title: requiredText(120),
+  title: z.string().trim().min(1).max(120),
   slug: sitePageSlugSchema,
   type: z.enum(SITE_PAGE_TYPES),
 });
 export type CreateSitePageRequest = z.infer<typeof createSitePageRequestSchema>;
 
 export const updateSitePageRequestSchema = z.strictObject({
-  title: requiredText(120).optional(),
+  title: z.string().trim().min(1).max(120).optional(),
   slug: sitePageSlugSchema.optional(),
 });
 export type UpdateSitePageRequest = z.infer<typeof updateSitePageRequestSchema>;
 
+/** A draft revision: 1 when the page is made, one more on every save. */
+export const siteDraftRevisionSchema = z.number().int().positive();
+
 export const saveSitePageDraftRequestSchema = z.strictObject({
-  document: sitePageDocumentSchema,
+  document: sitePageDraftSchema,
   /**
-   * The draft's `draftUpdatedAt` this edit started from. When another tab
-   * saved since, the save is refused (409) instead of overwriting it.
+   * The draft revision this edit started from. When the draft was saved
+   * since (another tab, another person), the save is refused with 409
+   * instead of overwriting it; the client then reads the page again.
    */
-  baseUpdatedAt: z.iso.datetime().nullable(),
+  baseRevision: siteDraftRevisionSchema.optional(),
+  /**
+   * From older clients only: the draft's `draftUpdatedAt` this edit
+   * started from. One of the two is needed.
+   */
+  baseUpdatedAt: z.iso.datetime().nullable().optional(),
 });
 export type SaveSitePageDraftRequest = z.infer<
   typeof saveSitePageDraftRequestSchema
+>;
+
+export const publishSitePageRequestSchema = z.strictObject({
+  /**
+   * The draft revision the person saw. Left out, the draft as stored is
+   * published; given and older than the stored one, publishing is refused.
+   */
+  baseRevision: siteDraftRevisionSchema.optional(),
+});
+export type PublishSitePageRequest = z.infer<
+  typeof publishSitePageRequestSchema
 >;
 
 export const sitePageVersionSchema = z.strictObject({
@@ -559,9 +800,13 @@ export type SitePageVersion = z.infer<typeof sitePageVersionSchema>;
 
 export const sitePageResponseSchema = z.strictObject({
   page: sitePageSummarySchema,
-  document: sitePageDocumentSchema,
+  /** The draft: may still have empty fields (see `sitePageProblems`). */
+  document: sitePageDraftSchema,
   draftUpdatedAt: z.iso.datetime(),
+  draftRevision: siteDraftRevisionSchema,
   versions: z.array(sitePageVersionSchema),
+  /** Sections of the stored page that could not be read and were left out. */
+  unreadable: z.array(siteUnreadableSectionSchema),
 });
 export type SitePageResponse = z.infer<typeof sitePageResponseSchema>;
 

@@ -1,8 +1,17 @@
-import { createCache, invalidateCache } from "@veolms/api-core";
+import { createHash } from "node:crypto";
+
+import {
+  AppError,
+  cacheTags,
+  createCache,
+  invalidateCache,
+} from "@veolms/api-core";
 import {
   DEFAULT_SITE_LOOK,
+  readStoredSitePage,
   siteLookSchema,
   sitePageDocumentSchema,
+  sitePageProblems,
   type CreateSitePageRequest,
   type SaveSitePageDraftRequest,
   type SiteCourseCardsResponse,
@@ -27,13 +36,43 @@ import * as repository from "./site.repository.ts";
 /** How many published courses the editor offers to pick from. */
 const EDITOR_COURSES = 60;
 
-/** Clears every visitor copy of the live pages. */
-const SITE_PAGES_TAG = "site-pages";
+/** How long a theme change can be undone. */
+export const LOOK_UNDO_MS = 10 * 60_000;
 
-const cachedHtml = createCache<string | null>({
-  name: "site.live-html",
+/** Every live page: cleared by a new look, a new address, a deleted page. */
+const SITE_PAGES_TAG = "site-pages";
+/** "No such page" answers, cleared whenever a page may have gone live. */
+const SITE_PAGE_MISSES_TAG = "site-page-misses";
+const pageTag = (pageId: string) => `site-page:${pageId.toLowerCase()}`;
+
+export interface LivePage {
+  html: string;
+  /** Sent as the `ETag`, so a browser can ask "has it changed?". */
+  etag: string;
+  tags: string[];
+}
+
+/**
+ * Live pages as visitors get them. Each entry carries the tags of what it
+ * shows (its courses, the catalogue, the academy), so a change to any of
+ * them, here or in another process, clears it and the next visit draws the
+ * page again from its live version with fresh data.
+ */
+const livePages = createCache<LivePage | null>({
+  name: "site.live-pages",
   ttlMs: 5 * 60_000,
   maxBytes: 16 * 1024 * 1024,
+});
+
+/**
+ * Addresses with no live page, kept apart and small so that a flood of
+ * made-up addresses can't push real pages out of `livePages`.
+ */
+const livePageMisses = createCache<LivePage | null>({
+  name: "site.live-page-misses",
+  ttlMs: 60_000,
+  maxEntries: 1000,
+  maxBytes: 256 * 1024,
 });
 
 function notFound(): never {
@@ -48,19 +87,23 @@ function slugTaken(): never {
   );
 }
 
+function draftConflict(message: string): never {
+  throw httpError(409, "SITE_DRAFT_CONFLICT", message);
+}
+
 /** Where the API serves a live page, relative to its base (`/v1`). */
 export function livePathFor(slug: string): string {
   return `/site/p/${slug}`;
 }
 
 export function pageStatus(
-  row: Pick<repository.SitePageRow, "liveVersionId" | "draftIsLive">,
+  row: Pick<repository.SitePageSummaryRow, "liveVersionId" | "draftIsLive">,
 ): SitePageSummary["status"] {
   if (!row.liveVersionId) return "draft";
   return row.draftIsLive ? "published" : "changed";
 }
 
-function toSummary(row: repository.SitePageRow): SitePageSummary {
+function toSummary(row: repository.SitePageSummaryRow): SitePageSummary {
   return {
     id: row.id,
     slug: row.slug,
@@ -97,19 +140,45 @@ export function pickedCourseIds(document: SitePageDocument): string[] {
   return [...ids];
 }
 
+/** Same content, whatever order the keys were stored in. */
+function sameDocument(left: unknown, right: unknown): boolean {
+  return (
+    JSON.stringify(readStoredSitePage(left).document) ===
+    JSON.stringify(readStoredSitePage(right).document)
+  );
+}
+
+function etagOf(html: string): string {
+  return `"${createHash("sha256").update(html).digest("base64url").slice(0, 27)}"`;
+}
+
 export function createSiteService({
   database,
   services,
   contextBuilder = createSiteRenderContextBuilder({ database, services }),
+  now = () => Date.now(),
 }: {
   database: Kysely<Database>;
   services: AppServices;
   contextBuilder?: SiteRenderContextBuilder;
+  now?: () => number;
 }) {
+  async function readLook() {
+    const row = await repository.findLook(database);
+    const look = siteLookSchema.safeParse(row.look);
+    const previous = siteLookSchema.safeParse(row.previousLook);
+    const undoable =
+      previous.success &&
+      row.lookAppliedAt !== null &&
+      now() - row.lookAppliedAt.getTime() < LOOK_UNDO_MS;
+    return {
+      look: look.success ? look.data : DEFAULT_SITE_LOOK,
+      previousLook: undoable ? previous.data : null,
+    };
+  }
+
   async function getLook(): Promise<SiteLook> {
-    const saved = await repository.findLook(database);
-    const parsed = siteLookSchema.safeParse(saved);
-    return parsed.success ? parsed.data : DEFAULT_SITE_LOOK;
+    return (await readLook()).look;
   }
 
   async function findPageOrThrow(pageId: string) {
@@ -124,27 +193,30 @@ export function createSiteService({
   }
 
   async function getOverview(): Promise<SiteOverviewResponse> {
-    const [look, pages] = await Promise.all([
-      getLook(),
+    const [{ look, previousLook }, pages] = await Promise.all([
+      readLook(),
       repository.listPages(database),
     ]);
-    return { look, pages: pages.map(toSummary) };
+    return { look, previousLook, pages: pages.map(toSummary) };
   }
 
   async function toPageResponse(
     row: repository.SitePageRow,
   ): Promise<SitePageResponse> {
     const versions = await repository.listVersions(database, row.id);
+    const { document, unreadable } = readStoredSitePage(row.draft);
     return {
       page: toSummary(row),
-      document: sitePageDocumentSchema.parse(row.draft),
+      document,
       draftUpdatedAt: row.draftUpdatedAt.toISOString(),
+      draftRevision: row.draftRevision,
       versions: versions.map((version) => ({
         id: version.id,
         number: version.number,
         publishedAt: version.publishedAt.toISOString(),
         isLive: version.id === row.liveVersionId,
       })),
+      unreadable,
     };
   }
 
@@ -183,65 +255,115 @@ export function createSiteService({
       if (repository.isDuplicateSlug(error)) slugTaken();
       throw error;
     }
-    // A new address moves the live page, and links to it on other pages.
+    // A new address moves the live page, and links to it on other pages:
+    // every live page is drawn again on its next visit.
     if (input.slug !== undefined && input.slug !== before.slug) {
-      await rerenderLivePages();
+      invalidateCache([SITE_PAGES_TAG, SITE_PAGE_MISSES_TAG]);
     }
     return await getPage(pageId);
   }
 
   async function saveDraft(
     pageId: string,
-    input: SaveSitePageDraftRequest,
+    input: SaveSitePageDraftRequest & { baseUpdatedAt?: string | null },
   ): Promise<SitePageResponse> {
-    await findPageOrThrow(pageId);
+    const base =
+      input.baseRevision !== undefined
+        ? { revision: input.baseRevision }
+        : input.baseUpdatedAt
+          ? { updatedAt: new Date(input.baseUpdatedAt) }
+          : null;
+    if (!base) {
+      throw httpError(
+        400,
+        "SITE_DRAFT_BASE_REQUIRED",
+        "Say which saved draft this edit started from.",
+      );
+    }
     const saved = await repository.saveDraft(database, pageId, {
       draft: input.document,
-      baseUpdatedAt: input.baseUpdatedAt ? new Date(input.baseUpdatedAt) : null,
+      base,
     });
     if (!saved) {
-      throw httpError(
-        409,
-        "SITE_DRAFT_CONFLICT",
-        "This page was changed in another tab. Reload to see the latest version.",
+      await findPageOrThrow(pageId);
+      draftConflict(
+        "This page was changed somewhere else. Choose which version to keep.",
       );
     }
     return await getPage(pageId);
   }
 
-  /** Freezes the draft as a new version and makes it the live page. */
+  /**
+   * Freezes the draft as a new version and makes it the live page. The
+   * draft must be complete (`sitePageProblems`); publishing what an older
+   * tab saw is refused.
+   */
   async function publishPage(
     pageId: string,
+    input: { baseRevision?: number | undefined },
     publishedBy: string | null,
   ): Promise<SitePageResponse> {
     const look = await getLook();
     const row = await findPageOrThrow(pageId);
-    const document = sitePageDocumentSchema.parse(row.draft);
+    if (
+      input.baseRevision !== undefined &&
+      input.baseRevision !== row.draftRevision
+    ) {
+      draftConflict(
+        "This page was changed somewhere else. Open it again to publish the newest version.",
+      );
+    }
+    const { document: stored } = readStoredSitePage(row.draft);
+    const problems = sitePageProblems(stored);
+    if (problems.length > 0) {
+      throw new AppError(
+        422,
+        "SITE_PAGE_NOT_READY",
+        problems.length === 1
+          ? "Fix 1 thing before publishing."
+          : `Fix ${problems.length} things before publishing.`,
+        problems.map((problem) => ({
+          path: problem.path,
+          message: problem.message,
+        })),
+      );
+    }
+    const document = sitePageDocumentSchema.parse(stored);
     const rendered = await render(document, look);
     await database.transaction().execute(async (transaction) => {
       const locked = await repository.lockPage(transaction, pageId);
       if (!locked) notFound();
       // The draft may have been saved again since it was rendered.
-      if (JSON.stringify(locked.draft) !== JSON.stringify(row.draft)) {
-        throw httpError(
-          409,
-          "SITE_DRAFT_CONFLICT",
-          "The page changed while publishing. Publish again.",
-        );
+      if (locked.draftRevision !== row.draftRevision) {
+        draftConflict("The page changed while publishing. Publish again.");
       }
-      const version = await repository.insertVersion(transaction, {
-        pageId,
-        document,
-        publishedBy,
-      });
+      const liveDocument = locked.liveVersionId
+        ? await repository.findVersionDocument(
+            transaction,
+            pageId,
+            locked.liveVersionId,
+          )
+        : null;
+      // Publishing the same words again adds no version.
+      const versionId =
+        locked.liveVersionId && sameDocument(liveDocument, document)
+          ? locked.liveVersionId
+          : (
+              await repository.insertVersion(transaction, {
+                pageId,
+                document,
+                publishedBy,
+              })
+            ).id;
       await repository.setLive(transaction, pageId, {
-        versionId: version.id,
+        versionId,
         html: rendered.html,
         courseIds: rendered.courseIds,
         draftIsLive: true,
       });
+      await repository.pruneVersions(transaction, pageId);
     });
-    invalidateCache([SITE_PAGES_TAG]);
+    invalidateCache([pageTag(pageId), SITE_PAGE_MISSES_TAG]);
     return await getPage(pageId);
   }
 
@@ -251,76 +373,148 @@ export function createSiteService({
     versionId: string,
   ): Promise<SitePageResponse> {
     const look = await getLook();
-    const row = await findPageOrThrow(pageId);
-    const version = await repository.findVersion(database, pageId, versionId);
-    if (!version) {
+    const stored = await repository.findVersionDocument(
+      database,
+      pageId,
+      versionId,
+    );
+    if (!stored) {
+      await findPageOrThrow(pageId);
       throw httpError(
         404,
         "SITE_VERSION_NOT_FOUND",
         "There is no such version.",
       );
     }
-    const document = sitePageDocumentSchema.parse(version.document);
+    const { document } = readStoredSitePage(stored);
     const rendered = await render(document, look);
-    await repository.setLive(database, pageId, {
-      versionId: version.id,
-      html: rendered.html,
-      courseIds: rendered.courseIds,
-      draftIsLive: JSON.stringify(document) === JSON.stringify(row.draft),
+    await database.transaction().execute(async (transaction) => {
+      const locked = await repository.lockPage(transaction, pageId);
+      if (!locked) notFound();
+      await repository.setLive(transaction, pageId, {
+        versionId,
+        html: rendered.html,
+        courseIds: rendered.courseIds,
+        draftIsLive: sameDocument(stored, locked.draft),
+      });
     });
-    invalidateCache([SITE_PAGES_TAG]);
+    invalidateCache([pageTag(pageId), SITE_PAGE_MISSES_TAG]);
     return await getPage(pageId);
   }
 
   /** Takes the page off the site. Its versions are kept. */
   async function unpublishPage(pageId: string): Promise<SitePageResponse> {
-    await findPageOrThrow(pageId);
-    await repository.setLive(database, pageId, {
-      versionId: null,
-      html: null,
-      courseIds: [],
-      draftIsLive: false,
+    await database.transaction().execute(async (transaction) => {
+      const locked = await repository.lockPage(transaction, pageId);
+      if (!locked) notFound();
+      await repository.setLive(transaction, pageId, {
+        versionId: null,
+        html: null,
+        courseIds: [],
+        draftIsLive: false,
+      });
     });
-    invalidateCache([SITE_PAGES_TAG]);
+    invalidateCache([pageTag(pageId)]);
     return await getPage(pageId);
   }
 
   async function deletePage(pageId: string): Promise<void> {
     if (!(await repository.deletePage(database, pageId))) notFound();
-    invalidateCache([SITE_PAGES_TAG]);
     // Links to it on other live pages now go nowhere.
-    await rerenderLivePages();
+    invalidateCache([SITE_PAGES_TAG, SITE_PAGE_MISSES_TAG]);
   }
 
-  /** Renders every live page again, from its live version. */
-  async function rerenderLivePages(): Promise<void> {
-    const look = await getLook();
-    const live = await repository.listLivePages(database);
-    for (const page of live) {
-      const document = sitePageDocumentSchema.safeParse(page.document);
-      if (!document.success) continue;
-      const rendered = await render(document.data, look);
-      await repository.updateLiveHtml(database, page.pageId, rendered);
-    }
-    invalidateCache([SITE_PAGES_TAG]);
-  }
-
-  /** A new theme or colour mode, applied to every live page at once. */
+  /**
+   * A new theme or colour mode. Every live page is drawn with it on its
+   * next visit; the look before can be put back for `LOOK_UNDO_MS`.
+   */
   async function saveLook(
     look: SiteLook,
     updatedBy: string | null,
   ): Promise<SiteOverviewResponse> {
-    await repository.saveLook(database, { look, updatedBy });
-    await rerenderLivePages();
+    const current = await getLook();
+    const changed = JSON.stringify(current) !== JSON.stringify(look);
+    const { previousLook } = await readLook();
+    await repository.saveLook(database, {
+      look,
+      previousLook: changed ? current : previousLook,
+      updatedBy,
+    });
+    invalidateCache([SITE_PAGES_TAG]);
     return await getOverview();
   }
 
-  /** A live page's HTML as published, or null. */
-  async function getLiveHtml(slug: string): Promise<string | null> {
-    return await cachedHtml.fetch(
+  /** Puts back the look from before the last change, while it may be. */
+  async function undoLook(
+    updatedBy: string | null,
+  ): Promise<SiteOverviewResponse> {
+    const { previousLook } = await readLook();
+    if (!previousLook) {
+      throw httpError(
+        409,
+        "SITE_LOOK_UNDO_EXPIRED",
+        "There is no recent theme change to undo.",
+      );
+    }
+    await repository.saveLook(database, {
+      look: previousLook,
+      previousLook: null,
+      updatedBy,
+    });
+    invalidateCache([SITE_PAGES_TAG]);
+    return await getOverview();
+  }
+
+  /** Draws a live page from its live version, with today's data. */
+  async function loadLivePage(slug: string): Promise<LivePage | null> {
+    const row = await repository.findLiveBySlug(database, slug);
+    if (!row) return null;
+    const { document } = readStoredSitePage(row.document);
+    const tags = [SITE_PAGES_TAG, pageTag(row.pageId), cacheTags.academy];
+    let html: string;
+    try {
+      const rendered = await render(document, await getLook());
+      html = rendered.html;
+      const shown = new Set([
+        ...rendered.courseIds,
+        ...pickedCourseIds(document),
+      ]);
+      for (const courseId of shown) tags.push(cacheTags.course(courseId));
+      if (document.sections.some((section) => section.type === "courses")) {
+        tags.push(cacheTags.catalog);
+      }
+      tags.push(cacheTags.site);
+      if (html !== row.html) {
+        // Best effort: a read-only replica answers visitors too.
+        await repository
+          .updateLiveHtml(database, row.pageId, {
+            versionId: row.versionId,
+            html,
+            courseIds: rendered.courseIds,
+          })
+          .catch(() => undefined);
+      }
+    } catch (error) {
+      // The HTML stored at publish is better than no page.
+      if (row.html === null) throw error;
+      html = row.html;
+    }
+    return { html, etag: etagOf(html), tags };
+  }
+
+  /** A live page as visitors get it, or null. */
+  async function getLivePage(slug: string): Promise<LivePage | null> {
+    return await livePageMisses.fetch(
       slug,
-      () => repository.findLiveHtmlBySlug(database, slug),
-      { tags: [SITE_PAGES_TAG] },
+      () =>
+        livePages.fetch(slug, () => loadLivePage(slug), {
+          tagsOf: (page) => page?.tags ?? [SITE_PAGES_TAG],
+          keepIf: (page) => page !== null,
+        }),
+      {
+        tags: [SITE_PAGE_MISSES_TAG, SITE_PAGES_TAG],
+        keepIf: (page) => page === null,
+      },
     );
   }
 
@@ -332,6 +526,7 @@ export function createSiteService({
     getLook,
     getOverview,
     saveLook,
+    undoLook,
     getPage,
     createPage,
     updatePage,
@@ -340,8 +535,7 @@ export function createSiteService({
     restoreVersion,
     unpublishPage,
     deletePage,
-    rerenderLivePages,
-    getLiveHtml,
+    getLivePage,
     listCourseCards,
   };
 }

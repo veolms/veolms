@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  SITE_PAGE_SCHEMA_VERSION,
   SITE_PAGE_TYPES,
   SITE_SECTION_LAYOUTS,
   SITE_SECTION_TYPES,
@@ -59,7 +60,7 @@ function context(
 
 function page(sections: SiteSection[]): SitePageDocument {
   return {
-    schemaVersion: 1,
+    schemaVersion: SITE_PAGE_SCHEMA_VERSION,
     seo: { title: "Home", description: "" },
     sections,
   };

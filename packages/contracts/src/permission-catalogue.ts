@@ -456,6 +456,23 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Send marketing emails",
         "Write and send emails to students, run automations and see their results.",
       ),
+      entry(
+        "website.read",
+        "View the website",
+        "Open the Website page and see its pages and versions.",
+      ),
+      entry(
+        "website.update",
+        "Edit website pages",
+        "Create pages and change their drafts, pictures and names.",
+        ["website.read"],
+      ),
+      entry(
+        "website.publish",
+        "Publish the website",
+        "Put pages live, take them down, roll back and change the site's theme.",
+        ["website.read", "website.update"],
+      ),
     ],
   },
   {

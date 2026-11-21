@@ -9,6 +9,9 @@ import { sql, type Kysely } from "kysely";
 /** PostgreSQL "unique_violation". */
 const UNIQUE_VIOLATION = "23505";
 
+/** How many published versions a page keeps; the live one is always kept. */
+export const KEPT_VERSIONS = 30;
+
 export function isDuplicateSlug(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -20,59 +23,62 @@ export function isDuplicateSlug(error: unknown): boolean {
   );
 }
 
-export interface SitePageRow {
+export interface SitePageSummaryRow {
   id: string;
   slug: string;
   title: string;
   type: SitePageType;
-  draft: Record<string, unknown>;
   draftUpdatedAt: Date;
+  draftRevision: number;
   draftIsLive: boolean;
   liveVersionId: string | null;
   livePublishedAt: Date | null;
   updatedAt: Date;
 }
 
+export interface SitePageRow extends SitePageSummaryRow {
+  draft: Record<string, unknown>;
+}
+
 export interface SitePageVersionRow {
   id: string;
   number: number;
-  document: Record<string, unknown>;
   publishedAt: Date;
 }
 
-const PAGE_COLUMNS = [
+const SUMMARY_COLUMNS = [
   "site_pages.id",
   "site_pages.slug",
   "site_pages.title",
   "site_pages.type",
-  "site_pages.draft",
   "site_pages.draft_updated_at",
+  "site_pages.draft_revision",
   "site_pages.draft_is_live",
   "site_pages.live_version_id",
   "site_pages.updated_at",
 ] as const;
 
-type PageSelect = {
+type SummarySelect = {
   id: string;
   slug: string;
   title: string;
   type: SitePageType;
-  draft: Record<string, unknown>;
   draft_updated_at: Date;
+  draft_revision: number;
   draft_is_live: boolean;
   live_version_id: string | null;
   updated_at: Date;
   live_published_at: Date | null;
 };
 
-function toPage(row: PageSelect): SitePageRow {
+function toSummary(row: SummarySelect): SitePageSummaryRow {
   return {
     id: row.id,
     slug: row.slug,
     title: row.title,
     type: row.type,
-    draft: row.draft,
     draftUpdatedAt: row.draft_updated_at,
+    draftRevision: row.draft_revision,
     draftIsLive: row.draft_is_live,
     liveVersionId: row.live_version_id,
     livePublishedAt: row.live_published_at,
@@ -80,7 +86,7 @@ function toPage(row: PageSelect): SitePageRow {
   };
 }
 
-function selectPages(database: Kysely<Database>) {
+function selectSummaries(database: Kysely<Database>) {
   return database
     .selectFrom("site_pages")
     .leftJoin(
@@ -88,33 +94,59 @@ function selectPages(database: Kysely<Database>) {
       "live.id",
       "site_pages.live_version_id",
     )
-    .select([...PAGE_COLUMNS, "live.published_at as live_published_at"]);
+    .select([...SUMMARY_COLUMNS, "live.published_at as live_published_at"]);
 }
 
 // --- The look -------------------------------------------------------------
 
-export async function findLook(
-  database: Kysely<Database>,
-): Promise<Record<string, unknown> | null> {
-  const row = await database
-    .selectFrom("sites")
-    .select("look")
-    .executeTakeFirst();
-  return row?.look ?? null;
+export interface LookRow {
+  look: Record<string, unknown> | null;
+  previousLook: Record<string, unknown> | null;
+  lookAppliedAt: Date | null;
 }
 
+export async function findLook(database: Kysely<Database>): Promise<LookRow> {
+  const row = await database
+    .selectFrom("sites")
+    .select(["look", "previous_look", "look_applied_at"])
+    .executeTakeFirst();
+  return {
+    look: row?.look ?? null,
+    previousLook: row?.previous_look ?? null,
+    lookAppliedAt: row?.look_applied_at ?? null,
+  };
+}
+
+/**
+ * Saves the look. `previousLook` is what an undo puts back (null once it
+ * has been used); `look_applied_at` is when this look was applied.
+ */
 export async function saveLook(
   database: Kysely<Database>,
-  input: { look: unknown; updatedBy: string | null },
+  input: {
+    look: unknown;
+    previousLook: unknown;
+    updatedBy: string | null;
+  },
 ): Promise<void> {
   const look = JSON.stringify(input.look);
+  const previousLook =
+    input.previousLook === null ? null : JSON.stringify(input.previousLook);
   await database
     .insertInto("sites")
-    .values({ id: true, look, updated_by: input.updatedBy })
+    .values({
+      id: true,
+      look,
+      previous_look: previousLook,
+      look_applied_at: sql`current_timestamp`,
+      updated_by: input.updatedBy,
+    })
     // By primary key name, not column: see platform-settings.repository.ts.
     .onConflict((conflict) =>
       conflict.constraint("sites_pkey").doUpdateSet({
         look,
+        previous_look: previousLook,
+        look_applied_at: sql`current_timestamp`,
         updated_by: input.updatedBy,
         updated_at: sql`current_timestamp`,
       }),
@@ -124,23 +156,25 @@ export async function saveLook(
 
 // --- Pages ----------------------------------------------------------------
 
+/** Every page, without drafts: the Website page's list. */
 export async function listPages(
   database: Kysely<Database>,
-): Promise<SitePageRow[]> {
-  const rows = await selectPages(database)
+): Promise<SitePageSummaryRow[]> {
+  const rows = await selectSummaries(database)
     .orderBy("site_pages.created_at", "asc")
     .execute();
-  return rows.map(toPage);
+  return rows.map(toSummary);
 }
 
 export async function findPage(
   database: Kysely<Database>,
   pageId: string,
 ): Promise<SitePageRow | null> {
-  const row = await selectPages(database)
+  const row = await selectSummaries(database)
+    .select("site_pages.draft")
     .where("site_pages.id", "=", pageId)
     .executeTakeFirst();
-  return row ? toPage(row) : null;
+  return row ? { ...toSummary(row), draft: row.draft } : null;
 }
 
 /** Every page's slug by id, for links between pages. */
@@ -196,31 +230,45 @@ export async function updatePageMeta(
 }
 
 /**
- * Saves the draft unless it changed since `baseUpdatedAt` (another tab
- * saved). Returns the new save time, or null when refused.
+ * Saves the draft unless another save landed since the edit started:
+ * since `baseRevision`, or, from older clients, since `baseUpdatedAt`. One
+ * statement, so the check and the write can't be split by another save.
+ * Returns the new revision, or null when refused (or there is no such page).
  */
 export async function saveDraft(
   database: Kysely<Database>,
   pageId: string,
-  input: { draft: unknown; baseUpdatedAt: Date | null },
-): Promise<Date | null> {
+  input: {
+    draft: unknown;
+    base: { revision: number } | { updatedAt: Date };
+  },
+): Promise<{ draftRevision: number; draftUpdatedAt: Date } | null> {
   let query = database
     .updateTable("site_pages")
     .set({
       draft: JSON.stringify(input.draft),
+      draft_revision: sql`draft_revision + 1`,
       draft_updated_at: sql`clock_timestamp()`,
       draft_is_live: false,
       updated_at: sql`current_timestamp`,
     })
     .where("id", "=", pageId);
-  if (input.baseUpdatedAt) {
-    // Microseconds are lost on the way through JSON; compare at ms.
-    query = query.where(
-      sql<boolean>`date_trunc('milliseconds', draft_updated_at) = ${input.baseUpdatedAt}`,
-    );
-  }
-  const row = await query.returning("draft_updated_at").executeTakeFirst();
-  return row?.draft_updated_at ?? null;
+  query =
+    "revision" in input.base
+      ? query.where("draft_revision", "=", input.base.revision)
+      : // Microseconds are lost on the way through JSON; compare at ms.
+        query.where(
+          sql<boolean>`date_trunc('milliseconds', draft_updated_at) = ${input.base.updatedAt}`,
+        );
+  const row = await query
+    .returning(["draft_revision", "draft_updated_at"])
+    .executeTakeFirst();
+  return row
+    ? {
+        draftRevision: row.draft_revision,
+        draftUpdatedAt: row.draft_updated_at,
+      }
+    : null;
 }
 
 export async function deletePage(
@@ -236,58 +284,64 @@ export async function deletePage(
 
 // --- Versions and the live page -------------------------------------------
 
+/** The newest versions, without their documents (the editor lists them). */
 export async function listVersions(
   database: Kysely<Database>,
   pageId: string,
 ): Promise<SitePageVersionRow[]> {
   const rows = await database
     .selectFrom("site_page_versions")
-    .select(["id", "number", "document", "published_at"])
+    .select(["id", "number", "published_at"])
     .where("page_id", "=", pageId)
     .orderBy("number", "desc")
-    .limit(50)
+    .limit(KEPT_VERSIONS)
     .execute();
   return rows.map((row) => ({
     id: row.id,
     number: row.number,
-    document: row.document,
     publishedAt: row.published_at,
   }));
 }
 
-export async function findVersion(
+export async function findVersionDocument(
   database: Kysely<Database>,
   pageId: string,
   versionId: string,
-): Promise<SitePageVersionRow | null> {
+): Promise<Record<string, unknown> | null> {
   const row = await database
     .selectFrom("site_page_versions")
-    .select(["id", "number", "document", "published_at"])
+    .select("document")
     .where("page_id", "=", pageId)
     .where("id", "=", versionId)
     .executeTakeFirst();
-  return row
-    ? {
-        id: row.id,
-        number: row.number,
-        document: row.document,
-        publishedAt: row.published_at,
-      }
-    : null;
+  return row?.document ?? null;
 }
 
-/** Locks the page row for a publish, so two publishes number in turn. */
+/**
+ * Locks the page row until the transaction ends, so publishing, rolling
+ * back and taking down never interleave on one page.
+ */
 export async function lockPage(
   database: Kysely<Database>,
   pageId: string,
-): Promise<{ draft: Record<string, unknown> } | null> {
+): Promise<{
+  draft: Record<string, unknown>;
+  draftRevision: number;
+  liveVersionId: string | null;
+} | null> {
   const row = await database
     .selectFrom("site_pages")
-    .select("draft")
+    .select(["draft", "draft_revision", "live_version_id"])
     .where("id", "=", pageId)
     .forUpdate()
     .executeTakeFirst();
-  return row ?? null;
+  return row
+    ? {
+        draft: row.draft,
+        draftRevision: row.draft_revision,
+        liveVersionId: row.live_version_id,
+      }
+    : null;
 }
 
 export async function insertVersion(
@@ -304,6 +358,24 @@ export async function insertVersion(
     })
     .returning(["id", "number"])
     .executeTakeFirstOrThrow();
+}
+
+/** Deletes versions beyond the newest `KEPT_VERSIONS`, never the live one. */
+export async function pruneVersions(
+  database: Kysely<Database>,
+  pageId: string,
+): Promise<void> {
+  await sql`
+    delete from site_page_versions
+    where page_id = ${pageId}
+      and id is distinct from (
+        select live_version_id from site_pages where id = ${pageId}
+      )
+      and number <= (
+        select max(number) - ${KEPT_VERSIONS} from site_page_versions
+        where page_id = ${pageId}
+      )
+  `.execute(database);
 }
 
 export async function setLive(
@@ -329,27 +401,33 @@ export async function setLive(
     .execute();
 }
 
-/** Writes freshly rendered HTML for a live page (a new look, say). */
+/** Keeps freshly rendered HTML for a page whose live version is unchanged. */
 export async function updateLiveHtml(
   database: Kysely<Database>,
   pageId: string,
-  input: { html: string; courseIds: string[] },
+  input: { versionId: string; html: string; courseIds: string[] },
 ): Promise<void> {
   await database
     .updateTable("site_pages")
     .set({ live_html: input.html, live_course_ids: input.courseIds })
     .where("id", "=", pageId)
-    .where("live_version_id", "is not", null)
+    .where("live_version_id", "=", input.versionId)
     .execute();
 }
 
-/** Every live page with its live content, to render them again. */
-export async function listLivePages(
+export interface LivePageRow {
+  pageId: string;
+  versionId: string;
+  document: Record<string, unknown>;
+  html: string | null;
+}
+
+/** A live page with the content of its live version. */
+export async function findLiveBySlug(
   database: Kysely<Database>,
-): Promise<
-  Array<{ pageId: string; slug: string; document: Record<string, unknown> }>
-> {
-  const rows = await database
+  slug: string,
+): Promise<LivePageRow | null> {
+  const row = await database
     .selectFrom("site_pages")
     .innerJoin(
       "site_page_versions",
@@ -358,26 +436,18 @@ export async function listLivePages(
     )
     .select([
       "site_pages.id as page_id",
-      "site_pages.slug",
+      "site_page_versions.id as version_id",
+      "site_pages.live_html",
       "site_page_versions.document",
     ])
-    .execute();
-  return rows.map((row) => ({
-    pageId: row.page_id,
-    slug: row.slug,
-    document: row.document,
-  }));
-}
-
-export async function findLiveHtmlBySlug(
-  database: Kysely<Database>,
-  slug: string,
-): Promise<string | null> {
-  const row = await database
-    .selectFrom("site_pages")
-    .select("live_html")
-    .where("slug", "=", slug)
-    .where("live_version_id", "is not", null)
+    .where("site_pages.slug", "=", slug)
     .executeTakeFirst();
-  return row?.live_html ?? null;
+  return row
+    ? {
+        pageId: row.page_id,
+        versionId: row.version_id,
+        document: row.document,
+        html: row.live_html,
+      }
+    : null;
 }

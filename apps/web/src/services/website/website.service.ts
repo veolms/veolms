@@ -19,6 +19,9 @@ export const websiteService = {
   saveLook(look: SiteLook): Promise<SiteOverviewResponse> {
     return api.put<SiteOverviewResponse>("/site/look", look);
   },
+  undoLook(): Promise<SiteOverviewResponse> {
+    return api.post<SiteOverviewResponse>("/site/look/undo", {});
+  },
   courseCards(): Promise<SiteCourseCardsResponse> {
     return api.get<SiteCourseCardsResponse>("/site/courses");
   },
@@ -40,8 +43,11 @@ export const websiteService = {
   ): Promise<SitePageResponse> {
     return api.put<SitePageResponse>(`${pagePath(id)}/draft`, body);
   },
-  publish(id: string): Promise<SitePageResponse> {
-    return api.post<SitePageResponse>(`${pagePath(id)}/publish`, {});
+  publish(id: string, baseRevision?: number): Promise<SitePageResponse> {
+    return api.post<SitePageResponse>(
+      `${pagePath(id)}/publish`,
+      baseRevision === undefined ? {} : { baseRevision },
+    );
   },
   restore(id: string, versionId: string): Promise<SitePageResponse> {
     return api.post<SitePageResponse>(

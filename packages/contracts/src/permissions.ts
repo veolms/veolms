@@ -135,6 +135,11 @@ export const permissions = [
 
   // Email marketing: broadcasts, automations and their reports.
   "marketing.manage",
+
+  // The website builder: see pages, edit drafts, put pages and looks live.
+  "website.read",
+  "website.update",
+  "website.publish",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */

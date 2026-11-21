@@ -1,17 +1,19 @@
 import {
-  sitePageDocumentSchema,
+  SITE_PAGE_MAX_SECTIONS,
+  sitePageProblems,
   type SitePageDocument,
   type SiteSection,
   type SiteSectionType,
+  type SiteThemeId,
 } from "@veolms/contracts";
 import { newSection, newSectionId } from "@veolms/site-render";
-import type { SiteThemeId } from "@veolms/contracts";
 import { SECTION_CATALOG } from "./sectionCatalog";
 
 /**
  * The page being edited and the changes made to it. Edits are plain data
  * changes on the page document; the history keeps the documents before
- * and after, for undo and redo.
+ * and after, for undo and redo. An edit that changes nothing returns the
+ * same document, so it adds no undo step and saves nothing.
  */
 
 export type EditablePage = SitePageDocument;
@@ -24,13 +26,19 @@ export interface PageHistory {
   coalesce: { key: string; at: number } | null;
 }
 
-const HISTORY_LIMIT = 80;
+const HISTORY_LIMIT = 100;
+
+/**
+ * A settings value, or how to work it out from the value the section has
+ * when the edit is applied (an upload that finishes after other edits).
+ */
+export type SettingUpdate = unknown;
 
 export type PageEdit =
   | {
       type: "settings";
       sectionId: string;
-      patch: Record<string, unknown>;
+      patch: Record<string, SettingUpdate>;
       /** Typing into one field merges into one undo step. */
       coalesceKey?: string;
     }
@@ -44,52 +52,74 @@ export type PageEdit =
   | { type: "remove"; sectionId: string }
   | { type: "duplicate"; sectionId: string }
   | { type: "move"; sectionId: string; toIndex: number }
-  | { type: "seo"; patch: Partial<EditablePage["seo"]>; coalesceKey?: string };
+  | { type: "seo"; patch: Partial<EditablePage["seo"]>; coalesceKey?: string }
+  /** The whole page at once: a copy restored, the other tab's version. */
+  | { type: "replace"; document: EditablePage };
 
 export type HistoryAction =
   | { type: "edit"; edit: PageEdit; at: number }
   | { type: "undo" }
   | { type: "redo" };
 
+/** Whether one more section can be added. */
+export function canAddSection(page: EditablePage): boolean {
+  return page.sections.length < SITE_PAGE_MAX_SECTIONS;
+}
+
+function resolve(update: SettingUpdate, previous: unknown): unknown {
+  return typeof update === "function"
+    ? (update as (value: unknown) => unknown)(previous)
+    : update;
+}
+
 function applyEdit(page: EditablePage, edit: PageEdit): EditablePage {
   const sections = page.sections;
   const index = (id: string) => sections.findIndex((entry) => entry.id === id);
   switch (edit.type) {
-    case "settings":
-      return {
-        ...page,
-        sections: sections.map((entry) =>
-          entry.id === edit.sectionId
-            ? ({
-                ...entry,
-                settings: { ...entry.settings, ...edit.patch },
-              } as SiteSection)
-            : entry,
-        ),
-      };
+    case "settings": {
+      const at = index(edit.sectionId);
+      if (at < 0) return page;
+      const entry = sections[at]!;
+      const current = entry.settings as Record<string, unknown>;
+      let changed = false;
+      const settings: Record<string, unknown> = { ...current };
+      for (const [key, update] of Object.entries(edit.patch)) {
+        const next = resolve(update, current[key]);
+        if (next !== current[key]) changed = true;
+        if (next === undefined) delete settings[key];
+        else settings[key] = next;
+      }
+      if (!changed) return page;
+      const next = [...sections];
+      next[at] = { ...entry, settings } as SiteSection;
+      return { ...page, sections: next };
+    }
     case "layout":
       return {
         ...page,
         sections: sections.map((entry) =>
-          entry.id === edit.sectionId
+          entry.id === edit.sectionId && entry.layout !== edit.layout
             ? ({ ...entry, layout: edit.layout } as SiteSection)
             : entry,
         ),
       };
     case "add": {
+      if (!canAddSection(page)) return page;
       const added = newSection(edit.sectionType, edit.themeId);
       const next = [...sections];
       next.splice(Math.max(0, Math.min(edit.index, next.length)), 0, added);
       return { ...page, sections: next };
     }
     case "remove":
-      return {
-        ...page,
-        sections: sections.filter((entry) => entry.id !== edit.sectionId),
-      };
+      return index(edit.sectionId) < 0
+        ? page
+        : {
+            ...page,
+            sections: sections.filter((entry) => entry.id !== edit.sectionId),
+          };
     case "duplicate": {
       const at = index(edit.sectionId);
-      if (at < 0) return page;
+      if (at < 0 || !canAddSection(page)) return page;
       const copy = {
         ...structuredClone(sections[at]!),
         id: newSectionId(),
@@ -100,14 +130,17 @@ function applyEdit(page: EditablePage, edit: PageEdit): EditablePage {
     }
     case "move": {
       const from = index(edit.sectionId);
-      if (from < 0) return page;
+      const to = Math.max(0, Math.min(edit.toIndex, sections.length - 1));
+      if (from < 0 || from === to) return page;
       const next = [...sections];
       const [moved] = next.splice(from, 1);
-      next.splice(Math.max(0, Math.min(edit.toIndex, next.length)), 0, moved!);
+      next.splice(to, 0, moved!);
       return { ...page, sections: next };
     }
     case "seo":
       return { ...page, seo: { ...page.seo, ...edit.patch } };
+    case "replace":
+      return edit.document;
   }
 }
 
@@ -160,53 +193,33 @@ export function historyReducer(
   }
 }
 
-const FIELD_NAMES: Record<string, string> = {
-  heading: "Headline",
-  title: "Title",
-  question: "Question",
-  answer: "Answer",
-  quote: "Quote",
-  name: "Name",
-  label: "Button text",
-  href: "Web address",
-  src: "Picture address",
-};
-
 /**
- * The page, checked against the same rules the API uses, or the problems
- * to fix in plain words ("Hero (section 1): Headline is needed").
+ * What must be filled in before the page can be published, in plain
+ * words ("Hero (section 1): Headline is needed"), and the sections to mark.
  */
-export function checkPage(
-  page: EditablePage,
-):
-  | { ok: true; document: SitePageDocument }
-  | { ok: false; problems: string[]; sectionIds: string[] } {
-  const parsed = sitePageDocumentSchema.safeParse(page);
-  if (parsed.success) return { ok: true, document: parsed.data };
-  const sectionIds: string[] = [];
-  const problems = parsed.error.issues.slice(0, 5).map((issue) => {
-    const [first, index] = issue.path;
-    const section =
-      first === "sections" && typeof index === "number"
-        ? page.sections[index]
-        : undefined;
-    if (section) sectionIds.push(section.id);
+export function publishProblems(page: EditablePage): {
+  problems: string[];
+  sectionIds: string[];
+} {
+  const found = sitePageProblems(page, 8);
+  const sectionIds = [
+    ...new Set(
+      found.flatMap((problem) =>
+        problem.sectionId ? [problem.sectionId] : [],
+      ),
+    ),
+  ];
+  const problems = found.map((problem) => {
+    const at = page.sections.findIndex(
+      (section) => section.id === problem.sectionId,
+    );
+    const section = page.sections[at];
     const where = section
-      ? `${SECTION_CATALOG[section.type].label} (section ${Number(index) + 1})`
-      : first === "seo"
+      ? `${SECTION_CATALOG[section.type].label} (section ${at + 1})`
+      : problem.path.startsWith("seo")
         ? "Search settings"
         : "Page";
-    const field = [...issue.path]
-      .reverse()
-      .find((part): part is string => typeof part === "string");
-    const fieldName = field ? (FIELD_NAMES[field] ?? "a field") : "a field";
-    const message =
-      issue.code === "too_small"
-        ? "is needed"
-        : issue.code === "too_big"
-          ? "is too long"
-          : issue.message;
-    return `${where}: ${fieldName} ${message}`;
+    return `${where}: ${problem.message}`;
   });
-  return { ok: false, problems, sectionIds };
+  return { problems, sectionIds };
 }

@@ -10,7 +10,7 @@ import {
   textInputClasses,
 } from "./editorStyles";
 
-const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * A picture for a section: uploaded (public, served from the CDN) or by
@@ -23,7 +23,14 @@ export function ImageField({
 }: {
   label: string;
   value: SiteImage;
-  onChange: (value: SiteImage, typing?: boolean) => void;
+  /**
+   * A new picture, or how to change the one there is when the change
+   * lands: an upload finishes later, after other edits.
+   */
+  onChange: (
+    value: SiteImage | ((previous: SiteImage) => SiteImage),
+    typing?: boolean,
+  ) => void;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -38,7 +45,7 @@ export function ImageField({
     }
     if (file.size > MAX_BYTES) {
       setState("error");
-      setMessage("Choose an image under 8 MB.");
+      setMessage("Choose an image under 10 MB.");
       return;
     }
     setState("uploading");
@@ -56,7 +63,7 @@ export function ImageField({
       if (!url || !/^https?:\/\//u.test(url)) {
         throw new Error("The picture couldn't be published. Try again.");
       }
-      onChange({ ...value, src: url });
+      onChange((previous) => ({ ...previous, src: url }));
       setState("idle");
     } catch (error) {
       setState("error");
@@ -123,9 +130,10 @@ export function ImageField({
             className={textInputClasses}
             value={value.alt}
             maxLength={200}
-            onChange={(event) =>
-              onChange({ ...value, alt: event.target.value }, true)
-            }
+            onChange={(event) => {
+              const alt = event.target.value;
+              onChange((previous) => ({ ...previous, alt }), true);
+            }}
           />
         </label>
       ) : null}

@@ -1,5 +1,6 @@
 import {
   createSitePageRequestSchema,
+  publishSitePageRequestSchema,
   saveSitePageDraftRequestSchema,
   siteCourseCardsResponseSchema,
   siteLookSchema,
@@ -25,9 +26,17 @@ const versionParams = z.strictObject({
 const TAGS = ["Website"];
 
 /**
- * The website builder (creator-features/40): pages built from ready
- * sections, a site-wide theme, drafts, publishing and rollback. Staff
- * who may change platform settings edit it; visitors read the live pages.
+ * The largest draft the save route takes: above the biggest page the
+ * schema's own limits allow, well below anything that could hurt.
+ */
+const DRAFT_BODY_LIMIT = 2 * 1024 * 1024;
+
+/**
+ * The website builder (creator-features/40, Website Builder PRD): pages
+ * built from ready sections, a site-wide theme, drafts, publishing and
+ * rollback. Staff who may see the website read it, those who may edit it
+ * change drafts, those who may publish it put pages and looks live;
+ * visitors read the live pages.
  */
 const siteRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
@@ -37,8 +46,9 @@ const siteRoutes: RoutePlugin = async (app, options) => {
       services: options.services,
     }),
   });
-  const canRead = requires("platform.settings.read");
-  const canEdit = requires("platform.settings.update");
+  const canRead = requires("website.read");
+  const canEdit = requires("website.update");
+  const canPublish = requires("website.publish");
   const staffErrors = {
     401: errorResponse("Unauthorized"),
     403: errorResponse("Forbidden"),
@@ -47,13 +57,15 @@ const siteRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/site/p/:slug",
     {
+      config: { rateLimit: { max: 300, timeWindow: "1 minute" } },
       schema: {
         operationId: "showSitePage",
         tags: TAGS,
         summary: "A live website page",
         description:
-          "HTML, rendered when the page was published. No script; a strict " +
-          "Content-Security-Policy. Public.",
+          "HTML of the live version, drawn with today's courses and look. " +
+          "Only the motion script; a strict Content-Security-Policy; an " +
+          "ETag, so an unchanged page answers 304. Public.",
         params: z.strictObject({ slug: sitePageSlugSchema }),
       },
     },
@@ -83,12 +95,14 @@ const siteRoutes: RoutePlugin = async (app, options) => {
   app.put(
     "/site/look",
     {
-      preHandler: canEdit,
+      preHandler: canPublish,
       schema: {
         operationId: "saveSiteLook",
         tags: TAGS,
         summary: "Change the site's theme or colour mode",
-        description: "Every live page is rendered again with the new look.",
+        description:
+          "Every live page shows the new look from its next visit. The look " +
+          "before can be put back for ten minutes.",
         body: siteLookSchema,
         response: {
           200: jsonResponse("The site as saved.", siteOverviewResponseSchema),
@@ -98,6 +112,24 @@ const siteRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.saveLook,
+  );
+
+  app.post(
+    "/site/look/undo",
+    {
+      preHandler: canPublish,
+      schema: {
+        operationId: "undoSiteLook",
+        tags: TAGS,
+        summary: "Put back the look from before the last change",
+        response: {
+          200: jsonResponse("The site as saved.", siteOverviewResponseSchema),
+          ...staffErrors,
+          409: errorResponse("No recent change to undo"),
+        },
+      },
+    },
+    controller.undoLook,
   );
 
   app.get(
@@ -146,6 +178,10 @@ const siteRoutes: RoutePlugin = async (app, options) => {
         operationId: "getSitePage",
         tags: TAGS,
         summary: "A page's draft and versions",
+        description:
+          "The draft as the editor opens it: upgraded to the current shape, " +
+          "with any section that can no longer be read listed in " +
+          "`unreadable` instead of stopping the page from opening.",
         params: pageParams,
         response: {
           200: jsonResponse("The page.", sitePageResponseSchema),
@@ -183,13 +219,16 @@ const siteRoutes: RoutePlugin = async (app, options) => {
     "/site/pages/:pageId/draft",
     {
       preHandler: canEdit,
+      bodyLimit: DRAFT_BODY_LIMIT,
+      config: { rateLimit: { max: 120, timeWindow: "1 minute" } },
       schema: {
         operationId: "saveSitePageDraft",
         tags: TAGS,
         summary: "Autosave a page's draft",
         description:
-          "Refused with 409 when the draft was saved elsewhere since " +
-          "`baseUpdatedAt`.",
+          "Words may still be empty: publishing is what needs a complete " +
+          "page. Refused with 409 when the draft was saved elsewhere since " +
+          "`baseRevision`; read the page again to see the newer draft.",
         params: pageParams,
         body: saveSitePageDraftRequestSchema,
         response: {
@@ -198,6 +237,7 @@ const siteRoutes: RoutePlugin = async (app, options) => {
           ...staffErrors,
           404: errorResponse("No such page"),
           409: errorResponse("Saved elsewhere since"),
+          413: errorResponse("The page is too large"),
         },
       },
     },
@@ -207,20 +247,23 @@ const siteRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/site/pages/:pageId/publish",
     {
-      preHandler: canEdit,
+      preHandler: canPublish,
       schema: {
         operationId: "publishSitePage",
         tags: TAGS,
         summary: "Publish the draft",
         description:
-          "Freezes the draft as a new version, renders it to HTML and makes " +
-          "it the live page.",
+          "Freezes the draft as a new version (unless it is the live one " +
+          "already), renders it to HTML and makes it the live page. 422 " +
+          "lists what must be filled in first, as `issues`.",
         params: pageParams,
+        body: publishSitePageRequestSchema.optional(),
         response: {
           200: jsonResponse("The page.", sitePageResponseSchema),
           ...staffErrors,
           404: errorResponse("No such page"),
-          409: errorResponse("The draft changed while publishing"),
+          409: errorResponse("The draft changed"),
+          422: errorResponse("The page isn't ready to publish"),
         },
       },
     },
@@ -230,7 +273,7 @@ const siteRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/site/pages/:pageId/versions/:versionId/restore",
     {
-      preHandler: canEdit,
+      preHandler: canPublish,
       schema: {
         operationId: "restoreSitePageVersion",
         tags: TAGS,
@@ -250,7 +293,7 @@ const siteRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/site/pages/:pageId/unpublish",
     {
-      preHandler: canEdit,
+      preHandler: canPublish,
       schema: {
         operationId: "unpublishSitePage",
         tags: TAGS,
@@ -270,7 +313,7 @@ const siteRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/site/pages/:pageId",
     {
-      preHandler: canEdit,
+      preHandler: canPublish,
       schema: {
         operationId: "deleteSitePage",
         tags: TAGS,

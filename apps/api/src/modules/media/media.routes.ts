@@ -64,6 +64,8 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       "course.thumbnail.update",
       "lesson.thumbnail.update",
       "workshop.manage",
+      // Pictures for website pages.
+      "website.update",
     ]),
   ];
 

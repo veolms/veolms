@@ -29,6 +29,17 @@ export function useSaveWebsiteLook() {
   });
 }
 
+/** Puts back the look from before the last change (for ten minutes). */
+export function useUndoWebsiteLook() {
+  const queryClient = useQueryClient();
+  return useMutation<SiteOverviewResponse, ApiError, void>({
+    mutationFn: () => websiteService.undoLook(),
+    onSuccess: (overview) => {
+      queryClient.setQueryData(websiteKeys.overview(), overview);
+    },
+  });
+}
+
 export function useCreateWebsitePage() {
   const refresh = usePageRefresh();
   return useMutation<SitePageResponse, ApiError, CreateSitePageRequest>({
@@ -49,7 +60,11 @@ export function useUpdateWebsitePage() {
   });
 }
 
-/** Autosave. The editor keeps its own copy, so the cache is not replaced. */
+/**
+ * Autosave. The saved page goes into the cache, so opening the page again
+ * shows this draft; the page list is refreshed when the editor closes, not
+ * on every save.
+ */
 export function useSaveWebsiteDraft() {
   const queryClient = useQueryClient();
   return useMutation<
@@ -58,16 +73,21 @@ export function useSaveWebsiteDraft() {
     { id: string; body: SaveSitePageDraftRequest }
   >({
     mutationFn: ({ id, body }) => websiteService.saveDraft(id, body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: websiteKeys.overview() });
+    onSuccess: (page) => {
+      queryClient.setQueryData(websiteKeys.page(page.page.id), page);
     },
   });
 }
 
 export function usePublishWebsitePage() {
   const refresh = usePageRefresh();
-  return useMutation<SitePageResponse, ApiError, string>({
-    mutationFn: (id) => websiteService.publish(id),
+  return useMutation<
+    SitePageResponse,
+    ApiError,
+    { id: string; baseRevision?: number }
+  >({
+    mutationFn: ({ id, baseRevision }) =>
+      websiteService.publish(id, baseRevision),
     onSuccess: refresh,
   });
 }

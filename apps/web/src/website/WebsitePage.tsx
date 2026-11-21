@@ -61,7 +61,7 @@ function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
         The website is for the academy’s admins
       </h1>
       <p className="mt-2 mb-0 text-sm leading-6 text-(--muted)">
-        Ask an admin for the platform settings permission if you need it.
+        Ask an admin for the website permission if you need it.
       </p>
       <div className="mt-5">
         <Button variant="quiet" onClick={() => onNavigatePage?.("/")}>
@@ -406,7 +406,8 @@ export function WebsitePage({ onNavigatePage, setNotice }: WebsitePageProps) {
   const { can, isLoading } = useCapabilities();
   if (isLoading)
     return <CenteredLoadingSpinner label="Loading" className="min-h-80" />;
-  if (!can("platform.settings.update")) {
+  // The page and its editor change drafts; reading alone has no use here.
+  if (!can("website.update")) {
     return <AccessDenied onNavigatePage={onNavigatePage} />;
   }
   const pageId = PAGE_PATH.exec(location.pathname)?.[1];

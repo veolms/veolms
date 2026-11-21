@@ -42,9 +42,12 @@ export { resolveLink } from "./context.ts";
 export { escapeHtml } from "./html.ts";
 export {
   SECTION_DEFAULTS,
+  newItemId,
   newSection,
   newSectionId,
   pageTemplate,
+  withItemIds,
+  type SectionDefaultSettings,
 } from "./defaults.ts";
 
 /**
@@ -83,6 +86,22 @@ function renderSection(
     typeof section.type
   >;
   return renderer.render(section as never, context);
+}
+
+/**
+ * The order sections are drawn in, the same for the editor and the live
+ * page: headers first, footers last, everything else as the creator
+ * arranged it.
+ */
+export function orderSections<Section extends { type: string }>(
+  sections: readonly Section[],
+): Section[] {
+  const rank = (section: Section) =>
+    section.type === "header" ? 0 : section.type === "footer" ? 2 : 1;
+  return sections
+    .map((section, index) => ({ section, index }))
+    .sort((a, b) => rank(a.section) - rank(b.section) || a.index - b.index)
+    .map(({ section }) => section);
 }
 
 /** One section's HTML; empty when visitors would see nothing. */
@@ -136,7 +155,7 @@ export function renderSitePage(input: {
   const headers: Html[] = [];
   const types = new Set<SiteSectionType>();
   const courseIds = new Set<string>();
-  for (const section of document.sections) {
+  for (const section of orderSections(document.sections)) {
     const rendered = renderSection(section, { ...context, mode: "live" });
     if (!rendered) continue;
     types.add(section.type);

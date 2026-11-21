@@ -7,6 +7,7 @@ import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-ic
 import { DesktopIcon as Desktop } from "@phosphor-icons/react/Desktop";
 import { DeviceMobileIcon as DeviceMobile } from "@phosphor-icons/react/DeviceMobile";
 import { DeviceTabletIcon as DeviceTablet } from "@phosphor-icons/react/DeviceTablet";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { MoonIcon as Moon } from "@phosphor-icons/react/Moon";
 import { SunIcon as Sun } from "@phosphor-icons/react/Sun";
 import type { ReactNode } from "react";
@@ -28,8 +29,13 @@ export interface WebsiteEditorBarState {
   liveUrl: string | null;
   publishLabel: string;
   publishDisabled: boolean;
-  /** A problem to show under the bar: unsaved fields, a conflict. */
+  /** Something to show under the bar: what to fix, a conflict, a note. */
   notice: ReactNode;
+  /** "info" for a note (a restored copy, another tab), else a problem. */
+  noticeTone?: "error" | "info";
+  /** The live page with its animations, read-only. */
+  previewing: boolean;
+  onTogglePreview: () => void;
   onBack: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -113,7 +119,7 @@ export function WebsiteEditorBar({ bar }: { bar: WebsiteEditorBarState }) {
       <div
         role="group"
         aria-label="Preview size"
-        className="hidden items-center gap-0.5 rounded-[10px] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] p-0.5 md:flex"
+        className="flex items-center gap-0.5 rounded-[10px] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] p-0.5"
       >
         {DEVICES.map(({ device, label, Icon }) => (
           <IconButton
@@ -152,6 +158,15 @@ export function WebsiteEditorBar({ bar }: { bar: WebsiteEditorBarState }) {
           {bar.previewMode === "light" ? <Moon size={18} /> : <Sun size={18} />}
         </IconButton>
         <IconButton
+          label={
+            bar.previewing ? "Back to editing" : "Preview as visitors see it"
+          }
+          pressed={bar.previewing}
+          onClick={bar.onTogglePreview}
+        >
+          <Eye size={18} />
+        </IconButton>
+        <IconButton
           label="Page details and versions"
           onClick={bar.onOpenVersions}
         >
@@ -179,8 +194,13 @@ export function WebsiteEditorBar({ bar }: { bar: WebsiteEditorBarState }) {
       </div>
       {bar.notice ? (
         <div
-          role="alert"
-          className="basis-full rounded-lg border border-rose-500/20 bg-rose-500/8 px-3 py-2 text-sm text-rose-600 dark:text-rose-400"
+          role={bar.noticeTone === "info" ? "status" : "alert"}
+          className={cn(
+            "basis-full rounded-lg border px-3 py-2 text-sm",
+            bar.noticeTone === "info"
+              ? "border-(--accent)/20 bg-(--accent)/8 text-(--text)"
+              : "border-rose-500/20 bg-rose-500/8 text-rose-600 dark:text-rose-400",
+          )}
         >
           {bar.notice}
         </div>

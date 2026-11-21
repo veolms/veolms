@@ -1,5 +1,6 @@
 import type {
   CreateSitePageRequest,
+  PublishSitePageRequest,
   SaveSitePageDraftRequest,
   SiteLook,
   UpdateSitePageRequest,
@@ -15,7 +16,9 @@ type PageRequest = FastifyRequest<{ Params: { pageId: string } }>;
 /**
  * A live page may load nothing but its own inline styles and images, and
  * run only our motion script (allowed by its hash, so no other script can
- * run): no form posts, and other sites can't frame it.
+ * run): no form posts, and other sites can't frame it. Live pages are
+ * drawn by the running code on their first visit after a change, so the
+ * script in them is always the one this hash is of.
  */
 export const LIVE_PAGE_CSP = [
   "default-src 'none'",
@@ -30,11 +33,22 @@ export const LIVE_PAGE_CSP = [
 const NOT_FOUND_PAGE =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found</title><meta name="robots" content="noindex"></head><body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0"><p>This page isn’t available.</p></body></html>';
 
+/** Whether the browser already holds this exact page. */
+function alreadyHeld(header: string | string[] | undefined, etag: string) {
+  const values = Array.isArray(header) ? header.join(",") : (header ?? "");
+  return values
+    .split(",")
+    .map((value) => value.trim().replace(/^W\//u, ""))
+    .some((value) => value === etag || value === "*");
+}
+
 export function createSiteController({ service }: { service: SiteService }) {
   return {
     getOverview: async () => await service.getOverview(),
     saveLook: async (request: FastifyRequest<{ Body: SiteLook }>) =>
       await service.saveLook(request.body, request.user?.id ?? null),
+    undoLook: async (request: FastifyRequest) =>
+      await service.undoLook(request.user?.id ?? null),
     listCourseCards: async () => await service.listCourseCards(),
     createPage: async (
       request: FastifyRequest<{ Body: CreateSitePageRequest }>,
@@ -61,9 +75,15 @@ export function createSiteController({ service }: { service: SiteService }) {
         Body: SaveSitePageDraftRequest;
       }>,
     ) => await service.saveDraft(request.params.pageId, request.body),
-    publishPage: async (request: PageRequest) =>
+    publishPage: async (
+      request: FastifyRequest<{
+        Params: { pageId: string };
+        Body: PublishSitePageRequest | undefined;
+      }>,
+    ) =>
       await service.publishPage(
         request.params.pageId,
+        { baseRevision: request.body?.baseRevision },
         request.user?.id ?? null,
       ),
     restoreVersion: async (
@@ -85,26 +105,27 @@ export function createSiteController({ service }: { service: SiteService }) {
       request: FastifyRequest<{ Params: { slug: string } }>,
       reply: FastifyReply,
     ) => {
-      const html = await service.getLiveHtml(request.params.slug);
+      const page = await service.getLivePage(request.params.slug);
       void reply
         .type("text/html; charset=utf-8")
         .header("Content-Security-Policy", LIVE_PAGE_CSP)
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "strict-origin-when-cross-origin");
-      if (html === null) {
+      if (page === null) {
         return reply
           .code(404)
           .header("Cache-Control", "no-store")
           .send(NOT_FOUND_PAGE);
       }
-      return reply
-        .header(
-          "Cache-Control",
-          // Always revalidated, so a publish shows at once. A CDN in front
-          // can cache and purge by URL instead (creator-features/40 §8).
-          "public, no-cache",
-        )
-        .send(html);
+      void reply
+        // Always revalidated, so a publish shows at once; the ETag makes
+        // that check cheap. A CDN in front can cache and purge by URL.
+        .header("Cache-Control", "public, no-cache")
+        .header("ETag", page.etag);
+      if (alreadyHeld(request.headers["if-none-match"], page.etag)) {
+        return reply.code(304).send();
+      }
+      return reply.send(page.html);
     },
   };
 }

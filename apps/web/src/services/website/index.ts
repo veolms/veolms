@@ -12,6 +12,7 @@ export {
   useRestoreWebsiteVersion,
   useSaveWebsiteDraft,
   useSaveWebsiteLook,
+  useUndoWebsiteLook,
   useUnpublishWebsitePage,
   useUpdateWebsitePage,
 } from "./website.mutations";
