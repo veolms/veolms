@@ -66,6 +66,8 @@ a{cursor:default}
 .vp-buybar-space{display:none}
 @media (max-width:719px){.vp-hide-phone{display:block!important;opacity:.45}}
 @media (min-width:720px){.vp-hide-desktop{display:block!important;opacity:.45}}
+@media (min-width:720px) and (max-width:1023px){.vp-t-hide{display:block!important;opacity:.45}}
+@media (max-width:719px){.vp-p-hide{display:block!important;opacity:.45}}
 `;
 
 const FRAME_DOCUMENT = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style id="vp-site-css"></style><style>${EDITOR_CSS}</style></head><body><div id="ed-page"></div></body></html>`;

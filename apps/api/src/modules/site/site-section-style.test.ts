@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  SITE_PAGE_SCHEMA_VERSION,
+  sitePageDocumentSchema,
+  sitePageDraftSchema,
+  type SitePageDocument,
+  type SiteSection,
+} from "@veolms/contracts";
+import {
+  newSection,
+  pageTemplate,
+  renderSitePage,
+  type SiteRenderContext,
+} from "@veolms/site-render";
+
+const context: SiteRenderContext = {
+  mode: "live",
+  academyName: "Asha Academy",
+  year: 2026,
+  courses: new Map(),
+  latestCourses: [],
+  pageSlugs: new Map(),
+  urls: {
+    course: (slug) => `https://academy.example/courses/${slug}`,
+    page: (slug) => `./${slug}`,
+    catalog: "https://academy.example/courses",
+    legal: (slug) => `https://academy.example/${slug}`,
+  },
+};
+const look = { themeId: "coach", colourMode: "light" } as const;
+
+function page(sections: SiteSection[]): SitePageDocument {
+  return {
+    schemaVersion: SITE_PAGE_SCHEMA_VERSION,
+    seo: { title: "", description: "" },
+    sections,
+  };
+}
+
+function styled(extra: Partial<SiteSection>): SiteSection {
+  return { ...newSection("features", "coach"), ...extra } as SiteSection;
+}
+
+void describe("a section's own design", () => {
+  void test("width, alignment, background, cards, dividers and devices become classes", () => {
+    const section = styled({
+      style: {
+        width: "narrow",
+        align: "center",
+        spacingTop: "xl",
+        background: { kind: "gradient", preset: 2 },
+        card: "glass",
+        dividerBottom: "wave",
+        hover: "lift",
+        animationDelay: 200,
+        anchor: "why-us",
+      },
+      responsive: { phone: { hidden: true }, tablet: { columns: 2 } },
+    });
+    assert.ok(sitePageDocumentSchema.safeParse(page([section])).success);
+    const { html } = renderSitePage({
+      document: page([section]),
+      look,
+      context,
+    });
+    for (const name of [
+      "vp-w-narrow",
+      "vp-al-center",
+      "vp-pt-xl",
+      "vp-bg-g2",
+      "vp-cs-glass",
+      "vp-db-wave",
+      "vp-hv-lift",
+      "vp-p-hide",
+      "vp-t-cols-2",
+    ]) {
+      assert.ok(html.includes(name), name);
+    }
+    assert.ok(html.includes('id="why-us"'));
+    assert.ok(html.includes("--anim-delay:200ms"));
+    // The page carries the rules it uses, and not the others.
+    assert.ok(html.includes(".vp-cs-glass .vp-card"));
+    assert.ok(!html.includes(".vp-cs-flat .vp-card"));
+    assert.ok(!html.includes("vp-dt-curve"));
+  });
+
+  void test("a page without design settings carries none of their CSS", () => {
+    const plain = pageTemplate("home", "Home", "coach");
+    const { html } = renderSitePage({ document: plain, look, context });
+    assert.ok(!html.includes("vp-p-hide{"));
+    assert.ok(!html.includes("vp-db-") && !html.includes("vp-dt-"));
+  });
+
+  void test("a background colour must be #rrggbb, and words follow its lightness", () => {
+    for (const value of ["red", "#fff", "#12345g", "#ffffff;x:y"]) {
+      const bad = styled({ style: { background: { kind: "colour", value } } });
+      assert.ok(!sitePageDraftSchema.safeParse(page([bad])).success, value);
+    }
+    const dark = styled({
+      style: { background: { kind: "colour", value: "#101828" } },
+    });
+    const light = styled({
+      style: { background: { kind: "colour", value: "#fef3c7" } },
+    });
+    assert.ok(
+      renderSitePage({ document: page([dark]), look, context }).html.includes(
+        "vp-bg-dark",
+      ),
+    );
+    assert.ok(
+      !renderSitePage({ document: page([light]), look, context }).html.includes(
+        "vp-bg-dark",
+      ),
+    );
+  });
+
+  void test("a background picture is escaped like any other, and can't run script", () => {
+    const unsafe = styled({
+      style: {
+        background: {
+          kind: "image",
+          overlay: 60,
+          image: { src: "javascript:alert(1)", alt: "x" },
+        },
+      },
+    });
+    assert.ok(!sitePageDraftSchema.safeParse(page([unsafe])).success);
+    const quoted = styled({
+      style: {
+        background: {
+          kind: "image",
+          overlay: 40,
+          image: { src: "https://cdn.example/a.webp", alt: '"><script>' },
+        },
+      },
+    });
+    const { html } = renderSitePage({
+      document: page([quoted]),
+      look,
+      context,
+    });
+    assert.ok(html.includes("&quot;&gt;&lt;script&gt;"));
+    assert.ok(html.includes("vp-bg-img"));
+  });
+
+  void test("two sections can't share a link name", () => {
+    const one = styled({ style: { anchor: "offer" } });
+    const two = { ...styled({ style: { anchor: "offer" } }), id: "other" };
+    assert.ok(!sitePageDraftSchema.safeParse(page([one, two])).success);
+  });
+});

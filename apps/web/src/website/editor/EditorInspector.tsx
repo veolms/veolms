@@ -18,7 +18,9 @@ import {
   selectTriggerClasses,
 } from "./editorStyles";
 import { FieldList, Segmented, type FieldChoices } from "./FieldControls";
+import type { EditorDevice } from "./EditorCanvas";
 import { LayoutThumb } from "./LayoutThumb";
+import { SectionDesignMore } from "./SectionDesignMore";
 import type { PageEdit } from "./pageDocument";
 import {
   ANIMATION_CHOICES,
@@ -37,6 +39,7 @@ export function EditorInspector({
   index,
   count,
   look,
+  device,
   choices,
   onEdit,
   onClose,
@@ -45,6 +48,8 @@ export function EditorInspector({
   index: number;
   count: number;
   look: SiteLook;
+  /** The size the page is shown at: phone and tablet settings follow it. */
+  device: EditorDevice;
   choices: FieldChoices;
   onEdit: (edit: PageEdit) => void;
   onClose: () => void;
@@ -150,6 +155,7 @@ export function EditorInspector({
           <DesignTab
             section={section}
             look={look}
+            device={device}
             onEdit={onEdit}
             patch={patch}
           />
@@ -162,11 +168,13 @@ export function EditorInspector({
 function DesignTab({
   section,
   look,
+  device,
   onEdit,
   patch,
 }: {
   section: SiteSection;
   look: SiteLook;
+  device: EditorDevice;
   onEdit: (edit: PageEdit) => void;
   patch: (key: string, value: unknown) => void;
 }) {
@@ -304,6 +312,8 @@ function DesignTab({
           }
         />
       </div>
+
+      <SectionDesignMore section={section} device={device} onEdit={onEdit} />
     </div>
   );
 }

@@ -1,4 +1,6 @@
 import type {
+  SiteSectionResponsive,
+  SiteSectionStyle,
   SiteAnimation,
   SiteHideOn,
   SiteImage,
@@ -8,6 +10,7 @@ import type {
   SiteTone,
 } from "@veolms/contracts";
 import type { SiteRenderContext } from "../context.ts";
+import { sectionLook } from "../section-style.ts";
 import { html, raw, type Html } from "../html.ts";
 
 export interface SectionRenderer<Type extends SiteSectionType> {
@@ -25,7 +28,13 @@ export interface SectionRenderer<Type extends SiteSectionType> {
  * it is hidden, and how it comes into view ("auto" follows the theme).
  */
 export function frame(
-  section: { id: string; type: string; layout: string },
+  section: {
+    id: string;
+    type: string;
+    layout: string;
+    style?: SiteSectionStyle | undefined;
+    responsive?: SiteSectionResponsive | undefined;
+  },
   look: {
     tone: SiteTone;
     spacing: SiteSpacing;
@@ -40,13 +49,16 @@ export function frame(
   const animation = look.animation ?? "auto";
   const hidden =
     look.hideOn && look.hideOn !== "none" ? ` vp-hide-${look.hideOn}` : "";
-  const extra = extraClass ? ` ${extraClass}` : "";
+  const own = sectionLook(section);
+  const extra = [extraClass, ...own.classes].filter(Boolean).join(" ");
   return html`<section
-    id="${section.id}"
-    class="vp-s vp-tone-${look.tone} vp-sp-${look.spacing} vp-${section.type} vp-${section.type}--${section.layout}${hidden}${extra}"
+    id="${own.anchor ?? section.id}"
+    class="vp-s vp-tone-${look.tone} vp-sp-${look.spacing} vp-${section.type} vp-${section.type}--${section.layout}${hidden}${extra ? ` ${extra}` : ""}"
+    ${own.style ? html` style="${own.style}"` : null}
     ${animation === "none" ? null : html` data-anim="${animation}"`}
     ${label ? html` aria-label="${label}"` : null}
   >
+    ${own.backdrop}
     <div class="vp-wrap">${inner}</div>
   </section>`;
 }

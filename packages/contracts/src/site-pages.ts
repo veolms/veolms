@@ -49,11 +49,12 @@ const text = (max: number) => z.string().trim().max(max);
 
 /**
  * An address the visitor's browser may follow: https, http, mailto, tel, or
- * a path on this site. Anything else (`javascript:`, `data:`, `//host`) is
- * refused, because the page renders it as an `href`.
+ * a path on this site, or a section of the same page (`#pricing`). Anything
+ * else (`javascript:`, `data:`, `//host`) is refused, because the page
+ * renders it as an `href`.
  */
 export const SITE_SAFE_HREF =
-  /^(?:https?:\/\/[^\s<>"']+|mailto:[^\s<>"']+|tel:\+?[0-9 ()-]{3,30}|\/(?!\/)[^\s<>"']*)$/u;
+  /^(?:https?:\/\/[^\s<>"']+|mailto:[^\s<>"']+|tel:\+?[0-9 ()-]{3,30}|\/(?!\/)[^\s<>"']*|#[a-z][a-z0-9-]{0,39})$/u;
 
 /** Schemes no draft may hold, even half-typed. */
 const UNSAFE_SCHEME = /^\s*(?:javascript|data|vbscript|file|blob)\s*:/iu;
@@ -100,6 +101,66 @@ export type SiteAnimation = (typeof SITE_ANIMATIONS)[number];
 /** Where a section is left out. */
 export const SITE_HIDE_ON = ["none", "phone", "desktop"] as const;
 export type SiteHideOn = (typeof SITE_HIDE_ON)[number];
+
+// --- A section's design, beyond its colour scheme and spacing ------------
+//
+// All optional: left out, the theme decides, so pages made before these
+// existed look exactly as they did. Every value is a step or a name, never
+// a free size; the one free colour is checked as #rrggbb.
+
+/** Space above or below a section, in steps. */
+export const SITE_STEPS = ["none", "sm", "md", "lg", "xl"] as const;
+export type SiteStep = (typeof SITE_STEPS)[number];
+export const SITE_WIDTHS = ["narrow", "normal", "wide", "full"] as const;
+export const SITE_ALIGNS = ["start", "center"] as const;
+export const SITE_SECTION_CARDS = [
+  "flat",
+  "bordered",
+  "elevated",
+  "glass",
+] as const;
+export const SITE_DIVIDERS = ["wave", "tilt", "curve"] as const;
+export const SITE_HOVERS = ["none", "lift", "zoom", "glow"] as const;
+export const SITE_DELAYS = [0, 100, 200, 300] as const;
+export const SITE_OVERLAYS = [0, 20, 40, 60, 80] as const;
+/** Ready gradients, drawn from the theme's own colours. */
+export const SITE_GRADIENTS = [1, 2, 3, 4, 5, 6] as const;
+export const SITE_HEADING_SCALES = ["sm", "md", "lg"] as const;
+export const SITE_COLUMN_COUNTS = [1, 2, 3, 4] as const;
+export const SITE_HEX_COLOUR = /^#[0-9a-f]{6}$/u;
+
+/** Words that make a section's own link name: `/page#pricing`. */
+export const siteAnchorSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .regex(/^[a-z][a-z0-9-]*$/u, "Use lowercase letters, numbers and hyphens");
+
+/** The picture a section can sit on, with a dark veil to keep words readable. */
+const backgroundImageShape = {
+  kind: z.literal("image"),
+  overlay: z.union(SITE_OVERLAYS.map((value) => z.literal(value))),
+};
+
+/** What can differ on a tablet or a phone; everything else is the same. */
+export const siteDeviceOverrideSchema = z.strictObject({
+  hidden: z.boolean().optional(),
+  spacingTop: z.enum(SITE_STEPS).optional(),
+  spacingBottom: z.enum(SITE_STEPS).optional(),
+  align: z.enum(SITE_ALIGNS).optional(),
+  columns: z
+    .union(SITE_COLUMN_COUNTS.map((value) => z.literal(value)))
+    .optional(),
+  headingScale: z.enum(SITE_HEADING_SCALES).optional(),
+});
+export type SiteDeviceOverride = z.infer<typeof siteDeviceOverrideSchema>;
+
+export const siteSectionResponsiveSchema = z.strictObject({
+  tablet: siteDeviceOverrideSchema.optional(),
+  phone: siteDeviceOverrideSchema.optional(),
+});
+export type SiteSectionResponsive = z.infer<typeof siteSectionResponsiveSchema>;
 
 export const SITE_SECTION_LAYOUTS = {
   hero: ["centered", "split", "banner", "gradient"],
@@ -161,6 +222,34 @@ function sectionSchemas(mode: CheckMode) {
     shape: Shape,
     max: number,
   ) => z.array(z.strictObject({ id: siteItemIdSchema, ...shape })).max(max);
+
+  const sectionStyle = z.strictObject({
+    width: z.enum(SITE_WIDTHS).optional(),
+    align: z.enum(SITE_ALIGNS).optional(),
+    spacingTop: z.enum(SITE_STEPS).optional(),
+    spacingBottom: z.enum(SITE_STEPS).optional(),
+    background: z
+      .discriminatedUnion("kind", [
+        z.strictObject({
+          kind: z.literal("gradient"),
+          preset: z.union(SITE_GRADIENTS.map((value) => z.literal(value))),
+        }),
+        z.strictObject({ ...backgroundImageShape, image }),
+        z.strictObject({
+          kind: z.literal("colour"),
+          value: z.string().trim().toLowerCase().regex(SITE_HEX_COLOUR),
+        }),
+      ])
+      .optional(),
+    card: z.enum(SITE_SECTION_CARDS).optional(),
+    dividerTop: z.enum(SITE_DIVIDERS).optional(),
+    dividerBottom: z.enum(SITE_DIVIDERS).optional(),
+    hover: z.enum(SITE_HOVERS).optional(),
+    animationDelay: z
+      .union(SITE_DELAYS.map((value) => z.literal(value)))
+      .optional(),
+    anchor: siteAnchorSchema.optional(),
+  });
 
   const look = {
     tone: z.enum(SITE_TONES),
@@ -397,6 +486,8 @@ function sectionSchemas(mode: CheckMode) {
       type: z.literal(type),
       layout: z.enum(SITE_SECTION_LAYOUTS[type]),
       settings: sectionSettings,
+      style: sectionStyle.optional(),
+      responsive: siteSectionResponsiveSchema.optional(),
     });
   }
 
@@ -443,9 +534,22 @@ function sectionSchemas(mode: CheckMode) {
         }
         seen.add(entry.id);
       });
+      const anchors = new Set<string>();
+      document.sections.forEach((entry, index) => {
+        const anchor = entry.style?.anchor;
+        if (!anchor) return;
+        if (anchors.has(anchor)) {
+          context.addIssue({
+            code: "custom",
+            path: ["sections", index, "style", "anchor"],
+            message: "Another section already uses this link name.",
+          });
+        }
+        anchors.add(anchor);
+      });
     });
 
-  return { link, button, image, sectionSchema, documentSchema };
+  return { link, button, image, sectionStyle, sectionSchema, documentSchema };
 }
 
 const publishSchemas = sectionSchemas("publish");
@@ -457,6 +561,8 @@ export const siteButtonSchema = publishSchemas.button;
 export type SiteButton = z.infer<typeof siteButtonSchema>;
 export const siteImageSchema = publishSchemas.image;
 export type SiteImage = z.infer<typeof siteImageSchema>;
+export const siteSectionStyleSchema = publishSchemas.sectionStyle;
+export type SiteSectionStyle = z.infer<typeof siteSectionStyleSchema>;
 
 /** A section as published: complete, every address safe to follow. */
 export const siteSectionSchema = publishSchemas.sectionSchema;

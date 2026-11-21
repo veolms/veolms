@@ -736,6 +736,7 @@ function LoadedEditor({
       index={selectedIndex}
       count={page.sections.length}
       look={previewLook}
+      device={device}
       choices={choices}
       onEdit={edit}
       onClose={() => {

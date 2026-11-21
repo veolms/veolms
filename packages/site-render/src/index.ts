@@ -6,6 +6,7 @@ import {
   type SiteSectionType,
 } from "@veolms/contracts";
 import type { SiteRenderContext } from "./context.ts";
+import { sectionLook, sectionStyleCss } from "./section-style.ts";
 import { html, raw, type Html } from "./html.ts";
 import { about } from "./sections/about.ts";
 import { buybar } from "./sections/buybar.ts";
@@ -119,10 +120,17 @@ export function renderSectionHtml(
 export function siteCss(
   look: Pick<SiteLook, "themeId">,
   types?: Iterable<SiteSectionType>,
+  /** The design classes the page's sections use; all of them when left out. */
+  styleClasses?: ReadonlySet<string>,
 ): string {
   const used = new Set(types ?? (Object.keys(RENDERERS) as SiteSectionType[]));
   const sectionCss = [...used].sort().map((type) => RENDERERS[type].css.trim());
-  return [themeCss(SITE_THEMES[look.themeId]), BASE_CSS.trim(), ...sectionCss]
+  return [
+    themeCss(SITE_THEMES[look.themeId]),
+    BASE_CSS.trim(),
+    sectionStyleCss(styleClasses),
+    ...sectionCss,
+  ]
     .join("\n")
     .replace(/\n{2,}/gu, "\n");
 }
@@ -154,11 +162,13 @@ export function renderSitePage(input: {
   const footers: Html[] = [];
   const headers: Html[] = [];
   const types = new Set<SiteSectionType>();
+  const styleClasses = new Set<string>();
   const courseIds = new Set<string>();
   for (const section of orderSections(document.sections)) {
     const rendered = renderSection(section, { ...context, mode: "live" });
     if (!rendered) continue;
     types.add(section.type);
+    for (const name of sectionLook(section).classes) styleClasses.add(name);
     if (section.type === "footer") footers.push(rendered);
     else if (section.type === "header") headers.push(rendered);
     else body.push(rendered);
@@ -197,7 +207,7 @@ export function renderSitePage(input: {
         />
         <meta name="theme-color" content="${themeColour}" />
         <style>
-          ${raw(siteCss(look, types))}
+          ${raw(siteCss(look, types, styleClasses))}
         </style>
       </head>
       <body class="vp-site" ${raw(attributes)}>

@@ -1,5 +1,6 @@
 import {
   SITE_PAGE_MAX_SECTIONS,
+  type SiteDeviceOverride,
   sitePageProblems,
   type SitePageDocument,
   type SiteSection,
@@ -56,7 +57,20 @@ export type PageEdit =
   /** The whole page at once: a copy restored, the other tab's version. */
   | { type: "replace"; document: EditablePage }
   /** A section made elsewhere (pasted), placed at index. */
-  | { type: "insert"; section: SiteSection; index: number };
+  | { type: "insert"; section: SiteSection; index: number }
+  /** The section's own design; a value left undefined goes back to the theme. */
+  | {
+      type: "style";
+      sectionId: string;
+      patch: Record<string, SettingUpdate>;
+    }
+  /** What differs on a tablet or a phone; undefined follows the bigger screen. */
+  | {
+      type: "responsive";
+      sectionId: string;
+      device: "tablet" | "phone";
+      patch: Partial<Record<keyof SiteDeviceOverride, unknown>>;
+    };
 
 export type HistoryAction =
   | { type: "edit"; edit: PageEdit; at: number }
@@ -72,6 +86,32 @@ function resolve(update: SettingUpdate, previous: unknown): unknown {
   return typeof update === "function"
     ? (update as (value: unknown) => unknown)(previous)
     : update;
+}
+
+/** An object with `patch` applied: undefined removes a key. */
+function withPatch(
+  current: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...current };
+  for (const [key, update] of Object.entries(patch)) {
+    const value = resolve(update, current[key]);
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+  }
+  return next;
+}
+
+/** `owner` with `part` set, or removed when it has nothing left in it. */
+function withPart<Owner extends object>(
+  owner: Owner,
+  key: string,
+  part: Record<string, unknown>,
+): Owner {
+  const next = { ...owner } as Record<string, unknown>;
+  if (Object.keys(part).length === 0) delete next[key];
+  else next[key] = part;
+  return next as Owner;
 }
 
 function applyEdit(page: EditablePage, edit: PageEdit): EditablePage {
@@ -143,6 +183,31 @@ function applyEdit(page: EditablePage, edit: PageEdit): EditablePage {
       return { ...page, seo: { ...page.seo, ...edit.patch } };
     case "replace":
       return edit.document;
+    case "style":
+    case "responsive": {
+      const at = index(edit.sectionId);
+      if (at < 0) return page;
+      const entry = sections[at]!;
+      const next = [...sections];
+      if (edit.type === "style") {
+        const current = (entry.style ?? {}) as Record<string, unknown>;
+        const style = withPatch(current, edit.patch);
+        next[at] = withPart(entry, "style", style);
+      } else {
+        const current = entry.responsive ?? {};
+        const device = withPatch(
+          (current[edit.device] ?? {}) as Record<string, unknown>,
+          edit.patch,
+        );
+        const responsive = withPart(
+          current as Record<string, unknown>,
+          edit.device,
+          device,
+        );
+        next[at] = withPart(entry, "responsive", responsive);
+      }
+      return { ...page, sections: next };
+    }
     case "insert": {
       if (!canAddSection(page)) return page;
       const next = [...sections];
