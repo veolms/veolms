@@ -473,7 +473,7 @@ function BrandFields({
             onClick={() => onLook(withBrand(look, { colour: undefined }))}
             className="cursor-pointer border-none bg-transparent p-0 text-[12px] font-semibold text-(--muted) underline hover:text-(--text)"
           >
-            Use the theme's
+            Use the theme’s
           </button>
         ) : null}
       </div>
