@@ -1,12 +1,11 @@
-import type {
-  SiteCourseCard,
-  SitePageSummary,
-  SitePageType,
-} from "@veolms/contracts";
+import type { SiteCourseCard, SitePageSummary } from "@veolms/contracts";
 import type { SiteRenderContext } from "@veolms/site-render";
 import { getApiRequestUrl } from "../lib/api-client";
 
 export const WEBSITE_PATH = "/website";
+
+/** Where a new page is started, from a template or blank. */
+export const WEBSITE_NEW_PATH = `${WEBSITE_PATH}/new`;
 
 export const websitePagePath = (pageId: string) =>
   `${WEBSITE_PATH}/pages/${pageId}`;
@@ -15,35 +14,6 @@ export const websitePagePath = (pageId: string) =>
 export function livePageUrl(page: Pick<SitePageSummary, "livePath">) {
   return page.livePath ? getApiRequestUrl(page.livePath) : null;
 }
-
-export const PAGE_TYPE_CHOICES: ReadonlyArray<{
-  type: SitePageType;
-  title: string;
-  description: string;
-}> = [
-  {
-    type: "home",
-    title: "Home page",
-    description:
-      "Your courses, why to learn with you, questions, and a call to join.",
-  },
-  {
-    type: "landing",
-    title: "Landing page",
-    description: "One offer, workshop or free lesson, with a clear button.",
-  },
-  {
-    type: "link_in_bio",
-    title: "Link in bio",
-    description:
-      "Your photo and a short list of links for Instagram or YouTube.",
-  },
-  {
-    type: "blank",
-    title: "Blank page",
-    description: "Start empty and add the sections you want.",
-  },
-];
 
 export function pageStatusLabel(status: SitePageSummary["status"]): string {
   switch (status) {

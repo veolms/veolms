@@ -237,6 +237,28 @@ const LAYOUTS: Record<string, Shape[]> = {
     [70, 18, 22, 3, SOFT],
     [70, 25, 22, 3, SOFT],
   ],
+  equal: [
+    [8, 10, 39, 36, SOFT, 2],
+    [53, 10, 39, 36, SOFT, 2],
+    [12, 15, 22, 4, TEXT],
+    [57, 15, 22, 4, TEXT],
+  ],
+  "wide-left": [
+    [8, 10, 54, 36, SOFT, 2],
+    [66, 10, 26, 36, SOFT, 2],
+    [12, 15, 30, 4, TEXT],
+  ],
+  "wide-right": [
+    [8, 10, 26, 36, SOFT, 2],
+    [38, 10, 54, 36, SOFT, 2],
+    [42, 15, 30, 4, TEXT],
+  ],
+  sidebar: [
+    [8, 10, 62, 36, SOFT, 2],
+    [12, 15, 34, 4, TEXT],
+    [74, 10, 18, 36, SOFT, 2],
+    [76, 30, 14, 6, ACCENT, 3],
+  ],
 };
 
 export function LayoutThumb({ layout }: { layout: string }) {

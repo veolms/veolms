@@ -119,6 +119,29 @@ export function useDeleteWebsitePage() {
     onSuccess: (_result, id) => {
       queryClient.removeQueries({ queryKey: websiteKeys.page(id) });
       void queryClient.invalidateQueries({ queryKey: websiteKeys.overview() });
+      void queryClient.invalidateQueries({ queryKey: websiteKeys.deleted() });
+    },
+  });
+}
+
+/** A copy of a page as a new draft. */
+export function useDuplicateWebsitePage() {
+  const refresh = usePageRefresh();
+  return useMutation<SitePageResponse, ApiError, string>({
+    mutationFn: (id) => websiteService.duplicatePage(id),
+    onSuccess: refresh,
+  });
+}
+
+/** Brings a page back from Recently deleted. */
+export function useRestoreDeletedWebsitePage() {
+  const refresh = usePageRefresh();
+  const queryClient = useQueryClient();
+  return useMutation<SitePageResponse, ApiError, string>({
+    mutationFn: (id) => websiteService.restoreDeletedPage(id),
+    onSuccess: (page) => {
+      refresh(page);
+      void queryClient.invalidateQueries({ queryKey: websiteKeys.deleted() });
     },
   });
 }

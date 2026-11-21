@@ -54,6 +54,21 @@ export {
   withItemIds,
   type SectionDefaultSettings,
 } from "./defaults.ts";
+export {
+  SITE_PRESETS,
+  presetSection,
+  sitePreset,
+  type SitePreset,
+} from "./presets.ts";
+export {
+  SITE_TEMPLATES,
+  SITE_TEMPLATE_GROUPS,
+  siteTemplate,
+  templatePage,
+  templateSections,
+  type SiteTemplate,
+  type SiteTemplateGroup,
+} from "./templates.ts";
 
 /**
  * Page JSON to HTML (creator-features/40 §4.5). Plain TypeScript with no

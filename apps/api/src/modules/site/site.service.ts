@@ -15,6 +15,7 @@ import {
   type CreateSitePageRequest,
   type SaveSitePageDraftRequest,
   type SiteCourseCardsResponse,
+  type SiteDeletedPagesResponse,
   type SiteLook,
   type SiteOverviewResponse,
   type SitePageDocument,
@@ -23,7 +24,12 @@ import {
   type UpdateSitePageRequest,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
-import { pageTemplate, renderSitePage } from "@veolms/site-render";
+import {
+  pageTemplate,
+  renderSitePage,
+  siteTemplate,
+  templatePage,
+} from "@veolms/site-render";
 import type { Kysely } from "kysely";
 import { httpError } from "../../lib/errors.ts";
 import type { AppServices } from "../../services/index.ts";
@@ -85,6 +91,19 @@ function slugTaken(): never {
     "SITE_PAGE_SLUG_TAKEN",
     "Another page already uses this address.",
   );
+}
+
+/**
+ * `base`, or `base-2`, `base-3` and so on: the first address no page in
+ * `taken` uses, within the 60-character limit.
+ */
+export function freeSlug(base: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(base)) return base;
+  for (let number = 2; ; number += 1) {
+    const suffix = `-${number}`;
+    const candidate = `${base.slice(0, 60 - suffix.length).replace(/-+$/u, "")}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+  }
 }
 
 function draftConflict(message: string): never {
@@ -233,11 +252,28 @@ export function createSiteService({
     createdBy: string | null,
   ): Promise<SitePageResponse> {
     const look = await getLook();
-    const draft = pageTemplate(input.type, input.title, look.themeId);
+    let draft: SitePageDocument;
+    let type = input.type;
+    if (input.templateId) {
+      const template = siteTemplate(input.templateId);
+      if (!template) {
+        throw httpError(
+          400,
+          "SITE_TEMPLATE_NOT_FOUND",
+          "There is no such template.",
+        );
+      }
+      draft = templatePage(template, input.title, look.themeId);
+      type = template.pageType;
+    } else {
+      draft = pageTemplate(input.type, input.title, look.themeId);
+    }
     let pageId: string;
     try {
       pageId = await repository.insertPage(database, {
-        ...input,
+        slug: input.slug,
+        title: input.title,
+        type,
         draft,
         createdBy,
       });
@@ -422,10 +458,84 @@ export function createSiteService({
     return await getPage(pageId);
   }
 
+  /**
+   * A copy of a page's draft and search settings, named "… copy", at a
+   * free address, as a draft (PRD PGM-05).
+   */
+  async function duplicatePage(
+    pageId: string,
+    createdBy: string | null,
+  ): Promise<SitePageResponse> {
+    const source = await findPageOrThrow(pageId);
+    const { document } = readStoredSitePage(source.draft);
+    const taken = new Set((await repository.listPageSlugs(database)).values());
+    const title = `${source.title.slice(0, 115)} copy`;
+    for (let attempt = 0; ; attempt += 1) {
+      const slug = freeSlug(`${source.slug.slice(0, 55)}-copy`, taken);
+      try {
+        const copyId = await repository.insertPage(database, {
+          slug,
+          title,
+          type: source.type,
+          draft: document,
+          createdBy,
+        });
+        return await getPage(copyId);
+      } catch (error) {
+        // Another page took the address meanwhile: try the next one.
+        if (!repository.isDuplicateSlug(error) || attempt >= 3) throw error;
+        taken.add(slug);
+      }
+    }
+  }
+
+  /** Moves a page to Recently deleted, off the site (PRD PGM-06). */
   async function deletePage(pageId: string): Promise<void> {
     if (!(await repository.deletePage(database, pageId))) notFound();
+    await repository.purgeDeletedPages(database);
     // Links to it on other live pages now go nowhere.
     invalidateCache([SITE_PAGES_TAG, SITE_PAGE_MISSES_TAG]);
+  }
+
+  async function listDeletedPages(): Promise<SiteDeletedPagesResponse> {
+    await repository.purgeDeletedPages(database);
+    const rows = await repository.listDeletedPages(database);
+    const keptMs = repository.DELETED_KEPT_DAYS * 24 * 60 * 60_000;
+    return {
+      pages: rows.map((row) => ({
+        ...toSummary(row),
+        deletedAt: row.deletedAt.toISOString(),
+        restorableUntil: new Date(
+          row.deletedAt.getTime() + keptMs,
+        ).toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Brings a deleted page back as a draft. Its old address is used when
+   * still free; otherwise the next free one.
+   */
+  async function restoreDeletedPage(pageId: string): Promise<SitePageResponse> {
+    await repository.purgeDeletedPages(database);
+    const slug = await repository.findDeletedSlug(database, pageId);
+    if (slug === null) notFound();
+    const taken = new Set((await repository.listPageSlugs(database)).values());
+    for (let attempt = 0; ; attempt += 1) {
+      const free = freeSlug(slug, taken);
+      try {
+        if (!(await repository.restoreDeletedPage(database, pageId, free))) {
+          notFound();
+        }
+        break;
+      } catch (error) {
+        if (!repository.isDuplicateSlug(error) || attempt >= 3) throw error;
+        taken.add(free);
+      }
+    }
+    // Buttons on other pages that pointed to it work again.
+    invalidateCache([SITE_PAGES_TAG]);
+    return await getPage(pageId);
   }
 
   /**
@@ -538,7 +648,10 @@ export function createSiteService({
     publishPage,
     restoreVersion,
     unpublishPage,
+    duplicatePage,
     deletePage,
+    listDeletedPages,
+    restoreDeletedPage,
     getLivePage,
     listCourseCards,
   };

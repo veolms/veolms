@@ -2,6 +2,7 @@ import type {
   CreateSitePageRequest,
   SaveSitePageDraftRequest,
   SiteCourseCardsResponse,
+  SiteDeletedPagesResponse,
   SiteLook,
   SiteOverviewResponse,
   SitePageResponse,
@@ -60,5 +61,17 @@ export const websiteService = {
   },
   deletePage(id: string): Promise<{ deleted: true }> {
     return api.delete<{ deleted: true }>(pagePath(id));
+  },
+  duplicatePage(id: string): Promise<SitePageResponse> {
+    return api.post<SitePageResponse>(`${pagePath(id)}/duplicate`, {});
+  },
+  deletedPages(): Promise<SiteDeletedPagesResponse> {
+    return api.get<SiteDeletedPagesResponse>("/site/deleted-pages");
+  },
+  restoreDeletedPage(id: string): Promise<SitePageResponse> {
+    return api.post<SitePageResponse>(
+      `/site/deleted-pages/${encodeURIComponent(id)}/restore`,
+      {},
+    );
   },
 };

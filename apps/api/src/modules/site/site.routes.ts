@@ -3,6 +3,7 @@ import {
   publishSitePageRequestSchema,
   saveSitePageDraftRequestSchema,
   siteCourseCardsResponseSchema,
+  siteDeletedPagesResponseSchema,
   siteLookSchema,
   siteOverviewResponseSchema,
   sitePageResponseSchema,
@@ -317,7 +318,9 @@ const siteRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "deleteSitePage",
         tags: TAGS,
-        summary: "Delete a page and its versions",
+        summary: "Move a page to Recently deleted",
+        description:
+          "It leaves the site at once and its address is free again. It can be restored for 30 days, then it is deleted with its versions.",
         params: pageParams,
         response: {
           200: jsonResponse("Deleted.", z.object({ deleted: z.literal(true) })),
@@ -327,6 +330,68 @@ const siteRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.deletePage,
+  );
+
+  app.post(
+    "/site/pages/:pageId/duplicate",
+    {
+      preHandler: canEdit,
+      schema: {
+        operationId: "duplicateSitePage",
+        tags: TAGS,
+        summary: "Copy a page",
+        description:
+          'A new draft with the same sections and search settings, named "… copy", at a free address.',
+        params: pageParams,
+        response: {
+          201: jsonResponse("The copy.", sitePageResponseSchema),
+          ...staffErrors,
+          404: errorResponse("No such page"),
+        },
+      },
+    },
+    controller.duplicatePage,
+  );
+
+  app.get(
+    "/site/deleted-pages",
+    {
+      preHandler: canPublish,
+      schema: {
+        operationId: "listDeletedSitePages",
+        tags: TAGS,
+        summary: "Recently deleted pages",
+        response: {
+          200: jsonResponse(
+            "Pages that can still be restored, newest first.",
+            siteDeletedPagesResponseSchema,
+          ),
+          ...staffErrors,
+        },
+      },
+    },
+    controller.listDeletedPages,
+  );
+
+  app.post(
+    "/site/deleted-pages/:pageId/restore",
+    {
+      preHandler: canPublish,
+      schema: {
+        operationId: "restoreDeletedSitePage",
+        tags: TAGS,
+        summary: "Bring back a deleted page",
+        description:
+          "It comes back as a draft, at its old address when that is still free, otherwise at the next free one.",
+        params: pageParams,
+        response: {
+          200: jsonResponse("The restored page.", sitePageResponseSchema),
+          ...staffErrors,
+          404: errorResponse("No such deleted page"),
+        },
+      },
+    },
+    controller.restoreDeletedPage,
   );
 };
 

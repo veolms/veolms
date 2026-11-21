@@ -4,10 +4,8 @@ import {
   sitePageProblems,
   type SitePageDocument,
   type SiteSection,
-  type SiteSectionType,
-  type SiteThemeId,
 } from "@veolms/contracts";
-import { newSection, newSectionId } from "@veolms/site-render";
+import { newSectionId } from "@veolms/site-render";
 import { SECTION_CATALOG } from "./sectionCatalog";
 
 /**
@@ -44,19 +42,13 @@ export type PageEdit =
       coalesceKey?: string;
     }
   | { type: "layout"; sectionId: string; layout: string }
-  | {
-      type: "add";
-      sectionType: SiteSectionType;
-      themeId: SiteThemeId;
-      index: number;
-    }
   | { type: "remove"; sectionId: string }
   | { type: "duplicate"; sectionId: string }
   | { type: "move"; sectionId: string; toIndex: number }
   | { type: "seo"; patch: Partial<EditablePage["seo"]>; coalesceKey?: string }
   /** The whole page at once: a copy restored, the other tab's version. */
   | { type: "replace"; document: EditablePage }
-  /** A section made elsewhere (pasted), placed at index. */
+  /** A new section (from a preset) or one made elsewhere (pasted), at index. */
   | { type: "insert"; section: SiteSection; index: number }
   /** The section's own design; a value left undefined goes back to the theme. */
   | {
@@ -145,13 +137,6 @@ function applyEdit(page: EditablePage, edit: PageEdit): EditablePage {
             : entry,
         ),
       };
-    case "add": {
-      if (!canAddSection(page)) return page;
-      const added = newSection(edit.sectionType, edit.themeId);
-      const next = [...sections];
-      next.splice(Math.max(0, Math.min(edit.index, next.length)), 0, added);
-      return { ...page, sections: next };
-    }
     case "remove":
       return index(edit.sectionId) < 0
         ? page

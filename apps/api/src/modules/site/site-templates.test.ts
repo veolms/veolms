@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  SITE_PAGE_SCHEMA_VERSION,
+  SITE_SECTION_TYPES,
+  SITE_THEME_IDS,
+  sitePageDocumentSchema,
+  type SiteLook,
+  type SitePageDocument,
+} from "@veolms/contracts";
+import {
+  SITE_PRESETS,
+  SITE_TEMPLATES,
+  presetSection,
+  renderSitePage,
+  templatePage,
+  type SiteRenderContext,
+} from "@veolms/site-render";
+
+const context: SiteRenderContext = {
+  mode: "live",
+  academyName: "Asha Academy",
+  year: 2026,
+  courses: new Map(),
+  latestCourses: [],
+  pageSlugs: new Map(),
+  urls: {
+    course: (slug) => `https://academy.example/courses/${slug}`,
+    page: (slug) => `./${slug}`,
+    catalog: "https://academy.example/courses",
+    legal: (slug) => `https://academy.example/${slug}`,
+  },
+};
+
+function issues(result: ReturnType<typeof sitePageDocumentSchema.safeParse>) {
+  return result.success
+    ? ""
+    : result.error.issues
+        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+        .join("; ");
+}
+
+void describe("page templates", () => {
+  void test("there are at least 12, each with its own id", () => {
+    assert.ok(SITE_TEMPLATES.length >= 12);
+    const ids = new Set(SITE_TEMPLATES.map((entry) => entry.id));
+    assert.equal(ids.size, SITE_TEMPLATES.length);
+  });
+
+  void test("every template can be published and renders in every theme", () => {
+    for (const template of SITE_TEMPLATES) {
+      for (const themeId of SITE_THEME_IDS) {
+        const document = templatePage(template, template.name, themeId);
+        const parsed = sitePageDocumentSchema.safeParse(document);
+        assert.ok(
+          parsed.success,
+          `${template.id}/${themeId}: ${issues(parsed)}`,
+        );
+        for (const colourMode of ["light", "dark"] as const) {
+          const look: SiteLook = { themeId, colourMode };
+          const { html } = renderSitePage({ document, look, context });
+          assert.ok(html.length > 1000, `${template.id}/${themeId}`);
+          assert.ok(!html.includes("undefined"), `${template.id}/${themeId}`);
+        }
+      }
+    }
+  });
+
+  void test("a template gives fresh section and item ids every time", () => {
+    const template = SITE_TEMPLATES[0]!;
+    const one = templatePage(template, "A", "coach");
+    const two = templatePage(template, "B", "coach");
+    assert.notEqual(one.sections[0]!.id, two.sections[0]!.id);
+    assert.equal(one.schemaVersion, SITE_PAGE_SCHEMA_VERSION);
+  });
+});
+
+void describe("section presets", () => {
+  void test("at least 60, two or more for every section type", () => {
+    assert.ok(SITE_PRESETS.length >= 60, String(SITE_PRESETS.length));
+    for (const type of SITE_SECTION_TYPES) {
+      const count = SITE_PRESETS.filter((entry) => entry.type === type).length;
+      assert.ok(count >= 2, `${type} has ${count}`);
+    }
+    const ids = new Set(SITE_PRESETS.map((entry) => entry.id));
+    assert.equal(ids.size, SITE_PRESETS.length);
+  });
+
+  void test("every preset can be published and renders", () => {
+    for (const entry of SITE_PRESETS) {
+      const section = presetSection(entry, "coach");
+      assert.equal(section.layout, entry.layout);
+      const document: SitePageDocument = {
+        schemaVersion: SITE_PAGE_SCHEMA_VERSION,
+        seo: { title: "", description: "" },
+        sections: [section],
+      };
+      const parsed = sitePageDocumentSchema.safeParse(document);
+      assert.ok(parsed.success, `${entry.id}: ${issues(parsed)}`);
+      renderSitePage({
+        document,
+        look: { themeId: "coach", colourMode: "light" },
+        context,
+      });
+    }
+  });
+});

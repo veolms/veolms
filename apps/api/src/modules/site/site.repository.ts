@@ -161,6 +161,7 @@ export async function listPages(
   database: Kysely<Database>,
 ): Promise<SitePageSummaryRow[]> {
   const rows = await selectSummaries(database)
+    .where("site_pages.deleted_at", "is", null)
     .orderBy("site_pages.created_at", "asc")
     .execute();
   return rows.map(toSummary);
@@ -173,6 +174,7 @@ export async function findPage(
   const row = await selectSummaries(database)
     .select("site_pages.draft")
     .where("site_pages.id", "=", pageId)
+    .where("site_pages.deleted_at", "is", null)
     .executeTakeFirst();
   return row ? { ...toSummary(row), draft: row.draft } : null;
 }
@@ -184,6 +186,7 @@ export async function listPageSlugs(
   const rows = await database
     .selectFrom("site_pages")
     .select(["id", "slug"])
+    .where("deleted_at", "is", null)
     .execute();
   return new Map(rows.map((row) => [row.id, row.slug]));
 }
@@ -225,6 +228,7 @@ export async function updatePageMeta(
       updated_at: sql`current_timestamp`,
     })
     .where("id", "=", pageId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
   return result.numUpdatedRows > 0n;
 }
@@ -252,7 +256,8 @@ export async function saveDraft(
       draft_is_live: false,
       updated_at: sql`current_timestamp`,
     })
-    .where("id", "=", pageId);
+    .where("id", "=", pageId)
+    .where("deleted_at", "is", null);
   query =
     "revision" in input.base
       ? query.where("draft_revision", "=", input.base.revision)
@@ -271,15 +276,96 @@ export async function saveDraft(
     : null;
 }
 
+/** How long a deleted page can be restored. */
+export const DELETED_KEPT_DAYS = 30;
+
+/**
+ * Moves a page to Recently deleted: off the site (its live version is
+ * dropped, its versions kept) and its address free for another page.
+ */
 export async function deletePage(
   database: Kysely<Database>,
   pageId: string,
 ): Promise<boolean> {
   const result = await database
-    .deleteFrom("site_pages")
+    .updateTable("site_pages")
+    .set({
+      deleted_at: sql`current_timestamp`,
+      live_version_id: null,
+      live_html: null,
+      live_course_ids: [],
+      draft_is_live: false,
+    })
     .where("id", "=", pageId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
-  return result.numDeletedRows > 0n;
+  return result.numUpdatedRows > 0n;
+}
+
+/** Deletes for good the pages deleted more than `DELETED_KEPT_DAYS` ago. */
+export async function purgeDeletedPages(
+  database: Kysely<Database>,
+): Promise<void> {
+  await database
+    .deleteFrom("site_pages")
+    .where(
+      "deleted_at",
+      "<",
+      sql<Date>`current_timestamp - make_interval(days => ${DELETED_KEPT_DAYS})`,
+    )
+    .execute();
+}
+
+export interface DeletedPageRow extends SitePageSummaryRow {
+  deletedAt: Date;
+}
+
+/** Recently deleted pages, newest first. */
+export async function listDeletedPages(
+  database: Kysely<Database>,
+): Promise<DeletedPageRow[]> {
+  const rows = await selectSummaries(database)
+    .select("site_pages.deleted_at")
+    .where("site_pages.deleted_at", "is not", null)
+    .orderBy("site_pages.deleted_at", "desc")
+    .execute();
+  return rows.map((row) => ({
+    ...toSummary(row),
+    deletedAt: row.deleted_at!,
+  }));
+}
+
+/** Brings a deleted page back as a draft at `slug`. */
+export async function restoreDeletedPage(
+  database: Kysely<Database>,
+  pageId: string,
+  slug: string,
+): Promise<boolean> {
+  const result = await database
+    .updateTable("site_pages")
+    .set({
+      deleted_at: null,
+      slug,
+      updated_at: sql`current_timestamp`,
+    })
+    .where("id", "=", pageId)
+    .where("deleted_at", "is not", null)
+    .executeTakeFirst();
+  return result.numUpdatedRows > 0n;
+}
+
+/** A deleted page's address, or null when there is no such deleted page. */
+export async function findDeletedSlug(
+  database: Kysely<Database>,
+  pageId: string,
+): Promise<string | null> {
+  const row = await database
+    .selectFrom("site_pages")
+    .select("slug")
+    .where("id", "=", pageId)
+    .where("deleted_at", "is not", null)
+    .executeTakeFirst();
+  return row?.slug ?? null;
 }
 
 // --- Versions and the live page -------------------------------------------
@@ -333,6 +419,7 @@ export async function lockPage(
     .selectFrom("site_pages")
     .select(["draft", "draft_revision", "live_version_id"])
     .where("id", "=", pageId)
+    .where("deleted_at", "is", null)
     .forUpdate()
     .executeTakeFirst();
   return row
@@ -441,6 +528,7 @@ export async function findLiveBySlug(
       "site_page_versions.document",
     ])
     .where("site_pages.slug", "=", slug)
+    .where("site_pages.deleted_at", "is", null)
     .executeTakeFirst();
   return row
     ? {

@@ -97,10 +97,21 @@ export function createSiteController({ service }: { service: SiteService }) {
       ),
     unpublishPage: async (request: PageRequest) =>
       await service.unpublishPage(request.params.pageId),
+    duplicatePage: async (request: PageRequest, reply: FastifyReply) => {
+      const page = await service.duplicatePage(
+        request.params.pageId,
+        request.user?.id ?? null,
+      );
+      void reply.code(201);
+      return page;
+    },
     deletePage: async (request: PageRequest) => {
       await service.deletePage(request.params.pageId);
       return { deleted: true as const };
     },
+    listDeletedPages: async () => await service.listDeletedPages(),
+    restoreDeletedPage: async (request: PageRequest) =>
+      await service.restoreDeletedPage(request.params.pageId),
     showLivePage: async (
       request: FastifyRequest<{ Params: { slug: string } }>,
       reply: FastifyReply,

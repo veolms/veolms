@@ -977,8 +977,27 @@ export const createSitePageRequestSchema = z.strictObject({
   title: z.string().trim().min(1).max(120),
   slug: sitePageSlugSchema,
   type: z.enum(SITE_PAGE_TYPES),
+  /** A page template to start from; without one, the type's starter. */
+  templateId: z
+    .string()
+    .regex(/^[a-z0-9-]{1,60}$/u)
+    .optional(),
 });
 export type CreateSitePageRequest = z.infer<typeof createSitePageRequestSchema>;
+
+/** A page in Recently deleted, restorable until `restorableUntil`. */
+export const siteDeletedPageSchema = sitePageSummarySchema.extend({
+  deletedAt: z.iso.datetime(),
+  restorableUntil: z.iso.datetime(),
+});
+export type SiteDeletedPage = z.infer<typeof siteDeletedPageSchema>;
+
+export const siteDeletedPagesResponseSchema = z.strictObject({
+  pages: z.array(siteDeletedPageSchema),
+});
+export type SiteDeletedPagesResponse = z.infer<
+  typeof siteDeletedPagesResponseSchema
+>;
 
 export const updateSitePageRequestSchema = z.strictObject({
   title: z.string().trim().min(1).max(120).optional(),

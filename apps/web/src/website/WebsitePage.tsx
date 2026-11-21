@@ -1,55 +1,53 @@
 import { lazy, Suspense, useState } from "react";
 import { useLocation } from "react-router";
-import {
-  sitePageSlugSchema,
-  type SiteLook,
-  type SitePageSummary,
-  type SitePageType,
-} from "@veolms/contracts";
-import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
+import type { SiteLook, SitePageSummary } from "@veolms/contracts";
 import { BrowserIcon as Browser } from "@phosphor-icons/react/Browser";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
-import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import { PageHeading } from "../components/PageHeading";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import { getApiError } from "../lib/api-error";
+import { SegmentedChoice } from "../marketing/MarketingControls";
 import type { NavigateTo } from "../routing/navigation";
 import { useCapabilities } from "../services/authorization";
 import {
-  useCreateWebsitePage,
   useDeleteWebsitePage,
+  useDuplicateWebsitePage,
   useSaveWebsiteLook,
+  useUnpublishWebsitePage,
   useWebsiteOverview,
 } from "../services/website";
-import { ConfirmActionModal } from "../shell/ConfirmActionModal";
-import { inputClass, surfaceClass } from "../workshops/workshopHelpers";
+import { surfaceClass } from "../workshops/workshopHelpers";
+import { RecentlyDeleted } from "./RecentlyDeleted";
+import { WebsitePageRow } from "./WebsitePageRow";
 import { WebsiteThemePicker } from "./WebsiteThemePicker";
 import {
-  PAGE_TYPE_CHOICES,
+  WEBSITE_NEW_PATH,
   WEBSITE_PATH,
-  formatWhen,
-  livePageUrl,
-  pageStatusClass,
-  pageStatusLabel,
-  slugify,
   websitePagePath,
 } from "./websiteHelpers";
 
-// Puck and the section fields load only when a page is opened for editing.
+// The editor, and the templates with their previews, load only when opened.
 const WebsiteEditor = lazy(() =>
   import("./WebsiteEditor").then((module) => ({
     default: module.WebsiteEditor,
   })),
 );
+const WebsiteTemplates = lazy(() => import("./WebsiteTemplates"));
 
 export interface WebsitePageProps {
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }
 
-const dividerClass = "border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
+type WebsiteTab = "pages" | "style";
+
+const TAB_OPTIONS = [
+  { value: "pages", label: "Pages" },
+  { value: "style", label: "Style" },
+] as const;
 
 function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
   return (
@@ -72,193 +70,154 @@ function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
   );
 }
 
-function PageRow({
-  page,
-  onOpen,
-  onDelete,
+function PagesTab({
+  pages,
+  canPublish,
+  onNavigatePage,
+  setNotice,
 }: {
-  page: SitePageSummary;
-  onOpen: () => void;
-  onDelete: () => void;
+  pages: SitePageSummary[];
+  canPublish: boolean;
+  onNavigatePage?: NavigateTo;
+  setNotice?: (message: string) => void;
 }) {
-  const liveUrl = livePageUrl(page);
+  const remove = useDeleteWebsitePage();
+  const duplicate = useDuplicateWebsitePage();
+  const unpublish = useUnpublishWebsitePage();
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<SitePageSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const addPage = () => onNavigatePage?.(WEBSITE_NEW_PATH);
+  const failed = (failure: unknown) => setError(getApiError(failure).message);
+
   return (
-    <li className="group/row flex items-center gap-2 pr-3 sm:pr-5">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Edit ${page.title}`}
-        className="grid min-w-0 flex-1 cursor-pointer gap-0.5 border-none bg-transparent px-4 py-3.5 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:outline-none sm:px-7"
-      >
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-sm font-semibold text-(--text) sm:text-[15px]">
-            {page.title}
-          </span>
-          <span
-            className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${pageStatusClass(page.status)}`}
-          >
-            {pageStatusLabel(page.status)}
-          </span>
-        </span>
-        <span className="truncate font-mono text-xs text-(--muted)">
-          /{page.slug}
-        </span>
-        <span className="text-xs text-(--text-secondary,var(--muted))">
-          {page.publishedAt
-            ? `Published ${formatWhen(page.publishedAt)}`
-            : `Edited ${formatWhen(page.updatedAt)}`}
-        </span>
-      </button>
-      {liveUrl ? (
-        <a
-          href={liveUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`View ${page.title} live`}
-          title="View live"
-          className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text)"
-        >
-          <ArrowSquareOut size={17} />
-        </a>
-      ) : null}
-      <button
-        type="button"
-        onClick={onDelete}
-        aria-label={`Delete ${page.title}`}
-        title="Delete"
-        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) transition-colors hover:bg-rose-500/10 hover:text-rose-500"
-      >
-        <Trash size={17} />
-      </button>
-    </li>
+    <>
+      <section className={surfaceClass} aria-label="Pages">
+        {pages.length === 0 ? (
+          <div className="grid place-items-center p-8 text-center sm:p-14">
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/10 text-(--accent)">
+              <Browser size={24} weight="bold" />
+            </span>
+            <h3 className="mt-3 mb-0 text-base font-semibold text-(--text)">
+              Start your site
+            </h3>
+            <p className="mt-1 mb-0 max-w-sm text-[13px] leading-5 text-(--muted)">
+              Pick a template for a home page, a course sales page, a workshop
+              or a link in bio. Your published courses fill in by themselves.
+            </p>
+            <div className="mt-4">
+              <Button onClick={addPage}>
+                <Plus size={16} weight="bold" />
+                Add a page
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <ul className="m-0 list-none divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)] p-0">
+            {pages.map((page) => (
+              <WebsitePageRow
+                key={page.id}
+                page={page}
+                canPublish={canPublish}
+                menuOpen={menuFor === page.id}
+                onMenuOpenChange={(open) => setMenuFor(open ? page.id : null)}
+                onOpen={() => onNavigatePage?.(websitePagePath(page.id))}
+                onDuplicate={() => {
+                  setError(null);
+                  duplicate.mutate(page.id, {
+                    onSuccess: (copy) =>
+                      setNotice?.(
+                        `Copied to “${copy.page.title}” at /${copy.page.slug}.`,
+                      ),
+                    onError: failed,
+                  });
+                }}
+                onUnpublish={() => {
+                  setError(null);
+                  unpublish.mutate(page.id, {
+                    onSuccess: () =>
+                      setNotice?.(`“${page.title}” is off the site.`),
+                    onError: failed,
+                  });
+                }}
+                onDelete={() => setDeleting(page)}
+              />
+            ))}
+          </ul>
+        )}
+        {error ? (
+          <p className="m-0 px-4 pb-4 text-sm text-rose-500 sm:px-7">{error}</p>
+        ) : null}
+      </section>
+
+      {canPublish ? <RecentlyDeleted setNotice={setNotice} /> : null}
+
+      <ConfirmDeleteModal
+        isOpen={deleting !== null}
+        title={`Delete “${deleting?.title ?? ""}”?`}
+        message="It leaves the site now and its address is free for another page. You can bring it back from Recently deleted for 30 days."
+        confirmLabel="Delete page"
+        onClose={() => setDeleting(null)}
+        onConfirm={() => {
+          if (!deleting) return;
+          remove.mutate(deleting.id, {
+            onSuccess: () => {
+              setDeleting(null);
+              setNotice?.(
+                "Page deleted. It is in Recently deleted for 30 days.",
+              );
+            },
+            onError: (failure) => {
+              setDeleting(null);
+              failed(failure);
+            },
+          });
+        }}
+      />
+    </>
   );
 }
 
-function NewPageDialog({
-  isOpen,
-  onClose,
-  onCreated,
+function StyleTab({
+  look,
+  setNotice,
 }: {
-  isOpen: boolean;
-  onClose: () => void;
-  onCreated: (pageId: string) => void;
+  look: SiteLook;
+  setNotice?: (message: string) => void;
 }) {
-  const create = useCreateWebsitePage();
-  const [type, setType] = useState<SitePageType>("home");
-  const [title, setTitle] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugEdited, setSlugEdited] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const address = slugEdited ? slug : slugify(title);
-  const addressOk = sitePageSlugSchema.safeParse(address).success;
-
-  async function submit() {
-    setError(null);
-    if (!title.trim() || !addressOk) {
-      setError("Give the page a name and an address.");
-      return;
-    }
-    try {
-      const created = await create.mutateAsync({
-        title: title.trim(),
-        slug: address,
-        type,
-      });
-      onCreated(created.page.id);
-    } catch (failure) {
-      setError(getApiError(failure).message);
-    }
-  }
-
+  const saveLook = useSaveWebsiteLook();
+  const [lookError, setLookError] = useState<string | null>(null);
   return (
-    <ConfirmActionModal
-      id="website-new-page"
-      isOpen={isOpen}
-      isPending={create.isPending}
-      onClose={onClose}
-      onConfirm={() => void submit()}
-      icon={Browser}
-      title="Add a page"
-      description="Pick a starting point. You can change every section."
-      cancelLabel="Cancel"
-      confirmLabel="Add page"
-      pendingLabel="Adding…"
-    >
-      <div className="grid gap-4 text-left">
-        <label className="grid gap-1 text-sm font-medium text-(--text)">
-          Page name
-          <input
-            className={`${inputClass} w-full`}
-            value={title}
-            maxLength={120}
-            placeholder="Diwali offer"
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        </label>
-        <label className="grid gap-1 text-sm font-medium text-(--text)">
-          Address
-          <span className="flex items-center gap-1">
-            <span className="text-sm text-(--muted)">/</span>
-            <input
-              className={`${inputClass} w-full font-mono`}
-              value={address}
-              maxLength={60}
-              aria-invalid={address.length > 0 && !addressOk}
-              onChange={(event) => {
-                setSlugEdited(true);
-                setSlug(event.target.value.toLowerCase());
-              }}
-            />
-          </span>
-        </label>
-        <div
-          role="radiogroup"
-          aria-label="Starting point"
-          className="grid gap-2 sm:grid-cols-2"
-        >
-          {PAGE_TYPE_CHOICES.map((choice) => (
-            <button
-              key={choice.type}
-              type="button"
-              role="radio"
-              aria-checked={type === choice.type}
-              onClick={() => setType(choice.type)}
-              className={`grid cursor-pointer gap-0.5 rounded-xl border bg-transparent p-3 text-left transition-colors ${
-                type === choice.type
-                  ? "border-(--accent) ring-2 ring-(--accent)/20"
-                  : "border-[color-mix(in_srgb,var(--text)_10%,transparent)] hover:border-[color-mix(in_srgb,var(--text)_22%,transparent)]"
-              }`}
-            >
-              <span className="text-sm font-semibold text-(--text)">
-                {choice.title}
-              </span>
-              <span className="text-xs leading-5 text-(--muted)">
-                {choice.description}
-              </span>
-            </button>
-          ))}
-        </div>
-        {error ? <p className="m-0 text-sm text-rose-500">{error}</p> : null}
-      </div>
-    </ConfirmActionModal>
+    <section className={`${surfaceClass} p-4 sm:p-7`} aria-label="Style">
+      <h2 className="m-0 text-base font-bold tracking-tight text-(--text) sm:text-lg">
+        Theme
+      </h2>
+      <p className="mt-0.5 mb-4 text-xs text-(--muted)">
+        Colours, fonts and shapes for every page. Live pages change right away;
+        your words stay as they are.
+      </p>
+      <WebsiteThemePicker
+        look={look}
+        onChange={(next) => {
+          setLookError(null);
+          saveLook.mutate(next, {
+            onSuccess: () => setNotice?.("Your site’s look is updated."),
+            onError: (failure) => setLookError(getApiError(failure).message),
+          });
+        }}
+        isSaving={saveLook.isPending}
+      />
+      {lookError ? (
+        <p className="mt-3 mb-0 text-sm text-rose-500">{lookError}</p>
+      ) : null}
+    </section>
   );
 }
 
 function WebsiteHome({ onNavigatePage, setNotice }: WebsitePageProps) {
   const overview = useWebsiteOverview();
-  const saveLook = useSaveWebsiteLook();
-  const remove = useDeleteWebsitePage();
-  const [adding, setAdding] = useState(false);
-  const [deleting, setDeleting] = useState<SitePageSummary | null>(null);
-  const [lookError, setLookError] = useState<string | null>(null);
-
-  function changeLook(look: SiteLook) {
-    setLookError(null);
-    saveLook.mutate(look, {
-      onSuccess: () => setNotice?.("Your site’s look is updated."),
-      onError: (failure) => setLookError(getApiError(failure).message),
-    });
-  }
+  const { can } = useCapabilities();
+  const [tab, setTab] = useState<WebsiteTab>("pages");
 
   if (overview.isLoading) {
     return (
@@ -287,125 +246,48 @@ function WebsiteHome({ onNavigatePage, setNotice }: WebsitePageProps) {
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="m-0 text-xl font-bold tracking-tight text-(--text) sm:text-2xl">
-            Website
-          </h1>
-          <p className="mt-1 mb-0 text-sm text-(--muted)">
-            Pages built from ready sections, in a theme you can switch at any
-            time without losing a word.
-          </p>
-        </div>
-        <Button onClick={() => setAdding(true)}>
+        <PageHeading
+          id="website-title"
+          title="Website"
+          description="Pages built from ready sections, in a theme you can switch at any time without losing a word."
+        />
+        <Button onClick={() => onNavigatePage?.(WEBSITE_NEW_PATH)}>
           <Plus size={16} weight="bold" />
           Add a page
         </Button>
       </header>
-
-      <section className={surfaceClass} aria-label="Theme">
-        <div className={`border-b ${dividerClass} px-4 py-3 sm:px-7 sm:py-5`}>
-          <h2 className="m-0 text-base font-bold tracking-tight text-(--text) sm:text-lg">
-            Theme
-          </h2>
-          <p className="mt-0.5 mb-0 text-xs text-(--muted)">
-            Colours, fonts and shapes for every page. Live pages change right
-            away; your words stay as they are.
-          </p>
-        </div>
-        <div className="p-4 sm:p-7">
-          <WebsiteThemePicker
-            look={look}
-            onChange={changeLook}
-            isSaving={saveLook.isPending}
-          />
-          {lookError ? (
-            <p className="mt-3 mb-0 text-sm text-rose-500">{lookError}</p>
-          ) : null}
-        </div>
-      </section>
-
-      <section className={surfaceClass} aria-label="Pages">
-        <div className={`border-b ${dividerClass} px-4 py-3 sm:px-7 sm:py-5`}>
-          <h2 className="m-0 text-base font-bold tracking-tight text-(--text) sm:text-lg">
-            Pages
-          </h2>
-          <p className="mt-0.5 mb-0 text-xs text-(--muted)">
-            Changes are saved as a draft until you publish them.
-          </p>
-        </div>
-        {pages.length === 0 ? (
-          <div className="grid place-items-center p-8 text-center sm:p-14">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/10 text-(--accent)">
-              <Browser size={24} weight="bold" />
-            </span>
-            <h3 className="mt-3 mb-0 text-base font-semibold text-(--text)">
-              Make your first page
-            </h3>
-            <p className="mt-1 mb-0 max-w-sm text-[13px] leading-5 text-(--muted)">
-              Start from a home page, a landing page or a link in bio. Your
-              published courses fill in by themselves.
-            </p>
-            <div className="mt-4">
-              <Button onClick={() => setAdding(true)}>
-                <Plus size={16} weight="bold" />
-                Add a page
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <ul
-            className={`m-0 list-none divide-y p-0 divide-[color-mix(in_srgb,var(--text)_8%,transparent)]`}
-          >
-            {pages.map((page) => (
-              <PageRow
-                key={page.id}
-                page={page}
-                onOpen={() => onNavigatePage?.(websitePagePath(page.id))}
-                onDelete={() => setDeleting(page)}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {adding ? (
-        <NewPageDialog
-          isOpen
-          onClose={() => setAdding(false)}
-          onCreated={(pageId) => {
-            setAdding(false);
-            onNavigatePage?.(websitePagePath(pageId));
-          }}
-        />
-      ) : null}
-      <ConfirmDeleteModal
-        isOpen={deleting !== null}
-        title={`Delete “${deleting?.title ?? ""}”?`}
-        message="The page, its draft and every version are deleted. Buttons that pointed to it are left out of other pages."
-        confirmLabel="Delete page"
-        onClose={() => setDeleting(null)}
-        onConfirm={() => {
-          if (!deleting) return;
-          remove.mutate(deleting.id, {
-            onSuccess: () => {
-              setDeleting(null);
-              setNotice?.("Page deleted.");
-            },
-          });
-        }}
+      <SegmentedChoice
+        label="Website section"
+        value={tab}
+        options={TAB_OPTIONS}
+        onChange={setTab}
       />
+      {tab === "pages" ? (
+        <PagesTab
+          pages={pages}
+          canPublish={can("website.publish")}
+          onNavigatePage={onNavigatePage}
+          setNotice={setNotice}
+        />
+      ) : (
+        <StyleTab look={look} setNotice={setNotice} />
+      )}
     </main>
   );
 }
 
 const PAGE_PATH = /^\/website\/pages\/([0-9a-f-]{36})\/?$/u;
+const NEW_PATH = /^\/website\/new\/?$/u;
 
-/** Website: the theme and pages list, or one page's editor. */
+function Loading({ label }: { label: string }) {
+  return <CenteredLoadingSpinner label={label} className="min-h-80" />;
+}
+
+/** Website: the pages and style, a page's editor, or the templates. */
 export function WebsitePage({ onNavigatePage, setNotice }: WebsitePageProps) {
   const location = useLocation();
   const { can, isLoading } = useCapabilities();
-  if (isLoading)
-    return <CenteredLoadingSpinner label="Loading" className="min-h-80" />;
+  if (isLoading) return <Loading label="Loading" />;
   // The page and its editor change drafts; reading alone has no use here.
   if (!can("website.update")) {
     return <AccessDenied onNavigatePage={onNavigatePage} />;
@@ -413,19 +295,19 @@ export function WebsitePage({ onNavigatePage, setNotice }: WebsitePageProps) {
   const pageId = PAGE_PATH.exec(location.pathname)?.[1];
   if (pageId) {
     return (
-      <Suspense
-        fallback={
-          <CenteredLoadingSpinner
-            label="Opening the editor"
-            className="min-h-80"
-          />
-        }
-      >
+      <Suspense fallback={<Loading label="Opening the editor" />}>
         <WebsiteEditor
           pageId={pageId}
           onNavigatePage={onNavigatePage}
           setNotice={setNotice}
         />
+      </Suspense>
+    );
+  }
+  if (NEW_PATH.test(location.pathname)) {
+    return (
+      <Suspense fallback={<Loading label="Loading templates" />}>
+        <WebsiteTemplates onNavigatePage={onNavigatePage} />
       </Suspense>
     );
   }

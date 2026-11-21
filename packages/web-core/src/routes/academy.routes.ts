@@ -192,8 +192,13 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "marketing-automation",
       caseSensitive: true,
     }),
-    // Website builder: the theme and pages, and one page's editor.
+    // Website builder: the theme and pages, the templates for a new page,
+    // and one page's editor.
     route("website", marker, { id: "website", caseSensitive: true }),
+    route("website/new", marker, {
+      id: "website-new",
+      caseSensitive: true,
+    }),
     route("website/pages/:pageId", marker, {
       id: "website-page",
       caseSensitive: true,

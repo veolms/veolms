@@ -21,6 +21,15 @@ export function useWebsitePage(id: string) {
   });
 }
 
+/** Recently deleted pages, read when that list is opened. */
+export function useDeletedWebsitePages(enabled: boolean) {
+  return useQuery({
+    queryKey: websiteKeys.deleted(),
+    queryFn: () => websiteService.deletedPages(),
+    enabled,
+  });
+}
+
 /** Published courses for course grids and the course picker. */
 export function useWebsiteCourseCards() {
   return useQuery({

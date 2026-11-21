@@ -40,6 +40,8 @@ export interface SitePageTable {
   created_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set while the page is in Recently deleted (kept 30 days). */
+  deleted_at: Date | null;
 }
 
 export interface SitePageVersionTable {

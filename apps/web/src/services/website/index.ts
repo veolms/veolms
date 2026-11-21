@@ -1,6 +1,7 @@
 export { websiteKeys } from "./website.keys";
 export { websiteService } from "./website.service";
 export {
+  useDeletedWebsitePages,
   useWebsiteCourseCards,
   useWebsiteOverview,
   useWebsitePage,
@@ -8,6 +9,8 @@ export {
 export {
   useCreateWebsitePage,
   useDeleteWebsitePage,
+  useDuplicateWebsitePage,
+  useRestoreDeletedWebsitePage,
   usePublishWebsitePage,
   useRestoreWebsiteVersion,
   useSaveWebsiteDraft,

@@ -7,8 +7,8 @@ import {
   SITE_THEMES,
   type SiteLook,
   type SitePageResponse,
-  type SiteSectionType,
 } from "@veolms/contracts";
+import { presetSection, type SitePreset } from "@veolms/site-render";
 import {
   Component,
   useCallback,
@@ -486,12 +486,11 @@ function LoadedEditor({
         ? "at the top of the page"
         : `after ${SECTION_CATALOG[page.sections[insertIndex - 1]!.type].label}`;
 
-  function addSection(type: SiteSectionType) {
+  function addSection(preset: SitePreset) {
     if (!canAddSection(page)) return;
     edit({
-      type: "add",
-      sectionType: type,
-      themeId: look.themeId,
+      type: "insert",
+      section: presetSection(preset, look.themeId),
       index: insertIndex,
     });
     setSelectIndexAfterAdd(insertIndex);

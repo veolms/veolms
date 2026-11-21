@@ -1,15 +1,15 @@
 import { DotsSixVerticalIcon as DotsSixVertical } from "@phosphor-icons/react/DotsSixVertical";
 import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
-import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import {
   SITE_PAGE_MAX_SECTIONS,
   SITE_THEME_IDS,
   SITE_THEMES,
   type SiteBrand,
   type SiteLook,
-  type SiteSectionType,
+  type SiteThemeId,
 } from "@veolms/contracts";
-import { useId, useMemo, useRef, useState } from "react";
+import type { SitePreset } from "@veolms/site-render";
+import { useId, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ThemeSwatch } from "../WebsiteThemePicker";
 import {
@@ -17,10 +17,12 @@ import {
   textareaClasses,
   textInputClasses,
 } from "./editorStyles";
+import { ApplyTemplate } from "./ApplyTemplate";
+import { EditorAddPanel } from "./EditorAddPanel";
 import { Segmented } from "./FieldControls";
 import { indexForDrop, startListDrag } from "./listDrag";
 import type { EditablePage, PageEdit } from "./pageDocument";
-import { SECTION_CATALOG, SECTION_GROUPS } from "./sectionCatalog";
+import { SECTION_CATALOG } from "./sectionCatalog";
 
 export type SidePanelTab = "add" | "layers" | "theme" | "page";
 
@@ -61,7 +63,7 @@ export function EditorSidePanel({
   /** Where a new section goes, in words ("after Hero", "at the end"). */
   insertLabel: string;
   savingLook: boolean;
-  onAdd: (type: SiteSectionType) => void;
+  onAdd: (preset: SitePreset) => void;
   onSelect: (sectionId: string) => void;
   onEdit: (edit: PageEdit) => void;
   onLook: (look: SiteLook) => void;
@@ -78,7 +80,7 @@ export function EditorSidePanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-6">
         {tab === "add" ? (
-          <AddTab
+          <EditorAddPanel
             insertLabel={insertLabel}
             full={page.sections.length >= SITE_PAGE_MAX_SECTIONS}
             onAdd={onAdd}
@@ -93,94 +95,9 @@ export function EditorSidePanel({
         ) : tab === "theme" ? (
           <ThemeTab look={look} saving={savingLook} onLook={onLook} />
         ) : (
-          <PageTab page={page} onEdit={onEdit} />
+          <PageTab page={page} themeId={look.themeId} onEdit={onEdit} />
         )}
       </div>
-    </div>
-  );
-}
-
-function AddTab({
-  insertLabel,
-  full,
-  onAdd,
-}: {
-  insertLabel: string;
-  /** The page has as many sections as it may. */
-  full: boolean;
-  onAdd: (type: SiteSectionType) => void;
-}) {
-  const [query, setQuery] = useState("");
-  const entries = useMemo(() => {
-    const words = query.trim().toLowerCase();
-    return (Object.keys(SECTION_CATALOG) as SiteSectionType[]).filter(
-      (type) => {
-        const meta = SECTION_CATALOG[type];
-        return (
-          !words ||
-          `${meta.label} ${meta.description}`.toLowerCase().includes(words)
-        );
-      },
-    );
-  }, [query]);
-  return (
-    <div className="grid gap-4">
-      <div className="relative">
-        <MagnifyingGlass
-          size={15}
-          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-(--muted)"
-          aria-hidden="true"
-        />
-        <input
-          aria-label="Find a section"
-          className={`${textInputClasses} pl-9!`}
-          placeholder="Find a section"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </div>
-      <p className="m-0 text-[12px] text-(--muted)">
-        {full
-          ? `A page holds up to ${SITE_PAGE_MAX_SECTIONS} sections. Remove one to add another.`
-          : `Adds it ${insertLabel}.`}
-      </p>
-      {SECTION_GROUPS.map((group) => {
-        const inGroup = entries.filter(
-          (type) => SECTION_CATALOG[type].group === group.id,
-        );
-        if (inGroup.length === 0) return null;
-        return (
-          <div key={group.id} className="grid gap-2">
-            <h3 className="m-0 text-[11px] font-bold tracking-[0.08em] text-(--muted) uppercase">
-              {group.label}
-            </h3>
-            {inGroup.map((type) => {
-              const meta = SECTION_CATALOG[type];
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  disabled={full}
-                  onClick={() => onAdd(type)}
-                  className="flex cursor-pointer items-start gap-3 rounded-xl border disabled:cursor-default disabled:opacity-50 border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] p-3 text-left transition-colors hover:border-(--accent)/50 hover:bg-(--hover)"
-                >
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-(--accent)/12 text-(--accent)">
-                    <meta.Icon size={18} aria-hidden="true" />
-                  </span>
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="text-[13.5px] font-semibold text-(--text)">
-                      {meta.label}
-                    </span>
-                    <span className="text-[12px] leading-snug text-(--muted)">
-                      {meta.description}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -530,9 +447,11 @@ function BrandFields({
 
 function PageTab({
   page,
+  themeId,
   onEdit,
 }: {
   page: EditablePage;
+  themeId: SiteThemeId;
   onEdit: (edit: PageEdit) => void;
 }) {
   const titleId = useId();
@@ -576,6 +495,7 @@ function PageTab({
         Search engines show these. Keep the title under 60 letters and the
         description under 160.
       </p>
+      <ApplyTemplate page={page} themeId={themeId} onEdit={onEdit} />
     </div>
   );
 }
