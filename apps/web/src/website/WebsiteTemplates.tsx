@@ -73,8 +73,11 @@ export default function WebsiteTemplates({
   }
 
   return (
-    <main className="mx-auto grid w-full max-w-6xl gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+    <main
+      className="mx-auto grid w-full max-w-[1800px] gap-6"
+      aria-labelledby="website-templates-title"
+    >
+      <header className="flex flex-col gap-4 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] pt-2 pb-4.5 sm:pt-0 sm:pb-6 lg:flex-row lg:items-end lg:justify-between">
         <PageHeading
           id="website-templates-title"
           title="Add a page"
@@ -98,7 +101,7 @@ export default function WebsiteTemplates({
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start">
         <ul
           aria-label="Templates"
           className="order-2 m-0 grid list-none gap-2 p-0 lg:order-1"

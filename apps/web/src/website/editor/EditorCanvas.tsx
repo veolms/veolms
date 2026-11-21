@@ -320,6 +320,9 @@ export function EditorCanvas({
   useLayoutEffect(() => {
     const element = boxRef.current;
     if (!element) return;
+    // Measured now as well, so the first paint is already to scale (the
+    // observer only reports after it).
+    setBox({ width: element.clientWidth, height: element.clientHeight });
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
       setBox({

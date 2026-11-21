@@ -118,8 +118,16 @@ const SECTION_STYLE_RULES: readonly string[] = [
   ".vp-bg-g5{background:linear-gradient(90deg,var(--soft),var(--surface),var(--soft))}",
   ".vp-bg-g6{background:conic-gradient(from 210deg at 70% 30%,color-mix(in srgb,var(--accent) 30%,var(--bg)),var(--bg),color-mix(in srgb,var(--accent) 18%,var(--bg)),var(--bg))}",
   ".vp-bg-colour{background:var(--s-bg)}",
+  // A creator's own gradient: its colours come in as checked #rrggbb.
+  ".vp-bg-blend{background:linear-gradient(var(--bg-angle,135deg),var(--bg-a),var(--bg-b))}",
+  ".vp-bg-blend-radial{background:radial-gradient(circle at 30% 20%,var(--bg-a),var(--bg-b) 75%)}",
+  // Soft blurred blobs of colour behind the content.
+  ".vp-bg-glow{background:var(--s-bg);isolation:isolate}",
+  ".vp-bg-glow::after{content:'';position:absolute;inset:-15%;z-index:-1;pointer-events:none;background:radial-gradient(38% 48% at 18% 22%,var(--g1),transparent 70%),radial-gradient(42% 52% at 82% 18%,var(--g2),transparent 70%),radial-gradient(48% 48% at 55% 88%,var(--g3),transparent 70%);filter:blur(56px);opacity:.55}",
+  ".vp-bg-glow-strong::after{opacity:.9}",
   ".vp-bg-img{isolation:isolate}",
   ".vp-bg-img>.vp-bgimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}",
+  ".vp-bg-blur>.vp-bgimg{filter:blur(var(--bg-blur));transform:scale(1.08)}",
   ".vp-bg-img::before{content:'';position:absolute;inset:0;background:#000;opacity:var(--ov,0);z-index:-1}",
   ".vp-bg-dark{--s-text:#fff;--s-muted:rgb(255 255 255/.82);--s-card:rgb(255 255 255/.1);--s-border:rgb(255 255 255/.24);--s-accent:#fff}",
   ".vp-cs-flat .vp-card{border-color:transparent;box-shadow:none;background:var(--s-card)}",
@@ -168,6 +176,19 @@ function deviceClasses(prefix: "t" | "p", override: SiteDeviceOverride) {
   return classes;
 }
 
+/** The colour halfway between two #rrggbb colours. */
+export function mixHex(a: string, b: string): string {
+  const part = (at: number) =>
+    Math.round(
+      (Number.parseInt(a.slice(at, at + 2), 16) +
+        Number.parseInt(b.slice(at, at + 2), 16)) /
+        2,
+    )
+      .toString(16)
+      .padStart(2, "0");
+  return `#${part(1)}${part(3)}${part(5)}`;
+}
+
 /** Whether white words read better than dark ones on `hex`. */
 export function wantsLightText(hex: string): boolean {
   const channel = (at: number) => {
@@ -203,6 +224,15 @@ export function sectionLook(
   const classes: string[] = [];
   const variables: string[] = [];
   let backdrop: Html | null = null;
+  /** Light or dark words, whichever reads better on `hex`. */
+  const readableOn = (hex: string) => {
+    if (wantsLightText(hex)) classes.push("vp-bg-dark");
+    else {
+      variables.push(
+        "--s-text:#111827;--s-muted:#374151;--s-card:rgb(255 255 255/.6);--s-border:rgb(17 24 39/.16)",
+      );
+    }
+  };
   if (style.width && style.width !== "normal")
     classes.push(`vp-w-${style.width}`);
   if (style.align === "center") classes.push("vp-al-center");
@@ -214,14 +244,29 @@ export function sectionLook(
   } else if (background?.kind === "colour") {
     classes.push("vp-bg-colour");
     variables.push(`--s-bg:${background.value}`);
-    if (wantsLightText(background.value)) classes.push("vp-bg-dark");
-    else {
-      variables.push(
-        "--s-text:#111827;--s-muted:#374151;--s-card:rgb(255 255 255/.6);--s-border:rgb(17 24 39/.16)",
-      );
-    }
+    readableOn(background.value);
+  } else if (background?.kind === "blend") {
+    classes.push(
+      background.shape === "radial" ? "vp-bg-blend-radial" : "vp-bg-blend",
+    );
+    variables.push(
+      `--bg-a:${background.from};--bg-b:${background.to};--bg-angle:${background.angle}deg`,
+    );
+    readableOn(mixHex(background.from, background.to));
+  } else if (background?.kind === "glow") {
+    classes.push("vp-bg-glow");
+    if (background.strength === "strong") classes.push("vp-bg-glow-strong");
+    const [g1, g2 = g1, g3 = g2] = background.colours;
+    variables.push(
+      `--s-bg:${background.base};--g1:${g1};--g2:${g2};--g3:${g3}`,
+    );
+    readableOn(background.base);
   } else if (background?.kind === "image" && background.image.src) {
     classes.push("vp-bg-img");
+    if (background.blur) {
+      classes.push("vp-bg-blur");
+      variables.push(`--bg-blur:${background.blur}px`);
+    }
     variables.push(`--ov:${background.overlay / 100}`);
     if (background.overlay >= 40) classes.push("vp-bg-dark");
     const srcset = imageSrcSet(background.image, context);

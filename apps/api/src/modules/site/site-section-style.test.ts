@@ -289,3 +289,92 @@ void describe("smaller copies of uploaded pictures", () => {
     assert.ok(!sitePageDraftSchema.safeParse(hero({ assetId: "x" })).success);
   });
 });
+
+void describe("own gradients, glows and blurred pictures", () => {
+  const render = (background: unknown) =>
+    renderSitePage({
+      document: page([
+        styled({ style: { background } } as Partial<SiteSection>),
+      ]),
+      look,
+      context,
+    }).html;
+
+  void test("an own gradient uses the two colours and reads well", () => {
+    const dark = render({
+      kind: "blend",
+      from: "#0f172a",
+      to: "#4338ca",
+      angle: 90,
+      shape: "linear",
+    });
+    assert.ok(dark.includes("vp-bg-blend"));
+    assert.ok(dark.includes("--bg-a:#0f172a;--bg-b:#4338ca;--bg-angle:90deg"));
+    assert.ok(dark.includes("vp-bg-dark"));
+    const light = render({
+      kind: "blend",
+      from: "#fde68a",
+      to: "#fca5a5",
+      angle: 135,
+      shape: "radial",
+    });
+    assert.ok(light.includes("vp-bg-blend-radial"));
+    assert.ok(!light.includes("vp-bg-dark"));
+  });
+
+  void test("a glow puts soft colours over its base", () => {
+    const html = render({
+      kind: "glow",
+      base: "#0b1020",
+      colours: ["#22d3ee", "#a855f7"],
+      strength: "strong",
+    });
+    assert.ok(html.includes("vp-bg-glow vp-bg-glow-strong"));
+    assert.ok(html.includes("--g1:#22d3ee;--g2:#a855f7;--g3:#a855f7"));
+    assert.ok(html.includes(".vp-bg-glow::after"));
+  });
+
+  void test("a background picture can be blurred", () => {
+    const html = render({
+      kind: "image",
+      overlay: 20,
+      blur: 8,
+      image: { src: "https://cdn.example/a.webp", alt: "" },
+    });
+    assert.ok(html.includes("vp-bg-blur"));
+    assert.ok(html.includes("--bg-blur:8px"));
+  });
+
+  void test("only #rrggbb colours and the listed choices are taken", () => {
+    const bad = [
+      { kind: "blend", from: "red", to: "#000000", angle: 90, shape: "linear" },
+      {
+        kind: "blend",
+        from: "#000000",
+        to: "#ffffff",
+        angle: 33,
+        shape: "linear",
+      },
+      { kind: "glow", base: "#000000", colours: [], strength: "soft" },
+      {
+        kind: "glow",
+        base: "#000000",
+        colours: ["#ffffff;x:y"],
+        strength: "soft",
+      },
+      {
+        kind: "image",
+        overlay: 20,
+        blur: 50,
+        image: { src: "https://cdn.example/a.webp", alt: "" },
+      },
+    ];
+    for (const background of bad) {
+      const section = styled({ style: { background } } as Partial<SiteSection>);
+      assert.ok(
+        !sitePageDraftSchema.safeParse(page([section])).success,
+        JSON.stringify(background),
+      );
+    }
+  });
+});

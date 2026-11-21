@@ -125,6 +125,15 @@ export const SITE_DELAYS = [0, 100, 200, 300] as const;
 export const SITE_OVERLAYS = [0, 20, 40, 60, 80] as const;
 /** Ready gradients, drawn from the theme's own colours. */
 export const SITE_GRADIENTS = [1, 2, 3, 4, 5, 6] as const;
+/** Directions a creator's own gradient can run, in degrees. */
+export const SITE_GRADIENT_ANGLES = [
+  0, 45, 90, 135, 180, 225, 270, 315,
+] as const;
+export const SITE_GRADIENT_SHAPES = ["linear", "radial"] as const;
+/** How strongly a glow background shows. */
+export const SITE_GLOW_STRENGTHS = ["soft", "strong"] as const;
+/** How much a background picture is blurred, in pixels. */
+export const SITE_BLURS = [0, 4, 8, 16] as const;
 export const SITE_HEADING_SCALES = ["sm", "md", "lg"] as const;
 export const SITE_COLUMN_COUNTS = [1, 2, 3, 4] as const;
 export const SITE_HEX_COLOUR = /^#[0-9a-f]{6}$/u;
@@ -141,7 +150,28 @@ export const siteAnchorSchema = z
 const backgroundImageShape = {
   kind: z.literal("image"),
   overlay: z.union(SITE_OVERLAYS.map((value) => z.literal(value))),
+  /** Blurs the picture, so words on it read easily. */
+  blur: z.union(SITE_BLURS.map((value) => z.literal(value))).optional(),
 };
+
+const hexColour = z.string().trim().toLowerCase().regex(SITE_HEX_COLOUR);
+
+/** A creator's own gradient between two colours. */
+const backgroundBlendSchema = z.strictObject({
+  kind: z.literal("blend"),
+  from: hexColour,
+  to: hexColour,
+  angle: z.union(SITE_GRADIENT_ANGLES.map((value) => z.literal(value))),
+  shape: z.enum(SITE_GRADIENT_SHAPES),
+});
+
+/** Soft blurred blobs of colour over a base colour (a "mesh" look). */
+const backgroundGlowSchema = z.strictObject({
+  kind: z.literal("glow"),
+  base: hexColour,
+  colours: z.array(hexColour).min(1).max(3),
+  strength: z.enum(SITE_GLOW_STRENGTHS),
+});
 
 /** What can differ on a tablet or a phone; everything else is the same. */
 export const siteDeviceOverrideSchema = z.strictObject({
@@ -282,8 +312,10 @@ function sectionSchemas(mode: CheckMode) {
         z.strictObject({ ...backgroundImageShape, image }),
         z.strictObject({
           kind: z.literal("colour"),
-          value: z.string().trim().toLowerCase().regex(SITE_HEX_COLOUR),
+          value: hexColour,
         }),
+        backgroundBlendSchema,
+        backgroundGlowSchema,
       ])
       .optional(),
     card: z.enum(SITE_SECTION_CARDS).optional(),

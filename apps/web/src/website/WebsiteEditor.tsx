@@ -19,6 +19,8 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "../components/Button";
+import { MOBILE_NAV_KEEP_ATTRIBUTE } from "../shell/academyShellConstants";
+import "./editor/siteEditor.css";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
@@ -226,6 +228,13 @@ function LoadedEditor({
   const [previewing, setPreviewing] = useState(false);
   const [zoom, setZoom] = useState<EditorZoom>("fit");
   const [fullScreen, setFullScreen] = useState(false);
+
+  // The shell's padding comes off while the editor is open (siteEditor.css).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-site-editor", "");
+    return () => root.removeAttribute("data-site-editor");
+  }, []);
   const [previewMode, setPreviewMode] = useState<"light" | "dark" | null>(null);
   const [showVersions, setShowVersions] = useState(false);
   const [publishProblems, setPublishProblems] = useState<string[] | null>(null);
@@ -749,15 +758,20 @@ function LoadedEditor({
 
   return (
     <>
-      {/* On a phone the shell gives no height: the editor takes the screen
-          above the bottom navigation. */}
-      <div className="flex min-h-130 flex-col overflow-hidden rounded-xl lg:h-full max-lg:h-[calc(100dvh-5.5rem)] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface)">
+      {/* The editor fills the shell's main area (siteEditor.css), as Chats
+          does; on a phone it stops at the bottom navigation's top edge. */}
+      <div
+        className="flex flex-col overflow-hidden bg-(--surface) min-[641px]:absolute min-[641px]:inset-0 max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:top-0 max-[640px]:bottom-[calc(58px+var(--app-viewport-safe-area-max-bottom,0px))]"
+        {...{ [MOBILE_NAV_KEEP_ATTRIBUTE]: "" }}
+      >
         <WebsiteEditorBar bar={bar} />
         <div className="relative flex min-h-0 flex-1">
           <aside
             className={cn(
               "hidden w-76 shrink-0 border-r bg-(--surface)",
-              !fullScreen && "lg:block",
+              // Below 1536px one panel at a time: a selected section's
+              // settings take this panel's place, so the page keeps room.
+              !fullScreen && (inspector ? "2xl:block" : "lg:block"),
               panelBorder,
             )}
           >
@@ -796,6 +810,8 @@ function LoadedEditor({
                 );
             }}
             onInsertAt={(index) => {
+              // The Add panel shows in the settings' place.
+              setSelectedId(null);
               setInsertAt(index);
               setPanelTab("add");
               setMobilePanel("side");

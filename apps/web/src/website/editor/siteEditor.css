@@ -1,0 +1,40 @@
+/*
+ * The page editor fills the shell's main area edge to edge, the way Chats
+ * does: while it is open it sets `data-site-editor` on the root, and the
+ * main area drops its padding and becomes the box the editor fills. The
+ * editor then never grows taller than the screen: its bar stays in view
+ * and the side panels and the page scroll on their own.
+ *
+ * Why plain CSS: the main area is the shell's element, outside the
+ * editor's markup (chat.css does the same for Chats). On phones the shell
+ * keeps its bottom navigation, and the editor stops above it (see
+ * WebsiteEditor).
+ */
+@media (min-width: 641px) {
+  :root[data-site-editor] .courses-main {
+    position: relative;
+    padding: 0;
+    overflow: clip;
+  }
+}
+
+/*
+ * "clip", not "hidden": a hidden box can still be scrolled by script, and
+ * bringing a field into view (scrollIntoView, focus) scrolled the shell
+ * under the editor, leaving it half off the screen.
+ */
+:root[data-site-editor] .courses-app {
+  overflow: clip;
+}
+
+@media (max-width: 640px) {
+  :root[data-site-editor],
+  :root[data-site-editor] body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  :root[data-site-editor] .courses-main {
+    padding: 0;
+  }
+}

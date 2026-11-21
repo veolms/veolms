@@ -1,15 +1,17 @@
 import { lazy, Suspense, useState } from "react";
 import { useLocation } from "react-router";
 import type { SiteLook, SitePageSummary } from "@veolms/contracts";
+import type { Icon } from "@phosphor-icons/react";
 import { BrowserIcon as Browser } from "@phosphor-icons/react/Browser";
+import { FilesIcon as Files } from "@phosphor-icons/react/Files";
+import { PaletteIcon as Palette } from "@phosphor-icons/react/Palette";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
-import { PageHeading } from "../components/PageHeading";
+import { PageTabs } from "../components/PageTabs";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import { getApiError } from "../lib/api-error";
-import { SegmentedChoice } from "../marketing/MarketingControls";
 import type { NavigateTo } from "../routing/navigation";
 import { useCapabilities } from "../services/authorization";
 import {
@@ -45,9 +47,15 @@ export interface WebsitePageProps {
 type WebsiteTab = "pages" | "style";
 
 const TAB_OPTIONS = [
-  { value: "pages", label: "Pages" },
-  { value: "style", label: "Style" },
-] as const;
+  { value: "pages", label: "Pages", Icon: Files },
+  { value: "style", label: "Style", Icon: Palette },
+] as const satisfies ReadonlyArray<{
+  value: WebsiteTab;
+  label: string;
+  Icon: Icon;
+}>;
+
+const dividerClass = "border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 
 function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
   return (
@@ -93,6 +101,24 @@ function PagesTab({
   return (
     <>
       <section className={surfaceClass} aria-label="Pages">
+        <div
+          className={`flex items-start justify-between gap-3 border-b ${dividerClass} px-4 py-3 sm:px-7 sm:py-5`}
+        >
+          <div>
+            <h2 className="m-0 text-base font-bold tracking-tight text-(--text) sm:text-lg">
+              Pages
+            </h2>
+            <p className="mt-0.5 mb-0 text-xs text-(--muted)">
+              Changes are saved as a draft until you publish them.
+            </p>
+          </div>
+          {pages.length > 0 ? (
+            <Button onClick={addPage}>
+              <Plus size={16} weight="bold" />
+              Add a page
+            </Button>
+          ) : null}
+        </div>
         {pages.length === 0 ? (
           <div className="grid place-items-center p-8 text-center sm:p-14">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/10 text-(--accent)">
@@ -244,24 +270,32 @@ function WebsiteHome({ onNavigatePage, setNotice }: WebsitePageProps) {
   const { look, pages } = overview.data;
 
   return (
-    <main className="mx-auto grid w-full max-w-5xl gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <PageHeading
-          id="website-title"
-          title="Website"
-          description="Pages built from ready sections, in a theme you can switch at any time without losing a word."
+    <main
+      className="mx-auto grid w-full max-w-[1800px] gap-6"
+      aria-labelledby="website-page-title"
+    >
+      <header
+        className={`flex flex-col gap-4 border-b ${dividerClass} pt-2 pb-4.5 sm:pt-0 sm:pb-6 lg:flex-row lg:items-end lg:justify-between`}
+      >
+        <div>
+          <h1
+            id="website-page-title"
+            className="m-0 text-[clamp(1.8rem,2.4vw,2.15rem)] font-bold leading-tight tracking-[-0.035em] text-(--text)"
+          >
+            Website
+          </h1>
+          <p className="mt-1.5 mb-0 max-w-2xl text-[0.88rem] leading-6 text-(--muted)">
+            Pages built from ready sections, in a theme you can switch at any
+            time without losing a word.
+          </p>
+        </div>
+        <PageTabs
+          label="Website"
+          value={tab}
+          tabs={TAB_OPTIONS}
+          onChange={setTab}
         />
-        <Button onClick={() => onNavigatePage?.(WEBSITE_NEW_PATH)}>
-          <Plus size={16} weight="bold" />
-          Add a page
-        </Button>
       </header>
-      <SegmentedChoice
-        label="Website section"
-        value={tab}
-        options={TAB_OPTIONS}
-        onChange={setTab}
-      />
       {tab === "pages" ? (
         <PagesTab
           pages={pages}
