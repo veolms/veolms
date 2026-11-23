@@ -68,13 +68,40 @@ export function noteVideoStartPending(): void {
 }
 
 /**
+ * Whether the visitor's connection is one where work ahead of need should
+ * wait for the visitor: they asked the browser to save data, or the browser
+ * reports a 2G or 3G link. On such a link the warm-ups (about 570 KB within
+ * the first 8 s) took bandwidth from the page being opened. Browsers that
+ * do not report a connection (Safari, Firefox) count as fast.
+ */
+export function isSlowOrMeteredConnection(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const connection = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
+  ).connection;
+  if (!connection) return false;
+  return (
+    connection.saveData === true ||
+    connection.effectiveType === "slow-2g" ||
+    connection.effectiveType === "2g" ||
+    connection.effectiveType === "3g"
+  );
+}
+
+/**
  * Runs `warm` once the browser is idle (or after `timeoutMs`) and no
  * lesson video is waiting to start. Returns a function that cancels it.
+ *
+ * Never runs on a slow or data-saving connection: there each page's code is
+ * fetched when the visitor heads for it (pointer or focus on its link).
  */
 export function scheduleWarmUp(
   warm: () => void,
   timeoutMs: number,
 ): () => void {
+  if (isSlowOrMeteredConnection()) return () => {};
   let cancelled = false;
   let idleHandle = 0;
   let timerHandle = 0;

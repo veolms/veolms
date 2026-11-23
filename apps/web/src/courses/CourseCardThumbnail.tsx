@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { preconnect } from "react-dom";
 import type { Course } from "./catalogue";
 import { courseCardShimmerClass } from "./courseCardShimmer";
 import { courseThumbnailSizes } from "./courseThumbnail";
@@ -16,6 +17,16 @@ import {
   useCourseThumbnailShownBefore,
 } from "./courseThumbnailMemory";
 
+function preconnectToImageHost(url: string | null | undefined): void {
+  // Only an address on another host: one on this site needs no connection.
+  if (!url || !/^https?:\/\//iu.test(url)) return;
+  try {
+    preconnect(new URL(url).origin);
+  } catch {
+    // Not a URL: nothing to connect to.
+  }
+}
+
 interface CourseCardThumbnailProps {
   course: Course;
   priority: boolean;
@@ -29,6 +40,10 @@ export function CourseCardThumbnail({
   course,
   priority,
 }: CourseCardThumbnailProps) {
+  // The first cards' images are on another host than the page (the media
+  // CDN). Saying so in the head lets the browser open that connection while
+  // the page is still arriving, instead of when it first meets an image.
+  if (priority) preconnectToImageHost(course.thumbnail);
   const imageRef = useRef<HTMLImageElement>(null);
   const shownBefore = useCourseThumbnailShownBefore(course.thumbnail);
   const [isNearViewport, setIsNearViewport] = useState(priority);

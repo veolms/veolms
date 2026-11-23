@@ -145,7 +145,9 @@ function curriculumPreload(matches: Route.MetaArgs["matches"]) {
 export function links() {
   const apiOrigin = getVideoPlaybackApiOrigin();
   return apiOrigin
-    ? [{ rel: "preconnect", href: apiOrigin, crossOrigin: "anonymous" }]
+    ? // No crossOrigin: the API is called with the session cookie, and a
+      // connection opened as anonymous is not reused for those calls.
+      [{ rel: "preconnect", href: apiOrigin }]
     : [];
 }
 

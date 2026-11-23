@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./skeletons": "./src/skeletons.tsx"
+    "./skeletons": "./src/skeletons.tsx",
+    "./surfaces": "./src/surfaces.tsx"
   },
   "scripts": {
     "build": "tsc --noEmit",
