@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { QuizResult } from "@veolms/contracts";
 import { Button } from "../../components/Button";
+import { ImportanceStars } from "../ImportancePicker";
 import { formatMarksOutOf } from "../quizMarks";
 import { QuizFormattedText } from "./QuizFormattedText";
 import { QuizScoreRing } from "./QuizScoreRing";
@@ -17,6 +19,30 @@ import {
   QuizStat,
   quizToneText,
 } from "./QuizStage";
+
+type ReviewedAnswer = NonNullable<QuizResult["answers"]>[number];
+
+/** From this many stars on, an answer is one of the most important. */
+const MOST_IMPORTANT = 4;
+
+/**
+ * The answers in the order worth going over: the missed ones first, then the
+ * more important before the less (unrated counts as none), then as the quiz
+ * asked them. Each keeps its own question number, so sorting (or filtering)
+ * never renumbers a question.
+ */
+export function reviewOrder(
+  answers: readonly ReviewedAnswer[],
+): { answer: ReviewedAnswer; number: number }[] {
+  return answers
+    .map((answer, index) => ({ answer, number: index + 1 }))
+    .sort(
+      (a, b) =>
+        Number(a.answer.isCorrect) - Number(b.answer.isCorrect) ||
+        (b.answer.importance ?? 0) - (a.answer.importance ?? 0) ||
+        a.number - b.number,
+    );
+}
 
 interface QuizResultViewProps {
   result: QuizResult;
@@ -53,6 +79,17 @@ export function QuizResultView({
     result.feedbackMode !== "never" && result.answers?.length
       ? result.answers
       : null;
+  const [mostImportantOnly, setMostImportantOnly] = useState(false);
+  const reviewRows = answers ? reviewOrder(answers) : [];
+  const hasMostImportant = reviewRows.some(
+    ({ answer }) => (answer.importance ?? 0) >= MOST_IMPORTANT,
+  );
+  const shownRows =
+    mostImportantOnly && hasMostImportant
+      ? reviewRows.filter(
+          ({ answer }) => (answer.importance ?? 0) >= MOST_IMPORTANT,
+        )
+      : reviewRows;
   // The step that moves the learner forward gets the filled button: on to
   // the next lesson once passed, another attempt while one is left.
   const continueIsPrimary = result.passed || !onRetry;
@@ -129,9 +166,24 @@ export function QuizResultView({
           <div
             className={`mt-7 border-t pt-6 sm:mt-9 sm:pt-7 ${QUIZ_HAIRLINE}`}
           >
-            <h2 className="text-base font-bold text-(--text)">Answer review</h2>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <h2 className="text-base font-bold text-(--text)">
+                Answer review
+              </h2>
+              {/* Only offered when there is something to narrow it to. */}
+              {hasMostImportant ? (
+                <button
+                  type="button"
+                  aria-pressed={mostImportantOnly}
+                  onClick={() => setMostImportantOnly((current) => !current)}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-full bg-(--card-surface-raised,var(--surface-strong)) px-3 text-xs font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_9%,transparent)] transition-colors ring-inset hover:bg-(--card-surface-hover,var(--hover)) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) aria-pressed:bg-[color-mix(in_srgb,var(--accent)_13%,var(--card-surface,var(--surface)))] aria-pressed:text-(--text) aria-pressed:ring-(--accent)"
+                >
+                  Revisit the most important
+                </button>
+              ) : null}
+            </div>
             <ol className="mt-3.5 grid gap-2.5 sm:gap-3">
-              {answers.map((answer, index) => {
+              {shownRows.map(({ answer, number }) => {
                 const answerTone = answer.isCorrect ? "positive" : "negative";
                 const given =
                   answer.textResponse !== undefined &&
@@ -156,23 +208,26 @@ export function QuizResultView({
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 gap-1.5 text-[0.9375rem] leading-snug font-semibold text-(--text)">
                           <span className="shrink-0 text-(--muted)">
-                            {index + 1}.
+                            {number}.
                           </span>
                           <QuizFormattedText
                             text={answer.prompt}
-                            label={`Question ${index + 1}`}
+                            label={`Question ${number}`}
                             className="min-w-0 text-[0.9375rem]! leading-snug! text-(--text)! [&_strong]:font-extrabold"
                           />
                         </div>
-                        <p
-                          className={`shrink-0 text-xs font-bold tabular-nums ${quizToneText(answerTone)}`}
-                        >
-                          <span className="sr-only">
-                            {answer.isCorrect ? "Correct" : "Incorrect"},{" "}
-                          </span>
-                          {answer.pointsAwarded} pt
-                          {answer.pointsAwarded === 1 ? "" : "s"}
-                        </p>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <p
+                            className={`text-xs font-bold tabular-nums ${quizToneText(answerTone)}`}
+                          >
+                            <span className="sr-only">
+                              {answer.isCorrect ? "Correct" : "Incorrect"},{" "}
+                            </span>
+                            {answer.pointsAwarded} pt
+                            {answer.pointsAwarded === 1 ? "" : "s"}
+                          </p>
+                          <ImportanceStars value={answer.importance} />
+                        </div>
                       </div>
                       <dl className="mt-2 grid gap-1 text-[0.8125rem] leading-relaxed">
                         <div className="flex gap-1.5">

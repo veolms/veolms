@@ -1,5 +1,7 @@
 import {
+  answerLimitStatus,
   hasUnsafeQuizAnswerContent,
+  LEGACY_ANSWER_LIMITS,
   type BulkQuizAnswersRequest,
   type LearnerQuizAttempt,
   type QuizResponseValue,
@@ -18,11 +20,12 @@ export function isQuestionAnswered(
   if (!answer) return false;
   if (question.questionType === "short_answer") {
     // An answer the server would refuse is not an answer yet: it leaves the
-    // question open, so the quiz cannot be handed in around it.
-    return Boolean(
-      answer.textResponse &&
-      answer.textResponse.trim().length > 0 &&
-      !hasUnsafeQuizAnswerContent(answer.textResponse),
+    // question open, so the quiz cannot be handed in around it. That covers
+    // a blank, a too-short and a too-long answer as well as unsafe content.
+    const text = answer.textResponse ?? "";
+    return (
+      answerLimitStatus(text, question.answerLimits ?? LEGACY_ANSWER_LIMITS) ===
+        "ok" && !hasUnsafeQuizAnswerContent(text)
     );
   }
   return (answer.selectedOptionIds?.length ?? 0) > 0;
@@ -40,6 +43,39 @@ export function hasRefusedAnswer(
         draft.answers[question.id]?.textResponse ?? "",
       ),
   );
+}
+
+/**
+ * The draft without the written answers that are over their question's
+ * maximum. The server refuses a save holding one of them, and refuses the
+ * whole batch with it, so autosave sends the rest and that one answer waits
+ * until it is short enough. Everything else is kept as it is.
+ */
+export function withoutOverLimitAnswers(
+  attempt: LearnerQuizAttempt,
+  draft: QuizAttemptDraft,
+): QuizAttemptDraft {
+  const overLimit = new Set(
+    attempt.questions
+      .filter(
+        (question) =>
+          question.questionType === "short_answer" &&
+          answerLimitStatus(
+            draft.answers[question.id]?.textResponse ?? "",
+            question.answerLimits ?? LEGACY_ANSWER_LIMITS,
+          ) === "too_long",
+      )
+      .map((question) => question.id),
+  );
+  if (overLimit.size === 0) return draft;
+  return {
+    ...draft,
+    answers: Object.fromEntries(
+      Object.entries(draft.answers).filter(
+        ([questionId]) => !overLimit.has(questionId),
+      ),
+    ),
+  };
 }
 
 export function answeredQuestionCount(

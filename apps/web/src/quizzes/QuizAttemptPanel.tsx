@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
+import { AnimatePresence, motion, type Variants } from "motion/react";
 import type { QuizResult } from "@veolms/contracts";
 import { Button } from "../components/Button";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
@@ -22,6 +23,7 @@ import {
   useSubmitQuizAttempt,
 } from "../services/quizzes/quizzes.mutations";
 import { QuizAttemptFooter } from "./attempt/QuizAttemptFooter";
+import { QuizAttemptKeys } from "./attempt/QuizAttemptKeys";
 import { QuizCountdownChip } from "./attempt/QuizCountdownChip";
 import { useQuizClock, useQuizTimeExpired } from "./attempt/quizCountdown";
 import { QuizPreviousAttemptsView } from "./attempt/QuizPreviousAttemptsView";
@@ -45,8 +47,10 @@ import {
   isQuestionAnswered,
   serverClockOffsetMs,
   toBulkQuizAnswers,
+  withoutOverLimitAnswers,
   type QuizAttemptDraft,
 } from "./quizDraft";
+import { ImportanceStars } from "./ImportancePicker";
 import { QuizEnrollmentCard } from "./QuizEnrollmentCard";
 
 /**
@@ -60,6 +64,31 @@ function learnerQuizError(error: unknown) {
     ? "We could not accept that. Please check your answers and try again."
     : apiError.message;
 }
+
+/** A refused submit names the questions it is about as `/questions/<id>`. */
+function firstRefusedQuestionId(error: unknown) {
+  const apiError = getApiError(error);
+  if (
+    apiError.code !== "ANSWER_TOO_SHORT" &&
+    apiError.code !== "ANSWER_TOO_LONG"
+  ) {
+    return null;
+  }
+  const details = apiError.details as
+    { error?: { issues?: Array<{ path?: unknown }> } } | undefined;
+  const path = details?.error?.issues?.[0]?.path;
+  return typeof path === "string" ? path.replace(/^\/questions\//, "") : null;
+}
+
+/**
+ * The next question comes in from the side the learner moved towards: from
+ * the right going forward, from the left going back.
+ */
+const QUESTION_SLIDE: Variants = {
+  enter: (direction: number) => ({ opacity: 0, x: direction < 0 ? -32 : 32 }),
+  shown: { opacity: 1, x: 0 },
+  leave: (direction: number) => ({ opacity: 0, x: direction < 0 ? 32 : -32 }),
+};
 
 interface QuizAttemptPanelProps {
   assignmentId: string;
@@ -76,6 +105,8 @@ interface QuizAttemptPanelProps {
   onBackToVideo?: () => void;
   onPassed?: (result: QuizResult) => void;
   lessonBadge?: string;
+  /** The quiz's stars, shown in the attempt bar; null when it is unrated. */
+  quizImportance?: number | null;
 }
 
 export function QuizAttemptPanel({
@@ -91,6 +122,7 @@ export function QuizAttemptPanel({
   onBackToVideo,
   onPassed,
   lessonBadge,
+  quizImportance = null,
 }: QuizAttemptPanelProps) {
   const [attemptId, setAttemptId] = useState(activeAttemptId);
   const [result, setResult] = useState<QuizResult | null>(null);
@@ -131,6 +163,8 @@ export function QuizAttemptPanel({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
   const expiryRefreshRef = useRef<string | null>(null);
+  // Which way the learner last moved between questions: 1 forward, -1 back.
+  const directionRef = useRef(1);
   const start = useStartQuizAttempt();
   const {
     error: startError,
@@ -215,9 +249,14 @@ export function QuizAttemptPanel({
       }
       return true;
     },
+    // A written answer over its maximum waits on its own (the server would
+    // refuse the whole batch with it); every other answer keeps saving.
     sync: (draft) =>
       quizzesService
-        .saveAnswers(attempt!.id, toBulkQuizAnswers(draft))
+        .saveAnswers(
+          attempt!.id,
+          toBulkQuizAnswers(withoutOverLimitAnswers(attempt!, draft)),
+        )
         .catch((error: unknown) => {
           // The attempt is gone: see the restart below. Asking for it again
           // is what notices.
@@ -527,13 +566,20 @@ export function QuizAttemptPanel({
         [question.id]: { selectedOptionIds: [], textResponse: value },
       },
     }));
-  const goTo = (index: number) =>
+  const goTo = (index: number) => {
+    const target = Math.max(0, Math.min(index, attempt.questions.length - 1));
+    if (target !== currentIndex) {
+      directionRef.current = Math.sign(target - currentIndex);
+    }
     autosync.update({
-      currentQuestionId:
-        attempt.questions[
-          Math.max(0, Math.min(index, attempt.questions.length - 1))
-        ]?.id ?? question.id,
+      currentQuestionId: attempt.questions[target]?.id ?? question.id,
     });
+  };
+  // An answer over its maximum is not being saved; the learner is told so
+  // here, and its meter shows which one and by how much.
+  const answerHeldBack =
+    Object.keys(withoutOverLimitAnswers(attempt, autosync.value).answers)
+      .length < Object.keys(autosync.value.answers).length;
   const handleSubmit = async () => {
     if (!complete || !attemptId || submit.isPending || isSubmitting) return;
     setIsSubmitting(true);
@@ -545,8 +591,15 @@ export function QuizAttemptPanel({
       if (next.passed && onPassed) {
         onPassed(next);
       }
-    } catch {
+    } catch (error) {
       /* Autosync keeps the draft for retry. */
+      // A written answer too short or too long: go to it. The notice below
+      // says what to change.
+      const refusedQuestionId = firstRefusedQuestionId(error);
+      const refusedIndex = attempt.questions.findIndex(
+        (item) => item.id === refusedQuestionId,
+      );
+      if (refusedIndex >= 0) goTo(refusedIndex);
       // If the attempt was removed meanwhile, this is what finds out.
       void attemptQuery.refetch();
     } finally {
@@ -569,6 +622,7 @@ export function QuizAttemptPanel({
         // Said once. It used to sit in two badges side by side.
         detail={`Attempt ${attempt.attemptNumber}${maxAttempts > 1 ? ` of ${maxAttempts}` : ""}`}
       >
+        <ImportanceStars value={quizImportance} />
         {/* A quiz without a time limit shows no clock: a pill that only
             ever said "No time limit" was not telling the learner anything
             they could act on. */}
@@ -579,6 +633,11 @@ export function QuizAttemptPanel({
             clockOffsetMs={clockOffsetMs}
           />
         )}
+        {answerHeldBack ? (
+          <p role="status" className="text-xs text-(--danger)">
+            An answer needs changing.
+          </p>
+        ) : null}
         <QuizStatusChip
           tone={answersUnsaved ? "caution" : "neutral"}
           icon={
@@ -608,16 +667,37 @@ export function QuizAttemptPanel({
       />
 
       <QuizStageBody className="pt-4 pb-5 sm:pt-7 sm:pb-7">
-        <QuizQuestionView
-          question={question}
-          index={currentIndex}
-          total={attempt.questions.length}
-          selectedOptionIds={selected}
-          textResponse={autosync.value.answers[question.id]?.textResponse ?? ""}
-          disabled={timeExpired}
-          onToggleOption={setSelected}
-          onTextChange={setTextResponse}
-        />
+        {/* Clipped at the sides, with room for the options' focus ring, so
+            a question sliding in never widens the page. */}
+        <div className="relative -mx-2 overflow-x-clip px-2">
+          <AnimatePresence
+            mode="popLayout"
+            initial={false}
+            custom={directionRef.current}
+          >
+            <motion.div
+              key={question.id}
+              custom={directionRef.current}
+              variants={QUESTION_SLIDE}
+              initial="enter"
+              animate="shown"
+              exit="leave"
+            >
+              <QuizQuestionView
+                question={question}
+                index={currentIndex}
+                total={attempt.questions.length}
+                selectedOptionIds={selected}
+                textResponse={
+                  autosync.value.answers[question.id]?.textResponse ?? ""
+                }
+                disabled={timeExpired}
+                onToggleOption={setSelected}
+                onTextChange={setTextResponse}
+              />
+            </motion.div>
+          </AnimatePresence>
+        </div>
 
         {/* Held to the bottom of the stage, so the buttons stay where they
             are from one question to the next whatever its length. */}
@@ -667,6 +747,19 @@ export function QuizAttemptPanel({
           />
         </div>
       </QuizStageBody>
+
+      <QuizAttemptKeys
+        optionCount={question.options.length}
+        isLast={currentIndex === attempt.questions.length - 1}
+        disabled={timeExpired || showSubmitConfirmation || isSubmitting}
+        onPick={(optionIndex) => {
+          const option = question.options[optionIndex];
+          if (option) setSelected(option.id);
+        }}
+        onNext={() => goTo(currentIndex + 1)}
+        onPrevious={() => goTo(currentIndex - 1)}
+        onSubmit={requestSubmit}
+      />
 
       {showSubmitConfirmation ? (
         <QuizSubmitDialog

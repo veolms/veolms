@@ -647,9 +647,14 @@ export function LessonVideoPlayer({
   // swipe down still minimize.
   const minimizeKeyShown =
     !layoutPreferences.hiddenPlayerControls.includes("minimize");
+  // A quiz open over the lesson suspends the player behind it, hidden but
+  // still mounted: the quiz takes the number keys then, not the video.
   useEffect(
-    () => (numberKeysSeekVideo ? claimNumberKeysForVideo() : undefined),
-    [numberKeysSeekVideo],
+    () =>
+      numberKeysSeekVideo && !playbackSuspended
+        ? claimNumberKeysForVideo()
+        : undefined,
+    [numberKeysSeekVideo, playbackSuspended],
   );
   const mediaKey = resumePersistenceKey ?? media.fileName;
   const activeMediaKeyRef = useRef(mediaKey);
@@ -1575,7 +1580,9 @@ export function LessonVideoPlayer({
   }, [exitReadingFullscreen, minimizePlayerFromControl]);
 
   useLearningPlayerMinimizeShortcut({
-    enabled: presentation === "full" && Boolean(onMinimize),
+    // Not behind an open quiz, whose letter I picks the ninth option.
+    enabled:
+      presentation === "full" && !playbackSuspended && Boolean(onMinimize),
     onTrigger: () => {
       void (hasReading
         ? minimizeReadingFromControl()
@@ -2159,7 +2166,10 @@ export function LessonVideoPlayer({
   // window keeps it, small, with its countdown standing still.
   const endScreenVisible =
     (presentation === "mini" ||
-      (presentation === "full" && !minimizeGesture.controlsSuppressed)) &&
+      // Behind an open quiz the end screen would take its Enter and Escape.
+      (presentation === "full" &&
+        !minimizeGesture.controlsSuppressed &&
+        !playbackSuspended)) &&
     showCompletionOverlay &&
     showEndScreen;
   const chromeSuppressed = minimizeGesture.controlsSuppressed;
