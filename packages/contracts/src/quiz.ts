@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { QUIZ_TEXT_RESPONSE_RAW_MAX } from "./quiz-answer-text.ts";
+import {
+  QUIZ_TEXT_RESPONSE_RAW_MAX,
+  quizAnswerLimitsSchema,
+} from "./quiz-answer-text.ts";
 
 export const quizStatusSchema = z.enum(["draft", "published", "archived"]);
 export const quizQuestionTypeSchema = z.enum([
@@ -21,6 +24,19 @@ export const quizFeedbackModeSchema = z.enum([
 ]);
 const uuid = z.uuid();
 const nonNegativeNumber = z.number().finite().nonnegative();
+/**
+ * How important a question or a quiz is: 1 to 5 stars, or null when it is
+ * not rated (no stars are shown). Optional, so an omitted rating leaves a
+ * stored one unchanged on an update. Declared before every schema that
+ * uses it.
+ */
+export const quizImportanceSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(5)
+  .nullable()
+  .optional();
 
 export const quizResponseValueSchema = z.strictObject({
   selectedOptionIds: z.array(uuid).max(100).default([]),
@@ -89,6 +105,7 @@ export const quizSummarySchema = z.strictObject({
   /** Questions in the newest version. */
   questionCount: z.number().int().nonnegative(),
   publishedVersionCount: z.number().int().nonnegative(),
+  importance: quizImportanceSchema,
 });
 export const quizAuthoringQuestionSchema = z.strictObject({
   id: uuid,
@@ -103,6 +120,9 @@ export const quizAuthoringQuestionSchema = z.strictObject({
       isCorrect: z.boolean(),
     }),
   ),
+  importance: quizImportanceSchema,
+  /** A short answer's length limits; null for legacy and choice questions. */
+  answerLimits: quizAnswerLimitsSchema.nullable().optional(),
 });
 /** A quiz as its author edits it. */
 export const quizSchema = z.strictObject({
@@ -111,6 +131,7 @@ export const quizSchema = z.strictObject({
   description: z.string().nullable(),
   /** Draft (hidden from learners) or published; archived is not offered. */
   status: quizStatusSchema.optional(),
+  importance: quizImportanceSchema,
   versions: z.array(
     z.strictObject({
       id: uuid,
@@ -136,6 +157,7 @@ export const createQuizRequestSchema = z.strictObject({
   title: z.string().trim().min(1).max(255),
   description: z.string().max(2_000).nullable().optional(),
   instructions: z.string().max(5_000).nullable().optional(),
+  importance: quizImportanceSchema,
 });
 /** Draft (hidden from learners) or published (shown), for one quiz. */
 export const quizVisibilitySchema = z.enum(["draft", "published"]);
@@ -155,6 +177,8 @@ export const updateQuizRequestSchema = z.strictObject({
   title: z.string().trim().min(1).max(255).optional(),
   description: z.string().max(2_000).nullable().optional(),
   instructions: z.string().max(5_000).nullable().optional(),
+  /** Quiz metadata, like the title: it changes without a new version. */
+  importance: quizImportanceSchema,
 });
 export const quizOptionInputSchema = z.strictObject({
   id: uuid.optional(),
@@ -172,6 +196,13 @@ export const createQuizQuestionRequestSchema = z.strictObject({
   // Empty for a short answer, which is a free response with no key. The
   // choice types are held to "at least one correct option" by the API.
   options: z.array(quizOptionInputSchema).max(100),
+  importance: quizImportanceSchema,
+  /**
+   * Only for a short answer (the API refuses limits on a choice question).
+   * Omitted: a new short answer gets the default limits, an edited one keeps
+   * its own. Null removes them, so the question takes the legacy limits.
+   */
+  answerLimits: quizAnswerLimitsSchema.nullable().optional(),
 });
 export const createQuizWithQuestionsRequestSchema =
   createQuizRequestSchema.extend({

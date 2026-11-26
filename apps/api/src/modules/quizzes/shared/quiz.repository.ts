@@ -9,6 +9,7 @@ const QUIZ_COLUMNS = [
   "title",
   "description",
   "status",
+  "importance",
 ] as const;
 
 /** Every column of an assignment that a presenter or a rule reads. */
@@ -151,6 +152,7 @@ export async function listQuizSummaries(
       "q.title",
       "q.status",
       "q.updated_at",
+      "q.importance",
       eb
         .selectFrom("quiz_versions as v")
         .select(({ fn }) => fn.countAll<string>().as("count"))
@@ -292,6 +294,7 @@ export async function listQuestions(
       "position",
       "configuration",
       "explanation",
+      "importance",
     ])
     .where("quiz_version_id", "=", versionId)
     .where("deleted_at", "is", null)
@@ -326,7 +329,9 @@ export async function listQuestionsByIds(
       "prompt",
       "points",
       "position",
+      "configuration",
       "explanation",
+      "importance",
     ])
     .where("quiz_version_id", "=", versionId)
     .where("id", "in", ids)

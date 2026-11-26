@@ -12,6 +12,12 @@ import { AppError } from "../../../lib/errors.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import { presentAssignment } from "../shared/quiz.presenters.ts";
 import {
+  assertAnswerLimitsFit,
+  configurationOf,
+  mergeAnswerLimitsIntoConfiguration,
+  shownAnswerLimits,
+} from "../shared/quiz.answer-limits.ts";
+import {
   assertNoLearnerAttempts,
   reachesEveryQuiz,
   requireAcademyId,
@@ -38,6 +44,7 @@ function questionOptions(
 }
 
 function validateQuestionPayload(payload: CreateQuizQuestionRequest) {
+  assertAnswerLimitsFit(payload.questionType, payload.answerLimits);
   if (payload.questionType === "true_false" && payload.options.length !== 2)
     throw new AppError(
       400,
@@ -109,6 +116,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         title: payload.title,
         description: payload.description ?? null,
         status: "draft",
+        importance: payload.importance ?? null,
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -143,8 +151,14 @@ export function createAuthoringService(options: QuizServiceOptions) {
       prompt: question.prompt,
       points: question.points,
       position: question.position ?? position,
-      configuration: {},
+      configuration: mergeAnswerLimitsIntoConfiguration({
+        existing: {},
+        answerLimits: question.answerLimits,
+        questionType: question.questionType,
+        previousType: null,
+      }),
       explanation: question.explanation ?? null,
+      importance: question.importance ?? null,
       created_at: now,
       updated_at: now,
       deleted_at: null,
@@ -170,6 +184,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         title: payload.title,
         description: payload.description ?? null,
         status: "draft",
+        importance: payload.importance ?? null,
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -207,6 +222,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
       updatedAt: row.updated_at.toISOString(),
       questionCount: Number(row.question_count ?? 0),
       publishedVersionCount: Number(row.published_version_count ?? 0),
+      importance: row.importance,
     }));
   }
 
@@ -235,6 +251,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
       title: quiz.title,
       description: quiz.description,
       status: quiz.status,
+      importance: quiz.importance,
       versions: versions.map((version) => ({
         id: version.id,
         versionNumber: version.version_number,
@@ -258,6 +275,11 @@ export function createAuthoringService(options: QuizServiceOptions) {
                   text: option.option_text,
                   isCorrect: option.is_correct,
                 })),
+              importance: question.importance,
+              answerLimits: shownAnswerLimits(
+                question.question_type,
+                configurationOf(question.configuration).answerLimits,
+              ),
             })),
           }
         : null,
@@ -321,6 +343,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
           sourceQuestionId: question.id,
         },
         explanation: question.explanation,
+        importance: question.importance,
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -410,10 +433,16 @@ export function createAuthoringService(options: QuizServiceOptions) {
   ) {
     await requireQuiz(quizId, actor, "quiz.settings.update");
     await database.transaction().execute(async (trx) => {
-      if (payload.title !== undefined || payload.description !== undefined)
+      // Quiz metadata: saved on the quiz itself, never as a new version.
+      if (
+        payload.title !== undefined ||
+        payload.description !== undefined ||
+        payload.importance !== undefined
+      )
         await repo.updateQuiz(trx, quizId, {
           title: payload.title,
           description: payload.description,
+          importance: payload.importance,
         });
       if (payload.instructions !== undefined) {
         const version = await getEditableVersion(trx, quizId);
@@ -443,8 +472,14 @@ export function createAuthoringService(options: QuizServiceOptions) {
         points: payload.points,
         position:
           payload.position ?? (await repo.countQuestions(trx, version.id)),
-        configuration: {},
+        configuration: mergeAnswerLimitsIntoConfiguration({
+          existing: {},
+          answerLimits: payload.answerLimits,
+          questionType: payload.questionType,
+          previousType: null,
+        }),
         explanation: payload.explanation ?? null,
+        importance: payload.importance ?? null,
         created_at: new Date(),
         updated_at: new Date(),
         deleted_at: null,
@@ -495,6 +530,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
             weight: Number(option.weight),
             position: option.position,
           })),
+        answerLimits: payload.answerLimits,
       } as CreateQuizQuestionRequest;
       validateQuestionPayload(next);
       await repo.updateQuestion(trx, editable.question.id, {
@@ -503,6 +539,14 @@ export function createAuthoringService(options: QuizServiceOptions) {
         points: next.points,
         position: next.position,
         explanation: next.explanation,
+        // Omitted (undefined) leaves the stars as they are; null clears them.
+        importance: payload.importance,
+        configuration: mergeAnswerLimitsIntoConfiguration({
+          existing: editable.question.configuration,
+          answerLimits: payload.answerLimits,
+          questionType: next.questionType,
+          previousType: editable.question.question_type,
+        }),
       });
       // Options are rewritten when new ones are sent, and removed when the
       // question is, or has just become, a short answer.

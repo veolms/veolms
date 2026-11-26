@@ -11,6 +11,8 @@ export interface QuizTable {
   title: string;
   description: string | null;
   status: QuizStatus;
+  /** 1 to 5 stars, or null when not rated. */
+  importance: number | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
   deleted_at: Date | null;
@@ -32,6 +34,8 @@ export interface QuizQuestionTable {
   position: number;
   configuration: unknown;
   explanation: string | null;
+  /** 1 to 5 stars, or null when not rated. */
+  importance: number | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
   deleted_at: Date | null;

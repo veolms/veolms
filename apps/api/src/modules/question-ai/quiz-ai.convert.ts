@@ -9,6 +9,7 @@ interface AiQuestion {
   prompt?: unknown;
   explanation?: unknown;
   options?: unknown;
+  importance?: unknown;
 }
 
 const PROMPT_MAX = 5_000;
@@ -17,6 +18,15 @@ const EXPLANATION_MAX = 2_000;
 
 const text = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
+
+/**
+ * The AI's suggested stars: a number is rounded and held to 1 to 5 (the
+ * author can change it); anything else leaves the question unrated.
+ */
+const importance = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value)
+    ? Math.min(5, Math.max(1, Math.round(value)))
+    : null;
 
 /**
  * One AI question as the quiz API takes it, or the reason it cannot be
@@ -87,6 +97,7 @@ export function convertQuestion(
       points: 1,
       position,
       explanation,
+      importance: importance(raw.importance),
       // True/False always in that order, as the editor shows them.
       options: (type === "true_false"
         ? [...options].sort((left) =>
