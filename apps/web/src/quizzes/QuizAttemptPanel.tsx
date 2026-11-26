@@ -61,9 +61,6 @@ function learnerQuizError(error: unknown) {
     : apiError.message;
 }
 
-/** The lesson page shows this while the quiz assignment itself is loading. */
-export { QuizStageMessage };
-
 interface QuizAttemptPanelProps {
   assignmentId: string;
   courseId?: string;
