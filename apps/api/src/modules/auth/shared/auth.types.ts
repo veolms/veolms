@@ -27,6 +27,8 @@ export interface SessionUser {
   phone_no: string | null;
   phone_verified_at: Date | null;
   is_deleted: boolean;
+  /** Set while the account is blocked: no sign-in, no session. */
+  blocked_at?: Date | null;
   mfa_mandatory: boolean;
   roles?: string[];
 }

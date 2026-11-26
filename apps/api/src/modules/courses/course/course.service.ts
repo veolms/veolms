@@ -34,6 +34,7 @@ import {
   type PublicCourseContent,
 } from "../shared/course-content-cache.ts";
 import { AppError } from "../../../lib/errors.ts";
+import { assertUsageAllowed } from "../../../lib/usage-limits.ts";
 import type { AppServices } from "../../../services/index.ts";
 import {
   slugify,
@@ -830,6 +831,7 @@ export function createCourseService({
   ) {
     const data: CreateCourseRequest =
       typeof payload === "string" ? { title: payload } : payload;
+    await assertUsageAllowed("courses", 1);
     const title = data.title;
     // slugify keeps only Latin letters and digits, so a title written entirely
     // in another script (Hindi, Chinese, emoji) slugified to "" — and an

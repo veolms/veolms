@@ -10,6 +10,12 @@
  * in as it would after a code: the account is found by that email or mobile,
  * or made if the site has none yet.
  *
+ * A provider may instead name the exact account to sign in (`userId`), end
+ * the session sooner than usual (`sessionExpiresAt`) and mark it as having
+ * passed its second factor (`secondFactorVerified`): for a short visit the
+ * deployment has already verified someone for, such as its own support
+ * staff opening a site with the owner's permission. No account is made then.
+ *
  * With no provider (a single site, as a self-hosted install is), the
  * hand-over route answers that it does not exist.
  */
@@ -21,6 +27,15 @@ export interface HandedOverPerson {
   phoneNo: string | null;
   /** The name a new account starts with. */
   displayName: string;
+  /**
+   * The account to sign in, by id. It must exist on this site; nothing is
+   * found by email or made. Leave out to find or make one as above.
+   */
+  userId?: string;
+  /** The session ends at this time (only if sooner than the usual length). */
+  sessionExpiresAt?: Date;
+  /** The session starts as having passed its second factor. */
+  secondFactorVerified?: boolean;
 }
 
 export type SignInHandoffProvider = (

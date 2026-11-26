@@ -10,6 +10,7 @@ import {
 import type { Database } from "@veolms/database";
 import type { Kysely, Transaction } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
+import { assertUsageAllowed } from "../../../lib/usage-limits.ts";
 import { evictCachedUserSessions, STUDENT_ROLE } from "../../auth/index.ts";
 import { publishTeamEvent } from "../shared/team.events.ts";
 import type { TeamMailer } from "../shared/team.mailer.ts";
@@ -244,9 +245,11 @@ export function createTeamInvitationsService({
     const roleNames = roles.map((role) => role.name);
     const assignsDirectly =
       isAdmin(actor) || actor.permissions.has("role.assign");
+    const emails = [...new Set(input.emails)];
+    await assertUsageAllowed("team_seats", emails.length);
 
     const results: CreateTeamInvitationsResponse["results"] = [];
-    for (const email of [...new Set(input.emails)]) {
+    for (const email of emails) {
       try {
         const result = await inviteOne(
           actorUserId,

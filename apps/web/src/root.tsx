@@ -37,6 +37,7 @@ import {
 import { QueryProvider } from "./providers/query-provider";
 import { SiteBrandSync, SiteIconLinks } from "./site/SiteBrandSync";
 import { SiteNameSync } from "./site/SiteNameSync";
+import { SiteNotices } from "./site/SiteNotices";
 import { getSiteName } from "./site/siteName";
 import { ReadingModeEffects } from "./reading-mode/ReadingModeEffects";
 import { getSessionPresenceBootstrapScript } from "./store/sessionPresence";
@@ -566,6 +567,7 @@ export default function Root() {
         <AffiliateReferralCapture />
         <PushDeviceRegistration />
         <NotificationTapHandler />
+        <SiteNotices />
         <Outlet />
       </SessionInitializer>
     </QueryProvider>

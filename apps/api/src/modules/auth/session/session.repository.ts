@@ -23,6 +23,8 @@ export async function insertSession(
     userAgent: string | null;
     location?: SessionLocation | null;
     mfaVerified: boolean;
+    /** A hand-over vouched for the second factor (see the column). */
+    secondFactorVouched?: boolean;
     expiresAt: Date;
   },
 ): Promise<void> {
@@ -38,6 +40,7 @@ export async function insertSession(
       location_region: input.location?.region ?? null,
       location_country: input.location?.country ?? null,
       mfa_verified: input.mfaVerified,
+      second_factor_vouched: input.secondFactorVouched ?? false,
       active_sessions_verified_at: null,
       expires_at: input.expiresAt,
     })
@@ -171,6 +174,7 @@ export function findActiveSession(
       "user_id",
       "token_hash",
       "mfa_verified",
+      "second_factor_vouched",
       "revoked_at",
       "expires_at",
       "last_used_at",
@@ -206,6 +210,8 @@ export async function rotateSession(
       location_region: input.location?.region ?? null,
       location_country: input.location?.country ?? null,
       mfa_verified: input.mfaVerified,
+      // A sign-in of its own: nothing is vouched for any more.
+      second_factor_vouched: false,
       active_sessions_verified_at: null,
       expires_at: input.expiresAt,
       last_used_at: now,

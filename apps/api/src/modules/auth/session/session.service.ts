@@ -81,6 +81,15 @@ let flushTimer: ReturnType<typeof setInterval> | null = null;
  * however many sessions it holds. A failed batch is retried by later
  * requests after the interval.
  */
+/** What every sign-in answers a blocked account. */
+export function accountBlockedError(): AppError {
+  return new AppError(
+    403,
+    "ACCOUNT_BLOCKED",
+    "This account is blocked. Contact the site's administrators for help.",
+  );
+}
+
 export function touchSessionInBackground(
   database: Kysely<Database>,
   sessionId: string,
@@ -274,6 +283,11 @@ export function createSessionService({
     },
     /** Pass when already loaded for this user and request; read here otherwise. */
     prerequisites?: SessionPrerequisites,
+    /**
+     * A hand-over may end the session sooner than usual and start it as
+     * having passed its second factor (see `HandedOverPerson`).
+     */
+    options?: { expiresAt?: Date; secondFactorVerified?: boolean },
   ): Promise<EstablishedSession> {
     if (user.is_deleted) {
       throw new AppError(
@@ -281,6 +295,14 @@ export function createSessionService({
         "ACCOUNT_DEACTIVATED",
         "This account has been deactivated.",
       );
+    }
+    // Read here when the caller loaded the account without it.
+    const blockedAt =
+      user.blocked_at !== undefined
+        ? user.blocked_at
+        : await userRepository.findUserBlockedAt(database, user.id);
+    if (blockedAt) {
+      throw accountBlockedError();
     }
 
     // Team access added for this verified email becomes the person's now,
@@ -308,11 +330,23 @@ export function createSessionService({
 
     const token = generateRandomToken();
     const tokenHash = hashToken(token);
-    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-    const mfaVerified = !mfa.mfaRequired;
+    const usualEnd = Date.now() + SESSION_TTL_MS;
+    const expiresAt = new Date(
+      options?.expiresAt && options.expiresAt.getTime() < usualEnd
+        ? options.expiresAt.getTime()
+        : usualEnd,
+    );
+    const vouched = options?.secondFactorVerified === true;
+    const mfaVerified = !mfa.mfaRequired || vouched;
+    // What the person is told: a vouched session needs no second factor.
+    const shownMfa = vouched
+      ? { ...mfa, mfaMandatory: false, mfaRequired: false }
+      : mfa;
 
-    // Check if the client supplied an active, unexpired session belonging to this same user
+    // Check if the client supplied an active, unexpired session belonging to
+    // this same user. A vouched session is always a new one.
     if (
+      !vouched &&
       existingTokenHash &&
       existingSession &&
       existingSession.user_id === user.id
@@ -345,6 +379,7 @@ export function createSessionService({
       userAgent,
       location: request.location ?? null,
       mfaVerified,
+      secondFactorVouched: vouched,
       expiresAt,
     };
 
@@ -358,7 +393,7 @@ export function createSessionService({
         : await platformSettings.maxDevicesPerStudent();
     if (limit === null) {
       await sessionRepository.insertSession(database, newSession);
-      return { token, sessionId, mfa, roles };
+      return { token, sessionId, mfa: shownMfa, roles };
     }
 
     await database.transaction().execute(async (trx) => {
@@ -375,7 +410,7 @@ export function createSessionService({
       await sessionRepository.insertSession(trx, newSession);
     });
 
-    return { token, sessionId, mfa, roles };
+    return { token, sessionId, mfa: shownMfa, roles };
   }
 
   async function completeMfaEnrolment(
@@ -656,15 +691,20 @@ export function createSessionService({
       userRepository.listUserRoleNames(database, session.user_id),
       mfaRepository.findMfaFactorState(database, session.user_id),
     ]);
-    if (!user) {
+    // A blocked account's sessions stop working at once (blocking evicts
+    // the account's cached sessions in every process).
+    if (!user || user.blocked_at) {
       return null;
     }
 
     // Staff skipped by configuration (SKIP_ADMIN_MFA), or a student, who
     // has no two-factor sign-in: a session waiting for its second step
     // counts as complete.
+    // So is a session whose second factor its hand-over vouched for.
     const skipMfa = Boolean(
-      skipsStaffMfa(config.SKIP_ADMIN_MFA, roles) || isTwoFactorOffFor(roles),
+      session.second_factor_vouched ||
+      skipsStaffMfa(config.SKIP_ADMIN_MFA, roles) ||
+      isTwoFactorOffFor(roles),
     );
 
     const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);

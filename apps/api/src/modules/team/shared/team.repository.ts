@@ -1,3 +1,4 @@
+import { siteFeatureSwitch } from "@veolms/config";
 import { sql } from "kysely";
 import type { DatabaseExecutor as Executor } from "@veolms/database";
 import { getUserEffectivePermissions } from "../../authorization/index.ts";
@@ -126,6 +127,9 @@ export async function isFeatureEnabled(
   database: Executor,
   featureKey: string,
 ): Promise<boolean> {
+  // The site's own switch first (see `setFeatureSwitchProvider`).
+  const own = await siteFeatureSwitch(featureKey);
+  if (own !== undefined) return own;
   const row = await database
     .selectFrom("features")
     .select("enabled")

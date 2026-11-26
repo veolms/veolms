@@ -19,6 +19,7 @@ import type {
   VideoQualityLevel,
 } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
+import { assertUsageAllowed } from "../../lib/usage-limits.ts";
 import type { AppServices } from "../../services/index.ts";
 import { ADMIN_ROLE } from "../auth/index.ts";
 import {
@@ -372,6 +373,10 @@ export function createMediaService({
     ownerId: string,
     payload: PresignMediaRequest,
   ) {
+    // A video takes the site's storage (see `setUsageLimitsProvider`).
+    if (payload.type === "video") {
+      await assertUsageAllowed("storage_bytes", payload.fileSize);
+    }
     const mediaId = crypto.randomUUID();
     const isPublic = payload.visibility === "public";
     const storageKey = resolveUploadStorageKey(ownerId, payload, mediaId);
@@ -426,6 +431,7 @@ export function createMediaService({
       );
     }
 
+    await assertUsageAllowed("storage_bytes", payload.fileSize);
     const mediaId = crypto.randomUUID();
     const storageKey = resolveUploadStorageKey(ownerId, payload, mediaId);
     const partSize = resolveMultipartPartSize(payload.fileSize);
