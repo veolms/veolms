@@ -109,6 +109,33 @@ await test("a visitor who is not signed in is nobody, and is refused what needs 
   assert.equal((await visitor.get("/v1/enrollments/courses")).status, 401);
 });
 
+await test("a blocked account cannot sign in and its session stops working; unblocking lets it in again", async () => {
+  const { client, learner, userId } = await signedUpLearner(flow, "blocked");
+  assert.equal(await client.whoAmI(), userId);
+
+  await flow.database
+    .updateTable("users")
+    .set({ blocked_at: new Date(), blocked_reason: "Harassing other learners" })
+    .where("id", "=", userId)
+    .execute();
+  evictCachedUserSessions(userId);
+
+  assert.equal(await client.whoAmI(), null, "the open session stops working");
+  const refused = await flow.visitor().signIn(learner.email);
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.error?.code, "ACCOUNT_BLOCKED");
+
+  await flow.database
+    .updateTable("users")
+    .set({ blocked_at: null, blocked_reason: null })
+    .where("id", "=", userId)
+    .execute();
+  const laptop = flow.visitor();
+  const allowed = await laptop.signIn(learner.email);
+  assert.equal(allowed.status, 200);
+  assert.equal(await laptop.whoAmI(), userId);
+});
+
 await test("a wrong code does not sign anyone in", async () => {
   const { learner } = await signedUpLearner(flow);
   const browser = flow.visitor();
