@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import { BlockList, isIP } from "node:net";
 
+import { isPersonBlocked } from "@veolms/config";
 import type { AcademyBrandResponse } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import { sql, type Kysely } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
+import { accountBlockedError } from "../session/session.service.ts";
 import {
   type AppServices,
   deactivatedAccountSignInEmail,
@@ -243,6 +245,17 @@ export function createOtpService({
     requester: OtpRequester = {},
     options: { signInOnly?: boolean } = {},
   ): Promise<void> {
+    // A person blocked everywhere gets no code, with the answer a blocked
+    // account gets (nothing about whether an account exists).
+    if (
+      await isPersonBlocked(
+        identifierType === "email"
+          ? { email: identifier }
+          : { phone: identifier },
+      )
+    ) {
+      throw accountBlockedError();
+    }
     // A number is answered before anything is sent: no code goes to a
     // number its account never confirmed, and phone sign-in sends nothing
     // to a number without an account. Both get the same answer.

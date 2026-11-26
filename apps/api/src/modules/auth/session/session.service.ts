@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { isIP } from "node:net";
 
+import { isPersonBlocked } from "@veolms/config";
 import { withLocalCommit, type Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
@@ -302,6 +303,10 @@ export function createSessionService({
         ? user.blocked_at
         : await userRepository.findUserBlockedAt(database, user.id);
     if (blockedAt) {
+      throw accountBlockedError();
+    }
+    // Blocked on every site by the deployment (see @veolms/config).
+    if (await isPersonBlocked({ email: user.email, phone: user.phone_no })) {
       throw accountBlockedError();
     }
 

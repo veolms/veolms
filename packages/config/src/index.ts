@@ -1256,4 +1256,5 @@ export * from "./site.ts";
 export * from "./sign-in-handoff.ts";
 export * from "./usage-limits.ts";
 export * from "./site-notices.ts";
+export * from "./person-blocks.ts";
 export * from "./feature-switches.ts";
