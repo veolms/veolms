@@ -13,10 +13,10 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { createCorsMatcher } from "./cors.ts";
 import { AppError, registerErrorHandler } from "./errors.ts";
 import { withReadCopy } from "@veolms/database";
-
 import { capacityThresholds, registerCapacityMonitor } from "./capacity.ts";
 import { registerLoadShedding } from "./load-shedding.ts";
 import { registerOpenApi } from "./openapi.ts";
+import { createSharedRateLimitStore } from "./rate-limit-store.ts";
 import {
   configureCaches,
   invalidateCache,
@@ -367,6 +367,20 @@ export async function createVeoLMSApi<
 
   await app.register(fastifyRateLimit, {
     global: false,
+    // One count for every process and server (rate-limit-store.ts); with
+    // RATE_LIMIT_STORE=memory each process counts on its own.
+    ...(config.RATE_LIMIT_STORE === "database"
+      ? {
+          store: createSharedRateLimitStore({
+            database,
+            onFallback: (error) =>
+              app.log.warn(
+                { err: error },
+                "Rate limits counted in memory: the database did not answer",
+              ),
+          }),
+        }
+      : {}),
     errorResponseBuilder: (_request, context) =>
       new AppError(
         429,

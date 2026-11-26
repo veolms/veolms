@@ -12,6 +12,7 @@ import { createCourseService } from "../../courses/index.ts";
 import { createCommerceContext } from "../shared/commerce.context.ts";
 import { createEnrollmentService } from "./enrollment.service.ts";
 import { createEnrollmentController } from "./enrollment.controller.ts";
+import { perAccount } from "../../../lib/rate-limits.ts";
 
 const enrollmentRoutes: RoutePlugin = async (app, options) => {
   const ctx = createCommerceContext(options);
@@ -76,6 +77,7 @@ const enrollmentRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/enrollments/courses/:courseId",
     {
+      config: { rateLimit: perAccount(10, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "unenrollFromCourse",

@@ -14,6 +14,7 @@ import { createSessionService } from "../../auth/index.ts";
 import { pushAppsFor } from "./push-apps.ts";
 import { createPushDeviceController } from "./push-devices.controller.ts";
 import { createPushDeviceService } from "./push-devices.service.ts";
+import { perAccount } from "../../../lib/rate-limits.ts";
 
 const pushDeviceRoutes: RoutePlugin = async (app, options) => {
   const sessionService = createSessionService({ database: options.database });
@@ -35,6 +36,7 @@ const pushDeviceRoutes: RoutePlugin = async (app, options) => {
   app.put(
     "/me/push-devices",
     {
+      config: { rateLimit: perAccount(20, "1 minute") },
       preHandler: requireAuthenticated,
       schema: {
         operationId: "registerMyPushDevice",
@@ -58,6 +60,7 @@ const pushDeviceRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/me/push-devices/:fid",
     {
+      config: { rateLimit: perAccount(20, "1 minute") },
       preHandler: requireAuthenticated,
       schema: {
         operationId: "removeMyPushDevice",
