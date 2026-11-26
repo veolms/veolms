@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { QUIZ_TEXT_RESPONSE_RAW_MAX } from "./quiz-answer-text.ts";
 
 export const quizStatusSchema = z.enum(["draft", "published", "archived"]);
 export const quizQuestionTypeSchema = z.enum([
@@ -21,12 +22,9 @@ export const quizFeedbackModeSchema = z.enum([
 const uuid = z.uuid();
 const nonNegativeNumber = z.number().finite().nonnegative();
 
-/** The longest answer a learner can type into a short-answer question. */
-export const QUIZ_TEXT_RESPONSE_MAX_LENGTH = 2000;
-
 export const quizResponseValueSchema = z.strictObject({
   selectedOptionIds: z.array(uuid).max(100).default([]),
-  textResponse: z.string().max(QUIZ_TEXT_RESPONSE_MAX_LENGTH).optional(),
+  textResponse: z.string().max(QUIZ_TEXT_RESPONSE_RAW_MAX).optional(),
 });
 export const quizAnswerInputSchema = z.strictObject({
   questionId: uuid,
@@ -278,7 +276,7 @@ export const learnerQuizAttemptSchema = z.strictObject({
     z.string(),
     z.object({
       selectedOptionIds: z.array(uuid).default([]),
-      textResponse: z.string().max(QUIZ_TEXT_RESPONSE_MAX_LENGTH).optional(),
+      textResponse: z.string().max(QUIZ_TEXT_RESPONSE_RAW_MAX).optional(),
     }),
   ),
 });
