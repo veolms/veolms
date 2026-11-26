@@ -2,15 +2,13 @@ import { z } from "zod";
 
 import { errorResponse } from "../../lib/errors.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
-import { createCspReportLog, parseCspReports } from "./csp-reports.ts";
+import { createCspReportsController } from "./csp-reports.controller.ts";
 
 /** Reports are small; a page that trips many rules sends a few KB. */
 const REPORT_BODY_LIMIT = 64 * 1024;
 
 const cspReportsRoutes: RoutePlugin = async (app) => {
-  const record = createCspReportLog((violation) => {
-    app.log.warn({ cspViolation: violation }, "Content Security Policy report");
-  });
+  const controller = createCspReportsController(app.log);
 
   // Browsers post reports as application/csp-report (report-uri) or
   // application/reports+json (Reporting API), never as application/json.
@@ -40,12 +38,7 @@ const cspReportsRoutes: RoutePlugin = async (app) => {
         },
       },
     },
-    async (request, reply) => {
-      for (const violation of parseCspReports(request.body)) {
-        record(violation);
-      }
-      return reply.code(204).send(undefined);
-    },
+    controller.report,
   );
 };
 

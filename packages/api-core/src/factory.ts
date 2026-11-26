@@ -225,8 +225,7 @@ export async function createVeoLMSApi<
 
   // Baseline browser protections on every response. A header a route has set
   // for itself (the download routes do) is left as it is.
-  const isProduction = config.NODE_ENV === "production";
-  app.addHook("onSend", async (_request, reply, payload) => {
+  app.addHook("onSend", async (request, reply, payload) => {
     // The declared content type is the one to use: a response is never
     // re-interpreted as a page or a script.
     if (!reply.hasHeader("x-content-type-options")) {
@@ -256,7 +255,13 @@ export async function createVeoLMSApi<
     if (!reply.hasHeader("cache-control")) {
       reply.header("Cache-Control", "private, no-store");
     }
-    if (isProduction && !reply.hasHeader("strict-transport-security")) {
+    // Whenever the request came over HTTPS (X-Forwarded-Proto from the
+    // proxy). It followed NODE_ENV === "production", but production runs
+    // with NODE_ENV=development on purpose, so the live API sent none.
+    if (
+      request.protocol === "https" &&
+      !reply.hasHeader("strict-transport-security")
+    ) {
       reply.header("Strict-Transport-Security", "max-age=15552000");
     }
     return payload;
