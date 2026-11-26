@@ -21,6 +21,7 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
+import type { CreateQuizQuestionRequest } from "@veolms/contracts";
 
 import { CONTROL_URL, WEB_URL } from "./ports";
 
@@ -156,6 +157,27 @@ export class Academy {
     return callTestServer("POST", "/revocations", {
       userId: learner.userId,
       courseId: course.id,
+    });
+  }
+
+  /**
+   * Staff write a quiz with these questions, publish it and attach it to
+   * lesson N, with the answers shown after submitting. Left out, the title
+   * is "Journey quiz".
+   */
+  createQuiz(
+    course: TestCourse,
+    lessonNumber: number,
+    quiz: {
+      title?: string;
+      importance?: number;
+      questions: CreateQuizQuestionRequest[];
+    },
+  ): Promise<{ quizId: string; assignmentId: string; questionIds: string[] }> {
+    return callTestServer("POST", "/quizzes", {
+      courseId: course.id,
+      lessonId: course.lessons[lessonNumber - 1]?.id,
+      ...quiz,
     });
   }
 

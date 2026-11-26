@@ -1,0 +1,140 @@
+/**
+ * A learner answers a lesson's quiz from the keyboard, with the settings a
+ * new learner has ("Switch number shortcuts" on). On the video the number
+ * keys seek it. While the quiz is open they pick an answer, and neither the
+ * video hidden behind the quiz nor the sidebar takes them. The written
+ * answer's meter counts towards its minimum, and the review puts the missed
+ * answer with the most stars first. Once the quiz is over, a number key
+ * moves through the sidebar again.
+ */
+import {
+  expect,
+  expectVideoToPlay,
+  openLesson,
+  pauseVideo,
+  test,
+  videoPosition,
+} from "./support/test";
+
+test("a learner answers a quiz with the keyboard", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("quizkeys");
+  await academy.giveCourse(learner, course);
+  await academy.createQuiz(course, 2, {
+    importance: 4,
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "Which keyword declares a constant?",
+        points: 1,
+        importance: 2,
+        options: [
+          { text: "var", isCorrect: false },
+          { text: "const", isCorrect: true },
+          { text: "let", isCorrect: false },
+        ],
+      },
+      {
+        questionType: "single_choice",
+        prompt: "What does typeof null return?",
+        points: 1,
+        importance: 5,
+        options: [
+          { text: '"object"', isCorrect: true },
+          { text: '"null"', isCorrect: false },
+          { text: '"undefined"', isCorrect: false },
+        ],
+      },
+      {
+        questionType: "short_answer",
+        prompt: "Explain hoisting in your own words.",
+        points: 1,
+        importance: 3,
+        answerLimits: { minLength: 60, maxLength: 1000 },
+        options: [],
+      },
+    ],
+  });
+
+  const onTheLesson = new RegExp(`/learn/${course.slug}/lecture-2(\\?|$)`, "u");
+  // The heading, not the progress rail's spoken summary ("Question 1 of 3,
+  // 0 answered"), which holds the same words.
+  const questionHeading = (number: number) =>
+    page.getByRole("heading", { name: `Question ${number} of 3` });
+  const option = (name: string) =>
+    page.getByRole("radio", { name, exact: true });
+
+  // With the quiz closed, the video holds the number keys: 5 is half way.
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+  await pauseVideo(page);
+  await page.keyboard.press("5");
+  await expect
+    .poll(() => videoPosition(page), {
+      message: "the video seeks to 6 seconds (±0.5 s)",
+    })
+    .toBeCloseTo(6, 0);
+  await expect(page).toHaveURL(onTheLesson);
+
+  await page
+    .getByRole("button", { name: /^Open quiz for lecture 2:/u })
+    .click();
+  await expect(questionHeading(1)).toBeVisible();
+  const before = await videoPosition(page);
+
+  // 2 picks the second option. The sidebar keeps its page, and the video
+  // behind the quiz does not jump to 20 %.
+  await page.keyboard.press("2");
+  await expect(option("const")).toBeChecked();
+  await expect(page).toHaveURL(onTheLesson);
+  expect(await videoPosition(page)).toBeCloseTo(before, 0);
+
+  // The same once an option was clicked and has the focus.
+  await page.getByText("var", { exact: true }).click();
+  await expect(option("var")).toBeChecked();
+  await page.keyboard.press("2");
+  await expect(option("const")).toBeChecked();
+
+  await page.keyboard.press("Enter");
+  await expect(questionHeading(2)).toBeVisible();
+  await page.keyboard.press("2");
+  await expect(option('"null"')).toBeChecked();
+  await page.keyboard.press("ArrowLeft");
+  await expect(questionHeading(1)).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(questionHeading(2)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(questionHeading(3)).toBeVisible();
+
+  // The meter counts towards the question's minimum of 60 characters.
+  await page.getByPlaceholder("Write your answer here").click();
+  await page.keyboard.type("Hoisting moves declarations up");
+  await expect(page.getByText("30 more characters to go")).toBeVisible();
+  await page.keyboard.type(" to the top of their scope, so");
+  await expect(page.getByText("Enough to submit")).toBeVisible();
+
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Submit your answers?" })
+    .getByRole("button", { name: "Submit quiz" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Answer review" }),
+  ).toBeVisible();
+  // The missed five-star question comes first, ahead of question 1.
+  await expect(
+    page
+      .getByRole("list")
+      .filter({ hasText: "Explain hoisting in your own words." })
+      .getByRole("listitem")
+      .first(),
+  ).toContainText("What does typeof null return?");
+
+  // The attempt is over and the video behind the result holds no claim, so
+  // a bare number moves through the sidebar again.
+  await page.keyboard.press("1");
+  await expect(page).not.toHaveURL(/\/learn\//u);
+});
