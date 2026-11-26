@@ -1,12 +1,18 @@
-import type { QuizResponseValue } from "@veolms/contracts";
+import {
+  answerLimitStatus,
+  LEGACY_ANSWER_LIMITS,
+  type QuizResponseValue,
+} from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely, Transaction } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
+import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
 import { resultScope } from "./attempt.result.ts";
+import { answerIssues, classifyGradedItems } from "./attempt.rules.ts";
 
 type AttemptRow = NonNullable<Awaited<ReturnType<typeof repo.findAttempt>>>;
 
@@ -44,6 +50,15 @@ export function attemptDeadline(
   return new Date(Math.min(...limits.map((value) => value.getTime())));
 }
 
+/** Why a learner's own submit was refused, in the words they see. */
+const REFUSAL_MESSAGES = {
+  ALL_QUESTIONS_REQUIRED: "Answer every Quiz question before submitting.",
+  ANSWER_TOO_LONG:
+    "A written answer is longer than its question allows. Shorten it, then try again.",
+  ANSWER_TOO_SHORT:
+    "Some written answers are shorter than their question asks for. Add a little more, then submit.",
+} as const;
+
 export function isPastDeadline(deadline: Date | null, now: Date, graceMs = 0) {
   return deadline !== null && deadline.getTime() + graceMs <= now.getTime();
 }
@@ -51,7 +66,8 @@ export function isPastDeadline(deadline: Date | null, now: Date, graceMs = 0) {
 /**
  * Grades a locked, in-progress attempt and records the outcome.
  *
- * `requireComplete` is the normal submit: every question must be answered.
+ * `requireComplete` is the normal submit: every question must be answered,
+ * and every written answer must be within its question's limits.
  * Without it the attempt is being closed because time ran out, and whatever
  * the student saved is graded — unanswered questions score zero. An attempt
  * with nothing saved at all is marked "expired" instead of a zero-score fail.
@@ -99,23 +115,60 @@ export async function gradeLockedAttempt(
     const correctOptions = options.filter(
       (option) => option.question_id === question.id && option.is_correct,
     );
+    const answerLimits = shownAnswerLimits(
+      question.question_type,
+      question.answer_limits,
+    );
+    const textResponse = response?.textResponse ?? null;
     const score = gradeQuizQuestion({
       questionType: question.question_type,
       points: Number(question.points),
       selectedOptionIds: response?.selectedOptionIds ?? [],
       correctOptionIds: correctOptions.map((option) => option.id),
-      textResponse: response?.textResponse ?? null,
+      textResponse,
+      answerLimits,
     });
-    return { question, answer, answered: hasQuizAnswer(response), ...score };
+    const limitStatus =
+      question.question_type === "short_answer"
+        ? answerLimitStatus(
+            textResponse ?? "",
+            answerLimits ?? LEGACY_ANSWER_LIMITS,
+          )
+        : null;
+    return {
+      question,
+      answer,
+      answered: hasQuizAnswer(response),
+      limitStatus,
+      ...score,
+    };
   });
 
-  if (requireComplete && graded.some((item) => !item.answered))
+  const decision = classifyGradedItems(
+    graded.map((item) => ({
+      questionId: item.question.id,
+      answered: item.answered,
+      limitStatus: item.limitStatus,
+    })),
+    requireComplete,
+  );
+  if (decision.kind === "refuse") {
+    const { code, questionIds } = decision;
+    // A blank question names no ids, as before; a written answer outside
+    // its limits names each question it is about, for the page to jump to.
     throw new AppError(
       400,
-      "ALL_QUESTIONS_REQUIRED",
-      "Answer every Quiz question before submitting.",
+      code,
+      REFUSAL_MESSAGES[code],
+      code === "ALL_QUESTIONS_REQUIRED"
+        ? undefined
+        : answerIssues(
+            questionIds,
+            code === "ANSWER_TOO_LONG" ? "Too long" : "Too short",
+          ),
     );
-  if (!graded.some((item) => item.answered)) {
+  }
+  if (decision.kind === "expire") {
     const closed = await repo.updateAttempt(trx, attempt.id, {
       status: "expired",
     });

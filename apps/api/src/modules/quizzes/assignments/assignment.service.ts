@@ -361,9 +361,13 @@ export function createAssignmentService(options: QuizServiceOptions) {
     const quizTitles = new Map(
       quizRows.map((quiz) => [quiz.id, quiz.title] as const),
     );
+    const quizImportance = new Map(
+      quizRows.map((quiz) => [quiz.id, quiz.importance] as const),
+    );
     return rows.map((row) => ({
       ...presentAssignment(row),
       quizTitle: quizTitles.get(row.quiz_id) ?? "Quiz",
+      quizImportance: quizImportance.get(row.quiz_id) ?? null,
     }));
   }
 

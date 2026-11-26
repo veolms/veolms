@@ -1,4 +1,5 @@
 import type { QuizResponseValue } from "@veolms/contracts";
+import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion } from "../shared/quiz.grading.ts";
 
 type FeedbackMode = "after_submit" | "after_attempt" | "never";
@@ -23,6 +24,9 @@ interface ResultQuestion {
   points: number;
   prompt?: string;
   explanation?: string | null;
+  importance?: number | null;
+  /** `configuration->'answerLimits'` as stored; read only for a short answer. */
+  answer_limits?: unknown;
 }
 interface ResultOption {
   id: string;
@@ -137,6 +141,10 @@ export function presentAttemptResult(input: {
               selectedOptionIds: selected,
               correctOptionIds: correctOptions.map((option) => option.id),
               textResponse,
+              answerLimits: shownAnswerLimits(
+                question.question_type,
+                question.answer_limits,
+              ),
             });
             return [
               {
@@ -154,6 +162,7 @@ export function presentAttemptResult(input: {
                 explanation: scope.revealAnswers
                   ? (question.explanation ?? null)
                   : null,
+                importance: question.importance ?? null,
               },
             ];
           }),

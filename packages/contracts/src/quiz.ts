@@ -66,6 +66,13 @@ export const learnerQuizQuestionSchema = z.strictObject({
   prompt: z.string().min(1),
   points: nonNegativeNumber,
   options: z.array(quizOptionSchema),
+  importance: quizImportanceSchema,
+  /**
+   * A written answer's shortest and longest length, in characters. Null for
+   * a choice question and for a written answer saved before limits existed
+   * (it allows any answer that is not blank, up to 2000 characters).
+   */
+  answerLimits: quizAnswerLimitsSchema.nullable().optional(),
 });
 export const quizPricingTypeSchema = z.enum(["free", "paid"]);
 
@@ -91,6 +98,7 @@ export const quizAssignmentSchema = z.strictObject({
 });
 export const instructorQuizAssignmentSchema = quizAssignmentSchema.extend({
   quizTitle: z.string().min(1),
+  quizImportance: quizImportanceSchema,
 });
 export const courseQuizAssignmentsResponseSchema = z.array(
   instructorQuizAssignmentSchema,
@@ -335,6 +343,7 @@ export const quizResultSchema = z.strictObject({
         isCorrect: z.boolean(),
         pointsAwarded: nonNegativeNumber,
         explanation: z.string().nullable(),
+        importance: quizImportanceSchema,
       }),
     )
     .optional(),
@@ -370,6 +379,7 @@ export const myQuizAssignmentSchema = z.strictObject({
   latestAttemptStatus: quizAttemptStatusSchema.nullable(),
   bestScore: z.number().nonnegative().nullable(),
   latestPassed: z.boolean().nullable(),
+  quizImportance: quizImportanceSchema,
 });
 export const myQuizAssignmentsResponseSchema = z.strictObject({
   assignments: z.array(myQuizAssignmentSchema),
@@ -453,6 +463,7 @@ export const quizSubmissionQuestionSchema = z.strictObject({
       selected: z.boolean(),
     }),
   ),
+  importance: quizImportanceSchema,
 });
 
 /**
