@@ -21,8 +21,47 @@ const LIMIT_CHARS = 6_000;
 /** Ours, or needed by sign-in: never cleared. */
 const KEEP = [/^veolms/i, /^g_state$/, /^__cf/, /^cf_/];
 
+/** This host and each parent domain (procodrr.com, .procodrr.com, …). */
+function cookieDomains(): string[] {
+  const parts = window.location.hostname.split(".");
+  return parts
+    .map((_, i) => parts.slice(i).join("."))
+    .filter((domain) => domain.includes("."));
+}
+
+function isKept(name: string): boolean {
+  return KEEP.some((keep) => keep.test(name));
+}
+
+/**
+ * With the Cookie Store API (Chrome, Edge) the cookies are read without
+ * blocking: reading `document.cookie` while the page starts is synchronous,
+ * and Chrome lists it as a performance issue (DevTools > Issues).
+ */
+async function clearWithCookieStore(store: CookieStore): Promise<void> {
+  const cookies = await store.getAll();
+  const size = cookies.reduce(
+    (total, cookie) =>
+      total + (cookie.name?.length ?? 0) + (cookie.value?.length ?? 0) + 3,
+    0,
+  );
+  if (size < LIMIT_CHARS) return;
+  const domains = cookieDomains();
+  for (const { name } of cookies) {
+    if (!name || isKept(name)) continue;
+    await store.delete({ name, path: "/" }).catch(() => {});
+    for (const domain of domains) {
+      await store.delete({ name, path: "/", domain }).catch(() => {});
+    }
+  }
+}
+
 export function clearOversizedCookies(): void {
   if (typeof document === "undefined") return;
+  if (typeof cookieStore !== "undefined") {
+    clearWithCookieStore(cookieStore).catch(() => {});
+    return;
+  }
   let cookies: string;
   try {
     cookies = document.cookie;
@@ -30,15 +69,10 @@ export function clearOversizedCookies(): void {
     return;
   }
   if (cookies.length < LIMIT_CHARS) return;
-  const host = window.location.hostname;
-  const parts = host.split(".");
-  // This host and each parent domain (procodrr.com, .procodrr.com, …).
-  const domains = parts
-    .map((_, i) => parts.slice(i).join("."))
-    .filter((domain) => domain.includes("."));
+  const domains = cookieDomains();
   for (const entry of cookies.split("; ")) {
     const name = entry.split("=")[0]?.trim();
-    if (!name || KEEP.some((keep) => keep.test(name))) continue;
+    if (!name || isKept(name)) continue;
     const expired = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
     document.cookie = expired;
     for (const domain of domains) {
