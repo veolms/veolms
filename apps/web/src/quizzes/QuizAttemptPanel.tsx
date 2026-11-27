@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { AnimatePresence, motion, type Variants } from "motion/react";
@@ -165,6 +165,19 @@ export function QuizAttemptPanel({
   const expiryRefreshRef = useRef<string | null>(null);
   // Which way the learner last moved between questions: 1 forward, -1 back.
   const directionRef = useRef(1);
+  // Where the question on screen is drawn: a key that changes the question
+  // checks whether the focus is in there (see goToByKey).
+  const questionAreaRef = useRef<HTMLDivElement>(null);
+  // The question's heading takes the focus when the quiz opens: the button
+  // that opened it is in the lesson list, where Enter would click it again
+  // instead of moving on. After that, only when a key changes the question
+  // while the focus is in the one that leaves (see goToByKey).
+  const headingFocusPendingRef = useRef(true);
+  const takeHeadingFocus = useCallback((heading: HTMLHeadingElement | null) => {
+    if (!heading || !headingFocusPendingRef.current) return;
+    headingFocusPendingRef.current = false;
+    heading.focus({ preventScroll: true });
+  }, []);
   const start = useStartQuizAttempt();
   const {
     error: startError,
@@ -575,6 +588,24 @@ export function QuizAttemptPanel({
       currentQuestionId: attempt.questions[target]?.id ?? question.id,
     });
   };
+  // The question that leaves is removed once it has slid out, and the
+  // focus with it when it was on one of its options, which dropped the
+  // learner back to the top of the page. The new question's heading takes
+  // it instead, and a screen reader says which question this is. Focus
+  // elsewhere (the footer's buttons, the progress rail) stays where it is.
+  const goToByKey = (index: number) => {
+    const target = Math.max(0, Math.min(index, attempt.questions.length - 1));
+    const focused = document.activeElement;
+    if (
+      target !== currentIndex &&
+      (!focused ||
+        focused === document.body ||
+        questionAreaRef.current?.contains(focused))
+    ) {
+      headingFocusPendingRef.current = true;
+    }
+    goTo(target);
+  };
   // An answer over its maximum is not being saved; the learner is told so
   // here, and its meter shows which one and by how much.
   const answerHeldBack =
@@ -633,11 +664,12 @@ export function QuizAttemptPanel({
             clockOffsetMs={clockOffsetMs}
           />
         )}
-        {answerHeldBack ? (
-          <p role="status" className="text-xs text-(--danger)">
-            An answer needs changing.
-          </p>
-        ) : null}
+        {/* Always there, and only its words change: a screen reader may
+            not announce a live region that appears together with its text.
+            Empty, it takes no room in the bar. */}
+        <p role="status" className="text-xs text-(--danger) empty:sr-only">
+          {answerHeldBack ? "An answer needs changing." : ""}
+        </p>
         <QuizStatusChip
           tone={answersUnsaved ? "caution" : "neutral"}
           icon={
@@ -669,7 +701,10 @@ export function QuizAttemptPanel({
       <QuizStageBody className="pt-4 pb-5 sm:pt-7 sm:pb-7">
         {/* Clipped at the sides, with room for the options' focus ring, so
             a question sliding in never widens the page. */}
-        <div className="relative -mx-2 overflow-x-clip px-2">
+        <div
+          ref={questionAreaRef}
+          className="relative -mx-2 overflow-x-clip px-2"
+        >
           <AnimatePresence
             mode="popLayout"
             initial={false}
@@ -694,6 +729,7 @@ export function QuizAttemptPanel({
                 disabled={timeExpired}
                 onToggleOption={setSelected}
                 onTextChange={setTextResponse}
+                headingRef={takeHeadingFocus}
               />
             </motion.div>
           </AnimatePresence>
@@ -756,8 +792,8 @@ export function QuizAttemptPanel({
           const option = question.options[optionIndex];
           if (option) setSelected(option.id);
         }}
-        onNext={() => goTo(currentIndex + 1)}
-        onPrevious={() => goTo(currentIndex - 1)}
+        onNext={() => goToByKey(currentIndex + 1)}
+        onPrevious={() => goToByKey(currentIndex - 1)}
         onSubmit={requestSubmit}
       />
 

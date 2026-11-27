@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { motion } from "motion/react";
 import {
   LEGACY_ANSWER_LIMITS,
@@ -19,6 +20,8 @@ interface QuizQuestionViewProps {
   disabled?: boolean;
   onToggleOption: (optionId: string) => void;
   onTextChange: (value: string) => void;
+  /** The heading, for the panel to move the focus to (QuizAttemptPanel). */
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 const ANSWER_HINT: Record<QuizQuestion["questionType"], string> = {
@@ -47,6 +50,7 @@ export function QuizQuestionView({
   disabled = false,
   onToggleOption,
   onTextChange,
+  headingRef,
 }: QuizQuestionViewProps) {
   const isMultiple = question.questionType === "multiple_choice";
   const promptId = `quiz-question-${question.id}`;
@@ -56,7 +60,12 @@ export function QuizQuestionView({
       <div className="flex items-baseline justify-between gap-3">
         {/* The heading of the question. The question text below can hold
             paragraphs, lists and code, which a heading cannot. */}
-        <h2 className={QUIZ_EYEBROW}>
+        {/* Focused from code only (tabIndex -1), never by Tab. */}
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className={`${QUIZ_EYEBROW} outline-none`}
+        >
           Question {index + 1}
           <span className="font-semibold opacity-70"> of {total}</span>
         </h2>
