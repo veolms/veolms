@@ -87,7 +87,7 @@ async function runWorker() {
 }
 
 function ok<T>(
-  response: { status: number; body: { data?: T; error?: unknown } },
+  response: { status: number; body: { data?: unknown; error?: unknown } },
   status = 200,
 ): T {
   assert.equal(
@@ -397,4 +397,132 @@ test("the academy's signature is uploaded, checked and printed", async () => {
     await admin.delete("/v1/certificates/settings/signature"),
   );
   assert.equal(removed.signature, null);
+});
+
+test("the line under the course title: written from the course's length, or the course's own", async () => {
+  const { courseNoteFromLength } =
+    await import("../../src/modules/certificates/certificates.service.ts");
+  assert.equal(
+    courseNoteFromLength(270 * 3600 + 59),
+    "270+ hours of comprehensive coursework.",
+  );
+  assert.equal(
+    courseNoteFromLength(3600),
+    "1+ hour of comprehensive coursework.",
+  );
+  assert.equal(
+    courseNoteFromLength(25 * 60),
+    "25+ minutes of focused coursework.",
+  );
+  assert.equal(courseNoteFromLength(0), null);
+
+  const course = await certificateCourse(3);
+  const path = `/v1/certificates/admin/courses/${course.id}/settings`;
+  interface Saved {
+    thresholdPercent: number;
+    thresholdSource: string;
+    courseNote: string | null;
+    autoCourseNote: string | null;
+  }
+  const own = ok<Saved>(
+    await admin.put(path, {
+      courseNote:
+        "  270+ hours of comprehensive backend engineering coursework. ",
+    }),
+  );
+  assert.equal(
+    own.courseNote,
+    "270+ hours of comprehensive backend engineering coursework.",
+  );
+  // Setting the share keeps the line; clearing the share keeps it too.
+  ok(await admin.put(path, { thresholdPercent: 80 }));
+  const cleared = ok<Saved>(await admin.put(path, { thresholdPercent: null }));
+  assert.equal(cleared.thresholdSource, "academy");
+  assert.equal(
+    cleared.courseNote,
+    "270+ hours of comprehensive backend engineering coursework.",
+  );
+  const list = ok<Saved>(
+    await admin.get(`/v1/certificates/admin/courses/${course.id}`),
+  );
+  assert.equal(list.courseNote, cleared.courseNote);
+  // An empty line goes back to the one from the course's length.
+  const back = ok<Saved>(await admin.put(path, { courseNote: "" }));
+  assert.equal(back.courseNote, null);
+  const row = await flow.database
+    .selectFrom("course_certificate_settings")
+    .select("course_id")
+    .where("course_id", "=", course.id)
+    .executeTakeFirst();
+  assert.equal(row, undefined, "a row with nothing left is removed");
+  assert.equal(
+    (await admin.put(path, { courseNote: "x".repeat(161) })).status,
+    400,
+  );
+});
+
+test("the badge and the background are uploaded, checked and printed", async () => {
+  async function upload(kind: "badge" | "background", bytes: Buffer) {
+    const presign = ok<{ uploadId: string }>(
+      await admin.post(`/v1/certificates/settings/${kind}/presign`, {
+        contentType: "image/png",
+        fileSize: bytes.length,
+      }),
+    );
+    flow.storage.put(
+      `protected/certificate-${kind}s/${presign.uploadId}.png`,
+      bytes,
+      "image/png",
+    );
+    return await admin.post(`/v1/certificates/settings/${kind}`, {
+      uploadId: presign.uploadId,
+      contentType: "image/png",
+    });
+  }
+
+  // A badge too small to print sharply is refused.
+  assert.equal((await upload("badge", png(200, 200))).status, 400);
+  const badge = ok<{ badge: { contentType: string } | null }>(
+    await upload("badge", png(600, 700)),
+  );
+  assert.equal(badge.badge?.contentType, "image/png");
+
+  // A background must be landscape, in A4's shape.
+  const portrait = await upload("background", png(1700, 2400));
+  assert.equal(portrait.status, 400);
+  assert.match(JSON.stringify(portrait.body.error), /landscape/u);
+  const background = ok<{ background: { contentType: string } | null }>(
+    await upload("background", png(1754, 1240)),
+  );
+  assert.equal(background.background?.contentType, "image/png");
+
+  for (const kind of ["badge", "background"]) {
+    const file = await admin.get(`/v1/certificates/settings/${kind}/file`);
+    assert.equal(file.status, 200, kind);
+  }
+  // The built-in design is drawn with both.
+  const preview = await admin.post(
+    "/v1/certificates/designs/builtin/preview",
+    {},
+  );
+  assert.equal(preview.status, 200);
+
+  // Removing them brings the design's own back.
+  for (const kind of ["badge", "background"] as const) {
+    const removed = ok<Record<string, unknown>>(
+      await admin.delete(`/v1/certificates/settings/${kind}`),
+    );
+    assert.equal(removed[kind], null);
+  }
+  // Learners cannot upload.
+  const { client: learner } = await signedUpLearner(flow, "imagelearner");
+  assert.equal(
+    (
+      await learner.post("/v1/certificates/settings/badge/presign", {
+        contentType: "image/png",
+        fileSize: 1000,
+      })
+    ).status,
+    403,
+  );
 });

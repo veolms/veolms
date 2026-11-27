@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import {
   CERTIFICATE_DESIGN_MIN_IMAGE_SIDE,
   DEFAULT_CERTIFICATE_LAYOUT,
+  CERTIFICATE_IMAGE_RULES,
   type CertificateDesignContentType,
+  type CertificateImageKind,
   type CertificateDesignLayout,
   type CertificateFont,
   type CertificateTextField,
@@ -14,11 +16,16 @@ import { PDFDocument as LibDocument } from "pdf-lib";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 
+import {
+  drawBuiltinCertificate,
+  type CertificateImage,
+} from "./builtin-design.ts";
+
 /**
  * Draws a course certificate as one vector A4-landscape PDF page with
- * pdfkit: the template's fixed design (background, gold chain border, logo,
- * headline, ribbon, labels, signature) and the certificate's own details
- * (name, course line, date, code, verify QR code and address).
+ * pdfkit: the built-in ProCodrr design (builtin-design.ts) with the
+ * certificate's details, or an uploaded sheet with the details placed by
+ * its layout (name, course line, date, code, verify QR code and address).
  *
  * pdfkit rather than pdf-lib: pdf-lib (last release 2021) dropped letters
  * from these fonts when subsetting them; pdfkit draws them correctly
@@ -33,7 +40,10 @@ import QRCode from "qrcode";
 /** Bump `version` when a change would alter certificates already issued. */
 export const CERTIFICATE_TEMPLATE = {
   key: "procodrr-classic",
-  version: 1,
+  // 2: the navy design (26 Nov 2026); 3: the owner's clean background (27 Nov);
+  // 4: the QR code opens /verify/<code> (27 Nov); 5: the QR code and the
+  // verify block are clickable links (27 Nov).
+  version: 5,
 } as const;
 
 export interface CertificateRenderInput {
@@ -48,6 +58,8 @@ export interface CertificateRenderInput {
   verifyUrl: string;
   /** The address as printed under the QR code, without "https://". */
   verifyUrlShort: string;
+  /** The line under the course title (built-in design), or none. */
+  courseNote?: string | null;
 }
 
 const PAGE_WIDTH = 841.89;
@@ -55,6 +67,7 @@ const PAGE_HEIGHT = 595.28;
 
 const FONT_FILES = [
   "Arimo-400.ttf",
+  "DMSerifDisplay-400.ttf",
   "Lobster-400.ttf",
   "Montserrat-500.ttf",
   "Montserrat-600.ttf",
@@ -73,9 +86,25 @@ const NAME_FONTS: readonly FontFile[] = ["Lobster-400.ttf", "Arimo-400.ttf"];
 interface LoadedTemplate {
   fonts: Map<FontFile, Buffer>;
   glyphs: Map<FontFile, fontkit.Font>;
-  background: Buffer;
-  signature: { data: Buffer; width: number; height: number };
-  logoPaths: { d: string; fill: string }[];
+  /** The built-in design's background: artwork only, no text. */
+  sheet: Buffer;
+  /** The default badge: on the default background (JPEG), and transparent. */
+  badgeTile: CertificateImage;
+  badge: CertificateImage;
+  /** Anurag Singh's signature: on the default background, and transparent. */
+  signatureTile: CertificateImage;
+  signature: CertificateImage;
+}
+
+/**
+ * Images uploaded in Platform > Certificates (PNG or JPEG bytes). The
+ * signature is printed on every design that places one; the badge and the
+ * background replace the built-in design's.
+ */
+export interface CertificateUploads {
+  signature?: Uint8Array | null;
+  badge?: Uint8Array | null;
+  background?: Uint8Array | null;
 }
 
 let loaded: LoadedTemplate | null = null;
@@ -89,6 +118,22 @@ function templateFile(...parts: string[]): string {
   );
 }
 
+/**
+ * A template image with its size. The default badge and signature come as
+ * JPEG tiles, each laid on the piece of the default background behind it,
+ * so no transparency has to be embedded (a transparent PNG made each PDF
+ * about 400 KB larger), and as transparent PNGs for uploaded backgrounds.
+ */
+function templateImage(file: string): CertificateImage {
+  const data = fs.readFileSync(templateFile("assets", file));
+  const size = imageSize(
+    data,
+    file.endsWith(".png") ? "image/png" : "image/jpeg",
+  );
+  if (!size) throw new Error(`Certificate asset ${file} cannot be read.`);
+  return { data, ...size };
+}
+
 /** Reads the template's files once per process (or worker thread). */
 function loadTemplate(): LoadedTemplate {
   if (loaded) return loaded;
@@ -99,29 +144,14 @@ function loadTemplate(): LoadedTemplate {
     fonts.set(file, data);
     glyphs.set(file, fontkit.create(data) as fontkit.Font);
   }
-  const signature = fs.readFileSync(templateFile("assets", "signature.png"));
-  const logo = fs.readFileSync(
-    templateFile("assets", "procodrr-logo-dark.svg"),
-    "utf8",
-  );
   loaded = {
     fonts,
     glyphs,
-    background: fs.readFileSync(templateFile("assets", "marble-bg.jpg")),
-    // A PNG's width and height are the first fields of its IHDR chunk.
-    signature: {
-      data: signature,
-      width: signature.readUInt32BE(16),
-      height: signature.readUInt32BE(20),
-    },
-    logoPaths: [
-      ...logo.matchAll(
-        /<path d="([^"]+)"[^>]*?fill="(#[0-9A-Fa-f]{6}|black)"/gu,
-      ),
-    ].map((match) => ({
-      d: match[1]!,
-      fill: match[2] === "black" ? "#2E2E2E" : match[2]!,
-    })),
+    sheet: fs.readFileSync(templateFile("assets", "navy-sheet.jpg")),
+    badgeTile: templateImage("badge-procodrr.jpg"),
+    badge: templateImage("badge-procodrr.png"),
+    signatureTile: templateImage("signature-anurag.jpg"),
+    signature: templateImage("signature-anurag.png"),
   };
   return loaded;
 }
@@ -165,23 +195,6 @@ function wrapWords(doc: Doc, text: string, maxWidth: number): string[] {
   return lines;
 }
 
-/** Writes `text` centred on `centerX` with its baseline at `baseline`. */
-function centered(
-  doc: Doc,
-  text: string,
-  centerX: number,
-  baseline: number,
-  characterSpacing = 0,
-): number {
-  const width = doc.widthOfString(text, { characterSpacing });
-  doc.text(text, centerX - width / 2, baseline, {
-    baseline: "alphabetic",
-    lineBreak: false,
-    characterSpacing,
-  });
-  return width;
-}
-
 function formatIssuedOn(issuedOn: string): string {
   const [year, month, day] = issuedOn.split("-").map(Number);
   return new Intl.DateTimeFormat("en-US", {
@@ -190,134 +203,6 @@ function formatIssuedOn(issuedOn: string): string {
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(Date.UTC(year!, month! - 1, day!)));
-}
-
-function drawDesign(doc: Doc, template: LoadedTemplate) {
-  const W = PAGE_WIDTH;
-  const H = PAGE_HEIGHT;
-  doc.image(template.background, 0, 0, { width: W, height: H });
-
-  // Gold chain border: two sine strands per edge, crossing every ~15.6 pt.
-  const border = { left: 17, right: W - 17, top: 35.5, bottom: H - 36.5 };
-  const amplitude = 5.2;
-  const eyeLength = 15.6;
-  doc.save().lineWidth(0.95).strokeColor("#C59A2E").lineCap("round");
-  const edges: [number, number, number, number][] = [
-    [border.left, border.top, border.right, border.top],
-    [border.right, border.top, border.right, border.bottom],
-    [border.right, border.bottom, border.left, border.bottom],
-    [border.left, border.bottom, border.left, border.top],
-  ];
-  for (const [x0, y0, x1, y1] of edges) {
-    const length = Math.hypot(x1 - x0, y1 - y0);
-    const eyes = Math.round(length / eyeLength);
-    const eye = length / eyes;
-    const ux = (x1 - x0) / length;
-    const uy = (y1 - y0) / length;
-    for (const side of [1, -1]) {
-      const steps = eyes * 14;
-      for (let step = 0; step <= steps; step += 1) {
-        const t = (step / steps) * length;
-        const offset = side * amplitude * Math.sin((Math.PI * t) / eye);
-        const x = x0 + ux * t - uy * offset;
-        const y = y0 + uy * t + ux * offset;
-        if (step === 0) doc.moveTo(x, y);
-        else doc.lineTo(x, y);
-      }
-      doc.stroke();
-    }
-  }
-  for (const [x, y, dx, dy] of [
-    [border.left, border.top, -1, -1],
-    [border.right, border.top, 1, -1],
-    [border.right, border.bottom, 1, 1],
-    [border.left, border.bottom, -1, 1],
-  ] as const) {
-    doc.circle(x + dx * 3.2, y + dy * 3.2, 4.2).stroke();
-  }
-  doc.restore();
-
-  // Logo, drawn from the web app's vector logo, and its tagline.
-  const logoWidth = 124;
-  doc
-    .save()
-    .translate(W / 2 - logoWidth / 2 - 2, 47)
-    .scale(logoWidth / 660);
-  for (const path of template.logoPaths) doc.path(path.d).fill(path.fill);
-  doc.restore();
-  doc.font("Montserrat-600.ttf").fontSize(6.6).fillColor("#2B2B2B");
-  const taglineWidth = centered(doc, "CODE LIKE A PRO", W / 2, 90, 0.35);
-  doc.save().lineWidth(0.7).strokeColor("#2B2B2B");
-  doc
-    .moveTo(W / 2 - taglineWidth / 2 - 30, 87.6)
-    .lineTo(W / 2 - taglineWidth / 2 - 6, 87.6)
-    .stroke();
-  doc
-    .moveTo(W / 2 + taglineWidth / 2 + 6, 87.6)
-    .lineTo(W / 2 + taglineWidth / 2 + 30, 87.6)
-    .stroke();
-  doc.restore();
-
-  doc.font("Oswald-700.ttf").fontSize(100);
-  doc
-    .fontSize((258 / doc.widthOfString("CERTIFICATE")) * 100)
-    .fillColor("#0B0B0B");
-  centered(doc, "CERTIFICATE", W / 2, 218.5);
-
-  // Ribbon: tails behind the band, their folds, then the band.
-  const x0 = 327.8;
-  const x1 = 513.5;
-  const y0 = 233.6;
-  const y1 = 254;
-  const drop = 14;
-  const tail = 50;
-  doc
-    .polygon(
-      [x0 + 33, y0 + 7],
-      [x0 + 33 - tail - 2, y0 + 7],
-      [x0 - 10, y0 + 17],
-      [x0 + 33 - tail - 6, y1 + drop],
-      [x0 + 33, y1 + drop],
-    )
-    .fill("#A77A16");
-  doc
-    .polygon(
-      [x1 - 33, y0 + 7],
-      [x1 - 33 + tail + 2, y0 + 7],
-      [x1 + 10, y0 + 17],
-      [x1 - 33 + tail + 6, y1 + drop],
-      [x1 - 33, y1 + drop],
-    )
-    .fill("#A77A16");
-  doc
-    .polygon([x0 + 33, y1], [x0 + 33, y1 + drop], [x0 + 21, y1])
-    .fill("#7E5A0E");
-  doc
-    .polygon([x1 - 33, y1], [x1 - 33, y1 + drop], [x1 - 21, y1])
-    .fill("#7E5A0E");
-  const sheen = doc.linearGradient(0, y0, 0, y1);
-  sheen.stop(0, "#C99D30").stop(1, "#B4851B");
-  doc.rect(x0, y0, x1 - x0, y1 - y0).fill(sheen);
-  doc.font("Montserrat-500.ttf").fontSize(10.4).fillColor("#FFFFFF");
-  centered(doc, "FOR COMPLETION", W / 2 + 1.3, 247.6, 2.6);
-
-  doc.font(BODY_FONT).fontSize(11.2).fillColor("#5F6368");
-  centered(doc, "THE CERTIFICATE IS PROUDLY PRESENTED TO", W / 2, 308, 0.45);
-
-  // Signature (left) and date (right) blocks.
-  const ruleY = 529.3;
-  const signatureRule = [61.5, 214.4] as const;
-  const dateRule = [627.6, 779.9] as const;
-  // The signature itself is a layout field (drawFields): the academy's
-  // uploaded one, or the bundled one on this design.
-  doc.save().lineWidth(1.9).strokeColor("#C9CCD1").dash(5, { space: 1.6 });
-  for (const [a, b] of [signatureRule, dateRule]) {
-    doc.moveTo(a, ruleY).lineTo(b, ruleY).stroke();
-  }
-  doc.undash().restore();
-  doc.font(BODY_FONT).fontSize(9.6).fillColor("#6B6B6B");
-  centered(doc, "Signature", (signatureRule[0] + signatureRule[1]) / 2, 544.5);
-  centered(doc, "Date", (dateRule[0] + dateRule[1]) / 2, 544.5);
 }
 
 /** The pdfkit font each layout font uses. */
@@ -516,8 +401,31 @@ function drawFields(
       }
     }
     doc.fill(layout.qr.color);
+    // Clicking the QR code opens the certificate's page.
+    doc.link(left, top, side, side, input.verifyUrl);
   }
-  single(layout.verifyText, `Verify at ${input.verifyUrlShort}`);
+  const verifyText = layout.verifyText;
+  const verifyLine = `Verify at ${input.verifyUrlShort}`;
+  if (verifyText.enabled) {
+    single(verifyText, verifyLine);
+    // The line is a link to the same page.
+    const lineWidth = doc.widthOfString(verifyLine);
+    const lineHeight = doc.currentLineHeight();
+    const x = verifyText.x * width;
+    const left =
+      verifyText.align === "center"
+        ? x - lineWidth / 2
+        : verifyText.align === "right"
+          ? x - lineWidth
+          : x;
+    doc.link(
+      left,
+      verifyText.y * height - lineHeight * 0.85,
+      lineWidth,
+      lineHeight * 1.1,
+      input.verifyUrl,
+    );
+  }
 
   // Signature: centred on x, its bottom edge on y.
   const place = layout.signature;
@@ -540,7 +448,10 @@ interface SignatureImage {
 }
 
 /** An uploaded signature's pixels and size, or null if it is not a PNG/JPEG. */
-function signatureImage(bytes: Uint8Array | null | undefined) {
+/** An uploaded PNG or JPEG with its size, or null when it is neither. */
+function uploadedImage(
+  bytes: Uint8Array | null | undefined,
+): CertificateImage | null {
   if (!bytes || bytes.length < 24) return null;
   const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const isPng = data[0] === 0x89 && data[1] === 0x50;
@@ -553,29 +464,47 @@ function signatureImage(bytes: Uint8Array | null | undefined) {
 }
 
 /**
- * Checks an uploaded signature can be printed: a PNG or JPEG at least
- * `minWidth` pixels wide that pdfkit can draw.
+ * Checks an image uploaded in Platform > Certificates can be printed: a PNG
+ * or JPEG of the kind's least width (a background also landscape, near
+ * A4's shape) that a certificate can be drawn with.
  */
-export async function inspectSignature(
+export async function inspectCertificateImage(
   bytes: Uint8Array,
-  minWidth: number,
+  kind: CertificateImageKind,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const image = signatureImage(bytes);
-  if (!image)
-    return { ok: false, reason: "The signature must be a PNG or JPEG." };
-  if (image.width < minWidth) {
+  const rules = CERTIFICATE_IMAGE_RULES[kind];
+  const image = uploadedImage(bytes);
+  if (!image) {
+    return { ok: false, reason: `The ${rules.label} must be a PNG or JPEG.` };
+  }
+  if (image.width < rules.minWidth) {
     return {
       ok: false,
-      reason: `The signature is too small to print sharply. Use one at least ${minWidth} pixels wide.`,
+      reason: `The ${rules.label} is too small to print sharply. Use one at least ${rules.minWidth} pixels wide.`,
     };
   }
+  if (kind === "background") {
+    const ratio = image.width / image.height;
+    if (ratio < 1.3 || ratio > 1.55) {
+      return {
+        ok: false,
+        reason:
+          "The background must be landscape, in A4's shape (about 1.41 times as wide as it is tall, like 3508 × 2480 pixels).",
+      };
+    }
+  }
   try {
-    await renderCertificatePdf(SAMPLE_CERTIFICATE, { kind: "builtin" }, bytes);
+    await renderCertificatePdf(
+      SAMPLE_CERTIFICATE,
+      { kind: "builtin" },
+      {
+        [kind]: bytes,
+      },
+    );
   } catch {
     return {
       ok: false,
-      reason:
-        "This image could not be drawn. Save it again as a standard PNG (transparent background) or JPEG.",
+      reason: `This ${rules.label} could not be drawn. Save it again as a standard PNG (transparent background) or JPEG.`,
     };
   }
   return { ok: true };
@@ -631,23 +560,30 @@ async function pdfkitPage(
 export async function renderCertificatePdf(
   input: CertificateRenderInput,
   design: CertificateRenderDesign = { kind: "builtin" },
-  /** The academy's uploaded signature (PNG/JPEG), if any. */
-  signature?: Uint8Array | null,
+  /** The academy's uploaded images, if any. */
+  uploads: CertificateUploads = {},
 ): Promise<Buffer> {
   const info = pdfInfo(input);
-  const uploaded = signatureImage(signature);
+  const uploaded = uploadedImage(uploads.signature);
   if (design.kind === "builtin") {
     return await pdfkitPage(PAGE_WIDTH, PAGE_HEIGHT, info, (doc, template) => {
-      drawDesign(doc, template);
-      drawFields(
+      // The finalised design, with the certificate's details on it.
+      drawBuiltinCertificate(
         doc,
-        template,
+        {
+          sheet: template.sheet,
+          badgeTile: template.badgeTile,
+          badge: template.badge,
+          signatureTile: template.signatureTile,
+          signature: template.signature,
+          covers: (font, text) => fontCovers(template, font as FontFile, text),
+        },
         input,
-        DEFAULT_CERTIFICATE_LAYOUT,
-        PAGE_WIDTH,
-        PAGE_HEIGHT,
-        // Without an uploaded signature, the design's own.
-        uploaded ?? template.signature,
+        {
+          signature: uploaded,
+          badge: uploadedImage(uploads.badge),
+          background: uploadedImage(uploads.background),
+        },
       );
     });
   }
@@ -712,8 +648,9 @@ export const SAMPLE_CERTIFICATE: CertificateRenderInput = {
   issuedOn: "2026-11-26",
   issuedAt: new Date("2026-11-26T10:00:00Z"),
   displayCode: "7P5S-1588-Z9M0-4ASG",
-  verifyUrl: "https://example.com/certificate/7P5S1588Z9M04ASG",
-  verifyUrlShort: "example.com/certificate/7P5S-1588-Z9M0-4ASG",
+  verifyUrl: "https://example.com/verify/7P5S1588Z9M04ASG",
+  verifyUrlShort: "example.com/verify/7P5S-1588-Z9M0-4ASG",
+  courseNote: "42+ hours of comprehensive coursework.",
 };
 
 /**

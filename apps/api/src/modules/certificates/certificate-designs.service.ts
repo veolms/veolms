@@ -21,9 +21,11 @@ import { sql, type Kysely } from "kysely";
 import { AppError } from "../../lib/errors.ts";
 import * as repository from "./certificate-designs.repository.ts";
 import {
+  CERTIFICATE_TEMPLATE,
   SAMPLE_CERTIFICATE,
   inspectCertificateDesign,
   type CertificateRenderDesign,
+  type CertificateUploads,
 } from "./render/certificate-pdf.ts";
 import type { CertificateRenderPool } from "./render/certificate-render-pool.ts";
 
@@ -96,14 +98,14 @@ export function createCertificateDesignsService({
   storage,
   renderPool,
   logger,
-  signatureBytes = async () => null,
+  uploads = async () => ({}),
 }: {
   database: Kysely<Database>;
   storage: S3StorageService;
   renderPool?: CertificateRenderPool;
   logger?: FastifyBaseLogger;
-  /** The academy's uploaded signature, for previews. */
-  signatureBytes?: () => Promise<Buffer | null>;
+  /** The academy's uploaded signature, badge and background, for previews. */
+  uploads?: () => Promise<CertificateUploads>;
 }) {
   function present(row: repository.CertificateDesignRow): CertificateDesign {
     return {
@@ -124,7 +126,7 @@ export function createCertificateDesignsService({
   function builtin(isActive: boolean): CertificateDesign {
     return {
       id: BUILTIN_CERTIFICATE_DESIGN_ID,
-      name: "ProCodrr classic (built in)",
+      name: "ProCodrr (built in)",
       kind: "builtin",
       contentType: null,
       fileSize: null,
@@ -375,14 +377,14 @@ export function createCertificateDesignsService({
       return renderPool.render(
         SAMPLE_CERTIFICATE,
         { kind: "builtin" },
-        await signatureBytes(),
+        await uploads(),
       );
     }
     const row = await requireDesign(id);
     return renderPool.render(
       SAMPLE_CERTIFICATE,
       await renderDesignOf(row, layout),
-      await signatureBytes(),
+      await uploads(),
     );
   }
 
@@ -399,7 +401,9 @@ export function createCertificateDesignsService({
     if (!row) {
       return {
         id: null,
-        version: BUILTIN_CERTIFICATE_DESIGN_ID,
+        // The template version, so downloads cached before a new built-in
+        // design are drawn again.
+        version: `${BUILTIN_CERTIFICATE_DESIGN_ID}.${CERTIFICATE_TEMPLATE.version}`,
         design: { kind: "builtin" },
       };
     }

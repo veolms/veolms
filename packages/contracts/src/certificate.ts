@@ -5,7 +5,7 @@ import { z } from "zod";
  * threshold (90% unless the course asks for another) unlocks a certificate,
  * confirms the name to print and claims it. The certificate is a snapshot:
  * later course or name changes do not alter it. Anyone can check it at
- * `/certificate/<code>`.
+ * `/verify/<code>`.
  */
 
 /** Crockford base32: digits and capitals without I, L, O and U. */
@@ -157,7 +157,7 @@ export type CourseCertificateStatus = z.output<
 >;
 
 /**
- * What anyone may see at `/certificate/<code>`. Never the learner's email,
+ * What anyone may see at `/verify/<code>`. Never the learner's email,
  * progress, scores or payment. `recipientName` is null when the learner's
  * account was deleted.
  */
@@ -208,10 +208,16 @@ export type CourseCertificatesQuery = z.input<
   typeof courseCertificatesQuerySchema
 >;
 
+export const CERTIFICATE_COURSE_NOTE_MAX_LENGTH = 160;
+
 export const courseCertificatesResponseSchema = z.object({
   thresholdPercent: z.number().int(),
   /** Whether the course sets its own share, or uses the academy's. */
   thresholdSource: z.enum(["course", "academy"]),
+  /** The course's own line under its title on the certificate, or null. */
+  courseNote: z.string().nullable(),
+  /** The line written from the course's length, used without its own. */
+  autoCourseNote: z.string().nullable(),
   issuedCount: z.number().int(),
   items: z.array(staffCertificateSchema),
   nextCursor: z.string().nullable(),
@@ -227,7 +233,21 @@ export const updateCourseCertificateSettingsRequestSchema = z.object({
     .int()
     .min(CERTIFICATE_MIN_THRESHOLD_PERCENT)
     .max(100)
-    .nullable(),
+    .nullable()
+    .optional(),
+  /**
+   * The line under the course title on the certificate. Null or empty:
+   * written from the course's length.
+   */
+  courseNote: z
+    .string()
+    .trim()
+    .max(CERTIFICATE_COURSE_NOTE_MAX_LENGTH)
+    .nullable()
+    .optional()
+    .transform((value) =>
+      value ? value : value === undefined ? undefined : null,
+    ),
 });
 export type UpdateCourseCertificateSettingsRequest = z.input<
   typeof updateCourseCertificateSettingsRequestSchema
@@ -236,6 +256,8 @@ export type UpdateCourseCertificateSettingsRequest = z.input<
 export const courseCertificateSettingsSchema = z.object({
   thresholdPercent: z.number().int(),
   thresholdSource: z.enum(["course", "academy"]),
+  courseNote: z.string().nullable(),
+  autoCourseNote: z.string().nullable(),
 });
 export type CourseCertificateSettings = z.output<
   typeof courseCertificateSettingsSchema
@@ -247,6 +269,39 @@ export const revokeCertificateRequestSchema = z.object({
 export type RevokeCertificateRequest = z.input<
   typeof revokeCertificateRequestSchema
 >;
+
+/** An image uploaded in Platform > Certificates. */
+const certificateImageSchema = z.object({
+  contentType: z.enum(["image/png", "image/jpeg"]),
+  updatedAt: z.iso.datetime(),
+});
+
+/**
+ * The images the built-in certificate takes from Platform > Certificates:
+ * the signature, the badge (seal) and the background. Each replaces the
+ * design's own; removing it brings the design's back.
+ */
+export const CERTIFICATE_IMAGE_KINDS = [
+  "signature",
+  "badge",
+  "background",
+] as const;
+export const certificateImageKindSchema = z.enum(CERTIFICATE_IMAGE_KINDS);
+export type CertificateImageKind = z.output<typeof certificateImageKindSchema>;
+
+/** What each kind of image must be: its size limit and least width. */
+export const CERTIFICATE_IMAGE_RULES: Record<
+  CertificateImageKind,
+  { maxBytes: number; minWidth: number; label: string }
+> = {
+  signature: { maxBytes: 2 * 1024 * 1024, minWidth: 300, label: "signature" },
+  badge: { maxBytes: 5 * 1024 * 1024, minWidth: 400, label: "badge" },
+  background: {
+    maxBytes: 10 * 1024 * 1024,
+    minWidth: 1600,
+    label: "background",
+  },
+};
 
 /**
  * The academy's certificate settings (Platform > Certificates), for staff
@@ -261,12 +316,11 @@ export const certificateAcademySettingsSchema = z.object({
    */
   autoIssue: z.boolean(),
   /** The uploaded signature printed on certificates, or none. */
-  signature: z
-    .object({
-      contentType: z.enum(["image/png", "image/jpeg"]),
-      updatedAt: z.iso.datetime(),
-    })
-    .nullable(),
+  signature: certificateImageSchema.nullable(),
+  /** The uploaded badge (in place of the built-in design's), or none. */
+  badge: certificateImageSchema.nullable(),
+  /** The uploaded background (of the built-in design), or none. */
+  background: certificateImageSchema.nullable(),
 });
 export type CertificateAcademySettings = z.output<
   typeof certificateAcademySettingsSchema
@@ -290,13 +344,14 @@ export const CERTIFICATE_SIGNATURE_MIN_WIDTH = 300;
 
 export const certificateSignaturePresignRequestSchema = z.strictObject({
   contentType: z.enum(["image/png", "image/jpeg"]),
+  /** Checked against the kind's own limit by the API. */
   fileSize: z
     .number()
     .int()
     .positive()
     .max(
-      CERTIFICATE_SIGNATURE_MAX_BYTES,
-      "The signature must be 2 MB or smaller",
+      CERTIFICATE_IMAGE_RULES.background.maxBytes,
+      "The image must be 10 MB or smaller",
     ),
 });
 export type CertificateSignaturePresignRequest = z.input<

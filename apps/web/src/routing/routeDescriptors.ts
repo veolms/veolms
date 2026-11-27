@@ -497,7 +497,22 @@ export const routeDescriptors = {
     title: "Certificates",
     description: "The certificates you have earned.",
   },
+  "certificate-lookup": {
+    kind: "shell",
+    page: "extension",
+    title: "Verify a certificate",
+    description:
+      "Enter a certificate ID to check who earned it and whether it is valid.",
+  },
   "certificate-verify": {
+    kind: "shell",
+    page: "extension",
+    title: "Certificate",
+    description:
+      "Check a course certificate: who earned it, and whether it is valid.",
+  },
+  // `/certificate/<code>`, the old address: sends people on to /verify/<code>.
+  "certificate-legacy": {
     kind: "shell",
     page: "extension",
     title: "Certificate",
@@ -627,6 +642,7 @@ const canonicalPathsByRouteId = {
   "platform-general": "/platform/general",
   "platform-ai": "/platform/ai",
   "platform-certificates": "/platform/certificates",
+  "platform-legal": "/platform/legal",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
   "course-create": "/courses/create",
@@ -813,6 +829,12 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "certificate-verify") {
+    return /^\/verify\/[0-9A-Za-z-]{16,40}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "certificate-legacy") {
     return /^\/certificate\/[0-9A-Za-z-]{16,40}$/.test(normalizedPath)
       ? routeId
       : "home-fallback";

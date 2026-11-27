@@ -3,7 +3,7 @@
 A learner who finishes a course's share of lessons gets its certificate, in
 their profile name: issued and emailed automatically, or claimed by them
 when the academy turns that off. Staff can also issue one by hand. Anyone can check a certificate at
-`/certificate/<code>`; the QR code on every PDF opens that page.
+`/verify/<code>`; the QR code on every PDF opens that page.
 
 ## Rules
 
@@ -60,27 +60,54 @@ when the academy turns that off. Staff can also issue one by hand. Anyone can ch
 
 ## PDF
 
-- `render/certificate-pdf.ts` draws the whole A4-landscape page in vector with
-  pdfkit, from `templates/procodrr-classic/`. That folder holds the fonts
-  (SIL OFL, licences beside them), the marble background, the signature and
-  the logo.
+- The built-in design (`render/builtin-design.ts`, template version 3) is
+  ProCodrr's navy certificate (finalised 26-27 Nov 2026):
+  - its background (`assets/navy-sheet.jpg`, the owner's 16:9 artwork made
+    A4 by adding rows only in plain navy above and below the wave) is
+    artwork only (navy, frame, wave; no text);
+  - every word is drawn by pdfkit: the fixed text ("Certificate of
+    Completion" and its gold rule, "AWARDED TO", "In recognition of
+    successful completion of", the signature's gold rule, "ANURAG SINGH",
+    "Founder & Instructor") and the certificate's details (name, course and
+    its line, issue date, QR code, "Verify Certificate", `<site>/verify`,
+    the certificate ID). Ligatures are off so the text reads correctly when
+    searched or copied;
+  - the badge and Anurag Singh's signature are the owner's images. Without
+    uploads they are drawn as JPEG tiles laid on the default background
+    (`badge-procodrr.jpg`, `signature-anurag.jpg`: no transparency to
+    embed, about 490 KB a PDF); on an uploaded background their transparent
+    PNGs are used.
+- Platform > Certificates takes three images (`/certificates/settings/{signature,badge,background}`):
+  - signature: PNG/JPEG, 300 px wide or more, 2 MB at most (white ink for
+    the navy design); printed on the built-in design and on uploaded designs
+    whose layout places it;
+  - badge: 400 px wide or more, 5 MB at most; fitted into the seal's place;
+  - background: 1600 px wide or more, 10 MB at most, landscape near A4's
+    shape (1.3 to 1.55 wide per tall); it covers the page, artwork only.
+    Removing one brings the design's own back. Each is checked by drawing a
+    certificate with it before it is saved.
+- `/verify` (web, public) is where the printed ID is typed; it opens
+  `/verify/<code>`.
+- Uploaded designs are drawn by `render/certificate-pdf.ts` from their
+  layout. Fonts live in `templates/procodrr-classic/fonts/` (SIL OFL,
+  licences beside them).
 - Nothing is stored. Each download draws the page again from the snapshot,
   in one background thread per API process (`render/certificate-render-pool.ts`):
   - about 90 ms of CPU per page;
   - at most 20 waiting before a 503;
   - a 15 s timeout;
   - the thread stops after 5 idle minutes.
-- The same snapshot gives the same file (`CreationDate` is the issue time),
-  and the ETag is code, revision and template version.
-- Bump `CERTIFICATE_TEMPLATE.version` for any change that would alter
-  certificates already issued. Keep old template folders while certificates
-  use them.
+- The download ETag is code, revision, the design version (for the
+  built-in design, the template version), the uploads' version and the
+  course line, so any change is drawn again.
+- Bump `CERTIFICATE_TEMPLATE.version` for any change that alters the
+  built-in design.
 
 ## Link previews
 
 `apps/web/cloudflare/certificate-meta.js`, in the website Worker, writes a
 certificate's title and description into the app shell for
-`/certificate/<code>`. LinkedIn, WhatsApp and X then show who completed which
+`/verify/<code>`. LinkedIn, WhatsApp and X then show who completed which
 course. It needs the Worker's `LINKS_API_URL`.
 
 ## Settings
