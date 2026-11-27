@@ -1,5 +1,5 @@
 import type { LessonPracticeMarks } from "../coding-practice/learner/useLessonPractice";
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import type { RefObject } from "react";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
@@ -10,6 +10,13 @@ import { CurriculumLessonCard } from "./CurriculumLessonCard";
 import { useLessonHoverPreload } from "./useLessonHoverPreload";
 
 const LESSON_PROGRESS_COMPLETE_THRESHOLD = 99.5;
+
+/** Which lessons have notes, which lesson's notes are open, and opening them. */
+export interface LessonNotesMarks {
+  hasNotes: (lessonNumber: number) => boolean;
+  activeLesson: number | null;
+  onOpen: (lessonNumber: number) => void;
+}
 
 interface CurriculumLessonButtonProps {
   lesson: Lesson;
@@ -137,6 +144,8 @@ interface CurriculumLessonRowsProps {
   activeQuizLesson?: number | null;
   onOpenLessonQuiz?: (lessonNumber: number) => void;
   lessonPractice?: LessonPracticeMarks;
+  /** Lessons with published notes, and opening them. */
+  lessonNotes?: LessonNotesMarks;
   portalContainer?: RefObject<HTMLElement | null>;
 }
 
@@ -233,6 +242,19 @@ interface CurriculumLessonProps {
 function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
   const number = lesson[0];
   const isActive = rows.selectedLesson === number;
+  const lessonNotes = rows.lessonNotes;
+  const hasNotes = lessonNotes?.hasNotes(number) ?? false;
+  const notesActive = lessonNotes?.activeLesson === number;
+  const openNotes = lessonNotes?.onOpen;
+  // Kept the same object while nothing about it changes, so the card (a
+  // memo) is not drawn again on every render of the list.
+  const notes = useMemo(
+    () =>
+      hasNotes && openNotes
+        ? { active: notesActive, onOpen: () => openNotes(number) }
+        : null,
+    [hasNotes, notesActive, openNotes, number],
+  );
   const shared = {
     lesson,
     displayNumber: number - (rows.lessonNumberBase ?? 0),
@@ -257,8 +279,7 @@ function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
       isLocked={rows.lockedLessonNumbers?.has(number) ?? false}
       resources={rows.lessonResources?.get(number)}
       resourceCourseKey={rows.resourceCourseKey}
-      // Lesson notes arrive with Part C.
-      notes={null}
+      notes={notes}
       hasQuiz={rows.quizLessonNumbers?.has(number) ?? false}
       quizActive={rows.activeQuizLesson === number}
       onOpenQuiz={rows.onOpenLessonQuiz}

@@ -1,5 +1,6 @@
 import "./learning-feature.css";
 import "./learning-split-layout.css";
+import type { LessonNotesMarks } from "./CurriculumLessonRows";
 import {
   lazy,
   Suspense,
@@ -265,6 +266,7 @@ export function LearningWorkspace({
     courseQuizAssignments,
     setActiveLessonView,
     hasLessonQuiz,
+    hasLessonNotes,
     curriculumLessonResources,
     curriculumQuizLessonNumbers,
     getLessonUuid,
@@ -480,6 +482,7 @@ export function LearningWorkspace({
     resumeLessonVideoPlayback,
     selectLesson,
     handleOpenLessonQuiz,
+    handleOpenLessonNotes,
     updateAutoplayEnabled,
     goToPreviousLesson,
     goToNextLesson,
@@ -787,6 +790,14 @@ export function LearningWorkspace({
     lessonTitleOf,
     currentLesson: selectedLesson,
   });
+  const lessonNotes = useMemo<LessonNotesMarks>(
+    () => ({
+      hasNotes: hasLessonNotes,
+      activeLesson: notesStageShown ? selectedLesson : null,
+      onOpen: handleOpenLessonNotes,
+    }),
+    [handleOpenLessonNotes, hasLessonNotes, notesStageShown, selectedLesson],
+  );
 
   const { lessonHeader } = useLessonHeader({
     courseSlug,
@@ -921,6 +932,7 @@ export function LearningWorkspace({
             the course content, so the lesson card takes the full width. */}
         <CurriculumColumn
           lessonPractice={lessonPractice.marks}
+          lessonNotes={lessonNotes}
           splitPaneRef={splitPaneRef}
           theaterMode={theaterMode}
           curriculumCollapsed={curriculumCollapsed}
@@ -998,6 +1010,7 @@ export function LearningWorkspace({
       >
         <CourseLessonsDrawerContent
           lessonPractice={lessonPractice.marks}
+          lessonNotes={lessonNotes}
           lessonDrawerSurfaceRef={lessonDrawerSurfaceRef}
           lessonDrawerSkipFinalFocusRef={lessonDrawerSkipFinalFocusRef}
           previousFocusRef={previousFocusRef}
