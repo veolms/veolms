@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
+import { FlowClient, signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
 
 /**
  * A sign-in code allows five wrong guesses. Guesses that arrive together
@@ -73,6 +73,31 @@ await test("the right code still signs in after four wrong guesses, and only onc
     ),
   );
   assert.equal(attempts.filter((answer) => answer.status === 200).length, 1);
+});
+
+await test("addresses of one IPv6 /64 are one requester for the daily code allowances", async () => {
+  const { learner } = await signedUpLearner(flow, "v6");
+  for (let i = 0; i < 3; i += 1) {
+    // The same home connection, a new address each time.
+    const address = `2409:40c1:3109:ab:${(i + 1).toString(16)}::9`;
+    const sent = await new FlowClient(flow.app, flow.email, address).post(
+      "/v1/auth/otp/send",
+      { email: learner.email },
+    );
+    assert.equal(sent.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 1_050));
+  }
+  const rows = await flow.database
+    .selectFrom("otp_codes")
+    .select("requester_ip")
+    .where("identifier", "=", learner.email.toLowerCase())
+    .where("purpose", "=", "login")
+    .execute();
+  assert.equal(rows.length, 3);
+  assert.deepEqual(
+    [...new Set(rows.map((row) => row.requester_ip))],
+    ["2409:40c1:3109:ab::/64"],
+  );
 });
 
 await flow.close();

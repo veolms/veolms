@@ -2,6 +2,7 @@ import { sql } from "kysely";
 
 import { OTP_MAX_ATTEMPTS } from "../shared/auth.constants.ts";
 import type { IdentifierType } from "../shared/auth.types.ts";
+import { clientNetworkKey } from "../shared/client-network.ts";
 import type { Executor } from "../shared/repository.types.ts";
 
 export function findMatchingActiveOtp(
@@ -203,7 +204,11 @@ export async function countOtpsSince(
     .where("created_at", ">", input.since);
 
   if (input.requesterIp) {
-    query = query.where("requester_ip", "=", input.requesterIp);
+    query = query.where(
+      "requester_ip",
+      "=",
+      clientNetworkKey(input.requesterIp),
+    );
   }
 
   const row = await query.executeTakeFirst();
@@ -218,7 +223,7 @@ export async function countOtpsRequestedFromIpSince(
   const row = await database
     .selectFrom("otp_codes")
     .select((eb) => eb.fn.count<string>("id").as("count"))
-    .where("requester_ip", "=", input.requesterIp)
+    .where("requester_ip", "=", clientNetworkKey(input.requesterIp))
     .where("created_at", ">", input.since)
     .executeTakeFirst();
 
@@ -244,7 +249,7 @@ export async function countSignupDestinationsFromIpSince(
         "count",
       ),
     )
-    .where("requester_ip", "=", input.requesterIp)
+    .where("requester_ip", "=", clientNetworkKey(input.requesterIp))
     .where("purpose", "in", ["email_verification", "phone_verification"])
     .where("requester_user_id", "is", null)
     .where("created_at", ">", input.since)
@@ -300,7 +305,10 @@ export async function insertOtp(
       attempts: 0,
       expires_at: input.expiresAt,
       consumed_at: null,
-      requester_ip: input.requesterIp ?? null,
+      // Stored as the network it is counted under (an IPv6 /64).
+      requester_ip: input.requesterIp
+        ? clientNetworkKey(input.requesterIp)
+        : null,
       requester_user_id: input.requesterUserId ?? null,
     })
     .execute();
