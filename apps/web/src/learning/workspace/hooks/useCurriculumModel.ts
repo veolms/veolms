@@ -80,7 +80,6 @@ export interface UseCurriculumModelResult {
         attemptCount: number;
         bestScore: null;
         latestPassed: null;
-        quizImportance: number | null;
       }
     | null;
   isDedicatedQuizLesson: boolean;
@@ -232,7 +231,6 @@ export function useCurriculumModel({
           attemptCount: 0,
           bestScore: null,
           latestPassed: null,
-          quizImportance: foundCourse.quizImportance ?? null,
         };
       }
     }

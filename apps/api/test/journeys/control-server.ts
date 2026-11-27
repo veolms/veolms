@@ -129,19 +129,18 @@ export function startControlServer(
     // A quiz on a lesson, as staff leave it in the quiz editor: written,
     // published, and attached to the lesson with feedback after submitting.
     "POST /quizzes": async (_url, request) => {
-      const { courseId, lessonId, title, importance, questions } =
-        (await readJson(request)) as {
-          courseId: string;
-          lessonId: string;
-          title?: string;
-          importance?: number;
-          questions: CreateQuizQuestionRequest[];
-        };
+      const { courseId, lessonId, title, questions } = (await readJson(
+        request,
+      )) as {
+        courseId: string;
+        lessonId: string;
+        title?: string;
+        questions: CreateQuizQuestionRequest[];
+      };
       const author = await staff();
 
       const created = await author.post<Quiz>("/v1/quizzes/complete", {
         title: title ?? "Journey quiz",
-        importance,
         questions,
       });
       if (created.status !== 201 || !created.body.data) {

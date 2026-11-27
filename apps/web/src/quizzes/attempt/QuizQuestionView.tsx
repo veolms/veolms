@@ -4,7 +4,7 @@ import {
   LEGACY_ANSWER_LIMITS,
   type LearnerQuizAttempt,
 } from "@veolms/contracts";
-import { ImportanceStars } from "../ImportancePicker";
+import { CategoryChip } from "../QuestionCategory";
 import { QuizFormattedText } from "./QuizFormattedText";
 import { QUIZ_EYEBROW } from "./QuizStage";
 import { QuizWrittenAnswer } from "./QuizWrittenAnswer";
@@ -70,7 +70,7 @@ export function QuizQuestionView({
           <span className="font-semibold opacity-70"> of {total}</span>
         </h2>
         <div className="flex shrink-0 items-center gap-2">
-          <ImportanceStars value={question.importance} />
+          <CategoryChip category={question.category} />
           <p className="text-xs font-medium text-(--muted) tabular-nums">
             {question.points} point{question.points === 1 ? "" : "s"}
           </p>

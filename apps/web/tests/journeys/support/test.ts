@@ -170,7 +170,6 @@ export class Academy {
     lessonNumber: number,
     quiz: {
       title?: string;
-      importance?: number;
       questions: CreateQuizQuestionRequest[];
     },
   ): Promise<{ quizId: string; assignmentId: string; questionIds: string[] }> {

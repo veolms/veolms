@@ -9,7 +9,6 @@ const QUIZ_COLUMNS = [
   "title",
   "description",
   "status",
-  "importance",
 ] as const;
 
 /** Every column of an assignment that a presenter or a rule reads. */
@@ -47,7 +46,7 @@ export async function listQuizzesByIds(
   if (quizIds.length === 0) return [];
   return await database
     .selectFrom("quizzes")
-    .select(["id", "title", "creator_id", "status", "importance"])
+    .select(["id", "title", "creator_id", "status"])
     .where("id", "in", quizIds)
     .where("deleted_at", "is", null)
     .execute();
@@ -152,7 +151,6 @@ export async function listQuizSummaries(
       "q.title",
       "q.status",
       "q.updated_at",
-      "q.importance",
       eb
         .selectFrom("quiz_versions as v")
         .select(({ fn }) => fn.countAll<string>().as("count"))
@@ -294,7 +292,7 @@ export async function listQuestions(
       "position",
       "configuration",
       "explanation",
-      "importance",
+      "category",
     ])
     .where("quiz_version_id", "=", versionId)
     .where("deleted_at", "is", null)
@@ -331,7 +329,7 @@ export async function listQuestionsByIds(
       "position",
       "configuration",
       "explanation",
-      "importance",
+      "category",
     ])
     .where("quiz_version_id", "=", versionId)
     .where("id", "in", ids)
@@ -355,7 +353,7 @@ export async function listAttemptQuestions(
       "question_type",
       "prompt",
       "points",
-      "importance",
+      "category",
       sql<unknown>`configuration->'answerLimits'`.as("answer_limits"),
     ])
     .where("quiz_version_id", "=", versionId)
@@ -403,7 +401,7 @@ export async function listGradingQuestions(
       "id",
       "question_type",
       "points",
-      "importance",
+      "category",
       sql<unknown>`configuration->'answerLimits'`.as("answer_limits"),
     ])
     .$if(include.prompt, (qb) => qb.select("prompt"))

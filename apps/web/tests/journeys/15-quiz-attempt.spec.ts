@@ -4,7 +4,7 @@
  * keys seek it. While the quiz is open they pick an answer, and neither the
  * video hidden behind the quiz nor the sidebar takes them. The written
  * answer's meter counts towards its minimum, and the review puts the missed
- * answer with the most stars first. Once the quiz is over, a number key
+ * "Must know" answer first. Once the quiz is over, a number key
  * moves through the sidebar again.
  */
 import {
@@ -24,13 +24,12 @@ test("a learner answers a quiz with the keyboard", async ({
   const learner = await academy.signedInLearner("quizkeys");
   await academy.giveCourse(learner, course);
   await academy.createQuiz(course, 2, {
-    importance: 4,
     questions: [
       {
         questionType: "single_choice",
         prompt: "Which keyword declares a constant?",
         points: 1,
-        importance: 2,
+        category: "interview",
         options: [
           { text: "var", isCorrect: false },
           { text: "const", isCorrect: true },
@@ -41,7 +40,7 @@ test("a learner answers a quiz with the keyboard", async ({
         questionType: "single_choice",
         prompt: "What does typeof null return?",
         points: 1,
-        importance: 5,
+        category: "core",
         options: [
           { text: '"object"', isCorrect: true },
           { text: '"null"', isCorrect: false },
@@ -52,7 +51,7 @@ test("a learner answers a quiz with the keyboard", async ({
         questionType: "short_answer",
         prompt: "Explain hoisting in your own words.",
         points: 1,
-        importance: 3,
+        category: "real_world",
         answerLimits: { minLength: 60, maxLength: 1000 },
         options: [],
       },
@@ -133,7 +132,7 @@ test("a learner answers a quiz with the keyboard", async ({
   await expect(
     page.getByRole("heading", { name: "Answer review" }),
   ).toBeVisible();
-  // The missed five-star question comes first, ahead of question 1.
+  // The missed "Must know" question comes first, ahead of question 1.
   await expect(
     page
       .getByRole("list")

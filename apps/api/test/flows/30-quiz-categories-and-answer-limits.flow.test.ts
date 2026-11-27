@@ -1,7 +1,8 @@
 /**
- * Quiz stars and written-answer limits (owner, 26 Nov 2026): a quiz and
- * each of its questions can be rated 1 to 5 stars, and a written answer
- * has a shortest and longest length, counted in characters as a reader
+ * Quiz question categories and written-answer limits (owner, 26 and 27 Nov
+ * 2026): each question can have one category ("core", "interview",
+ * "real_world", "optional"), and a written answer has a shortest and
+ * longest length, counted in characters as a reader
  * sees them. A learner cannot submit an answer that is too short or too
  * long; when time runs out, a too-short answer is kept and earns nothing.
  * Questions published before limits existed accept any answer that is not
@@ -34,14 +35,13 @@ interface AnswerLimits {
 
 interface Quiz {
   id: string;
-  importance?: number | null;
   versions: { id: string; versionNumber: number; publishedAt: string | null }[];
   editableVersion: {
     id: string;
     questions: {
       id: string;
       questionType: string;
-      importance?: number | null;
+      category?: string | null;
       answerLimits?: AnswerLimits | null;
       options: { id: string; text: string; isCorrect: boolean }[];
     }[];
@@ -53,7 +53,7 @@ interface Attempt {
   questions: {
     id: string;
     questionType: string;
-    importance?: number | null;
+    category?: string | null;
     answerLimits?: AnswerLimits | null;
     options: { id: string; text: string }[];
   }[];
@@ -68,7 +68,7 @@ interface Result {
     textResponse?: string | null;
     isCorrect: boolean;
     pointsAwarded: number;
-    importance?: number | null;
+    category?: string | null;
   }[];
 }
 
@@ -90,17 +90,16 @@ async function freeCourseWithLearner() {
   return { course, learner: client };
 }
 
-/** The shared quiz: a choice question and a written answer, rated. */
-async function starsAndLimitsQuiz(): Promise<Quiz> {
+/** The shared quiz: a choice question and a written answer, each with a category. */
+async function categoriesAndLimitsQuiz(): Promise<Quiz> {
   const created = await admin.post<Quiz>("/v1/quizzes/complete", {
-    title: "Stars and limits quiz",
-    importance: 4,
+    title: "Categories and limits quiz",
     questions: [
       {
         questionType: "single_choice",
         prompt: "2 + 2 = ?",
         points: 1,
-        importance: 2,
+        category: "interview",
         options: [
           { text: "4", isCorrect: true },
           { text: "5", isCorrect: false },
@@ -110,7 +109,7 @@ async function starsAndLimitsQuiz(): Promise<Quiz> {
         questionType: "short_answer",
         prompt: "Explain your answer.",
         points: 2,
-        importance: 5,
+        category: "core",
         options: [],
       },
     ],
@@ -152,9 +151,9 @@ async function startAttempt(learner: FlowClient, assignmentId: string) {
 }
 
 /** A course with a learner on an attempt of the shared quiz. */
-async function attemptOnStarsAndLimitsQuiz() {
+async function attemptOnCategoriesAndLimitsQuiz() {
   const { course, learner } = await freeCourseWithLearner();
-  const quiz = await starsAndLimitsQuiz();
+  const quiz = await categoriesAndLimitsQuiz();
   const { versionId } = await publish(quiz.id);
   const assignmentId = await attach(course, versionId);
   const attempt = await startAttempt(learner, assignmentId);
@@ -204,40 +203,29 @@ function submit(learner: FlowClient, attemptId: string) {
 async function storedConfiguration(questionId: string) {
   const row = await flow.database
     .selectFrom("quiz_questions")
-    .select(["configuration", "importance"])
+    .select(["configuration", "category"])
     .where("id", "=", questionId)
     .executeTakeFirstOrThrow();
   return {
     configuration: row.configuration as Record<string, unknown>,
-    importance: row.importance,
+    category: row.category,
   };
 }
 
-await test("stars and answer limits reach the author, the learner and the quiz lists", async () => {
+await test("categories and answer limits reach the author and the learner", async () => {
   const { course, learner } = await freeCourseWithLearner();
-  const quiz = await starsAndLimitsQuiz();
+  const quiz = await categoriesAndLimitsQuiz();
 
   const authored = await admin.get<Quiz>(`/v1/quizzes/${quiz.id}`);
   assert.equal(authored.status, 200, JSON.stringify(authored.body));
   const questions = authored.body.data!.editableVersion!.questions;
   assert.deepEqual(
-    questions.map((question) => question.importance),
-    [2, 5],
+    questions.map((question) => question.category),
+    ["interview", "core"],
   );
   assert.deepEqual(
     questions.map((question) => question.answerLimits),
     [null, { minLength: 60, maxLength: 1000 }],
-  );
-  assert.equal(authored.body.data!.importance, 4);
-
-  const mine =
-    await admin.get<{ id: string; importance?: number | null }[]>(
-      "/v1/quizzes/mine",
-    );
-  assert.equal(mine.status, 200, JSON.stringify(mine.body));
-  assert.equal(
-    mine.body.data!.find((row) => row.id === quiz.id)?.importance,
-    4,
   );
 
   const { versionId } = await publish(quiz.id);
@@ -249,34 +237,32 @@ await test("stars and answer limits reach the author, the learner and the quiz l
   const written = attempt.questions.find(
     (question) => question.questionType === "short_answer",
   )!;
-  assert.equal(choice.importance, 2);
+  assert.equal(choice.category, "interview");
   assert.equal(choice.answerLimits, null);
-  assert.equal(written.importance, 5);
+  assert.equal(written.category, "core");
   assert.deepEqual(written.answerLimits, { minLength: 60, maxLength: 1000 });
+});
 
-  const myQuizzes = await learner.get<{
-    assignments: { id: string; quizImportance?: number | null }[];
-  }>("/v1/me/quizzes");
-  assert.equal(myQuizzes.status, 200, JSON.stringify(myQuizzes.body));
-  assert.equal(
-    myQuizzes.body.data!.assignments.find((row) => row.id === assignmentId)
-      ?.quizImportance,
-    4,
-  );
-  const onCourse = await learner.get<
-    { id: string; quizImportance?: number | null }[]
-  >(`/v1/courses/${course.id}/quiz-assignments`);
-  assert.equal(onCourse.status, 200, JSON.stringify(onCourse.body));
-  assert.equal(
-    onCourse.body.data!.find((row) => row.id === assignmentId)?.quizImportance,
-    4,
-  );
+await test("a category outside the four is refused", async () => {
+  const refused = await admin.post("/v1/quizzes/complete", {
+    title: "Wrong category quiz",
+    questions: [
+      {
+        questionType: "short_answer",
+        prompt: "Explain hoisting.",
+        points: 1,
+        category: "important",
+        options: [],
+      },
+    ],
+  });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
 });
 
 await test("a written answer counted in characters, not UTF-16 units, blocks the submit until it is long enough", async () => {
   assert.equal(DEVANAGARI_59.length, 116, "116 UTF-16 units");
   const { learner, attempt, choiceId, correctOptionId, writtenId } =
-    await attemptOnStarsAndLimitsQuiz();
+    await attemptOnCategoriesAndLimitsQuiz();
 
   // Only the written answer: the choice question is still blank.
   let saved = await saveAnswers(learner, attempt.id, [
@@ -310,14 +296,14 @@ await test("a written answer counted in characters, not UTF-16 units, blocks the
   assert.equal(submitted.body.data!.status, "graded");
   assert.equal(submitted.body.data!.score, 3);
   assert.deepEqual(
-    submitted.body.data!.answers!.map((answer) => answer.importance),
-    [2, 5],
+    submitted.body.data!.answers!.map((answer) => answer.category),
+    ["interview", "core"],
   );
 });
 
 await test("saving an answer over the maximum is refused and nothing in that save is kept", async () => {
   const { learner, attempt, choiceId, correctOptionId, writtenId } =
-    await attemptOnStarsAndLimitsQuiz();
+    await attemptOnCategoriesAndLimitsQuiz();
 
   const saved = await saveAnswers(learner, attempt.id, [
     { questionId: choiceId, selectedOptionIds: [correctOptionId] },
@@ -339,7 +325,7 @@ await test("saving an answer over the maximum is refused and nothing in that sav
 
 await test("when time runs out, a too-short answer is graded as zero and kept", async () => {
   const { learner, attempt, choiceId, correctOptionId, writtenId } =
-    await attemptOnStarsAndLimitsQuiz();
+    await attemptOnCategoriesAndLimitsQuiz();
 
   const saved = await saveAnswers(learner, attempt.id, [
     { questionId: choiceId, selectedOptionIds: [correctOptionId] },
@@ -397,7 +383,7 @@ await test("a quiz version published without limits still takes a 10-character a
       published_at: new Date(),
     })
     .execute();
-  // As written before limits and stars existed: no `answerLimits`, no stars.
+  // As written before limits and categories existed: no `answerLimits`, no category.
   await flow.database
     .insertInto("quiz_questions")
     .values({
@@ -435,7 +421,7 @@ await test("a quiz version published without limits still takes a 10-character a
   const attempt = await startAttempt(learner, assignmentId);
   assert.equal(attempt.questions.length, 1);
   assert.equal(attempt.questions[0]!.answerLimits, null);
-  assert.equal(attempt.questions[0]!.importance, null);
+  assert.equal(attempt.questions[0]!.category, null);
 
   const saved = await saveAnswers(learner, attempt.id, [
     { questionId, textResponse: "ten chars!" },
@@ -446,7 +432,7 @@ await test("a quiz version published without limits still takes a 10-character a
   assert.equal(submitted.body.data!.score, 2);
 });
 
-await test("editing a published question keeps where it came from and its stars, through a republish", async () => {
+await test("editing a published question keeps where it came from and its category, through a republish", async () => {
   const { course, learner } = await freeCourseWithLearner();
   const created = await admin.post<Quiz>("/v1/quizzes/complete", {
     title: "Republish quiz",
@@ -455,7 +441,7 @@ await test("editing a published question keeps where it came from and its stars,
         questionType: "short_answer",
         prompt: "Explain closures.",
         points: 2,
-        importance: 5,
+        category: "real_world",
         options: [],
       },
     ],
@@ -473,7 +459,7 @@ await test("editing a published question keeps where it came from and its stars,
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
   const draft = edited.body.data!.editableVersion!.questions[0]!;
   assert.notEqual(draft.id, publishedId, "the draft is a new question");
-  assert.equal(draft.importance, 5);
+  assert.equal(draft.category, "real_world");
 
   // Now the draft itself is edited.
   const limited = await admin.patch<Quiz>(
@@ -486,48 +472,58 @@ await test("editing a published question keeps where it came from and its stars,
     sourceQuestionId: publishedId,
     answerLimits: { minLength: 80, maxLength: 500 },
   });
-  assert.equal(stored.importance, 5);
+  assert.equal(stored.category, "real_world");
 
   const { versionId } = await publish(quizId);
   const assignmentId = await attach(course, versionId);
   const attempt = await startAttempt(learner, assignmentId);
   assert.equal(attempt.questions.length, 1);
-  assert.equal(attempt.questions[0]!.importance, 5);
+  assert.equal(attempt.questions[0]!.category, "real_world");
   assert.deepEqual(attempt.questions[0]!.answerLimits, {
     minLength: 80,
     maxLength: 500,
   });
 });
 
-await test("the quiz's own stars change without a republish", async () => {
-  const { learner, quiz, assignmentId } = await attemptOnStarsAndLimitsQuiz();
-  const before = await admin.get<Quiz>(`/v1/quizzes/${quiz.id}`);
-  assert.equal(before.status, 200, JSON.stringify(before.body));
+await test("a question's category changes on the draft; the published version keeps its own", async () => {
+  const quiz = await categoriesAndLimitsQuiz();
+  const { quiz: published } = await publish(quiz.id);
+  const publishedWritten = published.editableVersion!.questions.find(
+    (question) => question.questionType === "short_answer",
+  )!;
 
-  const updated = await admin.patch<Quiz>(`/v1/quizzes/${quiz.id}`, {
-    importance: 2,
-  });
-  assert.equal(updated.status, 200, JSON.stringify(updated.body));
-  assert.equal(
-    updated.body.data!.versions.length,
-    before.body.data!.versions.length,
-    "no new version",
+  const edited = await admin.patch<Quiz>(
+    `/v1/quizzes/${quiz.id}/questions/${publishedWritten.id}`,
+    { category: "optional" },
   );
-  assert.equal(updated.body.data!.importance, 2);
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  const draft = edited.body.data!.editableVersion!.questions.find(
+    (question) => question.questionType === "short_answer",
+  )!;
+  assert.notEqual(draft.id, publishedWritten.id, "the draft is a new question");
+  assert.equal(draft.category, "optional");
+  assert.equal(
+    (await storedConfiguration(publishedWritten.id)).category,
+    "core",
+  );
 
-  const myQuizzes = await learner.get<{
-    assignments: { id: string; quizImportance?: number | null }[];
-  }>("/v1/me/quizzes");
-  assert.equal(myQuizzes.status, 200, JSON.stringify(myQuizzes.body));
-  assert.equal(
-    myQuizzes.body.data!.assignments.find((row) => row.id === assignmentId)
-      ?.quizImportance,
-    2,
+  // Null clears it; leaving it out keeps what is stored.
+  const cleared = await admin.patch<Quiz>(
+    `/v1/quizzes/${quiz.id}/questions/${draft.id}`,
+    { category: null },
   );
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  assert.equal((await storedConfiguration(draft.id)).category, null);
+  const renamed = await admin.patch<Quiz>(
+    `/v1/quizzes/${quiz.id}/questions/${draft.id}`,
+    { prompt: "Explain your answer in full." },
+  );
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+  assert.equal((await storedConfiguration(draft.id)).category, null);
 });
 
 await test("changing a question's type keeps answer limits only on written answers", async () => {
-  const quiz = await starsAndLimitsQuiz();
+  const quiz = await categoriesAndLimitsQuiz();
   const [choice, written] = quiz.editableVersion!.questions;
   assert.equal(choice!.questionType, "single_choice");
   assert.equal(written!.questionType, "short_answer");

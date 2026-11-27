@@ -1,4 +1,7 @@
-import type { QuizResponseValue } from "@veolms/contracts";
+import type {
+  QuizQuestionCategory,
+  QuizResponseValue,
+} from "@veolms/contracts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion } from "../shared/quiz.grading.ts";
 
@@ -24,7 +27,7 @@ interface ResultQuestion {
   points: number;
   prompt?: string;
   explanation?: string | null;
-  importance?: number | null;
+  category?: QuizQuestionCategory | null;
   /** `configuration->'answerLimits'` as stored; read only for a short answer. */
   answer_limits?: unknown;
 }
@@ -162,7 +165,7 @@ export function presentAttemptResult(input: {
                 explanation: scope.revealAnswers
                   ? (question.explanation ?? null)
                   : null,
-                importance: question.importance ?? null,
+                category: question.category ?? null,
               },
             ];
           }),

@@ -1,6 +1,7 @@
-import type {
-  CreateQuizQuestionRequest,
-  QuizAiQuestionType,
+import {
+  quizQuestionCategorySchema,
+  type CreateQuizQuestionRequest,
+  type QuizAiQuestionType,
 } from "@veolms/contracts";
 
 /** One question as the AI writes it (QUIZ_AI_OUTPUT_SCHEMA). */
@@ -9,7 +10,7 @@ interface AiQuestion {
   prompt?: unknown;
   explanation?: unknown;
   options?: unknown;
-  importance?: unknown;
+  category?: unknown;
 }
 
 const PROMPT_MAX = 5_000;
@@ -20,13 +21,13 @@ const text = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
 
 /**
- * The AI's suggested stars: a number is rounded and held to 1 to 5 (the
- * author can change it); anything else leaves the question unrated.
+ * The AI's suggested category (the author can change it); anything that is
+ * not one of the four leaves the question without one.
  */
-const importance = (value: unknown) =>
-  typeof value === "number" && Number.isFinite(value)
-    ? Math.min(5, Math.max(1, Math.round(value)))
-    : null;
+const category = (value: unknown) => {
+  const parsed = quizQuestionCategorySchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+};
 
 /**
  * One AI question as the quiz API takes it, or the reason it cannot be
@@ -97,7 +98,7 @@ export function convertQuestion(
       points: 1,
       position,
       explanation,
-      importance: importance(raw.importance),
+      category: category(raw.category),
       // True/False always in that order, as the editor shows them.
       options: (type === "true_false"
         ? [...options].sort((left) =>

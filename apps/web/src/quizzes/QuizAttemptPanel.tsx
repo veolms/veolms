@@ -50,7 +50,6 @@ import {
   withoutOverLimitAnswers,
   type QuizAttemptDraft,
 } from "./quizDraft";
-import { ImportanceStars } from "./ImportancePicker";
 import { QuizEnrollmentCard } from "./QuizEnrollmentCard";
 
 /**
@@ -105,8 +104,6 @@ interface QuizAttemptPanelProps {
   onBackToVideo?: () => void;
   onPassed?: (result: QuizResult) => void;
   lessonBadge?: string;
-  /** The quiz's stars, shown in the attempt bar; null when it is unrated. */
-  quizImportance?: number | null;
 }
 
 export function QuizAttemptPanel({
@@ -122,7 +119,6 @@ export function QuizAttemptPanel({
   onBackToVideo,
   onPassed,
   lessonBadge,
-  quizImportance = null,
 }: QuizAttemptPanelProps) {
   const [attemptId, setAttemptId] = useState(activeAttemptId);
   const [result, setResult] = useState<QuizResult | null>(null);
@@ -653,7 +649,6 @@ export function QuizAttemptPanel({
         // Said once. It used to sit in two badges side by side.
         detail={`Attempt ${attempt.attemptNumber}${maxAttempts > 1 ? ` of ${maxAttempts}` : ""}`}
       >
-        <ImportanceStars value={quizImportance} />
         {/* A quiz without a time limit shows no clock: a pill that only
             ever said "No time limit" was not telling the learner anything
             they could act on. */}

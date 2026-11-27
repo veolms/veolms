@@ -3,7 +3,9 @@ import {
   QUIZ_TEXT_RESPONSE_MAX_LENGTH,
   quizAnswerLimitsSchema,
   type CreateQuizQuestionRequest,
+  quizQuestionCategorySchema,
   type QuizAnswerLimits,
+  type QuizQuestionCategory,
   type QuizQuestionType,
 } from "@veolms/contracts";
 
@@ -21,8 +23,8 @@ export interface QuizBuilderQuestionDraft {
   position: number;
   explanation: string;
   options: QuizBuilderOptionDraft[];
-  /** 1 to 5 stars; null or missing when the question is not rated. */
-  importance?: number | null;
+  /** The question's category; null or missing when it has none. */
+  category?: QuizQuestionCategory | null;
   /** A short answer's length limits; null or missing until it is edited. */
   answerLimits?: QuizAnswerLimits | null;
 }
@@ -45,8 +47,6 @@ export interface QuizBuilderBrowserDraft {
   instructions: string;
   questions: QuizBuilderQuestionDraft[];
   assignment: QuizBuilderAssignmentDraft;
-  /** The quiz's own stars; null or missing when it is not rated. */
-  importance?: number | null;
 }
 
 const questionTypes: readonly QuizQuestionType[] = [
@@ -76,14 +76,10 @@ function asNonNegativeNumber(value: unknown, fallback: number) {
     : fallback;
 }
 
-/** A stored importance: a whole number from 1 to 5, anything else unrated. */
-function asImportance(value: unknown): number | null {
-  return typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= 5
-    ? value
-    : null;
+/** A stored category: one of the four, anything else none. */
+function asCategory(value: unknown): QuizQuestionCategory | null {
+  const parsed = quizQuestionCategorySchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function asAnswerLimits(value: unknown): QuizAnswerLimits | null {
@@ -160,7 +156,7 @@ export function parseQuizBuilderBrowserDraft(
             position,
             explanation: asText(rawQuestion.explanation),
             options,
-            importance: asImportance(rawQuestion.importance),
+            category: asCategory(rawQuestion.category),
             answerLimits: asAnswerLimits(rawQuestion.answerLimits),
           },
         ];
@@ -181,7 +177,6 @@ export function parseQuizBuilderBrowserDraft(
         availableUntil: asText(rawAssignment.availableUntil),
         feedbackMode,
       },
-      importance: asImportance(parsed.importance),
     };
   } catch {
     return null;
@@ -252,7 +247,7 @@ export function toCreateQuizQuestionRequest(
     points: question.points,
     position,
     explanation: question.explanation.trim() || null,
-    importance: question.importance ?? null,
+    category: question.category ?? null,
     // Limits belong to a short answer only; the API refuses them on a
     // choice question.
     ...(question.questionType === "short_answer"

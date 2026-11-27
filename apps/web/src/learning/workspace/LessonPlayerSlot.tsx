@@ -41,7 +41,6 @@ export interface LessonPlayerSlotProps {
         attemptCount: number;
         bestScore: null;
         latestPassed: null;
-        quizImportance: number | null;
       }
     | null;
   currentLessonUuid: string | undefined;
@@ -151,7 +150,6 @@ export function LessonPlayerSlot({
                 onBackToVideo={resumeLessonVideoPlayback}
                 onPassed={() => updateSelectedLessonProgress(100)}
                 lessonBadge={`Lesson ${selectedLesson} Quiz`}
-                quizImportance={currentQuizAssignment.quizImportance ?? null}
                 onContinueCourse={
                   nextLessonId === undefined
                     ? undefined

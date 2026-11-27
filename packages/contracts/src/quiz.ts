@@ -25,18 +25,28 @@ export const quizFeedbackModeSchema = z.enum([
 const uuid = z.uuid();
 const nonNegativeNumber = z.number().finite().nonnegative();
 /**
- * How important a question or a quiz is: 1 to 5 stars, or null when it is
- * not rated (no stars are shown). Optional, so an omitted rating leaves a
- * stored one unchanged on an update. Declared before every schema that
- * uses it.
+ * What kind of question it is, for the learner and, later, for weighting
+ * leaderboard points. A question has one category or none (null).
  */
-export const quizImportanceSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(5)
-  .nullable()
-  .optional();
+export const quizQuestionCategorySchema = z.enum([
+  "core",
+  "interview",
+  "real_world",
+  "optional",
+]);
+export type QuizQuestionCategory = z.infer<typeof quizQuestionCategorySchema>;
+/** The label learners and authors see for each category. */
+export const QUIZ_QUESTION_CATEGORY_LABELS: Record<
+  QuizQuestionCategory,
+  string
+> = {
+  core: "Must know",
+  interview: "Interview",
+  real_world: "Real world",
+  optional: "Extra practice",
+};
+/** Optional, so an omitted category leaves a stored one unchanged. */
+const questionCategoryField = quizQuestionCategorySchema.nullable().optional();
 
 export const quizResponseValueSchema = z.strictObject({
   selectedOptionIds: z.array(uuid).max(100).default([]),
@@ -66,7 +76,7 @@ export const learnerQuizQuestionSchema = z.strictObject({
   prompt: z.string().min(1),
   points: nonNegativeNumber,
   options: z.array(quizOptionSchema),
-  importance: quizImportanceSchema,
+  category: questionCategoryField,
   /**
    * A written answer's shortest and longest length, in characters. Null for
    * a choice question and for a written answer saved before limits existed
@@ -98,7 +108,6 @@ export const quizAssignmentSchema = z.strictObject({
 });
 export const instructorQuizAssignmentSchema = quizAssignmentSchema.extend({
   quizTitle: z.string().min(1),
-  quizImportance: quizImportanceSchema,
 });
 export const courseQuizAssignmentsResponseSchema = z.array(
   instructorQuizAssignmentSchema,
@@ -113,7 +122,6 @@ export const quizSummarySchema = z.strictObject({
   /** Questions in the newest version. */
   questionCount: z.number().int().nonnegative(),
   publishedVersionCount: z.number().int().nonnegative(),
-  importance: quizImportanceSchema,
 });
 export const quizAuthoringQuestionSchema = z.strictObject({
   id: uuid,
@@ -128,7 +136,7 @@ export const quizAuthoringQuestionSchema = z.strictObject({
       isCorrect: z.boolean(),
     }),
   ),
-  importance: quizImportanceSchema,
+  category: questionCategoryField,
   /** A short answer's length limits; null for legacy and choice questions. */
   answerLimits: quizAnswerLimitsSchema.nullable().optional(),
 });
@@ -139,7 +147,6 @@ export const quizSchema = z.strictObject({
   description: z.string().nullable(),
   /** Draft (hidden from learners) or published; archived is not offered. */
   status: quizStatusSchema.optional(),
-  importance: quizImportanceSchema,
   versions: z.array(
     z.strictObject({
       id: uuid,
@@ -165,7 +172,6 @@ export const createQuizRequestSchema = z.strictObject({
   title: z.string().trim().min(1).max(255),
   description: z.string().max(2_000).nullable().optional(),
   instructions: z.string().max(5_000).nullable().optional(),
-  importance: quizImportanceSchema,
 });
 /** Draft (hidden from learners) or published (shown), for one quiz. */
 export const quizVisibilitySchema = z.enum(["draft", "published"]);
@@ -185,8 +191,6 @@ export const updateQuizRequestSchema = z.strictObject({
   title: z.string().trim().min(1).max(255).optional(),
   description: z.string().max(2_000).nullable().optional(),
   instructions: z.string().max(5_000).nullable().optional(),
-  /** Quiz metadata, like the title: it changes without a new version. */
-  importance: quizImportanceSchema,
 });
 export const quizOptionInputSchema = z.strictObject({
   id: uuid.optional(),
@@ -204,7 +208,7 @@ export const createQuizQuestionRequestSchema = z.strictObject({
   // Empty for a short answer, which is a free response with no key. The
   // choice types are held to "at least one correct option" by the API.
   options: z.array(quizOptionInputSchema).max(100),
-  importance: quizImportanceSchema,
+  category: questionCategoryField,
   /**
    * Only for a short answer (the API refuses limits on a choice question).
    * Omitted: a new short answer gets the default limits, an edited one keeps
@@ -343,7 +347,7 @@ export const quizResultSchema = z.strictObject({
         isCorrect: z.boolean(),
         pointsAwarded: nonNegativeNumber,
         explanation: z.string().nullable(),
-        importance: quizImportanceSchema,
+        category: questionCategoryField,
       }),
     )
     .optional(),
@@ -379,7 +383,6 @@ export const myQuizAssignmentSchema = z.strictObject({
   latestAttemptStatus: quizAttemptStatusSchema.nullable(),
   bestScore: z.number().nonnegative().nullable(),
   latestPassed: z.boolean().nullable(),
-  quizImportance: quizImportanceSchema,
 });
 export const myQuizAssignmentsResponseSchema = z.strictObject({
   assignments: z.array(myQuizAssignmentSchema),
@@ -463,7 +466,6 @@ export const quizSubmissionQuestionSchema = z.strictObject({
       selected: z.boolean(),
     }),
   ),
-  importance: quizImportanceSchema,
 });
 
 /**

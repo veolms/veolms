@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  QUIZ_QUESTION_CATEGORY_LABELS,
   createQuizQuestionRequestSchema,
   createQuizRequestSchema,
   updateQuizQuestionRequestSchema,
+  quizQuestionCategorySchema,
   updateQuizRequestSchema,
 } from "@veolms/contracts";
 
@@ -24,7 +26,7 @@ const shortAnswer = {
   options: [],
 };
 
-await test("importance is a whole number from 1 to 5, or null, on every request that takes it", () => {
+await test("a question's category is one of the four kinds, or null, on every question request", () => {
   const cases = [
     {
       name: "createQuizQuestionRequestSchema",
@@ -36,31 +38,64 @@ await test("importance is a whole number from 1 to 5, or null, on every request 
       schema: updateQuizQuestionRequestSchema,
       base: {},
     },
-    {
-      name: "createQuizRequestSchema",
-      schema: createQuizRequestSchema,
-      base: { title: "Quick check" },
-    },
-    {
-      name: "updateQuizRequestSchema",
-      schema: updateQuizRequestSchema,
-      base: {},
-    },
   ] as const;
   for (const { name, schema, base } of cases) {
-    for (const importance of [1, 5, null])
+    for (const category of [
+      "core",
+      "interview",
+      "real_world",
+      "optional",
+      null,
+    ])
       assert.ok(
-        schema.safeParse({ ...base, importance }).success,
-        `${name} takes importance ${String(importance)}`,
+        schema.safeParse({ ...base, category }).success,
+        `${name} takes category ${String(category)}`,
       );
-    assert.ok(schema.safeParse(base).success, `${name} takes no importance`);
-    for (const importance of [0, 6, 2.5, "3"])
+    assert.ok(schema.safeParse(base).success, `${name} takes no category`);
+    for (const category of ["", "Must know", "important", 3])
       assert.equal(
-        schema.safeParse({ ...base, importance }).success,
+        schema.safeParse({ ...base, category }).success,
         false,
-        `${name} refuses importance ${JSON.stringify(importance)}`,
+        `${name} refuses category ${JSON.stringify(category)}`,
       );
   }
+});
+
+await test("each category has the label learners and authors see", () => {
+  assert.deepEqual(QUIZ_QUESTION_CATEGORY_LABELS, {
+    core: "Must know",
+    interview: "Interview",
+    real_world: "Real world",
+    optional: "Extra practice",
+  });
+  assert.deepEqual(quizQuestionCategorySchema.options, [
+    "core",
+    "interview",
+    "real_world",
+    "optional",
+  ]);
+});
+
+await test("importance stars are gone from every quiz request", () => {
+  for (const [name, schema, base] of [
+    [
+      "createQuizQuestionRequestSchema",
+      createQuizQuestionRequestSchema,
+      singleChoice,
+    ],
+    ["updateQuizQuestionRequestSchema", updateQuizQuestionRequestSchema, {}],
+    [
+      "createQuizRequestSchema",
+      createQuizRequestSchema,
+      { title: "Quick check" },
+    ],
+    ["updateQuizRequestSchema", updateQuizRequestSchema, {}],
+  ] as const)
+    assert.equal(
+      schema.safeParse({ ...base, importance: 3 }).success,
+      false,
+      `${name} refuses importance`,
+    );
 });
 
 await test("answer limits on a question request are checked", () => {

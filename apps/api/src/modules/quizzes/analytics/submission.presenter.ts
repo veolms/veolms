@@ -23,7 +23,6 @@ interface SubmissionQuestion {
   points: number;
   prompt?: string;
   explanation?: string | null;
-  importance?: number | null;
   /** `configuration->'answerLimits'` as stored; read only for a short answer. */
   answer_limits?: unknown;
 }
@@ -150,7 +149,6 @@ export function presentQuizSubmission(input: {
         isCorrect: option.is_correct,
         selected: selected.includes(option.id),
       })),
-      importance: question.importance ?? null,
     };
   });
 

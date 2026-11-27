@@ -116,7 +116,6 @@ export function createAuthoringService(options: QuizServiceOptions) {
         title: payload.title,
         description: payload.description ?? null,
         status: "draft",
-        importance: payload.importance ?? null,
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -158,7 +157,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         previousType: null,
       }),
       explanation: question.explanation ?? null,
-      importance: question.importance ?? null,
+      category: question.category ?? null,
       created_at: now,
       updated_at: now,
       deleted_at: null,
@@ -184,7 +183,6 @@ export function createAuthoringService(options: QuizServiceOptions) {
         title: payload.title,
         description: payload.description ?? null,
         status: "draft",
-        importance: payload.importance ?? null,
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -222,7 +220,6 @@ export function createAuthoringService(options: QuizServiceOptions) {
       updatedAt: row.updated_at.toISOString(),
       questionCount: Number(row.question_count ?? 0),
       publishedVersionCount: Number(row.published_version_count ?? 0),
-      importance: row.importance,
     }));
   }
 
@@ -251,7 +248,6 @@ export function createAuthoringService(options: QuizServiceOptions) {
       title: quiz.title,
       description: quiz.description,
       status: quiz.status,
-      importance: quiz.importance,
       versions: versions.map((version) => ({
         id: version.id,
         versionNumber: version.version_number,
@@ -275,7 +271,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
                   text: option.option_text,
                   isCorrect: option.is_correct,
                 })),
-              importance: question.importance,
+              category: question.category,
               answerLimits: shownAnswerLimits(
                 question.question_type,
                 configurationOf(question.configuration).answerLimits,
@@ -343,7 +339,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
           sourceQuestionId: question.id,
         },
         explanation: question.explanation,
-        importance: question.importance,
+        category: question.category,
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -433,16 +429,10 @@ export function createAuthoringService(options: QuizServiceOptions) {
   ) {
     await requireQuiz(quizId, actor, "quiz.settings.update");
     await database.transaction().execute(async (trx) => {
-      // Quiz metadata: saved on the quiz itself, never as a new version.
-      if (
-        payload.title !== undefined ||
-        payload.description !== undefined ||
-        payload.importance !== undefined
-      )
+      if (payload.title !== undefined || payload.description !== undefined)
         await repo.updateQuiz(trx, quizId, {
           title: payload.title,
           description: payload.description,
-          importance: payload.importance,
         });
       if (payload.instructions !== undefined) {
         const version = await getEditableVersion(trx, quizId);
@@ -479,7 +469,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
           previousType: null,
         }),
         explanation: payload.explanation ?? null,
-        importance: payload.importance ?? null,
+        category: payload.category ?? null,
         created_at: new Date(),
         updated_at: new Date(),
         deleted_at: null,
@@ -539,8 +529,8 @@ export function createAuthoringService(options: QuizServiceOptions) {
         points: next.points,
         position: next.position,
         explanation: next.explanation,
-        // Omitted (undefined) leaves the stars as they are; null clears them.
-        importance: payload.importance,
+        // Omitted (undefined) leaves the category as it is; null clears it.
+        category: payload.category,
         configuration: mergeAnswerLimitsIntoConfiguration({
           existing: editable.question.configuration,
           answerLimits: payload.answerLimits,
