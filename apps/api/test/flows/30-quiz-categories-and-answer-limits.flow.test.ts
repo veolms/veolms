@@ -69,6 +69,7 @@ interface Result {
     isCorrect: boolean;
     pointsAwarded: number;
     category?: string | null;
+    incompleteReason?: string | null;
   }[];
 }
 
@@ -196,8 +197,12 @@ function saveAnswers(
   });
 }
 
-function submit(learner: FlowClient, attemptId: string) {
-  return learner.post<Result>(`/v1/quiz-attempts/${attemptId}/submit`, {});
+function submit(
+  learner: FlowClient,
+  attemptId: string,
+  body: { allowIncomplete?: boolean } = {},
+) {
+  return learner.post<Result>(`/v1/quiz-attempts/${attemptId}/submit`, body);
 }
 
 async function storedConfiguration(questionId: string) {
@@ -299,6 +304,138 @@ await test("a written answer counted in characters, not UTF-16 units, blocks the
     submitted.body.data!.answers!.map((answer) => answer.category),
     ["interview", "core"],
   );
+});
+
+await test("submit anyway: a blank and a too-short answer score 0, the rest is graded", async () => {
+  const { course, learner } = await freeCourseWithLearner();
+  const created = await admin.post<Quiz>("/v1/quizzes/complete", {
+    title: "Submit anyway quiz",
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "2 + 2 = ?",
+        points: 1,
+        category: "core",
+        options: [
+          { text: "4", isCorrect: true },
+          { text: "5", isCorrect: false },
+        ],
+      },
+      {
+        questionType: "true_false",
+        prompt: "JavaScript has a null value.",
+        points: 1,
+        category: "interview",
+        options: [
+          { text: "True", isCorrect: true },
+          { text: "False", isCorrect: false },
+        ],
+      },
+      {
+        questionType: "short_answer",
+        prompt: "Explain your answer.",
+        points: 2,
+        category: "real_world",
+        options: [],
+      },
+    ],
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { versionId } = await publish(created.body.data!.id);
+  const assignmentId = await attach(course, versionId);
+  const attempt = await startAttempt(learner, assignmentId);
+  const byType = (type: string) =>
+    attempt.questions.find((question) => question.questionType === type)!;
+  const choice = byType("single_choice");
+  const blank = byType("true_false");
+  const written = byType("short_answer");
+
+  // The true/false question is left blank; the written answer is too short.
+  const saved = await saveAnswers(learner, attempt.id, [
+    {
+      questionId: choice.id,
+      selectedOptionIds: [
+        choice.options.find((option) => option.text === "4")!.id,
+      ],
+    },
+    { questionId: written.id, textResponse: "Too short." },
+  ]);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  // A plain submit is refused as before.
+  let submitted = await submit(learner, attempt.id);
+  assert.equal(submitted.status, 400, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.error?.code, "ALL_QUESTIONS_REQUIRED");
+  submitted = await submit(learner, attempt.id, { allowIncomplete: false });
+  assert.equal(submitted.status, 400, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.error?.code, "ALL_QUESTIONS_REQUIRED");
+
+  submitted = await submit(learner, attempt.id, { allowIncomplete: true });
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  const result = submitted.body.data!;
+  assert.equal(result.status, "graded");
+  assert.equal(result.score, 1);
+  assert.deepEqual(
+    result.answers!.map((answer) => ({
+      questionId: answer.questionId,
+      pointsAwarded: answer.pointsAwarded,
+      isCorrect: answer.isCorrect,
+      category: answer.category,
+      incompleteReason: answer.incompleteReason,
+    })),
+    [
+      {
+        questionId: choice.id,
+        pointsAwarded: 1,
+        isCorrect: true,
+        category: "core",
+        incompleteReason: null,
+      },
+      {
+        questionId: blank.id,
+        pointsAwarded: 0,
+        isCorrect: false,
+        category: "interview",
+        incompleteReason: "not_answered",
+      },
+      {
+        questionId: written.id,
+        pointsAwarded: 0,
+        isCorrect: false,
+        category: "real_world",
+        incompleteReason: "too_short",
+      },
+    ],
+  );
+
+  // Reading the result later says the same.
+  const reread = await learner.get<Result>(
+    `/v1/quiz-attempts/${attempt.id}/result`,
+  );
+  assert.equal(reread.status, 200, JSON.stringify(reread.body));
+  assert.deepEqual(reread.body.data!.answers, result.answers);
+});
+
+await test("a submit body other than allowIncomplete true or false is refused", async () => {
+  const { learner, attempt, choiceId, correctOptionId, writtenId } =
+    await attemptOnCategoriesAndLimitsQuiz();
+  const saved = await saveAnswers(learner, attempt.id, [
+    { questionId: choiceId, selectedOptionIds: [correctOptionId] },
+    { questionId: writtenId, textResponse: "a".repeat(60) },
+  ]);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  for (const body of [{ allowIncomplete: "yes" }, { other: true }]) {
+    const refused = await learner.post(
+      `/v1/quiz-attempts/${attempt.id}/submit`,
+      body,
+    );
+    assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  }
+  // Only the body was wrong: the same attempt then submits.
+  const submitted = await submit(learner, attempt.id);
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.data!.score, 3);
 });
 
 await test("saving an answer over the maximum is refused and nothing in that save is kept", async () => {

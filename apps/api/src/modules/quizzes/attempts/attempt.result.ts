@@ -1,9 +1,12 @@
-import type {
-  QuizQuestionCategory,
-  QuizResponseValue,
+import {
+  answerLimitStatus,
+  LEGACY_ANSWER_LIMITS,
+  type QuizQuestionCategory,
+  type QuizResponseValue,
 } from "@veolms/contracts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
-import { gradeQuizQuestion } from "../shared/quiz.grading.ts";
+import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
+import { incompleteReason } from "./attempt.rules.ts";
 
 type FeedbackMode = "after_submit" | "after_attempt" | "never";
 
@@ -101,6 +104,10 @@ export function presentAttemptResult(input: {
   answers: readonly ResultAnswer[];
 }) {
   const { attempt, assignment, scope, questions, options, answers } = input;
+  // A question with nothing saved is listed as not answered, but only when
+  // the attempt has answers at all: an attempt imported with just its score
+  // has none, and must not read as every question left blank.
+  const listUnanswered = answers.length > 0;
   return {
     attemptId: attempt.id,
     attemptNumber: attempt.attempt_number,
@@ -121,8 +128,10 @@ export function presentAttemptResult(input: {
             const answer = answers.find(
               (item) => item.question_id === question.id,
             );
-            if (!answer) return [];
-            const response = answer.response_value as QuizResponseValue;
+            if (!answer && !listUnanswered) return [];
+            const response = (answer?.response_value ?? {
+              selectedOptionIds: [],
+            }) as QuizResponseValue;
             const selected = response.selectedOptionIds ?? [];
             const textResponse = response.textResponse ?? null;
             const questionOptions = options.filter(
@@ -138,16 +147,29 @@ export function presentAttemptResult(input: {
               question.question_type === "short_answer"
                 ? []
                 : correctOptions.map((option) => option.option_text);
+            const answerLimits = shownAnswerLimits(
+              question.question_type,
+              question.answer_limits,
+            );
             const graded = gradeQuizQuestion({
               questionType: question.question_type,
               points: Number(question.points),
               selectedOptionIds: selected,
               correctOptionIds: correctOptions.map((option) => option.id),
               textResponse,
-              answerLimits: shownAnswerLimits(
-                question.question_type,
-                question.answer_limits,
-              ),
+              answerLimits,
+            });
+            // Why it scored zero without being wrong: nothing written or
+            // chosen, or a written answer under its minimum.
+            const reason = incompleteReason({
+              answered: hasQuizAnswer(response),
+              limitStatus:
+                question.question_type === "short_answer"
+                  ? answerLimitStatus(
+                      textResponse ?? "",
+                      answerLimits ?? LEGACY_ANSWER_LIMITS,
+                    )
+                  : null,
             });
             return [
               {
@@ -158,14 +180,18 @@ export function presentAttemptResult(input: {
                   .map((option) => option.option_text),
                 correctOptionTexts: scope.revealAnswers ? correctTexts : [],
                 textResponse,
-                isCorrect: Boolean(answer.is_correct ?? graded.isCorrect),
-                pointsAwarded: Number(
-                  answer.points_awarded ?? graded.pointsAwarded,
-                ),
+                // Nothing saved is never right, whatever the key says.
+                isCorrect: answer
+                  ? Boolean(answer.is_correct ?? graded.isCorrect)
+                  : false,
+                pointsAwarded: answer
+                  ? Number(answer.points_awarded ?? graded.pointsAwarded)
+                  : 0,
                 explanation: scope.revealAnswers
                   ? (question.explanation ?? null)
                   : null,
                 category: question.category ?? null,
+                incompleteReason: reason,
               },
             ];
           }),

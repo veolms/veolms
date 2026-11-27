@@ -690,14 +690,17 @@ export function createAttemptService(options: QuizServiceOptions) {
 
   /**
    * Grades the attempt. Before the deadline every question must be
-   * answered. At or after it the attempt is closed with whatever was saved,
-   * so a submit that arrives a moment late — or the page's automatic submit
-   * when the countdown ends — still produces a score.
+   * answered, unless the learner chose "Submit anyway" (`allowIncomplete`):
+   * then blank and too-short answers score zero. At or after the deadline
+   * the attempt is closed with whatever was saved, so a submit that arrives
+   * a moment late — or the page's automatic submit when the countdown ends —
+   * still produces a score.
    */
   async function submit(
     userId: string,
     attemptId: string,
     roles: readonly string[] = [],
+    options: { allowIncomplete?: boolean } = {},
   ) {
     const existing = await repo.findAttempt(database, attemptId);
     if (!existing || existing.user_id !== userId)
@@ -734,6 +737,7 @@ export function createAttemptService(options: QuizServiceOptions) {
           now,
           submittedAt: timedOut ? deadline : now,
           requireComplete: !timedOut,
+          allowIncomplete: options.allowIncomplete === true,
           // Already loaded for the access check above.
           findCourse: () => Promise.resolve(placement.course),
         });

@@ -68,6 +68,8 @@ export function isPastDeadline(deadline: Date | null, now: Date, graceMs = 0) {
  *
  * `requireComplete` is the normal submit: every question must be answered,
  * and every written answer must be within its question's limits.
+ * `allowIncomplete` is the learner's "Submit anyway": blank and too-short
+ * answers score zero instead of stopping the submit.
  * Without it the attempt is being closed because time ran out, and whatever
  * the student saved is graded — unanswered questions score zero. An attempt
  * with nothing saved at all is marked "expired" instead of a zero-score fail.
@@ -83,6 +85,7 @@ export async function gradeLockedAttempt(
     now: Date;
     submittedAt: Date;
     requireComplete: boolean;
+    allowIncomplete?: boolean;
     findCourse?: FindAttemptCourse;
   },
 ) {
@@ -151,6 +154,7 @@ export async function gradeLockedAttempt(
       limitStatus: item.limitStatus,
     })),
     requireComplete,
+    { allowIncomplete: input.allowIncomplete },
   );
   if (decision.kind === "refuse") {
     const { code, questionIds } = decision;

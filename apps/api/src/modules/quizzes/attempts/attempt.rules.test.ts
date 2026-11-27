@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AnswerLimitStatus } from "@veolms/contracts";
-import { answerIssues, classifyGradedItems } from "./attempt.rules.ts";
+import {
+  answerIssues,
+  classifyGradedItems,
+  incompleteReason,
+} from "./attempt.rules.ts";
 
 const item = (
   questionId: string,
@@ -56,3 +60,56 @@ await test("issues name each question by its path", () =>
     { path: "/questions/a", message: "Too short" },
     { path: "/questions/b", message: "Too short" },
   ]));
+
+await test("submit anyway: blank and too-short answers pass the gate and are graded", () =>
+  assert.deepEqual(
+    classifyGradedItems(
+      [item("a", false), item("b", true, "too_short"), item("c", true)],
+      true,
+      { allowIncomplete: true },
+    ),
+    { kind: "grade" },
+  ));
+
+await test("submit anyway with nothing answered is still graded, not expired", () =>
+  assert.deepEqual(
+    classifyGradedItems([item("a", false), item("b", false)], true, {
+      allowIncomplete: true,
+    }),
+    { kind: "grade" },
+  ));
+
+await test("submit anyway still refuses an answer over its maximum", () =>
+  assert.deepEqual(
+    classifyGradedItems([item("a", false), item("b", true, "too_long")], true, {
+      allowIncomplete: true,
+    }),
+    { kind: "refuse", code: "ANSWER_TOO_LONG", questionIds: ["b"] },
+  ));
+
+await test("without submit anyway the two refusals are unchanged", () => {
+  for (const options of [undefined, { allowIncomplete: false }]) {
+    assert.deepEqual(
+      classifyGradedItems(
+        [item("a", false), item("b", true, "too_short")],
+        true,
+        options,
+      ),
+      { kind: "refuse", code: "ALL_QUESTIONS_REQUIRED", questionIds: ["a"] },
+    );
+    assert.deepEqual(
+      classifyGradedItems([item("b", true, "too_short")], true, options),
+      { kind: "refuse", code: "ANSWER_TOO_SHORT", questionIds: ["b"] },
+    );
+  }
+});
+
+await test("why an answer is incomplete: not answered, too short, or nothing missing", () => {
+  assert.equal(incompleteReason(item("a", false)), "not_answered");
+  assert.equal(incompleteReason(item("a", true, "blank")), "not_answered");
+  assert.equal(incompleteReason(item("a", true, "too_short")), "too_short");
+  assert.equal(incompleteReason(item("a", true, "ok")), null);
+  assert.equal(incompleteReason(item("a", true)), null);
+  // Too long is wrong, not missing.
+  assert.equal(incompleteReason(item("a", true, "too_long")), null);
+});

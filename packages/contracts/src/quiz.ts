@@ -323,6 +323,19 @@ export const learnerQuizAttemptSchema = z.strictObject({
     }),
   ),
 });
+/** Why a question counted as incomplete when the quiz was submitted. */
+export const quizIncompleteReasonSchema = z.enum(["not_answered", "too_short"]);
+export type QuizIncompleteReason = z.infer<typeof quizIncompleteReasonSchema>;
+/**
+ * A learner's submit. With `allowIncomplete` ("Submit anyway") blank and
+ * too-short answers no longer stop it: they score 0. The body is optional.
+ */
+export const submitQuizAttemptRequestSchema = z
+  .strictObject({ allowIncomplete: z.boolean().optional() })
+  .optional();
+export type SubmitQuizAttemptRequest = z.infer<
+  typeof submitQuizAttemptRequestSchema
+>;
 export const quizResultSchema = z.strictObject({
   attemptId: uuid,
   attemptNumber: z.number().int().positive(),
@@ -348,6 +361,11 @@ export const quizResultSchema = z.strictObject({
         pointsAwarded: nonNegativeNumber,
         explanation: z.string().nullable(),
         category: questionCategoryField,
+        /**
+         * Why the question scored 0 without being wrong: nothing answered,
+         * or a written answer under its minimum. Null otherwise.
+         */
+        incompleteReason: quizIncompleteReasonSchema.nullable().optional(),
       }),
     )
     .optional(),
