@@ -1,0 +1,696 @@
+/**
+ * Turns the block data Notion writes to the clipboard
+ * (`text/_notion-blocks-v3-production`) into a lesson note document.
+ *
+ * The format is Notion's internal record format: undocumented, so every field
+ * is read defensively. Pictures cannot be fetched here; each one becomes a
+ * placeholder (`mediaId: "pending:<placeholderId>"` for images,
+ * `icon: { svg: "pending:<placeholderId>" }` for callout icons) and is listed
+ * in `images` for the caller to import and then pass to `resolveNoteImages`.
+ */
+import {
+  isAllowedNoteLink,
+  noteEmbedProviderForUrl,
+  type LessonNoteDoc,
+  type NoteBlock,
+  type NoteCalloutIcon,
+  type NoteColor,
+  type NoteImageAlign,
+  type NoteInline,
+  type NoteListBlock,
+  type NoteListItem,
+  type NoteMark,
+} from "@veolms/contracts";
+import { inlineText, newHeadingId } from "../doc.ts";
+import { notionColor } from "./colors.ts";
+
+export interface NotionImage {
+  placeholderId: string;
+  blockId: string;
+  spaceId: string;
+  source: string;
+  alt: string;
+}
+
+export interface NotionImportResult {
+  /** Images carry mediaId "pending:<placeholderId>"; callout icons `{ svg: "pending:<placeholderId>" }`. */
+  doc: LessonNoteDoc;
+  images: NotionImage[];
+  /** Sub-pages, databases, synced blocks, blocks Notion did not copy, unknown types. */
+  lost: { kind: string; count: number }[];
+  /** Notion blocks that were read into the document. */
+  blockCount: number;
+}
+
+/** The payload is not the shape this importer reads. The editor falls back to its normal paste. */
+export class NotionPayloadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotionPayloadError";
+  }
+}
+
+/** The marker a placeholder picture carries until `resolveNoteImages` replaces it. */
+export const PENDING_IMAGE_PREFIX = "pending:";
+
+/** Notion serves icon paths such as `/icons/compass_blue.svg` from here. */
+const NOTION_ORIGIN = "https://www.notion.so";
+
+/** The default width of a Notion page's text column, in px; image widths are a share of it. */
+const NOTION_PAGE_WIDTH = 708;
+
+const MAX_DEPTH = 64;
+
+interface RawBlock {
+  id: string;
+  type: string;
+  properties: Record<string, unknown>;
+  format: Record<string, unknown>;
+  content: string[];
+  alive: boolean;
+  spaceId: string;
+}
+
+type Record_ = Record<string, unknown>;
+
+function isListBlock(block: NoteBlock): block is NoteListBlock {
+  return (
+    block.type === "bulletList" ||
+    block.type === "orderedList" ||
+    block.type === "todoList"
+  );
+}
+
+function isObject(value: unknown): value is Record_ {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readRawBlock(id: string, record: unknown): RawBlock | null {
+  if (!isObject(record) || !isObject(record.value)) return null;
+  const value = record.value;
+  if (typeof value.type !== "string") return null;
+  return {
+    id: typeof value.id === "string" ? value.id : id,
+    type: value.type,
+    properties: isObject(value.properties) ? value.properties : {},
+    format: isObject(value.format) ? value.format : {},
+    content: Array.isArray(value.content)
+      ? value.content.filter(
+          (child): child is string => typeof child === "string",
+        )
+      : [],
+    alive: value.alive !== false,
+    spaceId: typeof value.space_id === "string" ? value.space_id : "",
+  };
+}
+
+interface ReadPayload {
+  roots: string[];
+  records: Map<string, RawBlock>;
+}
+
+function readPayload(payload: unknown): ReadPayload {
+  if (!isObject(payload) || !Array.isArray(payload.blocks)) {
+    throw new NotionPayloadError("Expected an object with a blocks list");
+  }
+  const roots: string[] = [];
+  const records = new Map<string, RawBlock>();
+  for (const entry of payload.blocks) {
+    if (!isObject(entry) || typeof entry.blockId !== "string") {
+      throw new NotionPayloadError("Every entry needs a blockId");
+    }
+    roots.push(entry.blockId);
+    if (entry.blockSubtree === undefined) continue;
+    if (!isObject(entry.blockSubtree) || !isObject(entry.blockSubtree.block)) {
+      throw new NotionPayloadError("A blockSubtree needs a block map");
+    }
+    for (const [id, record] of Object.entries(entry.blockSubtree.block)) {
+      const block = readRawBlock(id, record);
+      if (block && !records.has(id)) records.set(id, block);
+    }
+  }
+  return { roots, records };
+}
+
+/** True when the text is Notion's clipboard block data that `fromNotionBlocks` can read. */
+export function isNotionBlocksPayload(text: string): boolean {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  return (
+    isObject(payload) &&
+    Array.isArray(payload.blocks) &&
+    payload.blocks.every(
+      (entry) => isObject(entry) && typeof entry.blockId === "string",
+    )
+  );
+}
+
+/** Addresses of Notion's own files and pages, which a saved note never keeps. */
+function isNotionAddress(value: string): boolean {
+  let host: string;
+  try {
+    host = new URL(value).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return ["notion.so", "amazonaws.com", "notionusercontent.com"].some(
+    (domain) => host === domain || host.endsWith(`.${domain}`),
+  );
+}
+
+function isKeepableLink(value: string): boolean {
+  return isAllowedNoteLink(value) && !isNotionAddress(value);
+}
+
+/** The first plain string of a Notion property (`[["text"]]`). */
+function firstString(value: unknown): string {
+  if (!Array.isArray(value)) return "";
+  const segment: unknown = value[0];
+  if (!Array.isArray(segment)) return "";
+  return typeof segment[0] === "string" ? segment[0] : "";
+}
+
+/** All the text of a Notion property, without marks. */
+function plainOf(value: unknown): string {
+  if (!Array.isArray(value)) return "";
+  return value
+    .map((segment: unknown) =>
+      Array.isArray(segment) && typeof segment[0] === "string"
+        ? segment[0]
+        : "",
+    )
+    .join("");
+}
+
+function readMarks(raw: unknown[]): { marks: NoteMark[]; text?: string } {
+  const marks: NoteMark[] = [];
+  let text: string | undefined;
+  const add = (mark: NoteMark) => {
+    if (!marks.some((existing) => existing.type === mark.type))
+      marks.push(mark);
+  };
+  for (const entry of raw) {
+    if (!Array.isArray(entry)) continue;
+    const [code, value] = entry as [unknown, unknown];
+    switch (code) {
+      case "b":
+        add({ type: "bold" });
+        break;
+      case "i":
+        add({ type: "italic" });
+        break;
+      case "_":
+        add({ type: "underline" });
+        break;
+      case "s":
+        add({ type: "strike" });
+        break;
+      case "c":
+        add({ type: "code" });
+        break;
+      case "a":
+        if (typeof value === "string" && isKeepableLink(value)) {
+          add({ type: "link", href: value });
+        }
+        break;
+      case "h": {
+        const color = notionColor(value);
+        if (color && color !== "default") add({ type: "color", value: color });
+        break;
+      }
+      case "e":
+        if (typeof value === "string" && value) {
+          add({ type: "inlineMath", latex: value });
+          text = value;
+        }
+        break;
+      case "d":
+        // A date mention: keep the date as text.
+        if (isObject(value) && typeof value.start_date === "string") {
+          text = value.start_date;
+        }
+        break;
+      case "p":
+      case "u":
+        // Mentions of pages and people: Notion's "‣" stands in for a name we do not have.
+        text = "";
+        break;
+      default:
+        break;
+    }
+  }
+  return text === undefined ? { marks } : { marks, text };
+}
+
+/** Notion rich text (`[[text], [text, [[mark, value]]]]`) to our inline content. */
+function richText(value: unknown): NoteInline[] {
+  if (!Array.isArray(value)) return [];
+  const out: NoteInline[] = [];
+  for (const segment of value) {
+    if (!Array.isArray(segment)) continue;
+    const raw = typeof segment[0] === "string" ? segment[0] : "";
+    const read = Array.isArray(segment[1])
+      ? readMarks(segment[1] as unknown[])
+      : { marks: [] };
+    const text = read.text ?? raw;
+    if (!text) continue;
+    out.push(
+      read.marks.length > 0
+        ? { type: "text", text, marks: read.marks }
+        : { type: "text", text },
+    );
+  }
+  return out;
+}
+
+function trimEnd(content: NoteInline[]): NoteInline[] {
+  const out = [...content];
+  while (out.length > 0) {
+    const last = out[out.length - 1]!;
+    const text = last.text.replace(/\s+$/, "");
+    if (text) {
+      out[out.length - 1] = { ...last, text };
+      break;
+    }
+    out.pop();
+  }
+  return out;
+}
+
+const LIST_TYPES = {
+  bulleted_list: "bulletList",
+  numbered_list: "orderedList",
+  to_do: "todoList",
+} as const;
+
+const LOST_KINDS: Record<string, string> = {
+  page: "sub-page",
+  alias: "sub-page",
+  collection_view: "database",
+  collection_view_page: "database",
+  transclusion_container: "synced block",
+  transclusion_reference: "synced block",
+};
+
+class Importer {
+  readonly images: NotionImage[] = [];
+  readonly lost = new Map<string, number>();
+  readonly headingIds = new Set<string>();
+  blockCount = 0;
+  private readonly seen = new Set<string>();
+  private readonly records: Map<string, RawBlock>;
+
+  constructor(records: Map<string, RawBlock>) {
+    this.records = records;
+  }
+
+  lose(kind: string): void {
+    this.lost.set(kind, (this.lost.get(kind) ?? 0) + 1);
+  }
+
+  /** Reads child ids into live records, counting ids Notion did not send. */
+  private take(ids: string[]): RawBlock[] {
+    const out: RawBlock[] = [];
+    for (const id of ids) {
+      const record = this.records.get(id);
+      if (!record) {
+        this.lose("missing block");
+        continue;
+      }
+      if (!record.alive || this.seen.has(id)) continue;
+      this.seen.add(id);
+      out.push(record);
+    }
+    return out;
+  }
+
+  blocks(ids: string[], depth: number): NoteBlock[] {
+    const out: NoteBlock[] = [];
+    for (const record of this.take(ids)) {
+      if (depth > MAX_DEPTH) {
+        this.lose("too deeply nested block");
+        continue;
+      }
+      const listType = LIST_TYPES[record.type as keyof typeof LIST_TYPES];
+      if (listType) {
+        const item = this.listItem(record, depth);
+        const last = out[out.length - 1];
+        if (last && isListBlock(last) && last.type === listType) {
+          last.items.push(item);
+        } else {
+          out.push({ type: listType, items: [item] });
+        }
+        continue;
+      }
+      out.push(...this.block(record, depth));
+    }
+    return out;
+  }
+
+  private children(record: RawBlock, depth: number): NoteBlock[] {
+    return this.blocks(record.content, depth + 1);
+  }
+
+  private color(record: RawBlock): NoteColor | undefined {
+    const color = notionColor(record.format.block_color);
+    return color && color !== "default" ? color : undefined;
+  }
+
+  private placeholder(record: RawBlock, source: string, alt: string): string {
+    const placeholderId = `img-${this.images.length + 1}`;
+    this.images.push({
+      placeholderId,
+      blockId: record.id,
+      spaceId: record.spaceId,
+      source,
+      alt,
+    });
+    return `${PENDING_IMAGE_PREFIX}${placeholderId}`;
+  }
+
+  private listItem(record: RawBlock, depth: number): NoteListItem {
+    this.blockCount += 1;
+    const item: NoteListItem = {
+      type: "listItem",
+      content: richText(record.properties.title),
+    };
+    if (record.type === "to_do") {
+      item.checked = firstString(record.properties.checked) === "Yes";
+    }
+    const color = this.color(record);
+    if (color) item.color = color;
+    const children = this.children(record, depth);
+    if (children.length > 0) item.children = children;
+    return item;
+  }
+
+  private calloutIcon(record: RawBlock): NoteCalloutIcon {
+    const icon = record.format.page_icon;
+    if (typeof icon !== "string" || !icon) return null;
+    if (icon.startsWith("/")) {
+      return { svg: this.placeholder(record, `${NOTION_ORIGIN}${icon}`, "") };
+    }
+    if (icon.startsWith("https://")) {
+      return { svg: this.placeholder(record, icon, "") };
+    }
+    if (/^[a-z]+:/i.test(icon)) return null;
+    return Array.from(icon).length <= 8 ? icon : null;
+  }
+
+  private block(record: RawBlock, depth: number): NoteBlock[] {
+    const lostKind = LOST_KINDS[record.type];
+    if (lostKind) {
+      this.lose(lostKind);
+      return [];
+    }
+    const { properties: props, format } = record;
+    const color = this.color(record);
+    const withColor = <T extends object>(block: T): T =>
+      color ? { ...block, color } : block;
+    this.blockCount += 1;
+
+    switch (record.type) {
+      case "text": {
+        const paragraph = withColor({
+          type: "paragraph" as const,
+          content: richText(props.title),
+        });
+        // Indented children have no place inside a paragraph; they follow it.
+        return [paragraph, ...this.children(record, depth)];
+      }
+      case "header":
+      case "sub_header":
+      case "sub_sub_header": {
+        const level =
+          record.type === "header" ? 1 : record.type === "sub_header" ? 2 : 3;
+        const content = trimEnd(richText(props.title));
+        const id = newHeadingId(inlineText(content), this.headingIds);
+        this.headingIds.add(id);
+        const children = this.children(record, depth);
+        if (format.toggleable === true) {
+          return [
+            withColor({
+              type: "heading" as const,
+              level,
+              id,
+              toggle: true,
+              open: false,
+              content,
+              children,
+            }),
+          ];
+        }
+        return [
+          withColor({
+            type: "heading" as const,
+            level,
+            id,
+            toggle: false,
+            content,
+          }),
+          ...children,
+        ];
+      }
+      case "toggle":
+        return [
+          withColor({
+            type: "toggle" as const,
+            summary: richText(props.title),
+            open: false,
+            children: this.children(record, depth),
+          }),
+        ];
+      case "quote": {
+        const children = this.children(record, depth);
+        const quote = withColor({
+          type: "quote" as const,
+          content: richText(props.title),
+        });
+        return [children.length > 0 ? { ...quote, children } : quote];
+      }
+      case "callout":
+        return [
+          {
+            type: "callout",
+            icon: this.calloutIcon(record),
+            color: notionColor(format.block_color) ?? "gray_background",
+            gap: 8,
+            content: richText(props.title),
+            children: this.children(record, depth),
+          },
+        ];
+      case "divider":
+        return [{ type: "divider" }];
+      case "code":
+        return [
+          {
+            type: "code",
+            language: (plainOf(props.language) || "plain text")
+              .toLowerCase()
+              .slice(0, 40),
+            caption: richText(props.caption),
+            wrap: format.code_wrap === true,
+            code: plainOf(props.title),
+          },
+        ];
+      case "table":
+        return this.table(record);
+      case "column_list":
+        return this.columns(record, depth);
+      case "image":
+        return this.image(record);
+      case "equation": {
+        const latex = plainOf(props.title);
+        return latex ? [{ type: "math", latex }] : [];
+      }
+      case "bookmark": {
+        const url = firstString(props.link);
+        if (!isKeepableLink(url)) {
+          this.blockCount -= 1;
+          this.lose(
+            isNotionAddress(url) ? "link to a Notion page" : "bookmark",
+          );
+          return [];
+        }
+        return [
+          {
+            type: "bookmark",
+            url,
+            title: plainOf(props.title),
+            description: plainOf(props.description),
+          },
+        ];
+      }
+      case "video":
+      case "embed": {
+        const source = firstString(props.source);
+        const display =
+          typeof format.display_source === "string"
+            ? format.display_source
+            : "";
+        if (noteEmbedProviderForUrl(source)) {
+          return [
+            {
+              type: "embed",
+              provider: noteEmbedProviderForUrl(source)!,
+              url: source,
+            },
+          ];
+        }
+        if (noteEmbedProviderForUrl(display)) {
+          return [
+            {
+              type: "embed",
+              provider: noteEmbedProviderForUrl(display)!,
+              url: display,
+            },
+          ];
+        }
+        if (isKeepableLink(source)) {
+          return [
+            {
+              type: "bookmark",
+              url: source,
+              title: plainOf(props.caption),
+              description: "",
+            },
+          ];
+        }
+        this.blockCount -= 1;
+        this.lose(record.type === "video" ? "video file" : "embed");
+        return [];
+      }
+      case "table_of_contents":
+        return [{ type: "toc" }];
+      default:
+        this.blockCount -= 1;
+        this.lose(`unknown block (${record.type})`);
+        return [];
+    }
+  }
+
+  private table(record: RawBlock): NoteBlock[] {
+    const rows = this.take(record.content).filter(
+      (row) => row.type === "table_row",
+    );
+    const order = Array.isArray(record.format.table_block_column_order)
+      ? record.format.table_block_column_order.filter(
+          (column): column is string => typeof column === "string",
+        )
+      : Object.keys(rows[0]?.properties ?? {});
+    if (rows.length === 0 || order.length === 0) {
+      this.blockCount -= 1;
+      this.lose("empty table");
+      return [];
+    }
+    this.blockCount += rows.length;
+    return [
+      {
+        type: "table",
+        headerRow: record.format.table_block_column_header === true,
+        headerColumn: record.format.table_block_row_header === true,
+        rows: rows.slice(0, 1_000).map((row) => ({
+          cells: order
+            .slice(0, 50)
+            .map((column) => ({ content: richText(row.properties[column]) })),
+        })),
+      },
+    ];
+  }
+
+  private columns(record: RawBlock, depth: number): NoteBlock[] {
+    const columns = this.take(record.content).filter(
+      (column) => column.type === "column",
+    );
+    this.blockCount += columns.length;
+    const contents = columns.map((column) =>
+      this.blocks(column.content, depth + 2),
+    );
+    if (columns.length < 2 || columns.length > 5) {
+      // One column, or more than we lay out side by side: keep the blocks in order.
+      return contents.flat();
+    }
+    const ratios = columns.map((column) => column.format.column_ratio);
+    const given = ratios.every(
+      (ratio): ratio is number =>
+        typeof ratio === "number" && Number.isFinite(ratio) && ratio > 0,
+    );
+    const raw = given ? (ratios as number[]) : columns.map(() => 1);
+    const total = raw.reduce((sum, ratio) => sum + ratio, 0);
+    const widths = raw.map(
+      (ratio) => Math.round((ratio / total) * 10_000) / 10_000,
+    );
+    const rest = widths.slice(0, -1).reduce((sum, width) => sum + width, 0);
+    widths[widths.length - 1] = Math.round((1 - rest) * 10_000) / 10_000;
+    return [
+      {
+        type: "columns",
+        widths,
+        gap: 16,
+        stackOrder: "normal",
+        columns: contents.map((children) => ({ type: "column", children })),
+      },
+    ];
+  }
+
+  private image(record: RawBlock): NoteBlock[] {
+    const { properties: props, format } = record;
+    const source =
+      firstString(props.source) ||
+      (typeof format.display_source === "string" ? format.display_source : "");
+    if (!source) {
+      this.blockCount -= 1;
+      this.lose("image without a source");
+      return [];
+    }
+    const caption = richText(props.caption);
+    const alt = (
+      inlineText(caption) || plainOf(props.title).replace(/\.[a-z0-9]+$/i, "")
+    ).slice(0, 500);
+    const blockWidth = format.block_width;
+    const width =
+      typeof blockWidth === "number" &&
+      blockWidth > 0 &&
+      format.block_full_width !== true
+        ? Math.min(
+            1,
+            Math.max(
+              0.1,
+              Math.round((blockWidth / NOTION_PAGE_WIDTH) * 100) / 100,
+            ),
+          )
+        : 1;
+    const alignment = format.block_alignment;
+    const align: NoteImageAlign =
+      alignment === "left" || alignment === "right" || alignment === "center"
+        ? alignment
+        : "center";
+    return [
+      {
+        type: "image",
+        mediaId: this.placeholder(record, source, alt),
+        alt,
+        caption,
+        width,
+        align,
+      },
+    ];
+  }
+}
+
+/** Reads Notion's clipboard block data. Throws NotionPayloadError on a shape it cannot read. */
+export function fromNotionBlocks(payload: unknown): NotionImportResult {
+  const { roots, records } = readPayload(payload);
+  const importer = new Importer(records);
+  const blocks = importer.blocks(roots, 0);
+  return {
+    doc: { schemaVersion: 1, blocks },
+    images: importer.images,
+    lost: [...importer.lost].map(([kind, count]) => ({ kind, count })),
+    blockCount: importer.blockCount,
+  };
+}
