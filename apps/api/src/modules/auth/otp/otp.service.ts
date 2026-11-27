@@ -337,7 +337,9 @@ export function createOtpService({
     // On a development server a listed account may be staff (a demo admin,
     // TEST_LOGIN_STAFF_ALLOWED); never in production.
     const staffAllowed =
-      config.NODE_ENV === "development" && config.TEST_LOGIN_STAFF_ALLOWED;
+      config.NODE_ENV === "development" &&
+      !config.PRODUCTION_DEPLOYMENT &&
+      config.TEST_LOGIN_STAFF_ALLOWED;
     if (user && !staffAllowed) {
       const roles = await userRepository.listUserRoleNames(database, user.id);
       if (roles.some((role) => role !== STUDENT_ROLE)) return null;
@@ -465,7 +467,7 @@ export function createOtpService({
     // On a developer's machine every code is the fixed one (LOCAL_FIXED_OTP)
     // and, like a test account's, it is neither sent nor held to the limits.
     const localCode =
-      config.NODE_ENV === "development"
+      config.NODE_ENV === "development" && !config.PRODUCTION_DEPLOYMENT
         ? (config.LOCAL_FIXED_OTP ?? null)
         : null;
     const presetCode = fixedCode ?? localCode;

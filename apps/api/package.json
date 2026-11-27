@@ -15,6 +15,7 @@
     "user:cli": "node --env-file-if-exists=../../.env src/cli/user.ts",
     "web-push:keys": "node src/cli/web-push-keys.ts",
     "check:team-permissions": "node --env-file-if-exists=../../.env src/cli/check-team-permissions.ts",
+    "check:deployment": "node --env-file-if-exists=../../.env src/cli/check-deployment.ts",
     "user:mfa-reset": "node --env-file-if-exists=../../.env src/cli/mfa-reset.ts",
     "encryption-key:rotate": "node --env-file-if-exists=../../.env src/cli/rotate-encryption-key.ts",
     "import:youtube": "node --env-file-if-exists=../../.env src/cli/import-youtube.ts",
