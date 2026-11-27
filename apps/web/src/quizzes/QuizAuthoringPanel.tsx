@@ -74,6 +74,7 @@ import {
   type QuizBuilderOptionDraft,
 } from "./quizBuilderDraft";
 import { QuizAuthoringLoadingSkeleton } from "./QuizAuthoringLoadingSkeleton";
+import { ImportancePicker } from "./ImportancePicker";
 import { CategoryPicker } from "./QuestionCategory";
 import {
   accountScopedStorageKey,
@@ -107,12 +108,14 @@ interface EditableQuestion {
   points: number;
   explanation: string | null;
   options: readonly OptionDraft[];
+  importance?: number | null;
   category?: QuizQuestionCategory | null;
   answerLimits?: QuizAnswerLimits | null;
 }
 
 /** What a question save can carry beyond the fields it always sends. */
 interface QuestionSaveExtra {
+  importance?: number | null;
   category?: QuizQuestionCategory | null;
   answerLimits?: QuizAnswerLimits;
 }
@@ -352,6 +355,7 @@ export function QuizAuthoringPanel({
     useState<QuizQuestionType>("single_choice");
   const [points, setPoints] = useState(1);
   const [pointsInput, setPointsInput] = useState("1");
+  const [importance, setImportance] = useState<number | null>(null);
   const [category, setCategory] = useState<QuizQuestionCategory | null>(null);
   // A short answer's limits. An old question with none opens showing the
   // defaults, which are stored the next time it is saved.
@@ -627,6 +631,7 @@ export function QuizAuthoringPanel({
     setPrompt("");
     setQuestionType("single_choice");
     setPoints(1);
+    setImportance(null);
     setCategory(null);
     setAnswerLimits(DEFAULT_ANSWER_LIMITS);
     setAnswerLimitsInput({
@@ -778,6 +783,7 @@ export function QuizAuthoringPanel({
               points,
               explanation,
               options,
+              importance,
               category,
               answerLimits,
             }
@@ -852,6 +858,7 @@ export function QuizAuthoringPanel({
       draftStorageKey,
       editingQuestionId,
       explanation,
+      importance,
       category,
       instructions,
       lessonTitle,
@@ -964,6 +971,8 @@ export function QuizAuthoringPanel({
       const qExplValue =
         overrideExpl !== undefined ? overrideExpl : explanation;
       const qExpl = qExplValue.trim();
+      const qImportance =
+        extra?.importance !== undefined ? extra.importance : importance;
       const qCategory =
         extra?.category !== undefined ? extra.category : category;
       const qAnswerLimits = extra?.answerLimits ?? answerLimits;
@@ -981,6 +990,7 @@ export function QuizAuthoringPanel({
                     explanation: qExplValue,
                     // The draft keeps every row as typed, empty ones too.
                     options: editedOptions,
+                    importance: qImportance,
                     category: qCategory,
                     answerLimits: qAnswerLimits,
                   }
@@ -1010,6 +1020,7 @@ export function QuizAuthoringPanel({
         prompt: qPrompt,
         points: qPoints,
         explanation: qExpl || null,
+        importance: qImportance,
         category: qCategory,
         // Limits belong to a short answer only; the API refuses them on a
         // choice question.
@@ -1048,6 +1059,7 @@ export function QuizAuthoringPanel({
       questionType,
       points,
       explanation,
+      importance,
       category,
       answerLimits,
       updateQuestion,
@@ -1166,6 +1178,7 @@ export function QuizAuthoringPanel({
       setQuestionType(question.questionType);
       setPoints(question.points);
       setPointsInput(String(question.points));
+      setImportance(question.importance ?? null);
       setCategory(question.category ?? null);
       // An old short answer with no limits of its own shows the defaults.
       const limits = question.answerLimits ?? DEFAULT_ANSWER_LIMITS;
@@ -1223,7 +1236,9 @@ export function QuizAuthoringPanel({
             text: option.text,
             isCorrect: option.isCorrect,
           })),
-          // The category the AI suggested; the author can change it.
+          // The stars and category the AI suggested; the author can change
+          // them.
+          importance: question.importance ?? null,
           category: question.category ?? null,
           answerLimits: null,
         })),
@@ -1251,6 +1266,7 @@ export function QuizAuthoringPanel({
         position: draftQuestions.length,
         explanation: "",
         options: initialOptions(),
+        importance: null,
         category: null,
         answerLimits: null,
       };
@@ -1276,6 +1292,7 @@ export function QuizAuthoringPanel({
       points: 1,
       explanation: null,
       options: initialOpts,
+      importance: null,
       category: null,
       answerLimits: null,
     };
@@ -2137,11 +2154,13 @@ export function QuizAuthoringPanel({
                                   isCorrect: option.isCorrect,
                                 }),
                               );
+                              const nextImportance = next.importance ?? null;
                               const nextCategory = next.category ?? null;
                               setQuestionType(next.questionType);
                               setPrompt(next.prompt);
                               setExplanation(next.explanation ?? "");
                               setOptions(nextOptions);
+                              setImportance(nextImportance);
                               setCategory(nextCategory);
                               setAiRevision((value) => value + 1);
                               scheduleAutoSaveQuestion(
@@ -2150,7 +2169,10 @@ export function QuizAuthoringPanel({
                                 next.prompt,
                                 undefined,
                                 next.explanation ?? "",
-                                { category: nextCategory },
+                                {
+                                  importance: nextImportance,
+                                  category: nextCategory,
+                                },
                               );
                             }}
                           />
@@ -2226,6 +2248,24 @@ export function QuizAuthoringPanel({
                             })}
                           </div>
                         </div>
+
+                        {/* Importance */}
+                        <ImportancePicker
+                          label="Importance"
+                          guidance
+                          value={importance}
+                          onChange={(next) => {
+                            setImportance(next);
+                            scheduleAutoSaveQuestion(
+                              undefined,
+                              undefined,
+                              undefined,
+                              undefined,
+                              undefined,
+                              { importance: next },
+                            );
+                          }}
+                        />
 
                         <CategoryPicker
                           name={`question-category-${editingQuestionId ?? "new"}`}

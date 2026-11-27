@@ -7,6 +7,7 @@ import {
   type QuizResult,
 } from "@veolms/contracts";
 import { Button } from "../../components/Button";
+import { ImportanceStars } from "../ImportancePicker";
 import {
   CategoryChip,
   QUESTION_CATEGORIES,
@@ -33,11 +34,15 @@ type ReviewedAnswer = NonNullable<QuizResult["answers"]>[number];
 const FILTER_CHIP =
   "inline-flex h-8 cursor-pointer items-center rounded-full bg-(--card-surface-raised,var(--surface-strong)) px-3 text-xs font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_9%,transparent)] transition-colors ring-inset hover:bg-(--card-surface-hover,var(--hover)) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) aria-pressed:bg-[color-mix(in_srgb,var(--accent)_13%,var(--card-surface,var(--surface)))] aria-pressed:text-(--text) aria-pressed:ring-(--accent)";
 
+/** From this many stars on, an answer is one of the most important. */
+const MOST_IMPORTANT = 4;
+
 /**
  * The answers in the order worth going over: the missed ones first, then by
- * category ("core", "interview", "real_world", "optional", then none), then
- * as the quiz asked them. Each keeps its own question number, so sorting (or filtering)
- * never renumbers a question.
+ * category ("core", "important", "optional", then none), then the more
+ * stars before the fewer (unrated counts as none), then as the quiz asked
+ * them. Each keeps its own question number, so sorting (or filtering) never
+ * renumbers a question.
  */
 export function reviewOrder(
   answers: readonly ReviewedAnswer[],
@@ -48,6 +53,7 @@ export function reviewOrder(
       (a, b) =>
         Number(a.answer.isCorrect) - Number(b.answer.isCorrect) ||
         categoryRank(a.answer.category) - categoryRank(b.answer.category) ||
+        (b.answer.importance ?? 0) - (a.answer.importance ?? 0) ||
         a.number - b.number,
     );
 }
@@ -87,9 +93,13 @@ export function QuizResultView({
     result.feedbackMode !== "never" && result.answers?.length
       ? result.answers
       : null;
+  const [mostImportantOnly, setMostImportantOnly] = useState(false);
   const [categoryFilter, setCategoryFilter] =
     useState<QuizQuestionCategory | null>(null);
   const reviewRows = answers ? reviewOrder(answers) : [];
+  const hasMostImportant = reviewRows.some(
+    ({ answer }) => (answer.importance ?? 0) >= MOST_IMPORTANT,
+  );
   // One chip per category this quiz has, in their review order.
   const presentCategories = QUESTION_CATEGORIES.filter((category) =>
     reviewRows.some(({ answer }) => answer.category === category),
@@ -98,9 +108,14 @@ export function QuizResultView({
     categoryFilter && presentCategories.includes(categoryFilter)
       ? categoryFilter
       : null;
-  const shownRows = activeFilter
-    ? reviewRows.filter(({ answer }) => answer.category === activeFilter)
-    : reviewRows;
+  // The star filter and the category filter narrow the list together.
+  const shownRows = reviewRows.filter(
+    ({ answer }) =>
+      (!mostImportantOnly ||
+        !hasMostImportant ||
+        (answer.importance ?? 0) >= MOST_IMPORTANT) &&
+      (!activeFilter || answer.category === activeFilter),
+  );
   // The step that moves the learner forward gets the filled button: on to
   // the next lesson once passed, another attempt while one is left.
   const continueIsPrimary = result.passed || !onRetry;
@@ -181,28 +196,41 @@ export function QuizResultView({
               <h2 className="text-base font-bold text-(--text)">
                 Answer review
               </h2>
-              {/* Only offered when there is something to narrow it to. */}
-              {presentCategories.length > 0 ? (
-                <div
-                  role="group"
-                  aria-label="Show answers by category"
-                  className="flex flex-wrap gap-1.5"
-                >
-                  {[null, ...presentCategories].map((category) => (
-                    <button
-                      key={category ?? "all"}
-                      type="button"
-                      aria-pressed={activeFilter === category}
-                      onClick={() => setCategoryFilter(category)}
-                      className={FILTER_CHIP}
-                    >
-                      {category
-                        ? QUIZ_QUESTION_CATEGORY_LABELS[category]
-                        : "All"}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+              {/* Each filter is only offered when there is something to
+                  narrow the list to. */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {hasMostImportant ? (
+                  <button
+                    type="button"
+                    aria-pressed={mostImportantOnly}
+                    onClick={() => setMostImportantOnly((current) => !current)}
+                    className={FILTER_CHIP}
+                  >
+                    Revisit the most important
+                  </button>
+                ) : null}
+                {presentCategories.length > 0 ? (
+                  <div
+                    role="group"
+                    aria-label="Show answers by category"
+                    className="flex flex-wrap gap-1.5"
+                  >
+                    {[null, ...presentCategories].map((category) => (
+                      <button
+                        key={category ?? "all"}
+                        type="button"
+                        aria-pressed={activeFilter === category}
+                        onClick={() => setCategoryFilter(category)}
+                        className={FILTER_CHIP}
+                      >
+                        {category
+                          ? QUIZ_QUESTION_CATEGORY_LABELS[category]
+                          : "All"}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             </div>
             <ol className="mt-3.5 grid gap-2.5 sm:gap-3">
               {shownRows.map(({ answer, number }) => {
@@ -248,6 +276,7 @@ export function QuizResultView({
                             {answer.pointsAwarded} pt
                             {answer.pointsAwarded === 1 ? "" : "s"}
                           </p>
+                          <ImportanceStars value={answer.importance} />
                           <CategoryChip category={answer.category} />
                         </div>
                       </div>

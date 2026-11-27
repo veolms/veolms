@@ -47,7 +47,7 @@ function present(
         points: 1,
         prompt: "Left blank",
         explanation: null,
-        category: "interview",
+        category: "important",
       },
       {
         id: ids.short,
@@ -95,7 +95,7 @@ await test("a question never answered is listed as not answered, at 0 points", (
     ]),
     [
       [ids.choice, 1, null, "core"],
-      [ids.blank, 0, "not_answered", "interview"],
+      [ids.blank, 0, "not_answered", "important"],
       [ids.short, 0, "too_short", null],
     ],
   );

@@ -11,11 +11,11 @@ import {
 export const QUESTION_CATEGORIES = quizQuestionCategorySchema.options;
 
 const CATEGORY_GUIDANCE =
-  "Must know: other topics build on it. Interview: asked often. Real world: hard, comes up on the job. Extra practice: more practice of the same idea.";
+  "Category: how much the course builds on this. Must know, Important, or Extra practice.";
 
 /**
  * Where a category comes when missed answers are reviewed: "core" first,
- * then "interview", "real_world", "optional", and no category last.
+ * then "important", "optional", and no category last.
  */
 export function categoryRank(
   category: QuizQuestionCategory | null | undefined,
@@ -27,7 +27,7 @@ export function categoryRank(
 
 /**
  * Picks a question's category, or none. A radio group, so the arrow keys
- * move between the four; "Clear" takes the category away (null), which is
+ * move between the three; "Clear" takes the category away (null), which is
  * not the same as any of them.
  */
 export function CategoryPicker({

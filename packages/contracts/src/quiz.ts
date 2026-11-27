@@ -25,13 +25,27 @@ export const quizFeedbackModeSchema = z.enum([
 const uuid = z.uuid();
 const nonNegativeNumber = z.number().finite().nonnegative();
 /**
- * What kind of question it is, for the learner and, later, for weighting
- * leaderboard points. A question has one category or none (null).
+ * How important a question is in interviews and real engineering work: 1 to
+ * 5 stars, or null when it is not rated (no stars are shown). Optional, so
+ * an omitted rating leaves a stored one unchanged on an update. Declared
+ * before every schema that uses it.
+ */
+export const quizImportanceSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(5)
+  .nullable()
+  .optional();
+/**
+ * How much the course builds on a question, a three-step hierarchy: "core"
+ * (later topics build on it), "important" (needed, but less builds on it),
+ * "optional" (more practice of an idea already tested). A question has one
+ * category or none (null).
  */
 export const quizQuestionCategorySchema = z.enum([
   "core",
-  "interview",
-  "real_world",
+  "important",
   "optional",
 ]);
 export type QuizQuestionCategory = z.infer<typeof quizQuestionCategorySchema>;
@@ -41,8 +55,7 @@ export const QUIZ_QUESTION_CATEGORY_LABELS: Record<
   string
 > = {
   core: "Must know",
-  interview: "Interview",
-  real_world: "Real world",
+  important: "Important",
   optional: "Extra practice",
 };
 /** Optional, so an omitted category leaves a stored one unchanged. */
@@ -76,6 +89,7 @@ export const learnerQuizQuestionSchema = z.strictObject({
   prompt: z.string().min(1),
   points: nonNegativeNumber,
   options: z.array(quizOptionSchema),
+  importance: quizImportanceSchema,
   category: questionCategoryField,
   /**
    * A written answer's shortest and longest length, in characters. Null for
@@ -136,6 +150,7 @@ export const quizAuthoringQuestionSchema = z.strictObject({
       isCorrect: z.boolean(),
     }),
   ),
+  importance: quizImportanceSchema,
   category: questionCategoryField,
   /** A short answer's length limits; null for legacy and choice questions. */
   answerLimits: quizAnswerLimitsSchema.nullable().optional(),
@@ -208,6 +223,7 @@ export const createQuizQuestionRequestSchema = z.strictObject({
   // Empty for a short answer, which is a free response with no key. The
   // choice types are held to "at least one correct option" by the API.
   options: z.array(quizOptionInputSchema).max(100),
+  importance: quizImportanceSchema,
   category: questionCategoryField,
   /**
    * Only for a short answer (the API refuses limits on a choice question).
@@ -360,6 +376,7 @@ export const quizResultSchema = z.strictObject({
         isCorrect: z.boolean(),
         pointsAwarded: nonNegativeNumber,
         explanation: z.string().nullable(),
+        importance: quizImportanceSchema,
         category: questionCategoryField,
         /**
          * Why the question scored 0 without being wrong: nothing answered,
@@ -484,6 +501,7 @@ export const quizSubmissionQuestionSchema = z.strictObject({
       selected: z.boolean(),
     }),
   ),
+  importance: quizImportanceSchema,
 });
 
 /**

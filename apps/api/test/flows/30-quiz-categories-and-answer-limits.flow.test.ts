@@ -1,12 +1,15 @@
 /**
- * Quiz question categories and written-answer limits (owner, 26 and 27 Nov
- * 2026): each question can have one category ("core", "interview",
- * "real_world", "optional"), and a written answer has a shortest and
- * longest length, counted in characters as a reader
- * sees them. A learner cannot submit an answer that is too short or too
- * long; when time runs out, a too-short answer is kept and earns nothing.
- * Questions published before limits existed accept any answer that is not
- * blank, until their author republishes them.
+ * Quiz question stars, categories and written-answer limits (owner, 26 and
+ * 27 Nov 2026): each question can be rated 1 to 5 stars (how often it comes
+ * up in interviews and real work) and have one category ("core",
+ * "important", "optional": how much the course builds on it); the quiz
+ * itself has no rating. A written answer has a shortest and longest length,
+ * counted in characters as a reader sees them. A learner cannot submit an
+ * answer that is too short or too long, unless they choose "Submit anyway",
+ * which scores blank and too-short answers 0; when time runs out, a
+ * too-short answer is kept and earns nothing. Questions published before
+ * limits existed accept any answer that is not blank, until their author
+ * republishes them.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -41,6 +44,7 @@ interface Quiz {
     questions: {
       id: string;
       questionType: string;
+      importance?: number | null;
       category?: string | null;
       answerLimits?: AnswerLimits | null;
       options: { id: string; text: string; isCorrect: boolean }[];
@@ -53,6 +57,7 @@ interface Attempt {
   questions: {
     id: string;
     questionType: string;
+    importance?: number | null;
     category?: string | null;
     answerLimits?: AnswerLimits | null;
     options: { id: string; text: string }[];
@@ -68,6 +73,7 @@ interface Result {
     textResponse?: string | null;
     isCorrect: boolean;
     pointsAwarded: number;
+    importance?: number | null;
     category?: string | null;
     incompleteReason?: string | null;
   }[];
@@ -91,7 +97,7 @@ async function freeCourseWithLearner() {
   return { course, learner: client };
 }
 
-/** The shared quiz: a choice question and a written answer, each with a category. */
+/** The shared quiz: a choice question and a written answer, rated and with a category. */
 async function categoriesAndLimitsQuiz(): Promise<Quiz> {
   const created = await admin.post<Quiz>("/v1/quizzes/complete", {
     title: "Categories and limits quiz",
@@ -100,7 +106,8 @@ async function categoriesAndLimitsQuiz(): Promise<Quiz> {
         questionType: "single_choice",
         prompt: "2 + 2 = ?",
         points: 1,
-        category: "interview",
+        importance: 2,
+        category: "important",
         options: [
           { text: "4", isCorrect: true },
           { text: "5", isCorrect: false },
@@ -110,6 +117,7 @@ async function categoriesAndLimitsQuiz(): Promise<Quiz> {
         questionType: "short_answer",
         prompt: "Explain your answer.",
         points: 2,
+        importance: 5,
         category: "core",
         options: [],
       },
@@ -208,16 +216,17 @@ function submit(
 async function storedConfiguration(questionId: string) {
   const row = await flow.database
     .selectFrom("quiz_questions")
-    .select(["configuration", "category"])
+    .select(["configuration", "importance", "category"])
     .where("id", "=", questionId)
     .executeTakeFirstOrThrow();
   return {
     configuration: row.configuration as Record<string, unknown>,
+    importance: row.importance,
     category: row.category,
   };
 }
 
-await test("categories and answer limits reach the author and the learner", async () => {
+await test("stars, categories and answer limits reach the author and the learner", async () => {
   const { course, learner } = await freeCourseWithLearner();
   const quiz = await categoriesAndLimitsQuiz();
 
@@ -225,8 +234,12 @@ await test("categories and answer limits reach the author and the learner", asyn
   assert.equal(authored.status, 200, JSON.stringify(authored.body));
   const questions = authored.body.data!.editableVersion!.questions;
   assert.deepEqual(
+    questions.map((question) => question.importance),
+    [2, 5],
+  );
+  assert.deepEqual(
     questions.map((question) => question.category),
-    ["interview", "core"],
+    ["important", "core"],
   );
   assert.deepEqual(
     questions.map((question) => question.answerLimits),
@@ -242,13 +255,15 @@ await test("categories and answer limits reach the author and the learner", asyn
   const written = attempt.questions.find(
     (question) => question.questionType === "short_answer",
   )!;
-  assert.equal(choice.category, "interview");
+  assert.equal(choice.importance, 2);
+  assert.equal(choice.category, "important");
   assert.equal(choice.answerLimits, null);
+  assert.equal(written.importance, 5);
   assert.equal(written.category, "core");
   assert.deepEqual(written.answerLimits, { minLength: 60, maxLength: 1000 });
 });
 
-await test("a category outside the four is refused", async () => {
+await test("a category outside the three is refused", async () => {
   const refused = await admin.post("/v1/quizzes/complete", {
     title: "Wrong category quiz",
     questions: [
@@ -256,7 +271,7 @@ await test("a category outside the four is refused", async () => {
         questionType: "short_answer",
         prompt: "Explain hoisting.",
         points: 1,
-        category: "important",
+        category: "interview",
         options: [],
       },
     ],
@@ -301,8 +316,12 @@ await test("a written answer counted in characters, not UTF-16 units, blocks the
   assert.equal(submitted.body.data!.status, "graded");
   assert.equal(submitted.body.data!.score, 3);
   assert.deepEqual(
+    submitted.body.data!.answers!.map((answer) => answer.importance),
+    [2, 5],
+  );
+  assert.deepEqual(
     submitted.body.data!.answers!.map((answer) => answer.category),
-    ["interview", "core"],
+    ["important", "core"],
   );
 });
 
@@ -325,7 +344,7 @@ await test("submit anyway: a blank and a too-short answer score 0, the rest is g
         questionType: "true_false",
         prompt: "JavaScript has a null value.",
         points: 1,
-        category: "interview",
+        category: "important",
         options: [
           { text: "True", isCorrect: true },
           { text: "False", isCorrect: false },
@@ -335,7 +354,7 @@ await test("submit anyway: a blank and a too-short answer score 0, the rest is g
         questionType: "short_answer",
         prompt: "Explain your answer.",
         points: 2,
-        category: "real_world",
+        category: "optional",
         options: [],
       },
     ],
@@ -395,14 +414,14 @@ await test("submit anyway: a blank and a too-short answer score 0, the rest is g
         questionId: blank.id,
         pointsAwarded: 0,
         isCorrect: false,
-        category: "interview",
+        category: "important",
         incompleteReason: "not_answered",
       },
       {
         questionId: written.id,
         pointsAwarded: 0,
         isCorrect: false,
-        category: "real_world",
+        category: "optional",
         incompleteReason: "too_short",
       },
     ],
@@ -520,7 +539,7 @@ await test("a quiz version published without limits still takes a 10-character a
       published_at: new Date(),
     })
     .execute();
-  // As written before limits and categories existed: no `answerLimits`, no category.
+  // As written before limits, stars and categories existed.
   await flow.database
     .insertInto("quiz_questions")
     .values({
@@ -558,6 +577,7 @@ await test("a quiz version published without limits still takes a 10-character a
   const attempt = await startAttempt(learner, assignmentId);
   assert.equal(attempt.questions.length, 1);
   assert.equal(attempt.questions[0]!.answerLimits, null);
+  assert.equal(attempt.questions[0]!.importance, null);
   assert.equal(attempt.questions[0]!.category, null);
 
   const saved = await saveAnswers(learner, attempt.id, [
@@ -569,7 +589,7 @@ await test("a quiz version published without limits still takes a 10-character a
   assert.equal(submitted.body.data!.score, 2);
 });
 
-await test("editing a published question keeps where it came from and its category, through a republish", async () => {
+await test("editing a published question keeps where it came from, its stars and its category, through a republish", async () => {
   const { course, learner } = await freeCourseWithLearner();
   const created = await admin.post<Quiz>("/v1/quizzes/complete", {
     title: "Republish quiz",
@@ -578,7 +598,8 @@ await test("editing a published question keeps where it came from and its catego
         questionType: "short_answer",
         prompt: "Explain closures.",
         points: 2,
-        category: "real_world",
+        importance: 5,
+        category: "important",
         options: [],
       },
     ],
@@ -596,7 +617,8 @@ await test("editing a published question keeps where it came from and its catego
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
   const draft = edited.body.data!.editableVersion!.questions[0]!;
   assert.notEqual(draft.id, publishedId, "the draft is a new question");
-  assert.equal(draft.category, "real_world");
+  assert.equal(draft.importance, 5);
+  assert.equal(draft.category, "important");
 
   // Now the draft itself is edited.
   const limited = await admin.patch<Quiz>(
@@ -609,13 +631,15 @@ await test("editing a published question keeps where it came from and its catego
     sourceQuestionId: publishedId,
     answerLimits: { minLength: 80, maxLength: 500 },
   });
-  assert.equal(stored.category, "real_world");
+  assert.equal(stored.importance, 5);
+  assert.equal(stored.category, "important");
 
   const { versionId } = await publish(quizId);
   const assignmentId = await attach(course, versionId);
   const attempt = await startAttempt(learner, assignmentId);
   assert.equal(attempt.questions.length, 1);
-  assert.equal(attempt.questions[0]!.category, "real_world");
+  assert.equal(attempt.questions[0]!.importance, 5);
+  assert.equal(attempt.questions[0]!.category, "important");
   assert.deepEqual(attempt.questions[0]!.answerLimits, {
     minLength: 80,
     maxLength: 500,

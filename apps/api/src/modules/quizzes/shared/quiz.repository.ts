@@ -292,6 +292,7 @@ export async function listQuestions(
       "position",
       "configuration",
       "explanation",
+      "importance",
       "category",
     ])
     .where("quiz_version_id", "=", versionId)
@@ -329,6 +330,7 @@ export async function listQuestionsByIds(
       "position",
       "configuration",
       "explanation",
+      "importance",
       "category",
     ])
     .where("quiz_version_id", "=", versionId)
@@ -353,6 +355,7 @@ export async function listAttemptQuestions(
       "question_type",
       "prompt",
       "points",
+      "importance",
       "category",
       sql<unknown>`configuration->'answerLimits'`.as("answer_limits"),
     ])
@@ -401,6 +404,7 @@ export async function listGradingQuestions(
       "id",
       "question_type",
       "points",
+      "importance",
       "category",
       sql<unknown>`configuration->'answerLimits'`.as("answer_limits"),
     ])

@@ -274,6 +274,7 @@ export function createAttemptService(options: QuizServiceOptions) {
           questionType: question.question_type,
           prompt: question.prompt,
           points: Number(question.points),
+          importance: question.importance ?? null,
           category: question.category,
           // Only a written answer has limits; null for one saved before
           // limits existed, which keeps the legacy rule.

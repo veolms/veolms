@@ -157,6 +157,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         previousType: null,
       }),
       explanation: question.explanation ?? null,
+      importance: question.importance ?? null,
       category: question.category ?? null,
       created_at: now,
       updated_at: now,
@@ -271,6 +272,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
                   text: option.option_text,
                   isCorrect: option.is_correct,
                 })),
+              importance: question.importance,
               category: question.category,
               answerLimits: shownAnswerLimits(
                 question.question_type,
@@ -339,6 +341,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
           sourceQuestionId: question.id,
         },
         explanation: question.explanation,
+        importance: question.importance,
         category: question.category,
         created_at: now,
         updated_at: now,
@@ -469,6 +472,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
           previousType: null,
         }),
         explanation: payload.explanation ?? null,
+        importance: payload.importance ?? null,
         category: payload.category ?? null,
         created_at: new Date(),
         updated_at: new Date(),
@@ -529,7 +533,9 @@ export function createAuthoringService(options: QuizServiceOptions) {
         points: next.points,
         position: next.position,
         explanation: next.explanation,
-        // Omitted (undefined) leaves the category as it is; null clears it.
+        // Omitted (undefined) leaves the stars and the category as they
+        // are; null clears them.
+        importance: payload.importance,
         category: payload.category,
         configuration: mergeAnswerLimitsIntoConfiguration({
           existing: editable.question.configuration,

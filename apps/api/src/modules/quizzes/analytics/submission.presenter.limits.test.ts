@@ -8,6 +8,10 @@ const ids = {
   student: "00000000-0000-4000-8000-000000000102",
   attempt: "00000000-0000-4000-8000-000000000103",
   written: "00000000-0000-4000-8000-000000000110",
+  rated: "00000000-0000-4000-8000-000000000111",
+  unrated: "00000000-0000-4000-8000-000000000112",
+  right: "00000000-0000-4000-8000-000000000120",
+  wrong: "00000000-0000-4000-8000-000000000121",
 };
 
 type Input = Parameters<typeof presentQuizSubmission>[0];
@@ -67,4 +71,45 @@ await test("a too-short answer shows as answered and incorrect", () => {
   assert.equal(question!.isCorrect, false);
   assert.equal(question!.pointsAwarded, 0);
   assert.doesNotThrow(() => quizSubmissionSchema.parse(result));
+});
+
+await test("questions carry their importance, null when unrated", () => {
+  const result = present(
+    [
+      {
+        id: ids.rated,
+        question_type: "single_choice",
+        points: 1,
+        prompt: "Rated",
+        explanation: null,
+        importance: 4,
+      },
+      {
+        id: ids.unrated,
+        question_type: "single_choice",
+        points: 1,
+        prompt: "Unrated",
+        explanation: null,
+      },
+    ],
+    [],
+    [
+      {
+        id: ids.right,
+        question_id: ids.rated,
+        option_text: "Right",
+        is_correct: true,
+      },
+      {
+        id: ids.wrong,
+        question_id: ids.unrated,
+        option_text: "Wrong",
+        is_correct: false,
+      },
+    ],
+  );
+  assert.deepEqual(
+    result.attempt.questions.map((question) => question.importance),
+    [4, null],
+  );
 });
