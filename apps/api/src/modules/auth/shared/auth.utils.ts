@@ -29,7 +29,11 @@ export function isTestLoginAccount(email: string | null | undefined): boolean {
  * LOCAL_ANY_COURSE_UNENROLL, never anywhere else.
  */
 export function isLocalAnyCourseUnenroll(): boolean {
-  return config.NODE_ENV === "development" && config.LOCAL_ANY_COURSE_UNENROLL;
+  return (
+    config.NODE_ENV === "development" &&
+    !config.PRODUCTION_DEPLOYMENT &&
+    config.LOCAL_ANY_COURSE_UNENROLL
+  );
 }
 
 export function generateRandomToken(): string {

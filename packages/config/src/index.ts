@@ -100,6 +100,16 @@ const serverConfigSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
     .default("development"),
+  /**
+   * Set to `production` on a live deployment that keeps `NODE_ENV` at
+   * `development` (some do, on purpose). It turns on the protections that
+   * otherwise depend on `NODE_ENV=production`: the API refuses to start
+   * with a development-only sign-in switch or a placeholder secret, the
+   * development-only switches are ignored, and browsers on private-network
+   * or localhost origins get no access. Nothing else about the process
+   * changes. `NODE_ENV=production` implies it.
+   */
+  DEPLOYMENT: z.enum(["development", "production"]).optional(),
   API_DEV_PRETTY_LOGS: booleanEnvironmentValueSchema.default(true),
   API_DOCS_ENABLED: booleanEnvironmentValueSchema.default(true),
   /**
@@ -1051,6 +1061,11 @@ function findMissingRequiredInProduction(parsed: ParsedServerConfig): string[] {
  * Any explicitly configured host means the operator wants real delivery, so a
  * development environment with real credentials (e.g. SES) still sends.
  */
+/** Whether this is a live deployment (see DEPLOYMENT). */
+function isProductionDeployment(parsed: ParsedServerConfig): boolean {
+  return parsed.NODE_ENV === "production" || parsed.DEPLOYMENT === "production";
+}
+
 function resolveEmailTransport(parsed: ParsedServerConfig): "smtp" | "console" {
   if (parsed.EMAIL_TRANSPORT) {
     return parsed.EMAIL_TRANSPORT;
@@ -1112,7 +1127,7 @@ function resolveWebAuthnOrigins(parsed: ParsedServerConfig): string[] {
     }
   }
 
-  if (parsed.NODE_ENV !== "production") {
+  if (!isProductionDeployment(parsed)) {
     origins.add("http://localhost:3000");
     origins.add("http://127.0.0.1:3000");
     origins.add("http://localhost:4173");
@@ -1181,6 +1196,8 @@ export type ServerConfig = Omit<
 > & {
   ACADEMY_NAME: string;
   EMAIL_TRANSPORT: "smtp" | "console";
+  /** A live deployment: NODE_ENV=production, or DEPLOYMENT=production. */
+  PRODUCTION_DEPLOYMENT: boolean;
   RP_ID: string;
   WEBAUTHN_ORIGINS: string[];
   WEBAUTHN_RP_IDS: string[];
@@ -1208,7 +1225,8 @@ export function loadServerConfig(
   const offenders = findInsecureDefaults(parsed);
   const missingRequired = findMissingRequiredInProduction(parsed);
 
-  if (parsed.NODE_ENV === "production") {
+  const liveDeployment = isProductionDeployment(parsed);
+  if (liveDeployment) {
     if (parsed.LOCAL_FIXED_OTP) {
       throw new Error(
         "Refusing to start in production with LOCAL_FIXED_OTP set: it lets anyone sign in to any account. " +
@@ -1227,13 +1245,34 @@ export function loadServerConfig(
           "Remove it from the environment.",
       );
     }
+    if (parsed.OAUTH_ALLOW_MOCK_CODES) {
+      throw new Error(
+        "Refusing to start in production with OAUTH_ALLOW_MOCK_CODES set: it accepts made-up Google sign-in codes. " +
+          "Remove it from the environment.",
+      );
+    }
+    if (parsed.SKIP_ADMIN_MFA) {
+      throw new Error(
+        "Refusing to start in production with SKIP_ADMIN_MFA set: staff accounts would need no second step. " +
+          "Remove it from the environment.",
+      );
+    }
+    if (parsed.PAYMENT_TEST_COUNTRY) {
+      throw new Error(
+        "Refusing to start in production with PAYMENT_TEST_COUNTRY set: every buyer would be priced as that country. " +
+          "Remove it from the environment.",
+      );
+    }
     if (offenders.length > 0) {
       throw new Error(
         `Refusing to start in production with default value(s) for: ${offenders.join(", ")}. ` +
           `Set real secrets via environment variables.`,
       );
     }
-    if (missingRequired.length > 0) {
+    // Operational, not a protection: kept for NODE_ENV=production only, so
+    // setting DEPLOYMENT on a running system cannot stop it over a gateway
+    // it never configured.
+    if (parsed.NODE_ENV === "production" && missingRequired.length > 0) {
       throw new Error(
         `Refusing to start in production without required value(s) for: ${missingRequired.join(", ")}. ` +
           `Set these via environment variables — a payment gateway must never boot with missing credentials.`,
@@ -1266,6 +1305,7 @@ export function loadServerConfig(
     ...current,
     ACADEMY_NAME: parsed.ACADEMY_NAME || legacyAcademyName || "VeoLMS",
     EMAIL_TRANSPORT: resolveEmailTransport(parsed),
+    PRODUCTION_DEPLOYMENT: liveDeployment,
     RP_ID: resolvedRpId,
     WEBAUTHN_ORIGINS: origins,
     WEBAUTHN_RP_IDS: rpIds,

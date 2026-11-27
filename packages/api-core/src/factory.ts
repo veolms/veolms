@@ -262,8 +262,9 @@ export async function createVeoLMSApi<
     return payload;
   });
 
-  const responseDelayMs =
-    config.NODE_ENV === "production" ? 0 : config.API_RESPONSE_DELAY_MS;
+  const responseDelayMs = config.PRODUCTION_DEPLOYMENT
+    ? 0
+    : config.API_RESPONSE_DELAY_MS;
   if (responseDelayMs > 0) {
     app.log.warn(
       { responseDelayMs },
