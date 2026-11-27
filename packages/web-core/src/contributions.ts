@@ -40,6 +40,11 @@ export interface LessonCardMenuItem {
  * row in the card's More menu (return `null` for lessons it is not for), or
  * a `component` to draw its own button beside the menu (it keeps its own
  * progress state and dialogs). At least one of the two is required.
+ *
+ * `menuItem` is called while the card renders: keep it pure, with no hooks,
+ * and return `null` when it does not apply to the lesson. A throw counts as
+ * `null`. A plugin that gives both forms is drawn as its menu item only (its
+ * `component` is not drawn, not even when `menuItem` returns `null`).
  */
 export interface LessonCardActionContribution {
   id: string;

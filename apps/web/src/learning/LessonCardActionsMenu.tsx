@@ -56,7 +56,7 @@ const PRACTICE_ICON_CLASS =
 const RESOURCES_ICON_CLASS =
   "text-[#4fa6f6] [[data-theme=light]_&]:text-blue-700 [:is([data-palette=ocean],[data-palette=midnight],[data-palette=brainwave])_&]:text-[#f7bd5c] [[data-theme=light]:is([data-palette=ocean],[data-palette=midnight],[data-palette=brainwave])_&]:text-amber-800";
 
-const TRIGGER_CLASS = `${LESSON_CARD_ACTION_CLASS} bg-[color-mix(in_srgb,var(--text)_10%,var(--canvas))] text-(--text-secondary) hover:bg-[color-mix(in_srgb,var(--text)_16%,var(--canvas))] hover:text-(--text) data-popup-open:bg-[color-mix(in_srgb,var(--text)_20%,var(--canvas))] data-popup-open:text-(--text) aria-pressed:bg-(--accent) aria-pressed:text-(--on-accent,#fff) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)`;
+const TRIGGER_CLASS = `${LESSON_CARD_ACTION_CLASS} bg-[color-mix(in_srgb,var(--text)_10%,var(--canvas))] text-(--text-secondary) hover:bg-[color-mix(in_srgb,var(--text)_16%,var(--canvas))] hover:text-(--text) data-popup-open:not-aria-pressed:bg-[color-mix(in_srgb,var(--text)_20%,var(--canvas))] data-popup-open:not-aria-pressed:text-(--text) aria-pressed:bg-(--accent) aria-pressed:text-(--on-accent,#fff) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)`;
 
 /** Marks the item whose content is open, for assistive tech and the eye. */
 const currentProps = (active: boolean) =>
@@ -78,7 +78,13 @@ function MenuLabel({
 }) {
   return (
     <>
-      <Icon size={18} className={iconClassName} aria-hidden="true" />
+      {/* The item's own rule shrinks icons to 16px; these keep the 18px the
+          card's old buttons used (`!` beats that rule's specificity). */}
+      <Icon
+        size={18}
+        className={`size-4.5! ${iconClassName ?? ""}`}
+        aria-hidden="true"
+      />
       <span className="min-w-0 truncate">{children}</span>
     </>
   );
@@ -154,107 +160,126 @@ export function LessonCardActionsMenu({
     (row) => statuses[row.id] === "failed",
   ).length;
 
+  const downloadingNames = downloadingAll
+    ? "resources"
+    : rows
+        .filter((row) => statuses[row.id] === "downloading")
+        .map((row) => row.name)
+        .join(", ");
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        className={TRIGGER_CLASS}
-        aria-label={`More for ${lessonTitle}`}
-        aria-pressed={anyActive ? true : undefined}
-        title="More"
-      >
-        {downloading ? (
-          <CircleNotch size={20} className="animate-spin" aria-hidden="true" />
-        ) : (
-          <DotsThreeVertical size={20} weight="bold" aria-hidden="true" />
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        aria-label={`More for ${lessonTitle}`}
-        className="w-max min-w-44"
-        portalContainer={portalContainer}
-      >
-        {notes ? (
-          <OpenerItem
-            onOpen={notes.onOpen}
-            active={notes.active}
-            Icon={Notepad}
-            iconClassName={NOTES_ICON_CLASS}
-          >
-            Notes
-          </OpenerItem>
-        ) : null}
-        {quiz ? (
-          <OpenerItem
-            onOpen={quiz.onOpen}
-            active={quiz.active}
-            Icon={ListChecks}
-            iconClassName={QUIZ_ICON_CLASS}
-          >
-            Quiz
-          </OpenerItem>
-        ) : null}
-        {practice ? (
-          <OpenerItem
-            onOpen={practice.onOpen}
-            active={practice.active}
-            Icon={CodeGlyph}
-            iconClassName={PRACTICE_ICON_CLASS}
-          >
-            Coding practice
-          </OpenerItem>
-        ) : null}
-        {hasResources ? (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <MenuLabel Icon={FolderOpen} iconClassName={RESOURCES_ICON_CLASS}>
-                {`Resources (${rows.length})`}
-              </MenuLabel>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuContent
-              aria-label={`Resources for ${lessonTitle}`}
-              side="right"
-              align="start"
-              alignOffset={-6}
-              sideOffset={4}
-              className="w-72"
-              portalContainer={portalContainer}
+    <>
+      <span className="sr-only" role="status">
+        {downloadingNames ? `Downloading ${downloadingNames}` : ""}
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          className={TRIGGER_CLASS}
+          aria-label={`More for ${lessonTitle}`}
+          aria-pressed={anyActive ? true : undefined}
+          title="More"
+        >
+          {downloading ? (
+            <CircleNotch
+              size={20}
+              className="animate-spin"
+              aria-hidden="true"
+            />
+          ) : (
+            <DotsThreeVertical size={20} weight="bold" aria-hidden="true" />
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          aria-label={`More for ${lessonTitle}`}
+          className="w-max min-w-44"
+          portalContainer={portalContainer}
+        >
+          {notes ? (
+            <OpenerItem
+              onOpen={notes.onOpen}
+              active={notes.active}
+              Icon={Notepad}
+              iconClassName={NOTES_ICON_CLASS}
             >
-              {rows.length > 1 ? (
-                <DropdownMenuItem
-                  disabled={downloadingAll}
-                  onClick={() => void downloadAll(rows)}
+              Notes
+            </OpenerItem>
+          ) : null}
+          {quiz ? (
+            <OpenerItem
+              onOpen={quiz.onOpen}
+              active={quiz.active}
+              Icon={ListChecks}
+              iconClassName={QUIZ_ICON_CLASS}
+            >
+              Quiz
+            </OpenerItem>
+          ) : null}
+          {practice ? (
+            <OpenerItem
+              onOpen={practice.onOpen}
+              active={practice.active}
+              Icon={CodeGlyph}
+              iconClassName={PRACTICE_ICON_CLASS}
+            >
+              Coding practice
+            </OpenerItem>
+          ) : null}
+          {hasResources ? (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <MenuLabel
+                  Icon={FolderOpen}
+                  iconClassName={RESOURCES_ICON_CLASS}
                 >
-                  <MenuLabel Icon={DownloadSimple}>Download all</MenuLabel>
-                </DropdownMenuItem>
-              ) : null}
-              {rows.map((row) => {
-                const status = statuses[row.id];
-                return (
+                  {`Resources (${rows.length})`}
+                </MenuLabel>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuContent
+                aria-label={`Resources for ${lessonTitle}`}
+                side="right"
+                align="start"
+                alignOffset={-6}
+                sideOffset={4}
+                className="w-72"
+                portalContainer={portalContainer}
+              >
+                {rows.length > 1 ? (
                   <DropdownMenuItem
-                    key={row.id}
-                    className="group/resource gap-3 py-1.5"
-                    disabled={status === "downloading"}
-                    aria-label={`Download ${row.name}`}
-                    onClick={() => void download(row)}
+                    disabled={downloadingAll}
+                    onClick={() => void downloadAll(rows)}
                   >
-                    <ResourceRow item={row} status={status} />
+                    <MenuLabel Icon={DownloadSimple}>Download all</MenuLabel>
                   </DropdownMenuItem>
-                );
-              })}
-              <span className="sr-only" role="status">
-                {failedCount > 0
-                  ? `${failedCount} of ${rows.length} resources could not be downloaded.`
-                  : ""}
-              </span>
-            </DropdownMenuContent>
-          </DropdownMenuSub>
-        ) : null}
-        {pluginItems.map(({ id, item }) => (
-          <OpenerItem key={id} onOpen={item.onSelect} Icon={item.icon}>
-            {item.label}
-          </OpenerItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+                ) : null}
+                {rows.map((row) => {
+                  const status = statuses[row.id];
+                  return (
+                    <DropdownMenuItem
+                      key={row.id}
+                      className="group/resource gap-3 py-1.5"
+                      disabled={status === "downloading"}
+                      aria-label={`Download ${row.name}`}
+                      onClick={() => void download(row)}
+                    >
+                      <ResourceRow item={row} status={status} />
+                    </DropdownMenuItem>
+                  );
+                })}
+                <span className="sr-only" role="status">
+                  {failedCount > 0
+                    ? `${failedCount} of ${rows.length} resources could not be downloaded.`
+                    : ""}
+                </span>
+              </DropdownMenuContent>
+            </DropdownMenuSub>
+          ) : null}
+          {pluginItems.map(({ id, item }) => (
+            <OpenerItem key={id} onOpen={item.onSelect} Icon={item.icon}>
+              {item.label}
+            </OpenerItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }

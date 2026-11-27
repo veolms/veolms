@@ -248,15 +248,21 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   const pluginItems: { id: string; item: LessonCardMenuItem }[] = [];
   if (showContributed && resourceCourseKey) {
     for (const { id, menuItem } of lessonCardActions) {
-      const item = menuItem?.({
-        courseKey: resourceCourseKey,
-        lessonNumber: number,
-        displayNumber,
-        lessonTitle: title,
-        contentType: contentType ?? "video",
-        isActive,
-        actionClassName: LESSON_CARD_ACTION_CLASS,
-      });
+      let item: LessonCardMenuItem | null | undefined = null;
+      try {
+        item = menuItem?.({
+          courseKey: resourceCourseKey,
+          lessonNumber: number,
+          displayNumber,
+          lessonTitle: title,
+          contentType: contentType ?? "video",
+          isActive,
+          actionClassName: LESSON_CARD_ACTION_CLASS,
+        });
+      } catch {
+        // A plugin that throws is as if it did not apply to this lesson.
+        item = null;
+      }
       if (item) pluginItems.push({ id, item });
     }
   }
@@ -273,7 +279,10 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   // whole corner is in the markup whenever there is a course to act on,
   // and put away by the card's attributes when nothing in it may show.
   const hasActions =
-    Boolean(resourceCourseKey) || hasQuizAction || hasPracticeAction;
+    Boolean(resourceCourseKey) ||
+    hasQuizAction ||
+    hasPracticeAction ||
+    showMenu;
   const lengthLabel =
     (contentType && NON_VIDEO_LESSON_LABELS[contentType]) || duration;
 
