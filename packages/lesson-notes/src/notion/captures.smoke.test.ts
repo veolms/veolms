@@ -11,6 +11,8 @@ import { test } from "node:test";
 import { lessonNoteDocSchema, type NoteBlock } from "@veolms/contracts";
 import { fromNotionBlocks } from "./fromNotionBlocks.ts";
 import { resolveNoteImages } from "./resolveNoteImages.ts";
+import { fromDoc } from "../tiptap/fromDoc.ts";
+import { toDoc } from "../tiptap/toDoc.ts";
 
 const dir = process.env.NOTION_CAPTURES_DIR;
 
@@ -85,6 +87,16 @@ for (const name of Object.keys(EXPECTED_LOST)) {
         true,
         JSON.stringify(parsed.error?.issues.slice(0, 3)),
       );
+      // The editor's JSON gives the same note back, less the blank lines
+      // at its very end, which the editor keeps for the cursor.
+      const blocks = [...resolved.blocks];
+      while (
+        blocks.at(-1)?.type === "paragraph" &&
+        !(blocks.at(-1) as { content: unknown[] }).content.length
+      ) {
+        blocks.pop();
+      }
+      assert.deepEqual(toDoc(fromDoc(resolved)), { ...resolved, blocks });
     },
   );
 }
