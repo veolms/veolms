@@ -15,6 +15,7 @@ import { createCommerceContext } from "../shared/commerce.context.ts";
 import { createCheckoutService } from "./checkout.service.ts";
 import { createCheckoutController } from "./checkout.controller.ts";
 import { createPlatformSettingsService } from "../../platform/index.ts";
+import { perAccount } from "../../../lib/rate-limits.ts";
 
 const checkoutRoutes: RoutePlugin = async (app, options) => {
   const ctx = createCommerceContext(options);
@@ -103,6 +104,7 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/checkout/orders",
     {
+      config: { rateLimit: perAccount(10, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "createCheckoutOrder",
@@ -133,6 +135,7 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/checkout/orders/:orderId/release",
     {
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "releaseCheckoutOrder",

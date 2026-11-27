@@ -293,6 +293,14 @@ const serverConfigSchema = z.object({
    */
   CACHE_ENABLED: booleanEnvironmentValueSchema.default(true),
   /**
+   * Where per-route rate limits count requests. `database`: one count for
+   * all API processes and servers (an unlogged Postgres table), falling
+   * back to the process's own memory while the database cannot answer.
+   * `memory`: each process counts on its own, so with N processes a client
+   * gets about N times the limit.
+   */
+  RATE_LIMIT_STORE: z.enum(["database", "memory"]).default("database"),
+  /**
    * Tells the other API processes when cached data changes (Postgres
    * LISTEN/NOTIFY, one extra connection per process), so a write made in one
    * process is not served stale by another until its TTL runs out. Needs a
