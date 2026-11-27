@@ -9,7 +9,10 @@ import {
 } from "./workspaceConstants";
 
 export const safeResumeVideo = (video: HTMLVideoElement | null) => {
-  if (!video || !video.paused) return;
+  // A video that has ended stays at its end, where its end screen is:
+  // play() would start it again from the beginning. Coming back from the
+  // quiz the learner opened after the video, the end screen shows again.
+  if (!video || !video.paused || video.ended) return;
   try {
     const playResult = video.play?.();
     if (playResult && typeof playResult.catch === "function") {
