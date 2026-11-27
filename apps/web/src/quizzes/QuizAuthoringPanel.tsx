@@ -389,6 +389,16 @@ export function QuizAuthoringPanel({
     "saving" | "saved" | "failed" | null
   >(null);
   const detailsTimerRef = useRef<number | null>(null);
+  // The quiz's stars wait here for a moment before they are saved (see
+  // changeQuizImportance). The quiz id is kept with them: they belong to the
+  // quiz they were chosen on, even if another one is opened meanwhile.
+  const importanceTimerRef = useRef<number | null>(null);
+  const pendingImportanceRef = useRef<{
+    quizId: string;
+    importance: number | null;
+  } | null>(null);
+  // Counts the stars' saves, so that only the latest one sets the status.
+  const importanceSaveRef = useRef(0);
   const lastSavedDetailsRef = useRef<{
     title: string;
     description: string;
@@ -649,6 +659,12 @@ export function QuizAuthoringPanel({
       window.clearTimeout(detailsTimerRef.current);
       detailsTimerRef.current = null;
     }
+    // The quiz is gone: its stars have nowhere to go.
+    if (importanceTimerRef.current !== null) {
+      window.clearTimeout(importanceTimerRef.current);
+      importanceTimerRef.current = null;
+    }
+    pendingImportanceRef.current = null;
     if (assignmentTimerRef.current) {
       window.clearTimeout(assignmentTimerRef.current);
       assignmentTimerRef.current = null;
@@ -944,29 +960,57 @@ export function QuizAuthoringPanel({
     [flushDetailsPersistence],
   );
 
-  /**
-   * The quiz's stars are metadata like its title: a saved quiz takes them at
-   * once, on their own, so no draft version is made for them. Before the
-   * quiz exists they stay in the browser draft and go out when it is created.
-   */
-  const changeQuizImportance = (next: number | null) => {
-    setQuizImportance(next);
-    if (!quizId || !editsSettings) return;
+  const flushQuizImportance = useCallback(() => {
+    if (importanceTimerRef.current !== null) {
+      window.clearTimeout(importanceTimerRef.current);
+      importanceTimerRef.current = null;
+    }
+    const pending = pendingImportanceRef.current;
+    pendingImportanceRef.current = null;
+    if (!pending) return;
+    const save = ++importanceSaveRef.current;
     setDetailsSaveStatus("saving");
     updateQuiz.mutate(
-      { id: quizId, payload: { importance: next } },
+      { id: pending.quizId, payload: { importance: pending.importance } },
       {
         onSuccess: () => {
+          if (save !== importanceSaveRef.current) return;
           setDetailsSaveStatus("saved");
           window.setTimeout(() => {
             setDetailsSaveStatus((curr) => (curr === "saved" ? null : curr));
           }, 2500);
         },
         onError: () => {
+          if (save !== importanceSaveRef.current) return;
           setDetailsSaveStatus("failed");
         },
       },
     );
+  }, [updateQuiz]);
+
+  // Stars chosen just before the panel closes are still saved.
+  const flushQuizImportanceRef = useRef(flushQuizImportance);
+  flushQuizImportanceRef.current = flushQuizImportance;
+  useEffect(() => () => flushQuizImportanceRef.current(), []);
+
+  /**
+   * The quiz's stars are metadata like its title: a saved quiz takes them on
+   * their own, so no draft version is made for them. Before the quiz exists
+   * they stay in the browser draft and go out when it is created.
+   *
+   * They are saved 700 ms after the last change, as a question's stars are.
+   * The arrow keys change the choice star by star, and a save for each one
+   * sent overlapping requests that could arrive out of order, leaving other
+   * stars stored than the ones on screen.
+   */
+  const changeQuizImportance = (next: number | null) => {
+    setQuizImportance(next);
+    if (!quizId || !editsSettings) return;
+    pendingImportanceRef.current = { quizId, importance: next };
+    if (importanceTimerRef.current !== null) {
+      window.clearTimeout(importanceTimerRef.current);
+    }
+    importanceTimerRef.current = window.setTimeout(flushQuizImportance, 700);
   };
 
   const flushQuestionSave = useCallback(
