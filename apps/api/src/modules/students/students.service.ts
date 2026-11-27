@@ -13,7 +13,10 @@ import type { Kysely } from "kysely";
 import { AppError } from "../../lib/errors.ts";
 import { createAccessService } from "../access/index.ts";
 import { createAuthService, type AuthService } from "../auth/index.ts";
-import { hasAcademyPermission } from "../authorization/index.ts";
+import {
+  hasAcademyPermission,
+  listPlatformRoleNames,
+} from "../authorization/index.ts";
 import * as studentsRepo from "./students.repository.ts";
 
 const accessService = createAccessService();
@@ -641,6 +644,25 @@ export function createStudentsService({
         404,
         "STUDENT_NOT_FOUND",
         `Student with username '${username}' was not found.`,
+      );
+    }
+    // Team members keep the student role, so they are found here too. A
+    // sign-in address is the key to an account: changing a team member's
+    // (an admin's included) is for admins only, or a support role holding
+    // this one permission could move an admin's sign-in to an address of
+    // its own and sign in as them.
+    const targetRoles = await listPlatformRoleNames(database, user.id);
+    const targetIsTeam = targetRoles.some(
+      (role) => role.toLowerCase() !== "student",
+    );
+    const actorIsAdmin = actor.roles.some(
+      (role) => role.toLowerCase() === "admin",
+    );
+    if (targetIsTeam && !actorIsAdmin) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Only an admin can change a team member's contact details.",
       );
     }
     // Built on first use: the other modules that make a students service

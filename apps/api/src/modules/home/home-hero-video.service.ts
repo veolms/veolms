@@ -17,6 +17,7 @@ import {
   findPublishedLesson,
   findPublishedLessonByNumber,
   findVideoAsset,
+  isLessonMedia,
   listPublishedCourseLessons,
   type HeroLessonRow,
 } from "./home-hero-video.repository.ts";
@@ -202,6 +203,18 @@ export function createHomeHeroVideoService({
             400,
             "HERO_VIDEO_INVALID",
             "The chosen upload is not a video.",
+          );
+        }
+        // The home page plays to everyone, signed in or not. An upload
+        // chosen here must not be a lesson's video: any stored video id
+        // was accepted, so a paid or unpublished lesson could be put on
+        // the home page by its id. A lesson is shown through the "lesson"
+        // source above, which takes published lessons only.
+        if (await isLessonMedia(database, heroVideo.mediaId)) {
+          throw httpError(
+            400,
+            "HERO_VIDEO_INVALID",
+            "That video belongs to a lesson. Choose the lesson instead, or upload a video for the home page.",
           );
         }
       }
