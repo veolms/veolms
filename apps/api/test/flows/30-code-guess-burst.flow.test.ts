@@ -100,4 +100,25 @@ await test("addresses of one IPv6 /64 are one requester for the daily code allow
   );
 });
 
+await test("strangers using up an inbox's daily codes do not lock its owner out", async () => {
+  const owner = await signedUpLearner(flow, "lockout");
+  const email = owner.learner.email;
+  // Thirty requests from thirty strangers: the ceiling for one inbox.
+  for (let i = 0; i < 30; i += 1) {
+    const sent = await flow.visitor().post("/v1/auth/otp/send", { email });
+    assert.equal(sent.status, 200, `stranger ${i + 1}`);
+    await new Promise((resolve) => setTimeout(resolve, 1_050));
+  }
+  const stranger = await flow.visitor().post("/v1/auth/otp/send", { email });
+  assert.equal(stranger.status, 429);
+  assert.equal(stranger.body.error?.code, "DAILY_LIMIT_EXCEEDED");
+
+  // The owner, on the connection they signed up from, still gets a code
+  // and signs in with it.
+  const home = new FlowClient(flow.app, flow.email, owner.client.address);
+  const signedIn = await home.signIn(email);
+  assert.equal(signedIn.status, 200, JSON.stringify(signedIn.body.error));
+  assert.equal(await home.whoAmI(), owner.userId);
+});
+
 await flow.close();

@@ -26,11 +26,16 @@ import type { IdentifierType, OtpPurpose } from "../shared/auth.types.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import * as otpRepository from "./otp.repository.ts";
 import * as userRepository from "../authentication/authentication.repository.ts";
+import * as sessionRepository from "../session/session.repository.ts";
+import { clientNetworkKey } from "../shared/client-network.ts";
 import {
   hashToken,
   phoneNotRegistered,
   refusesPhoneSignInCode,
 } from "../shared/auth.utils.ts";
+
+/** How far back a past sign-in makes a requester's network familiar. */
+const FAMILIAR_NETWORK_DAYS = 90;
 
 export interface OtpServiceOptions {
   database: Kysely<Database>;
@@ -123,6 +128,29 @@ export function createOtpService({
     return identifierType === "email"
       ? "email_verification"
       : "phone_verification";
+  }
+
+  /** Whether the account has been signed in from this requester's network. */
+  async function isFamiliarRequester(
+    database: Executor,
+    identifier: string,
+    identifierType: IdentifierType,
+    address: string,
+  ): Promise<boolean> {
+    if (!identifiesClient(address)) return false;
+    const account = await userRepository.findUserStatusByIdentifier(
+      database,
+      identifier,
+      identifierType,
+    );
+    if (!account || account.is_deleted) return false;
+    const known = await sessionRepository.listSessionAddressesSince(
+      database,
+      account.id,
+      new Date(Date.now() - FAMILIAR_NETWORK_DAYS * 24 * 60 * 60 * 1000),
+    );
+    const network = clientNetworkKey(address);
+    return known.some((seen) => clientNetworkKey(seen) === network);
   }
 
   async function assertOtpSendAllowed(
@@ -231,7 +259,20 @@ export function createOtpService({
         purpose,
         since: daySince,
       });
-      if (sentToIdentifier >= OTP_IDENTIFIER_DAILY_CEILING) {
+      // The ceiling is there to stop strangers. Reached, it must not lock
+      // the owner out as well: thirty requests from anyone used to leave
+      // the account without sign-in codes for a day. A request from a
+      // network the account has signed in from before still gets through
+      // (within that requester's own daily allowance, checked above).
+      if (
+        sentToIdentifier >= OTP_IDENTIFIER_DAILY_CEILING &&
+        !(await isFamiliarRequester(
+          database,
+          identifier,
+          identifierType,
+          requester.ip,
+        ))
+      ) {
         throw dailyLimitExceeded();
       }
     }
