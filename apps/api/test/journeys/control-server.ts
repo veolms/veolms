@@ -127,7 +127,8 @@ export function startControlServer(
     },
 
     // A quiz on a lesson, as staff leave it in the quiz editor: written,
-    // published, and attached to the lesson with feedback after submitting.
+    // published, and attached to the lesson with feedback after submitting
+    // and the options not shuffled.
     "POST /quizzes": async (_url, request) => {
       const { courseId, lessonId, title, questions } = (await readJson(
         request,
@@ -168,7 +169,13 @@ export function startControlServer(
 
       const assigned = await author.post<QuizAssignment>(
         `/v1/courses/${courseId}/lessons/${lessonId}/quiz-assignment`,
-        { quizVersionId: version.id, feedbackMode: "after_submit" },
+        // Options in the order written, so a test can pick "the second
+        // option" by its key; new assignments shuffle them otherwise.
+        {
+          quizVersionId: version.id,
+          feedbackMode: "after_submit",
+          shuffleOptions: false,
+        },
       );
       if (assigned.status !== 201 || !assigned.body.data) {
         throw new Error(

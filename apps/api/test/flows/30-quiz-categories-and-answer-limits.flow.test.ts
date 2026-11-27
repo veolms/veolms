@@ -325,7 +325,7 @@ await test("a written answer counted in characters, not UTF-16 units, blocks the
   );
 });
 
-await test("submit anyway: a blank and a too-short answer score 0, the rest is graded", async () => {
+await test("a new assignment shuffles options; submit anyway scores a blank and a too-short answer 0 and grades the rest", async () => {
   const { course, learner } = await freeCourseWithLearner();
   const created = await admin.post<Quiz>("/v1/quizzes/complete", {
     title: "Submit anyway quiz",
@@ -361,13 +361,25 @@ await test("submit anyway: a blank and a too-short answer score 0, the rest is g
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const { versionId } = await publish(created.body.data!.id);
-  const assignmentId = await attach(course, versionId);
+  // A new assignment shuffles the answer options unless told otherwise.
+  const attached = await admin.post<{ id: string; shuffleOptions: boolean }>(
+    `/v1/courses/${course.id}/lessons/${course.lessons[1]!.id}/quiz-assignment`,
+    { quizVersionId: versionId, feedbackMode: "after_submit" },
+  );
+  assert.equal(attached.status, 201, JSON.stringify(attached.body));
+  assert.equal(attached.body.data!.shuffleOptions, true);
+  const assignmentId = attached.body.data!.id;
   const attempt = await startAttempt(learner, assignmentId);
   const byType = (type: string) =>
     attempt.questions.find((question) => question.questionType === type)!;
   const choice = byType("single_choice");
   const blank = byType("true_false");
   const written = byType("short_answer");
+  // True/false is never shuffled: "False / True" reads oddly.
+  assert.deepEqual(
+    blank.options.map((option) => option.text),
+    ["True", "False"],
+  );
 
   // The true/false question is left blank; the written answer is too short.
   const saved = await saveAnswers(learner, attempt.id, [

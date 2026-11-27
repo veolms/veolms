@@ -283,7 +283,9 @@ export function createAttemptService(options: QuizServiceOptions) {
             question.answer_limits,
           ),
           // A short answer's accepted texts are its key: never listed.
-          options: (assignment.shuffle_options
+          // True/false keeps its order: "False / True" reads oddly.
+          options: (assignment.shuffle_options &&
+          question.question_type !== "true_false"
             ? stableShuffle(questionOptions, attempt.id)
             : questionOptions
           ).map((option) => ({

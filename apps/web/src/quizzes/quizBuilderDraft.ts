@@ -185,7 +185,8 @@ export function parseQuizBuilderBrowserDraft(
             ? rawAssignment.timeLimitMinutes
             : 0,
         shuffleQuestions: rawAssignment.shuffleQuestions === true,
-        shuffleOptions: rawAssignment.shuffleOptions === true,
+        // On unless the draft turned it off.
+        shuffleOptions: rawAssignment.shuffleOptions !== false,
         availableFrom: asText(rawAssignment.availableFrom),
         availableUntil: asText(rawAssignment.availableUntil),
         feedbackMode,

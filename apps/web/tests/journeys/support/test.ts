@@ -162,7 +162,8 @@ export class Academy {
 
   /**
    * Staff write a quiz with these questions, publish it and attach it to
-   * lesson N, with the answers shown after submitting. Left out, the title
+   * lesson N, with the answers shown after submitting and the options in
+   * the order written. Left out, the title
    * is "Journey quiz".
    */
   createQuiz(

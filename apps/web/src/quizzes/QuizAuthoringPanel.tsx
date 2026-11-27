@@ -376,7 +376,8 @@ export function QuizAuthoringPanel({
   const [maxAttempts, setMaxAttempts] = useState(1);
   const [timeLimitMinutes, setTimeLimitMinutes] = useState(0);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
-  const [shuffleOptions, setShuffleOptions] = useState(false);
+  // A lesson with no quiz yet starts with the options shuffled.
+  const [shuffleOptions, setShuffleOptions] = useState(true);
   const [availableFrom, setAvailableFrom] = useState("");
   const [availableUntil, setAvailableUntil] = useState("");
   const [assignmentVersionId, setAssignmentVersionId] = useState<string | null>(
