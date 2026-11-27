@@ -440,18 +440,20 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
               className={`min-w-8 justify-end gap-1.5 ${revealOnHover(isActive)} ${UNLESS_LOCKED}`}
             >
               {showContributed
-                ? lessonCardActions.map(({ id, component: Action }) => (
-                    <Action
-                      key={id}
-                      courseKey={resourceCourseKey}
-                      lessonNumber={number}
-                      displayNumber={displayNumber}
-                      lessonTitle={title}
-                      contentType={contentType ?? "video"}
-                      isActive={isActive}
-                      actionClassName={LESSON_CARD_ACTION_CLASS}
-                    />
-                  ))
+                ? lessonCardActions.map(({ id, component: Action }) =>
+                    Action ? (
+                      <Action
+                        key={id}
+                        courseKey={resourceCourseKey}
+                        lessonNumber={number}
+                        displayNumber={displayNumber}
+                        lessonTitle={title}
+                        contentType={contentType ?? "video"}
+                        isActive={isActive}
+                        actionClassName={LESSON_CARD_ACTION_CLASS}
+                      />
+                    ) : null,
+                  )
                 : null}
             </span>
           ) : null}
