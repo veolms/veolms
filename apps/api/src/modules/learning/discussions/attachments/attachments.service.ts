@@ -393,10 +393,16 @@ export function createAttachmentsService(
       const kind =
         input.kind || getAttachmentKind(input.mimeType, input.fileName);
 
+      // The type is signed into the URL: the allowed-type check above
+      // only saw what the request declared, and without this the upload
+      // itself (or a second one, while the URL lasts) could be sent as a
+      // web page and be served to other learners as one.
       const uploadUrl = await storage.getPresignedPutUrl(
         storageKey,
         input.mimeType,
         input.fileSize,
+        undefined,
+        { bindContentType: true },
       );
 
       await recordUploadWithinQuota(db, actor, {
