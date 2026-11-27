@@ -1,3 +1,4 @@
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import {
   QUIZ_QUESTION_CATEGORY_LABELS,
   quizQuestionCategorySchema,
@@ -57,7 +58,7 @@ export function CategoryPicker({
           {QUESTION_CATEGORIES.map((category) => (
             <label
               key={category}
-              className="inline-flex h-7 cursor-pointer items-center rounded-full bg-(--card-surface-raised,var(--surface-strong)) px-2.5 text-xs font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_9%,transparent)] transition-colors ring-inset hover:bg-(--card-surface-hover,var(--hover)) hover:text-(--text) has-checked:bg-[color-mix(in_srgb,var(--accent)_13%,var(--card-surface,var(--surface)))] has-checked:text-(--text) has-checked:ring-2 has-checked:ring-(--accent) has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--accent)"
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-(--card-surface-raised,var(--surface-strong)) px-2.5 text-xs font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_9%,transparent)] transition-colors ring-inset hover:bg-(--card-surface-hover,var(--hover)) hover:text-(--text) has-checked:bg-[color-mix(in_srgb,var(--accent)_13%,var(--card-surface,var(--surface)))] has-checked:text-(--text) has-checked:ring-2 has-checked:ring-(--accent) has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--accent)"
             >
               <input
                 type="radio"
@@ -67,6 +68,11 @@ export function CategoryPicker({
                 onChange={() => onChange(category)}
                 className="sr-only"
               />
+              {/* The chosen one carries a tick, so the choice does not rest
+                  on the ring and tint alone. */}
+              {value === category ? (
+                <Check size={12} weight="bold" aria-hidden="true" />
+              ) : null}
               {QUIZ_QUESTION_CATEGORY_LABELS[category]}
             </label>
           ))}
