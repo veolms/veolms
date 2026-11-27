@@ -83,6 +83,9 @@ test("a learner answers a quiz with the keyboard", async ({
     .getByRole("button", { name: /^Open quiz for lecture 2:/u })
     .click();
   await expect(questionHeading(1)).toBeVisible();
+  // The focus moves from the lesson list into the quiz, so Enter moves on
+  // instead of clicking the list's button again.
+  await expect(questionHeading(1)).toBeFocused();
   const before = await videoPosition(page);
 
   // 2 picks the second option. The sidebar keeps its page, and the video
@@ -91,6 +94,9 @@ test("a learner answers a quiz with the keyboard", async ({
   await expect(option("const")).toBeChecked();
   await expect(page).toHaveURL(onTheLesson);
   expect(await videoPosition(page)).toBeCloseTo(before, 0);
+  // A letter picks too: c is the third option.
+  await page.keyboard.press("c");
+  await expect(option("let")).toBeChecked();
 
   // The same once an option was clicked and has the focus.
   await page.getByText("var", { exact: true }).click();
@@ -100,6 +106,9 @@ test("a learner answers a quiz with the keyboard", async ({
 
   await page.keyboard.press("Enter");
   await expect(questionHeading(2)).toBeVisible();
+  // The clicked option left with its question; the new heading has the
+  // focus, not the top of the page.
+  await expect(questionHeading(2)).toBeFocused();
   await page.keyboard.press("2");
   await expect(option('"null"')).toBeChecked();
   await page.keyboard.press("ArrowLeft");
