@@ -18,6 +18,7 @@ import {
   type Permission,
   type UpdateCourseLessonRequest,
 } from "@veolms/contracts";
+import { normalizeIP } from "@fastify/rate-limit";
 import type { FastifyRequest } from "fastify";
 
 import { errorResponse } from "../../../lib/errors.ts";
@@ -42,6 +43,18 @@ const saveLessonNoteBodySchema = z.object({
 
 /** A note may be 1,500,000 bytes; the default 1 MB body would refuse it first. */
 const NOTES_BODY_LIMIT = 2 * 1024 * 1024;
+
+/**
+ * Each import fetches up to 10 MB from Notion for up to 10 s: a paste of a
+ * long page sends one per picture, so the cap is per person, not per address.
+ */
+const IMPORT_IMAGE_RATE_LIMIT = {
+  max: 120,
+  timeWindow: "1 minute",
+  hook: "preHandler",
+  keyGenerator: (request: FastifyRequest) =>
+    request.user?.id ?? normalizeIP(request.ip),
+} as const;
 
 /**
  * A lesson's PATCH changes up to three things, each its own permission:
@@ -205,6 +218,7 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
         },
       },
       preHandler: ctx.authorize("lesson.content.update", "lesson"),
+      config: { rateLimit: IMPORT_IMAGE_RATE_LIMIT },
     },
     notes.importImage,
   );

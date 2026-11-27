@@ -128,16 +128,19 @@ export function createLessonNotesService({
   }
 
   /**
-   * Every picture in the document is an image the saver may use (theirs,
-   * or anyone's for whoever manages every course's media), uploaded and of
-   * a type learners can open. Pictures the lesson's notes already hold are
-   * kept without asking again: another editor may have added them.
+   * Every picture in the document is an image, uploaded and of a type
+   * learners can open, read through `executor` (the save's or publish's
+   * transaction). A picture new to the lesson's notes must also be one the
+   * saver may use (theirs, or anyone's for whoever manages every course's
+   * media); one the notes already hold is not asked about again, since
+   * another editor may have added it, but must still exist. `saver` null
+   * (publish) checks only that every picture still exists and is usable.
    */
   async function assertNoteMedia(
+    executor: Kysely<Database>,
     doc: LessonNoteDoc,
     existing: NoteRow | undefined,
-    userId: string,
-    userRoles: readonly string[] | undefined,
+    saver: { userId: string; userRoles: readonly string[] | undefined } | null,
   ) {
     const ids = noteMediaIds(doc);
     if (ids.length > MAX_NOTE_MEDIA) {
@@ -147,19 +150,24 @@ export function createLessonNotesService({
       ...(existing ? noteMediaIds(existing.doc) : []),
       ...(existing?.published_doc ? noteMediaIds(existing.published_doc) : []),
     ]);
+    const media = createMediaService({ database: executor, services });
     for (const id of ids) {
-      if (known.has(id)) continue;
-      const media = await mediaService.getMediaAsset(id, userId, userRoles);
+      const asset =
+        saver && !known.has(id)
+          ? await media.getMediaAsset(id, saver.userId, saver.userRoles)
+          : await media.getMediaAsset(id);
       if (
-        !media ||
-        media.type !== "image" ||
-        (media.status !== "uploaded" && media.status !== "ready") ||
-        !isLessonContentMimeType("image", media.mime_type)
+        !asset ||
+        asset.type !== "image" ||
+        (asset.status !== "uploaded" && asset.status !== "ready") ||
+        !isLessonContentMimeType("image", asset.mime_type)
       ) {
         throw new AppError(
           400,
           "INVALID_MEDIA",
-          "A picture in these notes is not one of your uploaded images.",
+          saver
+            ? "A picture in these notes is not one of your uploaded images."
+            : "A picture in these notes no longer exists. Save the notes again without it.",
         );
       }
     }
@@ -214,7 +222,7 @@ export function createLessonNotesService({
       ) {
         throw changed();
       }
-      await assertNoteMedia(doc, existing, userId, userRoles);
+      await assertNoteMedia(trx, doc, existing, { userId, userRoles });
 
       // Milliseconds, as the client is told: `expectedUpdatedAt` compares.
       let updatedAt = new Date();
@@ -251,6 +259,8 @@ export function createLessonNotesService({
       }
       // Checked again: the draft was saved under the rules of its day.
       const doc = parseNoteDoc(existing.doc);
+      // A picture deleted since the save must not be published as a dead id.
+      await assertNoteMedia(trx, doc, existing, null);
       await notesRepo.publishNote(trx, {
         lessonId,
         doc,

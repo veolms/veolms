@@ -29,7 +29,9 @@ export function createLessonNotesController({
       Params: LessonParams;
       Body: { doc?: unknown; expectedUpdatedAt?: string };
     }>,
+    reply: FastifyReply,
   ) {
+    reply.header("Cache-Control", "private, no-store");
     return await service.saveDraft(
       request.params.id,
       request.params.lessonId,
@@ -46,7 +48,9 @@ export function createLessonNotesController({
 
   async function deleteNotes(
     request: FastifyRequest<{ Params: LessonParams }>,
+    reply: FastifyReply,
   ) {
+    reply.header("Cache-Control", "private, no-store");
     return await service.deleteNotes(
       request.params.id,
       request.params.lessonId,
@@ -55,7 +59,11 @@ export function createLessonNotesController({
     );
   }
 
-  async function publish(request: FastifyRequest<{ Params: LessonParams }>) {
+  async function publish(
+    request: FastifyRequest<{ Params: LessonParams }>,
+    reply: FastifyReply,
+  ) {
+    reply.header("Cache-Control", "private, no-store");
     return await service.publish(
       request.params.id,
       request.params.lessonId,
@@ -69,7 +77,9 @@ export function createLessonNotesController({
       Params: LessonParams;
       Body: ImportNotionImageRequest;
     }>,
+    reply: FastifyReply,
   ) {
+    reply.header("Cache-Control", "private, no-store");
     return await service.importImage(
       request.params.id,
       request.params.lessonId,

@@ -548,14 +548,17 @@ export const learnerLessonNoteSchema = z.object({
 });
 export type LearnerLessonNote = z.infer<typeof learnerLessonNoteSchema>;
 
-/** Hosts the server may fetch a Notion picture from, including redirects. */
+/**
+ * Hosts the server may fetch a Notion picture from, including redirects.
+ * Path-style S3 (`s3.us-west-2.amazonaws.com`) is left out on purpose: it
+ * serves any customer's bucket, not only Notion's.
+ */
 export const NOTION_IMAGE_HOSTS = [
   "www.notion.so",
   "app.notion.com",
   "file.notion.so",
   "img.notionusercontent.com",
   "prod-files-secure.s3.us-west-2.amazonaws.com",
-  "s3.us-west-2.amazonaws.com",
 ] as const;
 
 const NOTION_ATTACHMENT_SOURCE =
