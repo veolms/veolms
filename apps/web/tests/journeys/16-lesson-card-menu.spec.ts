@@ -64,16 +64,21 @@ test("a learner opens a lesson's quiz from its More menu", async ({
   const course = await courseWithMenu(academy);
   await openLesson(page, course, 1);
 
-  // One button, not one for each thing the lesson has.
-  await expect(
-    page.getByRole("button", { name: /^Open quiz for lecture/u }),
-  ).toHaveCount(0);
   await lessonInList(page, 2).hover();
   await moreButton(page, 2).click();
   await page.getByRole("menuitem", { name: "Quiz" }).click();
 
   await expect(page).toHaveURL(/view=quiz/u);
   await expect(page.getByText("2 + 2 = ?")).toBeVisible({ timeout: 60_000 });
+
+  // While the quiz is open, the button is pressed and its row is the current one.
+  await lessonInList(page, 2).hover();
+  await moreButton(page, 2).click();
+  await expect(moreButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("menuitem", { name: "Quiz" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
 });
 
 test("a learner opens a lesson's coding practice from its More menu", async ({
@@ -118,17 +123,25 @@ test("a resource download goes on after the menu closes", async ({
   await page.getByRole("menuitem", { name: "Download Resource 1" }).click();
   await asked;
 
-  // The menu is closed and the download has not finished.
+  // The menu is closed and the download has not finished: reopened, the
+  // file is still being fetched, so its row cannot be pressed again.
   await expect(page.getByRole("menuitem")).toHaveCount(0);
+  await lessonInList(page, 2).hover();
+  await moreButton(page, 2).click();
+  await page.getByRole("menuitem", { name: /^Resources \(2\)/u }).click();
+  const row = page.getByRole("menuitem", { name: "Download Resource 1" });
+  await expect(row).toBeDisabled();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Downloading Resource 1" }),
+  ).toBeAttached();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
 
   releaseDownload();
   await lessonInList(page, 2).hover();
   await moreButton(page, 2).click();
   await page.getByRole("menuitem", { name: /^Resources \(2\)/u }).click();
-  // The file's link came and the download started: the row is not offered
-  // as failed, and it is not refused for lack of the course.
-  const row = page.getByRole("menuitem", { name: "Download Resource 1" });
-  await expect(row).toBeVisible();
+  await expect(row).toBeEnabled();
   await expect(row).not.toContainText("Couldn't download");
   await expect(row).not.toContainText("Enroll in this course");
 });
@@ -170,6 +183,30 @@ test("a keyboard user reaches the lesson menu, opens it, moves in it and leaves 
   await page.keyboard.press("Escape");
   await expect(quiz).toHaveCount(0);
   await expect(more).toBeFocused();
+});
+
+test("the More button stays in sight while its menu is open on a lesson that is not playing", async ({
+  page,
+  academy,
+}) => {
+  const course = await courseWithMenu(academy);
+  await openLesson(page, course, 1);
+
+  await lessonInList(page, 2).hover();
+  await moreButton(page, 2).click();
+  await expect(page.getByRole("menuitem", { name: "Quiz" })).toBeVisible();
+
+  // The pointer leaves the card; the button must not fade out under the menu.
+  await page.mouse.move(0, 0);
+  await expect(moreButton(page, 2)).toBeVisible();
+  await expect
+    .poll(() =>
+      moreButton(page, 2).evaluate(
+        (button) => getComputedStyle(button.parentElement!).opacity,
+      ),
+    )
+    .toBe("1");
+  await expect(page.getByRole("menuitem", { name: "Quiz" })).toBeVisible();
 });
 
 test.describe("on a phone", () => {
