@@ -40,10 +40,12 @@ import {
 // placeholder, then drew it again.
 import { LearningWorkspace } from "../learning/LearningWorkspace";
 import {
+  type CoursePlayerView,
   getCoursePlayerNote,
   getCoursePlayerPath,
   getCoursePlayerThread,
   getCoursePlayerThreadLink,
+  getCoursePlayerView,
   getStoredCourseLessonId,
   migrateCoursePlayerSessionKey,
   upsertCoursePlayerSessionFromRoute,
@@ -211,7 +213,8 @@ export default function LearningRoute() {
     (threadDeepLinkId || noteDeepLinkId) && targetLessonUuid
       ? targetLessonUuid
       : null;
-  const isQuizViewRequested = searchParams.get("view") === "quiz";
+  // The quiz (`?view=quiz`) or the notes (`?view=notes`) in the video's place.
+  const requestedLessonView = getCoursePlayerView(location.search);
   const hasDiscussionReturnPath = isDiscussionsReturnPath(playerReturnPath);
 
   const canonicalCourseSlug = courseOverview?.course.slug;
@@ -379,7 +382,7 @@ export default function LearningRoute() {
       threadId,
       ...getCoursePlayerThreadLink(location.search),
       noteId: noteDeepLinkId,
-      view: isQuizViewRequested ? "quiz" : undefined,
+      view: requestedLessonView,
     });
     void navigate(keepLoginDialogOpen(location.search, nextPath), {
       replace: true,
@@ -389,7 +392,7 @@ export default function LearningRoute() {
     canonicalCourseSlug,
     courseSlug,
     hasDiscussionDeepLink,
-    isQuizViewRequested,
+    requestedLessonView,
     isLessonUuidResolutionPending,
     lessonId,
     location.search,
@@ -399,7 +402,7 @@ export default function LearningRoute() {
   ]);
 
   const selectLesson = useCallback(
-    (nextLessonId: number, view?: "video" | "quiz") => {
+    (nextLessonId: number, view?: CoursePlayerView) => {
       if (!courseSlug) return;
       const isSameLesson = nextLessonId === lessonId;
       const noteId = isSameLesson ? getCoursePlayerNote(location.search) : null;
@@ -489,7 +492,7 @@ export default function LearningRoute() {
         courseSlug={courseSlug}
         userId={learnerId}
         lessonId={lessonId}
-        initialLessonView={isQuizViewRequested ? "quiz" : "video"}
+        initialLessonView={requestedLessonView ?? "video"}
         mobileBottomNavigation={mobileBottomNavigation}
         mobileBottomNavigationHidden={mobileBottomNavigationHidden}
         onSelectLesson={selectLesson}

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type { CSSProperties } from "react";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
@@ -22,11 +23,25 @@ import {
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import type { MyQuizAssignment } from "@veolms/contracts";
 import type { useCourseQuizAssignments } from "../../services/quizzes/quizzes.queries";
+import type { CoursePlayerView } from "../coursePlayerNavigation";
+import { NotesStageFallback } from "../../lesson-notes/reader/NotesStageFallback";
+
+// The notes reader (blocks, highlighter, its styles) is fetched only when
+// a lesson's notes are opened.
+const NotesStage = lazy(() => import("../../lesson-notes/reader/NotesStage"));
 
 export interface LessonPlayerSlotProps {
   playerWrapRef: RefObject<HTMLDivElement | null>;
   stickyPlayer: boolean;
   showingQuiz: boolean;
+  /**
+   * The notes in the video's place. False on a lesson the learner cannot
+   * open: the player stays, showing the lesson's lock.
+   */
+  showingNotes: boolean;
+  lessonTitle: string;
+  /** The server refused the notes: show the lesson's lock instead. */
+  onNotesAccessRefused: () => void;
   currentQuizAssignment:
     | MyQuizAssignment
     | {
@@ -46,7 +61,7 @@ export interface LessonPlayerSlotProps {
   resumeLessonVideoPlayback: () => void;
   updateSelectedLessonProgress: (progress: number) => void;
   nextLessonId: number | undefined;
-  onSelectLesson: (lessonId: number, view?: "video" | "quiz") => void;
+  onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
   quizAssignmentLoading: boolean;
   courseQuizAssignments: ReturnType<typeof useCourseQuizAssignments>;
   isDedicatedQuizLesson: boolean;
@@ -72,6 +87,9 @@ export function LessonPlayerSlot({
   playerWrapRef,
   stickyPlayer,
   showingQuiz,
+  showingNotes,
+  lessonTitle,
+  onNotesAccessRefused,
   currentQuizAssignment,
   currentLessonUuid,
   selectedLesson,
@@ -173,6 +191,20 @@ export function LessonPlayerSlot({
                 : "It is not currently assigned to your course access."}
             </QuizStageMessage>
           )}
+        </div>
+      ) : showingNotes ? (
+        // The notes take the video's place edge to edge, as the quiz does.
+        <div className="w-full min-w-0">
+          <Suspense fallback={<NotesStageFallback />}>
+            <NotesStage
+              key={currentLessonUuid ?? selectedLesson}
+              courseId={courseId}
+              lessonId={currentLessonUuid}
+              lessonTitle={lessonTitle}
+              onBackToVideo={resumeLessonVideoPlayback}
+              onAccessRefused={onNotesAccessRefused}
+            />
+          </Suspense>
         </div>
       ) : isDedicatedQuizLesson && !hasLessonQuiz(selectedLesson) ? (
         <div className="w-full max-w-4xl mx-auto p-8 sm:p-12 text-center">
