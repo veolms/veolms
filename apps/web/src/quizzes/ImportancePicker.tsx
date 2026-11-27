@@ -9,8 +9,12 @@ const STAR_VALUES = [1, 2, 3, 4, 5] as const;
 const STAR_GUIDANCE =
   "How often this comes back in interviews and real work. Written answers usually rate higher than multiple choice.";
 
-const FILLED_STAR = "text-amber-400";
-const EMPTY_STAR = "text-(--muted) opacity-40";
+// Stars carry meaning, so they need 3:1 against the card (WCAG 1.4.11).
+// Amber 400 has that on the dark themes only; on the light themes' raised
+// cards it takes amber 700 (amber 600 falls to 2.5:1 there). Empty stars
+// keep the full muted colour: at 40% opacity they faded below 3:1.
+const FILLED_STAR = "text-amber-400 [:root[data-theme=light]_&]:text-amber-700";
+const EMPTY_STAR = "text-(--muted)";
 
 function starName(value: number) {
   return `${value} star${value === 1 ? "" : "s"}`;
@@ -69,7 +73,7 @@ export function ImportancePicker({
           role="radiogroup"
           aria-label={label}
           className="flex items-center gap-0.5"
-          onMouseLeave={() => setHovered(null)}
+          onPointerLeave={() => setHovered(null)}
         >
           {STAR_VALUES.map((star) => (
             <button
@@ -82,9 +86,19 @@ export function ImportancePicker({
               aria-checked={value === star}
               aria-label={starName(star)}
               tabIndex={star === tabStop ? 0 : -1}
-              onClick={() => onChange(value === star ? null : star)}
+              onClick={() => {
+                // The stars now show what was chosen, not the preview: after
+                // a click that clears them, none stay lit.
+                setHovered(null);
+                onChange(value === star ? null : star);
+              }}
               onKeyDown={(event) => onKeyDown(event, star)}
-              onMouseEnter={() => setHovered(star)}
+              // A preview for a mouse only. A tap on a touch screen also
+              // sends "enter", and with no "leave" to follow it the preview
+              // stayed lit, so a cleared rating looked chosen.
+              onPointerMove={(event) => {
+                if (event.pointerType === "mouse") setHovered(star);
+              }}
               className="rounded-md p-1 cursor-pointer transition-transform duration-150 hover:scale-110 motion-reduce:transition-none motion-reduce:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--accent)/40"
             >
               <Star
@@ -129,7 +143,7 @@ export function ImportanceStars({
   return (
     <span
       role="img"
-      aria-label={`${value} of 5 stars`}
+      aria-label={`Importance: ${value} of 5 stars`}
       className={`inline-flex items-center gap-px ${className ?? ""}`}
     >
       {STAR_VALUES.map((star) => (
