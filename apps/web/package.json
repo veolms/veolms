@@ -61,6 +61,7 @@
     "@veolms/analytics-ui": "workspace:*",
     "@veolms/config": "workspace:*",
     "@veolms/contracts": "workspace:*",
+    "@veolms/lesson-notes": "workspace:*",
     "@veolms/react-webview-bridge": "workspace:*",
     "@veolms/video-player": "workspace:*",
     "@veolms/web-core": "workspace:*",

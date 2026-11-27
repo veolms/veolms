@@ -20,6 +20,8 @@ interface HighlightedCodeBlockProps {
   language?: string;
   /** Spacing and alignment where it is shown (default: a discussion post's). */
   className?: string;
+  /** Long lines wrap instead of scrolling sideways (lesson notes). */
+  wrap?: boolean;
 }
 
 interface HighlightedToken {
@@ -32,6 +34,7 @@ export function HighlightedCodeBlock({
   code,
   language,
   className = "my-3",
+  wrap = false,
 }: HighlightedCodeBlockProps) {
   const theme = useResolvedCodeTheme();
   const [tokens, setTokens] = useState<HighlightedToken[][] | null>(null);
@@ -87,7 +90,14 @@ export function HighlightedCodeBlock({
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <pre className="max-w-full overflow-x-auto p-3 font-mono text-[13px] leading-6 [overflow-wrap:normal] [scrollbar-width:thin]">
+      <pre
+        className={cn(
+          "max-w-full p-3 font-mono text-[13px] leading-6",
+          wrap
+            ? "[overflow-wrap:anywhere] whitespace-pre-wrap"
+            : "overflow-x-auto [overflow-wrap:normal] [scrollbar-width:thin]",
+        )}
+      >
         <code>
           {(tokens ?? fallbackTokens(code)).map((line, lineIndex) => (
             <span key={lineIndex} className="block min-h-6">
