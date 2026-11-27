@@ -22,7 +22,7 @@ import {
   type NoteListItem,
   type NoteMark,
 } from "@veolms/contracts";
-import { inlineText, newHeadingId } from "../doc.ts";
+import { inlineText, LESSON_NOTE_MAX_DEPTH, newHeadingId } from "../doc.ts";
 import { notionColor } from "./colors.ts";
 
 export interface NotionImage {
@@ -63,7 +63,11 @@ const NOTION_ORIGIN = "https://www.notion.so";
 /** The default width of a Notion page's text column, in px; image widths are a share of it. */
 const NOTION_PAGE_WIDTH = 708;
 
-const MAX_DEPTH = 64;
+/**
+ * How deeply Notion's records are followed at all, whatever the document's
+ * nesting: a guard for the stack against a hostile clipboard.
+ */
+const MAX_RECORD_DEPTH = 200;
 
 /** The note format's table limits: rows past these are dropped and counted. */
 const MAX_TABLE_ROWS = 1_000;
@@ -390,31 +394,65 @@ class Importer {
     return out;
   }
 
-  blocks(ids: string[], depth: number): NoteBlock[] {
+  /**
+   * Blocks that are moved out of a block nested as deeply as a note allows
+   * (`LESSON_NOTE_MAX_DEPTH`): they follow it at its own level instead.
+   */
+  private spill: NoteBlock[] = [];
+  private recordDepth = 0;
+
+  /**
+   * The blocks for these records, placed at `level` in the document
+   * (top-level blocks are level 1, as `noteDocDepth` counts).
+   */
+  blocks(ids: string[], level: number): NoteBlock[] {
     const out: NoteBlock[] = [];
+    if (this.recordDepth >= MAX_RECORD_DEPTH) {
+      const dropped = this.take(ids).length;
+      for (let i = 0; i < dropped; i += 1) this.lose("too deeply nested block");
+      return out;
+    }
+    this.recordDepth += 1;
     for (const record of this.take(ids)) {
-      if (depth > MAX_DEPTH) {
-        this.lose("too deeply nested block");
-        continue;
-      }
+      const outer = this.spill;
+      this.spill = [];
       const listType = LIST_TYPES[record.type as keyof typeof LIST_TYPES];
       if (listType) {
-        const item = this.listItem(record, depth);
+        const item = this.listItem(record, level);
         const last = out[out.length - 1];
         if (last && isListBlock(last) && last.type === listType) {
           last.items.push(item);
         } else {
           out.push({ type: listType, items: [item] });
         }
-        continue;
+      } else {
+        out.push(...this.block(record, level));
       }
-      out.push(...this.block(record, depth));
+      out.push(...this.spill);
+      this.spill = outer;
     }
+    this.recordDepth -= 1;
     return out;
   }
 
-  private children(record: RawBlock, depth: number): NoteBlock[] {
-    return this.blocks(record.content, depth + 1);
+  /**
+   * The children of a block at `level` that holds them inside itself. At
+   * the deepest level a note allows, they cannot go inside: they follow the
+   * block at its level, and each is counted as lost `"too deep"`.
+   */
+  private children(record: RawBlock, level: number): NoteBlock[] {
+    if (level < LESSON_NOTE_MAX_DEPTH) {
+      return this.blocks(record.content, level + 1);
+    }
+    const moved = this.blocks(record.content, level);
+    for (let i = 0; i < moved.length; i += 1) this.lose("too deep");
+    this.spill.push(...moved);
+    return [];
+  }
+
+  /** Children Notion indents under a block that holds none: they follow it. */
+  private following(record: RawBlock, level: number): NoteBlock[] {
+    return this.blocks(record.content, level);
   }
 
   private color(record: RawBlock): NoteColor | undefined {
@@ -443,7 +481,7 @@ class Importer {
     return `${PENDING_IMAGE_PREFIX}${placeholderId}`;
   }
 
-  private listItem(record: RawBlock, depth: number): NoteListItem {
+  private listItem(record: RawBlock, level: number): NoteListItem {
     this.blockCount += 1;
     const item: NoteListItem = {
       type: "listItem",
@@ -454,7 +492,7 @@ class Importer {
     }
     const color = this.color(record);
     if (color) item.color = color;
-    const children = this.children(record, depth);
+    const children = this.children(record, level);
     if (children.length > 0) item.children = children;
     return item;
   }
@@ -473,7 +511,7 @@ class Importer {
     return Array.from(icon).length <= 8 ? icon : null;
   }
 
-  private block(record: RawBlock, depth: number): NoteBlock[] {
+  private block(record: RawBlock, level: number): NoteBlock[] {
     const lostKind = LOST_KINDS[record.type];
     if (lostKind) {
       this.lose(lostKind);
@@ -492,7 +530,7 @@ class Importer {
           content: this.rich(props.title),
         });
         // Indented children have no place inside a paragraph; they follow it.
-        return [paragraph, ...this.children(record, depth)];
+        return [paragraph, ...this.following(record, level)];
       }
       case "header":
       case "sub_header":
@@ -502,8 +540,8 @@ class Importer {
         const content = trimEnd(this.rich(props.title));
         const id = newHeadingId(inlineText(content), this.headingIds);
         this.headingIds.add(id);
-        const children = this.children(record, depth);
         if (format.toggleable === true) {
+          const children = this.children(record, level);
           return [
             withColor({
               type: "heading" as const,
@@ -524,7 +562,7 @@ class Importer {
             toggle: false,
             content,
           }),
-          ...children,
+          ...this.following(record, level),
         ];
       }
       case "toggle":
@@ -533,11 +571,11 @@ class Importer {
             type: "toggle" as const,
             summary: this.rich(props.title),
             open: false,
-            children: this.children(record, depth),
+            children: this.children(record, level),
           }),
         ];
       case "quote": {
-        const children = this.children(record, depth);
+        const children = this.children(record, level);
         const quote = withColor({
           type: "quote" as const,
           content: this.rich(props.title),
@@ -552,7 +590,7 @@ class Importer {
             color: notionColor(format.block_color) ?? "gray_background",
             gap: 8,
             content: this.rich(props.title),
-            children: this.children(record, depth),
+            children: this.children(record, level),
           },
         ];
       case "divider":
@@ -572,7 +610,7 @@ class Importer {
       case "table":
         return this.table(record);
       case "column_list":
-        return this.columns(record, depth);
+        return this.columns(record, level);
       case "image":
         return this.image(record);
       case "equation": {
@@ -678,15 +716,24 @@ class Importer {
     ];
   }
 
-  private columns(record: RawBlock, depth: number): NoteBlock[] {
+  private columns(record: RawBlock, level: number): NoteBlock[] {
     const columns = this.take(record.content).filter(
       (column) => column.type === "column",
     );
     this.blockCount += columns.length;
+    const laidOut = columns.length >= 2 && columns.length <= 5;
+    const tooDeep = laidOut && level >= LESSON_NOTE_MAX_DEPTH;
     const contents = columns.map((column) =>
-      this.blocks(column.content, depth + 2),
+      this.blocks(column.content, laidOut && !tooDeep ? level + 1 : level),
     );
-    if (columns.length < 2 || columns.length > 5) {
+    if (tooDeep) {
+      // No room for another level: the columns' blocks follow in order.
+      for (const children of contents) {
+        for (let i = 0; i < children.length; i += 1) this.lose("too deep");
+      }
+      return contents.flat();
+    }
+    if (!laidOut) {
       // One column, or more than we lay out side by side: keep the blocks
       // in order. Six or more columns lose their layout, which is said.
       if (columns.length > 5) this.lose("columns past 5 (laid out in order)");
@@ -776,7 +823,7 @@ class Importer {
 export function fromNotionBlocks(payload: unknown): NotionImportResult {
   const { roots, records } = readPayload(payload);
   const importer = new Importer(records);
-  const blocks = importer.blocks(roots, 0);
+  const blocks = importer.blocks(roots, 1);
   return {
     doc: { schemaVersion: 1, blocks },
     images: importer.images,

@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { grantPlatformRole } from "@veolms/database";
+
 import type {
   CourseSection,
   LearnerLessonNote,
@@ -22,6 +24,7 @@ import {
 } from "./setup/flow-app.ts";
 import { createCourse, type FlowCourse } from "./setup/flow-courses.ts";
 import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -475,6 +478,129 @@ await test("import-image refuses a source that is not Notion's", async () => {
     source: "https://www.notion.so/icons/compass_blue.svg",
   });
   assert.equal(learner.status, 403);
+});
+
+/** An instructor of their own: a learner given the instructor role. */
+async function instructor(label: string) {
+  const account = await signedUpLearner(flow, label);
+  await grantPlatformRole(flow.database, {
+    userId: account.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const client = flow.visitor();
+  const signIn = await client.signIn(account.learner.email);
+  assert.equal(signIn.status, 200, JSON.stringify(signIn.body));
+  return { client, userId: account.userId };
+}
+
+/** A course `createCourse` made, handed to another creator. */
+async function courseOf(creatorId: string) {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: creatorId })
+    .where("id", "=", course.id)
+    .execute();
+  return course;
+}
+
+await test("an instructor edits notes on their own course and is refused on another's", async () => {
+  const alice = await instructor("notesalice");
+  const bob = await instructor("notesbob");
+  const aliceCourse = await courseOf(alice.userId);
+  const bobCourse = await courseOf(bob.userId);
+
+  // Her own course: she saves and publishes.
+  ok(
+    await saveDraft(aliceCourse, { doc: doc(para("Alice")) }, 0, alice.client),
+  );
+  ok(await alice.client.post(`${ownerPath(aliceCourse)}/publish`, {}));
+
+  // Bob's course: every owner route refuses her, and nothing is written.
+  const bobNotes = ownerPath(bobCourse);
+  const refusals = [
+    await alice.client.get(`${bobNotes}/draft`),
+    await saveDraft(
+      bobCourse,
+      { doc: doc(para("Not yours")) },
+      0,
+      alice.client,
+    ),
+    await alice.client.post(`${bobNotes}/publish`, {}),
+    await alice.client.request("DELETE", `${bobNotes}/draft`),
+    await alice.client.post(`${bobNotes}/import-image`, {
+      blockId: crypto.randomUUID(),
+      source: "https://www.notion.so/icons/compass_blue.svg",
+    }),
+  ];
+  for (const response of refusals) {
+    assert.equal(response.status, 403, JSON.stringify(response.body));
+  }
+  // Her course's id with his lesson's id is refused too.
+  const mixed = await alice.client.request(
+    "PUT",
+    `/v1/courses/${aliceCourse.id}/lessons/${bobCourse.lessons[0]!.id}/notes/draft`,
+    { doc: doc(para("Not yours either")) },
+  );
+  assert.ok(
+    mixed.status === 403 || mixed.status === 404,
+    `answered ${mixed.status}`,
+  );
+  const rows = await flow.database
+    .selectFrom("course_lesson_notes")
+    .select("lesson_id")
+    .where("lesson_id", "=", bobCourse.lessons[0]!.id)
+    .execute();
+  assert.deepEqual(rows, []);
+
+  // Bob's picture cannot go into Alice's notes.
+  failsWith(
+    await saveDraft(
+      aliceCourse,
+      { doc: doc(image({ mediaId: await imageAsset(bob.userId) })) },
+      0,
+      alice.client,
+    ),
+    400,
+    "INVALID_MEDIA",
+  );
+  // Her own picture can.
+  ok(
+    await saveDraft(
+      aliceCourse,
+      { doc: doc(image({ mediaId: await imageAsset(alice.userId) })) },
+      0,
+      alice.client,
+    ),
+  );
+});
+
+await test("a picture deleted after the save is not published", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const mediaId = await imageAsset();
+  ok(await saveDraft(course, { doc: doc(image({ mediaId })) }));
+  await flow.database
+    .deleteFrom("media_assets")
+    .where("id", "=", mediaId)
+    .execute();
+  failsWith(await publish(course), 400, "INVALID_MEDIA");
+  failsWith(
+    await readNotes(flow.visitor(), course),
+    404,
+    "NOTES_NOT_PUBLISHED",
+  );
+});
+
+await test("owner notes answers are never cached", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const saved = await saveDraft(course, { doc: doc(para("x")) });
+  assert.equal(saved.headers["cache-control"], "private, no-store");
+  const draft = await admin.get(`${ownerPath(course)}/draft`);
+  assert.equal(draft.headers["cache-control"], "private, no-store");
+  const published = await publish(course);
+  assert.equal(published.headers["cache-control"], "private, no-store");
+  const removed = await admin.request("DELETE", `${ownerPath(course)}/draft`);
+  assert.equal(removed.headers["cache-control"], "private, no-store");
 });
 
 await flow.close();

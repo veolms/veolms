@@ -120,6 +120,8 @@ void test("import-image refuses hosts off the list", async () => {
     "https://www.notion.so:8443/icons/x.svg",
     "https://user:pw@www.notion.so/icons/x.svg",
     "https://169.254.169.254/latest/meta-data",
+    // Path-style S3 serves any customer's bucket.
+    "https://s3.us-west-2.amazonaws.com/any-bucket/x.png",
     "file:///etc/passwd",
     "attachment:not-a-uuid:x.png",
     " https://www.notion.so/icons/x.svg",
@@ -155,6 +157,20 @@ void test("refuses a redirect off the list", async () => {
   );
   assert.equal(calls.length, 1, "the address off the list was never fetched");
   assert.equal(calls[0]!.redirect, "manual", "redirects are followed by hand");
+
+  // Path-style S3 is off the list: it serves any customer's bucket.
+  await refused(
+    importNotionImage(
+      { blockId: BLOCK_ID, source: ATTACHMENT },
+      deps(
+        stubFetch(() =>
+          redirect("https://s3.us-west-2.amazonaws.com/any-bucket/x.png"),
+        ),
+      ),
+    ),
+    422,
+    "NOTION_IMAGE_UNAVAILABLE",
+  );
 
   // Plain http on an allowed host is off the list too.
   await refused(
