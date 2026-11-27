@@ -11,7 +11,8 @@ import { setOauthStateCookie, setSessionCookie } from "./auth.cookies.ts";
  * plain local HTTP they are not (the browser would drop them).
  */
 async function cookiesFor(forwardedProto?: string) {
-  const app = Fastify({ trustProxy: 1 });
+  // The proxy is named by address: Fastify 5.12 no longer accepts a hop count.
+  const app = Fastify({ trustProxy: "127.0.0.1" });
   await app.register(fastifyCookie, { secret: "x".repeat(32) });
   app.get("/session", async (_request, reply) => {
     setSessionCookie(reply, "token");
