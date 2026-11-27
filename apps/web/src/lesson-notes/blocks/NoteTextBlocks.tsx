@@ -7,6 +7,14 @@ import { NoteInlineContent } from "./NoteInlineContent";
 import { noteBlockColorClass } from "./noteColors";
 import { NOTE_HAIRLINE_COLOR } from "./noteBlockStyles";
 
+/** A paragraph: an empty one keeps a line's height, as in Notion. */
+export const NOTE_PARAGRAPH_CLASS = "min-h-7 break-words whitespace-pre-wrap";
+/** A quote's bar and size. */
+export const NOTE_QUOTE_CLASS =
+  "border-l-[3px] border-current py-0.5 pl-4 text-[1.05em]";
+/** A divider's line. */
+export const NOTE_DIVIDER_CLASS = `my-3 border-0 border-t ${NOTE_HAIRLINE_COLOR}`;
+
 export function NoteParagraphBlock({
   block,
 }: {
@@ -15,7 +23,7 @@ export function NoteParagraphBlock({
   // An empty paragraph is a blank line in Notion: it keeps its height.
   return (
     <p
-      className={`min-h-7 break-words whitespace-pre-wrap ${noteBlockColorClass(block.color)}`}
+      className={`${NOTE_PARAGRAPH_CLASS} ${noteBlockColorClass(block.color)}`}
     >
       <NoteInlineContent content={block.content} />
     </p>
@@ -25,7 +33,7 @@ export function NoteParagraphBlock({
 export function NoteQuoteBlock({ block }: { block: NoteQuoteBlockData }) {
   return (
     <blockquote
-      className={`border-l-[3px] border-current py-0.5 pl-4 text-[1.05em] ${noteBlockColorClass(block.color)}`}
+      className={`${NOTE_QUOTE_CLASS} ${noteBlockColorClass(block.color)}`}
     >
       <p className="break-words whitespace-pre-wrap">
         <NoteInlineContent content={block.content} />
@@ -38,5 +46,5 @@ export function NoteQuoteBlock({ block }: { block: NoteQuoteBlockData }) {
 }
 
 export function NoteDividerBlock() {
-  return <hr className={`my-3 border-0 border-t ${NOTE_HAIRLINE_COLOR}`} />;
+  return <hr className={NOTE_DIVIDER_CLASS} />;
 }

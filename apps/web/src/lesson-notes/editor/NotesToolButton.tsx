@@ -1,0 +1,53 @@
+import type { ReactNode } from "react";
+
+/** The look of a small editor tool, as in the discussions' formatting bar. */
+export function notesToolClass(active: boolean): string {
+  return `grid size-8 shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-35 ${
+    active
+      ? "bg-(--accent-soft) text-(--accent-ink,var(--accent))"
+      : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
+  }`;
+}
+
+/**
+ * One tool in the notes toolbar. It does not take the focus from the
+ * text, so the selection it acts on stays where it was.
+ */
+export function NotesToolButton({
+  label,
+  active = false,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      disabled={disabled}
+      className={notesToolClass(active)}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** A thin line between groups of tools. */
+export function NotesToolDivider() {
+  return (
+    <span
+      aria-hidden="true"
+      className="mx-1 h-5 w-px shrink-0 bg-[color-mix(in_srgb,var(--text)_12%,transparent)]"
+    />
+  );
+}

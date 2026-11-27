@@ -9,6 +9,7 @@ export {
   noteMediaIds,
   notePlainText,
   walkNoteBlocks,
+  withFreshHeadingIds,
   type NoteHeading,
 } from "./doc.ts";
 export { notionColor } from "./notion/colors.ts";
@@ -35,3 +36,7 @@ export {
   type TiptapMark,
   type TiptapNode,
 } from "./tiptap/types.ts";
+export {
+  notionPasteReport,
+  type NotionPasteOutcome,
+} from "./notion/pasteReport.ts";

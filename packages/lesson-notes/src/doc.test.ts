@@ -10,6 +10,7 @@ import {
   noteHeadings,
   noteMediaIds,
   notePlainText,
+  withFreshHeadingIds,
 } from "./doc.ts";
 
 const allBlocks = JSON.parse(
@@ -179,4 +180,43 @@ test("noteDocDepth reads block nesting of untrusted input without recursion", ()
     },
   };
   assert.equal(noteDocDepth(hostile), Infinity);
+});
+
+test("withFreshHeadingIds renames headings whose ids the page already has", () => {
+  const doc: LessonNoteDoc = {
+    schemaVersion: 1,
+    blocks: [
+      {
+        type: "heading",
+        level: 1,
+        id: "intro",
+        toggle: false,
+        content: [{ type: "text", text: "Intro" }],
+      },
+      {
+        type: "toggle",
+        summary: [],
+        open: false,
+        children: [
+          {
+            type: "heading",
+            level: 2,
+            id: "setup",
+            toggle: false,
+            content: [{ type: "text", text: "Setup" }],
+          },
+        ],
+      },
+    ],
+  };
+  const fresh = withFreshHeadingIds(doc, new Set(["intro", "other"]));
+  assert.deepEqual(
+    noteHeadings(fresh).map((heading) => heading.id),
+    ["intro-2", "setup"],
+  );
+  // The document passed in is left as it was.
+  assert.deepEqual(
+    noteHeadings(doc).map((heading) => heading.id),
+    ["intro", "setup"],
+  );
 });

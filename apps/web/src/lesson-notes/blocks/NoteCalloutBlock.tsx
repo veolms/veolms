@@ -7,7 +7,7 @@ import { NoteInlineContent } from "./NoteInlineContent";
 import { isNoteBackgroundColor, noteColorClass } from "./noteColors";
 import { svgDataUrl } from "./svgDataUrl";
 
-function NoteCalloutIconView({ icon }: { icon: NoteCalloutIcon }) {
+export function NoteCalloutIconView({ icon }: { icon: NoteCalloutIcon }) {
   if (icon === null) return null;
   if (typeof icon === "string") {
     return (
@@ -31,15 +31,17 @@ function NoteCalloutIconView({ icon }: { icon: NoteCalloutIcon }) {
  * A callout: an icon and text on a tint. A text colour keeps the quiet
  * default tint and colours the text; a background colour is the tint.
  */
+/** A callout's box and tint for its colour (the editor uses the same). */
+export function noteCalloutClass(color: NoteCalloutBlockData["color"]): string {
+  const surface = isNoteBackgroundColor(color)
+    ? noteColorClass(color)
+    : `bg-(--note-default-bg) ${noteColorClass(color)}`;
+  return `flex rounded-lg px-4 py-3 ${surface}`;
+}
+
 export function NoteCalloutBlock({ block }: { block: NoteCalloutBlockData }) {
-  const surface = isNoteBackgroundColor(block.color)
-    ? noteColorClass(block.color)
-    : `bg-(--note-default-bg) ${noteColorClass(block.color)}`;
   return (
-    <div
-      className={`flex rounded-lg px-4 py-3 ${surface}`}
-      style={{ gap: block.gap }}
-    >
+    <div className={noteCalloutClass(block.color)} style={{ gap: block.gap }}>
       <NoteCalloutIconView icon={block.icon} />
       <div className="min-w-0 flex-1">
         {block.content.length ? (

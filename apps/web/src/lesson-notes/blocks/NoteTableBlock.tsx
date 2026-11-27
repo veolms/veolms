@@ -5,8 +5,9 @@ import type {
 import { NoteInlineContent } from "./NoteInlineContent";
 import { NOTE_HAIRLINE_COLOR } from "./noteBlockStyles";
 
-const CELL_CLASS = `border px-3 py-2 text-left align-top break-words whitespace-pre-wrap ${NOTE_HAIRLINE_COLOR}`;
-const HEADER_CELL_CLASS = `${CELL_CLASS} bg-(--note-default-bg) font-semibold`;
+/** A table cell, and a header cell (the editor uses the same). */
+export const NOTE_TABLE_CELL_CLASS = `border px-3 py-2 text-left align-top break-words whitespace-pre-wrap ${NOTE_HAIRLINE_COLOR}`;
+export const NOTE_TABLE_HEADER_CELL_CLASS = `${NOTE_TABLE_CELL_CLASS} bg-(--note-default-bg) font-semibold`;
 
 function NoteTableRowView({
   row,
@@ -26,7 +27,9 @@ function NoteTableRowView({
           <Tag
             key={index}
             scope={headerRow ? "col" : isHeader ? "row" : undefined}
-            className={isHeader ? HEADER_CELL_CLASS : CELL_CLASS}
+            className={
+              isHeader ? NOTE_TABLE_HEADER_CELL_CLASS : NOTE_TABLE_CELL_CLASS
+            }
           >
             <NoteInlineContent content={cell.content} />
           </Tag>

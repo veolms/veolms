@@ -219,3 +219,24 @@ export function noteDocDepth(doc: unknown): number {
     return Infinity;
   }
 }
+
+/**
+ * A copy of the document in which every heading whose id is in `taken`
+ * (or repeats one earlier in it) gets a new id, so a pasted part never
+ * shares a heading link with the page it is pasted into.
+ */
+export function withFreshHeadingIds(
+  doc: LessonNoteDoc,
+  taken: ReadonlySet<string>,
+): LessonNoteDoc {
+  const copy = structuredClone(doc);
+  const used = new Set(taken);
+  walkNoteBlocks(copy.blocks, (block) => {
+    if (block.type !== "heading") return;
+    if (used.has(block.id)) {
+      block.id = newHeadingId(inlineText(block.content), used);
+    }
+    used.add(block.id);
+  });
+  return copy;
+}

@@ -7,7 +7,8 @@ import { NoteBlockList } from "./NoteBlockList";
 import { NoteInlineContent } from "./NoteInlineContent";
 import { noteBlockColorClass } from "./noteColors";
 
-const LIST_CLASS = {
+/** The look of each kind of list (the editor uses the same). */
+export const NOTE_LIST_CLASS = {
   bulletList: "list-disc pl-6 marker:text-(--muted)",
   orderedList: "list-decimal pl-6 marker:text-(--muted)",
   todoList: "list-none",
@@ -70,7 +71,7 @@ export function NoteListBlock({ block }: { block: NoteListBlockData }) {
   const Tag = block.type === "orderedList" ? "ol" : "ul";
   const todo = block.type === "todoList";
   return (
-    <Tag className={`flex flex-col gap-1 ${LIST_CLASS[block.type]}`}>
+    <Tag className={`flex flex-col gap-1 ${NOTE_LIST_CLASS[block.type]}`}>
       {block.items.map((item, index) => (
         <NoteListItemView key={index} item={item} todo={todo} />
       ))}

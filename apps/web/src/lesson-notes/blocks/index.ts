@@ -11,10 +11,15 @@ export {
   type NoteBlocksEnvironment,
   type NoteMediaImageProps,
 } from "./NoteBlocksContext";
-export { NoteCalloutBlock } from "./NoteCalloutBlock";
+export {
+  NoteCalloutBlock,
+  NoteCalloutIconView,
+  noteCalloutClass,
+} from "./NoteCalloutBlock";
 export { NoteCodeBlock, NoteMathBlock } from "./NoteCodeBlock";
 export { NoteColumnsBlock } from "./NoteColumnsBlock";
 export {
+  NOTE_HEADING_CLASS,
   NOTE_HEADING_SPACE,
   NOTE_TOGGLE_SUMMARY_CLASS,
   NoteHeadingBlock,
@@ -27,9 +32,16 @@ export {
   NoteInlineContent,
 } from "./NoteInlineContent";
 export { NoteBookmarkBlock, NoteEmbedBlock } from "./NoteLinkBlocks";
-export { NoteListBlock } from "./NoteListBlock";
-export { NoteTableBlock } from "./NoteTableBlock";
+export { NOTE_LIST_CLASS, NoteListBlock } from "./NoteListBlock";
 export {
+  NOTE_TABLE_CELL_CLASS,
+  NOTE_TABLE_HEADER_CELL_CLASS,
+  NoteTableBlock,
+} from "./NoteTableBlock";
+export {
+  NOTE_DIVIDER_CLASS,
+  NOTE_PARAGRAPH_CLASS,
+  NOTE_QUOTE_CLASS,
   NoteDividerBlock,
   NoteParagraphBlock,
   NoteQuoteBlock,

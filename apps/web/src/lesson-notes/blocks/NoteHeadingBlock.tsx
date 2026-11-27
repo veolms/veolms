@@ -10,7 +10,8 @@ import { noteBlockColorClass } from "./noteColors";
 // levels 1 to 3 are the page's h2 to h4.
 const HEADING_TAG = { 1: "h2", 2: "h3", 3: "h4" } as const;
 
-const HEADING_CLASS = {
+/** The look of a heading, by level (the editor uses the same). */
+export const NOTE_HEADING_CLASS = {
   1: "text-[1.6rem] leading-tight font-bold tracking-tight",
   2: "text-[1.3rem] leading-snug font-semibold tracking-tight",
   3: "text-[1.1rem] leading-snug font-semibold",
@@ -49,7 +50,7 @@ export function NoteHeadingBlock({ block }: { block: NoteHeadingBlockData }) {
   const heading = (
     <Tag
       id={block.id}
-      className={`group/heading min-w-0 scroll-mt-24 break-words ${HEADING_CLASS[block.level]} ${noteBlockColorClass(block.color)} ${block.toggle ? "" : NOTE_HEADING_SPACE[block.level]}`}
+      className={`group/heading min-w-0 scroll-mt-24 break-words ${NOTE_HEADING_CLASS[block.level]} ${noteBlockColorClass(block.color)} ${block.toggle ? "" : NOTE_HEADING_SPACE[block.level]}`}
     >
       <NoteInlineContent content={block.content} />
       {renderHeadingAction?.({
