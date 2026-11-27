@@ -1,5 +1,6 @@
 import {
   answerLimitStatus,
+  countAnswerCharacters,
   hasUnsafeQuizAnswerContent,
   LEGACY_ANSWER_LIMITS,
   type BulkQuizAnswersRequest,
@@ -29,6 +30,42 @@ export function isQuestionAnswered(
     );
   }
   return (answer.selectedOptionIds?.length ?? 0) > 0;
+}
+
+/** A question that would score 0 if the quiz were handed in now. */
+export interface IncompleteQuestion {
+  index: number;
+  /** What the learner reads: "Question 2 needs 24 more characters". */
+  reason: string;
+}
+
+/**
+ * Every question that is not ready, in quiz order, with why: a written
+ * answer under its minimum says how many characters it still needs; any
+ * other question that does not count as answered is "not answered".
+ */
+export function incompleteQuestions(
+  attempt: LearnerQuizAttempt,
+  draft: QuizAttemptDraft,
+): IncompleteQuestion[] {
+  return attempt.questions.flatMap((question, index) => {
+    if (isQuestionAnswered(question, draft)) return [];
+    const number = index + 1;
+    if (question.questionType === "short_answer") {
+      const text = draft.answers[question.id]?.textResponse ?? "";
+      const limits = question.answerLimits ?? LEGACY_ANSWER_LIMITS;
+      if (answerLimitStatus(text, limits) === "too_short") {
+        const missing = limits.minLength - countAnswerCharacters(text);
+        return [
+          {
+            index,
+            reason: `Question ${number} needs ${missing} more character${missing === 1 ? "" : "s"}`,
+          },
+        ];
+      }
+    }
+    return [{ index, reason: `Question ${number} is not answered` }];
+  });
 }
 
 /** True while any written answer holds something the server would refuse. */

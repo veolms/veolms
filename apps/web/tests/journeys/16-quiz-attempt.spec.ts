@@ -150,3 +150,71 @@ test("a learner answers a quiz with the keyboard", async ({
   await page.keyboard.press("1");
   await expect(page).not.toHaveURL(/\/learn\//u);
 });
+
+test("a learner submits a quiz anyway with a written answer too short", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("quizshort");
+  await academy.giveCourse(learner, course);
+  await academy.createQuiz(course, 2, {
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "Which keyword declares a constant?",
+        points: 1,
+        options: [
+          { text: "var", isCorrect: false },
+          { text: "const", isCorrect: true },
+          { text: "let", isCorrect: false },
+        ],
+      },
+      {
+        questionType: "short_answer",
+        prompt: "Explain hoisting in your own words.",
+        points: 2,
+        answerLimits: { minLength: 60, maxLength: 1000 },
+        options: [],
+      },
+    ],
+  });
+
+  await openLesson(page, course, 2);
+  await page
+    .getByRole("button", { name: /^Open quiz for lecture 2:/u })
+    .click();
+  await page.getByText("const", { exact: true }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Question 2 of 2" }),
+  ).toBeVisible();
+
+  // 14 characters of the 60 the question asks for.
+  await page.getByPlaceholder("Write your answer here").fill("Hoisting moves");
+
+  // Submit is not held back: it opens the dialog, which says what is
+  // missing and what it costs.
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Submit your answers?" });
+  await expect(
+    dialog.getByText("Question 2 needs 46 more characters"),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText("These questions score 0 if you submit now."),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Go to question 2" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Submit anyway" }).click();
+
+  // The result: the choice counted, the short answer scored 0 and says why.
+  await expect(
+    page.getByRole("heading", { name: "Answer review" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("listitem")
+      .filter({ hasText: "Explain hoisting in your own words." }),
+  ).toContainText("Too short");
+});

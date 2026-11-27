@@ -16,7 +16,7 @@ watching the video, paying, and checking what is saved.
 | `13-comment-timestamps.spec.ts` | A timestamp in a comment seeks the lesson video; one past the end stays plain text                                                                                                                      |
 | `14-assistant.spec.ts`          | Claude in Chats: an admin starts a request, follows its status card, stops it and reads the answer (the test plays the agent); learners never see it; right-clicking messages keeps the composer usable |
 | `15-chat-mentions.spec.ts`      | Group mentions: multiword and reordered fuzzy member search, Unicode names and combining marks, caret-safe insertion, loading and no-match states, Enter, trailing spaces, Escape with a reply open     |
-| `15-quiz-attempt.spec.ts`       | Answering a quiz by keyboard: number and letter keys, Enter, the written-answer meter, submit, the review order                                                                                         |
+| `16-quiz-attempt.spec.ts`       | Answering a quiz by keyboard: number and letter keys, Enter, the written-answer meter, submit, the review order; submitting anyway with a written answer too short                                      |
 
 ## Running them
 

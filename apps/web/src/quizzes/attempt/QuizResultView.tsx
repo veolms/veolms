@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { MinusCircleIcon as MinusCircle } from "@phosphor-icons/react/MinusCircle";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import {
   QUIZ_QUESTION_CATEGORY_LABELS,
@@ -33,6 +34,12 @@ type ReviewedAnswer = NonNullable<QuizResult["answers"]>[number];
 
 const FILTER_CHIP =
   "inline-flex h-8 cursor-pointer items-center rounded-full bg-(--card-surface-raised,var(--surface-strong)) px-3 text-xs font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_9%,transparent)] transition-colors ring-inset hover:bg-(--card-surface-hover,var(--hover)) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) aria-pressed:bg-[color-mix(in_srgb,var(--accent)_13%,var(--card-surface,var(--surface)))] aria-pressed:text-(--text) aria-pressed:ring-(--accent)";
+
+/** Why a question scored 0 without being answered wrong. */
+const INCOMPLETE_LABEL = {
+  not_answered: "Not answered",
+  too_short: "Too short",
+} as const;
 
 /** From this many stars on, an answer is one of the most important. */
 const MOST_IMPORTANT = 4;
@@ -235,6 +242,11 @@ export function QuizResultView({
             <ol className="mt-3.5 grid gap-2.5 sm:gap-3">
               {shownRows.map(({ answer, number }) => {
                 const answerTone = answer.isCorrect ? "positive" : "negative";
+                // Blank or too short: said in words, in a quiet colour, so it
+                // does not read as a wrong answer.
+                const incompleteLabel = answer.incompleteReason
+                  ? INCOMPLETE_LABEL[answer.incompleteReason]
+                  : null;
                 const given =
                   answer.textResponse !== undefined &&
                   answer.textResponse !== null
@@ -246,9 +258,11 @@ export function QuizResultView({
                     className={`flex gap-3 rounded-[14px] p-3.5 sm:gap-3.5 sm:p-4 ${QUIZ_RAISED_SURFACE}`}
                   >
                     <span
-                      className={`mt-0.5 shrink-0 ${quizToneText(answerTone)}`}
+                      className={`mt-0.5 shrink-0 ${incompleteLabel ? "text-(--muted)" : quizToneText(answerTone)}`}
                     >
-                      {answer.isCorrect ? (
+                      {incompleteLabel ? (
+                        <MinusCircle size={20} weight="fill" aria-hidden />
+                      ) : answer.isCorrect ? (
                         <CheckCircle size={20} weight="fill" aria-hidden />
                       ) : (
                         <XCircle size={20} weight="fill" aria-hidden />
@@ -268,11 +282,16 @@ export function QuizResultView({
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1">
                           <p
-                            className={`text-xs font-bold tabular-nums ${quizToneText(answerTone)}`}
+                            className={`text-xs font-bold tabular-nums ${incompleteLabel ? "text-(--muted)" : quizToneText(answerTone)}`}
                           >
-                            <span className="sr-only">
-                              {answer.isCorrect ? "Correct" : "Incorrect"},{" "}
-                            </span>
+                            {incompleteLabel ? (
+                              <>{incompleteLabel} · </>
+                            ) : (
+                              <span className="sr-only">
+                                {answer.isCorrect ? "Correct" : "Incorrect"}
+                                ,{" "}
+                              </span>
+                            )}
                             {answer.pointsAwarded} pt
                             {answer.pointsAwarded === 1 ? "" : "s"}
                           </p>

@@ -44,6 +44,7 @@ import {
   answeredQuestionCount,
   hasAnsweredEveryQuestion,
   hasRefusedAnswer,
+  incompleteQuestions,
   isQuestionAnswered,
   serverClockOffsetMs,
   toBulkQuizAnswers,
@@ -369,7 +370,7 @@ export function QuizAttemptPanel({
     void (async () => {
       try {
         await flushAutosync().catch(() => undefined);
-        const next = await submitAttempt(attempt.id);
+        const next = await submitAttempt({ attemptId: attempt.id });
         setResult(next);
         discardAutosync();
         if (next.passed) onPassed?.(next);
@@ -549,7 +550,7 @@ export function QuizAttemptPanel({
   const answered = attempt.questions.map((item) =>
     isQuestionAnswered(item, autosync.value),
   );
-  const firstUnanswered = answered.indexOf(false);
+  const incomplete = incompleteQuestions(attempt, autosync.value);
   const setSelected = (optionId: string) =>
     autosync.update((current) => {
       const existing = current.answers[question.id]?.selectedOptionIds ?? [];
@@ -607,12 +608,15 @@ export function QuizAttemptPanel({
   const answerHeldBack =
     Object.keys(withoutOverLimitAnswers(attempt, autosync.value).answers)
       .length < Object.keys(autosync.value.answers).length;
-  const handleSubmit = async () => {
-    if (!complete || !attemptId || submit.isPending || isSubmitting) return;
+  const handleSubmit = async (allowIncomplete: boolean) => {
+    if (!attemptId || submit.isPending || isSubmitting) return;
+    // A plain submit with something missing is refused by the server; only
+    // "Submit anyway" hands in an incomplete quiz.
+    if (!complete && !allowIncomplete) return;
     setIsSubmitting(true);
     try {
       await autosync.flush();
-      const next = await submit.mutateAsync(attemptId);
+      const next = await submit.mutateAsync({ attemptId, allowIncomplete });
       setResult(next);
       autosync.discard();
       if (next.passed && onPassed) {
@@ -634,8 +638,10 @@ export function QuizAttemptPanel({
     }
   };
 
+  // Always opens the dialog: with something missing it says what and
+  // offers "Submit anyway".
   const requestSubmit = () => {
-    if (!complete || timeExpired || isSubmitting || submit.isPending) return;
+    if (timeExpired || isSubmitting || submit.isPending) return;
     setShowSubmitConfirmation(true);
   };
 
@@ -770,7 +776,7 @@ export function QuizAttemptPanel({
             currentIndex={currentIndex}
             total={attempt.questions.length}
             answeredCount={answeredQuestionCount(attempt, autosync.value)}
-            firstUnansweredIndex={firstUnanswered < 0 ? null : firstUnanswered}
+            firstIncomplete={incomplete[0] ?? null}
             locked={timeExpired}
             submitting={submit.isPending || isSubmitting}
             onGoTo={goTo}
@@ -796,10 +802,16 @@ export function QuizAttemptPanel({
         <QuizSubmitDialog
           answeredCount={answeredQuestionCount(attempt, autosync.value)}
           total={attempt.questions.length}
+          incomplete={incomplete}
           onCancel={() => setShowSubmitConfirmation(false)}
-          onConfirm={() => {
+          onConfirm={(allowIncomplete) => {
             setShowSubmitConfirmation(false);
-            void handleSubmit();
+            void handleSubmit(allowIncomplete);
+          }}
+          onGoTo={(index) => {
+            setShowSubmitConfirmation(false);
+            headingFocusPendingRef.current = true;
+            goTo(index);
           }}
         />
       ) : null}
