@@ -139,12 +139,18 @@ export function QuizWrittenAnswer({
       ) : null}
       <div className="mt-2 flex items-start justify-between gap-4 text-xs leading-relaxed text-(--muted)">
         <p id={helpId}>Write your answer in your own words, as plain text.</p>
+        {/* The answer box is described by this text, so a screen reader
+            says what the learner sees ("60 more characters to go"), then
+            the count. A label here would replace the words with the count
+            and never say how far the answer is from its minimum. */}
         <p
           id={meterId}
-          aria-label={`${count} of ${answerLimits.maxLength} characters used`}
           className={`shrink-0 text-right tabular-nums ${METER_TONE_CLASS[meter.tone]}`}
         >
           {meter.text}
+          <span className="sr-only">
+            {` (${count} of ${answerLimits.maxLength} characters used)`}
+          </span>
         </p>
       </div>
     </div>
