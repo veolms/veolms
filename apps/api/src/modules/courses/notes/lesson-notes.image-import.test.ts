@@ -12,6 +12,7 @@ import { AppError } from "../../../lib/errors.ts";
 import {
   importNotionImage,
   NOTION_IMAGE_MAX_BYTES,
+  NOTION_IMAGE_USER_AGENT,
   notionImageAddress,
   type NotionImageImportDeps,
   type StoredNotionImage,
@@ -31,6 +32,7 @@ const PNG = Buffer.concat([
 interface Call {
   url: string;
   redirect: RequestRedirect | undefined;
+  userAgent: string | null;
 }
 
 function stubFetch(
@@ -39,7 +41,11 @@ function stubFetch(
 ): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, redirect: init?.redirect });
+    calls.push({
+      url,
+      redirect: init?.redirect,
+      userAgent: new Headers(init?.headers).get("user-agent"),
+    });
     return answer(url);
   }) as typeof fetch;
 }
@@ -348,4 +354,26 @@ void test("stores a raster picture as protected media and answers its id", async
   assert.equal(stored[0]!.contentType, "image/png");
   assert.ok(stored[0]!.bytes.equals(PNG));
   assert.match(stored[0]!.filename, /\.png$/);
+});
+
+void test("every request to Notion says who is asking", async () => {
+  // Notion's edge refuses a request with no name of its own (403), so each
+  // hop, the redirect included, must carry ours.
+  const calls: Call[] = [];
+  const fetchImpl = stubFetch(
+    (url) =>
+      url.startsWith("https://www.notion.so/")
+        ? redirect("https://img.notionusercontent.com/s3/picture.svg")
+        : image(SVG, "image/svg+xml"),
+    calls,
+  );
+  const result = await importNotionImage(
+    { blockId: BLOCK_ID, spaceId: SPACE_ID, source: ATTACHMENT },
+    deps(fetchImpl),
+  );
+  assert.equal(result.kind, "svg");
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.userAgent, NOTION_IMAGE_USER_AGENT);
+  }
 });

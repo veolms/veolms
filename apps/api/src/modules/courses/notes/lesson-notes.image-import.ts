@@ -30,6 +30,12 @@ export const NOTION_IMAGE_TIMEOUT_MS = 10_000;
 export const NOTION_IMAGE_MAX_REDIRECTS = 3;
 
 const NOTION_IMAGE_ENDPOINT = "https://www.notion.so/image/";
+/**
+ * Who is asking. Notion's edge answers 403 to a request that does not say
+ * what it is (Node's default), and serves the picture to one that names
+ * itself. This names us truthfully; it does not pretend to be a browser.
+ */
+export const NOTION_IMAGE_USER_AGENT = "VeoLMS-notes-importer/1.0";
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 /** A raster picture to keep as protected media. */
@@ -143,7 +149,10 @@ async function fetchFollowingNotion(
       response = await fetchImpl(url.href, {
         redirect: "manual",
         signal,
-        headers: { accept: "image/*" },
+        headers: {
+          accept: "image/*",
+          "user-agent": NOTION_IMAGE_USER_AGENT,
+        },
       });
     } catch {
       throw unavailable();
