@@ -39,11 +39,12 @@ export function QuizAttemptFooter({
 }: QuizAttemptFooterProps) {
   const isFirst = currentIndex === 0;
   const isLast = currentIndex === total - 1;
+  // On the last question the hint says why the first incomplete question is
+  // not ready: a button to it when it is elsewhere, plain text when it is
+  // the question on screen.
+  const showIncomplete = isLast && !locked && firstIncomplete !== null;
   const pointToIncomplete =
-    isLast &&
-    !locked &&
-    firstIncomplete !== null &&
-    firstIncomplete.index !== currentIndex;
+    showIncomplete && firstIncomplete.index !== currentIndex;
 
   return (
     <footer className="flex items-center gap-2 sm:gap-3">
@@ -67,6 +68,10 @@ export function QuizAttemptFooter({
           >
             {firstIncomplete.reason}
           </button>
+        ) : showIncomplete ? (
+          <p className="truncate font-semibold text-(--text-secondary)">
+            {firstIncomplete.reason}
+          </p>
         ) : (
           <p className="truncate tabular-nums">
             <span className="font-semibold text-(--text-secondary)">

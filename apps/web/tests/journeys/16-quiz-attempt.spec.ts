@@ -193,6 +193,11 @@ test("a learner submits a quiz anyway with a written answer too short", async ({
   // 14 characters of the 60 the question asks for.
   await page.getByPlaceholder("Write your answer here").fill("Hoisting moves");
 
+  // The footer says what is still missing on this question.
+  await expect(
+    page.getByText("Question 2 needs 46 more characters", { exact: true }),
+  ).toBeVisible();
+
   // Submit is not held back: it opens the dialog, which says what is
   // missing and what it costs.
   await page.getByRole("button", { name: "Submit", exact: true }).click();
