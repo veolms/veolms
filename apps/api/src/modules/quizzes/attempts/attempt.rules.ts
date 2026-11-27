@@ -88,6 +88,22 @@ export function classifyGradedItems(
   return { kind: "grade" };
 }
 
+/**
+ * The questions to record a blank answer for when the attempt is graded:
+ * those with nothing saved, but only on "Submit anyway". The result then
+ * lists them as not answered even when nothing at all was saved. Without a
+ * row an all-blank attempt looked like one imported with only its score,
+ * whose answers are unknown. A plain submit cannot have such questions, and
+ * time running out keeps recording nothing for them.
+ */
+export function blankAnswersToRecord(
+  items: readonly { questionId: string; saved: boolean }[],
+  options: { requireComplete: boolean; allowIncomplete: boolean },
+): string[] {
+  if (!options.requireComplete || !options.allowIncomplete) return [];
+  return items.filter((item) => !item.saved).map((item) => item.questionId);
+}
+
 /** The questions an error is about, each named by its path. */
 export function answerIssues(
   questionIds: readonly string[],

@@ -447,6 +447,44 @@ await test("a new assignment shuffles options; submit anyway scores a blank and 
   assert.deepEqual(reread.body.data!.answers, result.answers);
 });
 
+await test("submit anyway with every question blank lists each one as not answered", async () => {
+  const { learner, attempt, choiceId, writtenId } =
+    await attemptOnCategoriesAndLimitsQuiz();
+
+  const submitted = await submit(learner, attempt.id, {
+    allowIncomplete: true,
+  });
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.data!.status, "graded");
+  assert.equal(submitted.body.data!.score, 0);
+  const listed = (result: Result) =>
+    result.answers!.map((answer) => ({
+      questionId: answer.questionId,
+      pointsAwarded: answer.pointsAwarded,
+      incompleteReason: answer.incompleteReason,
+    }));
+  const expected = [
+    {
+      questionId: choiceId,
+      pointsAwarded: 0,
+      incompleteReason: "not_answered",
+    },
+    {
+      questionId: writtenId,
+      pointsAwarded: 0,
+      incompleteReason: "not_answered",
+    },
+  ];
+  assert.deepEqual(listed(submitted.body.data!), expected);
+
+  // Read again later, the result still lists them.
+  const reread = await learner.get<Result>(
+    `/v1/quiz-attempts/${attempt.id}/result`,
+  );
+  assert.equal(reread.status, 200, JSON.stringify(reread.body));
+  assert.deepEqual(listed(reread.body.data!), expected);
+});
+
 await test("a submit body other than allowIncomplete true or false is refused", async () => {
   const { learner, attempt, choiceId, correctOptionId, writtenId } =
     await attemptOnCategoriesAndLimitsQuiz();

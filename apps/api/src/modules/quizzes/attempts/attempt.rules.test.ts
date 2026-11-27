@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { AnswerLimitStatus } from "@veolms/contracts";
 import {
   answerIssues,
+  blankAnswersToRecord,
   classifyGradedItems,
   incompleteReason,
 } from "./attempt.rules.ts";
@@ -112,4 +113,35 @@ await test("why an answer is incomplete: not answered, too short, or nothing mis
   assert.equal(incompleteReason(item("a", true)), null);
   // Too long is wrong, not missing.
   assert.equal(incompleteReason(item("a", true, "too_long")), null);
+});
+
+await test("submit anyway records a blank answer for each question with nothing saved", () => {
+  const items = [
+    { questionId: "a", saved: true },
+    { questionId: "b", saved: false },
+    { questionId: "c", saved: false },
+  ];
+  assert.deepEqual(
+    blankAnswersToRecord(items, {
+      requireComplete: true,
+      allowIncomplete: true,
+    }),
+    ["b", "c"],
+  );
+  // A plain submit never gets this far with a gap, and time running out
+  // keeps today's behaviour: nothing is recorded for it.
+  assert.deepEqual(
+    blankAnswersToRecord(items, {
+      requireComplete: true,
+      allowIncomplete: false,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    blankAnswersToRecord(items, {
+      requireComplete: false,
+      allowIncomplete: true,
+    }),
+    [],
+  );
 });

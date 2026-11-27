@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   answerLimitStatus,
   LEGACY_ANSWER_LIMITS,
@@ -12,7 +13,11 @@ import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
 import { resultScope } from "./attempt.result.ts";
-import { answerIssues, classifyGradedItems } from "./attempt.rules.ts";
+import {
+  answerIssues,
+  blankAnswersToRecord,
+  classifyGradedItems,
+} from "./attempt.rules.ts";
 
 type AttemptRow = NonNullable<Awaited<ReturnType<typeof repo.findAttempt>>>;
 
@@ -184,6 +189,35 @@ export async function gradeLockedAttempt(
       options,
       answers,
     };
+  }
+
+  // "Submit anyway": a question with nothing saved gets a blank answer, so
+  // the result can say it was not answered.
+  const blankIds = new Set(
+    blankAnswersToRecord(
+      graded.map((item) => ({
+        questionId: item.question.id,
+        saved: Boolean(item.answer),
+      })),
+      {
+        requireComplete,
+        allowIncomplete: input.allowIncomplete === true,
+      },
+    ),
+  );
+  for (const item of graded) {
+    if (!blankIds.has(item.question.id)) continue;
+    item.answer = {
+      id: randomUUID(),
+      question_id: item.question.id,
+      response_value: { selectedOptionIds: [] },
+      is_correct: false,
+      points_awarded: 0,
+      time_spent_seconds: null,
+      created_at: now,
+    };
+    item.isCorrect = false;
+    item.pointsAwarded = 0;
   }
 
   const maxScore = graded.reduce(
