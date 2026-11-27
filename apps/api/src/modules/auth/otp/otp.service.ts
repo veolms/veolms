@@ -580,27 +580,29 @@ export function createOtpService({
   }
 
   /**
-   * Charges a wrong guess to the outstanding code, which is retired after
-   * OTP_MAX_ATTEMPTS. A shared test account's fixed code is not charged.
+   * Whether `codeHash` is the live code, counted as one guess either way
+   * (otp.repository judgeOtpGuess: checked and counted in one statement, so
+   * a burst of parallel guesses gets five tries, not one per request).
+   * A shared test account's fixed code is never consumed or charged.
    */
-  async function recordWrongGuess(
+  function judgeGuess(
     identifier: string,
     identifierType: IdentifierType,
     purpose: OtpPurpose,
+    codeHash: string,
     now: Date,
-  ): Promise<void> {
-    const outstanding = await otpRepository.findOutstandingOtp(database, {
+    consume: boolean,
+  ): Promise<boolean> {
+    const sharedHash = sharedTestCodeHash(identifier, identifierType);
+    return otpRepository.judgeOtpGuess(database, {
       identifier,
       identifierType,
       purpose,
+      codeHash,
       now,
+      consume: consume && codeHash !== sharedHash,
+      unchargedCodeHash: sharedHash,
     });
-    if (!outstanding) return;
-    if (
-      outstanding.code_hash === sharedTestCodeHash(identifier, identifierType)
-    )
-      return;
-    await otpRepository.recordOtpAttempt(database, outstanding.id, now);
   }
 
   function failureStatusFor(purpose: OtpPurpose): number {
@@ -628,22 +630,15 @@ export function createOtpService({
     const failureStatus = options.failureStatus ?? failureStatusFor(purpose);
     const now = new Date();
 
-    const match = await otpRepository.findMatchingActiveOtp(database, {
+    const matched = await judgeGuess(
       identifier,
       identifierType,
       purpose,
-      codeHash: hashToken(code),
+      hashToken(code),
       now,
-    });
-
-    if (!match) {
-      await recordWrongGuess(identifier, identifierType, purpose, now);
-      throw invalidCode(failureStatus);
-    }
-
-    if (match.attempts >= OTP_MAX_ATTEMPTS) {
-      throw invalidCode(failureStatus);
-    }
+      false,
+    );
+    if (!matched) throw invalidCode(failureStatus);
   }
 
   async function verifyAndConsumeOtp(
@@ -672,45 +667,17 @@ export function createOtpService({
       return;
     }
 
-    // Success path in one round trip. Any miss falls through to the two-step
-    // path below, unchanged, so attempt accounting and failure responses
-    // stay exactly as they were.
-    if (!isSharedTestCode) {
-      const consumedDirectly = await otpRepository.consumeMatchingActiveOtp(
-        database,
-        { identifier, identifierType, purpose, codeHash, now },
-      );
-      if (consumedDirectly) return;
-    }
-
-    const match = await otpRepository.findMatchingActiveOtp(database, {
+    // Checked, counted and (unless it is a shared test code, left live for
+    // the other testers) consumed in one statement.
+    const matched = await judgeGuess(
       identifier,
       identifierType,
       purpose,
       codeHash,
       now,
-    });
-
-    if (!match) {
-      await recordWrongGuess(identifier, identifierType, purpose, now);
-      throw invalidCode(failureStatus);
-    }
-
-    if (match.attempts >= OTP_MAX_ATTEMPTS) {
-      throw invalidCode(failureStatus);
-    }
-
-    // Left live for the other testers of the shared account.
-    if (isSharedTestCode) return;
-
-    const consumed = await otpRepository.consumeOtp(database, match.id, now);
-    if (!consumed) {
-      throw new AppError(
-        failureStatus,
-        "INVALID_CODE",
-        "Verification code was already used or invalidated.",
-      );
-    }
+      true,
+    );
+    if (!matched) throw invalidCode(failureStatus);
   }
 
   /**
