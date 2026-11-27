@@ -1,8 +1,26 @@
 import * as React from "react";
+import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+
+type DismissThen = (afterDismiss: () => void) => void;
+
+const DropdownMenuDismissContext = React.createContext<DismissThen | null>(
+  null,
+);
+
+/**
+ * Closes the menu the caller is in, then runs `afterDismiss` once the menu's
+ * history entry is gone. An item that navigates must go through this: the
+ * menu's own entry is removed with a Back a moment after it closes, and that
+ * Back would undo a navigation made in the same instant. Outside a menu it
+ * just runs `afterDismiss`.
+ */
+export function useDropdownMenuDismissThen(): DismissThen {
+  return React.useContext(DropdownMenuDismissContext) ?? ((run) => run());
+}
 
 /**
  * A menu opened from a button (the context menu's twin, opened by a press
@@ -19,7 +37,7 @@ function DropdownMenu({
   const open = openProp ?? uncontrolledOpen;
   const menuActionsRef = React.useRef<MenuPrimitive.Root.Actions | null>(null);
 
-  useBackDismiss({
+  const dismissThen = useBackDismiss({
     open,
     onDismiss: () => menuActionsRef.current?.close(),
   });
@@ -50,13 +68,15 @@ function DropdownMenu({
   );
 
   return (
-    <MenuPrimitive.Root
-      data-slot="dropdown-menu"
-      open={open}
-      onOpenChange={handleOpenChange}
-      actionsRef={actionsRef}
-      {...props}
-    />
+    <DropdownMenuDismissContext.Provider value={dismissThen}>
+      <MenuPrimitive.Root
+        data-slot="dropdown-menu"
+        open={open}
+        onOpenChange={handleOpenChange}
+        actionsRef={actionsRef}
+        {...props}
+      />
+    </DropdownMenuDismissContext.Provider>
   );
 }
 
@@ -128,6 +148,38 @@ function DropdownMenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
   );
 }
 
+/** A submenu: put a `DropdownMenuSubTrigger` and a `DropdownMenuContent` in it. */
+function DropdownMenuSub({ ...props }: MenuPrimitive.SubmenuRoot.Props) {
+  return <MenuPrimitive.SubmenuRoot data-slot="dropdown-menu-sub" {...props} />;
+}
+
+/** The row that opens a submenu, with a caret at its right edge. */
+function DropdownMenuSubTrigger({
+  className,
+  children,
+  ...props
+}: MenuPrimitive.SubmenuTrigger.Props) {
+  return (
+    <MenuPrimitive.SubmenuTrigger
+      data-slot="dropdown-menu-sub-trigger"
+      className={cn(
+        itemClasses,
+        "data-popup-open:bg-(--hover) data-popup-open:text-(--text)",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      <CaretRight
+        size={14}
+        weight="bold"
+        className="ml-auto text-(--muted)"
+        aria-hidden="true"
+      />
+    </MenuPrimitive.SubmenuTrigger>
+  );
+}
+
 /**
  * An item that is a setting: its words (with an icon, like the items
  * around it) and, at the row's right edge, a small switch that is on or
@@ -183,6 +235,8 @@ export {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
   DropdownMenuSwitchItem,
   DropdownMenuTrigger,
 };
