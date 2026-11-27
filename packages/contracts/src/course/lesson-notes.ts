@@ -70,7 +70,15 @@ export const NOTE_EMBED_PROVIDERS = [
 export const noteEmbedProviderSchema = z.enum(NOTE_EMBED_PROVIDERS);
 export type NoteEmbedProvider = z.infer<typeof noteEmbedProviderSchema>;
 
+/**
+ * Spaces at either end, or a control character anywhere. `new URL` trims
+ * the first and drops tabs and newlines inside, so such an address would be
+ * accepted as something other than what is stored.
+ */
+const UNSAFE_URL_TEXT = /^\s|\s$|[\u0000-\u001f\u007f-\u009f]/;
+
 function parseUrl(value: string): URL | null {
+  if (UNSAFE_URL_TEXT.test(value)) return null;
   try {
     return new URL(value);
   } catch {
@@ -92,7 +100,15 @@ export function noteEmbedProviderForUrl(
   value: string,
 ): NoteEmbedProvider | null {
   const url = parseUrl(value);
-  if (!url || url.protocol !== "https:" || url.username || url.password) {
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.port ||
+    // `new URL` drops a default port (`:443`); an embed names none at all.
+    /^https:\/\/[^/?#]*:/i.test(value)
+  ) {
     return null;
   }
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
@@ -543,24 +559,47 @@ export const NOTION_IMAGE_HOSTS = [
 ] as const;
 
 const NOTION_ATTACHMENT_SOURCE =
-  /^attachment:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[^/\\]{1,255}$/i;
+  /^attachment:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[^/\\\u0000-\u001f\u007f-\u009f]{1,255}$/i;
 
-/** A picture source the import-image route accepts: an `attachment:` id or https on the Notion hosts. */
-export function isNotionImageSource(source: string): boolean {
-  if (NOTION_ATTACHMENT_SOURCE.test(source)) return true;
+/** Notion's built-in icons (callouts use them), fetched at this address. */
+const NOTION_ICON_SOURCE =
+  /^https:\/\/www\.notion\.so\/icons\/[a-z0-9_-]+\.svg$/;
+
+export type NotionImageSourceKind = "attachment" | "icon" | "https";
+
+/**
+ * Which of the three picture sources the import-image route accepts this
+ * is, or null for anything else:
+ * - `attachment`: `attachment:<uuid>:<file name>`, a file uploaded to Notion;
+ * - `icon`: `https://www.notion.so/icons/<name>.svg`, a built-in icon;
+ * - `https`: an https address on `NOTION_IMAGE_HOSTS`, with no port or user.
+ */
+export function notionImageSourceKind(
+  source: string,
+): NotionImageSourceKind | null {
+  if (NOTION_ATTACHMENT_SOURCE.test(source)) return "attachment";
+  if (NOTION_ICON_SOURCE.test(source)) return "icon";
   const url = parseUrl(source);
-  return (
-    url !== null &&
+  return url !== null &&
     url.protocol === "https:" &&
     !url.username &&
     !url.password &&
+    !url.port &&
+    !/^https:\/\/[^/?#]*:/i.test(source) &&
     (NOTION_IMAGE_HOSTS as readonly string[]).includes(url.hostname)
-  );
+    ? "https"
+    : null;
+}
+
+/** A picture source the import-image route accepts (see `notionImageSourceKind`). */
+export function isNotionImageSource(source: string): boolean {
+  return notionImageSourceKind(source) !== null;
 }
 
 export const importNotionImageRequestSchema = z.object({
   blockId: z.uuid(),
-  spaceId: z.uuid(),
+  /** Left out of Notion's address when absent. */
+  spaceId: z.uuid().optional(),
   source: z
     .string()
     .max(2048)

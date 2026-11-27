@@ -10,6 +10,7 @@
  */
 import {
   isAllowedNoteLink,
+  isNotionImageSource,
   noteEmbedProviderForUrl,
   type LessonNoteDoc,
   type NoteBlock,
@@ -27,7 +28,8 @@ import { notionColor } from "./colors.ts";
 export interface NotionImage {
   placeholderId: string;
   blockId: string;
-  spaceId: string;
+  /** Left out when Notion did not say which workspace the block is in. */
+  spaceId?: string;
   source: string;
   alt: string;
 }
@@ -53,6 +55,8 @@ export class NotionPayloadError extends Error {
 /** The marker a placeholder picture carries until `resolveNoteImages` replaces it. */
 export const PENDING_IMAGE_PREFIX = "pending:";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Notion serves icon paths such as `/icons/compass_blue.svg` from here. */
 const NOTION_ORIGIN = "https://www.notion.so";
 
@@ -60,6 +64,44 @@ const NOTION_ORIGIN = "https://www.notion.so";
 const NOTION_PAGE_WIDTH = 708;
 
 const MAX_DEPTH = 64;
+
+/** The note format's table limits: rows past these are dropped and counted. */
+const MAX_TABLE_ROWS = 1_000;
+const MAX_TABLE_COLUMNS = 50;
+
+/** The narrowest a column may be, as a share of the row. */
+export const MIN_COLUMN_WIDTH = 0.05;
+
+/**
+ * Column ratios to widths that sum to 1, each at least `MIN_COLUMN_WIDTH`,
+ * rounded to 4 decimals (the last takes what rounding leaves). A column
+ * Notion made very thin is widened to the minimum and the others shrink in
+ * proportion. Takes 2 to 5 positive ratios.
+ */
+export function columnWidths(ratios: readonly number[]): number[] {
+  const total = ratios.reduce((sum, ratio) => sum + ratio, 0);
+  let widths = ratios.map((ratio) => ratio / total);
+  const pinned = new Set<number>();
+  for (;;) {
+    const thin = widths.findIndex(
+      (width, index) => !pinned.has(index) && width < MIN_COLUMN_WIDTH,
+    );
+    if (thin === -1) break;
+    pinned.add(thin);
+    const free = 1 - pinned.size * MIN_COLUMN_WIDTH;
+    const freeTotal = widths.reduce(
+      (sum, width, index) => (pinned.has(index) ? sum : sum + width),
+      0,
+    );
+    widths = widths.map((width, index) =>
+      pinned.has(index) ? MIN_COLUMN_WIDTH : (width / freeTotal) * free,
+    );
+  }
+  const rounded = widths.map((width) => Math.round(width * 10_000) / 10_000);
+  const rest = rounded.slice(0, -1).reduce((sum, width) => sum + width, 0);
+  rounded[rounded.length - 1] = Math.round((1 - rest) * 10_000) / 10_000;
+  return rounded;
+}
 
 interface RawBlock {
   id: string;
@@ -186,7 +228,11 @@ function plainOf(value: unknown): string {
     .join("");
 }
 
-function readMarks(raw: unknown[]): { marks: NoteMark[]; text?: string } {
+function readMarks(
+  raw: unknown[],
+  segmentText: string,
+): { marks: NoteMark[]; text?: string; lostMention?: boolean } {
+  let lostMention = false;
   const marks: NoteMark[] = [];
   let text: string | undefined;
   const add = (mark: NoteMark) => {
@@ -236,26 +282,37 @@ function readMarks(raw: unknown[]): { marks: NoteMark[]; text?: string } {
         break;
       case "p":
       case "u":
-        // Mentions of pages and people: Notion's "‣" stands in for a name we do not have.
-        text = "";
+        // Mentions of pages and people. Notion's "‣" stands in for a name
+        // the clipboard does not carry: nothing to show, so it is counted
+        // as lost. Any other text is what the reader saw, and is kept.
+        if (!segmentText.trim() || segmentText === "‣") {
+          text = "";
+          lostMention = true;
+        }
         break;
       default:
         break;
     }
   }
-  return text === undefined ? { marks } : { marks, text };
+  const read: { marks: NoteMark[]; text?: string; lostMention?: boolean } = {
+    marks,
+  };
+  if (text !== undefined) read.text = text;
+  if (lostMention) read.lostMention = true;
+  return read;
 }
 
 /** Notion rich text (`[[text], [text, [[mark, value]]]]`) to our inline content. */
-function richText(value: unknown): NoteInline[] {
+function richText(value: unknown, onLostMention?: () => void): NoteInline[] {
   if (!Array.isArray(value)) return [];
   const out: NoteInline[] = [];
   for (const segment of value) {
     if (!Array.isArray(segment)) continue;
     const raw = typeof segment[0] === "string" ? segment[0] : "";
     const read = Array.isArray(segment[1])
-      ? readMarks(segment[1] as unknown[])
+      ? readMarks(segment[1] as unknown[], raw)
       : { marks: [] };
+    if ("lostMention" in read && read.lostMention) onLostMention?.();
     const text = read.text ?? raw;
     if (!text) continue;
     out.push(
@@ -312,6 +369,11 @@ class Importer {
     this.lost.set(kind, (this.lost.get(kind) ?? 0) + 1);
   }
 
+  /** Rich text; a mention with no text to show is counted as lost. */
+  private rich(value: unknown): NoteInline[] {
+    return richText(value, () => this.lose("mention"));
+  }
+
   /** Reads child ids into live records, counting ids Notion did not send. */
   private take(ids: string[]): RawBlock[] {
     const out: RawBlock[] = [];
@@ -360,12 +422,21 @@ class Importer {
     return color && color !== "default" ? color : undefined;
   }
 
-  private placeholder(record: RawBlock, source: string, alt: string): string {
+  /**
+   * A placeholder for a picture the import-image route will fetch, or null
+   * when the route would refuse its source (a picture on another site).
+   */
+  private placeholder(
+    record: RawBlock,
+    source: string,
+    alt: string,
+  ): string | null {
+    if (!isNotionImageSource(source)) return null;
     const placeholderId = `img-${this.images.length + 1}`;
     this.images.push({
       placeholderId,
       blockId: record.id,
-      spaceId: record.spaceId,
+      ...(UUID.test(record.spaceId) ? { spaceId: record.spaceId } : {}),
       source,
       alt,
     });
@@ -376,7 +447,7 @@ class Importer {
     this.blockCount += 1;
     const item: NoteListItem = {
       type: "listItem",
-      content: richText(record.properties.title),
+      content: this.rich(record.properties.title),
     };
     if (record.type === "to_do") {
       item.checked = firstString(record.properties.checked) === "Yes";
@@ -391,11 +462,12 @@ class Importer {
   private calloutIcon(record: RawBlock): NoteCalloutIcon {
     const icon = record.format.page_icon;
     if (typeof icon !== "string" || !icon) return null;
-    if (icon.startsWith("/")) {
-      return { svg: this.placeholder(record, `${NOTION_ORIGIN}${icon}`, "") };
-    }
-    if (icon.startsWith("https://")) {
-      return { svg: this.placeholder(record, icon, "") };
+    if (icon.startsWith("/") || icon.startsWith("https://")) {
+      const source = icon.startsWith("/") ? `${NOTION_ORIGIN}${icon}` : icon;
+      const svg = this.placeholder(record, source, "");
+      if (svg) return { svg };
+      this.lose("callout icon from another site");
+      return null;
     }
     if (/^[a-z]+:/i.test(icon)) return null;
     return Array.from(icon).length <= 8 ? icon : null;
@@ -417,7 +489,7 @@ class Importer {
       case "text": {
         const paragraph = withColor({
           type: "paragraph" as const,
-          content: richText(props.title),
+          content: this.rich(props.title),
         });
         // Indented children have no place inside a paragraph; they follow it.
         return [paragraph, ...this.children(record, depth)];
@@ -427,7 +499,7 @@ class Importer {
       case "sub_sub_header": {
         const level =
           record.type === "header" ? 1 : record.type === "sub_header" ? 2 : 3;
-        const content = trimEnd(richText(props.title));
+        const content = trimEnd(this.rich(props.title));
         const id = newHeadingId(inlineText(content), this.headingIds);
         this.headingIds.add(id);
         const children = this.children(record, depth);
@@ -459,7 +531,7 @@ class Importer {
         return [
           withColor({
             type: "toggle" as const,
-            summary: richText(props.title),
+            summary: this.rich(props.title),
             open: false,
             children: this.children(record, depth),
           }),
@@ -468,7 +540,7 @@ class Importer {
         const children = this.children(record, depth);
         const quote = withColor({
           type: "quote" as const,
-          content: richText(props.title),
+          content: this.rich(props.title),
         });
         return [children.length > 0 ? { ...quote, children } : quote];
       }
@@ -479,7 +551,7 @@ class Importer {
             icon: this.calloutIcon(record),
             color: notionColor(format.block_color) ?? "gray_background",
             gap: 8,
-            content: richText(props.title),
+            content: this.rich(props.title),
             children: this.children(record, depth),
           },
         ];
@@ -492,7 +564,7 @@ class Importer {
             language: (plainOf(props.language) || "plain text")
               .toLowerCase()
               .slice(0, 40),
-            caption: richText(props.caption),
+            caption: this.rich(props.caption),
             wrap: format.code_wrap === true,
             code: plainOf(props.title),
           },
@@ -588,15 +660,19 @@ class Importer {
       return [];
     }
     this.blockCount += rows.length;
+    if (rows.length > MAX_TABLE_ROWS) this.lose("table rows past 1,000");
+    if (order.length > MAX_TABLE_COLUMNS) {
+      this.lose("table columns past 50");
+    }
     return [
       {
         type: "table",
         headerRow: record.format.table_block_column_header === true,
         headerColumn: record.format.table_block_row_header === true,
-        rows: rows.slice(0, 1_000).map((row) => ({
+        rows: rows.slice(0, MAX_TABLE_ROWS).map((row) => ({
           cells: order
-            .slice(0, 50)
-            .map((column) => ({ content: richText(row.properties[column]) })),
+            .slice(0, MAX_TABLE_COLUMNS)
+            .map((column) => ({ content: this.rich(row.properties[column]) })),
         })),
       },
     ];
@@ -611,7 +687,9 @@ class Importer {
       this.blocks(column.content, depth + 2),
     );
     if (columns.length < 2 || columns.length > 5) {
-      // One column, or more than we lay out side by side: keep the blocks in order.
+      // One column, or more than we lay out side by side: keep the blocks
+      // in order. Six or more columns lose their layout, which is said.
+      if (columns.length > 5) this.lose("columns past 5 (laid out in order)");
       return contents.flat();
     }
     const ratios = columns.map((column) => column.format.column_ratio);
@@ -620,12 +698,7 @@ class Importer {
         typeof ratio === "number" && Number.isFinite(ratio) && ratio > 0,
     );
     const raw = given ? (ratios as number[]) : columns.map(() => 1);
-    const total = raw.reduce((sum, ratio) => sum + ratio, 0);
-    const widths = raw.map(
-      (ratio) => Math.round((ratio / total) * 10_000) / 10_000,
-    );
-    const rest = widths.slice(0, -1).reduce((sum, width) => sum + width, 0);
-    widths[widths.length - 1] = Math.round((1 - rest) * 10_000) / 10_000;
+    const widths = columnWidths(raw);
     return [
       {
         type: "columns",
@@ -647,7 +720,7 @@ class Importer {
       this.lose("image without a source");
       return [];
     }
-    const caption = richText(props.caption);
+    const caption = this.rich(props.caption);
     const alt = (
       inlineText(caption) || plainOf(props.title).replace(/\.[a-z0-9]+$/i, "")
     ).slice(0, 500);
@@ -669,10 +742,27 @@ class Importer {
       alignment === "left" || alignment === "right" || alignment === "center"
         ? alignment
         : "center";
+    const mediaId = this.placeholder(record, source, alt);
+    if (!mediaId) {
+      // Only Notion's own files are fetched; a picture linked from another
+      // site is left for the owner to add again.
+      this.lose("image from another site");
+      return [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: alt ? `Re-add this image: ${alt}` : "Re-add this image",
+            },
+          ],
+        },
+      ];
+    }
     return [
       {
         type: "image",
-        mediaId: this.placeholder(record, source, alt),
+        mediaId,
         alt,
         caption,
         width,

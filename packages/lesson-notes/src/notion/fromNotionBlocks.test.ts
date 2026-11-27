@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { lessonNoteDocSchema, type NoteBlock } from "@veolms/contracts";
+import {
+  importNotionImageRequestSchema,
+  lessonNoteDocSchema,
+  type NoteBlock,
+} from "@veolms/contracts";
 import {
   fakeId,
   notionPayload,
@@ -598,4 +602,165 @@ test("isNotionBlocksPayload tells Notion's clipboard data from other text", () =
   assert.equal(isNotionBlocksPayload("<p>hello</p>"), false);
   assert.equal(isNotionBlocksPayload('{"blocks":3}'), false);
   assert.equal(isNotionBlocksPayload(""), false);
+});
+
+test("a mention keeps its visible text, or is counted as lost when it has none", () => {
+  const result = map({
+    type: "text",
+    properties: {
+      title: title(
+        "See ",
+        ["‣", [["p", "5a1e0000-0000-4000-8000-00000000abcd"]]],
+        " and ",
+        ["Event loop", [["p", "5a1e0000-0000-4000-8000-00000000abce"]]],
+        ", by ",
+        ["‣", [["u", "5a1e0000-0000-4000-8000-00000000abcf"]]],
+      ),
+    },
+  });
+  assert.deepEqual(result.doc.blocks, [
+    {
+      type: "paragraph",
+      content: [text("See "), text(" and "), text("Event loop"), text(", by ")],
+    },
+  ]);
+  assert.deepEqual(result.lost, [{ kind: "mention", count: 2 }]);
+});
+
+test("a table cut at the row or column cap is counted in lost", () => {
+  const columns = Array.from({ length: 52 }, (_, i) => `c${i}`);
+  const result = map({
+    type: "table",
+    format: { table_block_column_order: columns },
+    children: Array.from({ length: 1_002 }, () => ({
+      type: "table_row",
+      properties: { c0: title("x") },
+    })),
+  });
+  const table = result.doc.blocks[0]!;
+  assert.equal(table.type, "table");
+  if (table.type === "table") {
+    assert.equal(table.rows.length, 1_000);
+    assert.equal(table.rows[0]!.cells.length, 50);
+  }
+  assert.deepEqual(
+    [...result.lost].sort((a, b) => a.kind.localeCompare(b.kind)),
+    [
+      { kind: "table columns past 50", count: 1 },
+      { kind: "table rows past 1,000", count: 1 },
+    ],
+  );
+  assert.equal(lessonNoteDocSchema.safeParse(result.doc).success, true);
+});
+
+test("a column list of more than 5 columns is laid out in order and counted in lost", () => {
+  const result = map({
+    type: "column_list",
+    children: Array.from({ length: 6 }, (_, i) => ({
+      type: "column",
+      children: [{ type: "text", properties: { title: title(`col ${i}`) } }],
+    })),
+  });
+  assert.equal(result.doc.blocks.length, 6);
+  assert.ok(result.doc.blocks.every((block) => block.type === "paragraph"));
+  assert.deepEqual(result.lost, [
+    { kind: "columns past 5 (laid out in order)", count: 1 },
+  ]);
+});
+
+test("column ratios are clamped to at least 0.05 and still sum to 1", () => {
+  for (const ratios of [
+    [1, 0.00001],
+    [0.00001, 1, 0.00001],
+    [1, 1, 1, 1, 0.0001],
+    [1e-9, 1e-9, 1e-9, 1e-9, 1],
+  ]) {
+    const block = only({
+      type: "column_list",
+      children: ratios.map((ratio) => ({
+        type: "column",
+        format: { column_ratio: ratio },
+        children: [{ type: "divider" }],
+      })),
+    });
+    assert.equal(block.type, "columns");
+    if (block.type !== "columns") continue;
+    assert.ok(
+      block.widths.every((width) => width >= 0.05 - 1e-9),
+      JSON.stringify(block.widths),
+    );
+    const sum = block.widths.reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(sum - 1) <= 0.001, String(sum));
+    assert.equal(
+      lessonNoteDocSchema.safeParse({ schemaVersion: 1, blocks: [block] })
+        .success,
+      true,
+      JSON.stringify(block.widths),
+    );
+  }
+});
+
+test("every picture the importer lists passes the import-image request schema", () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL("../../fixtures/notion-page.blocks.json", import.meta.url),
+      "utf8",
+    ),
+  ) as unknown;
+  const fromFixture = fromNotionBlocks(fixture);
+  assert.ok(fromFixture.images.length > 0, "the fixture has pictures");
+  const built = map(
+    {
+      type: "image",
+      properties: {
+        source: [["attachment:cb1e59f1-7d3a-40b6-b3af-732fa85e7f80:a.png"]],
+      },
+    },
+    {
+      type: "image",
+      properties: {
+        source: [
+          ["https://prod-files-secure.s3.us-west-2.amazonaws.com/a/b.png"],
+        ],
+      },
+    },
+    { type: "callout", format: { page_icon: "/icons/compass_blue.svg" } },
+  );
+  for (const image of [...fromFixture.images, ...built.images]) {
+    const parsed = importNotionImageRequestSchema.safeParse({
+      blockId: image.blockId,
+      ...(image.spaceId ? { spaceId: image.spaceId } : {}),
+      source: image.source,
+    });
+    assert.equal(parsed.success, true, JSON.stringify(image));
+  }
+  assert.equal(built.images.length, 3);
+});
+
+test("a picture from another site is not listed for import and is counted in lost", () => {
+  const result = map(
+    {
+      type: "image",
+      properties: {
+        source: [["https://i.example.com/photo.png"]],
+        caption: title("A photo"),
+      },
+    },
+    {
+      type: "callout",
+      format: { page_icon: "https://i.example.com/icon.svg" },
+    },
+  );
+  assert.deepEqual(result.images, []);
+  assert.deepEqual(result.doc.blocks[0], {
+    type: "paragraph",
+    content: [text("Re-add this image: A photo")],
+  });
+  assert.deepEqual(
+    [...result.lost].sort((a, b) => a.kind.localeCompare(b.kind)),
+    [
+      { kind: "callout icon from another site", count: 1 },
+      { kind: "image from another site", count: 1 },
+    ],
+  );
 });

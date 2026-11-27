@@ -155,3 +155,67 @@ export function newHeadingId(text: string, taken: Set<string>): string {
 export function noteByteSize(doc: LessonNoteDoc): number {
   return new TextEncoder().encode(JSON.stringify(doc)).length;
 }
+
+/** The deepest block nesting a note may have (top-level blocks are level 1). */
+export const LESSON_NOTE_MAX_DEPTH = 32;
+
+/**
+ * Raw JSON nesting no valid note reaches: each block level costs at most 4
+ * levels (a list's items, a column's children) and a table cell's marks 8.
+ */
+const MAX_JSON_DEPTH = 4 * LESSON_NOTE_MAX_DEPTH + 16;
+
+/**
+ * How deeply blocks nest in an untrusted document, read before the schema
+ * so a hostile one cannot exhaust the stack: the schema, `JSON.stringify`
+ * and `noteByteSize` all recurse. Iterative; never throws. Top-level
+ * blocks are level 1; a block inside `children` (also a list item's or a
+ * column's) is one level deeper. `Infinity` when the raw JSON nests deeper
+ * than any valid note could, whatever the keys. 0 for a value with no
+ * blocks.
+ */
+export function noteDocDepth(doc: unknown): number {
+  try {
+    let deepest = 0;
+    const stack: {
+      value: unknown;
+      blocks: number;
+      json: number;
+      blockList: boolean;
+    }[] = [{ value: doc, blocks: 0, json: 0, blockList: false }];
+    while (stack.length > 0) {
+      const { value, blocks, json, blockList } = stack.pop()!;
+      if (typeof value !== "object" || value === null) continue;
+      if (json > MAX_JSON_DEPTH) return Infinity;
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          const isBlock =
+            blockList &&
+            typeof item === "object" &&
+            item !== null &&
+            !Array.isArray(item);
+          const depth = isBlock ? blocks + 1 : blocks;
+          if (depth > deepest) deepest = depth;
+          stack.push({
+            value: item,
+            blocks: depth,
+            json: json + 1,
+            blockList: false,
+          });
+        }
+        continue;
+      }
+      for (const key of Object.keys(value)) {
+        stack.push({
+          value: (value as Record<string, unknown>)[key],
+          blocks,
+          json: json + 1,
+          blockList: key === "blocks" || key === "children",
+        });
+      }
+    }
+    return deepest;
+  } catch {
+    return Infinity;
+  }
+}

@@ -1,8 +1,10 @@
 export {
   childBlockLists,
   inlineText,
+  LESSON_NOTE_MAX_DEPTH,
   newHeadingId,
   noteByteSize,
+  noteDocDepth,
   noteHeadings,
   noteMediaIds,
   notePlainText,
@@ -11,8 +13,10 @@ export {
 } from "./doc.ts";
 export { notionColor } from "./notion/colors.ts";
 export {
+  columnWidths,
   fromNotionBlocks,
   isNotionBlocksPayload,
+  MIN_COLUMN_WIDTH,
   NotionPayloadError,
   PENDING_IMAGE_PREFIX,
   type NotionImage,

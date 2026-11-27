@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { LessonNoteDoc } from "@veolms/contracts";
 import {
+  LESSON_NOTE_MAX_DEPTH,
+  noteDocDepth,
   newHeadingId,
   noteByteSize,
   noteHeadings,
@@ -124,4 +126,57 @@ test("noteByteSize counts UTF-8 bytes of the JSON", () => {
     noteByteSize(doc),
     Buffer.byteLength(JSON.stringify(doc), "utf8"),
   );
+});
+
+test("noteDocDepth reads block nesting of untrusted input without recursion", () => {
+  assert.equal(noteDocDepth(allBlocks) <= LESSON_NOTE_MAX_DEPTH, true);
+  assert.equal(noteDocDepth(null), 0);
+  assert.equal(noteDocDepth("text"), 0);
+  assert.equal(noteDocDepth({ schemaVersion: 1, blocks: [] }), 0);
+
+  // Toggles inside toggles: each is one level deeper.
+  const nested = (levels: number) => {
+    let block: Record<string, unknown> = { type: "divider" };
+    for (let i = 1; i < levels; i += 1) {
+      block = { type: "toggle", summary: [], open: true, children: [block] };
+    }
+    return { schemaVersion: 1, blocks: [block] };
+  };
+  assert.equal(noteDocDepth(nested(1)), 1);
+  assert.equal(noteDocDepth(nested(32)), 32);
+  assert.equal(noteDocDepth(nested(33)), 33);
+
+  // A list item's and a column's children count one level each.
+  assert.equal(
+    noteDocDepth({
+      blocks: [
+        {
+          type: "bulletList",
+          items: [
+            { type: "listItem", content: [], children: [{ type: "divider" }] },
+          ],
+        },
+      ],
+    }),
+    2,
+  );
+
+  // Far deeper than the stack allows, by any key: no throw.
+  let deep: unknown = {};
+  for (let i = 0; i < 200_000; i += 1) deep = { children: [deep] };
+  assert.equal(noteDocDepth({ blocks: [deep] }) > LESSON_NOTE_MAX_DEPTH, true);
+  let arrays: unknown = [];
+  for (let i = 0; i < 200_000; i += 1) arrays = [arrays];
+  assert.equal(
+    noteDocDepth({ blocks: [{ type: "paragraph", content: arrays }] }),
+    Infinity,
+  );
+
+  // A getter that throws is not a crash.
+  const hostile = {
+    get blocks() {
+      throw new Error("boom");
+    },
+  };
+  assert.equal(noteDocDepth(hostile), Infinity);
 });

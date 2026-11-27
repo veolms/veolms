@@ -265,3 +265,78 @@ test("import-image request takes attachment sources and allowed https hosts only
   assert.equal(ok("http://www.notion.so/icons/x.svg"), false);
   assert.equal(ok("attachment:not-a-uuid:x.png"), false);
 });
+
+test("links, bookmarks and embeds refuse spaces at either end and control characters", () => {
+  const link = (href: string) =>
+    lessonNoteDocSchema.safeParse(docWith(para("x", [{ type: "link", href }])))
+      .success;
+  assert.equal(link("https://example.com/a"), true);
+  assert.equal(link(" https://example.com/a"), false);
+  assert.equal(link("https://example.com/a "), false);
+  assert.equal(link("https://exa\tmple.com/a"), false);
+  assert.equal(link("https://example.com/\na"), false);
+  assert.equal(link("java\u0000script:alert(1)"), false);
+
+  const bookmark = (url: string) =>
+    lessonNoteDocSchema.safeParse(
+      docWith({ type: "bookmark", url, title: "", description: "" }),
+    ).success;
+  assert.equal(bookmark("https://example.com"), true);
+  assert.equal(bookmark("\u0001https://example.com"), false);
+
+  const embed = (url: string) =>
+    lessonNoteDocSchema.safeParse(
+      docWith({ type: "embed", provider: "youtube", url }),
+    ).success;
+  assert.equal(embed("https://www.youtube.com/embed/abc"), true);
+  assert.equal(embed(" https://www.youtube.com/embed/abc"), false);
+  assert.equal(embed("https://www.youtube.com:8443/embed/abc"), false);
+  assert.equal(embed("https://www.youtube.com:443/embed/abc"), false);
+});
+
+test("import-image request takes exactly the three source forms, spaceId optional", () => {
+  const ok = (source: string, spaceId?: string) =>
+    importNotionImageRequestSchema.safeParse({
+      blockId: MEDIA_ID,
+      ...(spaceId ? { spaceId } : {}),
+      source,
+    }).success;
+  // 1. a file uploaded to Notion
+  assert.equal(
+    ok("attachment:cb1e59f1-7d3a-40b6-b3af-732fa85e7f80:a b.png"),
+    true,
+  );
+  // 2. a built-in icon
+  assert.equal(
+    ok("https://www.notion.so/icons/compass_blue.svg", MEDIA_ID),
+    true,
+  );
+  // 3. https on an allowed host
+  assert.equal(
+    ok("https://prod-files-secure.s3.us-west-2.amazonaws.com/x/y.png"),
+    true,
+  );
+  assert.equal(ok("https://img.notionusercontent.com/s3/x.png"), true);
+
+  assert.equal(ok("https://evil.example/x.png"), false);
+  assert.equal(ok("https://www.notion.so:8443/icons/x.svg"), false);
+  assert.equal(ok("https://user@www.notion.so/image/x"), false);
+  assert.equal(ok(" https://www.notion.so/icons/x.svg"), false);
+  assert.equal(
+    ok("attachment:cb1e59f1-7d3a-40b6-b3af-732fa85e7f80:a\nb.png"),
+    false,
+  );
+  assert.equal(
+    ok("attachment:cb1e59f1-7d3a-40b6-b3af-732fa85e7f80:../x.png"),
+    false,
+  );
+  assert.equal(ok("data:image/png;base64,AAAA"), false);
+  assert.equal(
+    importNotionImageRequestSchema.safeParse({
+      blockId: MEDIA_ID,
+      spaceId: "not-a-uuid",
+      source: "https://www.notion.so/icons/x.svg",
+    }).success,
+    false,
+  );
+});
