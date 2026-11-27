@@ -20,6 +20,7 @@ import {
   NotionPayloadError,
 } from "./fromNotionBlocks.ts";
 import { resolveNoteImages } from "./resolveNoteImages.ts";
+import { LESSON_NOTE_MAX_DEPTH, noteDocDepth } from "../doc.ts";
 
 function map(...roots: (FakeBlock | MissingEntry)[]) {
   return fromNotionBlocks(notionPayload(roots));
@@ -763,4 +764,60 @@ test("a picture from another site is not listed for import and is counted in los
       { kind: "image from another site", count: 1 },
     ],
   );
+});
+
+test("a paste nested deeper than a note allows is flattened, counted in lost, and saves", () => {
+  // Toggles, lists, quotes and columns nested 45 levels deep.
+  const kinds = ["toggle", "bulleted_list", "quote", "callout", "column_list"];
+  let block: FakeBlock = {
+    type: "text",
+    properties: { title: title("bottom") },
+  };
+  for (let i = 0; i < 45; i += 1) {
+    const kind = kinds[i % kinds.length]!;
+    block =
+      kind === "column_list"
+        ? {
+            type: "column_list",
+            children: [
+              { type: "column", children: [block] },
+              { type: "column", children: [{ type: "divider" }] },
+            ],
+          }
+        : {
+            type: kind,
+            properties: { title: title(`level ${i}`) },
+            children: [block],
+          };
+  }
+  const result = map(block);
+  assert.ok(
+    noteDocDepth(result.doc) <= LESSON_NOTE_MAX_DEPTH,
+    String(noteDocDepth(result.doc)),
+  );
+  const parsed = lessonNoteDocSchema.safeParse(
+    resolveNoteImages(result.doc, new Map()),
+  );
+  assert.equal(parsed.success, true, JSON.stringify(parsed.error?.issues?.[0]));
+  assert.ok(
+    result.lost.some((entry) => entry.kind === "too deep" && entry.count > 0),
+    JSON.stringify(result.lost),
+  );
+  assert.ok(
+    JSON.stringify(result.doc).includes("bottom"),
+    "nothing is dropped",
+  );
+
+  // Exactly as deep as allowed: kept as it is, nothing lost.
+  let fits: FakeBlock = { type: "divider" };
+  for (let i = 1; i < LESSON_NOTE_MAX_DEPTH; i += 1) {
+    fits = {
+      type: "toggle",
+      properties: { title: title("t") },
+      children: [fits],
+    };
+  }
+  const kept = map(fits);
+  assert.equal(noteDocDepth(kept.doc), LESSON_NOTE_MAX_DEPTH);
+  assert.deepEqual(kept.lost, []);
 });
