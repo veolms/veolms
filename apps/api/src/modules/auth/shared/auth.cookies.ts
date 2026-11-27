@@ -1,6 +1,5 @@
 import type { FastifyReply } from "fastify";
 
-import { config } from "../../../config.ts";
 import {
   OAUTH_STATE_COOKIE,
   OAUTH_STATE_TTL_SECONDS,
@@ -11,20 +10,26 @@ import {
 } from "./auth.constants.ts";
 
 /**
- * Shared cookie attributes. `secure` tracks the environment because a secure
- * cookie is dropped by browsers over plain HTTP, which would break local
- * development entirely.
+ * Shared cookie attributes. Cookies are `Secure` whenever the request came
+ * over HTTPS (Caddy passes X-Forwarded-Proto; TRUST_PROXY lets Fastify read
+ * it), so they are never sent over plain HTTP. Plain-HTTP local development
+ * still gets its cookies: a Secure cookie set over HTTP would be dropped.
+ *
+ * This used to follow NODE_ENV === "production", but production runs with
+ * NODE_ENV=development on purpose, so live cookies went out without Secure.
  */
-const baseOptions = {
-  httpOnly: true,
-  secure: config.NODE_ENV === "production",
-  sameSite: "lax",
-  path: "/",
-} as const;
+function baseOptions(reply: FastifyReply) {
+  return {
+    httpOnly: true,
+    secure: reply.request.protocol === "https",
+    sameSite: "lax",
+    path: "/",
+  } as const;
+}
 
 export function setSessionCookie(reply: FastifyReply, token: string): void {
   reply.setCookie(SESSION_COOKIE, token, {
-    ...baseOptions,
+    ...baseOptions(reply),
     maxAge: SESSION_TTL_SECONDS,
   });
 }
@@ -38,7 +43,7 @@ export function setOauthStateCookie(
   payload: { state: string; provider: string; code_verifier?: string },
 ): void {
   reply.setCookie(OAUTH_STATE_COOKIE, JSON.stringify(payload), {
-    ...baseOptions,
+    ...baseOptions(reply),
     maxAge: OAUTH_STATE_TTL_SECONDS,
   });
 }
@@ -58,7 +63,7 @@ export function clearOauthStateCookie(reply: FastifyReply): void {
  */
 export function setSetupCookie(reply: FastifyReply, expiresAt: number): void {
   reply.setCookie(SETUP_COOKIE, JSON.stringify({ exp: expiresAt }), {
-    ...baseOptions,
+    ...baseOptions(reply),
     signed: true,
     maxAge: SETUP_SESSION_TTL_SECONDS,
   });
