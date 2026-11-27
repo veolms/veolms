@@ -105,6 +105,24 @@ function getCourseSlugFromResponse(payload: unknown): string | undefined {
  * `Kysely<CloudDatabase>` where `CloudDatabase extends Database`, giving their
  * ApiPlugins full type access to cloud-only tables without widening to `unknown`.
  */
+/**
+ * Fastify's `trustProxy` for the TRUST_PROXY setting.
+ *
+ * Addresses, `true` and `false` pass through. A number ("the last N hops
+ * are our proxies") is turned into the function it used to mean: Fastify
+ * 5.12 stopped accepting a hop count and trusts nobody when given one,
+ * which would silently give every visitor the proxy's address (one shared
+ * rate limit for the whole site) and report every request as plain HTTP.
+ * A hop count cannot check who the peer is, so a start-up warning asks for
+ * the proxies' addresses instead.
+ */
+export function trustProxySetting(
+  value: boolean | number | string | string[],
+): boolean | string | string[] | ((address: string, hop: number) => boolean) {
+  if (typeof value !== "number") return value;
+  return (_address, hop) => hop < value;
+}
+
 export async function createVeoLMSApi<
   TServices extends CoreAppServices,
   TDatabase extends Database = Database,
@@ -129,7 +147,7 @@ export async function createVeoLMSApi<
 
   const app: FastifyInstance = Fastify({
     logger,
-    trustProxy: config.TRUST_PROXY,
+    trustProxy: trustProxySetting(config.TRUST_PROXY),
     routerOptions: { maxParamLength: MAX_PARAM_LENGTH },
     // Node refuses requests whose headers pass 16 KB (431, with no CORS
     // headers), and some learners' browsers carry that much in cookies for
@@ -138,6 +156,14 @@ export async function createVeoLMSApi<
     serverFactory: (handler) =>
       http.createServer({ maxHeaderSize: MAX_HEADER_BYTES }, handler),
   });
+
+  if (typeof config.TRUST_PROXY === "number") {
+    app.log.warn(
+      { trustProxy: config.TRUST_PROXY },
+      "TRUST_PROXY is a hop count: whoever connects to the API port is believed about the client address. " +
+        "Set it to the proxies' own addresses (for example 127.0.0.1,10.60.0.2) so only they are.",
+    );
+  }
 
   // Before any route exists: an `onRoute` hook only sees the routes added
   // after it.
