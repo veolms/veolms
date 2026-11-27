@@ -13,6 +13,7 @@ import type {
   CourseOverviewResponse,
   CourseSummary,
   LessonDescriptionResponse,
+  LearnerLessonNote,
   LessonMediaLinkResponse,
   CoursePricingSummary,
   CoursePublicCurriculum,
@@ -412,6 +413,11 @@ import {
   type CourseDeletionService,
 } from "../lifecycle/course-deletion.service.ts";
 
+import {
+  createLessonNotesService,
+  type LessonNotesService,
+} from "../notes/lesson-notes.service.ts";
+
 export interface CourseServiceOptions {
   database: Kysely<Database>;
   services: AppServices;
@@ -423,6 +429,7 @@ export interface CourseServiceOptions {
   mediaService?: MediaService;
   deletionService?: CourseDeletionService;
   linksService?: LinksService;
+  lessonNotesService?: LessonNotesService;
   /** See `COURSE_OVERVIEW_LESSON_DESCRIPTIONS`. */
   overviewLessonDescriptions?: boolean;
 }
@@ -441,6 +448,11 @@ export function createCourseService({
     database,
     storage: services.storage,
   }),
+  lessonNotesService = createLessonNotesService({
+    database,
+    services,
+    lessons: curriculumService,
+  }),
   overviewLessonDescriptions = config.COURSE_OVERVIEW_LESSON_DESCRIPTIONS,
 }: CourseServiceOptions) {
   const contentSources: CourseContentSources = {
@@ -450,6 +462,7 @@ export function createCourseService({
     includesService,
     mediaService,
     authService,
+    lessonNotesService,
   };
 
   async function toPublicCourseSummary(row: PublicCourseSummaryRow) {
@@ -1288,6 +1301,11 @@ export function createCourseService({
         contents: await curriculumService.listLessonContents(
           lessons.map((lesson) => lesson.id),
         ),
+        lessonIdsWithNotes: new Set(
+          await lessonNotesService.listLessonIdsWithPublishedNotes(
+            lessons.map((lesson) => lesson.id),
+          ),
+        ),
       }),
       accessRules: accessRules ? presentAccessRule(accessRules) : null,
       pricing: pricing ? presentPricing(pricing) : null,
@@ -1603,6 +1621,7 @@ export function createCourseService({
         // lesson pages are built from it.
         omitLessonDescriptions: !overviewLessonDescriptions && Boolean(user),
         withheldDescriptionLessonIds,
+        lessonIdsWithNotes: new Set(content.notedLessonIds),
       }),
       pricing: pricing
         ? {
@@ -1919,6 +1938,54 @@ export function createCourseService({
       mimeType: media.mime_type,
       expiresAt: new Date(Date.now() + linkSeconds * 1000).toISOString(),
     };
+  }
+
+  /**
+   * A lesson's published notes, for whoever may open the lesson (the rule
+   * its video and a reading's text follow: 401 to sign in, 403 without the
+   * course). A draft is never given; 404 `NOTES_NOT_PUBLISHED` when the
+   * lesson has no published notes.
+   */
+  async function getLessonNotes(
+    courseId: string,
+    lessonId: string,
+    user?: OverviewViewer,
+  ): Promise<LearnerLessonNote> {
+    const lesson = await findReadableLesson(
+      courseId,
+      lessonId,
+      user,
+      () => false,
+    );
+    const note = await lessonNotesService.findPublishedNote(lesson.id);
+    if (!note) {
+      throw new AppError(
+        404,
+        "NOTES_NOT_PUBLISHED",
+        "This lesson has no notes.",
+      );
+    }
+    return note;
+  }
+
+  /**
+   * A short-lived address of a picture in a lesson's published notes, for
+   * whoever may read the notes. Only a picture those notes show is given
+   * (404 `NOTE_MEDIA_NOT_FOUND` for any other id).
+   */
+  async function getLessonNoteMediaLink(
+    courseId: string,
+    lessonId: string,
+    mediaId: string,
+    user?: OverviewViewer,
+  ): Promise<LessonMediaLinkResponse> {
+    const lesson = await findReadableLesson(
+      courseId,
+      lessonId,
+      user,
+      () => false,
+    );
+    return await lessonNotesService.publishedMediaLink(lesson.id, mediaId);
   }
 
   /**
@@ -2268,6 +2335,8 @@ export function createCourseService({
     getLessonDescription,
     getLessonDocument,
     getLessonMediaLink,
+    getLessonNotes,
+    getLessonNoteMediaLink,
     deleteCourse,
     findLessonById,
     findCourseById,

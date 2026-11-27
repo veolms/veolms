@@ -119,6 +119,9 @@ importers:
       '@veolms/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@veolms/lesson-notes':
+        specifier: workspace:*
+        version: link:../../packages/lesson-notes
       '@veolms/services':
         specifier: workspace:*
         version: link:../../packages/services

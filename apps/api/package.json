@@ -42,6 +42,7 @@
     "@veolms/config": "workspace:*",
     "@veolms/contracts": "workspace:*",
     "@veolms/database": "workspace:*",
+    "@veolms/lesson-notes": "workspace:*",
     "@veolms/services": "workspace:*",
     "@veolms/storage": "workspace:*",
     "@veolms/video-player": "workspace:*",

@@ -1,0 +1,480 @@
+/**
+ * Lesson notes through the real API: the owner saves a draft and publishes
+ * it, learners read only the published copy and only where they may open
+ * the lesson, pictures are given only for the lesson whose notes show them,
+ * and a hostile document is refused before it is stored.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type {
+  CourseSection,
+  LearnerLessonNote,
+  LessonMediaLinkResponse,
+  LessonNoteDraftResponse,
+} from "@veolms/contracts";
+
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+  type FlowClient,
+} from "./setup/flow-app.ts";
+import { createCourse, type FlowCourse } from "./setup/flow-courses.ts";
+import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+
+function ok<T>(
+  response: { status: number; body: { data?: T; error?: unknown } },
+  status = 200,
+): T {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  return response.body.data as T;
+}
+
+function failsWith(
+  response: { status: number; body: { error?: { code?: string } } },
+  status: number,
+  code: string,
+) {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  assert.equal(response.body.error?.code, code);
+}
+
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>';
+
+function para(text: string) {
+  return { type: "paragraph", content: [{ type: "text", text }] };
+}
+
+function doc(...blocks: unknown[]) {
+  return { schemaVersion: 1, blocks };
+}
+
+function image(fields: Record<string, unknown>) {
+  return {
+    type: "image",
+    alt: "A picture",
+    caption: [],
+    width: 1,
+    align: "center",
+    ...fields,
+  };
+}
+
+/** A picture in someone's media library, as an upload leaves it. */
+async function imageAsset(
+  ownerId: string = FLOW_ADMIN.id,
+  status: "uploading" | "ready" = "ready",
+) {
+  const id = crypto.randomUUID();
+  await flow.database
+    .insertInto("media_assets")
+    .values({
+      id,
+      owner_id: ownerId,
+      type: "image",
+      storage_provider: "s3",
+      storage_key: `protected/thumbnails/${id}/original.png`,
+      original_filename: `picture-${id.slice(0, 8)}.png`,
+      mime_type: "image/png",
+      size_bytes: 2048,
+      width: null,
+      height: null,
+      duration_seconds: null,
+      metadata: JSON.stringify({}),
+      status,
+      upload_id: null,
+      upload_part_size: null,
+    })
+    .execute();
+  return id;
+}
+
+const ownerPath = (course: FlowCourse, index = 0) =>
+  `/v1/courses/${course.id}/lessons/${course.lessons[index]!.id}/notes`;
+
+function saveDraft(
+  course: FlowCourse,
+  body: unknown,
+  index = 0,
+  client: FlowClient = admin,
+) {
+  return client.request<LessonNoteDraftResponse>(
+    "PUT",
+    `${ownerPath(course, index)}/draft`,
+    body,
+  );
+}
+
+function publish(course: FlowCourse, index = 0) {
+  return admin.post<LessonNoteDraftResponse>(
+    `${ownerPath(course, index)}/publish`,
+    {},
+  );
+}
+
+function readNotes(client: FlowClient, course: FlowCourse, index = 0) {
+  return client.get<LearnerLessonNote>(ownerPath(course, index));
+}
+
+function noteMedia(
+  client: FlowClient,
+  course: FlowCourse,
+  mediaId: string,
+  index = 0,
+) {
+  return client.get<LessonMediaLinkResponse>(
+    `${ownerPath(course, index)}/media/${mediaId}`,
+  );
+}
+
+await test("draft edits stay hidden until publish", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const visitor = flow.visitor();
+
+  // Nothing yet: the owner has no draft, a learner no notes.
+  failsWith(
+    await admin.get(`${ownerPath(course)}/draft`),
+    404,
+    "NOTES_NOT_FOUND",
+  );
+  failsWith(await readNotes(visitor, course), 404, "NOTES_NOT_PUBLISHED");
+
+  const first = ok(await saveDraft(course, { doc: doc(para("First words")) }));
+  assert.equal(first.status, "draft");
+  assert.equal(first.publishedAt, null);
+  failsWith(await readNotes(visitor, course), 404, "NOTES_NOT_PUBLISHED");
+
+  const published = ok(await publish(course));
+  assert.equal(published.status, "published");
+  assert.ok(published.publishedAt);
+  const read = ok(await readNotes(visitor, course));
+  assert.deepEqual(read.doc, doc(para("First words")));
+  assert.equal(read.publishedAt, published.publishedAt);
+
+  // The owner saves after publishing: learners still see the published copy.
+  const edited = ok(
+    await saveDraft(course, {
+      doc: doc(para("Second words")),
+      expectedUpdatedAt: published.updatedAt,
+    }),
+  );
+  assert.equal(edited.status, "draft");
+  assert.equal(edited.publishedAt, published.publishedAt);
+  assert.deepEqual(
+    ok(await readNotes(visitor, course)).doc,
+    doc(para("First words")),
+  );
+  assert.deepEqual(
+    ok(await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`))
+      .doc,
+    doc(para("Second words")),
+  );
+
+  ok(await publish(course));
+  assert.deepEqual(
+    ok(await readNotes(visitor, course)).doc,
+    doc(para("Second words")),
+  );
+
+  // Deleting removes the notes for everyone.
+  ok(await admin.request("DELETE", `${ownerPath(course)}/draft`));
+  failsWith(await readNotes(visitor, course), 404, "NOTES_NOT_PUBLISHED");
+  failsWith(
+    await admin.get(`${ownerPath(course)}/draft`),
+    404,
+    "NOTES_NOT_FOUND",
+  );
+});
+
+await test("PUT rejects hostile documents", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const invalid = async (document: unknown) =>
+    failsWith(await saveDraft(course, { doc: document }), 400, "NOTES_INVALID");
+
+  await invalid(
+    doc({
+      type: "paragraph",
+      content: [
+        {
+          type: "text",
+          text: "click",
+          marks: [{ type: "link", href: "javascript:alert(1)" }],
+        },
+      ],
+    }),
+  );
+  await invalid(doc({ type: "script", content: [] }));
+  await invalid(doc({ type: "html", html: "<img src=x onerror=alert(1)>" }));
+  await invalid(
+    doc({ type: "embed", provider: "youtube", url: "https://evil.example/v" }),
+  );
+  await invalid(doc(image({ svg: "<html><script>alert(1)</script></html>" })));
+  await invalid({ schemaVersion: 2, blocks: [] });
+  await invalid("not a document");
+
+  // Nested deeper than 32 levels: refused before the schema reads it.
+  let nested: unknown = para("deep");
+  for (let i = 0; i < 40; i += 1) {
+    nested = { type: "toggle", summary: [], open: true, children: [nested] };
+  }
+  await invalid(doc(nested));
+  // Arrays nested far past anything the stack could follow.
+  // Sent as written: the test's own JSON.stringify could not build it.
+  const levels = 200_000;
+  failsWith(
+    await saveDraft(
+      course,
+      `{"doc":{"schemaVersion":1,"blocks":[{"type":"paragraph","content":${"[".repeat(levels)}${"]".repeat(levels)}}]}}`,
+    ),
+    400,
+    "NOTES_INVALID",
+  );
+
+  // Larger than 1,500,000 bytes (but under the request limit).
+  const big = Array.from({ length: 20 }, () => para("x".repeat(80_000)));
+  failsWith(
+    await saveDraft(course, { doc: doc(...big) }),
+    413,
+    "NOTES_TOO_LARGE",
+  );
+
+  // Nothing was stored.
+  const rows = await flow.database
+    .selectFrom("course_lesson_notes")
+    .select("lesson_id")
+    .where("lesson_id", "=", course.lessons[0]!.id)
+    .execute();
+  assert.deepEqual(rows, []);
+
+  // A learner may not save notes at all.
+  const { client } = await signedUpLearner(flow);
+  assert.equal(
+    (await saveDraft(course, { doc: doc(para("x")) }, 0, client)).status,
+    403,
+  );
+});
+
+await test("PUT rejects an image without mediaId or svg", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const refused = async (block: unknown, code = "NOTES_INVALID") =>
+    failsWith(await saveDraft(course, { doc: doc(block) }), 400, code);
+
+  await refused(image({}));
+  // A picture still waiting for the paste to fetch it.
+  await refused(image({ mediaId: "pending:img-1" }));
+  await refused(image({ svg: "pending:img-2" }));
+  await refused({
+    type: "callout",
+    icon: { svg: "pending:img-3" },
+    color: "gray_background",
+    gap: 8,
+    content: [],
+    children: [],
+  });
+  // Notion's own addresses are never kept.
+  await refused(
+    image({ mediaId: "attachment:cb1e59f1-7d3a-40b6-b3af-732fa85e7f80:a.png" }),
+  );
+  await refused(
+    image({
+      mediaId: "https://prod-files-secure.s3.us-west-2.amazonaws.com/a.png",
+    }),
+  );
+  // A file that is not a picture, a picture still uploading, or none at
+  // all. (Whose file it is follows the media library's rule; the flow's
+  // only creator is the admin, who may use anyone's.)
+  await refused(
+    image({ mediaId: course.lessons[0]!.mediaId! }),
+    "INVALID_MEDIA",
+  );
+  await refused(
+    image({ mediaId: await imageAsset(FLOW_ADMIN.id, "uploading") }),
+    "INVALID_MEDIA",
+  );
+  await refused(image({ mediaId: crypto.randomUUID() }), "INVALID_MEDIA");
+
+  // The owner's own picture, and an SVG, are kept.
+  const mediaId = await imageAsset();
+  const saved = ok(
+    await saveDraft(course, {
+      doc: doc(image({ mediaId }), image({ svg: SVG })),
+    }),
+  );
+  assert.equal(saved.doc.blocks.length, 2);
+  const stored = await flow.database
+    .selectFrom("course_lesson_notes")
+    .select("doc")
+    .where("lesson_id", "=", course.lessons[0]!.id)
+    .executeTakeFirstOrThrow();
+  assert.ok(!JSON.stringify(stored.doc).includes("pending:"));
+});
+
+await test("locked lesson notes are refused", async () => {
+  const course = await createCourse(flow, {
+    pricing: "paid",
+    lessons: [{ preview: true }, {}],
+  });
+  ok(await saveDraft(course, { doc: doc(para("Paid words")) }, 1));
+  ok(await publish(course, 1));
+
+  failsWith(
+    await readNotes(flow.visitor(), course, 1),
+    401,
+    "LESSON_LOGIN_REQUIRED",
+  );
+  const { client } = await signedUpLearner(flow);
+  failsWith(await readNotes(client, course, 1), 403, "COURSE_ACCESS_DENIED");
+  // The owner reads them.
+  const own = await readNotes(admin, course, 1);
+  assert.deepEqual(ok(own).doc, doc(para("Paid words")));
+  assert.equal(own.headers["cache-control"], "private, no-store");
+  // The preview lesson has no notes: open, but nothing to read.
+  failsWith(await readNotes(client, course, 0), 404, "NOTES_NOT_PUBLISHED");
+});
+
+await test("media from another lesson is 404", async () => {
+  const course = await createCourse(flow, {
+    lessons: [{ preview: true }, { preview: true }],
+  });
+  const shown = await imageAsset();
+  const elsewhere = await imageAsset();
+  const draftOnly = await imageAsset();
+  ok(await saveDraft(course, { doc: doc(image({ mediaId: shown })) }, 0));
+  ok(await publish(course, 0));
+  ok(await saveDraft(course, { doc: doc(image({ mediaId: elsewhere })) }, 1));
+  ok(await publish(course, 1));
+  // In lesson 0's draft only, not its published copy.
+  ok(
+    await saveDraft(course, {
+      doc: doc(image({ mediaId: shown }), image({ mediaId: draftOnly })),
+    }),
+  );
+
+  const visitor = flow.visitor();
+  const link = await noteMedia(visitor, course, shown);
+  const opened = ok(link);
+  assert.equal(link.headers["cache-control"], "private, no-store");
+  assert.ok(opened.url.includes(shown), "the address names the file");
+  assert.equal(opened.mimeType, "image/png");
+  assert.ok(Date.parse(opened.expiresAt) > Date.now());
+
+  failsWith(
+    await noteMedia(visitor, course, elsewhere),
+    404,
+    "NOTE_MEDIA_NOT_FOUND",
+  );
+  failsWith(
+    await noteMedia(visitor, course, draftOnly),
+    404,
+    "NOTE_MEDIA_NOT_FOUND",
+  );
+  failsWith(
+    await noteMedia(visitor, course, crypto.randomUUID()),
+    404,
+    "NOTE_MEDIA_NOT_FOUND",
+  );
+});
+
+await test("stale save is 409", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const first = ok(await saveDraft(course, { doc: doc(para("one")) }));
+  const second = ok(
+    await saveDraft(course, {
+      doc: doc(para("two")),
+      expectedUpdatedAt: first.updatedAt,
+    }),
+  );
+  assert.notEqual(second.updatedAt, first.updatedAt);
+
+  // Another tab still holds the first version.
+  failsWith(
+    await saveDraft(course, {
+      doc: doc(para("from the old tab")),
+      expectedUpdatedAt: first.updatedAt,
+    }),
+    409,
+    "NOTES_CHANGED",
+  );
+  assert.deepEqual(
+    ok(await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`))
+      .doc,
+    doc(para("two")),
+  );
+});
+
+await test("curriculum marks lessons with notes", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const hasNotes = async () => {
+    const curriculum = ok(
+      await flow
+        .visitor()
+        .get<{ sections: CourseSection[] }>(
+          `/v1/courses/${course.slug}/curriculum`,
+        ),
+    );
+    return curriculum.sections.flatMap((section) =>
+      (section.lessons ?? []).map((lesson) => lesson.hasNotes),
+    );
+  };
+  // Read once, so the course's content is cached before the notes change.
+  assert.deepEqual(await hasNotes(), [false, false, false]);
+
+  ok(await saveDraft(course, { doc: doc(para("draft only")) }, 0));
+  ok(await saveDraft(course, { doc: doc(para("published")) }, 1));
+  assert.deepEqual(
+    await hasNotes(),
+    [false, false, false],
+    "drafts do not count",
+  );
+
+  ok(await publish(course, 1));
+  assert.deepEqual(await hasNotes(), [false, true, false]);
+
+  // The editor's curriculum says the same.
+  const editor = ok(
+    await admin.get<{ sections: CourseSection[] }>(
+      `/v1/courses/${course.id}/editor`,
+    ),
+  );
+  assert.deepEqual(
+    editor.sections.flatMap((section) =>
+      (section.lessons ?? []).map((lesson) => lesson.hasNotes),
+    ),
+    [false, true, false],
+  );
+
+  ok(await admin.request("DELETE", `${ownerPath(course, 1)}/draft`));
+  assert.deepEqual(await hasNotes(), [false, false, false]);
+});
+
+await test("import-image refuses a source that is not Notion's", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const response = await admin.post(`${ownerPath(course)}/import-image`, {
+    blockId: crypto.randomUUID(),
+    source: "https://evil.example/x.png",
+  });
+  assert.equal(response.status, 400);
+  const { client } = await signedUpLearner(flow);
+  const learner = await client.post(`${ownerPath(course)}/import-image`, {
+    blockId: crypto.randomUUID(),
+    source: "https://www.notion.so/icons/compass_blue.svg",
+  });
+  assert.equal(learner.status, 403);
+});
+
+await flow.close();

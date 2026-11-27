@@ -29,6 +29,7 @@ app does; nothing is mocked inside the API.
 | `27-certificates.flow.test.ts`           | Certificates: unlock kept, claim once, PDF, public check, revoke, names         |
 | `28-certificate-designs.flow.test.ts`    | Certificate designs: upload checks, layout, one finalised, preview              |
 | `29-certificate-automation.flow.test.ts` | Certificates: 95% default, issued and emailed automatically, by hand, signature |
+| `31-lesson-notes.flow.test.ts`           | Lesson notes: draft hidden until publish, hostile notes, lock, pictures, 409    |
 
 ## Running them
 

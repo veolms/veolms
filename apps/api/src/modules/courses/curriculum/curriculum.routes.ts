@@ -7,6 +7,9 @@ import {
   updateCourseLessonRequestSchema,
   reorderLessonsRequestSchema,
   createLessonResourceRequestSchema,
+  importNotionImageRequestSchema,
+  importNotionImageResponseSchema,
+  lessonNoteDraftResponseSchema,
   lessonResourceSchema,
   lessonContentKindSchema,
   lessonContentsResponseSchema,
@@ -24,6 +27,21 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createCoursesContext } from "../shared/courses.context.ts";
 import { createCurriculumController } from "./curriculum.controller.ts";
 import { createCurriculumService } from "./curriculum.service.ts";
+import { createLessonNotesController } from "../notes/lesson-notes.controller.ts";
+import { createLessonNotesService } from "../notes/lesson-notes.service.ts";
+
+/**
+ * A notes save is checked by the service (nesting, then size, then the
+ * strict schema), not here: the schema recurses, and must not meet a
+ * hostile document before its depth is known.
+ */
+const saveLessonNoteBodySchema = z.object({
+  doc: z.unknown(),
+  expectedUpdatedAt: z.iso.datetime().optional(),
+});
+
+/** A note may be 1,500,000 bytes; the default 1 MB body would refuse it first. */
+const NOTES_BODY_LIMIT = 2 * 1024 * 1024;
 
 /**
  * A lesson's PATCH changes up to three things, each its own permission:
@@ -53,6 +71,143 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
     services: options.services,
   });
   const controller = createCurriculumController({ service });
+  const notes = createLessonNotesController({
+    service: createLessonNotesService({
+      database: options.database,
+      services: options.services,
+      lessons: service,
+    }),
+  });
+  const notesParams = z.object({ id: z.uuid(), lessonId: z.uuid() });
+
+  app.get(
+    "/courses/:id/lessons/:lessonId/notes/draft",
+    {
+      schema: {
+        operationId: "getLessonNoteDraft",
+        tags: ["Course Curriculum"],
+        summary: "The lesson notes the owner is editing",
+        description:
+          "The draft, whether it has changes learners do not see yet (status `draft`) and when it was last published. `updatedAt` is sent back with the next save. Never cached.",
+        params: notesParams,
+        response: {
+          200: jsonResponse("The draft", lessonNoteDraftResponseSchema),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse(
+            "No such lesson, or it has no notes (NOTES_NOT_FOUND)",
+          ),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.getDraft,
+  );
+
+  app.put(
+    "/courses/:id/lessons/:lessonId/notes/draft",
+    {
+      bodyLimit: NOTES_BODY_LIMIT,
+      schema: {
+        operationId: "saveLessonNoteDraft",
+        tags: ["Course Curriculum"],
+        summary: "Save the lesson notes draft",
+        description:
+          "Saves the draft; learners keep reading the published copy until it is published. The document (`lessonNoteDocSchema`) may nest blocks 32 levels deep and be up to 1,500,000 bytes; every picture is an uploaded image the saver may use. With `expectedUpdatedAt`, a draft saved since is not overwritten (409 NOTES_CHANGED).",
+        params: notesParams,
+        body: saveLessonNoteBodySchema,
+        response: {
+          200: jsonResponse("The saved draft", lessonNoteDraftResponseSchema),
+          400: errorResponse(
+            "Not a valid note (NOTES_INVALID), or a picture the saver may not use (INVALID_MEDIA)",
+          ),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse("Lesson not found"),
+          409: errorResponse("Saved somewhere else since (NOTES_CHANGED)"),
+          413: errorResponse("Larger than 1,500,000 bytes (NOTES_TOO_LARGE)"),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.saveDraft,
+  );
+
+  app.delete(
+    "/courses/:id/lessons/:lessonId/notes/draft",
+    {
+      schema: {
+        operationId: "deleteLessonNotes",
+        tags: ["Course Curriculum"],
+        summary: "Remove the lesson notes",
+        description:
+          "Removes the draft and the published copy: learners no longer see notes on the lesson. Succeeds when there are none.",
+        params: notesParams,
+        response: {
+          200: jsonResponse(
+            "Notes removed",
+            z.object({ success: z.boolean() }),
+          ),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse("Lesson not found"),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.deleteNotes,
+  );
+
+  app.post(
+    "/courses/:id/lessons/:lessonId/notes/publish",
+    {
+      schema: {
+        operationId: "publishLessonNotes",
+        tags: ["Course Curriculum"],
+        summary: "Publish the lesson notes draft",
+        description: "Learners now read the draft as it is saved.",
+        params: notesParams,
+        response: {
+          200: jsonResponse(
+            "The published notes",
+            lessonNoteDraftResponseSchema,
+          ),
+          400: errorResponse(
+            "The saved draft is no longer valid (NOTES_INVALID)",
+          ),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse(
+            "No such lesson, or it has no notes (NOTES_NOT_FOUND)",
+          ),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.publish,
+  );
+
+  app.post(
+    "/courses/:id/lessons/:lessonId/notes/import-image",
+    {
+      schema: {
+        operationId: "importNotionNoteImage",
+        tags: ["Course Curriculum"],
+        summary: "Fetch a picture of a Notion paste",
+        description:
+          "For a page shared to the web: the server builds the address from the source (an attachment, a built-in Notion icon, or https on Notion hosts), follows at most 3 redirects to Notion hosts, and reads at most 10 MB within 10 seconds. An SVG is answered as text and not stored; a PNG, JPEG, GIF or WebP is stored as the owner's protected media.",
+        params: notesParams,
+        body: importNotionImageRequestSchema,
+        response: {
+          200: jsonResponse("The picture", importNotionImageResponseSchema),
+          400: errorResponse("Not a Notion picture source"),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse("Lesson not found"),
+          422: errorResponse(
+            "Notion did not give the picture (NOTION_IMAGE_UNAVAILABLE), it is not a picture we keep (NOTION_IMAGE_NOT_SUPPORTED), or it is too large (NOTION_IMAGE_TOO_LARGE)",
+          ),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.importImage,
+  );
 
   app.post(
     "/courses/:id/sections",

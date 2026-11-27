@@ -22,6 +22,8 @@ import {
   videoTranscodeRetryResponseSchema,
 } from "@veolms/contracts";
 
+import type { FastifyReply, FastifyRequest } from "fastify";
+
 import { errorResponse } from "../../lib/errors.ts";
 import { createLessonPositionReader } from "../learning-progress/index.ts";
 import { jsonResponse } from "../../lib/responses.ts";
@@ -65,6 +67,32 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       "lesson.thumbnail.update",
     ]),
   ];
+
+  // A picture for a lesson's notes is uploaded by whoever writes lesson
+  // content, who may hold none of the permissions above.
+  const mediaAuthorPermissions = [
+    "course.create",
+    "course.curriculum.update",
+    "lesson.video.update",
+    "course.thumbnail.update",
+    "lesson.thumbnail.update",
+  ] as const;
+  const authorizeMediaAuthor = authorizationGuard.authorizeAny(
+    mediaAuthorPermissions,
+  );
+  const authorizeImageAuthor = authorizationGuard.authorizeAny([
+    ...mediaAuthorPermissions,
+    "lesson.content.update",
+  ]);
+  async function requireMediaAuthorOrNoteImage(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) {
+    const body = request.body as { type?: unknown } | undefined;
+    return body?.type === "image"
+      ? await authorizeImageAuthor(request, reply)
+      : await authorizeMediaAuthor(request, reply);
+  }
 
   const service = createMediaService({
     database: options.database,
@@ -187,7 +215,7 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
           ),
         },
       },
-      preHandler: requireMediaAuthor,
+      preHandler: [...requireAuthenticated, requireMediaAuthorOrNoteImage],
     },
     controller.presignMediaUpload,
   );
