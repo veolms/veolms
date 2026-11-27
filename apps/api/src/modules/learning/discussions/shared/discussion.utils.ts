@@ -225,8 +225,11 @@ export async function resolveAcademyId(db: DatabaseExecutor): Promise<string> {
 
 /**
  * A search pattern (containsPattern) matching the member whose id is in
- * `userIdColumn`: their display name, username or email. Active accounts
- * only.
+ * `userIdColumn`: their display name or username. Active accounts only.
+ *
+ * Never their email: it is private, and a search that matched it let any
+ * learner recover a classmate's address piece by piece (a term that is
+ * part of the address returned that classmate's posts).
  */
 export function authorMatchesSql(userIdColumn: string, pattern: string) {
   return sql<boolean>`exists (
@@ -236,7 +239,6 @@ export function authorMatchesSql(userIdColumn: string, pattern: string) {
       and (
         lower(su.display_name) like ${pattern}
         or lower(su.username) like ${pattern}
-        or lower(coalesce(su.email, '')) like ${pattern}
         or ${fuzzyMatchesAny(termFromContainsPattern(pattern), [
           sql.ref("su.display_name"),
           sql.ref("su.username"),
@@ -247,7 +249,7 @@ export function authorMatchesSql(userIdColumn: string, pattern: string) {
 
 /**
  * The thread in `threadIdColumn` has a reply (at any depth) whose text, or
- * whose author's name, username or email, matches the pattern.
+ * whose author's name or username, matches the pattern.
  */
 export function threadRepliesMatchSql(threadIdColumn: string, pattern: string) {
   return sql<boolean>`exists (
@@ -259,7 +261,6 @@ export function threadRepliesMatchSql(threadIdColumn: string, pattern: string) {
         lower(sr.plain_text) like ${pattern}
         or lower(coalesce(sru.display_name, '')) like ${pattern}
         or lower(coalesce(sru.username, '')) like ${pattern}
-        or lower(coalesce(sru.email, '')) like ${pattern}
       )
   )`;
 }
@@ -315,7 +316,6 @@ export async function findFirstMatchingReplies(
         lower(sr.plain_text) like ${pattern}
         or lower(coalesce(sru.display_name, '')) like ${pattern}
         or lower(coalesce(sru.username, '')) like ${pattern}
-        or lower(coalesce(sru.email, '')) like ${pattern}
       )
     order by sr.thread_id, sr.created_at, sr.id
   `.execute(db);
