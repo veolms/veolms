@@ -13,17 +13,22 @@
  * colour, so it moves toward light on a dark palette and toward dark on a
  * light one and stays readable on both. A background is the hue over
  * transparent, a tint of whatever surface the note sits on.
+ *
+ * The hue shares are measured, not guessed: each text colour reaches 4.5:1
+ * against `--canvas` and `--surface` on all sixteen palettes, light and
+ * dark. Yellow, orange and green are light hues, so they take the most
+ * text colour.
  */
 .lesson-note {
   interpolate-size: allow-keywords;
 
   --note-gray: color-mix(in oklab, #8f8f8f 62%, var(--text));
-  --note-brown: color-mix(in oklab, #a26a4f 70%, var(--text));
-  --note-orange: color-mix(in oklab, #e07a26 72%, var(--text));
-  --note-yellow: color-mix(in oklab, #cf9b16 72%, var(--text));
-  --note-green: color-mix(in oklab, #3c9a68 72%, var(--text));
+  --note-brown: color-mix(in oklab, #a26a4f 62%, var(--text));
+  --note-orange: color-mix(in oklab, #e07a26 55%, var(--text));
+  --note-yellow: color-mix(in oklab, #cf9b16 50%, var(--text));
+  --note-green: color-mix(in oklab, #3c9a68 55%, var(--text));
   --note-blue: color-mix(in oklab, #2f84d6 72%, var(--text));
-  --note-purple: color-mix(in oklab, #9a5fd0 72%, var(--text));
+  --note-purple: color-mix(in oklab, #9a5fd0 65%, var(--text));
   --note-pink: color-mix(in oklab, #d24f93 72%, var(--text));
   --note-red: color-mix(in oklab, #e0534d 72%, var(--text));
 

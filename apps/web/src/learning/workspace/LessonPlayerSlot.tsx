@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type { CSSProperties } from "react";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
@@ -29,6 +29,9 @@ import { NotesStageFallback } from "../../lesson-notes/reader/NotesStageFallback
 // The notes reader (blocks, highlighter, its styles) is fetched only when
 // a lesson's notes are opened.
 const NotesStage = lazy(() => import("../../lesson-notes/reader/NotesStage"));
+
+/** The lesson's title button (`useLessonHeader`), focused on leaving the notes. */
+const LESSON_TITLE_TRIGGER_ID = "learning-course-content-trigger";
 
 export interface LessonPlayerSlotProps {
   playerWrapRef: RefObject<HTMLDivElement | null>;
@@ -113,6 +116,16 @@ export function LessonPlayerSlot({
   setPlayerHeight,
   readingGrowable,
 }: LessonPlayerSlotProps) {
+  // "Back to video" goes away with the notes, and focus with it. Once the
+  // notes are gone, focus lands on the lesson's title under the video.
+  const focusTitleAfterNotes = useRef(false);
+  useEffect(() => {
+    if (showingNotes || !focusTitleAfterNotes.current) return;
+    focusTitleAfterNotes.current = false;
+    document
+      .getElementById(LESSON_TITLE_TRIGGER_ID)
+      ?.focus({ preventScroll: true });
+  }, [showingNotes]);
   // prettier-ignore
   return (
     <div
@@ -201,7 +214,10 @@ export function LessonPlayerSlot({
               courseId={courseId}
               lessonId={currentLessonUuid}
               lessonTitle={lessonTitle}
-              onBackToVideo={resumeLessonVideoPlayback}
+              onBackToVideo={() => {
+                focusTitleAfterNotes.current = true;
+                resumeLessonVideoPlayback();
+              }}
               onAccessRefused={onNotesAccessRefused}
             />
           </Suspense>

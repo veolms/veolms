@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { NotebookIcon as Notebook } from "@phosphor-icons/react/Notebook";
 import { noteHeadings } from "@veolms/lesson-notes";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { useLearnerLessonNote } from "../../services/lesson-notes";
-import { CopyNoteLinkButton } from "./CopyNoteLinkButton";
+import {
+  CopyNoteLinkButton,
+  NoteLinkAnnouncerContext,
+} from "./CopyNoteLinkButton";
 import {
   LearnerNoteMediaContext,
   LearnerNoteMediaImage,
@@ -159,6 +169,28 @@ export default function NotesStage({
     ),
     [],
   );
+  // The stage's one live region: always in the page, so a screen reader
+  // hears what is put in it. Emptied first, so a second copy is read too.
+  const [announcement, setAnnouncement] = useState("");
+  const announceTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (announceTimer.current !== null) {
+        window.clearTimeout(announceTimer.current);
+      }
+    },
+    [],
+  );
+  const announce = useCallback((message: string) => {
+    setAnnouncement("");
+    if (announceTimer.current !== null) {
+      window.clearTimeout(announceTimer.current);
+    }
+    announceTimer.current = window.setTimeout(
+      () => setAnnouncement(message),
+      50,
+    );
+  }, []);
   const mediaContext = useMemo(
     () => ({ courseId, lessonId }),
     [courseId, lessonId],
@@ -205,7 +237,7 @@ export default function NotesStage({
         }
       />
     );
-  } else if (status === 404) {
+  } else if (note.error?.code === "NOTES_NOT_PUBLISHED") {
     body = (
       <NotesStageMessage
         role="status"
@@ -246,12 +278,17 @@ export default function NotesStage({
       data-notes-stage=""
       className={`@container/notes relative flex w-full min-w-0 flex-col border-b ${HAIRLINE} text-(--text) sm:min-h-120`}
     >
-      <NotesStageBar
-        lessonTitle={lessonTitle}
-        onBackToVideo={onBackToVideo}
-        showCopyLink={Boolean(doc)}
-      />
-      {body}
+      <NoteLinkAnnouncerContext.Provider value={announce}>
+        <NotesStageBar
+          lessonTitle={lessonTitle}
+          onBackToVideo={onBackToVideo}
+          showCopyLink={Boolean(doc)}
+        />
+        {body}
+      </NoteLinkAnnouncerContext.Provider>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
     </section>
   );
 }

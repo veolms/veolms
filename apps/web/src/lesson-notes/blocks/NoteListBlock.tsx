@@ -71,7 +71,11 @@ export function NoteListBlock({ block }: { block: NoteListBlockData }) {
   const Tag = block.type === "orderedList" ? "ol" : "ul";
   const todo = block.type === "todoList";
   return (
-    <Tag className={`flex flex-col gap-1 ${NOTE_LIST_CLASS[block.type]}`}>
+    <Tag
+      // `list-none` takes the list away from VoiceOver in Safari.
+      role={todo ? "list" : undefined}
+      className={`flex flex-col gap-1 ${NOTE_LIST_CLASS[block.type]}`}
+    >
       {block.items.map((item, index) => (
         <NoteListItemView key={index} item={item} todo={todo} />
       ))}

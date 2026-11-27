@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from "react";
 import {
+  findNoteHeading,
   headingIdFromHash,
   replaceNotesHash,
   revealNoteHeading,
@@ -91,6 +92,9 @@ export function useNoteHeadingLinks(
       if (revealNoteHeading(root, headingId, "smooth")) {
         event.preventDefault();
         replaceNotesHash(headingId);
+        // What the browser's own jump would do: the next Tab starts from
+        // the heading, not from the link.
+        findNoteHeading(root, headingId)?.focus({ preventScroll: true });
       }
     };
     element.addEventListener("click", followHeadingLink);

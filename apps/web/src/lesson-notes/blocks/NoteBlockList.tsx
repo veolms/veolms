@@ -1,5 +1,7 @@
 import "./lesson-notes.css";
 import type { NoteBlock } from "@veolms/contracts";
+import { LESSON_NOTE_MAX_DEPTH } from "@veolms/lesson-notes";
+import { createContext, useContext } from "react";
 import { NoteCalloutBlock } from "./NoteCalloutBlock";
 import { NoteCodeBlock, NoteMathBlock } from "./NoteCodeBlock";
 import { NoteColumnsBlock } from "./NoteColumnsBlock";
@@ -54,6 +56,9 @@ export function NoteBlockView({ block }: { block: NoteBlock }) {
   }
 }
 
+/** How many runs of blocks this one sits inside. */
+const NoteDepthContext = createContext(0);
+
 /** A run of blocks: the whole note, or the inside of a toggle or column. */
 export function NoteBlockList({
   blocks,
@@ -62,14 +67,20 @@ export function NoteBlockList({
   blocks: readonly NoteBlock[];
   className?: string;
 }) {
+  const depth = useContext(NoteDepthContext);
+  // A saved note is never this deep (the server refuses it), but a note
+  // nested thousands deep would overflow the stack while it is drawn.
+  if (depth >= LESSON_NOTE_MAX_DEPTH) return null;
   return (
-    <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
-      {blocks.map((block, index) => (
-        <NoteBlockView
-          key={block.type === "heading" ? block.id : index}
-          block={block}
-        />
-      ))}
-    </div>
+    <NoteDepthContext.Provider value={depth + 1}>
+      <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
+        {blocks.map((block, index) => (
+          <NoteBlockView
+            key={block.type === "heading" ? block.id : index}
+            block={block}
+          />
+        ))}
+      </div>
+    </NoteDepthContext.Provider>
   );
 }

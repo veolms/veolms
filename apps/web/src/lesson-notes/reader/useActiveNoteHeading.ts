@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import type { NoteHeading } from "@veolms/lesson-notes";
+import { findNoteHeading } from "./noteLinks";
 
 /** How far below the top of the screen a heading still counts as current. */
 const CURRENT_LINE_PX = 120;
@@ -31,8 +32,8 @@ export function useActiveNoteHeading(
       frame = 0;
       let current: string | null = null;
       for (const heading of headings) {
-        const element = root.ownerDocument.getElementById(heading.id);
-        if (!element || !root.contains(element) || !isShown(element)) {
+        const element = findNoteHeading(root, heading.id);
+        if (!element || !isShown(element)) {
           continue;
         }
         if (element.getBoundingClientRect().top > CURRENT_LINE_PX) break;

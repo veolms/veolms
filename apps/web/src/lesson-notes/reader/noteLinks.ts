@@ -29,6 +29,18 @@ export function headingIdFromHash(hash: string): string | null {
 }
 
 /**
+ * A heading of this note, looked up inside the note only: an app element
+ * with the same id (`main`, `comments`) elsewhere on the page is never
+ * taken for it.
+ */
+export function findNoteHeading(
+  root: HTMLElement,
+  headingId: string,
+): HTMLElement | null {
+  return root.querySelector<HTMLElement>(`[id="${CSS.escape(headingId)}"]`);
+}
+
+/**
  * Scrolls a heading of the note into view, opening every toggle it sits
  * in first (a heading inside a closed toggle has nowhere to scroll to).
  * Returns false when the note has no such heading.
@@ -38,8 +50,8 @@ export function revealNoteHeading(
   headingId: string,
   behavior: ScrollBehavior = "auto",
 ): boolean {
-  const target = root.ownerDocument.getElementById(headingId);
-  if (!target || !root.contains(target)) return false;
+  const target = findNoteHeading(root, headingId);
+  if (!target) return false;
   // A toggle heading is inside its own `<details>`, so following a link to
   // it opens it too. Toggles opened for a link open at once, without the
   // slide (`data-note-instant`, `lesson-notes.css`): the heading must have

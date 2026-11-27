@@ -377,6 +377,15 @@ export function LearningWorkspace({
   const [notesRefusedLesson, setNotesRefusedLesson] = useState<number | null>(
     null,
   );
+  // A refusal holds for this learner on this visit to the lesson: after
+  // signing in, or on coming back to the lesson, the notes are asked again.
+  const notesRefusalScope = `${userId ?? ""}:${isAuthenticated ? 1 : 0}:${selectedLesson}`;
+  const [notesRefusalScopeSeen, setNotesRefusalScopeSeen] =
+    useState(notesRefusalScope);
+  if (notesRefusalScopeSeen !== notesRefusalScope) {
+    setNotesRefusalScopeSeen(notesRefusalScope);
+    setNotesRefusedLesson(null);
+  }
   const refuseNotesForSelectedLesson = useCallback(
     () => setNotesRefusedLesson(selectedLesson),
     [selectedLesson],

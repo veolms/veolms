@@ -347,10 +347,11 @@ export default function LearningRoute() {
         )
       : playerReturnPath;
     if (currentPath !== nextPath) {
-      void navigate(keepLoginDialogOpen(location.search, nextPath), {
-        replace: true,
-        state: withKeepScroll(location.state),
-      });
+      // A heading of the notes (`#<heading id>`) stays in the address.
+      void navigate(
+        `${keepLoginDialogOpen(location.search, nextPath)}${location.hash}`,
+        { replace: true, state: withKeepScroll(location.state) },
+      );
     }
   }, [
     courseSlug,
@@ -359,6 +360,7 @@ export default function LearningRoute() {
     hasDiscussionDeepLink,
     isLessonUuidResolutionPending,
     lessonId,
+    location.hash,
     location.pathname,
     location.search,
     navigate,
@@ -384,10 +386,11 @@ export default function LearningRoute() {
       noteId: noteDeepLinkId,
       view: requestedLessonView,
     });
-    void navigate(keepLoginDialogOpen(location.search, nextPath), {
-      replace: true,
-      state: withKeepScroll(location.state),
-    });
+    // A heading of the notes (`#<heading id>`) stays in the address.
+    void navigate(
+      `${keepLoginDialogOpen(location.search, nextPath)}${location.hash}`,
+      { replace: true, state: withKeepScroll(location.state) },
+    );
   }, [
     canonicalCourseSlug,
     courseSlug,
@@ -395,6 +398,7 @@ export default function LearningRoute() {
     requestedLessonView,
     isLessonUuidResolutionPending,
     lessonId,
+    location.hash,
     location.search,
     navigate,
     noteDeepLinkId,
