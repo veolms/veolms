@@ -1945,6 +1945,10 @@ function DiscussionInner({
             ? { doc, attachments: [...(activeDraft.noteAttachments ?? [])] }
             : {}),
         };
+        const submittedEdit: EditingEntry = {
+          ...editingEntry,
+          draft: activeDraft,
+        };
         try {
           const request = updateNoteMutation.mutateAsync({
             noteId: noteServerId,
@@ -1964,6 +1968,12 @@ function DiscussionInner({
           await request;
           return true;
         } catch (error) {
+          // The editor closed when the edit was sent, and a note from the
+          // notes editor can be a whole page: a refused edit goes back in
+          // the editor as it was sent, unless another edit is open by now.
+          if (doc) {
+            setEditingEntry((current) => current ?? submittedEdit);
+          }
           setNotice(
             noteRefusalNotice(error) ??
               "Failed to update note. Please try again.",

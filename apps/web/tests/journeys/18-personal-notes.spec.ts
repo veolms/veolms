@@ -9,7 +9,8 @@
  * the Discussions page's panel; a note the server
  * refuses stays in the box; a note written before in Markdown keeps the
  * Markdown box. In the panel an edit that only colours words is saved, and
- * Escape in the colour menu closes the menu, not the edit.
+ * Escape in the colour menu closes the menu, not the edit. A lesson-panel
+ * edit the server refuses stays in the editor with the server's reason.
  *
  * Some notes are staged through the test server as the notes editor posts
  * them. Notion and the CDN are played by the test (`support/notion.ts`):
@@ -264,6 +265,53 @@ async function refuseNextNote(
       "Access-Control-Allow-Origin": WEB_URL,
       "Access-Control-Allow-Credentials": "true",
       "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers":
+        request.headers()["access-control-request-headers"] ?? "*",
+    };
+    if (method === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    refused = true;
+    await route.fulfill({
+      status,
+      headers: { ...cors, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        success: false,
+        statusCode: status,
+        error: { code, message },
+      }),
+    });
+  });
+}
+
+/**
+ * The API refuses the next note edit (`PATCH /v1/notes/:id`, its CORS
+ * preflight answered here too) with `status`, `code` and `message`, in its
+ * error envelope. Every other request, and every later edit, goes through.
+ */
+async function refuseNextNoteEdit(
+  page: Page,
+  status: number,
+  code: string,
+  message: string,
+) {
+  let refused = false;
+  await page.route("**/v1/notes/*", async (route) => {
+    const request = route.request();
+    const method = request.method();
+    const isEdit =
+      method === "PATCH" ||
+      (method === "OPTIONS" &&
+        request.headers()["access-control-request-method"] === "PATCH");
+    if (refused || !isEdit) {
+      await route.fallback();
+      return;
+    }
+    const cors = {
+      "Access-Control-Allow-Origin": WEB_URL,
+      "Access-Control-Allow-Credentials": "true",
+      "Access-Control-Allow-Methods": "PATCH, OPTIONS",
       "Access-Control-Allow-Headers":
         request.headers()["access-control-request-headers"] ?? "*",
     };
@@ -843,4 +891,55 @@ test("a note the server refuses stays in the box with the reason", async ({
       .getByRole("textbox", { name: "Write a note" })
       .getByRole("heading", { name: "Steeping basics" }),
   ).toBeVisible();
+});
+
+test("a lesson-panel note edit the server refuses stays in the editor", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  const course = await academy.createCourse({
+    title: "Tea refused edits",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_edit_refused");
+  await academy.giveCourse(learner, course);
+  await stageNote(learner, course, 1, {
+    visibility: "private",
+    doc: {
+      schemaVersion: 1,
+      blocks: [steepingHeading, paragraph("Warm the pot first.")],
+    },
+  });
+  const refusal =
+    "A picture in this note is not one you added. Paste it again.";
+  await refuseNextNoteEdit(page, 400, "NOTE_PICTURE_INVALID", refusal);
+
+  await openLesson(page, course, 1);
+  await expect(page.getByText("Warm the pot first.")).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name: "Edit note" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit note" });
+  await editor.getByText("Warm the pot first.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Then pour.");
+  await page.getByRole("button", { name: "Save changes" }).click();
+
+  // The server's words, and the edit still open as it was written.
+  await expect(
+    page.getByRole("status").filter({ hasText: refusal }),
+  ).toBeVisible();
+  await expect(editor).toBeVisible();
+  await expect(editor).toContainText("Warm the pot first. Then pour.");
+
+  // Saved again, it goes through.
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("textbox", { name: "Edit note" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("Warm the pot first. Then pour.")).toBeVisible({
+    timeout: 60_000,
+  });
 });
