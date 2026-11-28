@@ -10,7 +10,7 @@ allowBuilds:
   workerd: true
 
 catalog:
-  zod: "^4.4.3"
+  zod: "^4.6.7"
   kysely: "^0.29.4"
   "@typescript/native": "npm:typescript@^7.0.2"
 
@@ -26,6 +26,17 @@ patchedDependencies:
 
 overrides:
   mdast-util-gfm-autolink-literal: 2.0.0
+  # Security floors for packages we do not depend on directly (27 Nov 2026
+  # audit). They come in through @google/genai (the MCP SDK and its HTTP
+  # server parts, which this code never loads) and stay until their
+  # parents ask for a patched version themselves.
+  "@modelcontextprotocol/sdk": ^1.32.2
+  body-parser: ^2.4.0
+  hono: ^4.13.16
+  "@hono/node-server": ^2.1.6
+  qs: ^6.16.1
+  ip-address: ^10.7.4
+  "fast-uri@3": ^3.1.9
 
 # Turbo starts persistent workspace scripts concurrently. Keep dependency
 # installation explicit so parallel dev tasks cannot race while relinking.

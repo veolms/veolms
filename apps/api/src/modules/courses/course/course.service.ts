@@ -120,6 +120,7 @@ import {
   createLessonContentAccess,
   findFirstPublishedLessonId,
   isLessonDescriptionPublic,
+  viewerIsCourseStaff,
 } from "./lesson-content-access.ts";
 import {
   getLessonDurationSeconds,
@@ -1504,11 +1505,19 @@ export function createCourseService({
     const sectionByLessonId = new Map(
       lessons.map((lesson) => [lesson.id, lesson.section_id]),
     );
+    // The course's creator, an admin and a reviewer download every file in
+    // their Student view too (`assertResourceDownloadAccess`), as its lessons
+    // play there, so the Student view names the files as well. It went by
+    // `managesCourse`, which that view turns off: the files read "Resource 1"
+    // while they still downloaded.
+    const viewerDownloadsEveryResource = viewerIsCourseStaff(course, viewer);
     const scope =
-      viewerManagesCourse || user === undefined || resources.length === 0
+      viewerDownloadsEveryResource ||
+      user === undefined ||
+      resources.length === 0
         ? null
         : await accessScope();
-    const lockedResources = viewerManagesCourse
+    const lockedResources = viewerDownloadsEveryResource
       ? []
       : resources.filter(
           (resource) =>

@@ -100,6 +100,24 @@ const serverConfigSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
     .default("development"),
+  /**
+   * Set to `production` on a live deployment that keeps `NODE_ENV` at
+   * `development` (some do, on purpose). It turns on the protections that
+   * otherwise depend on `NODE_ENV=production`: the API refuses to start
+   * with a development-only sign-in switch or a placeholder secret, the
+   * development-only switches are ignored, and browsers on private-network
+   * or localhost origins get no access. Nothing else about the process
+   * changes. `NODE_ENV=production` implies it.
+   *
+   * `test` names a test site that runs as production does
+   * (`NODE_ENV=production`): a site people try changes on before they are
+   * released, with no real learners. Every production protection stays on
+   * except two conveniences testers need, which production refuses to start
+   * with: a shared test account may be staff (TEST_LOGIN_STAFF_ALLOWED) and
+   * staff may skip the second sign-in step (SKIP_ADMIN_MFA). Never set it on
+   * a site with real accounts.
+   */
+  DEPLOYMENT: z.enum(["development", "production", "test"]).optional(),
   API_DEV_PRETTY_LOGS: booleanEnvironmentValueSchema.default(true),
   API_DOCS_ENABLED: booleanEnvironmentValueSchema.default(true),
   /**
@@ -293,6 +311,14 @@ const serverConfigSchema = z.object({
    */
   CACHE_ENABLED: booleanEnvironmentValueSchema.default(true),
   /**
+   * Where per-route rate limits count requests. `database`: one count for
+   * all API processes and servers (an unlogged Postgres table), falling
+   * back to the process's own memory while the database cannot answer.
+   * `memory`: each process counts on its own, so with N processes a client
+   * gets about N times the limit.
+   */
+  RATE_LIMIT_STORE: z.enum(["database", "memory"]).default("database"),
+  /**
    * Tells the other API processes when cached data changes (Postgres
    * LISTEN/NOTIFY, one extra connection per process), so a write made in one
    * process is not served stale by another until its TTL runs out. Needs a
@@ -334,6 +360,15 @@ const serverConfigSchema = z.object({
    * the API purges it when the link changes; without them, for 60 seconds.
    */
   SHORT_LINKS_RESOLVE_URL: z.url().optional(),
+  /**
+   * The key the website Worker sends with each visit it reports
+   * (`POST /links/visits`, header `x-veolms-links-key`); the same value is
+   * the Worker secret `LINKS_VISIT_KEY`. With it set, a report without the
+   * key is refused, so only a visit the Worker answered is counted. Without
+   * it every report is counted, as before the key existed: anyone can then
+   * raise a link's visit count.
+   */
+  SHORT_LINKS_VISIT_KEY: z.string().trim().min(32).optional(),
   CLOUDFLARE_ZONE_ID: z.string().trim().min(1).optional(),
   CLOUDFLARE_CACHE_PURGE_TOKEN: z.string().trim().min(1).optional(),
   SETUP_TOKEN: z.string().default("veo_setup_token_123"),
@@ -1051,6 +1086,11 @@ function findMissingRequiredInProduction(parsed: ParsedServerConfig): string[] {
  * Any explicitly configured host means the operator wants real delivery, so a
  * development environment with real credentials (e.g. SES) still sends.
  */
+/** Whether this is a live deployment (see DEPLOYMENT). */
+function isProductionDeployment(parsed: ParsedServerConfig): boolean {
+  return parsed.NODE_ENV === "production" || parsed.DEPLOYMENT === "production";
+}
+
 function resolveEmailTransport(parsed: ParsedServerConfig): "smtp" | "console" {
   if (parsed.EMAIL_TRANSPORT) {
     return parsed.EMAIL_TRANSPORT;
@@ -1112,7 +1152,7 @@ function resolveWebAuthnOrigins(parsed: ParsedServerConfig): string[] {
     }
   }
 
-  if (parsed.NODE_ENV !== "production") {
+  if (!isProductionDeployment(parsed)) {
     origins.add("http://localhost:3000");
     origins.add("http://127.0.0.1:3000");
     origins.add("http://localhost:4173");
@@ -1181,6 +1221,10 @@ export type ServerConfig = Omit<
 > & {
   ACADEMY_NAME: string;
   EMAIL_TRANSPORT: "smtp" | "console";
+  /** A live deployment: NODE_ENV=production, or DEPLOYMENT=production. */
+  PRODUCTION_DEPLOYMENT: boolean;
+  /** DEPLOYMENT=test: runs as production does, for testers only. */
+  TEST_SITE: boolean;
   RP_ID: string;
   WEBAUTHN_ORIGINS: string[];
   WEBAUTHN_RP_IDS: string[];
@@ -1208,14 +1252,17 @@ export function loadServerConfig(
   const offenders = findInsecureDefaults(parsed);
   const missingRequired = findMissingRequiredInProduction(parsed);
 
-  if (parsed.NODE_ENV === "production") {
+  const liveDeployment = isProductionDeployment(parsed);
+  // A test site keeps two sign-in conveniences production refuses.
+  const testSite = parsed.DEPLOYMENT === "test";
+  if (liveDeployment) {
     if (parsed.LOCAL_FIXED_OTP) {
       throw new Error(
         "Refusing to start in production with LOCAL_FIXED_OTP set: it lets anyone sign in to any account. " +
           "Remove it from the environment.",
       );
     }
-    if (parsed.TEST_LOGIN_STAFF_ALLOWED) {
+    if (parsed.TEST_LOGIN_STAFF_ALLOWED && !testSite) {
       throw new Error(
         "Refusing to start in production with TEST_LOGIN_STAFF_ALLOWED set: it lets a shared test code open a staff account. " +
           "Remove it from the environment.",
@@ -1227,13 +1274,53 @@ export function loadServerConfig(
           "Remove it from the environment.",
       );
     }
+    if (parsed.OAUTH_ALLOW_MOCK_CODES) {
+      throw new Error(
+        "Refusing to start in production with OAUTH_ALLOW_MOCK_CODES set: it accepts made-up Google sign-in codes. " +
+          "Remove it from the environment.",
+      );
+    }
+    if (parsed.SKIP_ADMIN_MFA && !testSite) {
+      throw new Error(
+        "Refusing to start in production with SKIP_ADMIN_MFA set: staff accounts would need no second step. " +
+          "Remove it from the environment.",
+      );
+    }
+    if (
+      testSite &&
+      (parsed.TEST_LOGIN_STAFF_ALLOWED || parsed.SKIP_ADMIN_MFA)
+    ) {
+      console.warn(
+        "[SECURITY WARNING] DEPLOYMENT=test: this is a test site. " +
+          [
+            parsed.TEST_LOGIN_STAFF_ALLOWED
+              ? "A shared test code can open a staff account (TEST_LOGIN_STAFF_ALLOWED)."
+              : null,
+            parsed.SKIP_ADMIN_MFA
+              ? "Staff need no second sign-in step (SKIP_ADMIN_MFA)."
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" ") +
+          " Never run a site with real accounts this way.",
+      );
+    }
+    if (parsed.PAYMENT_TEST_COUNTRY) {
+      throw new Error(
+        "Refusing to start in production with PAYMENT_TEST_COUNTRY set: every buyer would be priced as that country. " +
+          "Remove it from the environment.",
+      );
+    }
     if (offenders.length > 0) {
       throw new Error(
         `Refusing to start in production with default value(s) for: ${offenders.join(", ")}. ` +
           `Set real secrets via environment variables.`,
       );
     }
-    if (missingRequired.length > 0) {
+    // Operational, not a protection: kept for NODE_ENV=production only, so
+    // setting DEPLOYMENT on a running system cannot stop it over a gateway
+    // it never configured.
+    if (parsed.NODE_ENV === "production" && missingRequired.length > 0) {
       throw new Error(
         `Refusing to start in production without required value(s) for: ${missingRequired.join(", ")}. ` +
           `Set these via environment variables — a payment gateway must never boot with missing credentials.`,
@@ -1266,6 +1353,8 @@ export function loadServerConfig(
     ...current,
     ACADEMY_NAME: parsed.ACADEMY_NAME || legacyAcademyName || "VeoLMS",
     EMAIL_TRANSPORT: resolveEmailTransport(parsed),
+    PRODUCTION_DEPLOYMENT: liveDeployment,
+    TEST_SITE: testSite,
     RP_ID: resolvedRpId,
     WEBAUTHN_ORIGINS: origins,
     WEBAUTHN_RP_IDS: rpIds,

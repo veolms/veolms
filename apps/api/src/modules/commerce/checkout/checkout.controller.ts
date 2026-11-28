@@ -20,7 +20,11 @@ function buyerCountry(request: FastifyRequest): string | null {
   if (value && /^[A-Za-z0-9]{2}$/u.test(value.trim())) {
     return value.trim().toUpperCase();
   }
-  if (config.NODE_ENV === "development" && config.PAYMENT_TEST_COUNTRY) {
+  if (
+    config.NODE_ENV === "development" &&
+    !config.PRODUCTION_DEPLOYMENT &&
+    config.PAYMENT_TEST_COUNTRY
+  ) {
     return config.PAYMENT_TEST_COUNTRY;
   }
   return null;

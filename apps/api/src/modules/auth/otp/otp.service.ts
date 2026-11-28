@@ -26,11 +26,16 @@ import type { IdentifierType, OtpPurpose } from "../shared/auth.types.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import * as otpRepository from "./otp.repository.ts";
 import * as userRepository from "../authentication/authentication.repository.ts";
+import * as sessionRepository from "../session/session.repository.ts";
+import { clientNetworkKey } from "../shared/client-network.ts";
 import {
   hashToken,
   phoneNotRegistered,
   refusesPhoneSignInCode,
 } from "../shared/auth.utils.ts";
+
+/** How far back a past sign-in makes a requester's network familiar. */
+const FAMILIAR_NETWORK_DAYS = 90;
 
 export interface OtpServiceOptions {
   database: Kysely<Database>;
@@ -123,6 +128,29 @@ export function createOtpService({
     return identifierType === "email"
       ? "email_verification"
       : "phone_verification";
+  }
+
+  /** Whether the account has been signed in from this requester's network. */
+  async function isFamiliarRequester(
+    database: Executor,
+    identifier: string,
+    identifierType: IdentifierType,
+    address: string,
+  ): Promise<boolean> {
+    if (!identifiesClient(address)) return false;
+    const account = await userRepository.findUserStatusByIdentifier(
+      database,
+      identifier,
+      identifierType,
+    );
+    if (!account || account.is_deleted) return false;
+    const known = await sessionRepository.listSessionAddressesSince(
+      database,
+      account.id,
+      new Date(Date.now() - FAMILIAR_NETWORK_DAYS * 24 * 60 * 60 * 1000),
+    );
+    const network = clientNetworkKey(address);
+    return known.some((seen) => clientNetworkKey(seen) === network);
   }
 
   async function assertOtpSendAllowed(
@@ -231,7 +259,20 @@ export function createOtpService({
         purpose,
         since: daySince,
       });
-      if (sentToIdentifier >= OTP_IDENTIFIER_DAILY_CEILING) {
+      // The ceiling is there to stop strangers. Reached, it must not lock
+      // the owner out as well: thirty requests from anyone used to leave
+      // the account without sign-in codes for a day. A request from a
+      // network the account has signed in from before still gets through
+      // (within that requester's own daily allowance, checked above).
+      if (
+        sentToIdentifier >= OTP_IDENTIFIER_DAILY_CEILING &&
+        !(await isFamiliarRequester(
+          database,
+          identifier,
+          identifierType,
+          requester.ip,
+        ))
+      ) {
         throw dailyLimitExceeded();
       }
     }
@@ -293,10 +334,13 @@ export function createOtpService({
       identifier,
       identifierType,
     );
-    // On a development server a listed account may be staff (a demo admin,
-    // TEST_LOGIN_STAFF_ALLOWED); never in production.
+    // On a development server or a test site (DEPLOYMENT=test) a listed
+    // account may be staff (a demo admin, TEST_LOGIN_STAFF_ALLOWED); never
+    // in production.
     const staffAllowed =
-      config.NODE_ENV === "development" && config.TEST_LOGIN_STAFF_ALLOWED;
+      config.TEST_LOGIN_STAFF_ALLOWED &&
+      (config.TEST_SITE ||
+        (config.NODE_ENV === "development" && !config.PRODUCTION_DEPLOYMENT));
     if (user && !staffAllowed) {
       const roles = await userRepository.listUserRoleNames(database, user.id);
       if (roles.some((role) => role !== STUDENT_ROLE)) return null;
@@ -424,7 +468,7 @@ export function createOtpService({
     // On a developer's machine every code is the fixed one (LOCAL_FIXED_OTP)
     // and, like a test account's, it is neither sent nor held to the limits.
     const localCode =
-      config.NODE_ENV === "development"
+      config.NODE_ENV === "development" && !config.PRODUCTION_DEPLOYMENT
         ? (config.LOCAL_FIXED_OTP ?? null)
         : null;
     const presetCode = fixedCode ?? localCode;
@@ -580,27 +624,29 @@ export function createOtpService({
   }
 
   /**
-   * Charges a wrong guess to the outstanding code, which is retired after
-   * OTP_MAX_ATTEMPTS. A shared test account's fixed code is not charged.
+   * Whether `codeHash` is the live code, counted as one guess either way
+   * (otp.repository judgeOtpGuess: checked and counted in one statement, so
+   * a burst of parallel guesses gets five tries, not one per request).
+   * A shared test account's fixed code is never consumed or charged.
    */
-  async function recordWrongGuess(
+  function judgeGuess(
     identifier: string,
     identifierType: IdentifierType,
     purpose: OtpPurpose,
+    codeHash: string,
     now: Date,
-  ): Promise<void> {
-    const outstanding = await otpRepository.findOutstandingOtp(database, {
+    consume: boolean,
+  ): Promise<boolean> {
+    const sharedHash = sharedTestCodeHash(identifier, identifierType);
+    return otpRepository.judgeOtpGuess(database, {
       identifier,
       identifierType,
       purpose,
+      codeHash,
       now,
+      consume: consume && codeHash !== sharedHash,
+      unchargedCodeHash: sharedHash,
     });
-    if (!outstanding) return;
-    if (
-      outstanding.code_hash === sharedTestCodeHash(identifier, identifierType)
-    )
-      return;
-    await otpRepository.recordOtpAttempt(database, outstanding.id, now);
   }
 
   function failureStatusFor(purpose: OtpPurpose): number {
@@ -628,22 +674,15 @@ export function createOtpService({
     const failureStatus = options.failureStatus ?? failureStatusFor(purpose);
     const now = new Date();
 
-    const match = await otpRepository.findMatchingActiveOtp(database, {
+    const matched = await judgeGuess(
       identifier,
       identifierType,
       purpose,
-      codeHash: hashToken(code),
+      hashToken(code),
       now,
-    });
-
-    if (!match) {
-      await recordWrongGuess(identifier, identifierType, purpose, now);
-      throw invalidCode(failureStatus);
-    }
-
-    if (match.attempts >= OTP_MAX_ATTEMPTS) {
-      throw invalidCode(failureStatus);
-    }
+      false,
+    );
+    if (!matched) throw invalidCode(failureStatus);
   }
 
   async function verifyAndConsumeOtp(
@@ -672,45 +711,17 @@ export function createOtpService({
       return;
     }
 
-    // Success path in one round trip. Any miss falls through to the two-step
-    // path below, unchanged, so attempt accounting and failure responses
-    // stay exactly as they were.
-    if (!isSharedTestCode) {
-      const consumedDirectly = await otpRepository.consumeMatchingActiveOtp(
-        database,
-        { identifier, identifierType, purpose, codeHash, now },
-      );
-      if (consumedDirectly) return;
-    }
-
-    const match = await otpRepository.findMatchingActiveOtp(database, {
+    // Checked, counted and (unless it is a shared test code, left live for
+    // the other testers) consumed in one statement.
+    const matched = await judgeGuess(
       identifier,
       identifierType,
       purpose,
       codeHash,
       now,
-    });
-
-    if (!match) {
-      await recordWrongGuess(identifier, identifierType, purpose, now);
-      throw invalidCode(failureStatus);
-    }
-
-    if (match.attempts >= OTP_MAX_ATTEMPTS) {
-      throw invalidCode(failureStatus);
-    }
-
-    // Left live for the other testers of the shared account.
-    if (isSharedTestCode) return;
-
-    const consumed = await otpRepository.consumeOtp(database, match.id, now);
-    if (!consumed) {
-      throw new AppError(
-        failureStatus,
-        "INVALID_CODE",
-        "Verification code was already used or invalidated.",
-      );
-    }
+      true,
+    );
+    if (!matched) throw invalidCode(failureStatus);
   }
 
   /**

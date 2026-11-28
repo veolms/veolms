@@ -32,6 +32,7 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createCoursesContext } from "../shared/courses.context.ts";
 import { createCourseController } from "./course.controller.ts";
 import { createCourseService } from "./course.service.ts";
+import { perAccountWhenSearching } from "../../../lib/rate-limits.ts";
 
 const courseRoutes: RoutePlugin = async (app, options) => {
   const ctx = createCoursesContext(options);
@@ -89,6 +90,9 @@ const courseRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/courses",
     {
+      config: {
+        rateLimit: perAccountWhenSearching(60, "1 minute", ["search"]),
+      },
       schema: {
         operationId: "listCourses",
         tags: ["Courses"],
