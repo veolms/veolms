@@ -12,6 +12,12 @@ export {
   withFreshHeadingIds,
   type NoteHeading,
 } from "./doc.ts";
+export {
+  checkNoteDoc,
+  type NoteDocCheck,
+  type NoteDocProblem,
+} from "./checkNoteDoc.ts";
+export { cutText, noteMarkdownDigest } from "./markdownDigest.ts";
 export { notionColor } from "./notion/colors.ts";
 export {
   columnWidths,
