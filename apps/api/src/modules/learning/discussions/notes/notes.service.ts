@@ -1,10 +1,14 @@
 import crypto from "node:crypto";
+import { Readable } from "node:stream";
 import type { Database, DatabaseExecutor } from "@veolms/database";
 import type { Transaction } from "kysely";
 import type {
   CourseNotesOverviewResponse,
+  ImportLearnerNoteImageRequest,
+  ImportLearnerNoteImageResponse,
   LearningNote,
   LearningNotesListResponse,
+  LearningThreadAttachmentSummary,
   LessonNoteDoc,
   LessonNotesOverviewItem,
   ListLearningNotesQuery,
@@ -35,6 +39,7 @@ import {
 import { getAttachmentDimensionFields } from "../shared/discussion-attachment-metadata.ts";
 import { getCdnDeliveryUrl } from "../../../../services/cdn-delivery.ts";
 import { createDiscussionRepository } from "../shared/discussion.repository.ts";
+import type { AttachmentsService } from "../attachments/attachments.service.ts";
 import type {
   NoteAttachmentRow,
   NoteRow,
@@ -45,6 +50,7 @@ import {
   noteEmptyError,
   parseLearnerNoteDoc,
 } from "./note-doc.ts";
+import { importLearnerNoteImage } from "./notes.image-import.ts";
 
 type NoteAttachmentItem = NoteAttachmentRow;
 
@@ -235,15 +241,85 @@ export interface NotesService {
     noteId: string,
     actor: DiscussionActor,
   ): Promise<void>;
+
+  /**
+   * A picture of a Notion paste into a note, for a learner who may write
+   * notes in the lesson (refused before anything is fetched otherwise):
+   * SVG as text, any other picture stored as the learner's upload through
+   * the discussion uploads (their quota, storage space and file types).
+   */
+  importImage(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    input: ImportLearnerNoteImageRequest,
+  ): Promise<ImportLearnerNoteImageResponse>;
+}
+
+/** What only `importImage` uses; the lesson feed's notes service has none. */
+export interface NotesServiceDeps {
+  attachments?: Pick<AttachmentsService, "processUpload">;
+  /** Replaced in tests; the network otherwise. */
+  fetch?: typeof fetch;
 }
 
 export function createNotesService(
   notesRepo: NotesRepository,
   storage?: S3StorageService,
+  deps: NotesServiceDeps = {},
 ): NotesService {
   const courseAccess = createDiscussionAccess();
   const outbox = createDiscussionOutbox();
   const discussionRepo = createDiscussionRepository();
+
+  /** An attachment as a note response shows it, its address signed. */
+  function presentNoteAttachment(
+    row: NoteAttachmentRow,
+  ): LearningThreadAttachmentSummary {
+    return {
+      id: row.id,
+      kind: row.kind,
+      fileName: row.file_name,
+      fileUrl: storage
+        ? getCdnDeliveryUrl(storage, row.storage_key).url
+        : row.file_url,
+      mimeType: row.mime_type,
+      fileSize: Number(row.file_size || 0),
+      ...getAttachmentDimensionFields(row.metadata),
+    };
+  }
+
+  /**
+   * The caller may write notes in this lesson: the course exists, they take
+   * part in it and may open it, it has notes turned on, and the lesson is
+   * one of its live lessons.
+   */
+  async function assertCanWriteNoteIn(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    courseId: string,
+    lessonId: string,
+  ): Promise<void> {
+    const course = await discussionRepo.findCourseId(db, courseId);
+
+    if (!course) {
+      throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
+    }
+
+    await courseAccess.assertCanParticipateInCourse(db, actor, courseId);
+    await courseAccess.assertCanAccessCourse(db, actor, courseId);
+    await courseAccess.assertNotesEnabled(db, courseId);
+
+    // Not under a lesson that has been removed (see threads.service.ts).
+    const lesson = await discussionRepo.findActiveLessonCourseId(db, lessonId);
+
+    if (!lesson || lesson.course_id !== courseId) {
+      throw httpError(
+        400,
+        "INVALID_LESSON",
+        "Lesson does not belong to this course",
+      );
+    }
+  }
 
   function mapNoteRow(
     row: NoteRow,
@@ -273,17 +349,7 @@ export function createNotesService(
       isLiked,
       isBookmarked,
       isOwn,
-      attachments: attachments.map((a) => ({
-        id: a.id,
-        kind: a.kind,
-        fileName: a.file_name,
-        fileUrl: storage
-          ? getCdnDeliveryUrl(storage, a.storage_key).url
-          : a.file_url,
-        mimeType: a.mime_type,
-        fileSize: Number(a.file_size || 0),
-        ...getAttachmentDimensionFields(a.metadata),
-      })),
+      attachments: attachments.map(presentNoteAttachment),
       createdAt:
         row.createdAt instanceof Date
           ? row.createdAt.toISOString()
@@ -349,37 +415,12 @@ export function createNotesService(
       const academyId = await resolveAcademyId(db);
 
       // Validate course and lesson hierarchy
-      const course = await discussionRepo.findCourseId(db, input.courseId);
-
-      if (!course) {
-        throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
-      }
-
-      await courseAccess.assertCanParticipateInCourse(
+      await assertCanWriteNoteIn(
         db,
         { userId: input.userId, roles: input.roles },
         input.courseId,
-      );
-      await courseAccess.assertCanAccessCourse(
-        db,
-        { userId: input.userId, roles: input.roles },
-        input.courseId,
-      );
-      await courseAccess.assertNotesEnabled(db, input.courseId);
-
-      // Not under a lesson that has been removed (see threads.service.ts).
-      const lesson = await discussionRepo.findActiveLessonCourseId(
-        db,
         input.lessonId,
       );
-
-      if (!lesson || lesson.course_id !== input.courseId) {
-        throw httpError(
-          400,
-          "INVALID_LESSON",
-          "Lesson does not belong to this course",
-        );
-      }
 
       const id = crypto.randomUUID();
       const visibility = input.visibility ?? "private";
@@ -780,6 +821,42 @@ export function createNotesService(
       }
       await courseAccess.assertCanParticipateInCourse(db, actor, note.courseId);
       await notesRepo.deleteNote(db, noteId);
+    },
+
+    async importImage(db, actor, input) {
+      const { attachments } = deps;
+      if (!attachments) {
+        throw new Error("This notes service cannot store uploads.");
+      }
+      // Before anything is fetched: a learner who may not write notes here
+      // never makes the server reach Notion.
+      await assertCanWriteNoteIn(db, actor, input.courseId, input.lessonId);
+
+      return importLearnerNoteImage(input, {
+        fetch: deps.fetch ?? globalThis.fetch,
+        storeAttachment: async (image) => {
+          const uploaded = await attachments.processUpload(
+            db,
+            actor,
+            { courseId: input.courseId, lessonId: input.lessonId },
+            {
+              filename: image.filename,
+              mimetype: image.contentType,
+              stream: Readable.from([image.bytes]),
+              isTruncated: () => false,
+            },
+          );
+          const row = await notesRepo.findReadyAttachment(db, uploaded.id);
+          if (!row) {
+            throw httpError(
+              500,
+              "UPLOAD_FAILED",
+              "Failed to retrieve the stored picture",
+            );
+          }
+          return presentNoteAttachment(row);
+        },
+      });
     },
   };
 }

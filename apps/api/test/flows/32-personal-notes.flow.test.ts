@@ -3,13 +3,15 @@
  * API: a note posted as a document comes back with its Markdown digest and
  * its words, a document too large, hostile or empty is refused before it
  * is stored, a note keeps the format it was written in, who may read a
- * private or a shared one, and a mention in a shared note's document
- * reaches the person named.
+ * private or a shared one, a mention in a shared note's document
+ * reaches the person named, and a picture brought in from Notion becomes
+ * the learner's own upload (Notion itself is replaced; nothing else is).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type {
+  ImportLearnerNoteImageResponse,
   LearningNote,
   LessonDiscussionsListResponse,
 } from "@veolms/contracts";
@@ -193,6 +195,39 @@ function targetOf(attachmentId: string) {
     .where("id", "=", attachmentId)
     .executeTakeFirstOrThrow();
 }
+
+/** Every upload stored for the learner, whatever the API answered. */
+function uploadsOf(ownerId: string) {
+  return flow.database
+    .selectFrom("learning_attachments")
+    .select("id")
+    .where("owner_id", "=", ownerId)
+    .execute();
+}
+
+/**
+ * Notion, as the API meets it while `run` runs: every address the API
+ * fetches is answered by `answer`. (The flow client injects its requests;
+ * it never fetches.)
+ */
+async function withNotion<T>(
+  answer: (url: string) => Response,
+  run: () => Promise<T>,
+): Promise<T> {
+  const network = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) =>
+    answer(String(input))) as typeof fetch;
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = network;
+  }
+}
+
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(64, 1),
+]);
 
 const course = await createCourse(flow, {
   pricing: "free",
@@ -496,6 +531,110 @@ await test("an edit that would pass 20 pictures and files is refused and changes
     }),
   );
   assert.equal(swapped.attachments.length, 20);
+});
+
+await test("import-image refuses an address that is not Notion's, and anyone outside the course", async () => {
+  const a = await enrolledLearner(course, "notesimport");
+  const outsider = await signedUpLearner(flow, "notesimportout");
+  const body = {
+    ...where,
+    blockId: crypto.randomUUID(),
+    source: "https://evil.example/x.png",
+  };
+  assert.equal(
+    (await a.client.post("/v1/notes/import-image", body)).status,
+    400,
+  );
+  assert.deepEqual(await uploadsOf(a.userId), []);
+  const icon = {
+    ...where,
+    blockId: crypto.randomUUID(),
+    source: "https://www.notion.so/icons/compass_blue.svg",
+  };
+  assert.equal(
+    (await outsider.client.post("/v1/notes/import-image", icon)).status,
+    403,
+  );
+  assert.equal(
+    (await flow.visitor().post("/v1/notes/import-image", icon)).status,
+    401,
+  );
+  // The outsider is refused before anything is fetched: Notion is never asked.
+  const fetched: string[] = [];
+  const refused = await withNotion(
+    (url) => (
+      fetched.push(url),
+      new Response(SVG, { headers: { "content-type": "image/svg+xml" } })
+    ),
+    () => outsider.client.post("/v1/notes/import-image", icon),
+  );
+  assert.equal(refused.status, 403);
+  assert.deepEqual(fetched, []);
+});
+
+await test("import-image keeps a Notion picture as the learner's upload, and an SVG as text", async () => {
+  const a = await enrolledLearner(course, "notesimportpng");
+  const picture = {
+    ...where,
+    blockId: crypto.randomUUID(),
+    source: "attachment:cb1e59f1-7d3a-40b6-b3af-732fa85e7f80:leaves.png",
+  };
+  const response = await withNotion(
+    () => new Response(PNG, { headers: { "content-type": "image/png" } }),
+    () =>
+      a.client.post<ImportLearnerNoteImageResponse>(
+        "/v1/notes/import-image",
+        picture,
+      ),
+  );
+  assert.equal(response.headers["cache-control"], "private, no-store");
+  const imported = ok(response);
+  assert.ok(imported.kind === "media", "the picture is stored");
+  assert.equal(imported.attachment.id, imported.mediaId);
+  assert.equal(imported.attachment.mimeType, "image/png");
+  assert.equal(imported.attachment.fileSize, PNG.length);
+  assert.deepEqual(await uploadsOf(a.userId), [{ id: imported.mediaId }]);
+  // It is the learner's own ready upload, so a note may show it.
+  const note = ok(
+    await createNote(a, {
+      ...where,
+      doc: doc(image({ mediaId: imported.mediaId, alt: "Leaves" })),
+    }),
+    201,
+  );
+  assert.deepEqual(
+    note.attachments.map((x) => x.id),
+    [imported.mediaId],
+  );
+
+  const icon = {
+    ...where,
+    blockId: crypto.randomUUID(),
+    source: "https://www.notion.so/icons/compass_blue.svg",
+  };
+  assert.deepEqual(
+    ok(
+      await withNotion(
+        () =>
+          new Response(SVG, { headers: { "content-type": "image/svg+xml" } }),
+        () => a.client.post("/v1/notes/import-image", icon),
+      ),
+    ),
+    { kind: "svg", svg: SVG },
+  );
+  // Said to be a PNG, but is not one: refused, and nothing more is stored.
+  failsWith(
+    await withNotion(
+      () =>
+        new Response("<html></html>", {
+          headers: { "content-type": "image/png" },
+        }),
+      () => a.client.post("/v1/notes/import-image", picture),
+    ),
+    422,
+    "NOTION_IMAGE_NOT_SUPPORTED",
+  );
+  assert.deepEqual(await uploadsOf(a.userId), [{ id: imported.mediaId }]);
 });
 
 await flow.close();

@@ -131,7 +131,8 @@ const linkUrlSchema = z
   .string()
   .max(2048)
   .refine(isAllowedNoteLink, "Links must be http, https or mailto addresses");
-const svgSchema = z
+/** SVG text a note may hold (`isNoteSvg`), shown only as a `data:` image. */
+export const noteSvgSchema = z
   .string()
   .refine(isNoteSvg, "Pictures must be SVG text of at most 150,000 characters");
 
@@ -338,7 +339,7 @@ const calloutIconSchema: z.ZodType<NoteCalloutIcon> = z.union([
     .string()
     .min(1)
     .refine((value) => Array.from(value).length <= 8, "An icon is one emoji"),
-  z.strictObject({ svg: svgSchema }),
+  z.strictObject({ svg: noteSvgSchema }),
   z.null(),
 ]);
 
@@ -436,7 +437,7 @@ const blockSchemas = [
     .strictObject({
       type: z.literal("image"),
       mediaId: z.uuid().optional(),
-      svg: svgSchema.optional(),
+      svg: noteSvgSchema.optional(),
       alt: z.string().max(500),
       caption: inlineContentSchema,
       width: z.number().min(0.1).max(1),
@@ -613,7 +614,7 @@ export type ImportNotionImageRequest = z.infer<
 >;
 
 export const importNotionImageResponseSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("svg"), svg: svgSchema }),
+  z.object({ kind: z.literal("svg"), svg: noteSvgSchema }),
   z.object({ kind: z.literal("media"), mediaId: z.uuid() }),
 ]);
 export type ImportNotionImageResponse = z.infer<

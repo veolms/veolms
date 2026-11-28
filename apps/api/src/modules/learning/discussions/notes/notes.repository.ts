@@ -230,6 +230,12 @@ export interface NotesRepository {
     noteId: string,
   ): Promise<void>;
 
+  /** One upload, if it is ready, as a note response shows it. */
+  findReadyAttachment(
+    db: DatabaseExecutor,
+    attachmentId: string,
+  ): Promise<NoteAttachmentRow | null>;
+
   /** Ready attachments of one note, in upload order. */
   listReadyNoteAttachments(
     db: DatabaseExecutor,
@@ -571,6 +577,25 @@ export function createNotesRepository(): NotesRepository {
         .where("id", "in", [...attachmentIds])
         .where("target_id", "=", noteId)
         .execute();
+    },
+
+    async findReadyAttachment(db, attachmentId) {
+      const row = await db
+        .selectFrom("learning_attachments")
+        .select([
+          "id",
+          "kind",
+          "file_name",
+          "storage_key",
+          "file_url",
+          "mime_type",
+          "file_size",
+          "metadata",
+        ])
+        .where("id", "=", attachmentId)
+        .where("status", "=", "ready")
+        .executeTakeFirst();
+      return row ?? null;
     },
 
     async listReadyNoteAttachments(db, noteId) {

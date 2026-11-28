@@ -19,6 +19,13 @@ export * from "./course/overview-visibility.ts";
 export * from "./curriculum/curriculum.service.ts";
 export * from "./curriculum/curriculum.controller.ts";
 
+// Lesson notes: a Notion picture fetched for a paste (learners' notes too)
+export {
+  importNotionImage,
+  type NotionImageImportDeps,
+  type StoredNotionImage,
+} from "./notes/lesson-notes.image-import.ts";
+
 // Configuration
 export * from "./configuration/configuration.service.ts";
 export * from "./configuration/configuration.controller.ts";

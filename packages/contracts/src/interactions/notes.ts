@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { lessonNoteDocSchema } from "../course/lesson-notes.ts";
+import {
+  importNotionImageRequestSchema,
+  lessonNoteDocSchema,
+  noteSvgSchema,
+} from "../course/lesson-notes.ts";
 import {
   discussionVisibilitySchema,
   learningThreadAttachmentSummarySchema,
@@ -122,6 +126,41 @@ export const updateLearningNoteRequestSchema =
   });
 export type UpdateLearningNoteRequest = z.infer<
   typeof updateLearningNoteRequestSchema
+>;
+
+/**
+ * A picture of a Notion paste into a learner's note, from one of the three
+ * Notion sources the owner's import accepts, for a lesson of a course the
+ * learner may write notes in.
+ */
+export const importLearnerNoteImageRequestSchema =
+  importNotionImageRequestSchema.extend({
+    courseId: z.uuid(),
+    lessonId: z.uuid(),
+  });
+export type ImportLearnerNoteImageRequest = z.infer<
+  typeof importLearnerNoteImageRequestSchema
+>;
+
+/**
+ * SVG as text, for the note's document to hold; any other picture stored
+ * as the learner's upload, named in the document by `mediaId` (the
+ * attachment's id). The owner's answer (`ImportNotionImageResponse`) with
+ * the attachment added.
+ */
+export const importLearnerNoteImageResponseSchema = z.discriminatedUnion(
+  "kind",
+  [
+    z.object({ kind: z.literal("svg"), svg: noteSvgSchema }),
+    z.object({
+      kind: z.literal("media"),
+      mediaId: z.uuid(),
+      attachment: learningThreadAttachmentSummarySchema,
+    }),
+  ],
+);
+export type ImportLearnerNoteImageResponse = z.infer<
+  typeof importLearnerNoteImageResponseSchema
 >;
 
 export const listLearningNotesQuerySchema = z.object({
