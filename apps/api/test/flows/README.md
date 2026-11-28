@@ -29,7 +29,7 @@ app does; nothing is mocked inside the API.
 | `27-certificates.flow.test.ts`                      | Certificates: unlock kept, claim once, PDF, public check, revoke, names                                                                            |
 | `28-certificate-designs.flow.test.ts`               | Certificate designs: upload checks, layout, one finalised, preview                                                                                 |
 | `29-certificate-automation.flow.test.ts`            | Certificates: 95% default, issued and emailed automatically, by hand, signature                                                                    |
-| `30-quiz-categories-and-answer-limits.flow.test.ts` | Quiz question stars, categories and written-answer limits: counted in characters, too short/long, submit anyway, deadline, old versions, republish |
+| `34-quiz-categories-and-answer-limits.flow.test.ts` | Quiz question stars, categories and written-answer limits: counted in characters, too short/long, submit anyway, deadline, old versions, republish |
 
 ## Running them
 
