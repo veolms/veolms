@@ -12,6 +12,7 @@ import { jsonResponse } from "../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createAuthContext } from "../shared/auth.context.ts";
 import { createSetupController } from "./setup.controller.ts";
+import { perAddress } from "../../../lib/rate-limits.ts";
 
 const setupRoutes: RoutePlugin = async (app, options) => {
   const context = createAuthContext(options);
@@ -80,6 +81,7 @@ const setupRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/academy",
     {
+      config: { rateLimit: perAddress(5, "1 minute") },
       schema: {
         operationId: "setupAcademy",
         tags: ["Auth"],
@@ -103,6 +105,7 @@ const setupRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/setup/finish",
     {
+      config: { rateLimit: perAddress(5, "1 minute") },
       schema: {
         operationId: "finalizeSetup",
         tags: ["Auth"],

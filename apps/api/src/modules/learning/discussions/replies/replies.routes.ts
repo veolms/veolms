@@ -17,6 +17,7 @@ import { createThreadsRepository } from "../threads/threads.repository.ts";
 import { createRepliesController } from "./replies.controller.ts";
 import { createRepliesRepository } from "./replies.repository.ts";
 import { createRepliesService } from "./replies.service.ts";
+import { perAccount } from "../../../../lib/rate-limits.ts";
 
 const repliesRoutes: RoutePlugin = async (app, options) => {
   const permissions = createDiscussionPermissions(options);
@@ -60,6 +61,7 @@ const repliesRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/threads/:threadId/replies",
     {
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "createLearningReply",
@@ -83,6 +85,7 @@ const repliesRoutes: RoutePlugin = async (app, options) => {
   app.patch(
     "/replies/:replyId",
     {
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "updateLearningReply",
@@ -105,6 +108,7 @@ const repliesRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/replies/:replyId",
     {
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "deleteLearningReply",
@@ -126,6 +130,7 @@ const repliesRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/replies/:replyId/accept",
     {
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "acceptLearningReply",

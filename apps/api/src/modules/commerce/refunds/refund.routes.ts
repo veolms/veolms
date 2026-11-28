@@ -16,6 +16,7 @@ import { createRefundService } from "./refund.service.ts";
 import { createRefundController } from "./refund.controller.ts";
 import { createRefundRequestService } from "./refund-request.service.ts";
 import { createRefundRequestController } from "./refund-request.controller.ts";
+import { perAccount } from "../../../lib/rate-limits.ts";
 
 const refundRoutes: RoutePlugin = async (app, options) => {
   const ctx = createCommerceContext(options);
@@ -108,6 +109,7 @@ const refundRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/orders/:orderId/refund-requests",
     {
+      config: { rateLimit: perAccount(5, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "submitStudentRefundRequest",

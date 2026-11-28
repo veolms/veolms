@@ -5,9 +5,18 @@ import type {
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
+import { httpError } from "../../lib/errors.ts";
 import type { LinksService } from "./links.service.ts";
+import { isVisitReportTrusted, VISIT_KEY_HEADER } from "./links.visit-key.ts";
 
-export function createLinksController({ service }: { service: LinksService }) {
+export function createLinksController({
+  service,
+  visitKey,
+}: {
+  service: LinksService;
+  /** SHORT_LINKS_VISIT_KEY; without one every visit report is counted. */
+  visitKey?: string | undefined;
+}) {
   return {
     async list() {
       return { links: await service.list() };
@@ -54,7 +63,18 @@ export function createLinksController({ service }: { service: LinksService }) {
       return { link };
     },
 
+    /**
+     * A visit the website Worker has answered. The address is public, so
+     * the Worker proves itself with the key it shares with the API.
+     */
     async visit(request: FastifyRequest<{ Body: { id: string } }>) {
+      if (!isVisitReportTrusted(request.headers[VISIT_KEY_HEADER], visitKey)) {
+        throw httpError(
+          403,
+          "LINK_VISIT_NOT_ALLOWED",
+          "Visits are reported by the website only.",
+        );
+      }
       await service.recordVisit(request.body.id);
       return { counted: true as const };
     },

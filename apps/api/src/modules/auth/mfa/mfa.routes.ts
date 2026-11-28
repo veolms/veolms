@@ -18,6 +18,7 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { acceptTextJsonBody } from "../../../lib/text-json-body.ts";
 import { createAuthContext } from "../shared/auth.context.ts";
 import { createMfaController } from "./mfa.controller.ts";
+import { perAccount } from "../../../lib/rate-limits.ts";
 
 const mfaRoutes: RoutePlugin = async (app, options) => {
   const context = createAuthContext(options);
@@ -26,6 +27,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/totp/setup",
     {
+      config: { rateLimit: perAccount(10, "1 minute") },
       schema: {
         operationId: "setupTotp",
         tags: ["Auth"],
@@ -48,6 +50,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/totp/enable",
     {
+      config: { rateLimit: perAccount(10, "1 minute") },
       schema: {
         operationId: "enableTotp",
         tags: ["Auth"],
@@ -105,6 +108,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/auth/totp",
     {
+      config: { rateLimit: perAccount(10, "1 minute") },
       schema: {
         operationId: "disableTotp",
         tags: ["Auth"],
@@ -129,6 +133,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/auth/passkey",
     {
+      config: { rateLimit: perAccount(10, "1 minute") },
       schema: {
         operationId: "deletePasskeys",
         tags: ["Auth"],
@@ -185,6 +190,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/passkey/register/options",
     {
+      config: { rateLimit: perAccount(20, "1 minute") },
       schema: {
         operationId: "getPasskeyRegisterOptions",
         tags: ["Auth"],
@@ -210,6 +216,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/passkey/register/verify",
     {
+      config: { rateLimit: perAccount(20, "1 minute") },
       schema: {
         operationId: "verifyPasskeyRegister",
         tags: ["Auth"],
@@ -236,6 +243,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/passkey/login/options",
     {
+      config: { rateLimit: perAccount(20, "1 minute") },
       // Sign-in requests may arrive as text/plain (no CORS preflight).
       preValidation: acceptTextJsonBody,
       schema: {

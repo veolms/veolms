@@ -45,7 +45,8 @@ export function createCorsMatcher(config: ServerConfig): CorsMatcher {
     ) {
       return true;
     }
-    if (config.NODE_ENV === "production") return false;
+    // Private-network and localhost pages are for development only.
+    if (config.PRODUCTION_DEPLOYMENT) return false;
 
     try {
       const url = new URL(origin);
