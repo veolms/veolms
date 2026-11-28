@@ -1,6 +1,12 @@
-import type {
-  CreateQuizQuestionRequest,
-  QuizQuestionType,
+import {
+  DEFAULT_ANSWER_LIMITS,
+  QUIZ_TEXT_RESPONSE_MAX_LENGTH,
+  quizAnswerLimitsSchema,
+  type CreateQuizQuestionRequest,
+  quizQuestionCategorySchema,
+  type QuizAnswerLimits,
+  type QuizQuestionCategory,
+  type QuizQuestionType,
 } from "@veolms/contracts";
 
 export interface QuizBuilderOptionDraft {
@@ -17,6 +23,12 @@ export interface QuizBuilderQuestionDraft {
   position: number;
   explanation: string;
   options: QuizBuilderOptionDraft[];
+  /** 1 to 5 stars; null or missing when the question is not rated. */
+  importance?: number | null;
+  /** The question's category; null or missing when it has none. */
+  category?: QuizQuestionCategory | null;
+  /** A short answer's length limits; null or missing until it is edited. */
+  answerLimits?: QuizAnswerLimits | null;
 }
 
 export interface QuizBuilderAssignmentDraft {
@@ -64,6 +76,27 @@ function asNonNegativeNumber(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? value
     : fallback;
+}
+
+/** A stored importance: a whole number from 1 to 5, anything else unrated. */
+function asImportance(value: unknown): number | null {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 5
+    ? value
+    : null;
+}
+
+/** A stored category: one of the three, anything else none. */
+function asCategory(value: unknown): QuizQuestionCategory | null {
+  const parsed = quizQuestionCategorySchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+function asAnswerLimits(value: unknown): QuizAnswerLimits | null {
+  const parsed = quizAnswerLimitsSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export function browserDraftStorageKey({
@@ -135,6 +168,9 @@ export function parseQuizBuilderBrowserDraft(
             position,
             explanation: asText(rawQuestion.explanation),
             options,
+            importance: asImportance(rawQuestion.importance),
+            category: asCategory(rawQuestion.category),
+            answerLimits: asAnswerLimits(rawQuestion.answerLimits),
           },
         ];
       }),
@@ -149,7 +185,8 @@ export function parseQuizBuilderBrowserDraft(
             ? rawAssignment.timeLimitMinutes
             : 0,
         shuffleQuestions: rawAssignment.shuffleQuestions === true,
-        shuffleOptions: rawAssignment.shuffleOptions === true,
+        // On unless the draft turned it off.
+        shuffleOptions: rawAssignment.shuffleOptions !== false,
         availableFrom: asText(rawAssignment.availableFrom),
         availableUntil: asText(rawAssignment.availableUntil),
         feedbackMode,
@@ -179,16 +216,34 @@ export function sendableQuizOptions(
  * act on; null when nothing does. The server refuses a question with an
  * empty prompt or an empty option, and its own wording for that ("Too small:
  * expected string to have >=1 characters") names neither the question nor
- * the field.
+ * the field. A short answer's length limits are checked here too, so a
+ * minimum above the maximum is named before the server refuses it.
  */
 export function quizQuestionProblem(question: {
   questionType: QuizQuestionType;
   prompt: string;
   options: readonly QuizBuilderOptionDraft[];
+  answerLimits?: QuizAnswerLimits | null;
 }): string | null {
   if (!question.prompt.trim()) return "write the question";
-  // Nothing more to fill in: a short answer has no options.
-  if (question.questionType === "short_answer") return null;
+  // A short answer has no options; only its limits can still be wrong.
+  if (question.questionType === "short_answer") {
+    const limits = question.answerLimits;
+    if (!limits || quizAnswerLimitsSchema.safeParse(limits).success) {
+      return null;
+    }
+    if (limits.maxLength < 1) {
+      return "make the maximum at least 1 character";
+    }
+    if (limits.minLength > limits.maxLength) {
+      return "make the minimum no more than the maximum";
+    }
+    if (limits.maxLength > QUIZ_TEXT_RESPONSE_MAX_LENGTH) {
+      return "keep the maximum at 2000 characters or less";
+    }
+    // Only reachable with a value the editor's inputs do not produce.
+    return "use whole numbers of 0 or more for the limits";
+  }
   if (question.options.length === 0) return "add at least one option";
   if (question.options.some((option) => !option.text.trim())) {
     return "fill in or remove the empty option";
@@ -209,6 +264,13 @@ export function toCreateQuizQuestionRequest(
     points: question.points,
     position,
     explanation: question.explanation.trim() || null,
+    importance: question.importance ?? null,
+    category: question.category ?? null,
+    // Limits belong to a short answer only; the API refuses them on a
+    // choice question.
+    ...(question.questionType === "short_answer"
+      ? { answerLimits: question.answerLimits ?? DEFAULT_ANSWER_LIMITS }
+      : {}),
     options: sendableQuizOptions(question.questionType, question.options).map(
       (option, optionPosition) => ({
         text: option.text.trim(),

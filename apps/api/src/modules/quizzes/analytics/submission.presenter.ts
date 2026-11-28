@@ -4,6 +4,7 @@ import type {
   QuizResponseValue,
   QuizSubmission,
 } from "@veolms/contracts";
+import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
 
 interface SubmissionAttempt {
@@ -22,6 +23,9 @@ interface SubmissionQuestion {
   points: number;
   prompt?: string;
   explanation?: string | null;
+  importance?: number | null;
+  /** `configuration->'answerLimits'` as stored; read only for a short answer. */
+  answer_limits?: unknown;
 }
 interface SubmissionOption {
   id: string;
@@ -116,6 +120,10 @@ export function presentQuizSubmission(input: {
         .filter((option) => option.is_correct)
         .map((option) => option.id),
       textResponse,
+      answerLimits: shownAnswerLimits(
+        question.question_type,
+        question.answer_limits,
+      ),
     });
     const answered = hasQuizAnswer(response);
     return {
@@ -142,6 +150,7 @@ export function presentQuizSubmission(input: {
         isCorrect: option.is_correct,
         selected: selected.includes(option.id),
       })),
+      importance: question.importance ?? null,
     };
   });
 

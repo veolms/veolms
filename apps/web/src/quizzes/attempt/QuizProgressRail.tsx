@@ -1,3 +1,4 @@
+import { motion } from "motion/react";
 import { QUIZ_GUTTER } from "./QuizStage";
 
 interface QuizProgressRailProps {
@@ -71,7 +72,7 @@ export function QuizProgressRail({
                 title={`Question ${index + 1} · ${isAnswered ? "Answered" : "Not answered"}`}
                 // The bar is 4px; the button around it is 20px so it can be
                 // pressed with a finger.
-                className="group flex h-5 w-full cursor-pointer items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-default"
+                className="group relative flex h-5 w-full cursor-pointer items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-default"
               >
                 <span
                   className={`block w-full rounded-full transition-[height,background-color] duration-200 ease-out motion-reduce:transition-none ${
@@ -84,6 +85,15 @@ export function QuizProgressRail({
                         : "bg-[color-mix(in_srgb,var(--text)_13%,transparent)]"
                   } ${isAnswered && !isCurrent ? "opacity-70" : ""}`}
                 />
+                {/* One marker under the question on screen, which slides
+                    to the next one as the learner moves. */}
+                {isCurrent ? (
+                  <motion.span
+                    layoutId="quiz-rail-current"
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 mx-auto h-0.75 w-full max-w-3 rounded-full bg-(--accent-ink,var(--accent))"
+                  />
+                ) : null}
               </button>
             </li>
           );

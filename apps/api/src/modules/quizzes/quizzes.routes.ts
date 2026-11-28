@@ -17,6 +17,7 @@ import {
   quizHistoryResponseSchema,
   quizPricingPreviewResponseSchema,
   quizResultSchema,
+  submitQuizAttemptRequestSchema,
   quizAssignmentSchema,
   quizSchema,
   quizSubmissionQuerySchema,
@@ -472,6 +473,7 @@ const quizRoutes: RoutePlugin = async (app, options) => {
         operationId: "submitQuizAttempt",
         tags: ["Quizzes"],
         params: idParam("attemptId"),
+        body: submitQuizAttemptRequestSchema,
         response: {
           200: jsonResponse("Quiz submitted", quizResultSchema),
           ...errors,

@@ -1,5 +1,11 @@
-import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import type { LearnerQuizAttempt } from "@veolms/contracts";
+import type { Ref } from "react";
+import { motion } from "motion/react";
+import {
+  LEGACY_ANSWER_LIMITS,
+  type LearnerQuizAttempt,
+} from "@veolms/contracts";
+import { ImportanceStars } from "../ImportancePicker";
+import { CategoryChip } from "../QuestionCategory";
 import { QuizFormattedText } from "./QuizFormattedText";
 import { QUIZ_EYEBROW } from "./QuizStage";
 import { QuizWrittenAnswer } from "./QuizWrittenAnswer";
@@ -15,6 +21,8 @@ interface QuizQuestionViewProps {
   disabled?: boolean;
   onToggleOption: (optionId: string) => void;
   onTextChange: (value: string) => void;
+  /** The heading, for the panel to move the focus to (QuizAttemptPanel). */
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 const ANSWER_HINT: Record<QuizQuestion["questionType"], string> = {
@@ -23,6 +31,16 @@ const ANSWER_HINT: Record<QuizQuestion["questionType"], string> = {
   true_false: "True or false",
   short_answer: "Write your answer",
 };
+
+/** Options past the ninth have no key of their own. */
+const MAX_KEYED_OPTIONS = 9;
+
+/** How to answer a choice question from the keyboard (see QuizAttemptKeys). */
+function keyboardHint(optionCount: number) {
+  const keyed = Math.min(optionCount, MAX_KEYED_OPTIONS);
+  const lastLetter = String.fromCharCode(64 + keyed);
+  return `Press 1–${keyed} or A–${lastLetter} to choose · Enter for next · ← → to move`;
+}
 
 export function QuizQuestionView({
   question,
@@ -33,6 +51,7 @@ export function QuizQuestionView({
   disabled = false,
   onToggleOption,
   onTextChange,
+  headingRef,
 }: QuizQuestionViewProps) {
   const isMultiple = question.questionType === "multiple_choice";
   const promptId = `quiz-question-${question.id}`;
@@ -42,13 +61,22 @@ export function QuizQuestionView({
       <div className="flex items-baseline justify-between gap-3">
         {/* The heading of the question. The question text below can hold
             paragraphs, lists and code, which a heading cannot. */}
-        <h2 className={QUIZ_EYEBROW}>
+        {/* Focused from code only (tabIndex -1), never by Tab. */}
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className={`${QUIZ_EYEBROW} outline-none`}
+        >
           Question {index + 1}
           <span className="font-semibold opacity-70"> of {total}</span>
         </h2>
-        <p className="shrink-0 text-xs font-medium text-(--muted) tabular-nums">
-          {question.points} point{question.points === 1 ? "" : "s"}
-        </p>
+        <div className="flex shrink-0 items-center gap-2">
+          <ImportanceStars value={question.importance} />
+          <CategoryChip category={question.category} />
+          <p className="text-xs font-medium text-(--muted) tabular-nums">
+            {question.points} point{question.points === 1 ? "" : "s"}
+          </p>
+        </div>
       </div>
 
       {/* The question is what the learner came for, so it carries the
@@ -70,61 +98,88 @@ export function QuizQuestionView({
           questionId={question.id}
           labelledBy={promptId}
           value={textResponse}
+          answerLimits={question.answerLimits ?? LEGACY_ANSWER_LIMITS}
           disabled={disabled}
           onChange={onTextChange}
         />
       ) : (
-        <fieldset
-          disabled={disabled}
-          aria-labelledby={promptId}
-          // Two answers side by side read as the either-or they are.
-          className={`mt-5 grid gap-2.5 sm:mt-6 sm:gap-3 ${question.questionType === "true_false" ? "sm:grid-cols-2" : ""}`}
-        >
-          {question.options.map((option, optionIndex) => {
-            const isSelected = selectedOptionIds.includes(option.id);
-            return (
-              <label
-                key={option.id}
-                className={`group relative flex min-h-14 cursor-pointer items-center gap-3 rounded-[14px] px-3 py-2.5 ring-inset transition-[background-color,box-shadow] duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--accent) has-disabled:cursor-not-allowed has-disabled:opacity-60 sm:gap-3.5 sm:px-3.5 ${
-                  isSelected
-                    ? "bg-[color-mix(in_srgb,var(--accent)_13%,var(--card-surface,var(--surface)))] ring-2 ring-(--accent)"
-                    : "bg-(--card-surface-raised,var(--surface-strong)) ring-1 ring-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:bg-(--card-surface-hover,var(--hover)) hover:ring-[color-mix(in_srgb,var(--text)_16%,transparent)]"
-                }`}
-              >
-                <input
-                  type={isMultiple ? "checkbox" : "radio"}
-                  name={`question-${question.id}`}
-                  checked={isSelected}
-                  onChange={() => onToggleOption(option.id)}
-                  className="sr-only"
-                />
-                {/* One marker does both jobs: it names the option and shows
-                    whether it is chosen. Round for "pick one", square for
-                    "pick any", as a radio button and a checkbox are. */}
-                <span
-                  aria-hidden="true"
-                  className={`grid size-8 shrink-0 place-items-center text-[0.8125rem] font-bold transition-colors duration-150 ${isMultiple ? "rounded-[9px]" : "rounded-full"} ${
+        <>
+          <fieldset
+            disabled={disabled}
+            aria-labelledby={promptId}
+            // Two answers side by side read as the either-or they are.
+            className={`mt-5 grid gap-2.5 sm:mt-6 sm:gap-3 ${question.questionType === "true_false" ? "sm:grid-cols-2" : ""}`}
+          >
+            {question.options.map((option, optionIndex) => {
+              const isSelected = selectedOptionIds.includes(option.id);
+              return (
+                <motion.label
+                  key={option.id}
+                  // A press that gives a little and settles back.
+                  whileTap={disabled ? undefined : { scale: 0.98 }}
+                  className={`group relative flex min-h-14 cursor-pointer items-center gap-3 rounded-[14px] px-3 py-2.5 ring-inset transition-[background-color,box-shadow] duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--accent) has-disabled:cursor-not-allowed has-disabled:opacity-60 sm:gap-3.5 sm:px-3.5 ${
                     isSelected
-                      ? "bg-(--accent) text-(--on-accent)"
-                      : "bg-[color-mix(in_srgb,var(--text)_9%,transparent)] text-(--text-secondary) group-hover:bg-[color-mix(in_srgb,var(--text)_14%,transparent)] group-hover:text-(--text)"
+                      ? "bg-[color-mix(in_srgb,var(--accent)_13%,var(--card-surface,var(--surface)))] ring-2 ring-(--accent)"
+                      : "bg-(--card-surface-raised,var(--surface-strong)) ring-1 ring-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:bg-(--card-surface-hover,var(--hover)) hover:ring-[color-mix(in_srgb,var(--text)_16%,transparent)]"
                   }`}
                 >
-                  {String.fromCharCode(65 + optionIndex)}
-                </span>
-                <span className="min-w-0 flex-1 text-[0.9375rem] leading-snug font-medium wrap-break-word text-(--text)">
-                  {option.text}
-                </span>
-                {/* Colour alone does not carry the choice. */}
-                <Check
-                  size={18}
-                  weight="bold"
-                  aria-hidden="true"
-                  className={`shrink-0 text-(--accent-ink,var(--accent)) transition-opacity duration-150 ${isSelected ? "opacity-100" : "opacity-0"}`}
-                />
-              </label>
-            );
-          })}
-        </fieldset>
+                  <input
+                    type={isMultiple ? "checkbox" : "radio"}
+                    name={`question-${question.id}`}
+                    checked={isSelected}
+                    onChange={() => onToggleOption(option.id)}
+                    className="sr-only"
+                  />
+                  {/* One marker does both jobs: it names the option and shows
+                      whether it is chosen. Round for "pick one", square for
+                      "pick any", as a radio button and a checkbox are. */}
+                  <span
+                    aria-hidden="true"
+                    className={`grid size-8 shrink-0 place-items-center text-[0.8125rem] font-bold transition-colors duration-150 ${isMultiple ? "rounded-[9px]" : "rounded-full"} ${
+                      isSelected
+                        ? "bg-(--accent) text-(--on-accent)"
+                        : "bg-[color-mix(in_srgb,var(--text)_9%,transparent)] text-(--text-secondary) group-hover:bg-[color-mix(in_srgb,var(--text)_14%,transparent)] group-hover:text-(--text)"
+                    }`}
+                  >
+                    {String.fromCharCode(65 + optionIndex)}
+                  </span>
+                  <span className="min-w-0 flex-1 text-[0.9375rem] leading-snug font-medium wrap-break-word text-(--text)">
+                    {option.text}
+                  </span>
+                  {/* Colour alone does not carry the choice. The tick
+                      draws itself in when the option is chosen. */}
+                  <motion.svg
+                    viewBox="0 0 24 24"
+                    width={18}
+                    height={18}
+                    aria-hidden="true"
+                    className="shrink-0 text-(--accent-ink,var(--accent))"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2.75}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <motion.path
+                      d="M4.5 12.75 9.5 17.5 19.5 7"
+                      initial={false}
+                      animate={{
+                        pathLength: isSelected ? 1 : 0,
+                        opacity: isSelected ? 1 : 0,
+                      }}
+                    />
+                  </motion.svg>
+                </motion.label>
+              );
+            })}
+          </fieldset>
+          {question.options.length > 0 ? (
+            // For a keyboard; a touch screen has none to press.
+            <p className="mt-3 text-xs text-(--muted) pointer-coarse:hidden">
+              {keyboardHint(question.options.length)}
+            </p>
+          ) : null}
+        </>
       )}
     </div>
   );

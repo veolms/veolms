@@ -1,5 +1,8 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { SetQuizCoursePricingRequest } from "@veolms/contracts";
+import type {
+  SetQuizCoursePricingRequest,
+  SubmitQuizAttemptRequest,
+} from "@veolms/contracts";
 import type { AuthoringService } from "./authoring/authoring.service.ts";
 import type { AssignmentService } from "./assignments/assignment.service.ts";
 import type { AttemptService } from "./attempts/attempt.service.ts";
@@ -156,6 +159,11 @@ export function createQuizController({
         context(request).user.id,
         (request.params as { attemptId: string }).attemptId,
         context(request).user.roles,
+        {
+          allowIncomplete:
+            (request.body as SubmitQuizAttemptRequest)?.allowIncomplete ===
+            true,
+        },
       ),
     result: async (request: FastifyRequest) =>
       attempts.result(
