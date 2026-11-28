@@ -30,9 +30,16 @@ export const createDiscussionDraft = (markdown = ""): DiscussionDraft => ({
 export const createEmptyDiscussionDraft = (): DiscussionDraft =>
   createDiscussionDraft();
 
+/**
+ * Whether there is anything to post. A note written in the notes editor has
+ * something exactly when its digest does (the server refuses an empty
+ * digest as `NOTE_EMPTY`).
+ */
 export const hasDiscussionDraftContent = (draft: DiscussionDraft): boolean =>
-  Boolean(draft.plainText.trim()) ||
-  getDiscussionAttachmentCount(draft.markdown) > 0;
+  draft.noteDoc
+    ? draft.markdown.trim() !== ""
+    : Boolean(draft.plainText.trim()) ||
+      getDiscussionAttachmentCount(draft.markdown) > 0;
 
 export const getDiscussionAttachmentCount = (markdown: string): number =>
   Array.from(

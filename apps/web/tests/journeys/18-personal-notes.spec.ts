@@ -2,15 +2,28 @@
  * Personal notes written in the notes editor. A learner's note that holds a
  * lesson-notes document reads as it was written, with its headings,
  * callouts, toggles, contents links and pictures: on the lesson page, under
- * the video, and in the Discussions page's panel.
+ * the video, and in the Discussions page's panel. The composer's Note kind
+ * writes in that editor: a Notion page pasted there keeps its pictures,
+ * before and after it is posted, up to the 20 a note holds; a note the
+ * server refuses stays in the box; a note written before in Markdown keeps
+ * the Markdown box.
  *
- * The notes are staged through the test server as the notes editor posts
- * them (the editor itself is not typed into here). Notion and the CDN are
- * played by the test (`support/notion.ts`): the learner's uploaded picture
- * is answered with a 1×1 PNG, as the stand-in CDN serves only videos.
+ * Some notes are staged through the test server as the notes editor posts
+ * them. Notion and the CDN are played by the test (`support/notion.ts`):
+ * the learner's uploaded picture is answered with a 1×1 PNG, as the
+ * stand-in CDN serves only videos.
  */
-import { CONTROL_URL } from "./support/ports";
-import { serveUploadedPictures } from "./support/notion";
+import type { Page } from "@playwright/test";
+
+import { CONTROL_URL, PORTS, WEB_URL } from "./support/ports";
+import {
+  answerNoteImageImports,
+  notionBlock,
+  notionPayload,
+  pasteFromNotion,
+  richText,
+  serveUploadedPictures,
+} from "./support/notion";
 import {
   expect,
   openLesson,
@@ -30,13 +43,25 @@ async function callControl<T>(path: string, body: unknown): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** A learner's uploaded picture, as the API describes it. */
+interface UploadedPicture {
+  id: string;
+  kind: "image";
+  fileName: string;
+  fileUrl: string;
+  mimeType: string;
+  fileSize: number;
+  width: number;
+  height: number;
+}
+
 /** A picture the learner uploaded under lesson N (a 1×1 PNG). */
 function stageUpload(
   learner: TestLearner,
   course: TestCourse,
   lessonNumber: number,
 ) {
-  return callControl<{ id: string }>("/discussion-attachments", {
+  return callControl<UploadedPicture>("/discussion-attachments", {
     ownerId: learner.userId,
     courseId: course.id,
     lessonId: course.lessons[lessonNumber - 1]!.id,
@@ -122,6 +147,134 @@ const CONTENTS_NOTE = (words: string) => ({
   schemaVersion: 1,
   blocks: [{ type: "toc" }, steepingHeading, paragraph(words)],
 });
+
+// ------------------------------------------------------------ Notion's pages
+
+const POT_BLOCK = "5a1e0000-0000-4000-a000-0000000000a1";
+const PHOTO_BLOCK = "5a1e0000-0000-4000-a000-0000000000a2";
+const PICTURE_SVG = TEA_POT_SVG;
+
+/** A Notion picture block: its file in Notion, its caption the alt text. */
+const notionPicture = (id: string, fileName: string, caption: string) => {
+  const source = `attachment:cb1e59f1-7d3a-40b6-b3af-${id.slice(-12)}:${fileName}`;
+  return notionBlock("image", {
+    id,
+    properties: {
+      source: [[source]],
+      title: [[fileName]],
+      caption: richText(caption),
+    },
+    format: { display_source: source, block_alignment: "left" },
+  });
+};
+
+/** A made-up Notion page: a heading, text, a callout, an SVG and a photo. */
+const TEA_PAGE = notionPayload([
+  notionBlock("sub_header", {
+    properties: { title: richText("Steeping basics") },
+  }),
+  notionBlock("text", {
+    properties: { title: richText("Always use fresh water for tea.") },
+  }),
+  notionBlock("callout", {
+    properties: { title: richText("Never boil green tea leaves") },
+    format: { page_icon: "💡", block_color: "yellow_background" },
+  }),
+  notionPicture(POT_BLOCK, "tea-pot.svg", "A small tea pot"),
+  notionPicture(PHOTO_BLOCK, "leaves.png", "A photo of the leaves"),
+]);
+
+/** A page of 21 photos, one more than a note holds. */
+const PHOTO_BLOCKS = Array.from(
+  { length: 21 },
+  (_, index) =>
+    `5a1e0000-0000-4000-b000-${String(index + 1).padStart(12, "0")}`,
+);
+const TWENTY_ONE_PHOTOS_PAGE = notionPayload(
+  PHOTO_BLOCKS.map((id, index) =>
+    notionPicture(id, `photo-${index + 1}.png`, `Photo ${index + 1}`),
+  ),
+);
+
+/** A heading and one paragraph, no pictures. */
+const SHORT_PAGE = notionPayload([
+  notionBlock("sub_header", {
+    properties: { title: richText("Steeping basics") },
+  }),
+  notionBlock("text", {
+    properties: { title: richText("Warm the pot first.") },
+  }),
+]);
+
+/**
+ * The import route's answer for a photo: the learner's upload, at an
+ * address the stand-in CDN (`serveUploadedPictures`) answers, as the API
+ * gives a signed CDN address for it.
+ */
+const imported = (photo: UploadedPicture) => ({
+  kind: "media",
+  mediaId: photo.id,
+  attachment: {
+    ...photo,
+    fileUrl: `http://127.0.0.1:${PORTS.cdn}/protected/discussion-uploads/${photo.id}.png`,
+  },
+});
+
+// ---------------------------------------------------------------- the composer
+
+/** Opens the lesson's composer and picks Note as what is posted. */
+async function chooseNote(page: Page) {
+  await page
+    .getByRole("button", { name: "Open discussion composer" })
+    .click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Post options" }).click();
+  await page.getByRole("radio", { name: /Note/u }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("radio", { name: /Note/u })).toHaveCount(0);
+}
+
+/**
+ * The API refuses the next note posted (`POST /v1/notes`, its CORS
+ * preflight answered here too) with `status`, `code` and `message`, in its
+ * error envelope. Every later request goes through.
+ */
+async function refuseNextNote(
+  page: Page,
+  status: number,
+  code: string,
+  message: string,
+) {
+  let refused = false;
+  await page.route("**/v1/notes", async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (refused || (method !== "POST" && method !== "OPTIONS")) {
+      await route.fallback();
+      return;
+    }
+    const cors = {
+      "Access-Control-Allow-Origin": WEB_URL,
+      "Access-Control-Allow-Credentials": "true",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers":
+        request.headers()["access-control-request-headers"] ?? "*",
+    };
+    if (method === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    refused = true;
+    await route.fulfill({
+      status,
+      headers: { ...cors, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        success: false,
+        statusCode: status,
+        error: { code, message },
+      }),
+    });
+  });
+}
 
 // ------------------------------------------------------------------ journeys
 
@@ -221,4 +374,180 @@ test("contents links in two notes lead to each note's own heading", async ({
     .getByRole("heading", { name: "Steeping basics" })
     .evaluateAll((headings) => headings.map((heading) => `#${heading.id}`));
   expect(headingAddresses.sort()).toEqual([first, second].sort());
+});
+
+test("a learner pastes a Notion page into a note, posts it and still sees its pictures after a reload", async ({
+  page,
+  academy,
+}) => {
+  // The lesson page's first build, the notes editor's chunk, two reloads.
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Tea pasting",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_paste");
+  await academy.giveCourse(learner, course);
+  const photo = await stageUpload(learner, course, 1);
+  const asked = await answerNoteImageImports(page, {
+    [POT_BLOCK]: { kind: "svg", svg: PICTURE_SVG },
+    [PHOTO_BLOCK]: imported(photo),
+  });
+  await serveUploadedPictures(page);
+
+  await openLesson(page, course, 1);
+  await chooseNote(page);
+  await pasteFromNotion(page, "Write a note", TEA_PAGE);
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Pasted / }),
+  ).toHaveText(/2 pictures added\.$/u, { timeout: 60_000 });
+  expect(asked).toHaveLength(2);
+
+  // A reload before posting brings the page back, pictures and all.
+  await page.reload();
+  await chooseNote(page);
+  const editor = page.getByRole("textbox", { name: "Write a note" });
+  await expect(
+    editor.getByRole("heading", { name: "Steeping basics" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(
+    editor.getByRole("img", { name: "A photo of the leaves" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Post note" }).click();
+  for (const pass of ["posted", "reloaded"]) {
+    if (pass === "reloaded") await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Steeping basics" }),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("Never boil green tea leaves")).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: "A small tea pot" }),
+    ).toBeVisible();
+    const photoImage = page.getByRole("img", { name: "A photo of the leaves" });
+    await photoImage.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        photoImage.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+    await expect(page.getByText("<aside>")).toHaveCount(0);
+  }
+});
+
+test("a note written before keeps opening in the Markdown box", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  const course = await academy.createCourse({
+    title: "Tea Markdown",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_markdown");
+  await academy.giveCourse(learner, course);
+  await stageNote(learner, course, 1, {
+    visibility: "private",
+    content: "Plain **bold** words",
+  });
+
+  await openLesson(page, course, 1);
+  await expect(page.getByText("Plain bold words")).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name: "Edit note" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit note" });
+  await expect(editor).toContainText("Plain **bold** words");
+
+  // "and more " goes in before "words", the line's last word.
+  await editor.click();
+  await page.keyboard.press("End");
+  for (let step = 0; step < "words".length; step += 1) {
+    await page.keyboard.press("ArrowLeft");
+  }
+  await page.keyboard.type("and more ");
+  await expect(editor).toContainText("Plain **bold** and more words");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Plain bold and more words")).toBeVisible();
+});
+
+test("a page with more pictures than a note holds still posts", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Tea photos",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_photos");
+  await academy.giveCourse(learner, course);
+  const photos = await Promise.all(
+    Array.from({ length: 21 }, () => stageUpload(learner, course, 1)),
+  );
+  const asked = await answerNoteImageImports(
+    page,
+    Object.fromEntries(
+      photos.map((photo, index) => [PHOTO_BLOCKS[index]!, imported(photo)]),
+    ),
+  );
+  await serveUploadedPictures(page);
+
+  await openLesson(page, course, 1);
+  await chooseNote(page);
+  await pasteFromNotion(page, "Write a note", TWENTY_ONE_PHOTOS_PAGE);
+  const report = page.getByRole("status").filter({ hasText: /^Pasted / });
+  await expect(report).toContainText(
+    "20 pictures added. 1 picture could not be fetched.",
+    { timeout: 60_000 },
+  );
+  await expect(report).toContainText("A note holds 20 pictures other than SVG");
+  expect(asked).toHaveLength(20);
+
+  await page.getByRole("button", { name: "Post note" }).click();
+  await expect(page.getByText("Re-add this image: Photo 21")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByRole("img", { name: /^Photo \d+$/u })).toHaveCount(20);
+});
+
+test("a note the server refuses stays in the box with the reason", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  const course = await academy.createCourse({
+    title: "Tea refusals",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_refused");
+  await academy.giveCourse(learner, course);
+  await refuseNextNote(
+    page,
+    413,
+    "NOTES_TOO_LARGE",
+    "A note can be up to 500 KB. Use fewer or smaller pictures, or split it into two notes.",
+  );
+
+  await openLesson(page, course, 1);
+  await chooseNote(page);
+  await pasteFromNotion(page, "Write a note", SHORT_PAGE);
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Pasted / }),
+  ).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Post note" }).click();
+  await expect(page.getByText("A note can be up to 500 KB.")).toBeVisible();
+
+  // What was written is back in the box.
+  await chooseNote(page);
+  await expect(
+    page
+      .getByRole("textbox", { name: "Write a note" })
+      .getByRole("heading", { name: "Steeping basics" }),
+  ).toBeVisible();
 });

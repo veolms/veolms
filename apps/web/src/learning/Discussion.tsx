@@ -47,11 +47,16 @@ import type {
 } from "./discussion/discussionTypes";
 import {
   DEFAULT_CAPABILITIES,
-  DISCUSSION_COMMENT_CHARACTER_LIMIT,
-  COMMENT_LENGTH_NOTICE,
+  draftTooLongNotice,
   initialDraft,
-  countCharacters,
+  initialNoteDocDraft,
+  isDraftTooLong,
+  noteRefusalNotice,
 } from "./discussion/discussionConstants";
+import {
+  createEmptyNoteDocDraft,
+  isStoredNoteDocDraft,
+} from "./note-doc/noteDocDraft";
 import { scheduleWarmUp } from "../lib/scheduleWarmUp";
 export {
   threadEntriesShareIdentity,
@@ -1066,6 +1071,13 @@ function DiscussionInner({
     initialDraft,
     isStoredDiscussionDraft,
   );
+  // A note is written in the notes editor, in a draft of its own: switching
+  // between Note and the other kinds converts neither.
+  const [noteDraft, setNoteDraft] = useSessionStorageState<DiscussionDraft>(
+    `${storageBase}-note-doc-draft-v1`,
+    initialNoteDocDraft,
+    isStoredNoteDocDraft,
+  );
   const [composerAttachments, setComposerAttachments] = useState<
     LocalComposerAttachment[]
   >([]);
@@ -1083,11 +1095,15 @@ function DiscussionInner({
   );
 
   const draftRef = useRef(draft);
+  const noteDraftRef = useRef(noteDraft);
   const isMountedRef = useRef(false);
 
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+  useEffect(() => {
+    noteDraftRef.current = noteDraft;
+  }, [noteDraft]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -1107,6 +1123,18 @@ function DiscussionInner({
     submittedDraft: DiscussionDraft,
     submittedAttachments: readonly LocalComposerAttachment[],
   ) => {
+    if (submittedDraft.noteDoc) {
+      if (
+        !isMountedRef.current ||
+        hasDiscussionDraftContent(noteDraftRef.current)
+      ) {
+        return;
+      }
+      noteDraftRef.current = submittedDraft;
+      setNoteDraft(submittedDraft);
+      setDraftRestoreToken((current) => current + 1);
+      return;
+    }
     if (
       !isMountedRef.current ||
       hasDiscussionDraftContent(draftRef.current) ||
@@ -1170,15 +1198,18 @@ function DiscussionInner({
   // with "Request more space" rather than as a passing toast.
   const [storageRefusal, setStorageRefusal] =
     useState<ReturnType<typeof storageRefusalOf>>(null);
-  const activeDraft = editingEntry?.draft ?? draft;
   const activeEntryKind = editingEntry?.entryKind ?? entryKind;
+  const activeDraft =
+    editingEntry?.draft ?? (activeEntryKind === "note" ? noteDraft : draft);
   const activeVisibility = editingEntry?.visibility ?? visibility;
   const draftAttachmentCount = getDiscussionAttachmentCount(
     activeDraft.markdown,
   );
   const draftHasContent = hasDiscussionDraftContent(activeDraft);
-  const draftIsTooLong =
-    countCharacters(activeDraft.plainText) > DISCUSSION_COMMENT_CHARACTER_LIMIT;
+  const draftIsTooLong = useMemo(
+    () => isDraftTooLong(activeDraft),
+    [activeDraft],
+  );
   const canSubmitDraft =
     canParticipate &&
     draftHasContent &&
@@ -1861,7 +1892,7 @@ function DiscussionInner({
     onLocallyAccepted?: () => void,
   ): Promise<boolean> => {
     if (draftIsTooLong) {
-      setNotice(COMMENT_LENGTH_NOTICE);
+      setNotice(draftTooLongNotice(activeDraft));
       return false;
     }
 
@@ -1891,23 +1922,27 @@ function DiscussionInner({
           setNotice("This note is already being updated.");
           return false;
         }
+        // A note written in the notes editor is sent as its document; its
+        // digest stands in as `content` until the server answers.
+        const doc = activeDraft.noteDoc;
         const baseline = {
           content: note?.content?.markdown ?? note?.text ?? "",
           plainText: note?.content?.plainText ?? note?.text ?? "",
           visibility: note?.visibility,
+          ...(doc ? { doc: note?.content?.noteDoc ?? null } : {}),
         };
         const optimistic = {
           content: activeDraft.markdown,
           plainText: activeDraft.plainText,
           visibility: activeVisibility,
+          ...(doc ? { doc } : {}),
         };
         try {
           const request = updateNoteMutation.mutateAsync({
             noteId: noteServerId,
-            payload: {
-              content: activeDraft.markdown,
-              visibility: activeVisibility,
-            },
+            payload: doc
+              ? { doc, visibility: activeVisibility }
+              : { content: activeDraft.markdown, visibility: activeVisibility },
             __optimistic: {
               clientId: noteClientId,
               serverId: noteServerId,
@@ -1921,31 +1956,50 @@ function DiscussionInner({
           await request;
           return true;
         } catch (error) {
-          setNotice("Failed to update note. Please try again.");
+          setNotice(
+            noteRefusalNotice(error) ??
+              "Failed to update note. Please try again.",
+          );
           return false;
         }
       }
 
-      const localAttachments = [...composerAttachments];
-      const notePayload = {
-        courseId,
-        lessonId,
-        content: activeDraft.markdown,
-        visibility: activeVisibility,
-        ...(localAttachments.length > 0
-          ? {
-              __clientId: createClientEntityId("note"),
-              __localAttachments: localAttachments,
-            }
-          : {}),
-      } as const;
+      // A note from the notes editor carries its pictures in its document:
+      // the server links them, and they show at once from the draft's
+      // attachments. Files attached by hand belong to Markdown notes.
+      const noteDoc = activeDraft.noteDoc;
+      const localAttachments = noteDoc ? [] : [...composerAttachments];
+      const notePayload = noteDoc
+        ? {
+            courseId,
+            lessonId,
+            doc: noteDoc,
+            visibility: activeVisibility,
+            __attachments: [...(activeDraft.noteAttachments ?? [])],
+          }
+        : ({
+            courseId,
+            lessonId,
+            content: activeDraft.markdown,
+            visibility: activeVisibility,
+            ...(localAttachments.length > 0
+              ? {
+                  __clientId: createClientEntityId("note"),
+                  __localAttachments: localAttachments,
+                }
+              : {}),
+          } as const);
 
       const submittedDraft = activeDraft;
 
       try {
         const request = createNoteMutation.mutateAsync(notePayload);
-        setDraft(createEmptyDiscussionDraft());
-        setComposerAttachments([]);
+        if (noteDoc) {
+          setNoteDraft(createEmptyNoteDocDraft());
+        } else {
+          setDraft(createEmptyDiscussionDraft());
+          setComposerAttachments([]);
+        }
         setNotice("");
         onLocallyAccepted?.();
         await request;
@@ -1958,7 +2012,9 @@ function DiscussionInner({
           setStorageRefusal(refusal);
         } else {
           setCreationToast({
-            message: "Couldn't save your note. Please try again.",
+            message:
+              noteRefusalNotice(error) ??
+              "Couldn't save your note. Please try again.",
             type: "error",
           });
         }
@@ -2740,15 +2796,12 @@ function DiscussionInner({
                 setEditingEntry((current) =>
                   current ? { ...current, draft: value } : current,
                 );
+              } else if (activeEntryKind === "note") {
+                setNoteDraft(value);
               } else {
                 setDraft(value);
               }
-              setNotice(
-                countCharacters(value.plainText) >
-                  DISCUSSION_COMMENT_CHARACTER_LIMIT
-                  ? COMMENT_LENGTH_NOTICE
-                  : "",
-              );
+              setNotice(isDraftTooLong(value) ? draftTooLongNotice(value) : "");
             }}
             onEntryKindChange={(value) => {
               if (editingEntry) return;
@@ -2818,6 +2871,7 @@ function DiscussionInner({
             }
             onDeleteFailure={setNotice}
             courseId={courseId}
+            lessonId={lessonId}
           />
         </SearchHighlightProvider>
         {threadPanelMounted ? (

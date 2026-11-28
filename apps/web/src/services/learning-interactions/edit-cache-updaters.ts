@@ -21,6 +21,7 @@ type CacheEntity = {
   content?: string;
   plainText?: string;
   visibility?: string;
+  doc?: unknown;
 };
 
 function matchesEntity(
@@ -47,6 +48,9 @@ export function applyOptimisticEditFields<T extends CacheEntity>(
   }
   if ("visibility" in fields) {
     (next as CacheEntity).visibility = fields.visibility;
+  }
+  if ("doc" in fields) {
+    (next as CacheEntity).doc = fields.doc;
   }
   return next;
 }

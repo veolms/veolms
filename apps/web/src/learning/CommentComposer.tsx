@@ -15,6 +15,7 @@ import {
 import type { DiscussionFormattingState } from "./discussion-editor/commands";
 import type { InteractionCapabilities } from "./discussionFeed";
 import { AttachmentComposerPreview } from "./discussion-attachments";
+import { NoteDocEditorLazy } from "./note-doc/NoteDocEditorLazy";
 import {
   revokeLocalAttachmentPreview,
   type LocalComposerAttachment,
@@ -38,6 +39,7 @@ interface CommentComposerProps {
   onSubmit: (onLocallyAccepted?: () => void) => Promise<boolean> | void;
   onClose: () => void;
   courseId?: string;
+  lessonId?: string;
   autoFocus?: boolean;
   presentation?: "inline" | "drawer";
   avatar?: string | null;
@@ -61,10 +63,18 @@ export function CommentComposer({
   onSubmit,
   onClose,
   courseId,
+  lessonId,
   autoFocus = false,
   presentation = "inline",
   avatar,
 }: CommentComposerProps) {
+  // A new note, or one written there before, is written in the notes
+  // editor; an old Markdown note keeps the Markdown box.
+  const writesNoteDoc =
+    entryKind === "note" && (!editing || Boolean(draft.noteDoc));
+  // While a Notion paste brings its pictures in, nothing is posted.
+  const [noteEditorBusy, setNoteEditorBusy] = useState(false);
+  const postBlocked = writesNoteDoc && noteEditorBusy;
   const [editorController, setEditorController] =
     useState<DiscussionEditorController | null>(null);
   const [editorResetToken, setEditorResetToken] = useState(0);
@@ -124,7 +134,7 @@ export function CommentComposer({
   // The button and Enter post the same way; with nothing written, neither
   // does anything.
   const post = () => {
-    if (!canSubmit || isSubmitting) return;
+    if (!canSubmit || isSubmitting || postBlocked) return;
     setMenuOpen(false);
     void onSubmit(resetAfterLocalSubmit);
   };
@@ -155,33 +165,47 @@ export function CommentComposer({
         <div
           className={`relative ${presentation === "drawer" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : ""}`}
         >
-          <DiscussionEditor
-            documentId={documentId}
-            resetToken={editorResetToken}
-            value={draft}
-            label={getEditorLabel(entryKind, editing)}
-            placeholderText={
-              capabilities && !capabilities.allowComments
-                ? capabilities.allowQa && !capabilities.allowNotes
-                  ? "Ask a question…"
-                  : !capabilities.allowQa && capabilities.allowNotes
-                    ? "Write a note…"
-                    : "Write something…"
-                : "Write something…"
-            }
-            invalid={invalid}
-            autoFocus={autoFocus}
-            className={presentation === "drawer" ? "min-h-full" : "min-h-34"}
-            courseId={courseId}
-            mentionsEnabled={entryKind !== "note"}
-            onChange={onDraftChange}
-            onControllerChange={setEditorController}
-            onFormattingStateChange={setFormattingState}
-            onAttachmentError={setAttachmentError}
-            onAttachmentSelected={handleAttachmentSelected}
-            onSubmitShortcut={post}
-          />
-          {presentation !== "drawer" && (
+          {writesNoteDoc ? (
+            <NoteDocEditorLazy
+              key={`${documentId}:${editorResetToken}`}
+              courseId={courseId ?? ""}
+              lessonId={lessonId ?? ""}
+              initialDraft={draft}
+              label={getEditorLabel(entryKind, editing)}
+              autoFocus={autoFocus}
+              onChange={onDraftChange}
+              onBusyChange={setNoteEditorBusy}
+              onSubmitShortcut={post}
+            />
+          ) : (
+            <DiscussionEditor
+              documentId={documentId}
+              resetToken={editorResetToken}
+              value={draft}
+              label={getEditorLabel(entryKind, editing)}
+              placeholderText={
+                capabilities && !capabilities.allowComments
+                  ? capabilities.allowQa && !capabilities.allowNotes
+                    ? "Ask a question…"
+                    : !capabilities.allowQa && capabilities.allowNotes
+                      ? "Write a note…"
+                      : "Write something…"
+                  : "Write something…"
+              }
+              invalid={invalid}
+              autoFocus={autoFocus}
+              className={presentation === "drawer" ? "min-h-full" : "min-h-34"}
+              courseId={courseId}
+              mentionsEnabled={entryKind !== "note"}
+              onChange={onDraftChange}
+              onControllerChange={setEditorController}
+              onFormattingStateChange={setFormattingState}
+              onAttachmentError={setAttachmentError}
+              onAttachmentSelected={handleAttachmentSelected}
+              onSubmitShortcut={post}
+            />
+          )}
+          {presentation !== "drawer" && !writesNoteDoc && (
             <AttachmentComposerPreview
               attachments={effectiveAttachments}
               onRemove={handleRemoveAttachment}
@@ -194,7 +218,7 @@ export function CommentComposer({
           )}
         </div>
 
-        {presentation === "drawer" && (
+        {presentation === "drawer" && !writesNoteDoc && (
           <AttachmentComposerPreview
             attachments={effectiveAttachments}
             onRemove={handleRemoveAttachment}
@@ -207,7 +231,10 @@ export function CommentComposer({
           className="flex shrink-0 items-center gap-1.5 bg-[color-mix(in_srgb,var(--surface)_84%,transparent)] px-2.5 py-2.5 shadow-[inset_0_1px_0_color-mix(in_srgb,var(--text)_8%,transparent)] sm:gap-2 sm:px-3"
         >
           <DiscussionAvatar src={avatar} viewer className="size-9 sm:size-10" />
-          {editorController ? (
+          {writesNoteDoc ? (
+            // The notes editor has its own tools, above what is written.
+            <span aria-hidden="true" className="min-w-0 flex-1" />
+          ) : editorController ? (
             <CommentFormattingToolbar
               editor={editorController}
               formattingState={formattingState}
@@ -226,7 +253,7 @@ export function CommentComposer({
             </>
           )}
           {/* Where there is a keyboard, and once there is something to post. */}
-          {canSubmit ? (
+          {canSubmit && !writesNoteDoc ? (
             <span className="hidden shrink-0 items-center gap-1 text-xs whitespace-nowrap text-(--muted) xl:inline-flex pointer-coarse:hidden!">
               <KeyReturn size={14} aria-hidden="true" />
               Enter to post · Shift + Enter for a new line
@@ -237,7 +264,7 @@ export function CommentComposer({
             visibility={visibility}
             capabilities={capabilities}
             editing={editing}
-            disabled={!canSubmit}
+            disabled={!canSubmit || postBlocked}
             submitting={isSubmitting}
             menuOpen={menuOpen}
             onMenuOpenChange={setMenuOpen}

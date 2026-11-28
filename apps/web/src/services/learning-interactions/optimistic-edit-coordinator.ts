@@ -1,3 +1,4 @@
+import type { LessonNoteDoc } from "@veolms/contracts";
 import { authStore } from "../../store/auth.store";
 
 export type OptimisticEditKind = "thread" | "reply" | "note";
@@ -6,6 +7,8 @@ export interface OptimisticEditFields {
   content?: string;
   plainText?: string;
   visibility?: string;
+  /** A note written in the notes editor (`content` is then its digest). */
+  doc?: LessonNoteDoc | null;
 }
 
 export interface OptimisticEditRecord {
@@ -65,6 +68,11 @@ export function getOptimisticEditFields(
       ? { visibility: entity.visibility }
       : fallback.visibility !== undefined
         ? { visibility: fallback.visibility }
+        : {}),
+    ...(typeof entity.doc === "object"
+      ? { doc: entity.doc as LessonNoteDoc | null }
+      : "doc" in fallback
+        ? { doc: fallback.doc }
         : {}),
   };
 }
