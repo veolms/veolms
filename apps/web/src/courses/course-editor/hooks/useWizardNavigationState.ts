@@ -16,6 +16,10 @@ import {
 } from "react-router";
 import { getCourseEditorPath } from "../../courseEditorRouting";
 import {
+  confirmLeavingLessonNotes,
+  hasUnsavedLessonNotes,
+} from "../../../store/unsavedLessonNotes";
+import {
   getNumberShortcutIndex,
   isEditingShortcutTarget,
 } from "../../../keyboardShortcuts";
@@ -117,16 +121,35 @@ export function useWizardNavigationState({
   const [mountedLessonEditorIds, setMountedLessonEditorIds] = useState<
     string[]
   >([]);
-  const [editingLessonTarget, setEditingLessonTarget] = useState<{
+  const [editingLessonTarget, setEditingLessonTargetNow] = useState<{
     sectionId: string;
     lessonId: string;
   } | null>(null);
+  const editingLessonTargetRef = useRef(editingLessonTarget);
+  editingLessonTargetRef.current = editingLessonTarget;
+  // Closing the open lesson, or opening another, closes its notes editor:
+  // unsaved notes are asked about first (the editor cannot see this).
+  const setEditingLessonTarget = useCallback<
+    Dispatch<SetStateAction<{ sectionId: string; lessonId: string } | null>>
+  >((next) => {
+    const current = editingLessonTargetRef.current;
+    const target = typeof next === "function" ? next(current) : next;
+    if (
+      current &&
+      current.lessonId !== target?.lessonId &&
+      !confirmLeavingLessonNotes([current.lessonId])
+    ) {
+      return;
+    }
+    editingLessonTargetRef.current = target;
+    setEditingLessonTargetNow(target);
+  }, []);
   const previousEditorRouteIdentityRef = useRef(editorRouteIdentity);
 
   // Automatically reset lesson editor if navigating away from curriculum step
   useEffect(() => {
     if (activeStep !== "curriculum") {
-      setEditingLessonTarget(null);
+      setEditingLessonTargetNow(null);
     }
   }, [activeStep]);
 
@@ -140,7 +163,20 @@ export function useWizardNavigationState({
         ...previous.filter((mountedLessonId) => mountedLessonId !== lessonId),
         lessonId,
       ];
-      return next.slice(-3);
+      // Only the last three opened stay mounted, but never one whose notes
+      // are not saved: closing it would lose them.
+      let extra = next.length - 3;
+      return next.filter((mountedLessonId) => {
+        if (
+          extra <= 0 ||
+          mountedLessonId === lessonId ||
+          hasUnsavedLessonNotes([mountedLessonId])
+        ) {
+          return true;
+        }
+        extra -= 1;
+        return false;
+      });
     });
   }, []);
 
@@ -366,7 +402,7 @@ export function useWizardNavigationState({
     }
     previousEditorRouteIdentityRef.current = editorRouteIdentity;
     setActiveStep(initialStep);
-    setEditingLessonTarget(null);
+    setEditingLessonTargetNow(null);
   }, [editorRouteIdentity, initialStep]);
   return {
     navigate,

@@ -29,7 +29,7 @@ export {
   type ResolvedNoteImage,
 } from "./notion/resolveNoteImages.ts";
 export { fromDoc } from "./tiptap/fromDoc.ts";
-export { toDoc } from "./tiptap/toDoc.ts";
+export { toDoc, toDocWithChanges } from "./tiptap/toDoc.ts";
 export {
   TIPTAP_MARK,
   TIPTAP_NODE,

@@ -1,8 +1,10 @@
 import {
   isAllowedNoteLink,
+  isNoteSvg,
   NOTE_COLORS,
   NOTE_EMBED_PROVIDERS,
   NOTE_GAPS,
+  noteBlockSchema,
   noteHeadingIdSchema,
   type LessonNoteDoc,
   type NoteBlock,
@@ -26,6 +28,16 @@ import {
   type TiptapMark,
   type TiptapNode,
 } from "./types.ts";
+
+/** Longest link the note keeps (the contract's limit). */
+const MAX_LINK_LENGTH = 2048;
+/** Longest equation the note keeps. */
+const MAX_LATEX_LENGTH = 10_000;
+/** Longest run of text in one piece of note text. */
+const MAX_TEXT_LENGTH = 100_000;
+
+/** What was changed so the note could be saved: one entry, in words, a change. */
+type Changes = string[];
 
 // ---------------------------------------------------------------------------
 // Attributes, read defensively: the editor writes defaults as null.
@@ -58,10 +70,24 @@ function inlineAttr(node: TiptapNode, key: string): NoteInline[] {
   return Array.isArray(value) ? (value as NoteInline[]) : [];
 }
 
+/** A callout icon the note holds: one emoji, an SVG, or none. */
+function isCalloutIcon(value: unknown): value is NoteCalloutIcon {
+  if (value === null) return true;
+  if (typeof value === "string") {
+    return value.length > 0 && Array.from(value).length <= 8;
+  }
+  return (
+    typeof value === "object" &&
+    Object.keys(value).length === 1 &&
+    typeof (value as { svg?: unknown }).svg === "string" &&
+    isNoteSvg((value as { svg: string }).svg)
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Inline text
 
-function noteMark(value: TiptapMark): NoteMark | null {
+function noteMark(value: TiptapMark, changes?: Changes): NoteMark | null {
   switch (value.type) {
     case M.bold:
     case M.italic:
@@ -71,6 +97,10 @@ function noteMark(value: TiptapMark): NoteMark | null {
       return { type: value.type };
     case M.link: {
       const href = stringAttr(value, "href");
+      if (href.length > MAX_LINK_LENGTH) {
+        changes?.push("a link that is too long (its words are kept)");
+        return null;
+      }
       return isAllowedNoteLink(href) ? { type: "link", href } : null;
     }
     case M.textColor:
@@ -82,6 +112,10 @@ function noteMark(value: TiptapMark): NoteMark | null {
     }
     case M.inlineMath: {
       const latex = stringAttr(value, "latex");
+      if (latex.length > MAX_LATEX_LENGTH) {
+        changes?.push("an equation that is too long (kept as text)");
+        return null;
+      }
       return latex ? { type: "inlineMath", latex } : null;
     }
     default:
@@ -94,7 +128,10 @@ function sameMarks(a: NoteInline, b: NoteInline): boolean {
 }
 
 /** Text nodes and line breaks as note text; neighbours alike are joined. */
-function inline(nodes: readonly TiptapNode[] | undefined): NoteInline[] {
+function inline(
+  nodes: readonly TiptapNode[] | undefined,
+  changes?: Changes,
+): NoteInline[] {
   const result: NoteInline[] = [];
   for (const node of nodes ?? []) {
     let segment: NoteInline;
@@ -102,7 +139,7 @@ function inline(nodes: readonly TiptapNode[] | undefined): NoteInline[] {
       segment = { type: "text", text: "\n" };
     } else if (node.type === N.text && node.text) {
       const marks = (node.marks ?? [])
-        .map(noteMark)
+        .map((mark) => noteMark(mark, changes))
         .filter((value): value is NoteMark => value !== null)
         .slice(0, 8);
       segment = marks.length
@@ -115,7 +152,42 @@ function inline(nodes: readonly TiptapNode[] | undefined): NoteInline[] {
     if (last && sameMarks(last, segment)) last.text += segment.text;
     else result.push(segment);
   }
-  return result;
+  // One piece of note text holds at most 100,000 characters.
+  return result.flatMap((segment) => splitText(segment.text, segment.marks));
+}
+
+function splitText(text: string, marks?: NoteMark[]): NoteInline[] {
+  const pieces: NoteInline[] = [];
+  for (let start = 0; start < text.length; start += MAX_TEXT_LENGTH) {
+    const piece = text.slice(start, start + MAX_TEXT_LENGTH);
+    pieces.push(
+      marks
+        ? { type: "text", text: piece, marks }
+        : { type: "text", text: piece },
+    );
+  }
+  return pieces;
+}
+
+/** Plain words as a paragraph (or nothing, when there are none). */
+function textParagraph(text: string): NoteBlock[] {
+  return text ? [{ type: "paragraph", content: splitText(text) }] : [];
+}
+
+/** The words of an editor node and everything in it, a block a line. */
+function nodeLines(node: TiptapNode): string[] {
+  if (node.type === N.text) return [node.text ?? ""];
+  if (node.type === N.hardBreak) return ["\n"];
+  const children = node.content ?? [];
+  if (
+    children.every(
+      (child) => child.type === N.text || child.type === N.hardBreak,
+    )
+  ) {
+    const line = children.flatMap(nodeLines).join("");
+    return line ? [line] : [];
+  }
+  return children.flatMap(nodeLines);
 }
 
 // ---------------------------------------------------------------------------
@@ -134,14 +206,102 @@ function bodyBlocks(nodes: readonly TiptapNode[]): TiptapNode[] {
   return nodes.length === 1 && isBlankParagraph(nodes[0]) ? [] : [...nodes];
 }
 
-/** A node's own text (its first paragraph) and the blocks after it. */
-function leadAndRest(nodes: readonly TiptapNode[] | undefined): {
+/** A block without what is nested in it, to check the block's own fields. */
+function shallow(block: NoteBlock): NoteBlock {
+  switch (block.type) {
+    case "heading":
+    case "quote":
+      return block.children ? { ...block, children: [] } : block;
+    case "toggle":
+    case "callout":
+      return { ...block, children: [] };
+    case "bulletList":
+    case "orderedList":
+    case "todoList":
+      return {
+        ...block,
+        items: block.items.map(({ children: _children, ...item }) => item),
+      };
+    case "columns":
+      return {
+        ...block,
+        columns: block.columns.map((column) => ({ ...column, children: [] })),
+      };
+    default:
+      return block;
+  }
+}
+
+const plain = (content: readonly NoteInline[]) =>
+  content.map((segment) => segment.text).join("");
+
+/**
+ * A block the note refuses, as plain paragraphs: its words, then the
+ * blocks that were inside it (already checked on their own).
+ */
+function fallback(block: NoteBlock): NoteBlock[] {
+  switch (block.type) {
+    case "paragraph":
+      return textParagraph(plain(block.content));
+    case "heading":
+    case "quote":
+      return [
+        ...textParagraph(plain(block.content)),
+        ...(block.children ?? []),
+      ];
+    case "toggle":
+      return [...textParagraph(plain(block.summary)), ...block.children];
+    case "callout":
+      return [...textParagraph(plain(block.content)), ...block.children];
+    case "bulletList":
+    case "orderedList":
+    case "todoList":
+      return block.items.flatMap((item) => [
+        ...textParagraph(plain(item.content)),
+        ...(item.children ?? []),
+      ]);
+    case "code":
+      return textParagraph(block.code);
+    case "table":
+      return block.rows.flatMap((row) =>
+        textParagraph(row.cells.map((cell) => plain(cell.content)).join("\t")),
+      );
+    case "columns":
+      return block.columns.flatMap((column) => column.children);
+    case "image":
+      return textParagraph(block.alt);
+    case "embed":
+      return textParagraph(block.url);
+    case "bookmark":
+      return textParagraph(block.title || block.url);
+    case "math":
+      return textParagraph(block.latex);
+    default:
+      return [];
+  }
+}
+
+const CHANGE_WORDS: Partial<Record<NoteBlock["type"], string>> = {
+  image: "a picture with no usable file",
+  embed: "an embed from an address notes cannot show",
+  bookmark: "a bookmark without a usable address",
+  math: "an empty equation",
+  code: "a code block longer than 200,000 characters",
+  table: "a table too large for notes",
+  columns: "more than 5 columns",
+};
+
+/** A heading, list or other block's own text and the blocks after it. */
+function leadAndRest(
+  nodes: readonly TiptapNode[] | undefined,
+  changes?: Changes,
+): {
   content: NoteInline[];
   rest: TiptapNode[];
 } {
   const [first, ...rest] = nodes ?? [];
   if (first?.type === N.paragraph)
-    return { content: inline(first.content), rest };
+    return { content: inline(first.content, changes), rest };
   return { content: [], rest: first ? [first, ...rest] : [] };
 }
 
@@ -149,6 +309,8 @@ class Converter {
   /** Heading ids already in the document; their first heading keeps them. */
   private readonly taken = new Set<string>();
   private readonly used = new Set<string>();
+  /** What had to change for the note to be saved. */
+  readonly changes: Changes = [];
 
   constructor(root: TiptapNode) {
     const visit = (node: TiptapNode) => {
@@ -160,6 +322,10 @@ class Converter {
       node.content?.forEach(visit);
     };
     visit(root);
+  }
+
+  private inline(nodes: readonly TiptapNode[] | undefined): NoteInline[] {
+    return inline(nodes, this.changes);
   }
 
   private headingId(node: TiptapNode, content: NoteInline[]): string {
@@ -177,7 +343,7 @@ class Converter {
   }
 
   private heading(node: TiptapNode): NoteHeadingBlock {
-    const content = inline(node.content);
+    const content = this.inline(node.content);
     const level = attr(node, "level");
     const color = colorAttr(node);
     return {
@@ -196,7 +362,7 @@ class Converter {
   }
 
   private listItem(node: TiptapNode): NoteListItem {
-    const { content, rest } = leadAndRest(node.content);
+    const { content, rest } = leadAndRest(node.content, this.changes);
     const checked = attr(node, "checked");
     const color = colorAttr(node);
     return {
@@ -223,25 +389,45 @@ class Converter {
     const summaryIsBlock = first && first.type !== N.toggleSummary;
     return {
       type: "toggle",
-      summary: summaryIsBlock ? [] : inline(first?.content),
+      summary: summaryIsBlock ? [] : this.inline(first?.content),
       open: open === true,
       children: this.blocks(summaryIsBlock ? [first, ...rest] : rest),
       ...(color ? { color } : {}),
     };
   }
 
+  /**
+   * A cell's text. A cell holds lines of text in the note; a list or other
+   * block pasted into one keeps its words, a block a line, and is reported.
+   */
+  private cellContent(cell: TiptapNode): NoteInline[] {
+    const content: NoteInline[] = [];
+    let reported = false;
+    (cell.content ?? []).forEach((child, index) => {
+      if (index > 0) content.push({ type: "text", text: "\n" });
+      if (child.type === N.paragraph) {
+        content.push(...this.inline(child.content));
+        return;
+      }
+      if (!reported) {
+        this.changes.push(
+          "a list or block inside a table cell (kept as lines of text)",
+        );
+        reported = true;
+      }
+      const lines = nodeLines(child).join("\n");
+      if (lines) content.push({ type: "text", text: lines });
+    });
+    return inline(content.map(toTextNode));
+  }
+
   private table(node: TiptapNode): NoteBlock | null {
     const rows: NoteTableRow[] = (node.content ?? [])
       .filter((row) => row.type === N.tableRow)
       .map((row) => ({
-        cells: (row.content ?? []).map((cell) => {
-          const content: NoteInline[] = [];
-          (cell.content ?? []).forEach((child, index) => {
-            if (index > 0) content.push({ type: "text", text: "\n" });
-            content.push(...inline(child.content));
-          });
-          return { content: inline(content.map(toTextNode)) };
-        }),
+        cells: (row.content ?? []).map((cell) => ({
+          content: this.cellContent(cell),
+        })),
       }))
       .filter((row) => row.cells.length > 0);
     if (!rows.length) return null;
@@ -270,7 +456,9 @@ class Converter {
     const valid =
       Array.isArray(stored) &&
       stored.length === columns.length &&
-      stored.every((width) => typeof width === "number" && width > 0) &&
+      stored.every(
+        (width) => typeof width === "number" && width > 0 && width < 1,
+      ) &&
       Math.abs(
         stored.reduce((sum: number, width: number) => sum + width, 0) - 1,
       ) <= 0.001;
@@ -297,13 +485,34 @@ class Converter {
       type: "image",
       ...(typeof mediaId === "string" && mediaId ? { mediaId } : {}),
       ...(typeof svg === "string" && svg ? { svg } : {}),
-      alt: stringAttr(node, "alt"),
+      alt: stringAttr(node, "alt").slice(0, 500),
       caption: inlineAttr(node, "caption"),
       width:
         Number.isFinite(width) && width > 0
           ? Math.min(1, Math.max(0.1, width))
           : 1,
       align: align === "left" || align === "right" ? align : "center",
+    };
+  }
+
+  private callout(node: TiptapNode): NoteBlock {
+    const lead = attr(node, "lead") === true;
+    const { content, rest } = lead
+      ? leadAndRest(node.content, this.changes)
+      : { content: [], rest: bodyBlocks(node.content ?? []) };
+    let icon = attr(node, "icon");
+    if (!isCalloutIcon(icon)) {
+      // The callout stays; only the icon it cannot show goes.
+      this.changes.push("a callout icon that is not one emoji or an SVG");
+      icon = null;
+    }
+    return {
+      type: "callout",
+      icon: icon as NoteCalloutIcon,
+      color: colorAttr(node) ?? "gray_background",
+      gap: gapAttr(node, 8),
+      content,
+      children: this.blocks(rest),
     };
   }
 
@@ -314,7 +523,7 @@ class Converter {
         return [
           {
             type: "paragraph",
-            content: inline(node.content),
+            content: this.inline(node.content),
             ...(color ? { color } : {}),
           },
         ];
@@ -337,7 +546,7 @@ class Converter {
         return [{ type, items }];
       }
       case N.blockquote: {
-        const { content, rest } = leadAndRest(node.content);
+        const { content, rest } = leadAndRest(node.content, this.changes);
         const color = colorAttr(node);
         return [
           {
@@ -348,27 +557,8 @@ class Converter {
           },
         ];
       }
-      case N.callout: {
-        const lead = attr(node, "lead") === true;
-        const { content, rest } = lead
-          ? leadAndRest(node.content)
-          : { content: [], rest: bodyBlocks(node.content ?? []) };
-        const icon = attr(node, "icon");
-        return [
-          {
-            type: "callout",
-            icon:
-              typeof icon === "string" ||
-              (icon !== null && typeof icon === "object")
-                ? (icon as NoteCalloutIcon)
-                : null,
-            color: colorAttr(node) ?? "gray_background",
-            gap: gapAttr(node, 8),
-            content,
-            children: this.blocks(rest),
-          },
-        ];
-      }
+      case N.callout:
+        return [this.callout(node)];
       case N.horizontalRule:
         return [{ type: "divider" }];
       case N.codeBlock:
@@ -395,23 +585,26 @@ class Converter {
         return [this.image(node)];
       case N.embed: {
         const provider = attr(node, "provider");
-        return (NOTE_EMBED_PROVIDERS as readonly unknown[]).includes(provider)
-          ? [
-              {
-                type: "embed",
-                provider: provider as NoteEmbedProvider,
-                url: stringAttr(node, "url"),
-              },
-            ]
-          : [];
+        const url = stringAttr(node, "url");
+        return [
+          {
+            type: "embed",
+            provider: (NOTE_EMBED_PROVIDERS as readonly unknown[]).includes(
+              provider,
+            )
+              ? (provider as NoteEmbedProvider)
+              : NOTE_EMBED_PROVIDERS[0],
+            url,
+          },
+        ];
       }
       case N.bookmark:
         return [
           {
             type: "bookmark",
             url: stringAttr(node, "url"),
-            title: stringAttr(node, "title"),
-            description: stringAttr(node, "description"),
+            title: stringAttr(node, "title").slice(0, 500),
+            description: stringAttr(node, "description").slice(0, 2_000),
           },
         ];
       case N.math:
@@ -420,15 +613,31 @@ class Converter {
         return [{ type: "toc" }];
       default: {
         // Something the note has no block for (from a paste the editor let
-        // through): keep its words as a paragraph, or nothing.
-        const content = inline(node.content);
+        // through): its own line of text becomes a paragraph; blocks nested
+        // in it are not read.
+        const content = this.inline(node.content);
         return content.length ? [{ type: "paragraph", content }] : [];
       }
     }
   }
 
+  /**
+   * The last check on each block: one the note would refuse becomes plain
+   * paragraphs of its words (the blocks inside it kept), and the change is
+   * written down for the owner.
+   */
+  private guard(block: NoteBlock): NoteBlock[] {
+    if (noteBlockSchema.safeParse(shallow(block)).success) return [block];
+    this.changes.push(
+      CHANGE_WORDS[block.type] ?? `a ${block.type} block notes cannot hold`,
+    );
+    return fallback(block);
+  }
+
   blocks(nodes: readonly TiptapNode[]): NoteBlock[] {
-    return nodes.flatMap((node) => this.block(node));
+    return nodes.flatMap((node) =>
+      this.block(node).flatMap((block) => this.guard(block)),
+    );
   }
 }
 
@@ -460,12 +669,17 @@ function markOf(value: NoteMark): TiptapMark {
 }
 
 /**
- * The editor's JSON as a lesson note. Pure and forgiving: what the note
- * cannot hold is dropped or turned into text, headings without a usable id
- * get one, and the blank line the editor keeps at the end is left out. The
- * result is checked with `lessonNoteDocSchema` before it is saved.
+ * The editor's JSON as a lesson note, and what had to change for it to be
+ * one. Pure and forgiving: every block is checked with the contract's own
+ * rules, and one the note would refuse (a picture with no file, an embed
+ * from another site, code that is too long) becomes plain paragraphs of its
+ * words. Headings without a usable id get one, and the blank line the
+ * editor keeps at the end is left out.
  */
-export function toDoc(json: TiptapNode): LessonNoteDoc {
+export function toDocWithChanges(json: TiptapNode): {
+  doc: LessonNoteDoc;
+  changes: string[];
+} {
   const converter = new Converter(json);
   const blocks = converter.blocks(json.content ?? []);
   while (
@@ -477,5 +691,10 @@ export function toDoc(json: TiptapNode): LessonNoteDoc {
   ) {
     blocks.pop();
   }
-  return { schemaVersion: 1, blocks };
+  return { doc: { schemaVersion: 1, blocks }, changes: converter.changes };
+}
+
+/** The editor's JSON as a lesson note (see `toDocWithChanges`). */
+export function toDoc(json: TiptapNode): LessonNoteDoc {
+  return toDocWithChanges(json).doc;
 }

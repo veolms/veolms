@@ -1,9 +1,10 @@
 import type { Editor } from "@tiptap/react";
 import type { LessonNoteDoc, LessonNoteDraftResponse } from "@veolms/contracts";
 import {
+  fromDoc,
   noteHeadings,
   TIPTAP_NODE as N,
-  toDoc,
+  toDocWithChanges,
   type TiptapNode,
 } from "@veolms/lesson-notes";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -35,7 +36,30 @@ export const NOTES_SAVE_STATE_WORDS: Record<NotesSaveState, string> = {
  * later rename never changes a heading's link.
  */
 export function currentNote(editor: Editor): LessonNoteDoc {
-  const doc = toDoc(editor.getJSON() as TiptapNode);
+  return currentNoteWithChanges(editor).doc;
+}
+
+/**
+ * What a save changed to fit the notes, in words for the owner: each kind
+ * once, with how many times.
+ */
+export function noteChangesMessage(changes: readonly string[]): string | null {
+  if (!changes.length) return null;
+  const counts = new Map<string, number>();
+  for (const change of changes)
+    counts.set(change, (counts.get(change) ?? 0) + 1);
+  const list = [...counts]
+    .map(([change, count]) => (count > 1 ? `${change} (${count})` : change))
+    .join("; ");
+  return `Saved, with changes the notes need: ${list}. Their words were kept as text where they had any.`;
+}
+
+/** The note the editor holds now, and what had to change to fit the notes. */
+export function currentNoteWithChanges(editor: Editor): {
+  doc: LessonNoteDoc;
+  changes: string[];
+} {
+  const { doc, changes } = toDocWithChanges(editor.getJSON() as TiptapNode);
   const ids = noteHeadings(doc).map((heading) => heading.id);
   const positions: { pos: number; id: string | null }[] = [];
   editor.state.doc.descendants((node, pos) => {
@@ -58,7 +82,7 @@ export function currentNote(editor: Editor): LessonNoteDoc {
       );
     }
   }
-  return doc;
+  return { doc, changes };
 }
 
 /**
@@ -71,11 +95,14 @@ export function useNotesSaving({
   courseId,
   lessonId,
   initial,
+  onNotice,
 }: {
   editor: Editor | null;
   courseId: string;
   lessonId: string;
   initial: LessonNoteDraftResponse | null;
+  /** Tells the owner, in words, what a save changed to fit the notes. */
+  onNotice: (text: string) => void;
 }) {
   const [saved, setSaved] = useState(initial);
   const [dirty, setDirty] = useState(false);
@@ -83,6 +110,9 @@ export function useNotesSaving({
   const [problem, setProblem] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const revision = useRef(0);
+  // One save at a time: a second would send the same version time and be
+  // refused as "changed somewhere else". Asking again joins the running one.
+  const inFlight = useRef<Promise<LessonNoteDraftResponse | null> | null>(null);
   const saveMutation = useSaveLessonNoteDraft(courseId, lessonId);
   const publishMutation = usePublishLessonNote(courseId, lessonId);
   const deleteMutation = useDeleteLessonNote(courseId, lessonId);
@@ -108,10 +138,10 @@ export function useNotesSaving({
     };
   }, [editor]);
 
-  const save =
+  const saveNow =
     useCallback(async (): Promise<LessonNoteDraftResponse | null> => {
-      if (!editor) return null;
-      const doc = currentNote(editor);
+      if (!editor || editor.isDestroyed) return null;
+      const { doc, changes } = currentNoteWithChanges(editor);
       const check = checkNotesBeforeSave(doc);
       if (check) {
         setProblem(check);
@@ -125,6 +155,18 @@ export function useNotesSaving({
           ...(saved ? { expectedUpdatedAt: saved.updatedAt } : {}),
         });
         setSaved(result);
+        const message = noteChangesMessage(changes);
+        if (message && !editor.isDestroyed) {
+          // The editor shows what was saved, not the blocks it could not hold.
+          if (revision.current === startedAt) {
+            editor
+              .chain()
+              .setMeta(INTERNAL_CHANGE, true)
+              .setContent(fromDoc(doc))
+              .run();
+          }
+          onNotice(message);
+        }
         if (revision.current === startedAt) setDirty(false);
         return result;
       } catch (error) {
@@ -132,7 +174,16 @@ export function useNotesSaving({
         else setProblem(notesErrorMessage(error));
         return null;
       }
-    }, [editor, saveMutation, saved]);
+    }, [editor, onNotice, saveMutation, saved]);
+
+  const save = useCallback((): Promise<LessonNoteDraftResponse | null> => {
+    if (inFlight.current) return inFlight.current;
+    const running = saveNow().finally(() => {
+      if (inFlight.current === running) inFlight.current = null;
+    });
+    inFlight.current = running;
+    return running;
+  }, [saveNow]);
 
   const publish = useCallback(async () => {
     if (dirty || !saved) {

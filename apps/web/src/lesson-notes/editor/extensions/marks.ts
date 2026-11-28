@@ -80,7 +80,17 @@ export const InlineMath = Mark.create({
     };
   },
   parseHTML() {
-    return [{ tag: "code[data-latex]" }];
+    return [
+      {
+        tag: "code[data-latex]",
+        // Before the inline code mark's `code` rule, which would take it.
+        priority: 60,
+        getAttrs: (element) => {
+          const latex = element.getAttribute("data-latex") ?? "";
+          return latex.length > 0 && latex.length <= 10_000 ? null : false;
+        },
+      },
+    ];
   },
   renderHTML({ mark }) {
     return [

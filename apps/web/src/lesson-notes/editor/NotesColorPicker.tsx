@@ -1,5 +1,5 @@
 import { PaletteIcon as Palette } from "@phosphor-icons/react/Palette";
-import type { Editor } from "@tiptap/react";
+import { useEditorState, type Editor } from "@tiptap/react";
 import { NOTE_BASE_COLORS, type NoteColor } from "@veolms/contracts";
 import { TIPTAP_MARK } from "@veolms/lesson-notes";
 import { useState } from "react";
@@ -33,9 +33,11 @@ export function noteColorName(color: NoteColor): string {
 
 function Swatch({
   color,
+  selected,
   onPick,
 }: {
   color: NoteColor;
+  selected: boolean;
   onPick: (color: NoteColor) => void;
 }) {
   const background = color.endsWith("_background");
@@ -44,9 +46,10 @@ function Swatch({
       type="button"
       title={noteColorName(color)}
       aria-label={noteColorName(color)}
+      aria-pressed={selected}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => onPick(color)}
-      className={`grid size-7 place-items-center rounded-md text-sm font-semibold ring-1 ring-[color-mix(in_srgb,var(--text)_12%,transparent)] ring-inset transition-colors hover:ring-(--accent) ${noteColorClass(color)}`}
+      className={`grid size-7 place-items-center rounded-md text-sm font-semibold ring-inset transition-colors hover:ring-(--accent) ${selected ? "ring-2 ring-(--accent)" : "ring-1 ring-[color-mix(in_srgb,var(--text)_12%,transparent)]"} ${noteColorClass(color)}`}
     >
       {background ? "" : "A"}
     </button>
@@ -59,6 +62,18 @@ function Swatch({
  */
 export function NotesColorPicker({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false);
+  // The colours the selected words have now ("default" when none).
+  const current = useEditorState({
+    editor,
+    selector: ({ editor: now }) => ({
+      text:
+        (now.getAttributes(TIPTAP_MARK.textColor).value as
+          NoteColor | undefined) ?? "default",
+      background:
+        (now.getAttributes(TIPTAP_MARK.backgroundColor).value as
+          NoteColor | undefined) ?? "default_background",
+    }),
+  });
   const pick = (color: NoteColor) => {
     const background = color.endsWith("_background");
     const mark = background
@@ -77,7 +92,6 @@ export function NotesColorPicker({ editor }: { editor: Editor }) {
         type="button"
         title="Text colour and background"
         aria-label="Text colour and background"
-        aria-pressed={open}
         onMouseDown={(event) => event.preventDefault()}
         className={notesToolClass(open)}
       >
@@ -91,13 +105,23 @@ export function NotesColorPicker({ editor }: { editor: Editor }) {
           <p className="text-xs font-semibold text-(--muted)">Text colour</p>
           <div className="grid grid-cols-5 gap-1.5">
             {NOTE_BASE_COLORS.map((name) => (
-              <Swatch key={name} color={name} onPick={pick} />
+              <Swatch
+                key={name}
+                color={name}
+                selected={current.text === name}
+                onPick={pick}
+              />
             ))}
           </div>
           <p className="text-xs font-semibold text-(--muted)">Background</p>
           <div className="grid grid-cols-5 gap-1.5">
             {NOTE_BASE_COLORS.map((name) => (
-              <Swatch key={name} color={`${name}_background`} onPick={pick} />
+              <Swatch
+                key={name}
+                color={`${name}_background`}
+                selected={current.background === `${name}_background`}
+                onPick={pick}
+              />
             ))}
           </div>
         </PopoverContent>

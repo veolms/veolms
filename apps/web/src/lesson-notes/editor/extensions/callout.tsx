@@ -5,10 +5,48 @@ import {
   ReactNodeViewRenderer,
   type ReactNodeViewProps,
 } from "@tiptap/react";
-import type { NoteCalloutIcon, NoteColor } from "@veolms/contracts";
+import {
+  NOTE_COLORS,
+  NOTE_GAPS,
+  noteBlockSchema,
+  type NoteBlock,
+  type NoteCalloutIcon,
+  type NoteColor,
+} from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { NoteCalloutIconView, noteCalloutClass } from "../../blocks";
+import {
+  checkedAttributes,
+  readNoteAttrs,
+  writeNoteAttrs,
+} from "./clipboardAttributes";
 import { EDITOR_BODY_CLASS } from "./editorClasses";
+
+/** A callout's attributes from its HTML: only what the note would hold. */
+function checkCallout(attrs: Record<string, unknown>) {
+  const checked: Record<string, unknown> = {};
+  if ("icon" in attrs) {
+    const block = {
+      type: "callout",
+      icon: attrs.icon,
+      color: "gray_background",
+      gap: 8,
+      content: [],
+      children: [],
+    };
+    if (noteBlockSchema.safeParse(block as unknown as NoteBlock).success) {
+      checked.icon = attrs.icon as NoteCalloutIcon;
+    }
+  }
+  if ((NOTE_COLORS as readonly unknown[]).includes(attrs.color)) {
+    checked.color = attrs.color;
+  }
+  if ((NOTE_GAPS as readonly unknown[]).includes(attrs.gap)) {
+    checked.gap = attrs.gap;
+  }
+  if (typeof attrs.lead === "boolean") checked.lead = attrs.lead;
+  return checked;
+}
 
 function CalloutView({ node }: ReactNodeViewProps) {
   const color = (node.attrs.color as NoteColor | null) ?? "gray_background";
@@ -35,18 +73,27 @@ export const Callout = Node.create({
   content: "block+",
   defining: true,
   addAttributes() {
-    return {
-      icon: { default: "💡" },
-      color: { default: "gray_background" },
-      gap: { default: 8 },
-      lead: { default: false },
-    };
+    return checkedAttributes({
+      icon: "💡",
+      color: "gray_background",
+      gap: 8,
+      lead: false,
+    });
   },
   parseHTML() {
-    return [{ tag: "div[data-note-callout]" }];
+    return [
+      {
+        tag: "div[data-note-callout]",
+        getAttrs: (element) => checkCallout(readNoteAttrs(element)),
+      },
+    ];
   },
-  renderHTML() {
-    return ["div", { "data-note-callout": "" }, 0];
+  renderHTML({ node }) {
+    return [
+      "div",
+      { "data-note-callout": "", ...writeNoteAttrs(node.attrs) },
+      0,
+    ];
   },
   addNodeView() {
     return ReactNodeViewRenderer(CalloutView);

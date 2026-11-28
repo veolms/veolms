@@ -5,7 +5,13 @@ import {
   ReactNodeViewRenderer,
   type ReactNodeViewProps,
 } from "@tiptap/react";
+import { NOTE_GAPS } from "@veolms/contracts";
 import { columnWidths, TIPTAP_NODE as N } from "@veolms/lesson-notes";
+import {
+  checkedAttributes,
+  readNoteAttrs,
+  writeNoteAttrs,
+} from "./clipboardAttributes";
 import {
   useRef,
   useState,
@@ -113,6 +119,33 @@ function ColumnsView({ node, updateAttributes }: ReactNodeViewProps) {
   );
 }
 
+/**
+ * Columns' attributes from their HTML: only what the note would hold.
+ * Widths count only when there is one per column and they sum to 1.
+ */
+function checkColumns(element: HTMLElement, attrs: Record<string, unknown>) {
+  const count = element.querySelectorAll(":scope > [data-note-column]").length;
+  const widths = attrs.widths;
+  const widthsHold =
+    Array.isArray(widths) &&
+    widths.length === count &&
+    widths.every(
+      (width) => typeof width === "number" && width > 0 && width < 1,
+    ) &&
+    Math.abs(
+      widths.reduce((sum: number, width: number) => sum + width, 0) - 1,
+    ) <= 0.001;
+  return {
+    ...(widthsHold ? { widths } : {}),
+    ...((NOTE_GAPS as readonly unknown[]).includes(attrs.gap)
+      ? { gap: attrs.gap }
+      : {}),
+    ...(attrs.stackOrder === "normal" || attrs.stackOrder === "reverse"
+      ? { stackOrder: attrs.stackOrder }
+      : {}),
+  };
+}
+
 /** Columns side by side, 2 to 5, at stored widths that sum to 1. */
 export const Columns = Node.create({
   name: N.columns,
@@ -121,17 +154,26 @@ export const Columns = Node.create({
   defining: true,
   isolating: true,
   addAttributes() {
-    return {
-      widths: { default: null },
-      gap: { default: 16 },
-      stackOrder: { default: "normal" },
-    };
+    return checkedAttributes({
+      widths: null,
+      gap: 16,
+      stackOrder: "normal",
+    });
   },
   parseHTML() {
-    return [{ tag: "div[data-note-columns]" }];
+    return [
+      {
+        tag: "div[data-note-columns]",
+        getAttrs: (element) => checkColumns(element, readNoteAttrs(element)),
+      },
+    ];
   },
-  renderHTML() {
-    return ["div", { "data-note-columns": "" }, 0];
+  renderHTML({ node }) {
+    return [
+      "div",
+      { "data-note-columns": "", ...writeNoteAttrs(node.attrs) },
+      0,
+    ];
   },
   addNodeView() {
     return ReactNodeViewRenderer(ColumnsView);

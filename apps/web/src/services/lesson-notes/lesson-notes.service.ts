@@ -63,10 +63,12 @@ export const lessonNotesService = {
     courseId: string,
     lessonId: string,
     body: ImportNotionImageRequest,
+    signal?: AbortSignal,
   ): Promise<ImportNotionImageResponse> =>
     api.post<ImportNotionImageResponse>(
       `${ownerNotesPath(courseId, lessonId)}/import-image`,
       body,
+      signal ? { signal } : undefined,
     ),
 
   /**

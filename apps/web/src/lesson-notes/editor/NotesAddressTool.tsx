@@ -33,6 +33,7 @@ export function NotesAddressTool({
   const [value, setValue] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const inputId = useId();
+  const problemId = useId();
 
   return (
     <Popover
@@ -49,7 +50,6 @@ export function NotesAddressTool({
         type="button"
         title={label}
         aria-label={label}
-        aria-pressed={active}
         onMouseDown={(event) => event.preventDefault()}
         className={notesToolClass(active || open)}
       >
@@ -80,11 +80,17 @@ export function NotesAddressTool({
               autoFocus
               value={value}
               placeholder={placeholder}
+              aria-invalid={problem ? true : undefined}
+              aria-describedby={problem ? problemId : undefined}
               onChange={(event) => setValue(event.target.value)}
               className="h-9 rounded-lg border border-(--border) bg-(--surface) px-2.5 text-sm text-(--text) outline-none focus-visible:border-(--accent)"
             />
             {problem ? (
-              <p role="alert" className="text-xs text-rose-500">
+              <p
+                id={problemId}
+                role="alert"
+                className="text-xs font-medium text-[color-mix(in_srgb,#e11d48_70%,var(--text))]"
+              >
                 {problem}
               </p>
             ) : null}

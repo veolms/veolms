@@ -6,6 +6,7 @@ import type {
   SaveLessonNoteRequest,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
+import { courseKeys } from "../courses";
 import { lessonNotesKeys } from "./lesson-notes.keys";
 import { lessonNotesService } from "./lesson-notes.service";
 
@@ -37,6 +38,8 @@ export function usePublishLessonNote(courseId: string, lessonId: string) {
       void queryClient.invalidateQueries({
         queryKey: lessonNotesKeys.allLearner(),
       });
+      // The curriculum shows a Notes entry from the course overview.
+      void queryClient.invalidateQueries({ queryKey: courseKeys.overviews() });
     },
   });
 }
@@ -51,6 +54,8 @@ export function useDeleteLessonNote(courseId: string, lessonId: string) {
       void queryClient.invalidateQueries({
         queryKey: lessonNotesKeys.allLearner(),
       });
+      // The curriculum shows a Notes entry from the course overview.
+      void queryClient.invalidateQueries({ queryKey: courseKeys.overviews() });
     },
   });
 }
@@ -60,9 +65,9 @@ export function useImportNotionImage(courseId: string, lessonId: string) {
   return useMutation<
     ImportNotionImageResponse,
     ApiError,
-    ImportNotionImageRequest
+    { body: ImportNotionImageRequest; signal?: AbortSignal }
   >({
-    mutationFn: (body) =>
-      lessonNotesService.importNotionImage(courseId, lessonId, body),
+    mutationFn: ({ body, signal }) =>
+      lessonNotesService.importNotionImage(courseId, lessonId, body, signal),
   });
 }

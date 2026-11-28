@@ -15,6 +15,11 @@ import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
 import { useImportNotionImage } from "../../services/lesson-notes";
 import {
+  LEAVE_UNSAVED_NOTES,
+  hasUnsavedLessonNotes,
+  setLessonNotesUnsaved,
+} from "../../store/unsavedLessonNotes";
+import {
   NOTE_ROOT_CLASS,
   NoteBlocksProvider,
   type NoteBlocksEnvironment,
@@ -26,6 +31,7 @@ import { NotesToolbar } from "./NotesToolbar";
 import { OwnerNoteMediaImage } from "./OwnerNoteMediaImage";
 import {
   finishNotionPaste,
+  NOTION_TOO_LARGE_MESSAGE,
   NOTION_UNREADABLE_MESSAGE,
   readNotionPaste,
 } from "./pasteFromNotion";
@@ -41,6 +47,9 @@ import {
 } from "./useNotesSaving";
 
 const PLACEHOLDER = "Write the notes here, or paste a whole Notion page.";
+
+const PASTE_RUNNING_MESSAGE =
+  "A Notion paste is still being brought in. Paste again when it has finished.";
 
 /** The headings in the editor now, for a table-of-contents block. */
 function editorHeadings(editor: Editor): NoteHeading[] {
@@ -75,6 +84,19 @@ export interface NotesEditorSessionProps {
   onReload: () => void;
 }
 
+/**
+ * The query an address keeps once the studio's focus (which lesson the
+ * curriculum shows open) is set aside. Moving that focus keeps this editor
+ * mounted, and the studio asks itself before closing it.
+ */
+function searchBeyondFocus(search: string) {
+  const params = new URLSearchParams(search);
+  params.delete("sectionId");
+  params.delete("lessonId");
+  params.sort();
+  return params.toString();
+}
+
 /** One sitting at the notes editor, from the notes as they were loaded. */
 export function NotesEditorSession({
   courseId,
@@ -84,9 +106,11 @@ export function NotesEditorSession({
 }: NotesEditorSessionProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [importing, setImporting] = useState<{
-    started: number;
+    finished: number;
     total: number;
   } | null>(null);
+  // The running Notion paste, stopped when the editor closes.
+  const pasteRun = useRef<AbortController | null>(null);
   const [preview, setPreview] = useState<ReturnType<typeof currentNote> | null>(
     null,
   );
@@ -101,6 +125,13 @@ export function NotesEditorSession({
     svgFiles: (_files: File[], _at: number | null) => {},
     say: (_text: string) => {},
   });
+  const pasteRunning = () => pasteRun.current !== null;
+  const refuseWhilePasting = (event: Event) => {
+    if (!pasteRunning()) return false;
+    event.preventDefault();
+    handlers.current.say(PASTE_RUNNING_MESSAGE);
+    return true;
+  };
 
   const extensions = useMemo(() => noteEditorExtensions(PLACEHOLDER), []);
   const editor = useEditor({
@@ -111,6 +142,12 @@ export function NotesEditorSession({
       attributes: {
         class: `${NOTE_ROOT_CLASS} flex min-h-64 flex-col gap-1.5 outline-none [&_.is-editor-empty:first-child]:before:pointer-events-none [&_.is-editor-empty:first-child]:before:float-left [&_.is-editor-empty:first-child]:before:h-0 [&_.is-editor-empty:first-child]:before:text-(--muted) [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]`,
         "aria-label": "Lesson notes",
+      },
+      // While a Notion paste is brought in the editor is read-only, and
+      // ProseMirror then skips its paste and drop handlers: these run first.
+      handleDOMEvents: {
+        paste: (_view, event) => refuseWhilePasting(event),
+        drop: (_view, event) => refuseWhilePasting(event),
       },
       handlePaste: (view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []);
@@ -123,6 +160,11 @@ export function NotesEditorSession({
         if (paste.kind === "unreadable") {
           handlers.current.say(NOTION_UNREADABLE_MESSAGE);
           return false;
+        }
+        if (paste.kind === "too-large") {
+          event.preventDefault();
+          handlers.current.say(NOTION_TOO_LARGE_MESSAGE);
+          return true;
         }
         event.preventDefault();
         handlers.current.notionPaste(paste.result, view);
@@ -144,44 +186,66 @@ export function NotesEditorSession({
     },
   });
 
-  const saving = useNotesSaving({ editor, courseId, lessonId, initial });
+  const saving = useNotesSaving({
+    editor,
+    courseId,
+    lessonId,
+    initial,
+    onNotice: setMessage,
+  });
 
   handlers.current.say = setMessage;
   handlers.current.svgFiles = (files, at) => {
     if (!editor) return;
     void (async () => {
-      for (const file of files) {
-        const picture = await svgPictureNode(file);
-        if ("problem" in picture) {
-          setMessage(picture.problem);
-          continue;
-        }
-        const chain = editor.chain().focus();
-        (at === null
-          ? chain.insertContent(picture.node)
-          : chain.insertContentAt(at, picture.node)
-        ).run();
-      }
+      // Read them all first, then put them in at once, in the order given.
+      const pictures = await Promise.all(files.map(svgPictureNode));
+      if (editor.isDestroyed) return;
+      const problems = pictures.flatMap((picture) =>
+        "problem" in picture ? [picture.problem] : [],
+      );
+      if (problems.length) setMessage(problems.join(" "));
+      const nodes = pictures.flatMap((picture) =>
+        "node" in picture ? [picture.node] : [],
+      );
+      if (!nodes.length) return;
+      const chain = editor.chain().focus();
+      (at === null
+        ? chain.insertContent(nodes)
+        : chain.insertContentAt(
+            Math.min(at, editor.state.doc.content.size),
+            nodes,
+          )
+      ).run();
     })();
   };
   handlers.current.notionPaste = (result) => {
-    if (!editor) return;
+    if (!editor || pasteRunning()) return;
+    const run = new AbortController();
+    pasteRun.current = run;
     const { from, to } = editor.state.selection;
     const wasEmpty = editor.isEmpty;
     editor.setEditable(false);
     setMessage(null);
-    setImporting({ started: 0, total: result.images.length });
+    setImporting({ finished: 0, total: result.images.length });
+    // Once the editor is closed (the run is aborted), nothing is touched.
+    const open = () => !run.signal.aborted && !editor.isDestroyed;
     void finishNotionPaste(
       result,
-      (image) =>
+      (image, signal) =>
         importImage.mutateAsync({
-          blockId: image.blockId,
-          ...(image.spaceId ? { spaceId: image.spaceId } : {}),
-          source: image.source,
+          body: {
+            blockId: image.blockId,
+            ...(image.spaceId ? { spaceId: image.spaceId } : {}),
+            source: image.source,
+          },
+          signal,
         }),
-      (started, total) => setImporting({ started, total }),
+      (finished, total) => setImporting({ finished, total }),
+      run.signal,
     )
       .then(({ doc, report }) => {
+        if (!open()) return;
         editor.setEditable(true);
         const fresh = withFreshHeadingIds(doc, headingIdsOf(editor));
         const json = fromDoc(fresh);
@@ -197,11 +261,23 @@ export function NotesEditorSession({
         setMessage(report);
       })
       .catch(() => {
+        if (!open()) return;
         editor.setEditable(true);
         setMessage("The paste could not be finished. Try pasting again.");
       })
-      .finally(() => setImporting(null));
+      .finally(() => {
+        if (pasteRun.current !== run) return;
+        pasteRun.current = null;
+        if (!run.signal.aborted) setImporting(null);
+      });
   };
+  useEffect(
+    () => () => {
+      pasteRun.current?.abort();
+      pasteRun.current = null;
+    },
+    [],
+  );
 
   // A table of contents lists the headings as they are now.
   useEffect(() => {
@@ -224,26 +300,49 @@ export function NotesEditorSession({
     [headings],
   );
 
-  // Leaving with unsaved notes asks first: closing the tab, and moving
-  // elsewhere in the app.
+  // Leaving with unsaved notes asks first: closing the tab, moving to
+  // another address in the app, and (through the store) the course studio
+  // closing this lesson or opening another.
   useBeforeUnloadWarning(saving.dirty);
+  // Not asked twice: an owner who already chose to leave in the studio
+  // (which marks these notes as given up) is let go.
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      saving.dirty && currentLocation.pathname !== nextLocation.pathname,
+      saving.dirty &&
+      hasUnsavedLessonNotes([lessonId]) &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        searchBeyondFocus(currentLocation.search) !==
+          searchBeyondFocus(nextLocation.search)),
   );
-
-  // Ctrl or Cmd + S saves.
   useEffect(() => {
+    setLessonNotesUnsaved(lessonId, saving.dirty);
+  }, [lessonId, saving.dirty]);
+  useEffect(() => () => setLessonNotesUnsaved(lessonId, false), [lessonId]);
+  // A save that finishes while the question is open answers it.
+  useEffect(() => {
+    if (blocker.state === "blocked" && !saving.dirty) blocker.proceed();
+  }, [blocker, saving.dirty]);
+
+  const busy =
+    saving.saving || saving.publishing || saving.deleting || Boolean(importing);
+
+  // Ctrl or Cmd + S saves when the Save button would: not while busy, and
+  // not with nothing to save. The listener reads the latest through a ref.
+  const shortcut = useRef({ busy, dirty: saving.dirty, save: saving.save });
+  shortcut.current = { busy, dirty: saving.dirty, save: saving.save };
+  useEffect(() => {
+    if (!editor) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        if (!editor?.view.hasFocus()) return;
-        event.preventDefault();
-        void saving.save();
-      }
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s")
+        return;
+      if (editor.isDestroyed || !editor.view.hasFocus()) return;
+      event.preventDefault();
+      const { busy: isBusy, dirty, save } = shortcut.current;
+      if (!isBusy && dirty) void save();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editor, saving]);
+  }, [editor]);
 
   if (!editor) {
     return (
@@ -253,9 +352,6 @@ export function NotesEditorSession({
       />
     );
   }
-
-  const busy =
-    saving.saving || saving.publishing || saving.deleting || Boolean(importing);
 
   return (
     <div className="flex flex-col gap-3">
@@ -332,9 +428,7 @@ export function NotesEditorSession({
           aria-label="Leave without saving?"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
         >
-          <span>
-            These notes have changes that are not saved. Leave anyway?
-          </span>
+          <span>{LEAVE_UNSAVED_NOTES}</span>
           <span className="flex gap-2">
             <Button variant="quiet" onClick={() => blocker.reset()}>
               Stay
@@ -345,14 +439,14 @@ export function NotesEditorSession({
           </span>
         </div>
       ) : null}
-      {importing ? (
+      {importing || message ? (
         <p role="status" className="text-sm text-(--text-secondary)">
-          {importing.total
-            ? `Adding pictures ${Math.max(1, importing.started)} of ${importing.total}`
-            : "Pasting from Notion…"}
-        </p>
-      ) : message ? (
-        <p role="status" className="text-sm text-(--text-secondary)">
+          {importing
+            ? importing.total
+              ? `Fetching pictures: ${importing.finished} of ${importing.total} done.`
+              : "Pasting from Notion…"
+            : null}
+          {importing && message ? " " : null}
           {message}
         </p>
       ) : null}

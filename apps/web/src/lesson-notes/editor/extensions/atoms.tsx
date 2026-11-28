@@ -4,12 +4,14 @@ import {
   ReactNodeViewRenderer,
   type ReactNodeViewProps,
 } from "@tiptap/react";
-import type {
-  NoteBookmarkBlock,
-  NoteEmbedBlock,
-  NoteImageBlock,
-  NoteInline,
-  NoteMathBlock,
+import {
+  noteBlockSchema,
+  type NoteBlock,
+  type NoteBookmarkBlock,
+  type NoteEmbedBlock,
+  type NoteImageBlock,
+  type NoteInline,
+  type NoteMathBlock,
 } from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import type { ComponentType } from "react";
@@ -21,6 +23,11 @@ import {
   NoteTocBlock,
   NOTE_CARD_CLASS,
 } from "../../blocks";
+import {
+  checkedAttributes,
+  readNoteAttrs,
+  writeNoteAttrs,
+} from "./clipboardAttributes";
 import { selectedRing } from "./editorClasses";
 
 /**
@@ -41,10 +48,17 @@ function atomView(Draw: ComponentType<{ attrs: Record<string, unknown> }>) {
   };
 }
 
+/**
+ * An atom block. Its attributes travel in its HTML (a copy inside the
+ * editor keeps them) and come back only through `check`, which builds the
+ * note block and lets the contract's own schema decide. HTML that fails it
+ * makes no block at all.
+ */
 function atom(
   name: string,
   attributes: Record<string, unknown>,
   Draw: ComponentType<{ attrs: Record<string, unknown> }>,
+  check: (attrs: Record<string, unknown>) => Record<string, unknown> | null,
 ): Node {
   const config: Partial<NodeConfig> = {
     name,
@@ -53,18 +67,21 @@ function atom(
     selectable: true,
     draggable: true,
     addAttributes() {
-      return Object.fromEntries(
-        Object.entries(attributes).map(([key, value]) => [
-          key,
-          { default: value },
-        ]),
-      );
+      return checkedAttributes(attributes);
     },
     parseHTML() {
-      return [{ tag: `div[data-note-block="${name}"]` }];
+      return [
+        {
+          tag: `div[data-note-block="${name}"]`,
+          getAttrs: (element) => check(readNoteAttrs(element)) ?? false,
+        },
+      ];
     },
-    renderHTML() {
-      return ["div", { "data-note-block": name }];
+    renderHTML({ node }) {
+      return [
+        "div",
+        { "data-note-block": name, ...writeNoteAttrs(node.attrs) },
+      ];
     },
     addNodeView() {
       return ReactNodeViewRenderer(atomView(Draw));
@@ -93,6 +110,36 @@ function DrawImage({ attrs }: { attrs: Record<string, unknown> }) {
   return <NoteImageView block={block} />;
 }
 
+/** The attributes back when the note would hold this block, else null. */
+function passes(block: Record<string, unknown>): boolean {
+  return noteBlockSchema.safeParse(block as unknown as NoteBlock).success;
+}
+
+const str = (value: unknown) => (typeof value === "string" ? value : "");
+
+function checkImage(attrs: Record<string, unknown>) {
+  const caption = Array.isArray(attrs.caption) ? attrs.caption : [];
+  const block = {
+    type: "image",
+    ...(attrs.mediaId != null ? { mediaId: attrs.mediaId } : {}),
+    ...(attrs.svg != null ? { svg: attrs.svg } : {}),
+    alt: str(attrs.alt),
+    caption,
+    width: attrs.width ?? 1,
+    align: attrs.align ?? "center",
+  };
+  return passes(block)
+    ? {
+        mediaId: attrs.mediaId ?? null,
+        svg: attrs.svg ?? null,
+        alt: block.alt,
+        caption: caption.length ? caption : null,
+        width: block.width,
+        align: block.align,
+      }
+    : null;
+}
+
 export const NoteImage = atom(
   N.image,
   {
@@ -104,12 +151,17 @@ export const NoteImage = atom(
     align: "center",
   },
   DrawImage,
+  checkImage,
 );
 
 export const NoteEmbed = atom(
   N.embed,
   { provider: null, url: "" },
   ({ attrs }) => <NoteEmbedView block={attrs as unknown as NoteEmbedBlock} />,
+  (attrs) =>
+    passes({ type: "embed", provider: attrs.provider, url: attrs.url })
+      ? { provider: attrs.provider, url: attrs.url }
+      : null,
 );
 
 export const NoteBookmark = atom(
@@ -118,11 +170,28 @@ export const NoteBookmark = atom(
   ({ attrs }) => (
     <NoteBookmarkView block={attrs as unknown as NoteBookmarkBlock} />
   ),
+  (attrs) => {
+    const block = {
+      type: "bookmark",
+      url: str(attrs.url),
+      title: str(attrs.title),
+      description: str(attrs.description),
+    };
+    return passes(block)
+      ? { url: block.url, title: block.title, description: block.description }
+      : null;
+  },
 );
 
-export const NoteMath = atom(N.math, { latex: "" }, ({ attrs }) => (
-  <NoteMathView block={attrs as unknown as NoteMathBlock} />
-));
+export const NoteMath = atom(
+  N.math,
+  { latex: "" },
+  ({ attrs }) => <NoteMathView block={attrs as unknown as NoteMathBlock} />,
+  (attrs) =>
+    passes({ type: "math", latex: attrs.latex })
+      ? { latex: attrs.latex }
+      : null,
+);
 
 function DrawToc() {
   return (
@@ -132,4 +201,4 @@ function DrawToc() {
   );
 }
 
-export const NoteToc = atom(N.toc, {}, DrawToc);
+export const NoteToc = atom(N.toc, {}, DrawToc, () => ({}));
