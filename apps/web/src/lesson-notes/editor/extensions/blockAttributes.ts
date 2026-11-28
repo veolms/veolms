@@ -1,6 +1,11 @@
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { NOTE_COLORS, type NoteColor } from "@veolms/contracts";
+import {
+  NOTE_COLORS,
+  noteHeadingIdSchema,
+  noteInlineSchema,
+  type NoteColor,
+} from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import {
   NOTE_HEADING_CLASS,
@@ -13,6 +18,23 @@ function readColor(element: HTMLElement): NoteColor | null {
   return (NOTE_COLORS as readonly (string | null)[]).includes(value)
     ? (value as NoteColor)
     : null;
+}
+
+/** A code block's caption from its HTML: note text, or nothing. */
+function readCaption(element: HTMLElement) {
+  const raw = element.getAttribute("data-note-caption");
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) &&
+      value.length > 0 &&
+      value.length <= 5_000 &&
+      value.every((segment) => noteInlineSchema.safeParse(segment).success)
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -47,7 +69,12 @@ export const NoteBlockAttributes = Extension.create({
         attributes: {
           id: {
             default: null,
-            parseHTML: (element) => element.getAttribute("data-note-id"),
+            parseHTML: (element) => {
+              const id = element.getAttribute("data-note-id");
+              return id && noteHeadingIdSchema.safeParse(id).success
+                ? id
+                : null;
+            },
             renderHTML: (attributes) =>
               attributes.id ? { "data-note-id": attributes.id } : {},
           },
@@ -74,8 +101,21 @@ export const NoteBlockAttributes = Extension.create({
       {
         types: [N.codeBlock],
         attributes: {
-          wrap: { default: false, rendered: false },
-          caption: { default: null, rendered: false },
+          wrap: {
+            default: false,
+            parseHTML: (element) =>
+              element.getAttribute("data-note-wrap") === "true",
+            renderHTML: (attributes) =>
+              attributes.wrap ? { "data-note-wrap": "true" } : {},
+          },
+          caption: {
+            default: null,
+            parseHTML: readCaption,
+            renderHTML: (attributes) =>
+              attributes.caption
+                ? { "data-note-caption": JSON.stringify(attributes.caption) }
+                : {},
+          },
         },
       },
       {
@@ -89,7 +129,7 @@ export const NoteBlockAttributes = Extension.create({
           },
           headerColumn: {
             default: false,
-            parseHTML: () => false,
+            parseHTML: (element) => element.hasAttribute("data-header-column"),
             renderHTML: (attributes) =>
               attributes.headerColumn ? { "data-header-column": "" } : {},
           },

@@ -7,10 +7,15 @@ import {
   type ReactNodeViewProps,
 } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
-import type { NoteColor } from "@veolms/contracts";
+import { NOTE_COLORS, type NoteColor } from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { useState } from "react";
 import { noteBlockColorClass } from "../../blocks";
+import {
+  checkedAttributes,
+  readNoteAttrs,
+  writeNoteAttrs,
+} from "./clipboardAttributes";
 import { EDITOR_BODY_CLASS } from "./editorClasses";
 
 /** The always-visible line of a toggle. */
@@ -71,22 +76,38 @@ function ToggleView({ node }: ReactNodeViewProps) {
  * A toggle: a summary line (or, for a toggle heading, a heading) and the
  * blocks that open beneath it.
  */
+/** A toggle's attributes from its HTML: only what the note would hold. */
+function checkToggle(attrs: Record<string, unknown>) {
+  return {
+    ...(typeof attrs.open === "boolean" ? { open: attrs.open } : {}),
+    ...((NOTE_COLORS as readonly unknown[]).includes(attrs.color)
+      ? { color: attrs.color }
+      : {}),
+  };
+}
+
 export const Toggle = Node.create({
   name: N.toggle,
   group: "block",
   content: `(${N.toggleSummary} | ${N.heading}) block*`,
   defining: true,
   addAttributes() {
-    return {
-      open: { default: false },
-      color: { default: null },
-    };
+    return checkedAttributes({ open: false, color: null });
   },
   parseHTML() {
-    return [{ tag: "div[data-note-toggle-block]" }];
+    return [
+      {
+        tag: "div[data-note-toggle-block]",
+        getAttrs: (element) => checkToggle(readNoteAttrs(element)),
+      },
+    ];
   },
-  renderHTML() {
-    return ["div", { "data-note-toggle-block": "" }, 0];
+  renderHTML({ node }) {
+    return [
+      "div",
+      { "data-note-toggle-block": "", ...writeNoteAttrs(node.attrs) },
+      0,
+    ];
   },
   addNodeView() {
     return ReactNodeViewRenderer(ToggleView);
