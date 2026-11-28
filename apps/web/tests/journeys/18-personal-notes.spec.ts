@@ -5,7 +5,8 @@
  * the video, and in the Discussions page's panel. The composer's Note kind
  * writes in that editor: a Notion page pasted there keeps its pictures,
  * before and after it is posted, up to the 20 a note holds; a photo pasted
- * while a note is edited shows as soon as it is saved; a note the server
+ * while a note is edited shows as soon as it is saved, in the lesson and in
+ * the Discussions page's panel; a note the server
  * refuses stays in the box; a note written before in Markdown keeps the
  * Markdown box.
  *
@@ -526,6 +527,84 @@ test("a photo pasted into a note while it is edited shows once it is saved, and 
       timeout: 60_000,
     });
     const photoImage = page.getByRole("img", { name: "A photo of the leaves" });
+    await photoImage.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        photoImage.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+  }
+});
+
+test("a note written in the notes editor is edited in the notes editor from the discussions workspace", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Tea workspace edits",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_panel_edit");
+  await academy.giveCourse(learner, course);
+  await stageNote(learner, course, 1, {
+    visibility: "private",
+    doc: {
+      schemaVersion: 1,
+      blocks: [steepingHeading, paragraph("Use fresh water.")],
+    },
+  });
+  const photo = await stageUpload(learner, course, 1);
+  const asked = await answerNoteImageImports(page, {
+    [PHOTO_BLOCK]: imported(photo),
+  });
+  await serveUploadedPictures(page);
+
+  await page.goto("/discussions/notes");
+  await page.getByText("Steeping basics").first().click({ timeout: 60_000 });
+  const panel = page.getByRole("complementary", { name: "Discussion details" });
+  await expect(
+    panel.getByRole("heading", { name: "Steeping basics" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await panel.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name: "Edit note" }).click();
+
+  // The notes editor opens, with the note as it was written.
+  const editor = page.getByRole("textbox", { name: "Edit note" });
+  await expect(
+    editor.getByRole("heading", { name: "Steeping basics" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await pasteFromNotion(page, "Edit note", ONE_PHOTO_PAGE);
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Pasted / }),
+  ).toContainText("1 picture added.", { timeout: 60_000 });
+  expect(asked).toEqual([PHOTO_BLOCK]);
+  await editor.getByText("Use fresh water.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Never boiling.");
+
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Edit note" })).toHaveCount(0);
+  // The words and the photo show once it is saved, and after a reload.
+  for (const pass of ["saved", "reloaded"]) {
+    if (pass === "reloaded") {
+      await page.reload();
+      // The panel may come back open with the page; if it does not, open it.
+      await expect(page.getByText("Steeping basics").first()).toBeVisible({
+        timeout: 60_000,
+      });
+      await panel.waitFor({ timeout: 5_000 }).catch(() => undefined);
+      if (!(await panel.isVisible())) {
+        await page.getByText("Steeping basics").first().click();
+      }
+    }
+    await expect(
+      panel.getByText("Use fresh water. Never boiling."),
+    ).toBeVisible({ timeout: 60_000 });
+    const photoImage = panel.getByRole("img", {
+      name: "A photo of the leaves",
+    });
     await photoImage.scrollIntoViewIfNeeded();
     await expect
       .poll(() =>

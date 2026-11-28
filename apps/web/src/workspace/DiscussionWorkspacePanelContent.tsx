@@ -52,6 +52,8 @@ import { useReplyHeartMutation } from "../services/learning-interactions/thread-
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
 import type { NoteDocBodyProps } from "../learning/note-doc/NoteDocBody";
 import { NoteDocBodyLazy } from "../learning/note-doc/NoteDocBodyLazy";
+import { NoteDocEditorLazy } from "../learning/note-doc/NoteDocEditorLazy";
+import { createNoteDocDraft } from "../learning/note-doc/noteDocDraft";
 import { attachmentsBesidesPictures } from "../learning/note-doc/notePictures";
 
 /** The thread's replies as the replies query keeps them. */
@@ -131,6 +133,47 @@ interface PanelEditHandlers {
   saving: boolean;
   onCancel: () => void;
   onSave: (content: string) => void;
+  /** A note written in the notes editor: its document and its pictures. */
+  onSaveDoc: (draft: DiscussionDraft) => void;
+}
+
+const PANEL_EDIT_FRAME =
+  "flex flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-(--surface)";
+
+/** Cancel and Save, under the text being edited. */
+function PanelEditFooter({
+  saving,
+  canSave,
+  onCancel,
+  onSave,
+}: {
+  saving: boolean;
+  canSave: boolean;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-end gap-1.5 border-t ${LINE} px-2 py-2`}
+    >
+      <button
+        type="button"
+        onClick={onCancel}
+        disabled={saving}
+        className="inline-flex h-8 items-center rounded-lg px-3 text-[0.8125rem] font-semibold text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={onSave}
+        disabled={!canSave || saving}
+        className="inline-flex h-8 items-center rounded-lg bg-(--accent) px-3.5 text-[0.8125rem] font-bold text-(--on-accent) transition-opacity disabled:opacity-40"
+      >
+        {saving ? "Saving…" : "Save"}
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -144,7 +187,7 @@ function PanelEditForm({
   saving,
   onCancel,
   onSave,
-}: PanelEditHandlers & {
+}: Omit<PanelEditHandlers, "onSaveDoc"> & {
   documentId: string;
   initialContent: string;
   label: string;
@@ -170,10 +213,7 @@ function PanelEditForm({
   };
 
   return (
-    <div
-      onKeyDownCapture={onKeyDownCapture}
-      className="flex flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-(--surface)"
-    >
+    <div onKeyDownCapture={onKeyDownCapture} className={PANEL_EDIT_FRAME}>
       <DiscussionEditor
         documentId={documentId}
         value={draft}
@@ -186,26 +226,72 @@ function PanelEditForm({
         mentionsEnabled
         onChange={setDraft}
       />
-      <div
-        className={`flex items-center justify-end gap-1.5 border-t ${LINE} px-2 py-2`}
-      >
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={saving}
-          className="inline-flex h-8 items-center rounded-lg px-3 text-[0.8125rem] font-semibold text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={save}
-          disabled={!hasDiscussionDraftContent(draft) || saving}
-          className="inline-flex h-8 items-center rounded-lg bg-(--accent) px-3.5 text-[0.8125rem] font-bold text-(--on-accent) transition-opacity disabled:opacity-40"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
+      <PanelEditFooter
+        saving={saving}
+        canSave={hasDiscussionDraftContent(draft)}
+        onCancel={onCancel}
+        onSave={save}
+      />
+    </div>
+  );
+}
+
+/**
+ * A note written in the notes editor, in that editor, in place of its text:
+ * the same frame and keys as `PanelEditForm`. The save carries the document
+ * and the pictures it draws.
+ */
+function PanelNoteDocEditForm({
+  courseId,
+  lessonId,
+  initialDraft,
+  label,
+  saving,
+  onCancel,
+  onSaveDoc,
+}: Pick<PanelEditHandlers, "saving" | "onCancel" | "onSaveDoc"> & {
+  courseId: string;
+  lessonId: string;
+  initialDraft: DiscussionDraft;
+  label: string;
+}) {
+  const [draft, setDraft] = useState<DiscussionDraft>(initialDraft);
+  const [busy, setBusy] = useState(false);
+  const canSave = hasDiscussionDraftContent(draft) && !busy;
+  const save = () => {
+    if (!canSave || saving || !draft.noteDoc) return;
+    if (draft.markdown.trim() === initialDraft.markdown.trim()) onCancel();
+    else onSaveDoc(draft);
+  };
+  const onKeyDownCapture = (event: ReactKeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+    } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      save();
+    }
+  };
+
+  return (
+    <div onKeyDownCapture={onKeyDownCapture} className={PANEL_EDIT_FRAME}>
+      <NoteDocEditorLazy
+        courseId={courseId}
+        lessonId={lessonId}
+        initialDraft={initialDraft}
+        label={label}
+        autoFocus
+        onChange={setDraft}
+        onBusyChange={setBusy}
+        onSubmitShortcut={save}
+      />
+      <PanelEditFooter
+        saving={saving}
+        canSave={canSave}
+        onCancel={onCancel}
+        onSave={save}
+      />
     </div>
   );
 }
@@ -600,6 +686,35 @@ export function DiscussionPanelContent({
         updateThread.mutate({ content }, afterEdit);
       }
     },
+    // The note's pictures go with its document, so one pasted in the edit
+    // shows as soon as it is saved, not after the next fetch.
+    onSaveDoc: (draft) => {
+      const doc = draft.noteDoc;
+      if (!doc) return;
+      updateNote.mutate(
+        {
+          noteId: card.id,
+          payload: { doc },
+          __optimistic: {
+            clientId: card.id,
+            serverId: card.id,
+            baseline: {
+              content: note.data?.content ?? card.content,
+              plainText: note.data?.plainText ?? card.content,
+              doc: note.data?.doc ?? null,
+              attachments: [...(note.data?.attachments ?? [])],
+            },
+            optimistic: {
+              content: draft.markdown,
+              plainText: draft.plainText,
+              doc,
+              attachments: [...(draft.noteAttachments ?? [])],
+            },
+          },
+        },
+        afterEdit,
+      );
+    },
   };
 
   // Hearts go on replies anyone can see: under a public post, given by
@@ -905,7 +1020,24 @@ export function DiscussionPanelContent({
             </h2>
           )}
           <div className="mt-3">
-            {isEditingPost ? (
+            {isEditingPost &&
+            noteDoc &&
+            note.data?.lessonId &&
+            card.courseId ? (
+              <PanelNoteDocEditForm
+                key={card.id}
+                saving={editHandlers.saving}
+                onCancel={editHandlers.onCancel}
+                onSaveDoc={editHandlers.onSaveDoc}
+                courseId={card.courseId}
+                lessonId={note.data.lessonId}
+                initialDraft={createNoteDocDraft(
+                  noteDoc,
+                  note.data.attachments ?? [],
+                )}
+                label="Edit note"
+              />
+            ) : isEditingPost ? (
               <PanelEditForm
                 key={card.id}
                 {...editHandlers}
