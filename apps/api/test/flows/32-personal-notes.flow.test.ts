@@ -160,6 +160,40 @@ function notesOf(userId: string) {
     .execute();
 }
 
+/** A discussion upload as `processUpload` leaves it; `fields` override. */
+async function upload(
+  ownerId: string,
+  fields: Record<string, unknown> = {},
+): Promise<string> {
+  const id = crypto.randomUUID();
+  await flow.database
+    .insertInto("learning_attachments")
+    .values({
+      id,
+      owner_id: ownerId,
+      kind: "image",
+      file_name: "leaves.png",
+      storage_key: `protected/discussion-uploads/${id}.png`,
+      file_url: `/v1/discussion-uploads/${id}.png`,
+      mime_type: "image/png",
+      file_size: 2048,
+      status: "ready",
+      metadata: JSON.stringify({}),
+      ...fields,
+    } as never)
+    .execute();
+  return id;
+}
+
+/** What an upload is linked to, whatever the API answered. */
+function targetOf(attachmentId: string) {
+  return flow.database
+    .selectFrom("learning_attachments")
+    .select(["target_type", "target_id"])
+    .where("id", "=", attachmentId)
+    .executeTakeFirstOrThrow();
+}
+
 const course = await createCourse(flow, {
   pricing: "free",
   lessons: [{ preview: true }],
@@ -327,6 +361,141 @@ await test("a mention in a shared note's document reaches the person named", asy
     rows.map((row) => row.mentioned_user_id),
     [b.userId],
   );
+});
+
+await test("pictures in a note are the learner's own uploads, and are linked to it", async () => {
+  const a = await enrolledLearner(course, "notespicsa");
+  const b = await enrolledLearner(course, "notespicsb");
+  const mine = await upload(a.userId);
+  const note = ok(
+    await createNote(a, {
+      ...where,
+      visibility: "public",
+      doc: doc(para("Leaves"), image({ mediaId: mine, alt: "Leaves" })),
+    }),
+    201,
+  );
+  assert.deepEqual(
+    note.attachments.map((x) => x.id),
+    [mine],
+  );
+  assert.deepEqual(await targetOf(mine), {
+    target_type: "note",
+    target_id: note.id,
+  });
+  for (const bad of [
+    await upload(b.userId),
+    await upload(a.userId, { status: "uploading" }),
+    await upload(a.userId, { mime_type: "application/pdf", kind: "document" }),
+    mine,
+  ]) {
+    failsWith(
+      await createNote(a, {
+        ...where,
+        doc: doc(image({ mediaId: bad, alt: "x" })),
+      }),
+      400,
+      "NOTE_PICTURE_INVALID",
+    );
+  }
+  const many = await Promise.all(
+    Array.from({ length: 21 }, () => upload(a.userId)),
+  );
+  failsWith(
+    await createNote(a, {
+      ...where,
+      doc: doc(
+        ...many.map((id, i) => image({ mediaId: id, alt: `Photo ${i + 1}` })),
+      ),
+    }),
+    400,
+    "NOTE_TOO_MANY_PICTURES",
+  );
+  const seen = ok(await b.client.get<LearningNote>(`/v1/notes/${note.id}`));
+  assert.equal(seen.attachments[0]?.id, mine);
+  assert.ok(seen.attachments[0]?.fileUrl);
+});
+
+await test("a picture taken out of a note is let go; one the learner deleted still lets the note be edited", async () => {
+  const a = await enrolledLearner(course, "notespicsedit");
+  const [first, second] = [await upload(a.userId), await upload(a.userId)] as [
+    string,
+    string,
+  ];
+  const note = ok(
+    await createNote(a, {
+      ...where,
+      doc: doc(
+        image({ mediaId: first, alt: "Leaves" }),
+        image({ mediaId: second, alt: "Pot" }),
+      ),
+    }),
+    201,
+  );
+  const trimmed = ok(
+    await updateNote(a, note.id, {
+      doc: doc(image({ mediaId: first, alt: "Leaves" })),
+    }),
+  );
+  assert.deepEqual(
+    trimmed.attachments.map((x) => x.id),
+    [first],
+  );
+  assert.deepEqual(await targetOf(second), {
+    target_type: null,
+    target_id: null,
+  });
+  await flow.database
+    .updateTable("learning_attachments")
+    .set({ status: "deleted" })
+    .where("id", "=", first)
+    .execute();
+  const kept = ok(
+    await updateNote(a, note.id, {
+      doc: doc(para("Still here"), image({ mediaId: first, alt: "Leaves" })),
+    }),
+  );
+  assert.deepEqual(kept.attachments, []);
+});
+
+await test("an edit that would pass 20 pictures and files is refused and changes nothing", async () => {
+  const a = await enrolledLearner(course, "notespicscap");
+  const ids = await Promise.all(
+    Array.from({ length: 20 }, () => upload(a.userId)),
+  );
+  const note = ok(
+    await createNote(a, {
+      ...where,
+      doc: doc(...ids.map((id) => image({ mediaId: id, alt: "p" }))),
+    }),
+    201,
+  );
+  assert.equal(note.attachments.length, 20);
+  const extra = await upload(a.userId);
+  failsWith(
+    await updateNote(a, note.id, {
+      doc: doc(
+        ...ids.map((id) => image({ mediaId: id, alt: "p" })),
+        image({ mediaId: extra, alt: "extra" }),
+      ),
+    }),
+    400,
+    "NOTE_TOO_MANY_PICTURES",
+  );
+  assert.deepEqual(await targetOf(extra), {
+    target_type: null,
+    target_id: null,
+  });
+  // Swapping one for another stays at 20.
+  const swapped = ok(
+    await updateNote(a, note.id, {
+      doc: doc(
+        ...ids.slice(1).map((id) => image({ mediaId: id, alt: "p" })),
+        image({ mediaId: extra, alt: "extra" }),
+      ),
+    }),
+  );
+  assert.equal(swapped.attachments.length, 20);
 });
 
 await flow.close();

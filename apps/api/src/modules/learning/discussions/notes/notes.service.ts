@@ -10,6 +10,8 @@ import type {
   ListLearningNotesQuery,
   UpdateLearningNoteRequest,
 } from "@veolms/contracts";
+import { LEARNING_NOTE_MAX_ATTACHMENTS } from "@veolms/contracts";
+import { noteMediaIds } from "@veolms/lesson-notes";
 import type { S3StorageService } from "@veolms/storage";
 import { httpError } from "../../../../lib/errors.ts";
 import { hasAcademyPermission } from "../../../authorization/index.ts";
@@ -75,10 +77,10 @@ function writtenDoc(input: unknown): {
   doc: LessonNoteDoc;
   content: string;
   plainText: string;
+  pictureIds: string[];
 } {
   const doc = parseLearnerNoteDoc(input);
-  const { content, plainText } = noteDocColumns(doc);
-  return { doc, content, plainText };
+  return { doc, ...noteDocColumns(doc) };
 }
 
 /** A note written in Markdown, stored as it always was. */
@@ -120,6 +122,65 @@ async function linkOwnedAttachments(
   if (validIds.length === 0) return;
 
   await notesRepo.linkAttachmentsToNote(trx, validIds, noteId);
+}
+
+const NOTE_PICTURE_MIME_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+];
+
+function tooManyPicturesError() {
+  return httpError(
+    400,
+    "NOTE_TOO_MANY_PICTURES",
+    `A note can hold ${LEARNING_NOTE_MAX_ATTACHMENTS} pictures and files.`,
+  );
+}
+
+// Links the raster pictures a note's document names. Each must be the
+// learner's own, ready, still unlinked image upload; `keepIds` (pictures the
+// note already holds) are accepted as they are, whatever their status now.
+// One bad picture throws, which rolls the whole write back.
+async function linkNotePictures(
+  notesRepo: NotesRepository,
+  trx: Transaction<Database>,
+  input: {
+    pictureIds: readonly string[];
+    keepIds: ReadonlySet<string>;
+    ownerId: string;
+    noteId: string;
+  },
+): Promise<void> {
+  const newIds = [...new Set(input.pictureIds)].filter(
+    (id) => !input.keepIds.has(id),
+  );
+  if (newIds.length === 0) return;
+
+  const candidates = new Map(
+    (await notesRepo.listAttachmentLinkCandidates(trx, newIds)).map((a) => [
+      a.id,
+      a,
+    ]),
+  );
+  for (const id of newIds) {
+    const a = candidates.get(id);
+    if (
+      !a ||
+      a.owner_id !== input.ownerId ||
+      a.status !== "ready" ||
+      !NOTE_PICTURE_MIME_TYPES.includes(a.mime_type) ||
+      a.target_id !== null
+    ) {
+      throw httpError(
+        400,
+        "NOTE_PICTURE_INVALID",
+        "A picture in this note is not one you added. Paste it again.",
+      );
+    }
+  }
+  await notesRepo.linkAttachmentsToNote(trx, newIds, input.noteId);
 }
 
 export interface NotesService {
@@ -340,6 +401,13 @@ export function createNotesService(
         input.doc !== undefined
           ? writtenDoc(input.doc)
           : writtenMarkdown(input.content);
+      const pictureIds = "pictureIds" in written ? written.pictureIds : [];
+      if (
+        new Set([...pictureIds, ...(input.attachmentIds ?? [])]).size >
+        LEARNING_NOTE_MAX_ATTACHMENTS
+      ) {
+        throw tooManyPicturesError();
+      }
 
       return withWriteTransaction(db, async (trx) => {
         await notesRepo.createNote(trx, {
@@ -355,6 +423,13 @@ export function createNotesService(
           doc: written.doc,
           tags: input.tags || [],
           visibility,
+        });
+
+        await linkNotePictures(notesRepo, trx, {
+          pictureIds,
+          keepIds: new Set(),
+          ownerId: input.userId,
+          noteId: id,
         });
 
         if (visibility !== "private") {
@@ -598,10 +673,36 @@ export function createNotesService(
           "This note was written in the notes editor; send its document.",
         );
       }
-      const written =
-        updates.doc !== undefined ? writtenDoc(updates.doc) : undefined;
+      const { pictureIds = [], ...written } =
+        updates.doc !== undefined ? writtenDoc(updates.doc) : {};
 
       return withWriteTransaction(db, async (trx) => {
+        if (updates.doc !== undefined) {
+          // Pictures the note already holds stay, whatever their status
+          // now; those the edit no longer names are let go.
+          const previous = await notesRepo.findNoteById(trx, noteId);
+          const keepIds = new Set(
+            previous?.doc ? noteMediaIds(previous.doc) : [],
+          );
+          const removed = [...keepIds].filter((id) => !pictureIds.includes(id));
+          const linked = await notesRepo.listReadyNoteAttachments(trx, noteId);
+          const counted = new Set([
+            ...linked.map((a) => a.id).filter((id) => !removed.includes(id)),
+            ...pictureIds,
+            ...(updates.attachmentIds ?? []),
+          ]);
+          if (counted.size > LEARNING_NOTE_MAX_ATTACHMENTS) {
+            throw tooManyPicturesError();
+          }
+          await notesRepo.unlinkAttachmentsFromNote(trx, removed, noteId);
+          await linkNotePictures(notesRepo, trx, {
+            pictureIds,
+            keepIds,
+            ownerId: actor.userId,
+            noteId,
+          });
+        }
+
         await notesRepo.updateNote(trx, noteId, {
           title: updates.title,
           content: updates.content,
@@ -610,7 +711,7 @@ export function createNotesService(
           tags: updates.tags,
           ...(plainText !== undefined ? { plainText } : {}),
           // The document, with its digest as content and its words.
-          ...(written ?? {}),
+          ...written,
         });
 
         // Read the saved note once: it supplies the content for the mention

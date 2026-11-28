@@ -95,6 +95,7 @@ export interface AttachmentLinkCandidateRow {
   id: string;
   owner_id: string;
   status: AttachmentStatus;
+  mime_type: string;
   target_id: string | null;
 }
 
@@ -219,6 +220,13 @@ export interface NotesRepository {
   linkAttachmentsToNote(
     db: DatabaseExecutor,
     attachmentIds: string[],
+    noteId: string,
+  ): Promise<void>;
+
+  /** Lets go of uploads linked to this note (and only to this note). */
+  unlinkAttachmentsFromNote(
+    db: DatabaseExecutor,
+    attachmentIds: readonly string[],
     noteId: string,
   ): Promise<void>;
 
@@ -538,7 +546,7 @@ export function createNotesRepository(): NotesRepository {
     async listAttachmentLinkCandidates(db, attachmentIds) {
       return db
         .selectFrom("learning_attachments")
-        .select(["id", "owner_id", "status", "target_id"])
+        .select(["id", "owner_id", "status", "mime_type", "target_id"])
         .where("id", "in", attachmentIds)
         .execute();
     },
@@ -552,6 +560,16 @@ export function createNotesRepository(): NotesRepository {
         // removed or attached elsewhere in between is not attached here.
         .where("status", "=", "ready")
         .where("target_id", "is", null)
+        .execute();
+    },
+
+    async unlinkAttachmentsFromNote(db, attachmentIds, noteId) {
+      if (attachmentIds.length === 0) return;
+      await db
+        .updateTable("learning_attachments")
+        .set({ target_type: null, target_id: null })
+        .where("id", "in", [...attachmentIds])
+        .where("target_id", "=", noteId)
         .execute();
     },
 
