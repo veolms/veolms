@@ -45,6 +45,7 @@ import {
   useUpdateMyChatState,
 } from "../services/chat";
 import { useChatDraft } from "../store/chatDrafts.store";
+import { useTouchLongPress } from "../storage/useTouchLongPress";
 import { useAssistantRoomId } from "../services/assistant";
 import { AssistantStartRow } from "./assistant/AssistantStartRow";
 import { ChatAvatar } from "./ChatAvatar";
@@ -512,6 +513,13 @@ function ChatRow({
   const showDraft = Boolean(draft) && !selected;
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
+  const openMenu = () => {
+    setMenuMounted(true);
+    setMenuOpen(true);
+  };
+  // WhatsApp: a finger held on a chat opens its actions (a short buzz), and
+  // the lift does not also open the chat; a scroll is not a hold.
+  const longPress = useTouchLongPress(openMenu);
   // Files held over a chat for a moment open it, ready for the drop.
   const dragOpenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -561,7 +569,34 @@ function ChatRow({
 
   return (
     <li
-      className="group/row relative"
+      className={cn(
+        "group/row relative",
+        // A held finger opens the menu, not the phone's own text selection
+        // and callout.
+        "[-webkit-touch-callout:none] [@media(hover:none)]:select-none",
+      )}
+      // Only presses on the row itself: its menu, dialogs and photo preview
+      // are portals, and their events reach here through React too.
+      onPointerDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node))
+          longPress.onPointerDown(event);
+      }}
+      onPointerMove={longPress.onPointerMove}
+      onPointerUp={longPress.onPointerUp}
+      onPointerCancel={longPress.onPointerCancel}
+      onClickCapture={(event) => {
+        if (event.currentTarget.contains(event.target as Node))
+          longPress.onClickCapture(event);
+      }}
+      onContextMenu={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        longPress.onContextMenu(event);
+        // A finger held: its hold opens the menu.
+        if (event.defaultPrevented) return;
+        // A right click (or the menu key) opens the same menu.
+        event.preventDefault();
+        openMenu();
+      }}
       onDragEnter={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -831,10 +866,7 @@ function ChatRow({
             type="button"
             aria-label={`Chat options for ${room.title}`}
             aria-haspopup="menu"
-            onClick={() => {
-              setMenuMounted(true);
-              setMenuOpen(true);
-            }}
+            onClick={openMenu}
             className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
           >
             <CaretDown size={18} weight="bold" />
