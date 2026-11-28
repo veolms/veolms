@@ -15,6 +15,11 @@ import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
 import { useImportNotionImage } from "../../services/lesson-notes";
 import {
+  LEAVE_UNSAVED_NOTES,
+  hasUnsavedLessonNotes,
+  setLessonNotesUnsaved,
+} from "../../store/unsavedLessonNotes";
+import {
   NOTE_ROOT_CLASS,
   NoteBlocksProvider,
   type NoteBlocksEnvironment,
@@ -73,6 +78,19 @@ export interface NotesEditorSessionProps {
   initial: LessonNoteDraftResponse | null;
   /** Throws away what is here and opens the notes as saved now. */
   onReload: () => void;
+}
+
+/**
+ * The query an address keeps once the studio's focus (which lesson the
+ * curriculum shows open) is set aside. Moving that focus keeps this editor
+ * mounted, and the studio asks itself before closing it.
+ */
+function searchBeyondFocus(search: string) {
+  const params = new URLSearchParams(search);
+  params.delete("sectionId");
+  params.delete("lessonId");
+  params.sort();
+  return params.toString();
 }
 
 /** One sitting at the notes editor, from the notes as they were loaded. */
@@ -224,13 +242,28 @@ export function NotesEditorSession({
     [headings],
   );
 
-  // Leaving with unsaved notes asks first: closing the tab, and moving
-  // elsewhere in the app.
+  // Leaving with unsaved notes asks first: closing the tab, moving to
+  // another address in the app, and (through the store) the course studio
+  // closing this lesson or opening another.
   useBeforeUnloadWarning(saving.dirty);
+  // Not asked twice: an owner who already chose to leave in the studio
+  // (which marks these notes as given up) is let go.
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      saving.dirty && currentLocation.pathname !== nextLocation.pathname,
+      saving.dirty &&
+      hasUnsavedLessonNotes([lessonId]) &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        searchBeyondFocus(currentLocation.search) !==
+          searchBeyondFocus(nextLocation.search)),
   );
+  useEffect(() => {
+    setLessonNotesUnsaved(lessonId, saving.dirty);
+  }, [lessonId, saving.dirty]);
+  useEffect(() => () => setLessonNotesUnsaved(lessonId, false), [lessonId]);
+  // A save that finishes while the question is open answers it.
+  useEffect(() => {
+    if (blocker.state === "blocked" && !saving.dirty) blocker.proceed();
+  }, [blocker, saving.dirty]);
 
   // Ctrl or Cmd + S saves.
   useEffect(() => {
@@ -332,9 +365,7 @@ export function NotesEditorSession({
           aria-label="Leave without saving?"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
         >
-          <span>
-            These notes have changes that are not saved. Leave anyway?
-          </span>
+          <span>{LEAVE_UNSAVED_NOTES}</span>
           <span className="flex gap-2">
             <Button variant="quiet" onClick={() => blocker.reset()}>
               Stay
