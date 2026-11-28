@@ -1,6 +1,7 @@
 import type { DatabaseExecutor } from "@veolms/database";
 import { sql } from "kysely";
 import type { RawBuilder } from "kysely";
+import { ADMIN_ROLE } from "../../../auth/index.ts";
 import { hasAcademyPermission } from "../../../authorization/index.ts";
 import {
   createAccessService,
@@ -77,6 +78,23 @@ export function createLessonDiscussionAccess(options?: {
   const access = options?.access ?? createAccessService();
   const discussionRepo = createDiscussionRepository();
 
+  /** Whoever may read a draft course's or a draft lesson's discussion. */
+  async function readsUnpublished(
+    db: DatabaseExecutor,
+    actor: DiscussionActor | null,
+    moderates: boolean,
+  ): Promise<boolean> {
+    if (moderates) return true;
+    if (!actor) return false;
+    if (actor.roles.some((role) => role.toLowerCase() === ADMIN_ROLE)) {
+      return true;
+    }
+    return (
+      (await hasAcademyPermission(db, actor.userId, "course.preview")) ||
+      (await hasAcademyPermission(db, actor.userId, "discussion.read"))
+    );
+  }
+
   return {
     async assertCanReadLesson(db, { courseId, lessonId, actor }) {
       const lesson = await discussionRepo.findLessonReadTarget(db, {
@@ -84,27 +102,34 @@ export function createLessonDiscussionAccess(options?: {
         lessonId,
       });
 
-      if (!lesson || lesson.isPublished === false) {
-        throw DiscussionErrors.notFound("Lesson discussion");
-      }
-      // An archived course's discussions stay readable to a learner who
-      // holds access to it. A draft's are read by nobody here, as before.
-      if (
-        !(await access.isCourseOpenToLearner(db, actor?.userId, {
-          id: courseId,
-          status: lesson.courseStatus,
-        }))
-      ) {
+      if (!lesson) {
         throw DiscussionErrors.notFound("Lesson discussion");
       }
 
       const isCourseOwner = Boolean(
         actor && lesson.courseCreatorId === actor.userId,
       );
-      if (
+      const moderates =
         isCourseOwner ||
-        (await hasAcademyPermission(db, actor?.userId, "discussion.moderate"))
-      ) {
+        (await hasAcademyPermission(db, actor?.userId, "discussion.moderate"));
+
+      // A published lesson of a course learners may be shown (an archived
+      // course's to those who hold access to it). A draft course or a draft
+      // lesson opens on the lesson page to its creator, an admin and a
+      // reviewer who previews every course (`viewerIsCourseStaff`), so its
+      // discussion opens to them too, and to staff who read or moderate
+      // every course's discussions; to anyone else it is not there.
+      const openToLearners =
+        lesson.isPublished &&
+        (await access.isCourseOpenToLearner(db, actor?.userId, {
+          id: courseId,
+          status: lesson.courseStatus,
+        }));
+      if (!openToLearners && !(await readsUnpublished(db, actor, moderates))) {
+        throw DiscussionErrors.notFound("Lesson discussion");
+      }
+
+      if (moderates) {
         return { canReadPrivateState: true, canModerate: true };
       }
 
@@ -122,7 +147,8 @@ export function createLessonDiscussionAccess(options?: {
       // course, signed in or not, with access to the course or without. They
       // are read-only to such a reader: taking part (posting, replying,
       // reacting) is checked where it happens and still needs access, and
-      // private state such as notes stays with those who have it.
+      // private state such as notes stays with those who have it. A reviewer
+      // reading a draft's discussion is answered the same way.
       return { canReadPrivateState: false, canModerate: false };
     },
   };

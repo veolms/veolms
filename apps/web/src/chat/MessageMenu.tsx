@@ -368,25 +368,43 @@ export function MessageMenu({
   onOpenChange,
   onAction,
   trigger,
+  triggerLabel = "Message options",
+  triggerTitle,
+  triggerClassName = "cursor-pointer border-0 bg-transparent p-0",
+  align = outgoing ? "end" : "start",
+  omit,
 }: MessageMenuProps & {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  /** Left out: the menu opens and closes by itself. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   trigger: ReactNode;
+  triggerLabel?: string;
+  triggerTitle?: string;
+  triggerClassName?: string;
+  align?: "start" | "end";
+  /** Rows that make no sense where the menu is (Select, while choosing). */
+  omit?: readonly MessageAction[];
 }) {
   const { sent, myReaction: mine } = messageAbilities(message, ctx, outgoing);
-  const rows = getMessageMenuRows(message, ctx, outgoing, onAction);
+  const rows = getMessageMenuRows(message, ctx, outgoing, onAction).filter(
+    (row) => !omit?.includes(row.id as MessageAction),
+  );
 
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+    <DropdownMenu
+      {...(open !== undefined ? { open } : {})}
+      {...(onOpenChange ? { onOpenChange } : {})}
+    >
       <DropdownMenuTrigger
-        aria-label="Message options"
-        className="cursor-pointer border-0 bg-transparent p-0"
+        aria-label={triggerLabel}
+        title={triggerTitle}
+        className={triggerClassName}
       >
         {trigger}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         aria-label="Message options"
-        align={outgoing ? "end" : "start"}
+        align={align}
         className="w-60 min-w-0"
       >
         <MessageMenuBody
