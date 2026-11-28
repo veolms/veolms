@@ -4,9 +4,10 @@
  * callouts, toggles, contents links and pictures: on the lesson page, under
  * the video, and in the Discussions page's panel. The composer's Note kind
  * writes in that editor: a Notion page pasted there keeps its pictures,
- * before and after it is posted, up to the 20 a note holds; a note the
- * server refuses stays in the box; a note written before in Markdown keeps
- * the Markdown box.
+ * before and after it is posted, up to the 20 a note holds; a photo pasted
+ * while a note is edited shows as soon as it is saved; a note the server
+ * refuses stays in the box; a note written before in Markdown keeps the
+ * Markdown box.
  *
  * Some notes are staged through the test server as the notes editor posts
  * them. Notion and the CDN are played by the test (`support/notion.ts`):
@@ -195,6 +196,11 @@ const TWENTY_ONE_PHOTOS_PAGE = notionPayload(
     notionPicture(id, `photo-${index + 1}.png`, `Photo ${index + 1}`),
   ),
 );
+
+/** A page of one photo. */
+const ONE_PHOTO_PAGE = notionPayload([
+  notionPicture(PHOTO_BLOCK, "leaves.png", "A photo of the leaves"),
+]);
 
 /** A heading and one paragraph, no pictures. */
 const SHORT_PAGE = notionPayload([
@@ -474,6 +480,61 @@ test("a note written before keeps opening in the Markdown box", async ({
   await expect(page.getByText("Plain bold and more words")).toBeVisible();
 });
 
+test("a photo pasted into a note while it is edited shows once it is saved, and after a reload", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Tea edits",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_edit_photo");
+  await academy.giveCourse(learner, course);
+  await stageNote(learner, course, 1, {
+    visibility: "private",
+    doc: {
+      schemaVersion: 1,
+      blocks: [steepingHeading, paragraph("Warm the pot first.")],
+    },
+  });
+  const photo = await stageUpload(learner, course, 1);
+  const asked = await answerNoteImageImports(page, {
+    [PHOTO_BLOCK]: imported(photo),
+  });
+  await serveUploadedPictures(page);
+
+  await openLesson(page, course, 1);
+  await expect(page.getByText("Warm the pot first.")).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name: "Edit note" }).click();
+  await pasteFromNotion(page, "Edit note", ONE_PHOTO_PAGE);
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Pasted / }),
+  ).toContainText("1 picture added.", { timeout: 60_000 });
+  expect(asked).toEqual([PHOTO_BLOCK]);
+
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("textbox", { name: "Edit note" })).toHaveCount(0);
+  // The photo shows on the note at once, and again after a reload.
+  for (const pass of ["saved", "reloaded"]) {
+    if (pass === "reloaded") await page.reload();
+    await expect(page.getByText("Warm the pot first.")).toBeVisible({
+      timeout: 60_000,
+    });
+    const photoImage = page.getByRole("img", { name: "A photo of the leaves" });
+    await photoImage.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        photoImage.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+  }
+});
+
 test("a page with more pictures than a note holds still posts", async ({
   page,
   academy,
@@ -509,10 +570,23 @@ test("a page with more pictures than a note holds still posts", async ({
   expect(asked).toHaveLength(20);
 
   await page.getByRole("button", { name: "Post note" }).click();
-  await expect(page.getByText("Re-add this image: Photo 21")).toBeVisible({
-    timeout: 60_000,
-  });
-  await expect(page.getByRole("img", { name: /^Photo \d+$/u })).toHaveCount(20);
+  // Posted, and still there after a reload: the server took the note.
+  for (const pass of ["posted", "reloaded"]) {
+    if (pass === "reloaded") await page.reload();
+    await expect(page.getByText("Re-add this image: Photo 21")).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(page.getByRole("img", { name: /^Photo \d+$/u })).toHaveCount(
+      20,
+    );
+    const firstPhoto = page.getByRole("img", { name: "Photo 1", exact: true });
+    await firstPhoto.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        firstPhoto.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+  }
 });
 
 test("a note the server refuses stays in the box with the reason", async ({

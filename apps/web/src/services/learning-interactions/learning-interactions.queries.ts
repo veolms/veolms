@@ -170,12 +170,23 @@ function matchesAcceptedReply(
   );
 }
 
+/** An entity's attachments as their ids, in one order. */
+function attachmentIds(value: unknown): string {
+  return Array.isArray(value)
+    ? value
+        .map((attachment) => String((attachment as { id?: unknown }).id))
+        .sort()
+        .join(",")
+    : "";
+}
+
 function entityMatchesEditFields(
   entity: {
     content?: string;
     plainText?: string;
     visibility?: string;
     doc?: unknown;
+    attachments?: unknown;
   },
   fields: OptimisticEditFields,
 ): boolean {
@@ -188,7 +199,10 @@ function entityMatchesEditFields(
     // a colour), so the document itself is compared.
     (fields.doc === undefined ||
       entity.doc === fields.doc ||
-      JSON.stringify(entity.doc ?? null) === JSON.stringify(fields.doc))
+      JSON.stringify(entity.doc ?? null) === JSON.stringify(fields.doc)) &&
+    // Its pictures by id: their addresses are signed afresh on each answer.
+    (fields.attachments === undefined ||
+      attachmentIds(entity.attachments) === attachmentIds(fields.attachments))
   );
 }
 

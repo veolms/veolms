@@ -1923,19 +1923,27 @@ function DiscussionInner({
           return false;
         }
         // A note written in the notes editor is sent as its document; its
-        // digest stands in as `content` until the server answers.
+        // digest stands in as `content` until the server answers. Its
+        // pictures go with it, so one a paste brought in shows at once.
         const doc = activeDraft.noteDoc;
         const baseline = {
           content: note?.content?.markdown ?? note?.text ?? "",
           plainText: note?.content?.plainText ?? note?.text ?? "",
           visibility: note?.visibility,
-          ...(doc ? { doc: note?.content?.noteDoc ?? null } : {}),
+          ...(doc
+            ? {
+                doc: note?.content?.noteDoc ?? null,
+                attachments: [...(note?.content?.noteAttachments ?? [])],
+              }
+            : {}),
         };
         const optimistic = {
           content: activeDraft.markdown,
           plainText: activeDraft.plainText,
           visibility: activeVisibility,
-          ...(doc ? { doc } : {}),
+          ...(doc
+            ? { doc, attachments: [...(activeDraft.noteAttachments ?? [])] }
+            : {}),
         };
         try {
           const request = updateNoteMutation.mutateAsync({

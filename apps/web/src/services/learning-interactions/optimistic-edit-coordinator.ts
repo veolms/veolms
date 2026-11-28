@@ -1,4 +1,7 @@
-import type { LessonNoteDoc } from "@veolms/contracts";
+import type {
+  LearningThreadAttachmentSummary,
+  LessonNoteDoc,
+} from "@veolms/contracts";
 import { authStore } from "../../store/auth.store";
 
 export type OptimisticEditKind = "thread" | "reply" | "note";
@@ -9,6 +12,12 @@ export interface OptimisticEditFields {
   visibility?: string;
   /** A note written in the notes editor (`content` is then its digest). */
   doc?: LessonNoteDoc | null;
+  /**
+   * That note's pictures: those its document names, a paste's new uploads
+   * among them. Set only for such a note; every other edit leaves an
+   * entity's attachments as they are.
+   */
+  attachments?: LearningThreadAttachmentSummary[];
 }
 
 export interface OptimisticEditRecord {
@@ -74,6 +83,14 @@ export function getOptimisticEditFields(
       : "doc" in fallback
         ? { doc: fallback.doc }
         : {}),
+    // The server's answer names the pictures it linked, at their addresses.
+    ...("attachments" in fallback
+      ? {
+          attachments: Array.isArray(entity.attachments)
+            ? (entity.attachments as LearningThreadAttachmentSummary[])
+            : fallback.attachments,
+        }
+      : {}),
   };
 }
 
