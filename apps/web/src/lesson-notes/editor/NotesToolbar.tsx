@@ -66,7 +66,6 @@ function ColumnsTool({ editor }: { editor: Editor }) {
         type="button"
         title="Columns"
         aria-label="Columns"
-        aria-pressed={open}
         onMouseDown={(event) => event.preventDefault()}
         className={notesToolClass(open)}
       >
@@ -218,6 +217,11 @@ export function NotesToolbar({
             : `https://${address}`;
           if (!isAllowedNoteLink(href)) {
             return "Use a web address (https://…) or an email (mailto:…).";
+          }
+          // A link needs words: with nothing selected, outside a link,
+          // there is nothing to put it on.
+          if (editor.state.selection.empty && !editor.isActive(M.link)) {
+            return "Select the text first, then add the link.";
           }
           chain().extendMarkRange(M.link).setLink({ href }).run();
           return null;

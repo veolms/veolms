@@ -11,11 +11,13 @@ export function notesToolClass(active: boolean): string {
 
 /**
  * One tool in the notes toolbar. It does not take the focus from the
- * text, so the selection it acts on stays where it was.
+ * text, so the selection it acts on stays where it was. A tool that is on
+ * or off (bold, a list) passes `active` and is announced as pressed or
+ * not; one that only does something (insert a table) leaves it out.
  */
 export function NotesToolButton({
   label,
-  active = false,
+  active,
   disabled = false,
   onClick,
   children,
@@ -33,7 +35,7 @@ export function NotesToolButton({
       aria-label={label}
       aria-pressed={active}
       disabled={disabled}
-      className={notesToolClass(active)}
+      className={notesToolClass(active ?? false)}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
     >
