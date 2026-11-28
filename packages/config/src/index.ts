@@ -108,8 +108,16 @@ const serverConfigSchema = z.object({
    * development-only switches are ignored, and browsers on private-network
    * or localhost origins get no access. Nothing else about the process
    * changes. `NODE_ENV=production` implies it.
+   *
+   * `test` names a test site that runs as production does
+   * (`NODE_ENV=production`): a site people try changes on before they are
+   * released, with no real learners. Every production protection stays on
+   * except two conveniences testers need, which production refuses to start
+   * with: a shared test account may be staff (TEST_LOGIN_STAFF_ALLOWED) and
+   * staff may skip the second sign-in step (SKIP_ADMIN_MFA). Never set it on
+   * a site with real accounts.
    */
-  DEPLOYMENT: z.enum(["development", "production"]).optional(),
+  DEPLOYMENT: z.enum(["development", "production", "test"]).optional(),
   API_DEV_PRETTY_LOGS: booleanEnvironmentValueSchema.default(true),
   API_DOCS_ENABLED: booleanEnvironmentValueSchema.default(true),
   /**
@@ -1215,6 +1223,8 @@ export type ServerConfig = Omit<
   EMAIL_TRANSPORT: "smtp" | "console";
   /** A live deployment: NODE_ENV=production, or DEPLOYMENT=production. */
   PRODUCTION_DEPLOYMENT: boolean;
+  /** DEPLOYMENT=test: runs as production does, for testers only. */
+  TEST_SITE: boolean;
   RP_ID: string;
   WEBAUTHN_ORIGINS: string[];
   WEBAUTHN_RP_IDS: string[];
@@ -1243,6 +1253,8 @@ export function loadServerConfig(
   const missingRequired = findMissingRequiredInProduction(parsed);
 
   const liveDeployment = isProductionDeployment(parsed);
+  // A test site keeps two sign-in conveniences production refuses.
+  const testSite = parsed.DEPLOYMENT === "test";
   if (liveDeployment) {
     if (parsed.LOCAL_FIXED_OTP) {
       throw new Error(
@@ -1250,7 +1262,7 @@ export function loadServerConfig(
           "Remove it from the environment.",
       );
     }
-    if (parsed.TEST_LOGIN_STAFF_ALLOWED) {
+    if (parsed.TEST_LOGIN_STAFF_ALLOWED && !testSite) {
       throw new Error(
         "Refusing to start in production with TEST_LOGIN_STAFF_ALLOWED set: it lets a shared test code open a staff account. " +
           "Remove it from the environment.",
@@ -1268,10 +1280,29 @@ export function loadServerConfig(
           "Remove it from the environment.",
       );
     }
-    if (parsed.SKIP_ADMIN_MFA) {
+    if (parsed.SKIP_ADMIN_MFA && !testSite) {
       throw new Error(
         "Refusing to start in production with SKIP_ADMIN_MFA set: staff accounts would need no second step. " +
           "Remove it from the environment.",
+      );
+    }
+    if (
+      testSite &&
+      (parsed.TEST_LOGIN_STAFF_ALLOWED || parsed.SKIP_ADMIN_MFA)
+    ) {
+      console.warn(
+        "[SECURITY WARNING] DEPLOYMENT=test: this is a test site. " +
+          [
+            parsed.TEST_LOGIN_STAFF_ALLOWED
+              ? "A shared test code can open a staff account (TEST_LOGIN_STAFF_ALLOWED)."
+              : null,
+            parsed.SKIP_ADMIN_MFA
+              ? "Staff need no second sign-in step (SKIP_ADMIN_MFA)."
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" ") +
+          " Never run a site with real accounts this way.",
       );
     }
     if (parsed.PAYMENT_TEST_COUNTRY) {
@@ -1323,6 +1354,7 @@ export function loadServerConfig(
     ACADEMY_NAME: parsed.ACADEMY_NAME || legacyAcademyName || "VeoLMS",
     EMAIL_TRANSPORT: resolveEmailTransport(parsed),
     PRODUCTION_DEPLOYMENT: liveDeployment,
+    TEST_SITE: testSite,
     RP_ID: resolvedRpId,
     WEBAUTHN_ORIGINS: origins,
     WEBAUTHN_RP_IDS: rpIds,

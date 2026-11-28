@@ -334,12 +334,13 @@ export function createOtpService({
       identifier,
       identifierType,
     );
-    // On a development server a listed account may be staff (a demo admin,
-    // TEST_LOGIN_STAFF_ALLOWED); never in production.
+    // On a development server or a test site (DEPLOYMENT=test) a listed
+    // account may be staff (a demo admin, TEST_LOGIN_STAFF_ALLOWED); never
+    // in production.
     const staffAllowed =
-      config.NODE_ENV === "development" &&
-      !config.PRODUCTION_DEPLOYMENT &&
-      config.TEST_LOGIN_STAFF_ALLOWED;
+      config.TEST_LOGIN_STAFF_ALLOWED &&
+      (config.TEST_SITE ||
+        (config.NODE_ENV === "development" && !config.PRODUCTION_DEPLOYMENT));
     if (user && !staffAllowed) {
       const roles = await userRepository.listUserRoleNames(database, user.id);
       if (roles.some((role) => role !== STUDENT_ROLE)) return null;
