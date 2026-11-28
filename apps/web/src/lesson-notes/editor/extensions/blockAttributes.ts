@@ -1,12 +1,14 @@
 import { Extension } from "@tiptap/core";
+import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Mapping } from "@tiptap/pm/transform";
 import {
   NOTE_COLORS,
   noteHeadingIdSchema,
   noteInlineSchema,
   type NoteColor,
 } from "@veolms/contracts";
-import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
+import { newHeadingId, TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import {
   NOTE_HEADING_CLASS,
   NOTE_HEADING_SPACE,
@@ -140,28 +142,78 @@ export const NoteBlockAttributes = Extension.create({
 
   addProseMirrorPlugins() {
     return [
-      // A heading copied inside the note brings its id along. Two headings
-      // with one id would share a link, so the later one loses it and gets
-      // its own when the notes are saved.
+      // Every heading gets its link id once, from its words, as soon as it
+      // has words; renaming it later keeps the id. A heading copied inside
+      // the note brings its id along: the heading that had the id keeps it
+      // and the copy gets a new one.
       new Plugin({
         key: new PluginKey("noteHeadingIds"),
-        appendTransaction(transactions, _oldState, newState) {
+        appendTransaction(transactions, oldState, newState) {
           if (!transactions.some((transaction) => transaction.docChanged)) {
             return null;
           }
-          const seen = new Set<string>();
-          const tr = newState.tr;
-          newState.doc.descendants((node, pos) => {
+          const mapping = new Mapping();
+          for (const transaction of transactions) {
+            mapping.appendMapping(transaction.mapping);
+          }
+          // Where each id's heading was before, mapped to where it is now.
+          const owners = new Map<string, number>();
+          oldState.doc.descendants((node, pos) => {
             if (node.type.name !== N.heading) return true;
             const id = node.attrs.id as string | null;
-            if (!id) return false;
-            if (seen.has(id)) {
-              tr.setNodeMarkup(pos, undefined, { ...node.attrs, id: null });
-            } else {
-              seen.add(id);
+            if (id && !owners.has(id)) {
+              const mapped = mapping.mapResult(pos, 1);
+              if (!mapped.deleted) owners.set(id, mapped.pos);
             }
             return false;
           });
+
+          const headings: { node: PmNode; pos: number; id: string | null }[] =
+            [];
+          newState.doc.descendants((node, pos) => {
+            if (node.type.name !== N.heading) return true;
+            headings.push({ node, pos, id: node.attrs.id as string | null });
+            return false;
+          });
+          const byId = new Map<string, number[]>();
+          for (const heading of headings) {
+            if (!heading.id) continue;
+            byId.set(heading.id, [
+              ...(byId.get(heading.id) ?? []),
+              heading.pos,
+            ]);
+          }
+          const taken = new Set(byId.keys());
+          const keeperOf = (id: string, positions: number[]) => {
+            const owner = owners.get(id);
+            return owner !== undefined && positions.includes(owner)
+              ? owner
+              : positions[0];
+          };
+
+          const tr = newState.tr;
+          for (const heading of headings) {
+            const words = heading.node.textContent.trim();
+            let id = heading.id;
+            if (id) {
+              const positions = byId.get(id)!;
+              if (
+                positions.length < 2 ||
+                keeperOf(id, positions) === heading.pos
+              ) {
+                continue;
+              }
+              id = null;
+            }
+            // A new heading with no words yet waits for its words.
+            if (!words && !heading.id) continue;
+            const fresh = newHeadingId(words, taken);
+            taken.add(fresh);
+            tr.setNodeMarkup(heading.pos, undefined, {
+              ...heading.node.attrs,
+              id: fresh,
+            });
+          }
           return tr.docChanged ? tr.setMeta("addToHistory", false) : null;
         },
       }),
