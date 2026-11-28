@@ -31,6 +31,7 @@ import { NotesToolbar } from "./NotesToolbar";
 import { OwnerNoteMediaImage } from "./OwnerNoteMediaImage";
 import {
   finishNotionPaste,
+  NOTION_TOO_LARGE_MESSAGE,
   NOTION_UNREADABLE_MESSAGE,
   readNotionPaste,
 } from "./pasteFromNotion";
@@ -46,6 +47,9 @@ import {
 } from "./useNotesSaving";
 
 const PLACEHOLDER = "Write the notes here, or paste a whole Notion page.";
+
+const PASTE_RUNNING_MESSAGE =
+  "A Notion paste is still being brought in. Paste again when it has finished.";
 
 /** The headings in the editor now, for a table-of-contents block. */
 function editorHeadings(editor: Editor): NoteHeading[] {
@@ -102,9 +106,11 @@ export function NotesEditorSession({
 }: NotesEditorSessionProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [importing, setImporting] = useState<{
-    started: number;
+    finished: number;
     total: number;
   } | null>(null);
+  // The running Notion paste, stopped when the editor closes.
+  const pasteRun = useRef<AbortController | null>(null);
   const [preview, setPreview] = useState<ReturnType<typeof currentNote> | null>(
     null,
   );
@@ -119,6 +125,13 @@ export function NotesEditorSession({
     svgFiles: (_files: File[], _at: number | null) => {},
     say: (_text: string) => {},
   });
+  const pasteRunning = () => pasteRun.current !== null;
+  const refuseWhilePasting = (event: Event) => {
+    if (!pasteRunning()) return false;
+    event.preventDefault();
+    handlers.current.say(PASTE_RUNNING_MESSAGE);
+    return true;
+  };
 
   const extensions = useMemo(() => noteEditorExtensions(PLACEHOLDER), []);
   const editor = useEditor({
@@ -129,6 +142,12 @@ export function NotesEditorSession({
       attributes: {
         class: `${NOTE_ROOT_CLASS} flex min-h-64 flex-col gap-1.5 outline-none [&_.is-editor-empty:first-child]:before:pointer-events-none [&_.is-editor-empty:first-child]:before:float-left [&_.is-editor-empty:first-child]:before:h-0 [&_.is-editor-empty:first-child]:before:text-(--muted) [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]`,
         "aria-label": "Lesson notes",
+      },
+      // While a Notion paste is brought in the editor is read-only, and
+      // ProseMirror then skips its paste and drop handlers: these run first.
+      handleDOMEvents: {
+        paste: (_view, event) => refuseWhilePasting(event),
+        drop: (_view, event) => refuseWhilePasting(event),
       },
       handlePaste: (view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []);
@@ -141,6 +160,11 @@ export function NotesEditorSession({
         if (paste.kind === "unreadable") {
           handlers.current.say(NOTION_UNREADABLE_MESSAGE);
           return false;
+        }
+        if (paste.kind === "too-large") {
+          event.preventDefault();
+          handlers.current.say(NOTION_TOO_LARGE_MESSAGE);
+          return true;
         }
         event.preventDefault();
         handlers.current.notionPaste(paste.result, view);
@@ -162,44 +186,66 @@ export function NotesEditorSession({
     },
   });
 
-  const saving = useNotesSaving({ editor, courseId, lessonId, initial });
+  const saving = useNotesSaving({
+    editor,
+    courseId,
+    lessonId,
+    initial,
+    onNotice: setMessage,
+  });
 
   handlers.current.say = setMessage;
   handlers.current.svgFiles = (files, at) => {
     if (!editor) return;
     void (async () => {
-      for (const file of files) {
-        const picture = await svgPictureNode(file);
-        if ("problem" in picture) {
-          setMessage(picture.problem);
-          continue;
-        }
-        const chain = editor.chain().focus();
-        (at === null
-          ? chain.insertContent(picture.node)
-          : chain.insertContentAt(at, picture.node)
-        ).run();
-      }
+      // Read them all first, then put them in at once, in the order given.
+      const pictures = await Promise.all(files.map(svgPictureNode));
+      if (editor.isDestroyed) return;
+      const problems = pictures.flatMap((picture) =>
+        "problem" in picture ? [picture.problem] : [],
+      );
+      if (problems.length) setMessage(problems.join(" "));
+      const nodes = pictures.flatMap((picture) =>
+        "node" in picture ? [picture.node] : [],
+      );
+      if (!nodes.length) return;
+      const chain = editor.chain().focus();
+      (at === null
+        ? chain.insertContent(nodes)
+        : chain.insertContentAt(
+            Math.min(at, editor.state.doc.content.size),
+            nodes,
+          )
+      ).run();
     })();
   };
   handlers.current.notionPaste = (result) => {
-    if (!editor) return;
+    if (!editor || pasteRunning()) return;
+    const run = new AbortController();
+    pasteRun.current = run;
     const { from, to } = editor.state.selection;
     const wasEmpty = editor.isEmpty;
     editor.setEditable(false);
     setMessage(null);
-    setImporting({ started: 0, total: result.images.length });
+    setImporting({ finished: 0, total: result.images.length });
+    // Once the editor is closed (the run is aborted), nothing is touched.
+    const open = () => !run.signal.aborted && !editor.isDestroyed;
     void finishNotionPaste(
       result,
-      (image) =>
+      (image, signal) =>
         importImage.mutateAsync({
-          blockId: image.blockId,
-          ...(image.spaceId ? { spaceId: image.spaceId } : {}),
-          source: image.source,
+          body: {
+            blockId: image.blockId,
+            ...(image.spaceId ? { spaceId: image.spaceId } : {}),
+            source: image.source,
+          },
+          signal,
         }),
-      (started, total) => setImporting({ started, total }),
+      (finished, total) => setImporting({ finished, total }),
+      run.signal,
     )
       .then(({ doc, report }) => {
+        if (!open()) return;
         editor.setEditable(true);
         const fresh = withFreshHeadingIds(doc, headingIdsOf(editor));
         const json = fromDoc(fresh);
@@ -215,11 +261,23 @@ export function NotesEditorSession({
         setMessage(report);
       })
       .catch(() => {
+        if (!open()) return;
         editor.setEditable(true);
         setMessage("The paste could not be finished. Try pasting again.");
       })
-      .finally(() => setImporting(null));
+      .finally(() => {
+        if (pasteRun.current !== run) return;
+        pasteRun.current = null;
+        if (!run.signal.aborted) setImporting(null);
+      });
   };
+  useEffect(
+    () => () => {
+      pasteRun.current?.abort();
+      pasteRun.current = null;
+    },
+    [],
+  );
 
   // A table of contents lists the headings as they are now.
   useEffect(() => {
@@ -265,18 +323,26 @@ export function NotesEditorSession({
     if (blocker.state === "blocked" && !saving.dirty) blocker.proceed();
   }, [blocker, saving.dirty]);
 
-  // Ctrl or Cmd + S saves.
+  const busy =
+    saving.saving || saving.publishing || saving.deleting || Boolean(importing);
+
+  // Ctrl or Cmd + S saves when the Save button would: not while busy, and
+  // not with nothing to save. The listener reads the latest through a ref.
+  const shortcut = useRef({ busy, dirty: saving.dirty, save: saving.save });
+  shortcut.current = { busy, dirty: saving.dirty, save: saving.save };
   useEffect(() => {
+    if (!editor) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        if (!editor?.view.hasFocus()) return;
-        event.preventDefault();
-        void saving.save();
-      }
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s")
+        return;
+      if (editor.isDestroyed || !editor.view.hasFocus()) return;
+      event.preventDefault();
+      const { busy: isBusy, dirty, save } = shortcut.current;
+      if (!isBusy && dirty) void save();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editor, saving]);
+  }, [editor]);
 
   if (!editor) {
     return (
@@ -286,9 +352,6 @@ export function NotesEditorSession({
       />
     );
   }
-
-  const busy =
-    saving.saving || saving.publishing || saving.deleting || Boolean(importing);
 
   return (
     <div className="flex flex-col gap-3">
@@ -376,14 +439,14 @@ export function NotesEditorSession({
           </span>
         </div>
       ) : null}
-      {importing ? (
+      {importing || message ? (
         <p role="status" className="text-sm text-(--text-secondary)">
-          {importing.total
-            ? `Adding pictures ${Math.max(1, importing.started)} of ${importing.total}`
-            : "Pasting from Notion…"}
-        </p>
-      ) : message ? (
-        <p role="status" className="text-sm text-(--text-secondary)">
+          {importing
+            ? importing.total
+              ? `Fetching pictures: ${importing.finished} of ${importing.total} done.`
+              : "Pasting from Notion…"
+            : null}
+          {importing && message ? " " : null}
           {message}
         </p>
       ) : null}

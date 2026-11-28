@@ -18,12 +18,13 @@ export const RASTER_BY_HAND_MESSAGE =
 export async function svgPictureNode(
   file: File,
 ): Promise<{ node: TiptapNode } | { problem: string }> {
+  const tooLarge = {
+    problem: `${file.name} is too large: an SVG picture can have at most ${NOTE_SVG_MAX_LENGTH.toLocaleString("en")} characters.`,
+  };
+  // A character takes at most 4 bytes: a larger file is never read whole.
+  if (file.size > NOTE_SVG_MAX_LENGTH * 4) return tooLarge;
   const svg = await file.text();
-  if (svg.length > NOTE_SVG_MAX_LENGTH) {
-    return {
-      problem: `${file.name} is too large: an SVG picture can have at most ${NOTE_SVG_MAX_LENGTH.toLocaleString("en")} characters.`,
-    };
-  }
+  if (svg.length > NOTE_SVG_MAX_LENGTH) return tooLarge;
   if (!isNoteSvg(svg)) {
     return { problem: `${file.name} is not an SVG picture.` };
   }
