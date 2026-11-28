@@ -6,6 +6,7 @@
  *   GET  /emails/code?to=<email>   the sign-in code last emailed to <email>
  *   POST /courses                  writes a course (options of createCourse)
  *   POST /lesson-extras            gives a lesson a quiz, a practice question, resources
+ *   POST /lesson-notes             writes (and publishes) a lesson's notes as its owner would
  *   POST /learners                 signs a new learner up; returns their session
  *   POST /sessions                 signs an existing learner in again (another device)
  *   POST /admin-session            signs the administrator in; returns the session
@@ -36,6 +37,14 @@ import {
 import { FLOW_ADMIN } from "../flows/setup/flow-fixtures.ts";
 
 const SESSION_COOKIE = "veolms-session";
+
+/** What `POST /lesson-notes` writes: a note document, published or left as a draft. */
+interface LessonNotes {
+  courseId: string;
+  lessonId: string;
+  doc: unknown;
+  publish?: boolean;
+}
 
 /** What `POST /lesson-extras` adds to one lesson of a course. */
 interface LessonExtras {
@@ -199,6 +208,25 @@ export function startControlServer(
 
       // As the course editor's saves do (see createCourse).
       clearAllCaches();
+      return { ok: true };
+    },
+
+    "POST /lesson-notes": async (_url, request) => {
+      const { courseId, lessonId, doc, publish } = (await readJson(
+        request,
+      )) as LessonNotes;
+      const admin = await staff();
+      const base = `/v1/courses/${courseId}/lessons/${lessonId}/notes`;
+      const saved = await admin.put(`${base}/draft`, { doc });
+      if (saved.status !== 200) {
+        throw new Error(`Saving the notes answered ${saved.status}`);
+      }
+      if (publish) {
+        const published = await admin.post(`${base}/publish`);
+        if (published.status !== 200) {
+          throw new Error(`Publishing the notes answered ${published.status}`);
+        }
+      }
       return { ok: true };
     },
 
