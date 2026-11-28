@@ -1,16 +1,19 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseExecutor } from "@veolms/database";
-import type {
-  CreateLearningNoteRequest,
-  ListLearningNotesQuery,
-  UpdateLearningNoteRequest,
-} from "@veolms/contracts";
+import type { ListLearningNotesQuery } from "@veolms/contracts";
 import { discussionActor } from "../shared/discussion.access.ts";
-import type { NotesService } from "./notes.service.ts";
+import type {
+  CreateNoteInput,
+  NotesService,
+  UpdateNoteInput,
+} from "./notes.service.ts";
+
+/** The body of a new note; `doc` is passed on unchecked, for the service. */
+type CreateNoteBody = Omit<CreateNoteInput, "userId" | "roles">;
 
 export interface NotesController {
   createNote(
-    request: FastifyRequest<{ Body: CreateLearningNoteRequest }>,
+    request: FastifyRequest<{ Body: CreateNoteBody }>,
     reply: FastifyReply,
   ): Promise<void>;
 
@@ -32,7 +35,7 @@ export interface NotesController {
   updateNote(
     request: FastifyRequest<{
       Params: { noteId: string };
-      Body: UpdateLearningNoteRequest;
+      Body: UpdateNoteInput;
     }>,
     reply: FastifyReply,
   ): Promise<void>;

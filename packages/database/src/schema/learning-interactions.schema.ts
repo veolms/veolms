@@ -1,4 +1,5 @@
-import type { Generated } from "kysely";
+import type { ColumnType, Generated } from "kysely";
+import type { LessonNoteDoc } from "@veolms/contracts";
 
 export type DiscussionEntryKind = "comment" | "question" | "note";
 export type DiscussionVisibility = "public" | "unlisted" | "private";
@@ -108,6 +109,15 @@ export interface LearningNoteTable {
   title: string | null;
   content: string;
   plain_text: string;
+  /**
+   * The note's document when written in the notes editor; `content` is then
+   * its Markdown digest. Null for a note written in Markdown.
+   */
+  doc: ColumnType<
+    LessonNoteDoc | null,
+    string | null | undefined,
+    string | null
+  >;
   tags: Generated<string[]>;
   visibility: Generated<DiscussionVisibility>;
   /** Set when a moderator made the note private; it cannot be re-shared. */

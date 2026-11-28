@@ -1,0 +1,332 @@
+/**
+ * A learner's personal notes written in the notes editor, through the real
+ * API: a note posted as a document comes back with its Markdown digest and
+ * its words, a document too large, hostile or empty is refused before it
+ * is stored, a note keeps the format it was written in, who may read a
+ * private or a shared one, and a mention in a shared note's document
+ * reaches the person named.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type {
+  LearningNote,
+  LessonDiscussionsListResponse,
+} from "@veolms/contracts";
+
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
+import {
+  createCourse,
+  enrollForFree,
+  type FlowCourse,
+} from "./setup/flow-courses.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+
+function ok<T>(
+  response: { status: number; body: { data?: T; error?: unknown } },
+  status = 200,
+): T {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  return response.body.data as T;
+}
+
+function failsWith(
+  response: { status: number; body: { error?: { code?: string } } },
+  status: number,
+  code: string,
+) {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  assert.equal(response.body.error?.code, code);
+}
+
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>';
+
+function para(text: string) {
+  return { type: "paragraph", content: [{ type: "text", text }] };
+}
+
+function heading(text: string) {
+  return {
+    type: "heading",
+    level: 2,
+    id: "steeping-basics",
+    toggle: false,
+    content: [{ type: "text", text }],
+  };
+}
+
+function image(fields: Record<string, unknown>) {
+  return {
+    type: "image",
+    alt: "A picture",
+    caption: [],
+    width: 1,
+    align: "center",
+    ...fields,
+  };
+}
+
+function doc(...blocks: unknown[]) {
+  return { schemaVersion: 1, blocks };
+}
+
+/** A toggle in a toggle, `depth` times, around one paragraph. */
+function toggles(depth: number): unknown {
+  let block: unknown = para("deep");
+  for (let i = 0; i < depth; i += 1) {
+    block = { type: "toggle", summary: [], open: false, children: [block] };
+  }
+  return block;
+}
+
+const TEA_DOC = doc(
+  heading("Steeping basics"),
+  para("Always use fresh water."),
+  image({ svg: SVG, alt: "A small tea pot" }),
+);
+
+const JS_LINK_DOC = doc({
+  type: "paragraph",
+  content: [
+    {
+      type: "text",
+      text: "click",
+      marks: [{ type: "link", href: "javascript:alert(1)" }],
+    },
+  ],
+});
+
+/** About 560,000 bytes: over a note's 500,000, under the request limit. */
+const sevenParagraphsOf80k = Array.from({ length: 7 }, () =>
+  para("x".repeat(80_000)),
+);
+
+type Learner = Awaited<ReturnType<typeof signedUpLearner>>;
+
+/** A learner who joined `course` with "Enroll for free". */
+async function enrolledLearner(
+  course: FlowCourse,
+  label: string,
+): Promise<Learner> {
+  const account = await signedUpLearner(flow, label);
+  ok(await enrollForFree(account.client, course));
+  return account;
+}
+
+/** A learner given access to `course` by staff. */
+async function grantedLearner(
+  course: FlowCourse,
+  label: string,
+): Promise<Learner> {
+  const account = await signedUpLearner(flow, label);
+  ok(
+    await admin.post("/v1/access/grants", {
+      userId: account.userId,
+      courseId: course.id,
+    }),
+    201,
+  );
+  return account;
+}
+
+function createNote(who: Learner, body: Record<string, unknown>) {
+  return who.client.post<LearningNote>("/v1/notes", body);
+}
+
+function updateNote(who: Learner, noteId: string, body: unknown) {
+  return who.client.patch<LearningNote>(`/v1/notes/${noteId}`, body);
+}
+
+/** Every note stored for the learner, whatever the API answered. */
+function notesOf(userId: string) {
+  return flow.database
+    .selectFrom("learning_notes")
+    .select("id")
+    .where("user_id", "=", userId)
+    .execute();
+}
+
+const course = await createCourse(flow, {
+  pricing: "free",
+  lessons: [{ preview: true }],
+});
+const lessonId = course.lessons[0]!.id;
+const where = { courseId: course.id, lessonId };
+
+await test("a learner posts a note as a document and gets it back with its digest", async () => {
+  const a = await enrolledLearner(course, "notesdoc");
+  const note = ok(
+    await createNote(a, { ...where, visibility: "private", doc: TEA_DOC }),
+    201,
+  );
+  assert.deepEqual(note.doc, TEA_DOC);
+  assert.equal(
+    note.content,
+    "## Steeping basics\n\nAlways use fresh water.\n\n[A small tea pot]",
+  );
+  assert.equal(
+    note.plainText,
+    "Steeping basics\nAlways use fresh water.\nA small tea pot",
+  );
+  assert.deepEqual(
+    ok(await a.client.get<LearningNote>(`/v1/notes/${note.id}`)).doc,
+    TEA_DOC,
+  );
+
+  const edited = ok(
+    await updateNote(a, note.id, {
+      doc: doc(heading("Steeping basics"), para("Use water at 80 degrees.")),
+    }),
+  );
+  assert.equal(
+    edited.content,
+    "## Steeping basics\n\nUse water at 80 degrees.",
+  );
+  const shared = ok(await updateNote(a, note.id, { visibility: "public" }));
+  assert.deepEqual(shared.doc, edited.doc);
+});
+
+await test("a note's document is refused when too large, hostile, empty or sent with content", async () => {
+  const a = await enrolledLearner(course, "notesbad");
+  failsWith(
+    await createNote(a, { ...where, doc: doc(...sevenParagraphsOf80k) }),
+    413,
+    "NOTES_TOO_LARGE",
+  );
+  failsWith(
+    await createNote(a, { ...where, doc: JS_LINK_DOC }),
+    400,
+    "NOTES_INVALID",
+  );
+  failsWith(
+    await createNote(a, {
+      ...where,
+      doc: doc(image({ svg: "<html><script>alert(1)</script></html>" })),
+    }),
+    400,
+    "NOTES_INVALID",
+  );
+  failsWith(
+    await createNote(a, { ...where, doc: doc(toggles(40)) }),
+    400,
+    "NOTES_INVALID",
+  );
+  failsWith(
+    await createNote(a, { ...where, doc: doc(para("   ")) }),
+    400,
+    "NOTE_EMPTY",
+  );
+  failsWith(
+    await createNote(a, { ...where, content: "Both", doc: doc(para("Both")) }),
+    400,
+    "REQUEST_VALIDATION_FAILED",
+  );
+  assert.deepEqual(await notesOf(a.userId), []); // nothing stored
+});
+
+await test("a note keeps the format it was written in", async () => {
+  const a = await enrolledLearner(course, "notesformat");
+  const markdown = ok(
+    await createNote(a, { ...where, content: "Plain **bold** words" }),
+    201,
+  );
+  assert.equal(markdown.doc, null);
+  failsWith(
+    await updateNote(a, markdown.id, { doc: doc(para("Rich now")) }),
+    409,
+    "NOTE_FORMAT_MISMATCH",
+  );
+  ok(await updateNote(a, markdown.id, { content: "Still **Markdown**" }));
+
+  const rich = ok(
+    await createNote(a, { ...where, doc: doc(para("Rich")) }),
+    201,
+  );
+  failsWith(
+    await updateNote(a, rich.id, { content: "Markdown now" }),
+    409,
+    "NOTE_FORMAT_MISMATCH",
+  );
+});
+
+await test("a private note is 404 to others; a public one is read by a course member, not an outsider", async () => {
+  // A course only its members may open. (A free course's shared notes are
+  // open to every signed-in learner, as its lessons are.)
+  const membersOnly = await createCourse(flow, {
+    lessons: [{ preview: true }],
+  });
+  const there = {
+    courseId: membersOnly.id,
+    lessonId: membersOnly.lessons[0]!.id,
+  };
+  const a = await grantedLearner(membersOnly, "notesowner");
+  const b = await grantedLearner(membersOnly, "notesmate");
+  const outsider = await signedUpLearner(flow, "notesout");
+
+  const hidden = ok(
+    await createNote(a, { ...there, visibility: "private", doc: TEA_DOC }),
+    201,
+  );
+  failsWith(
+    await b.client.get(`/v1/notes/${hidden.id}`),
+    404,
+    "NOTE_NOT_FOUND",
+  );
+
+  const open = ok(
+    await createNote(a, { ...there, visibility: "public", doc: TEA_DOC }),
+    201,
+  );
+  assert.deepEqual(
+    ok(await b.client.get<LearningNote>(`/v1/notes/${open.id}`)).doc,
+    TEA_DOC,
+  );
+  const feed = ok(
+    await b.client.get<LessonDiscussionsListResponse>(
+      `/v1/courses/${there.courseId}/lessons/${there.lessonId}/discussions?kind=note`,
+    ),
+  );
+  const item = feed.items.find((entry) => entry.entityId === open.id);
+  assert.ok(item?.sourceType === "note", "the shared note is in the feed");
+  assert.deepEqual(item.note.doc, TEA_DOC);
+  assert.equal((await outsider.client.get(`/v1/notes/${open.id}`)).status, 403);
+});
+
+await test("a mention in a shared note's document reaches the person named", async () => {
+  const a = await enrolledLearner(course, "notesmention");
+  const b = await enrolledLearner(course, "notesnamed");
+  const note = ok(
+    await createNote(a, {
+      ...where,
+      visibility: "public",
+      doc: doc(para(`Thanks @${b.learner.username}`)),
+    }),
+    201,
+  );
+  const rows = await flow.database
+    .selectFrom("learning_mentions")
+    .select("mentioned_user_id")
+    .where("source_type", "=", "note")
+    .where("source_id", "=", note.id)
+    .execute();
+  assert.deepEqual(
+    rows.map((row) => row.mentioned_user_id),
+    [b.userId],
+  );
+});
+
+await flow.close();

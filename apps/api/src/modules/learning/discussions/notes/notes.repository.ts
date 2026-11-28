@@ -7,6 +7,7 @@ import type {
   AttachmentKind,
   AttachmentStatus,
   DiscussionVisibility,
+  LessonNoteDoc,
   ListLearningNotesQuery,
   UpdateLearningNoteRequest,
 } from "@veolms/contracts";
@@ -32,6 +33,8 @@ export interface NoteRow {
   title: string | null;
   content: string;
   plainText: string;
+  /** Set for a note written in the notes editor; `content` is its digest. */
+  doc: LessonNoteDoc | null;
   visibility: DiscussionVisibility;
   tags: string[];
   likesCount: number;
@@ -52,6 +55,8 @@ export interface NoteAccessRow {
   visibility: DiscussionVisibility;
   /** A moderator made the note private; it cannot be shared again. */
   heldPrivate: boolean;
+  /** Written in the notes editor (it has a document), not in Markdown. */
+  hasDoc: boolean;
 }
 
 export interface CourseSectionRow {
@@ -109,6 +114,7 @@ const noteSelect = [
   "n.title",
   "n.content",
   "n.plain_text as plainText",
+  "n.doc",
   "n.visibility as visibility",
   "n.tags",
   "n.likes_count as likesCount",
@@ -129,6 +135,8 @@ export interface NotesRepository {
       title: string | null;
       content: string;
       plainText: string;
+      /** The note's document, or null for a note written in Markdown. */
+      doc: LessonNoteDoc | null;
       tags: string[];
       visibility: "public" | "unlisted" | "private";
     },
@@ -190,7 +198,10 @@ export interface NotesRepository {
   updateNote(
     db: DatabaseExecutor,
     noteId: string,
-    updates: UpdateLearningNoteRequest & { plainText?: string },
+    updates: Omit<UpdateLearningNoteRequest, "attachmentIds" | "doc"> & {
+      plainText?: string;
+      doc?: LessonNoteDoc;
+    },
   ): Promise<void>;
 
   deleteNote(db: DatabaseExecutor, noteId: string): Promise<void>;
@@ -334,6 +345,7 @@ export function createNotesRepository(): NotesRepository {
           title: note.title,
           content: note.content,
           plain_text: note.plainText,
+          doc: note.doc === null ? null : JSON.stringify(note.doc),
           tags: note.tags,
           visibility: note.visibility,
         })
@@ -361,6 +373,7 @@ export function createNotesRepository(): NotesRepository {
           "lesson_id as lessonId",
           "visibility",
           "moderated_private_at as moderatedPrivateAt",
+          sql<boolean>`doc is not null`.as("hasDoc"),
         ])
         .where("id", "=", noteId)
         .executeTakeFirst();
@@ -373,6 +386,7 @@ export function createNotesRepository(): NotesRepository {
         lessonId: row.lessonId,
         visibility: row.visibility,
         heldPrivate: Boolean(row.moderatedPrivateAt),
+        hasDoc: row.hasDoc,
       };
     },
 
@@ -494,6 +508,8 @@ export function createNotesRepository(): NotesRepository {
       if (updates.content !== undefined) updateData.content = updates.content;
       if (updates.plainText !== undefined)
         updateData.plain_text = updates.plainText;
+      if (updates.doc !== undefined)
+        updateData.doc = JSON.stringify(updates.doc);
       if (updates.timestampSeconds !== undefined)
         updateData.timestamp_seconds = updates.timestampSeconds;
       if (updates.tags !== undefined) updateData.tags = updates.tags;

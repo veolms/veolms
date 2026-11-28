@@ -1,11 +1,13 @@
 import { z } from "zod";
 import {
   courseNotesOverviewResponseSchema,
-  createLearningNoteRequestSchema,
+  createLearningNoteFieldsSchema,
+  hasAtMostOneNoteBody,
+  hasOneNoteBody,
   learningNoteSchema,
   learningNotesListResponseSchema,
   listLearningNotesQuerySchema,
-  updateLearningNoteRequestSchema,
+  updateLearningNoteFieldsSchema,
 } from "@veolms/contracts";
 import { errorResponse } from "../../../../lib/errors.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
@@ -14,6 +16,29 @@ import { createDiscussionPermissions } from "../shared/discussion.permissions.ts
 import { createNotesController } from "./notes.controller.ts";
 import { createNotesRepository } from "./notes.repository.ts";
 import { createNotesService } from "./notes.service.ts";
+
+/*
+ * A note's `doc` is checked by the service (`parseLearnerNoteDoc`: depth,
+ * size, then the strict schema), not here: the schema recurses, and must
+ * not meet a hostile document before its depth is known. A note's 500,000
+ * bytes fit under the default 1 MiB request body.
+ */
+const createNoteBodySchema = createLearningNoteFieldsSchema
+  .extend({ doc: z.unknown().optional() })
+  .refine(hasOneNoteBody, {
+    message: "Send either content or doc",
+    path: ["doc"],
+  });
+
+const updateNoteBodySchema = updateLearningNoteFieldsSchema
+  .extend({ doc: z.unknown().optional() })
+  .refine(hasAtMostOneNoteBody, {
+    message: "Send content or doc, not both",
+    path: ["doc"],
+  });
+
+const NOTE_DOC_DESCRIPTION =
+  "Send Markdown `content` or a `doc` written in the notes editor (`lessonNoteDocSchema`), not both. A document may nest blocks 32 levels deep and be up to 500,000 bytes (413 NOTES_TOO_LARGE); the note's `content` is then its Markdown digest. A note keeps the format it was written in (409 NOTE_FORMAT_MISMATCH).";
 
 const notesRoutes: RoutePlugin = async (app, options) => {
   const permissions = createDiscussionPermissions(options);
@@ -82,13 +107,19 @@ const notesRoutes: RoutePlugin = async (app, options) => {
         operationId: "createLearningNote",
         tags: ["Learning Notes"],
         summary: "Create a private, timestamped, lecture-linked note",
-        body: createLearningNoteRequestSchema,
+        description: NOTE_DOC_DESCRIPTION,
+        body: createNoteBodySchema,
         response: {
           201: jsonResponse("Note created", learningNoteSchema),
-          400: errorResponse("Invalid input"),
+          400: errorResponse(
+            "Invalid input, a document that is not a valid note (NOTES_INVALID), or an empty note (NOTE_EMPTY)",
+          ),
           401: errorResponse("Unauthorized"),
           403: errorResponse("Forbidden - Course access denied"),
           404: errorResponse("Course not found"),
+          413: errorResponse(
+            "A document larger than 500,000 bytes (NOTES_TOO_LARGE)",
+          ),
         },
       },
     },
@@ -125,13 +156,23 @@ const notesRoutes: RoutePlugin = async (app, options) => {
         operationId: "updateLearningNote",
         tags: ["Learning Notes"],
         summary: "Update note content or timestamp",
+        description: NOTE_DOC_DESCRIPTION,
         params: z.object({ noteId: z.uuid() }),
-        body: updateLearningNoteRequestSchema,
+        body: updateNoteBodySchema,
         response: {
           200: jsonResponse("Note updated", learningNoteSchema),
+          400: errorResponse(
+            "Invalid input, a document that is not a valid note (NOTES_INVALID), or an empty note (NOTE_EMPTY)",
+          ),
           401: errorResponse("Unauthorized"),
           403: errorResponse("Forbidden"),
           404: errorResponse("Note not found"),
+          409: errorResponse(
+            "A document for a Markdown note, or Markdown for a document (NOTE_FORMAT_MISMATCH)",
+          ),
+          413: errorResponse(
+            "A document larger than 500,000 bytes (NOTES_TOO_LARGE)",
+          ),
         },
       },
     },

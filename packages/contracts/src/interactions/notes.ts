@@ -1,8 +1,24 @@
 import { z } from "zod";
+import { lessonNoteDocSchema } from "../course/lesson-notes.ts";
 import {
   discussionVisibilitySchema,
   learningThreadAttachmentSummarySchema,
 } from "./threads.ts";
+
+/**
+ * The longest a note's `content` and `plainText` may be. A note written in
+ * the notes editor keeps its Markdown digest and its words cut to this.
+ */
+export const LEARNING_NOTE_CONTENT_MAX_LENGTH = 50_000;
+
+/**
+ * The largest a note's document may be, as UTF-8 JSON. Error
+ * `NOTES_TOO_LARGE`. It fits under the API's default 1 MiB request body.
+ */
+export const LEARNING_NOTE_DOC_MAX_BYTES = 500_000;
+
+/** The most attachments one note may link. */
+export const LEARNING_NOTE_MAX_ATTACHMENTS = 20;
 
 export const learningNoteSchema = z.object({
   id: z.uuid(),
@@ -14,8 +30,14 @@ export const learningNoteSchema = z.object({
   lessonId: z.uuid(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   title: z.string().max(255).nullable().optional(),
-  content: z.string().min(1).max(50000),
-  plainText: z.string().max(50000),
+  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH),
+  plainText: z.string().max(LEARNING_NOTE_CONTENT_MAX_LENGTH),
+  /**
+   * The note's document when it was written in the notes editor (`content`
+   * is then its Markdown digest), or null for a note written in Markdown.
+   * Defaults to null so an answer cached before notes had documents parses.
+   */
+  doc: lessonNoteDocSchema.nullable().default(null),
   visibility: discussionVisibilitySchema.default("private"),
   tags: z.array(z.string().min(1).max(50)).default([]),
   likesCount: z.number().int().nonnegative().default(0).optional(),
@@ -32,28 +54,72 @@ export const learningNoteSchema = z.object({
 });
 export type LearningNote = z.infer<typeof learningNoteSchema>;
 
-export const createLearningNoteRequestSchema = z.object({
+/** A new note's body: exactly one of Markdown `content` and a `doc`. */
+export function hasOneNoteBody(body: {
+  content?: unknown;
+  doc?: unknown;
+}): boolean {
+  return (body.content === undefined) !== (body.doc === undefined);
+}
+
+/** A note's change: at most one of Markdown `content` and a `doc`. */
+export function hasAtMostOneNoteBody(body: {
+  content?: unknown;
+  doc?: unknown;
+}): boolean {
+  return body.content === undefined || body.doc === undefined;
+}
+
+/**
+ * The fields of a new note, without the rule that exactly one of `content`
+ * and `doc` is sent (a refined schema cannot be extended; the API's route
+ * extends these and adds the rule again).
+ */
+export const createLearningNoteFieldsSchema = z.object({
   courseId: z.uuid(),
   lessonId: z.uuid(),
   title: z.string().max(255).optional(),
-  content: z.string().min(1).max(50000),
+  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
+  /** A note written in the notes editor. */
+  doc: lessonNoteDocSchema.optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.default("private").optional(),
   tags: z.array(z.string().min(1).max(50)).optional(),
-  attachmentIds: z.array(z.uuid()).max(20).optional(),
+  attachmentIds: z
+    .array(z.uuid())
+    .max(LEARNING_NOTE_MAX_ATTACHMENTS)
+    .optional(),
 });
+
+export const createLearningNoteRequestSchema =
+  createLearningNoteFieldsSchema.refine(hasOneNoteBody, {
+    message: "Send either content or doc",
+    path: ["doc"],
+  });
 export type CreateLearningNoteRequest = z.infer<
   typeof createLearningNoteRequestSchema
 >;
 
-export const updateLearningNoteRequestSchema = z.object({
+/** The fields of a note's change, without the at-most-one-body rule. */
+export const updateLearningNoteFieldsSchema = z.object({
   title: z.string().max(255).nullable().optional(),
-  content: z.string().min(1).max(50000).optional(),
+  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
+  /** Only for a note written in the notes editor. */
+  doc: lessonNoteDocSchema.optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.optional(),
   tags: z.array(z.string().min(1).max(50)).optional(),
-  attachmentIds: z.array(z.uuid()).max(20).optional(),
+  attachmentIds: z
+    .array(z.uuid())
+    .max(LEARNING_NOTE_MAX_ATTACHMENTS)
+    .optional(),
 });
+
+export const updateLearningNoteRequestSchema =
+  updateLearningNoteFieldsSchema.refine(hasAtMostOneNoteBody, {
+    message: "Send content or doc, not both",
+    path: ["doc"],
+  });
 export type UpdateLearningNoteRequest = z.infer<
   typeof updateLearningNoteRequestSchema
 >;

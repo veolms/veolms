@@ -3,9 +3,9 @@ import type { Database, DatabaseExecutor } from "@veolms/database";
 import type { Transaction } from "kysely";
 import type {
   CourseNotesOverviewResponse,
-  CreateLearningNoteRequest,
   LearningNote,
   LearningNotesListResponse,
+  LessonNoteDoc,
   LessonNotesOverviewItem,
   ListLearningNotesQuery,
   UpdateLearningNoteRequest,
@@ -38,8 +38,59 @@ import type {
   NoteRow,
   NotesRepository,
 } from "./notes.repository.ts";
+import {
+  noteDocColumns,
+  noteEmptyError,
+  parseLearnerNoteDoc,
+} from "./note-doc.ts";
 
 type NoteAttachmentItem = NoteAttachmentRow;
+
+/**
+ * A new note: Markdown `content`, or a `doc` written in the notes editor
+ * (the route lets exactly one through). `doc` is as the client sent it;
+ * the service checks it.
+ */
+export interface CreateNoteInput {
+  userId: string;
+  roles: readonly string[];
+  courseId: string;
+  lessonId: string;
+  title?: string;
+  content?: string;
+  doc?: unknown;
+  timestampSeconds?: number | null;
+  visibility?: "public" | "unlisted" | "private";
+  tags?: string[];
+  attachmentIds?: string[];
+}
+
+/** A note's change; `doc` is as the client sent it, checked by the service. */
+export type UpdateNoteInput = Omit<UpdateLearningNoteRequest, "doc"> & {
+  doc?: unknown;
+};
+
+/** A note written in the notes editor: its document and what is kept beside it. */
+function writtenDoc(input: unknown): {
+  doc: LessonNoteDoc;
+  content: string;
+  plainText: string;
+} {
+  const doc = parseLearnerNoteDoc(input);
+  const { content, plainText } = noteDocColumns(doc);
+  return { doc, content, plainText };
+}
+
+/** A note written in Markdown, stored as it always was. */
+function writtenMarkdown(content: string | undefined): {
+  doc: null;
+  content: string;
+  plainText: string;
+} {
+  // The route lets no note through without content or a document.
+  if (content === undefined) throw noteEmptyError();
+  return { doc: null, content, plainText: extractPlainText(content) };
+}
 
 // Links caller-owned, ready attachments to a note in two batched queries
 // (one lookup + one update) instead of one round trip per attachment id.
@@ -74,18 +125,7 @@ async function linkOwnedAttachments(
 export interface NotesService {
   createNote(
     db: DatabaseExecutor,
-    input: {
-      userId: string;
-      roles: readonly string[];
-      courseId: string;
-      lessonId: string;
-      title?: string;
-      content: string;
-      timestampSeconds?: number | null;
-      visibility?: "public" | "unlisted" | "private";
-      tags?: string[];
-      attachmentIds?: string[];
-    },
+    input: CreateNoteInput,
   ): Promise<LearningNote>;
 
   getNote(
@@ -126,7 +166,7 @@ export interface NotesService {
     db: DatabaseExecutor,
     noteId: string,
     actor: DiscussionActor,
-    updates: UpdateLearningNoteRequest,
+    updates: UpdateNoteInput,
   ): Promise<LearningNote>;
 
   deleteNote(
@@ -164,6 +204,7 @@ export function createNotesService(
       title: row.title ?? null,
       content: row.content,
       plainText: row.plainText,
+      doc: row.doc,
       visibility: row.visibility || "private",
       tags: row.tags || [],
       likesCount: Number(row.likesCount || 0),
@@ -280,7 +321,6 @@ export function createNotesService(
       }
 
       const id = crypto.randomUUID();
-      const plainText = extractPlainText(input.content);
       const visibility = input.visibility ?? "private";
       // A shared note is posted to the course like a comment, so a learner
       // suspended from commenting cannot share one. Private notes are their
@@ -294,6 +334,13 @@ export function createNotesService(
         );
       }
 
+      // A document is checked only once the caller may write here. Its
+      // Markdown digest is the note's content, so mentions are read from it.
+      const written =
+        input.doc !== undefined
+          ? writtenDoc(input.doc)
+          : writtenMarkdown(input.content);
+
       return withWriteTransaction(db, async (trx) => {
         await notesRepo.createNote(trx, {
           id,
@@ -303,8 +350,9 @@ export function createNotesService(
           lessonId: input.lessonId,
           timestampSeconds: input.timestampSeconds ?? null,
           title: input.title || null,
-          content: input.content,
-          plainText,
+          content: written.content,
+          plainText: written.plainText,
+          doc: written.doc,
           tags: input.tags || [],
           visibility,
         });
@@ -314,10 +362,10 @@ export function createNotesService(
             sourceType: "note",
             sourceId: id,
             actorUserId: input.userId,
-            content: input.content,
+            content: written.content,
             courseId: input.courseId,
             lessonId: input.lessonId,
-            plainText,
+            plainText: written.plainText,
           });
         }
 
@@ -534,10 +582,35 @@ export function createNotesService(
         }
       }
 
+      // A note stays in the format it was written in: old Markdown notes
+      // are never turned into documents, nor documents back into Markdown.
+      if (updates.doc !== undefined && !note.hasDoc) {
+        throw httpError(
+          409,
+          "NOTE_FORMAT_MISMATCH",
+          "This note was written in Markdown and stays Markdown.",
+        );
+      }
+      if (updates.content !== undefined && note.hasDoc) {
+        throw httpError(
+          409,
+          "NOTE_FORMAT_MISMATCH",
+          "This note was written in the notes editor; send its document.",
+        );
+      }
+      const written =
+        updates.doc !== undefined ? writtenDoc(updates.doc) : undefined;
+
       return withWriteTransaction(db, async (trx) => {
         await notesRepo.updateNote(trx, noteId, {
-          ...updates,
+          title: updates.title,
+          content: updates.content,
+          timestampSeconds: updates.timestampSeconds,
+          visibility: updates.visibility,
+          tags: updates.tags,
           ...(plainText !== undefined ? { plainText } : {}),
+          // The document, with its digest as content and its words.
+          ...(written ?? {}),
         });
 
         // Read the saved note once: it supplies the content for the mention
@@ -552,6 +625,7 @@ export function createNotesService(
           await discussionRepo.deleteMentionsBySource(trx, "note", noteId);
         } else if (
           updates.content !== undefined ||
+          updates.doc !== undefined ||
           note.visibility === "private"
         ) {
           await syncMentionsAndNotify(trx, outbox, {
