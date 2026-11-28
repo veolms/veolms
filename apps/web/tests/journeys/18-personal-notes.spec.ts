@@ -8,7 +8,8 @@
  * while a note is edited shows as soon as it is saved, in the lesson and in
  * the Discussions page's panel; a note the server
  * refuses stays in the box; a note written before in Markdown keeps the
- * Markdown box.
+ * Markdown box. In the panel an edit that only colours words is saved, and
+ * Escape in the colour menu closes the menu, not the edit.
  *
  * Some notes are staged through the test server as the notes editor posts
  * them. Notion and the CDN are played by the test (`support/notion.ts`):
@@ -281,6 +282,40 @@ async function refuseNextNote(
       }),
     });
   });
+}
+
+// ------------------------------------------------- the Discussions page's panel
+
+/**
+ * The Discussions page's panel on the note headed "Steeping basics". After a
+ * reload the panel may come back open with the page; it is opened only if
+ * it is not.
+ */
+async function openWorkspaceNote(page: Page) {
+  const panel = page.getByRole("complementary", { name: "Discussion details" });
+  await expect(page.getByText("Steeping basics").first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await panel.waitFor({ timeout: 5_000 }).catch(() => undefined);
+  if (!(await panel.isVisible())) {
+    await page.getByText("Steeping basics").first().click();
+  }
+  await expect(
+    panel.getByRole("heading", { name: "Steeping basics" }),
+  ).toBeVisible({ timeout: 60_000 });
+  return panel;
+}
+
+/** "Edit note" in the panel: the note opens in the notes editor. */
+async function editWorkspaceNote(page: Page) {
+  const panel = page.getByRole("complementary", { name: "Discussion details" });
+  await panel.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name: "Edit note" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit note" });
+  await expect(
+    editor.getByRole("heading", { name: "Steeping basics" }),
+  ).toBeVisible({ timeout: 60_000 });
+  return editor;
 }
 
 // ------------------------------------------------------------------ journeys
@@ -611,6 +646,111 @@ test("a note written in the notes editor is edited in the notes editor from the 
         photoImage.evaluate((image: HTMLImageElement) => image.naturalWidth),
       )
       .toBeGreaterThan(0);
+  }
+});
+
+test("a workspace note edit that only changes formatting is saved", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Tea workspace colours",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_panel_colour");
+  await academy.giveCourse(learner, course);
+  await stageNote(learner, course, 1, {
+    visibility: "private",
+    doc: {
+      schemaVersion: 1,
+      blocks: [steepingHeading, paragraph("Use fresh water.")],
+    },
+  });
+
+  await page.goto("/discussions/notes");
+  await openWorkspaceNote(page);
+  let editor = await editWorkspaceNote(page);
+
+  // The line is coloured blue: its words stay the same.
+  await editor.getByText("Use fresh water.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Home");
+  const panel = page.getByRole("complementary", { name: "Discussion details" });
+  await panel
+    .getByRole("button", { name: "Text colour and background" })
+    .click();
+  await page.getByRole("button", { name: "Blue text" }).click();
+  await expect(
+    page.getByRole("button", { name: "Blue text", pressed: true }),
+  ).toBeVisible();
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Edit note" })).toHaveCount(0);
+
+  // After a reload the line is still blue: the colour menu says so for it.
+  await page.reload();
+  await openWorkspaceNote(page);
+  editor = await editWorkspaceNote(page);
+  await editor.getByText("Use fresh water.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Home");
+  await panel
+    .getByRole("button", { name: "Text colour and background" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Blue text", pressed: true }),
+  ).toBeVisible();
+});
+
+test("Escape in the colour menu keeps the note edit open", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Tea workspace menus",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_panel_escape");
+  await academy.giveCourse(learner, course);
+  await stageNote(learner, course, 1, {
+    visibility: "private",
+    doc: {
+      schemaVersion: 1,
+      blocks: [steepingHeading, paragraph("Use fresh water.")],
+    },
+  });
+
+  await page.goto("/discussions/notes");
+  const panel = await openWorkspaceNote(page);
+  const editor = await editWorkspaceNote(page);
+  await editor.getByText("Use fresh water.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Never boiling.");
+
+  // Escape closes the colour menu, and only the menu.
+  await panel
+    .getByRole("button", { name: "Text colour and background" })
+    .click();
+  await expect(page.getByRole("button", { name: "Blue text" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Blue text" })).toHaveCount(0);
+  await expect(editor).toBeVisible();
+  await expect(editor).toContainText("Use fresh water. Never boiling.");
+
+  // The edit is still there to save.
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Edit note" })).toHaveCount(0);
+  for (const pass of ["saved", "reloaded"]) {
+    if (pass === "reloaded") {
+      await page.reload();
+      await openWorkspaceNote(page);
+    }
+    await expect(
+      panel.getByText("Use fresh water. Never boiling."),
+    ).toBeVisible({ timeout: 60_000 });
   }
 });
 

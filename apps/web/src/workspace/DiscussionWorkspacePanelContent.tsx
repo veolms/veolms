@@ -238,7 +238,8 @@ function PanelEditForm({
 
 /**
  * A note written in the notes editor, in that editor, in place of its text:
- * the same frame and keys as `PanelEditForm`. The save carries the document
+ * the same frame and keys as `PanelEditForm`, except that a key pressed in
+ * one of the toolbar's menus is the menu's. The save carries the document
  * and the pictures it draws.
  */
 function PanelNoteDocEditForm({
@@ -255,15 +256,35 @@ function PanelNoteDocEditForm({
   initialDraft: DiscussionDraft;
   label: string;
 }) {
-  const [draft, setDraft] = useState<DiscussionDraft>(initialDraft);
+  // The draft the edit started from; it stays the draft until the editor
+  // reports a change.
+  const [startDraft] = useState(initialDraft);
+  const [draft, setDraft] = useState<DiscussionDraft>(startDraft);
   const [busy, setBusy] = useState(false);
+  // The document as the editor first held it. A change is told from that,
+  // not from the digest, which carries no colour, layout or picture swap,
+  // and not from the stored note, which the editor may write a little
+  // differently.
+  const openedDoc = useRef<string | null>(null);
   const canSave = hasDiscussionDraftContent(draft) && !busy;
   const save = () => {
     if (!canSave || saving || !draft.noteDoc) return;
-    if (draft.markdown.trim() === initialDraft.markdown.trim()) onCancel();
+    const unchanged =
+      draft === startDraft ||
+      JSON.stringify(draft.noteDoc) === openedDoc.current;
+    if (unchanged) onCancel();
     else onSaveDoc(draft);
   };
+  // Capturing, before the editor, which takes every Escape for itself. A
+  // key pressed in one of the toolbar's menus (drawn elsewhere in the page,
+  // but its keys still pass through here), or one already handled, is left
+  // alone: Escape in the colour menu closes the menu, not the edit.
   const onKeyDownCapture = (event: ReactKeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      !event.currentTarget.contains(event.target as Node)
+    )
+      return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -279,10 +300,13 @@ function PanelNoteDocEditForm({
       <NoteDocEditorLazy
         courseId={courseId}
         lessonId={lessonId}
-        initialDraft={initialDraft}
+        initialDraft={startDraft}
         label={label}
         autoFocus
         onChange={setDraft}
+        onOpen={(opened) => {
+          openedDoc.current = JSON.stringify(opened.noteDoc);
+        }}
         onBusyChange={setBusy}
         onSubmitShortcut={save}
       />

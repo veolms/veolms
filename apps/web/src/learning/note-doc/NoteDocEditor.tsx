@@ -55,6 +55,12 @@ export interface NoteDocEditorProps {
   label: string;
   autoFocus?: boolean;
   onChange: (draft: DiscussionDraft) => void;
+  /**
+   * Once, when the editor has opened the draft: the note as the editor
+   * holds it, which may be written a little differently from the stored
+   * one. A later draft that equals it is unchanged.
+   */
+  onOpen?: (draft: DiscussionDraft) => void;
   /** True while a Notion paste brings its pictures in. */
   onBusyChange: (busy: boolean) => void;
   /** Ctrl or Cmd + Enter. */
@@ -74,6 +80,7 @@ export default function NoteDocEditor({
   label,
   autoFocus = false,
   onChange,
+  onOpen,
   onBusyChange,
   onSubmitShortcut,
 }: NoteDocEditorProps) {
@@ -96,8 +103,8 @@ export default function NoteDocEditor({
   );
   // How many more raster pictures the running paste may bring in.
   const pictureBudget = useRef<{ left: number; ranOut: boolean } | null>(null);
-  const callbacks = useRef({ onChange, onBusyChange });
-  callbacks.current = { onChange, onBusyChange };
+  const callbacks = useRef({ onChange, onOpen, onBusyChange });
+  callbacks.current = { onChange, onOpen, onBusyChange };
 
   const addPicture = (attachment: LearningThreadAttachmentSummary) => {
     const next = new Map(picturesRef.current).set(attachment.id, attachment);
@@ -164,13 +171,13 @@ export default function NoteDocEditor({
   // Every change is the composer's draft at once.
   useEffect(() => {
     if (!editor) return undefined;
-    const report = () => {
+    const draftNow = () => {
       const doc = toDoc(editor.getJSON() as TiptapNode);
       latestDoc.current = doc;
-      callbacks.current.onChange(
-        createNoteDocDraft(doc, [...picturesRef.current.values()]),
-      );
+      return createNoteDocDraft(doc, [...picturesRef.current.values()]);
     };
+    callbacks.current.onOpen?.(draftNow());
+    const report = () => callbacks.current.onChange(draftNow());
     editor.on("update", report);
     return () => {
       editor.off("update", report);
