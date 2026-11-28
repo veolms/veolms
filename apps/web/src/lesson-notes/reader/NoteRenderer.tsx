@@ -15,6 +15,8 @@ interface NoteRendererProps {
   MediaImage: ComponentType<NoteMediaImageProps>;
   /** Shown beside each heading, for example "Copy link". */
   renderHeadingAction?: (heading: { id: string; text: string }) => ReactNode;
+  /** Put before each heading's id and its contents link (`NoteBlocksEnvironment`). */
+  headingIdPrefix?: string;
   className?: string;
 }
 
@@ -23,12 +25,13 @@ export function NoteRenderer({
   doc,
   MediaImage,
   renderHeadingAction,
+  headingIdPrefix,
   className = "",
 }: NoteRendererProps) {
   const headings = useMemo(() => noteHeadings(doc), [doc]);
   const environment = useMemo<NoteBlocksEnvironment>(
-    () => ({ MediaImage, headings, renderHeadingAction }),
-    [MediaImage, headings, renderHeadingAction],
+    () => ({ MediaImage, headings, renderHeadingAction, headingIdPrefix }),
+    [MediaImage, headings, renderHeadingAction, headingIdPrefix],
   );
   return (
     <NoteBlocksProvider value={environment}>

@@ -23,6 +23,12 @@ export function adaptLearningNoteToComment(
   if (note.plainText) {
     contentDraft.plainText = note.plainText;
   }
+  // A note written in the notes editor is drawn from its document; its
+  // `content` is the digest, kept for search, copying and the fallback.
+  if (note.doc) {
+    contentDraft.noteDoc = note.doc;
+    contentDraft.noteAttachments = note.attachments ?? [];
+  }
 
   // Derive ownership primarily from note.isOwn with userId comparison as fallback
   const isOwn =

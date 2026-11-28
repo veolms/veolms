@@ -4,7 +4,7 @@ const LEVEL_INDENT = { 1: "", 2: "pl-4", 3: "pl-8" } as const;
 
 /** The note's headings as links, where the author put a table of contents. */
 export function NoteTocBlock() {
-  const { headings } = useNoteBlocksEnvironment();
+  const { headings, headingIdPrefix } = useNoteBlocksEnvironment();
   if (headings.length === 0) return null;
   return (
     <nav aria-label="Contents" className="my-1">
@@ -12,7 +12,7 @@ export function NoteTocBlock() {
         {headings.map((heading) => (
           <li key={heading.id} className={LEVEL_INDENT[heading.level]}>
             <a
-              href={`#${heading.id}`}
+              href={`#${headingIdPrefix ?? ""}${heading.id}`}
               className="text-(--muted) underline decoration-[color-mix(in_srgb,currentColor_35%,transparent)] underline-offset-[0.2em] transition-colors hover:text-(--text)"
             >
               {heading.text || "Untitled"}

@@ -7,6 +7,8 @@
  *   POST /courses                  writes a course (options of createCourse)
  *   POST /lesson-extras            gives a lesson a quiz, a practice question, resources
  *   POST /lesson-notes             writes (and publishes) a lesson's notes as its owner would
+ *   POST /discussion-attachments   a learner's uploaded picture (a 1×1 PNG), ready to link
+ *   POST /learning-notes           a learner posts a personal note (Markdown or a document)
  *   POST /learners                 signs a new learner up; returns their session
  *   POST /sessions                 signs an existing learner in again (another device)
  *   POST /admin-session            signs the administrator in; returns the session
@@ -45,6 +47,30 @@ interface LessonNotes {
   doc: unknown;
   publish?: boolean;
 }
+
+/** Whose picture `POST /discussion-attachments` stores, and where it was uploaded. */
+interface LearnerUpload {
+  ownerId: string;
+  courseId: string;
+  lessonId: string;
+}
+
+/** What `POST /learning-notes` posts: exactly one of `content` and `doc`. */
+interface LearnerNote {
+  /** The learner who writes it; signed in for the note. */
+  email: string;
+  courseId: string;
+  lessonId: string;
+  visibility: "public" | "private" | "unlisted";
+  content?: string;
+  doc?: unknown;
+}
+
+/** A 1×1 transparent PNG: every uploaded picture the tests stage. */
+const ONE_PIXEL_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 /** What `POST /lesson-extras` adds to one lesson of a course. */
 interface LessonExtras {
@@ -228,6 +254,75 @@ export function startControlServer(
         }
       }
       return { ok: true };
+    },
+
+    // A picture the learner uploaded (as a Notion picture brought into a
+    // note becomes), stored as the upload route leaves it: ready, linked to
+    // nothing yet.
+    "POST /discussion-attachments": async (_url, request) => {
+      const { ownerId, courseId, lessonId } = (await readJson(
+        request,
+      )) as LearnerUpload;
+      const id = crypto.randomUUID();
+      const storageKey = `protected/discussion-uploads/${id}.png`;
+      const fileUrl = `/v1/discussion-uploads/${id}.png`;
+      await flow.database
+        .insertInto("learning_attachments")
+        .values({
+          id,
+          owner_id: ownerId,
+          target_type: null,
+          target_id: null,
+          kind: "image",
+          storage_key: storageKey,
+          file_name: "leaves.png",
+          file_url: fileUrl,
+          mime_type: "image/png",
+          file_size: ONE_PIXEL_PNG.length,
+          status: "ready",
+          metadata: JSON.stringify({
+            uploadedAt: new Date().toISOString(),
+            courseId,
+            lessonId,
+            width: 1,
+            height: 1,
+          }),
+        })
+        .execute();
+      flow.storage.put(storageKey, ONE_PIXEL_PNG, "image/png");
+      return {
+        id,
+        kind: "image",
+        fileName: "leaves.png",
+        fileUrl,
+        mimeType: "image/png",
+        fileSize: ONE_PIXEL_PNG.length,
+        width: 1,
+        height: 1,
+      };
+    },
+
+    "POST /learning-notes": async (_url, request) => {
+      const { email, courseId, lessonId, visibility, content, doc } =
+        (await readJson(request)) as LearnerNote;
+      const learner = flow.visitor();
+      const signedIn = await learner.signIn(email);
+      if (signedIn.status !== 200) {
+        throw new Error(`Signing in answered ${signedIn.status}`);
+      }
+      const created = await learner.post("/v1/notes", {
+        courseId,
+        lessonId,
+        visibility,
+        ...(content === undefined ? {} : { content }),
+        ...(doc === undefined ? {} : { doc }),
+      });
+      if (created.status !== 201) {
+        throw new Error(
+          `Posting the note answered ${created.status}: ${JSON.stringify(created.body.error)}`,
+        );
+      }
+      return created.body.data;
     },
 
     "POST /learners": async (_url, request) => {

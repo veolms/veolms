@@ -50,6 +50,9 @@ import { useCommentTapGestures } from "../learning/useCommentTapGestures";
 import { useCapabilities } from "../services/authorization";
 import { useReplyHeartMutation } from "../services/learning-interactions/thread-marks";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
+import type { NoteDocBodyProps } from "../learning/note-doc/NoteDocBody";
+import { NoteDocBodyLazy } from "../learning/note-doc/NoteDocBodyLazy";
+import { attachmentsBesidesPictures } from "../learning/note-doc/notePictures";
 
 /** The thread's replies as the replies query keeps them. */
 type RepliesPages = InfiniteData<{ replies: LearningReply[] }>;
@@ -82,10 +85,13 @@ function PostBody({
   content,
   label,
   size = "base",
+  note,
 }: {
   content: string;
   label: string;
   size?: "base" | "sm";
+  /** A note written in the notes editor: drawn from its document. */
+  note?: Pick<NoteDocBodyProps, "doc" | "attachments" | "headingIdPrefix">;
 }) {
   const [textScale] = useDiscussionTextScale();
   // The post: marked important, as the renderer's own size (14px on phones, 15px wider)
@@ -95,20 +101,28 @@ function PostBody({
     size === "base"
       ? "text-[0.9375rem]! leading-relaxed"
       : "text-[0.9375rem] leading-relaxed";
+  const markdown = (
+    <DiscussionMarkdown
+      content={{
+        format: "markdown",
+        markdown: content,
+        plainText: content,
+      }}
+      label={label}
+      className={`max-w-none wrap-anywhere text-(--text) ${textClass}`}
+    />
+  );
   return (
     // The viewer's text size ("Aa" beside the author) scales the post as a
     // whole: text, line height and what is embedded in it, such as a link
     // preview, keep their proportions.
     <div style={textScale === 1 ? undefined : { zoom: textScale }}>
-      <DiscussionMarkdown
-        content={{
-          format: "markdown",
-          markdown: content,
-          plainText: content,
-        }}
-        label={label}
-        className={`max-w-none wrap-anywhere text-(--text) ${textClass}`}
-      />
+      {note ? (
+        // `content` is the note's digest, shown while the reader loads.
+        <NoteDocBodyLazy {...note} label={label} fallback={markdown} />
+      ) : (
+        markdown
+      )}
     </div>
   );
 }
@@ -453,6 +467,13 @@ export function DiscussionPanelContent({
     ? `${baseAuthorName || "You"} (You)`
     : baseAuthorName;
   const postContent = post?.content ?? card.content;
+  // A note written in the notes editor: drawn from its document, its
+  // pictures in it rather than under it.
+  const noteDoc = isNote ? (note.data?.doc ?? undefined) : undefined;
+  const postAttachments = attachmentsBesidesPictures(
+    post?.attachments ?? [],
+    noteDoc,
+  );
 
   // The editor's code is fetched while the reader reads, not when they
   // start to write.
@@ -893,12 +914,24 @@ export function DiscussionPanelContent({
                 label={`Edit ${kindName === "Q&A" ? "question" : kindName.toLowerCase()}`}
               />
             ) : (
-              <PostBody content={postContent} label={kindName} />
+              <PostBody
+                content={postContent}
+                label={kindName}
+                note={
+                  noteDoc
+                    ? {
+                        doc: noteDoc,
+                        attachments: note.data?.attachments ?? [],
+                        headingIdPrefix: `workspace-note-${card.id}-`,
+                      }
+                    : undefined
+                }
+              />
             )}
             {/* The images and files posted with it, as under the video. */}
-            {!editing && post?.attachments && post.attachments.length > 0 && (
+            {!editing && postAttachments.length > 0 && (
               <DiscussionAttachmentsList
-                attachments={post.attachments}
+                attachments={postAttachments}
                 className="mt-3"
               />
             )}
