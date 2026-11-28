@@ -84,7 +84,13 @@ export const createLearningNoteFieldsSchema = z.object({
   lessonId: z.uuid(),
   title: z.string().max(255).optional(),
   content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
-  /** A note written in the notes editor. */
+  /**
+   * A note written in the notes editor.
+   *
+   * Never use this field's schema in a route body: a route body takes `doc`
+   * as `z.unknown()`, so the nesting depth is checked before this strict
+   * schema walks the tree (as `notes.routes.ts` does).
+   */
   doc: lessonNoteDocSchema.optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.default("private").optional(),
@@ -108,7 +114,13 @@ export type CreateLearningNoteRequest = z.infer<
 export const updateLearningNoteFieldsSchema = z.object({
   title: z.string().max(255).nullable().optional(),
   content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
-  /** Only for a note written in the notes editor. */
+  /**
+   * Only for a note written in the notes editor.
+   *
+   * Never use this field's schema in a route body: a route body takes `doc`
+   * as `z.unknown()`, so the nesting depth is checked before this strict
+   * schema walks the tree (as `notes.routes.ts` does).
+   */
   doc: lessonNoteDocSchema.optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.optional(),
