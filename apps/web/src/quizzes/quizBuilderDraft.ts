@@ -232,6 +232,9 @@ export function quizQuestionProblem(question: {
     if (!limits || quizAnswerLimitsSchema.safeParse(limits).success) {
       return null;
     }
+    if (limits.maxLength < 1) {
+      return "make the maximum at least 1 character";
+    }
     if (limits.minLength > limits.maxLength) {
       return "make the minimum no more than the maximum";
     }

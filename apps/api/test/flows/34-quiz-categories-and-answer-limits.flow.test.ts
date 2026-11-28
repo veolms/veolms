@@ -279,6 +279,26 @@ await test("a category outside the three is refused", async () => {
   assert.equal(refused.status, 400, JSON.stringify(refused.body));
 });
 
+await test("a written answer with a maximum of 0 is refused: nobody could answer it", async () => {
+  const refused = await admin.post("/v1/quizzes/complete", {
+    title: "Maximum zero quiz",
+    questions: [
+      {
+        questionType: "short_answer",
+        prompt: "Explain hoisting.",
+        points: 1,
+        answerLimits: { minLength: 0, maxLength: 0 },
+        options: [],
+      },
+    ],
+  });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.ok(
+    issuesOf(refused)?.some((issue) => issue.path.includes("maxLength")),
+    JSON.stringify(refused.body),
+  );
+});
+
 await test("a written answer counted in characters, not UTF-16 units, blocks the submit until it is long enough", async () => {
   assert.equal(DEVANAGARI_59.length, 116, "116 UTF-16 units");
   const { learner, attempt, choiceId, correctOptionId, writtenId } =

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_ANSWER_LIMITS,
+  LEGACY_ANSWER_LIMITS,
   QUIZ_TEXT_RESPONSE_MAX_LENGTH,
   type AssignQuizRequest,
   type Quiz,
@@ -119,6 +120,11 @@ interface QuestionSaveExtra {
   category?: QuizQuestionCategory | null;
   answerLimits?: QuizAnswerLimits;
 }
+
+/** One question save as it is sent: which quiz, which question, and what. */
+type QuestionSave = Parameters<
+  ReturnType<typeof useUpdateQuizQuestion>["mutate"]
+>[0];
 
 type SavedQuestion = NonNullable<Quiz["editableVersion"]>["questions"][number];
 
@@ -358,7 +364,8 @@ export function QuizAuthoringPanel({
   const [importance, setImportance] = useState<number | null>(null);
   const [category, setCategory] = useState<QuizQuestionCategory | null>(null);
   // A short answer's limits. An old question with none opens showing the
-  // defaults, which are stored the next time it is saved.
+  // legacy 0/2000 (see editQuestion), which are stored as they are the next
+  // time it is saved.
   const [answerLimits, setAnswerLimits] = useState<QuizAnswerLimits>(
     DEFAULT_ANSWER_LIMITS,
   );
@@ -429,6 +436,44 @@ export function QuizAuthoringPanel({
   const create = useCreateQuizWithQuestions();
   const addQuestion = useAddQuizQuestion();
   const updateQuestion = useUpdateQuizQuestion();
+  // Question saves go out one at a time. One made while another is on its
+  // way waits here, the newest per question, and goes out when that one
+  // settles. It used to be dropped, and the earlier save then said "Saved"
+  // while the server still held the older value.
+  const questionSaveInFlightRef = useRef(false);
+  const queuedQuestionSavesRef = useRef(new Map<string, QuestionSave>());
+  // Counts each time the saves run out, so the publish steps below look again.
+  const [questionSavesSettled, setQuestionSavesSettled] = useState(0);
+  const sendQuestionSaveRef = useRef<(save: QuestionSave) => void>(() => {});
+  sendQuestionSaveRef.current = (save) => {
+    questionSaveInFlightRef.current = true;
+    if (updateQuestion.error) {
+      updateQuestion.reset();
+    }
+    setQuestionSaveStatus("saving");
+    updateQuestion.mutate(save, {
+      onSuccess: () => {
+        if (queuedQuestionSavesRef.current.size > 0) return;
+        setQuestionSaveStatus("saved");
+        setTimeout(() => {
+          setQuestionSaveStatus((curr) => (curr === "saved" ? null : curr));
+        }, 1500);
+      },
+      onError: () => {
+        setQuestionSaveStatus("failed");
+      },
+      onSettled: () => {
+        questionSaveInFlightRef.current = false;
+        const next = queuedQuestionSavesRef.current.values().next().value;
+        if (next) {
+          queuedQuestionSavesRef.current.delete(next.questionId);
+          sendQuestionSaveRef.current(next);
+          return;
+        }
+        setQuestionSavesSettled((count) => count + 1);
+      },
+    });
+  };
   const deleteQuestion = useDeleteQuizQuestion();
   const publish = usePublishQuiz();
   const setQuizStatus = useSetQuizStatus();
@@ -1012,8 +1057,7 @@ export function QuizAuthoringPanel({
           prompt: qPromptValue,
           options: editedOptions,
           answerLimits: qAnswerLimits,
-        }) ||
-        updateQuestion.isPending
+        })
       )
         return;
       const payload = {
@@ -1033,24 +1077,19 @@ export function QuizAuthoringPanel({
           position,
         })),
       } as const;
-      if (updateQuestion.error) {
-        updateQuestion.reset();
+      const save: QuestionSave = {
+        quizId,
+        questionId: targetQuestionId,
+        payload,
+      };
+      if (questionSaveInFlightRef.current) {
+        // Sent once the save on its way settles; a newer one replaces it.
+        queuedQuestionSavesRef.current.delete(targetQuestionId);
+        queuedQuestionSavesRef.current.set(targetQuestionId, save);
+        setQuestionSaveStatus("saving");
+        return;
       }
-      setQuestionSaveStatus("saving");
-      updateQuestion.mutate(
-        { quizId, questionId: targetQuestionId, payload },
-        {
-          onSuccess: () => {
-            setQuestionSaveStatus("saved");
-            setTimeout(() => {
-              setQuestionSaveStatus((curr) => (curr === "saved" ? null : curr));
-            }, 1500);
-          },
-          onError: () => {
-            setQuestionSaveStatus("failed");
-          },
-        },
-      );
+      sendQuestionSaveRef.current(save);
     },
     [
       quizId,
@@ -1063,9 +1102,14 @@ export function QuizAuthoringPanel({
       importance,
       category,
       answerLimits,
-      updateQuestion,
     ],
   );
+  // The newest save function and editing question, for a callback that
+  // outlives the render it was made in (the save after Add question).
+  const flushQuestionSaveRef = useRef(flushQuestionSave);
+  flushQuestionSaveRef.current = flushQuestionSave;
+  const editingQuestionIdRef = useRef(editingQuestionId);
+  editingQuestionIdRef.current = editingQuestionId;
 
   const scheduleAutoSaveQuestion = useCallback(
     (
@@ -1133,8 +1177,8 @@ export function QuizAuthoringPanel({
 
   /**
    * A length field as typed. A whole number of 0 or more is taken and saved;
-   * a minimum above the maximum, or a maximum over 2000, is held back by
-   * quizQuestionProblem and named under the question.
+   * a minimum above the maximum, a maximum of 0 or a maximum over 2000 is
+   * held back by quizQuestionProblem and named under the question.
    */
   const changeAnswerLimit = (field: keyof QuizAnswerLimits, raw: string) => {
     setAnswerLimitsInput((current) => ({ ...current, [field]: raw }));
@@ -1181,8 +1225,16 @@ export function QuizAuthoringPanel({
       setPointsInput(String(question.points));
       setImportance(question.importance ?? null);
       setCategory(question.category ?? null);
-      // An old short answer with no limits of its own shows the defaults.
-      const limits = question.answerLimits ?? DEFAULT_ANSWER_LIMITS;
+      // An old short answer with no limits of its own shows the rules it
+      // has always had (no minimum, 2000 maximum), so fixing a typo in it
+      // does not quietly start scoring short answers 0. The author changes
+      // them on purpose. A choice question gets the defaults, ready for a
+      // switch to a written answer.
+      const limits =
+        question.answerLimits ??
+        (question.questionType === "short_answer"
+          ? LEGACY_ANSWER_LIMITS
+          : DEFAULT_ANSWER_LIMITS);
       setAnswerLimits(limits);
       setAnswerLimitsInput({
         minLength: String(limits.minLength),
@@ -1334,14 +1386,20 @@ export function QuizAuthoringPanel({
             );
             if (pendingSaveAfterCreateRef.current) {
               pendingSaveAfterCreateRef.current = false;
-              flushQuestionSave(
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                realQ.id,
-              );
+              // Through the ref: the `flushQuestionSave` of the click that
+              // added the question still holds the editor values from
+              // before it opened, which would be written onto it. Only
+              // while the new question is still the one being edited.
+              if (editingQuestionIdRef.current === tempQuestionId) {
+                flushQuestionSaveRef.current(
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  realQ.id,
+                );
+              }
             }
           }
         },
@@ -1529,12 +1587,18 @@ export function QuizAuthoringPanel({
   };
 
   useEffect(() => {
-    // Each step waits for a question save that is still on its way.
-    if (publishStep === null || updateQuestion.isPending) return;
+    // Each step waits for every question save still on its way or waiting
+    // its turn; `questionSavesSettled` brings it back when they run out.
+    if (
+      publishStep === null ||
+      updateQuestion.isPending ||
+      questionSaveInFlightRef.current ||
+      queuedQuestionSavesRef.current.size > 0
+    )
+      return;
     if (publishStep === "save") {
-      // Edits are saved on a short delay, and a save is skipped while an
-      // earlier one is in flight. Sent now, with nothing in flight, the
-      // question is stored exactly as it stands.
+      // Edits are saved on a short delay. Sent now, with nothing in flight,
+      // the question is stored exactly as it stands.
       flushQuestionSave();
       setPublishStep("publish");
       return;
@@ -1546,7 +1610,7 @@ export function QuizAuthoringPanel({
     // Driven by the step and by the save settling; the functions it calls
     // are not reasons to run again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [publishStep, updateQuestion.isPending]);
+  }, [publishStep, updateQuestion.isPending, questionSavesSettled]);
 
   const courseOptions: readonly ThemedSelectOption<string>[] = useMemo(() => {
     const courses = myCourses.data?.courses ?? [];

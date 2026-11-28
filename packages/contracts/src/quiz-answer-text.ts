@@ -90,7 +90,13 @@ export const LEGACY_ANSWER_LIMITS = { minLength: 0, maxLength: 2000 } as const;
 export const quizAnswerLimitsSchema = z
   .strictObject({
     minLength: z.number().int().min(0),
-    maxLength: z.number().int().max(QUIZ_TEXT_RESPONSE_MAX_LENGTH),
+    // A maximum of 0 would make a question nobody can answer: any text is
+    // too long and a blank is not answered.
+    maxLength: z
+      .number()
+      .int()
+      .min(1, "The maximum length must be at least 1 character.")
+      .max(QUIZ_TEXT_RESPONSE_MAX_LENGTH),
   })
   .refine((limits) => limits.minLength <= limits.maxLength, {
     message: "The minimum length cannot be more than the maximum length.",

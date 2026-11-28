@@ -37,34 +37,71 @@ export interface IncompleteQuestion {
   index: number;
   /** What the learner reads: "Question 2 needs 24 more characters". */
   reason: string;
+  /**
+   * The answer is over its maximum or holds unsafe content. It is not being
+   * saved, so "Submit anyway" would grade an older saved answer, or nothing,
+   * in its place: the learner has to change it before handing the quiz in.
+   */
+  mustChange: boolean;
 }
+
+const plural = (count: number) => (count === 1 ? "" : "s");
 
 /**
  * Every question that is not ready, in quiz order, with why: a written
- * answer under its minimum says how many characters it still needs; any
- * other question that does not count as answered is "not answered".
+ * answer under its minimum says how many characters it still needs, one over
+ * its maximum by how many it is over, and one with unsafe content that it
+ * must be changed; any other question that does not count as answered is
+ * "not answered".
  */
 export function incompleteQuestions(
   attempt: LearnerQuizAttempt,
   draft: QuizAttemptDraft,
 ): IncompleteQuestion[] {
-  return attempt.questions.flatMap((question, index) => {
+  return attempt.questions.flatMap((question, index): IncompleteQuestion[] => {
     if (isQuestionAnswered(question, draft)) return [];
     const number = index + 1;
     if (question.questionType === "short_answer") {
       const text = draft.answers[question.id]?.textResponse ?? "";
       const limits = question.answerLimits ?? LEGACY_ANSWER_LIMITS;
-      if (answerLimitStatus(text, limits) === "too_short") {
+      if (hasUnsafeQuizAnswerContent(text)) {
+        return [
+          {
+            index,
+            reason: `Question ${number} has content that is not allowed`,
+            mustChange: true,
+          },
+        ];
+      }
+      const status = answerLimitStatus(text, limits);
+      if (status === "too_long") {
+        const over = countAnswerCharacters(text) - limits.maxLength;
+        return [
+          {
+            index,
+            reason: `Question ${number} is ${over} character${plural(over)} over the limit`,
+            mustChange: true,
+          },
+        ];
+      }
+      if (status === "too_short") {
         const missing = limits.minLength - countAnswerCharacters(text);
         return [
           {
             index,
-            reason: `Question ${number} needs ${missing} more character${missing === 1 ? "" : "s"}`,
+            reason: `Question ${number} needs ${missing} more character${plural(missing)}`,
+            mustChange: false,
           },
         ];
       }
     }
-    return [{ index, reason: `Question ${number} is not answered` }];
+    return [
+      {
+        index,
+        reason: `Question ${number} is not answered`,
+        mustChange: false,
+      },
+    ];
   });
 }
 

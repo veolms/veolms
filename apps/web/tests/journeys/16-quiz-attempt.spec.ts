@@ -223,3 +223,76 @@ test("a learner submits a quiz anyway with a written answer too short", async ({
       .filter({ hasText: "Explain hoisting in your own words." }),
   ).toContainText("Too short");
 });
+
+test("a learner cannot submit a quiz anyway with a written answer too long", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("quizlong");
+  await academy.giveCourse(learner, course);
+  await academy.createQuiz(course, 2, {
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "Which keyword declares a constant?",
+        points: 1,
+        options: [
+          { text: "var", isCorrect: false },
+          { text: "const", isCorrect: true },
+          { text: "let", isCorrect: false },
+        ],
+      },
+      {
+        questionType: "short_answer",
+        prompt: "Explain hoisting in your own words.",
+        points: 2,
+        answerLimits: { minLength: 0, maxLength: 20 },
+        options: [],
+      },
+    ],
+  });
+
+  await openLesson(page, course, 2);
+  await page
+    .getByRole("button", { name: /^Open quiz for lecture 2:/u })
+    .click();
+  // Question 1 is left open, so the quiz has a question that would only
+  // score 0 as well as one that cannot be handed in as it is.
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  const secondHeading = page.getByRole("heading", { name: "Question 2 of 2" });
+  await expect(secondHeading).toBeVisible();
+
+  // 30 characters where the question allows 20. An answer over its maximum
+  // is not saved, so "Submit anyway" would grade something else in its place.
+  const answer = page.getByPlaceholder("Write your answer here");
+  await answer.fill("Hoisting moves declarations up");
+
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Submit your answers?" });
+  await expect(
+    dialog.getByText("Question 2 is 10 characters over the limit"),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText("An answer needs changing before you can submit."),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Submit anyway" }),
+  ).toHaveCount(0);
+
+  // The dialog points at the answer to change, not at the first open
+  // question; the learner is already on it, so its heading takes the focus.
+  await dialog.getByRole("button", { name: "Go to question 2" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(secondHeading).toBeFocused();
+
+  // Once the answer is short enough, only the open question is left, and
+  // the quiz can be handed in around it.
+  await answer.fill("Hoisting moves up");
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(dialog.getByText("Question 1 is not answered")).toBeVisible();
+  await dialog.getByRole("button", { name: "Submit anyway" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Answer review" }),
+  ).toBeVisible();
+});

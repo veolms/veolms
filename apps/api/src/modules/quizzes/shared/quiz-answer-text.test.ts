@@ -51,15 +51,17 @@ await test("limit status at the edges", () => {
   );
 });
 
-await test("answer limits schema takes 0 <= min <= max <= 2000, whole numbers only", () => {
+await test("answer limits schema takes 0 <= min <= max <= 2000 with max >= 1, whole numbers only", () => {
   for (const ok of [
-    { minLength: 0, maxLength: 0 },
+    { minLength: 0, maxLength: 1 },
     { minLength: 60, maxLength: 1000 },
     { minLength: 0, maxLength: 2000 },
   ]) {
     assert.ok(quizAnswerLimitsSchema.safeParse(ok).success);
   }
   for (const bad of [
+    // A maximum of 0 makes a question nobody can answer.
+    { minLength: 0, maxLength: 0 },
     { minLength: 61, maxLength: 60 },
     { minLength: 0, maxLength: 2001 },
     { minLength: -1, maxLength: 10 },

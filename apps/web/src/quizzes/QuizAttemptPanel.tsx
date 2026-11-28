@@ -170,7 +170,12 @@ export function QuizAttemptPanel({
   // instead of moving on. After that, only when a key changes the question
   // while the focus is in the one that leaves (see goToByKey).
   const headingFocusPendingRef = useRef(true);
+  // The heading on screen now. Going to the question already shown does not
+  // remount it, so its ref is not called again: that case focuses this.
+  // A leaving question's `null` is ignored, it would clear the new one.
+  const currentHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const takeHeadingFocus = useCallback((heading: HTMLHeadingElement | null) => {
+    if (heading) currentHeadingRef.current = heading;
     if (!heading || !headingFocusPendingRef.current) return;
     headingFocusPendingRef.current = false;
     heading.focus({ preventScroll: true });
@@ -613,6 +618,14 @@ export function QuizAttemptPanel({
     // A plain submit with something missing is refused by the server; only
     // "Submit anyway" hands in an incomplete quiz.
     if (!complete && !allowIncomplete) return;
+    // An answer over its maximum or with unsafe content is not saved, so
+    // handing in now would grade an older answer, or none, in its place.
+    // The dialog does not offer it; this keeps any other way in shut too.
+    const mustChange = incomplete.find((item) => item.mustChange);
+    if (mustChange) {
+      goTo(mustChange.index);
+      return;
+    }
     setIsSubmitting(true);
     try {
       await autosync.flush();
@@ -810,6 +823,12 @@ export function QuizAttemptPanel({
           }}
           onGoTo={(index) => {
             setShowSubmitConfirmation(false);
+            if (index === currentIndex) {
+              // Nothing remounts, so the pending flag would wait for the
+              // next question opened by mouse and take the focus there.
+              currentHeadingRef.current?.focus({ preventScroll: true });
+              return;
+            }
             headingFocusPendingRef.current = true;
             goTo(index);
           }}

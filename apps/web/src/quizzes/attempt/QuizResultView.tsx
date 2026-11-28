@@ -239,7 +239,17 @@ export function QuizResultView({
                 ) : null}
               </div>
             </div>
-            <ol className="mt-3.5 grid gap-2.5 sm:gap-3">
+            {/* Always there, and only its words change, so a screen reader
+                announces it. The filters above stay, to widen the list. */}
+            <p
+              role="status"
+              className="mt-3.5 text-sm text-(--text-secondary) empty:sr-only"
+            >
+              {shownRows.length === 0 && reviewRows.length > 0
+                ? "No answers match these filters."
+                : ""}
+            </p>
+            <ol className="grid gap-2.5 not-empty:mt-3.5 sm:gap-3">
               {shownRows.map(({ answer, number }) => {
                 const answerTone = answer.isCorrect ? "positive" : "negative";
                 // Blank or too short: said in words, in a quiet colour, so it
