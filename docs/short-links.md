@@ -32,7 +32,14 @@ pages that have a built file never reach it. Before its app shell fallback:
    created, edited, paused or deleted, so a change shows at once. Without a
    purge token the API asks for a 60 second cache instead.
 3. A redirect answers 301/302 with the destination. A rewrite is proxied (see
-   below). A visit is counted after the answer is sent (`waitUntil`).
+   below). A visit is counted after the answer is sent (`waitUntil`): the
+   Worker reports it to `POST /v1/links/visits` with its key in the
+   `x-veolms-links-key` header. The API's `SHORT_LINKS_VISIT_KEY` and the
+   Worker secret `LINKS_VISIT_KEY` hold the same random value (32 characters
+   or more; `openssl rand -hex 32`). With the key set on the API, a report
+   without it answers 403 and is not counted. Without it every report is
+   counted, so anyone can raise a count: set the Worker secret first
+   (`wrangler secret put LINKS_VISIT_KEY --name <worker>`), then the API's.
 4. Unknown paths fall through to the app as before (a profile at
    `/<username>`, or the not-found page).
 

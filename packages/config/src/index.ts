@@ -352,6 +352,15 @@ const serverConfigSchema = z.object({
    * the API purges it when the link changes; without them, for 60 seconds.
    */
   SHORT_LINKS_RESOLVE_URL: z.url().optional(),
+  /**
+   * The key the website Worker sends with each visit it reports
+   * (`POST /links/visits`, header `x-veolms-links-key`); the same value is
+   * the Worker secret `LINKS_VISIT_KEY`. With it set, a report without the
+   * key is refused, so only a visit the Worker answered is counted. Without
+   * it every report is counted, as before the key existed: anyone can then
+   * raise a link's visit count.
+   */
+  SHORT_LINKS_VISIT_KEY: z.string().trim().min(32).optional(),
   CLOUDFLARE_ZONE_ID: z.string().trim().min(1).optional(),
   CLOUDFLARE_CACHE_PURGE_TOKEN: z.string().trim().min(1).optional(),
   SETUP_TOKEN: z.string().default("veo_setup_token_123"),
