@@ -467,3 +467,54 @@ test("a draft stays hidden until it is published", async ({
     page.getByText("Steep for three minutes. Then add the milk."),
   ).toBeVisible({ timeout: 60_000 });
 });
+
+test("the studio asks before leaving notes that are not saved", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  await academy.signInAsAdmin();
+  await openNotesTab(page, course, "1. Brewing basics");
+
+  // The owner types, and does not save.
+  const editor = page.getByRole("textbox", { name: "Lesson notes" });
+  await editor.click();
+  await page.keyboard.type("Rinse the cup first.");
+  await expect(saveStatus(page, "Not saved")).toBeVisible();
+
+  // Leaving the curriculum step asks; the owner stays and loses nothing.
+  const questions: string[] = [];
+  const answer = (accept: boolean) => {
+    page.once("dialog", (dialog) => {
+      questions.push(dialog.message());
+      void (accept ? dialog.accept() : dialog.dismiss());
+    });
+  };
+  answer(false);
+  await page.getByRole("tab", { name: "Pricing", exact: true }).click();
+  await expect
+    .poll(() => questions)
+    .toEqual(["These notes have changes that are not saved. Leave anyway?"]);
+  await expect(page).toHaveURL(
+    new RegExp(`/courses/${course.id}/edit/curriculum`, "u"),
+  );
+  await expect(editor.getByText("Rinse the cup first.")).toBeVisible();
+  await expect(saveStatus(page, "Not saved")).toBeVisible();
+
+  // Once saved, leaving does not ask.
+  await notesButton(page, "Save").click();
+  await expect(saveStatus(page, "Draft saved")).toBeVisible();
+  page.on("dialog", (dialog) => {
+    questions.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await page.getByRole("tab", { name: "Pricing", exact: true }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/courses/${course.id}/edit/pricing`, "u"),
+  );
+  expect(questions).toHaveLength(1);
+});
