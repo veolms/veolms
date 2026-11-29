@@ -17,6 +17,7 @@ watching the video, paying, and checking what is saved.
 | `14-assistant.spec.ts`          | Claude in Chats: an admin starts a request, follows its status card, stops it and reads the answer (the test plays the agent); learners never see it; right-clicking messages keeps the composer usable    |
 | `15-chat-mentions.spec.ts`      | Group mentions: multiword and reordered fuzzy member search, Unicode names and combining marks, caret-safe insertion, loading and no-match states, Enter, trailing spaces, Escape with a reply open        |
 | `16-quiz-attempt.spec.ts`       | Answering a quiz by keyboard: number and letter keys, Enter, the written-answer meter, submit, the review order; submitting anyway with a written answer too short; no submitting anyway with one too long |
+| `17-lesson-card-menu.spec.ts`   | The lesson card's More menu: quiz and coding practice open from it, a resource download goes on after it closes, a locked lesson has none, keyboard use, and on a phone                                    |
 
 ## Running them
 

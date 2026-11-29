@@ -257,6 +257,8 @@ function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
       isLocked={rows.lockedLessonNumbers?.has(number) ?? false}
       resources={rows.lessonResources?.get(number)}
       resourceCourseKey={rows.resourceCourseKey}
+      // Lesson notes arrive with Part C.
+      notes={null}
       hasQuiz={rows.quizLessonNumbers?.has(number) ?? false}
       quizActive={rows.activeQuizLesson === number}
       onOpenQuiz={rows.onOpenLessonQuiz}

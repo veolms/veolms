@@ -1,7 +1,5 @@
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
-import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import { HeadphonesIcon as Headphones } from "@phosphor-icons/react/Headphones";
 import { ImageIcon as ImageGlyph } from "@phosphor-icons/react/Image";
@@ -9,8 +7,12 @@ import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { memo } from "react";
 import type { RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
+import type { LessonCardMenuItem } from "@veolms/web-core";
 import type { Lesson } from "./courseContent";
-import { LessonResourcesMenu } from "./LessonResourcesMenu";
+import {
+  LessonCardActionsMenu,
+  type LessonCardMenuAction,
+} from "./LessonCardActionsMenu";
 import { LESSON_CARD_ACTION_CLASS } from "./lessonCardAction";
 import { NON_VIDEO_LESSON_LABELS } from "./lessonWithoutVideo";
 import { endsTextSelection, notePress } from "./textSelectionClick";
@@ -132,6 +134,8 @@ export interface CurriculumLessonCardProps {
    * plugin lesson actions act on it.
    */
   resourceCourseKey?: string;
+  /** Opens the lesson's notes; left out when it has none (see Part C). */
+  notes?: LessonCardMenuAction | null;
   hasQuiz?: boolean;
   /** The lesson's quiz is what the learner is looking at right now. */
   quizActive?: boolean;
@@ -168,7 +172,10 @@ const CARD_PADDING_NARROW_CLASS =
 const CARD_TITLE_NARROW_CLASS = "@max-[330px]/lessons:text-[0.8125rem]/5";
 const CARD_FACTS_NARROW_CLASS =
   "@max-[330px]/lessons:mt-1 @max-[330px]/lessons:text-xs/4";
-const CARD_ACTIONS_NARROW_CLASS = "@max-[330px]/lessons:bottom-1.5";
+// The actions keep the same distance from the card's right edge as from its
+// foot, so the corner button sits square in the corner.
+const CARD_ACTIONS_NARROW_CLASS =
+  "@max-[330px]/lessons:right-1.5 @max-[330px]/lessons:bottom-1.5";
 
 /**
  * One lesson in the course content list. Watch progress is the percentage
@@ -201,6 +208,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   activeLessonRef,
   resources,
   resourceCourseKey,
+  notes = null,
   hasQuiz = false,
   quizActive = false,
   onOpenQuiz,
@@ -238,13 +246,53 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
     !isLocked &&
     Boolean(resourceCourseKey) &&
     lessonCardActions.length > 0;
-  // The card's last place is kept for actions plugins add (a download),
-  // whether or not any have arrived: they arrive once the page is running,
-  // and the actions before them would otherwise move aside then. The
-  // whole corner is in the markup whenever there is a course to act on,
-  // and put away by the card's attributes when nothing in it may show.
+  // Plugins that give a menu item appear in the More menu; those that only
+  // give a component keep their own button beside it (`Action` below).
+  const pluginItems: { id: string; item: LessonCardMenuItem }[] = [];
+  if (showContributed && resourceCourseKey) {
+    for (const { id, menuItem } of lessonCardActions) {
+      let item: LessonCardMenuItem | null | undefined = null;
+      try {
+        item = menuItem?.({
+          courseKey: resourceCourseKey,
+          lessonNumber: number,
+          displayNumber,
+          lessonTitle: title,
+          contentType: contentType ?? "video",
+          isActive,
+          actionClassName: LESSON_CARD_ACTION_CLASS,
+        });
+      } catch {
+        // A plugin that throws is as if it did not apply to this lesson.
+        item = null;
+      }
+      if (item) pluginItems.push({ id, item });
+    }
+  }
+  const showMenu =
+    hasQuizAction ||
+    hasPracticeAction ||
+    hasResources ||
+    Boolean(notes) ||
+    pluginItems.length > 0;
+  const menuActive = quizActive || practiceActive || Boolean(notes?.active);
+  // Plugins that give only a component draw their own button, left of More.
+  const pluginButtons =
+    showContributed && resourceCourseKey
+      ? lessonCardActions.filter(
+          ({ component, menuItem }) => component && !menuItem,
+        )
+      : [];
+  // The whole corner is in the markup whenever there is a course to act on,
+  // and put away by the card's attributes when nothing in it may show. It
+  // is anchored to the card's right edge and More is last in it, so a
+  // plugin button that arrives once the page is running grows the row to
+  // the left and nothing already shown moves.
   const hasActions =
-    Boolean(resourceCourseKey) || hasQuizAction || hasPracticeAction;
+    Boolean(resourceCourseKey) ||
+    hasQuizAction ||
+    hasPracticeAction ||
+    showMenu;
   const lengthLabel =
     (contentType && NON_VIDEO_LESSON_LABELS[contentType]) || duration;
 
@@ -372,7 +420,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
       {hasActions ? (
         <div
           data-lesson-card-actions=""
-          className={`absolute right-2 bottom-2.5 flex items-center gap-1.5 [[data-unavailable]_&]:hidden ${CARD_ACTIONS_NARROW_CLASS}`}
+          className={`absolute right-2.5 bottom-2.5 flex items-center gap-1.5 [[data-unavailable]_&]:hidden ${CARD_ACTIONS_NARROW_CLASS}`}
         >
           {/* Not a button: the card itself opens the lesson. It lets a
               click through to the card underneath. */}
@@ -383,76 +431,66 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
           >
             <LockSimple size={16} weight="fill" />
           </span>
-          {hasQuizAction ? (
-            // See `revealOnHover`; kept in sight while its quiz is open.
-            <span
-              className={`${revealOnHover(isActive || quizActive)} ${UNLESS_LOCKED}`}
-            >
-              <button
-                type="button"
-                className={`${LESSON_CARD_ACTION_CLASS} bg-[color-mix(in_srgb,#a050d0_30%,var(--canvas))] text-[#c183ea] hover:bg-[color-mix(in_srgb,#a050d0_44%,var(--canvas))] aria-pressed:bg-[#8e3db4] aria-pressed:text-white [[data-theme=light]_&]:text-purple-700 [[data-theme=light]_&]:aria-pressed:text-white`}
-                aria-label={`Open quiz for lecture ${displayNumber}: ${title}`}
-                aria-pressed={quizActive}
-                title={quizActive ? "Quiz is open" : "Open quiz"}
-                onClick={() => onOpenQuiz?.(number)}
-              >
-                <ListChecks size={18} weight="bold" aria-hidden="true" />
-              </button>
-            </span>
-          ) : null}
-          {hasPracticeAction ? (
-            // As the quiz: in sight on the lesson being played and while its
-            // practice is open, and on the others under the pointer.
-            <span
-              className={`${revealOnHover(isActive || practiceActive)} ${UNLESS_LOCKED}`}
-            >
-              <button
-                type="button"
-                className={`${LESSON_CARD_ACTION_CLASS} bg-[color-mix(in_srgb,#0e9f8e_28%,var(--canvas))] text-[#3fd1bd] hover:bg-[color-mix(in_srgb,#0e9f8e_42%,var(--canvas))] aria-pressed:bg-[#0c8577] aria-pressed:text-white [[data-theme=light]_&]:text-teal-700 [[data-theme=light]_&]:aria-pressed:text-white`}
-                aria-label={`Open coding practice for lecture ${displayNumber}: ${title}`}
-                aria-pressed={practiceActive}
-                title={practiceActive ? "Practice is open" : "Coding practice"}
-                onClick={() => onOpenPractice?.(number)}
-              >
-                <CodeGlyph size={18} weight="bold" aria-hidden="true" />
-              </button>
-            </span>
-          ) : null}
-          {hasResources && resources && resourceCourseKey ? (
-            // See `revealOnHover`.
-            <span className={`${revealOnHover(isActive)} ${UNLESS_LOCKED}`}>
-              <LessonResourcesMenu
-                courseKey={resourceCourseKey}
-                lessonNumber={number}
-                lessonTitle={title}
-                resources={resources}
-                portalContainer={portalContainer}
-              />
-            </span>
-          ) : null}
-          {/* Last, so a download is always at the card's right edge. Its
-              place is kept from the first paint (see `hasActions`), and
-              like the resources it shows on the lesson being played and on
-              the others under the pointer. */}
-          {resourceCourseKey ? (
+          {/* Buttons plugins draw themselves (a download), left of More.
+              Like the resources they show on the lesson being played and
+              on the others under the pointer. */}
+          {pluginButtons.length > 0 && resourceCourseKey ? (
             <span
               data-lesson-card-plugin-actions=""
-              className={`min-w-8 justify-end gap-1.5 ${revealOnHover(isActive)} ${UNLESS_LOCKED}`}
+              className={`gap-1.5 ${revealOnHover(isActive)} ${UNLESS_LOCKED}`}
             >
-              {showContributed
-                ? lessonCardActions.map(({ id, component: Action }) => (
-                    <Action
-                      key={id}
-                      courseKey={resourceCourseKey}
-                      lessonNumber={number}
-                      displayNumber={displayNumber}
-                      lessonTitle={title}
-                      contentType={contentType ?? "video"}
-                      isActive={isActive}
-                      actionClassName={LESSON_CARD_ACTION_CLASS}
-                    />
-                  ))
-                : null}
+              {pluginButtons.map(({ id, component: Action }) =>
+                Action ? (
+                  <Action
+                    key={id}
+                    courseKey={resourceCourseKey}
+                    lessonNumber={number}
+                    displayNumber={displayNumber}
+                    lessonTitle={title}
+                    contentType={contentType ?? "video"}
+                    isActive={isActive}
+                    actionClassName={LESSON_CARD_ACTION_CLASS}
+                  />
+                ) : null,
+              )}
+            </span>
+          ) : null}
+          {/* One More button for the quiz, practice, resources and what
+              plugins add as menu items, last so it sits at the card's right
+              edge. See `revealOnHover`; kept in sight while the quiz,
+              practice or notes of this lesson are open. */}
+          {showMenu ? (
+            <span
+              className={`${revealOnHover(isActive || menuActive)} ${UNLESS_LOCKED}`}
+            >
+              <LessonCardActionsMenu
+                lessonTitle={title}
+                notes={notes}
+                quiz={
+                  hasQuizAction
+                    ? { active: quizActive, onOpen: () => onOpenQuiz?.(number) }
+                    : null
+                }
+                practice={
+                  hasPracticeAction
+                    ? {
+                        active: practiceActive,
+                        onOpen: () => onOpenPractice?.(number),
+                      }
+                    : null
+                }
+                resources={
+                  hasResources && resources && resourceCourseKey
+                    ? {
+                        items: resources,
+                        courseKey: resourceCourseKey,
+                        lessonNumber: number,
+                      }
+                    : null
+                }
+                pluginItems={pluginItems}
+                portalContainer={portalContainer}
+              />
             </span>
           ) : null}
         </div>
