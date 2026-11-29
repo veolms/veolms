@@ -17,6 +17,7 @@ import {
   lessonPageSeedToOverview,
   type LessonPageSeed,
 } from "./staticLessonPage";
+import { shouldLoadPersonalCourseOverview } from "./learningCourseOverview";
 
 export interface LearningCourse {
   /** The course as the lesson page draws it; undefined until something is in. */
@@ -69,8 +70,11 @@ export function useLessonPageSeed(
  *   dev server, a course published after the build) or when its copy is
  *   older than the course: the access answer carries the current version.
  * - The course's creator and admins get the whole overview, unpublished
- *   lessons included, as do learners who hold an archived course, which has
- *   no public curriculum.
+ *   lessons included, as do learners who hold an archived course (which has
+ *   no public curriculum) and signed-in viewers who may download lesson
+ *   resources (including staff in Student view, enrolled learners, and
+ *   partial-access section holders) when the curriculum includes files they
+ *   can download.
  */
 export function useLearningCourse(
   courseSlug: string | undefined,
@@ -130,15 +134,19 @@ export function useLearningCourse(
   const publicCurriculumMissing =
     apiCurriculum.error?.status === 404 && Boolean(access);
 
-  const usesPersonal = isManager || publicCurriculumMissing;
-  const personal = useCourseOverview(courseSlug, {
-    enabled: enabled && usesPersonal,
-  });
-
   const whole: CoursePublicCurriculum | undefined =
     (needsApiCurriculum ? apiCurriculum.data : undefined) ??
     (file && !fileBehind ? file : undefined) ??
     wholeFromCoursePage;
+
+  const usesPersonal = shouldLoadPersonalCourseOverview({
+    access,
+    publicCurriculumMissing,
+    curriculum: whole ?? (builtBeforeChange ? undefined : seed?.curriculum),
+  });
+  const personal = useCourseOverview(courseSlug, {
+    enabled: enabled && usesPersonal,
+  });
   const pricing = access?.pricing ?? null;
   const canSelfEnroll = access?.canSelfEnroll;
 
