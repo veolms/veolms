@@ -5,13 +5,13 @@ import { pricingAmountToMinorUnits } from "./currency.ts";
 import { pricingRegionForCountry } from "./pricing-region.ts";
 
 await test("India and an unknown country get the rupee prices", () => {
-  for (const country of ["IN", null, undefined, "", "XX", "T1"]) {
+  for (const country of ["IN", null, undefined, "", "XX"]) {
     assert.equal(pricingRegionForCountry(country, ["IN"]), "domestic");
   }
 });
 
 await test("everywhere else gets the prices for buyers outside India", () => {
-  for (const country of ["JP", "US", "NP", "PK"]) {
+  for (const country of ["JP", "US", "NP", "PK", "T1"]) {
     assert.equal(pricingRegionForCountry(country, ["IN"]), "international");
   }
 });

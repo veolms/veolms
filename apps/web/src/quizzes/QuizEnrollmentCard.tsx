@@ -19,7 +19,9 @@ import {
 } from "../services/payments/payment.mutations";
 import {
   PAYMENT_BEING_CONFIRMED_MESSAGE,
+  PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE,
   paymentConfirmationDelayedMessage,
+  paymentWasRefunded,
 } from "../services/payments/paymentConfirmation";
 import { quizKeys } from "../services/quizzes/quizzes.keys";
 import { trackAnalyticsEvent } from "../lib/analytics-track";
@@ -241,6 +243,10 @@ export function QuizEnrollmentCard({
       // cancelled on the server (unless a payment for it may still arrive),
       // so buying again is not refused while the closed window's time runs
       // out.
+      // Set when the server took the payment but it bought nothing (the
+      // order had expired): the window closing afterwards is not a
+      // cancellation.
+      let paymentRefunded = false;
       const releaseThisOrder = () =>
         void releaseOrder
           .mutateAsync(order.order.id)
@@ -264,7 +270,17 @@ export function QuizEnrollmentCard({
         {
           onPaid: async (proof) => {
             try {
-              await verify.mutateAsync({ orderId: order.order.id, ...proof });
+              const result = await verify.mutateAsync({
+                orderId: order.order.id,
+                ...proof,
+              });
+              if (paymentWasRefunded(result)) {
+                paymentRefunded = true;
+                checkoutIntentRef.current = null;
+                setIsProcessing(false);
+                setErrorMessage(PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE);
+                return;
+              }
               await finishEnrollment("paid", order.order.id);
             } catch {
               // The gateway has taken the payment; only our confirmation call
@@ -280,6 +296,7 @@ export function QuizEnrollmentCard({
             // closing its own window afterwards is not a cancellation.
             const confirmation = paymentConfirmationRef.current;
             if (confirmation && !confirmation.signal.aborted) return;
+            if (paymentRefunded) return;
             trackAnalyticsEvent("payment_result", {
               courseId,
               orderId: order.order.id,
