@@ -84,7 +84,7 @@ import { MessageList, type MessageFocus } from "./MessageList";
 import { PersonCard, type CardPerson } from "./PersonCard";
 import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
-import type { MessageAction } from "./MessageMenu";
+import { MessageMenu, type MessageAction } from "./MessageMenu";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
 import {
   setPendingPrivateReply,
@@ -262,11 +262,6 @@ export function Conversation({
     open: selected !== null,
     onDismiss: () => setSelected(null),
   });
-  // "More" in the selection bar: that message's own menu opens.
-  const [menuRequest, setMenuRequest] = useState<{
-    seq: number;
-    token: number;
-  } | null>(null);
   const [forwarding, setForwarding] = useState<number[] | null>(null);
   const [person, setPerson] = useState<{
     person: CardPerson;
@@ -433,7 +428,6 @@ export function Conversation({
     myReactions,
     onOpenPerson: (who, anchor) => setPerson({ person: who, anchor }),
     selected,
-    menuRequest,
     menuBoundary,
     onToggleSelect: (seq) =>
       setSelected((current) => {
@@ -785,13 +779,29 @@ export function Conversation({
                 setSelected(null);
                 onAction(starred ? "unstar" : "star", one);
               },
-              onMore: () => {
-                setSelected(null);
-                setMenuRequest((current) => ({
-                  seq: one.seq,
-                  token: (current?.token ?? 0) + 1,
-                }));
-              },
+              // The menu opens from ⋮ itself, under it, while the message
+              // stays chosen (WhatsApp); choosing an action ends the
+              // selection. (Ending the selection first and opening the
+              // message's menu a render later lost the menu on phones:
+              // the selection's Back step was undone on the next frame,
+              // and that Back closed the menu that had just opened.)
+              more: (
+                <MessageMenu
+                  message={one}
+                  ctx={ctx}
+                  outgoing={one.sender?.id === viewerId}
+                  trigger={<DotsThreeVertical size={20} weight="bold" />}
+                  triggerLabel="More options"
+                  triggerTitle="More"
+                  triggerClassName={chatIconButton}
+                  align="end"
+                  omit={["select"]}
+                  onAction={(action) => {
+                    setSelected(null);
+                    onAction(action, one);
+                  }}
+                />
+              ),
             };
           })()}
           onDelete={() => {

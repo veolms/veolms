@@ -14,6 +14,7 @@
  *   POST /admin-session            signs the administrator in; returns the session
  *   POST /grants                   staff give a learner a course
  *   POST /revocations              staff take a course away from a learner
+ *   POST /quizzes                  staff write a quiz, publish it and attach it to a lesson
  *   POST /payments/pay             the fake gateway takes a payment for an order
  *   GET  /cdn/requests?mediaId=    what the test CDN was asked for that video
  *
@@ -24,6 +25,11 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
 import { clearAllCaches } from "@veolms/api-core";
+import type {
+  CreateQuizQuestionRequest,
+  Quiz,
+  QuizAssignment,
+} from "@veolms/contracts";
 
 import type { CdnRequest } from "./cdn-server.ts";
 import {
@@ -367,6 +373,70 @@ export function startControlServer(
         throw new Error(`Revoking answered ${response.status}`);
       }
       return { ok: true };
+    },
+
+    // A quiz on a lesson, as staff leave it in the quiz editor: written,
+    // published, and attached to the lesson with feedback after submitting
+    // and the options not shuffled.
+    "POST /quizzes": async (_url, request) => {
+      const { courseId, lessonId, title, questions } = (await readJson(
+        request,
+      )) as {
+        courseId: string;
+        lessonId: string;
+        title?: string;
+        questions: CreateQuizQuestionRequest[];
+      };
+      const author = await staff();
+
+      const created = await author.post<Quiz>("/v1/quizzes/complete", {
+        title: title ?? "Journey quiz",
+        questions,
+      });
+      if (created.status !== 201 || !created.body.data) {
+        throw new Error(
+          `Creating the quiz answered ${created.status}: ${JSON.stringify(created.body)}`,
+        );
+      }
+      const quizId = created.body.data.id;
+
+      const published = await author.post<Quiz>(
+        `/v1/quizzes/${quizId}/publish`,
+        {},
+      );
+      if (published.status !== 200 || !published.body.data) {
+        throw new Error(
+          `Publishing the quiz answered ${published.status}: ${JSON.stringify(published.body)}`,
+        );
+      }
+      // With no draft left, the version edits would go to is the one just
+      // published: the questions learners answer.
+      const version = published.body.data.editableVersion;
+      if (!version?.publishedAt) {
+        throw new Error("Publishing the quiz left no published version.");
+      }
+
+      const assigned = await author.post<QuizAssignment>(
+        `/v1/courses/${courseId}/lessons/${lessonId}/quiz-assignment`,
+        // Options in the order written, so a test can pick "the second
+        // option" by its key; new assignments shuffle them otherwise.
+        {
+          quizVersionId: version.id,
+          feedbackMode: "after_submit",
+          shuffleOptions: false,
+        },
+      );
+      if (assigned.status !== 201 || !assigned.body.data) {
+        throw new Error(
+          `Attaching the quiz answered ${assigned.status}: ${JSON.stringify(assigned.body)}`,
+        );
+      }
+
+      return {
+        quizId,
+        assignmentId: assigned.body.data.id,
+        questionIds: version.questions.map((question) => question.id),
+      };
     },
 
     "POST /payments/pay": async (_url, request) => {

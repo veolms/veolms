@@ -13,10 +13,10 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { createCorsMatcher } from "./cors.ts";
 import { AppError, registerErrorHandler } from "./errors.ts";
 import { withReadCopy } from "@veolms/database";
-
 import { capacityThresholds, registerCapacityMonitor } from "./capacity.ts";
 import { registerLoadShedding } from "./load-shedding.ts";
 import { registerOpenApi } from "./openapi.ts";
+import { createSharedRateLimitStore } from "./rate-limit-store.ts";
 import {
   configureCaches,
   invalidateCache,
@@ -105,6 +105,24 @@ function getCourseSlugFromResponse(payload: unknown): string | undefined {
  * `Kysely<CloudDatabase>` where `CloudDatabase extends Database`, giving their
  * ApiPlugins full type access to cloud-only tables without widening to `unknown`.
  */
+/**
+ * Fastify's `trustProxy` for the TRUST_PROXY setting.
+ *
+ * Addresses, `true` and `false` pass through. A number ("the last N hops
+ * are our proxies") is turned into the function it used to mean: Fastify
+ * 5.12 stopped accepting a hop count and trusts nobody when given one,
+ * which would silently give every visitor the proxy's address (one shared
+ * rate limit for the whole site) and report every request as plain HTTP.
+ * A hop count cannot check who the peer is, so a start-up warning asks for
+ * the proxies' addresses instead.
+ */
+export function trustProxySetting(
+  value: boolean | number | string | string[],
+): boolean | string | string[] | ((address: string, hop: number) => boolean) {
+  if (typeof value !== "number") return value;
+  return (_address, hop) => hop < value;
+}
+
 export async function createVeoLMSApi<
   TServices extends CoreAppServices,
   TDatabase extends Database = Database,
@@ -129,7 +147,7 @@ export async function createVeoLMSApi<
 
   const app: FastifyInstance = Fastify({
     logger,
-    trustProxy: config.TRUST_PROXY,
+    trustProxy: trustProxySetting(config.TRUST_PROXY),
     routerOptions: { maxParamLength: MAX_PARAM_LENGTH },
     // Node refuses requests whose headers pass 16 KB (431, with no CORS
     // headers), and some learners' browsers carry that much in cookies for
@@ -138,6 +156,14 @@ export async function createVeoLMSApi<
     serverFactory: (handler) =>
       http.createServer({ maxHeaderSize: MAX_HEADER_BYTES }, handler),
   });
+
+  if (typeof config.TRUST_PROXY === "number") {
+    app.log.warn(
+      { trustProxy: config.TRUST_PROXY },
+      "TRUST_PROXY is a hop count: whoever connects to the API port is believed about the client address. " +
+        "Set it to the proxies' own addresses (for example 127.0.0.1,10.60.0.2) so only they are.",
+    );
+  }
 
   // Before any route exists: an `onRoute` hook only sees the routes added
   // after it.
@@ -225,8 +251,7 @@ export async function createVeoLMSApi<
 
   // Baseline browser protections on every response. A header a route has set
   // for itself (the download routes do) is left as it is.
-  const isProduction = config.NODE_ENV === "production";
-  app.addHook("onSend", async (_request, reply, payload) => {
+  app.addHook("onSend", async (request, reply, payload) => {
     // The declared content type is the one to use: a response is never
     // re-interpreted as a page or a script.
     if (!reply.hasHeader("x-content-type-options")) {
@@ -256,14 +281,21 @@ export async function createVeoLMSApi<
     if (!reply.hasHeader("cache-control")) {
       reply.header("Cache-Control", "private, no-store");
     }
-    if (isProduction && !reply.hasHeader("strict-transport-security")) {
+    // Whenever the request came over HTTPS (X-Forwarded-Proto from the
+    // proxy). It followed NODE_ENV === "production", but production runs
+    // with NODE_ENV=development on purpose, so the live API sent none.
+    if (
+      request.protocol === "https" &&
+      !reply.hasHeader("strict-transport-security")
+    ) {
       reply.header("Strict-Transport-Security", "max-age=15552000");
     }
     return payload;
   });
 
-  const responseDelayMs =
-    config.NODE_ENV === "production" ? 0 : config.API_RESPONSE_DELAY_MS;
+  const responseDelayMs = config.PRODUCTION_DEPLOYMENT
+    ? 0
+    : config.API_RESPONSE_DELAY_MS;
   if (responseDelayMs > 0) {
     app.log.warn(
       { responseDelayMs },
@@ -367,6 +399,20 @@ export async function createVeoLMSApi<
 
   await app.register(fastifyRateLimit, {
     global: false,
+    // One count for every process and server (rate-limit-store.ts); with
+    // RATE_LIMIT_STORE=memory each process counts on its own.
+    ...(config.RATE_LIMIT_STORE === "database"
+      ? {
+          store: createSharedRateLimitStore({
+            database,
+            onFallback: (error) =>
+              app.log.warn(
+                { err: error },
+                "Rate limits counted in memory: the database did not answer",
+              ),
+          }),
+        }
+      : {}),
     errorResponseBuilder: (_request, context) =>
       new AppError(
         429,

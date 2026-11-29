@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  AssignQuizRequest,
-  Quiz,
-  QuizQuestionType,
+import {
+  DEFAULT_ANSWER_LIMITS,
+  LEGACY_ANSWER_LIMITS,
+  QUIZ_TEXT_RESPONSE_MAX_LENGTH,
+  type AssignQuizRequest,
+  type Quiz,
+  type QuizAnswerLimits,
+  type QuizQuestionCategory,
+  type QuizQuestionType,
 } from "@veolms/contracts";
 import { Button } from "../components/Button";
 import {
@@ -70,6 +75,8 @@ import {
   type QuizBuilderOptionDraft,
 } from "./quizBuilderDraft";
 import { QuizAuthoringLoadingSkeleton } from "./QuizAuthoringLoadingSkeleton";
+import { ImportancePicker } from "./ImportancePicker";
+import { CategoryPicker } from "./QuestionCategory";
 import {
   accountScopedStorageKey,
   readAccountScopedItem,
@@ -102,7 +109,22 @@ interface EditableQuestion {
   points: number;
   explanation: string | null;
   options: readonly OptionDraft[];
+  importance?: number | null;
+  category?: QuizQuestionCategory | null;
+  answerLimits?: QuizAnswerLimits | null;
 }
+
+/** What a question save can carry beyond the fields it always sends. */
+interface QuestionSaveExtra {
+  importance?: number | null;
+  category?: QuizQuestionCategory | null;
+  answerLimits?: QuizAnswerLimits;
+}
+
+/** One question save as it is sent: which quiz, which question, and what. */
+type QuestionSave = Parameters<
+  ReturnType<typeof useUpdateQuizQuestion>["mutate"]
+>[0];
 
 type SavedQuestion = NonNullable<Quiz["editableVersion"]>["questions"][number];
 
@@ -165,6 +187,15 @@ const QUESTION_TYPES: readonly {
     description: "Learners write anything",
     icon: FileText,
   },
+];
+
+/** The two length fields of a short answer, in the order they are shown. */
+const ANSWER_LIMIT_FIELDS: readonly {
+  field: keyof QuizAnswerLimits;
+  label: string;
+}[] = [
+  { field: "minLength", label: "Minimum characters" },
+  { field: "maxLength", label: "Maximum characters" },
 ];
 
 function getQuestionTypeMeta(type: QuizQuestionType) {
@@ -330,6 +361,19 @@ export function QuizAuthoringPanel({
     useState<QuizQuestionType>("single_choice");
   const [points, setPoints] = useState(1);
   const [pointsInput, setPointsInput] = useState("1");
+  const [importance, setImportance] = useState<number | null>(null);
+  const [category, setCategory] = useState<QuizQuestionCategory | null>(null);
+  // A short answer's limits. An old question with none opens showing the
+  // legacy 0/2000 (see editQuestion), which are stored as they are the next
+  // time it is saved.
+  const [answerLimits, setAnswerLimits] = useState<QuizAnswerLimits>(
+    DEFAULT_ANSWER_LIMITS,
+  );
+  // The two limit fields as typed, so a field can be empty for a moment.
+  const [answerLimitsInput, setAnswerLimitsInput] = useState({
+    minLength: String(DEFAULT_ANSWER_LIMITS.minLength),
+    maxLength: String(DEFAULT_ANSWER_LIMITS.maxLength),
+  });
   const [options, setOptions] = useState<OptionDraft[]>(initialOptions);
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(
     null,
@@ -339,7 +383,8 @@ export function QuizAuthoringPanel({
   const [maxAttempts, setMaxAttempts] = useState(1);
   const [timeLimitMinutes, setTimeLimitMinutes] = useState(0);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
-  const [shuffleOptions, setShuffleOptions] = useState(false);
+  // A lesson with no quiz yet starts with the options shuffled.
+  const [shuffleOptions, setShuffleOptions] = useState(true);
   const [availableFrom, setAvailableFrom] = useState("");
   const [availableUntil, setAvailableUntil] = useState("");
   const [assignmentVersionId, setAssignmentVersionId] = useState<string | null>(
@@ -391,6 +436,44 @@ export function QuizAuthoringPanel({
   const create = useCreateQuizWithQuestions();
   const addQuestion = useAddQuizQuestion();
   const updateQuestion = useUpdateQuizQuestion();
+  // Question saves go out one at a time. One made while another is on its
+  // way waits here, the newest per question, and goes out when that one
+  // settles. It used to be dropped, and the earlier save then said "Saved"
+  // while the server still held the older value.
+  const questionSaveInFlightRef = useRef(false);
+  const queuedQuestionSavesRef = useRef(new Map<string, QuestionSave>());
+  // Counts each time the saves run out, so the publish steps below look again.
+  const [questionSavesSettled, setQuestionSavesSettled] = useState(0);
+  const sendQuestionSaveRef = useRef<(save: QuestionSave) => void>(() => {});
+  sendQuestionSaveRef.current = (save) => {
+    questionSaveInFlightRef.current = true;
+    if (updateQuestion.error) {
+      updateQuestion.reset();
+    }
+    setQuestionSaveStatus("saving");
+    updateQuestion.mutate(save, {
+      onSuccess: () => {
+        if (queuedQuestionSavesRef.current.size > 0) return;
+        setQuestionSaveStatus("saved");
+        setTimeout(() => {
+          setQuestionSaveStatus((curr) => (curr === "saved" ? null : curr));
+        }, 1500);
+      },
+      onError: () => {
+        setQuestionSaveStatus("failed");
+      },
+      onSettled: () => {
+        questionSaveInFlightRef.current = false;
+        const next = queuedQuestionSavesRef.current.values().next().value;
+        if (next) {
+          queuedQuestionSavesRef.current.delete(next.questionId);
+          sendQuestionSaveRef.current(next);
+          return;
+        }
+        setQuestionSavesSettled((count) => count + 1);
+      },
+    });
+  };
   const deleteQuestion = useDeleteQuizQuestion();
   const publish = usePublishQuiz();
   const setQuizStatus = useSetQuizStatus();
@@ -594,6 +677,13 @@ export function QuizAuthoringPanel({
     setPrompt("");
     setQuestionType("single_choice");
     setPoints(1);
+    setImportance(null);
+    setCategory(null);
+    setAnswerLimits(DEFAULT_ANSWER_LIMITS);
+    setAnswerLimitsInput({
+      minLength: String(DEFAULT_ANSWER_LIMITS.minLength),
+      maxLength: String(DEFAULT_ANSWER_LIMITS.maxLength),
+    });
     setExplanation("");
     setOptions(initialOptions());
     setEditingQuestionId(null);
@@ -739,6 +829,9 @@ export function QuizAuthoringPanel({
               points,
               explanation,
               options,
+              importance,
+              category,
+              answerLimits,
             }
           : question,
       );
@@ -804,12 +897,15 @@ export function QuizAuthoringPanel({
       );
     },
     [
+      answerLimits,
       create,
       description,
       draftQuestions,
       draftStorageKey,
       editingQuestionId,
       explanation,
+      importance,
+      category,
       instructions,
       lessonTitle,
       options,
@@ -901,6 +997,7 @@ export function QuizAuthoringPanel({
       overridePoints?: number,
       overrideExpl?: string,
       overrideQuestionId?: string,
+      extra?: QuestionSaveExtra,
     ) => {
       if (questionDebounceRef.current !== null) {
         window.clearTimeout(questionDebounceRef.current);
@@ -920,6 +1017,11 @@ export function QuizAuthoringPanel({
       const qExplValue =
         overrideExpl !== undefined ? overrideExpl : explanation;
       const qExpl = qExplValue.trim();
+      const qImportance =
+        extra?.importance !== undefined ? extra.importance : importance;
+      const qCategory =
+        extra?.category !== undefined ? extra.category : category;
+      const qAnswerLimits = extra?.answerLimits ?? answerLimits;
 
       if (targetQuestionId.startsWith("temp-q-")) {
         if (!quizId) {
@@ -934,6 +1036,9 @@ export function QuizAuthoringPanel({
                     explanation: qExplValue,
                     // The draft keeps every row as typed, empty ones too.
                     options: editedOptions,
+                    importance: qImportance,
+                    category: qCategory,
+                    answerLimits: qAnswerLimits,
                   }
                 : question,
             ),
@@ -951,8 +1056,8 @@ export function QuizAuthoringPanel({
           questionType: qType,
           prompt: qPromptValue,
           options: editedOptions,
-        }) ||
-        updateQuestion.isPending
+          answerLimits: qAnswerLimits,
+        })
       )
         return;
       const payload = {
@@ -960,6 +1065,11 @@ export function QuizAuthoringPanel({
         prompt: qPrompt,
         points: qPoints,
         explanation: qExpl || null,
+        importance: qImportance,
+        category: qCategory,
+        // Limits belong to a short answer only; the API refuses them on a
+        // choice question.
+        ...(qType === "short_answer" ? { answerLimits: qAnswerLimits } : {}),
         options: qOptions.map(({ id, text, isCorrect }, position) => ({
           ...(id && !id.startsWith("temp-opt-") ? { id } : {}),
           text: text.trim(),
@@ -967,24 +1077,19 @@ export function QuizAuthoringPanel({
           position,
         })),
       } as const;
-      if (updateQuestion.error) {
-        updateQuestion.reset();
+      const save: QuestionSave = {
+        quizId,
+        questionId: targetQuestionId,
+        payload,
+      };
+      if (questionSaveInFlightRef.current) {
+        // Sent once the save on its way settles; a newer one replaces it.
+        queuedQuestionSavesRef.current.delete(targetQuestionId);
+        queuedQuestionSavesRef.current.set(targetQuestionId, save);
+        setQuestionSaveStatus("saving");
+        return;
       }
-      setQuestionSaveStatus("saving");
-      updateQuestion.mutate(
-        { quizId, questionId: targetQuestionId, payload },
-        {
-          onSuccess: () => {
-            setQuestionSaveStatus("saved");
-            setTimeout(() => {
-              setQuestionSaveStatus((curr) => (curr === "saved" ? null : curr));
-            }, 1500);
-          },
-          onError: () => {
-            setQuestionSaveStatus("failed");
-          },
-        },
-      );
+      sendQuestionSaveRef.current(save);
     },
     [
       quizId,
@@ -994,9 +1099,17 @@ export function QuizAuthoringPanel({
       questionType,
       points,
       explanation,
-      updateQuestion,
+      importance,
+      category,
+      answerLimits,
     ],
   );
+  // The newest save function and editing question, for a callback that
+  // outlives the render it was made in (the save after Add question).
+  const flushQuestionSaveRef = useRef(flushQuestionSave);
+  flushQuestionSaveRef.current = flushQuestionSave;
+  const editingQuestionIdRef = useRef(editingQuestionId);
+  editingQuestionIdRef.current = editingQuestionId;
 
   const scheduleAutoSaveQuestion = useCallback(
     (
@@ -1005,6 +1118,7 @@ export function QuizAuthoringPanel({
       overridePrompt?: string,
       overridePoints?: number,
       overrideExpl?: string,
+      extra?: QuestionSaveExtra,
     ) => {
       if (!editingQuestionId) return;
       if (!quizId && editingQuestionId.startsWith("temp-q-")) {
@@ -1014,6 +1128,8 @@ export function QuizAuthoringPanel({
           overridePrompt,
           overridePoints,
           overrideExpl,
+          undefined,
+          extra,
         );
         return;
       }
@@ -1027,6 +1143,8 @@ export function QuizAuthoringPanel({
           overridePrompt,
           overridePoints,
           overrideExpl,
+          undefined,
+          extra,
         );
       }, 700);
     },
@@ -1057,6 +1175,27 @@ export function QuizAuthoringPanel({
     scheduleAutoSaveQuestion(nextType, nextOptions);
   };
 
+  /**
+   * A length field as typed. A whole number of 0 or more is taken and saved;
+   * a minimum above the maximum, a maximum of 0 or a maximum over 2000 is
+   * held back by quizQuestionProblem and named under the question.
+   */
+  const changeAnswerLimit = (field: keyof QuizAnswerLimits, raw: string) => {
+    setAnswerLimitsInput((current) => ({ ...current, [field]: raw }));
+    const parsed = Number(raw);
+    if (raw.trim() === "" || !Number.isInteger(parsed) || parsed < 0) return;
+    const next = { ...answerLimits, [field]: parsed };
+    setAnswerLimits(next);
+    scheduleAutoSaveQuestion(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { answerLimits: next },
+    );
+  };
+
   const setCorrect = (index: number, checked: boolean) => {
     if (questionType === "short_answer") return;
     const nextOptions = options.map((option, optionIndex) => ({
@@ -1084,6 +1223,23 @@ export function QuizAuthoringPanel({
       setQuestionType(question.questionType);
       setPoints(question.points);
       setPointsInput(String(question.points));
+      setImportance(question.importance ?? null);
+      setCategory(question.category ?? null);
+      // An old short answer with no limits of its own shows the rules it
+      // has always had (no minimum, 2000 maximum), so fixing a typo in it
+      // does not quietly start scoring short answers 0. The author changes
+      // them on purpose. A choice question gets the defaults, ready for a
+      // switch to a written answer.
+      const limits =
+        question.answerLimits ??
+        (question.questionType === "short_answer"
+          ? LEGACY_ANSWER_LIMITS
+          : DEFAULT_ANSWER_LIMITS);
+      setAnswerLimits(limits);
+      setAnswerLimitsInput({
+        minLength: String(limits.minLength),
+        maxLength: String(limits.maxLength),
+      });
       setExplanation(question.explanation ?? "");
       setOptions(
         question.options.map((option) => ({
@@ -1133,6 +1289,11 @@ export function QuizAuthoringPanel({
             text: option.text,
             isCorrect: option.isCorrect,
           })),
+          // The stars and category the AI suggested; the author can change
+          // them.
+          importance: question.importance ?? null,
+          category: question.category ?? null,
+          answerLimits: null,
         })),
       ]);
       return;
@@ -1158,6 +1319,9 @@ export function QuizAuthoringPanel({
         position: draftQuestions.length,
         explanation: "",
         options: initialOptions(),
+        importance: null,
+        category: null,
+        answerLimits: null,
       };
       setDraftQuestions((current) => [...current, newQuestion]);
       editQuestion(newQuestion);
@@ -1181,6 +1345,9 @@ export function QuizAuthoringPanel({
       points: 1,
       explanation: null,
       options: initialOpts,
+      importance: null,
+      category: null,
+      answerLimits: null,
     };
 
     // Optimistically update query cache immediately (0ms latency, zero fluctuation)
@@ -1219,14 +1386,20 @@ export function QuizAuthoringPanel({
             );
             if (pendingSaveAfterCreateRef.current) {
               pendingSaveAfterCreateRef.current = false;
-              flushQuestionSave(
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                realQ.id,
-              );
+              // Through the ref: the `flushQuestionSave` of the click that
+              // added the question still holds the editor values from
+              // before it opened, which would be written onto it. Only
+              // while the new question is still the one being edited.
+              if (editingQuestionIdRef.current === tempQuestionId) {
+                flushQuestionSaveRef.current(
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  realQ.id,
+                );
+              }
             }
           }
         },
@@ -1326,7 +1499,7 @@ export function QuizAuthoringPanel({
     );
     const problem =
       editingAt >= 0
-        ? quizQuestionProblem({ questionType, prompt, options })
+        ? quizQuestionProblem({ questionType, prompt, options, answerLimits })
         : null;
     setUnfinishedQuestion(problem ? { number: editingAt + 1, problem } : null);
     return Boolean(problem);
@@ -1414,12 +1587,18 @@ export function QuizAuthoringPanel({
   };
 
   useEffect(() => {
-    // Each step waits for a question save that is still on its way.
-    if (publishStep === null || updateQuestion.isPending) return;
+    // Each step waits for every question save still on its way or waiting
+    // its turn; `questionSavesSettled` brings it back when they run out.
+    if (
+      publishStep === null ||
+      updateQuestion.isPending ||
+      questionSaveInFlightRef.current ||
+      queuedQuestionSavesRef.current.size > 0
+    )
+      return;
     if (publishStep === "save") {
-      // Edits are saved on a short delay, and a save is skipped while an
-      // earlier one is in flight. Sent now, with nothing in flight, the
-      // question is stored exactly as it stands.
+      // Edits are saved on a short delay. Sent now, with nothing in flight,
+      // the question is stored exactly as it stands.
       flushQuestionSave();
       setPublishStep("publish");
       return;
@@ -1431,7 +1610,7 @@ export function QuizAuthoringPanel({
     // Driven by the step and by the save settling; the functions it calls
     // are not reasons to run again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [publishStep, updateQuestion.isPending]);
+  }, [publishStep, updateQuestion.isPending, questionSavesSettled]);
 
   const courseOptions: readonly ThemedSelectOption<string>[] = useMemo(() => {
     const courses = myCourses.data?.courses ?? [];
@@ -1601,7 +1780,7 @@ export function QuizAuthoringPanel({
 
   // The question open in the editor, as it stands right now.
   const editingProblem = editingQuestionId
-    ? quizQuestionProblem({ questionType, prompt, options })
+    ? quizQuestionProblem({ questionType, prompt, options, answerLimits })
     : null;
   // Shown after a save or publish was held back, and gone as soon as the
   // question it points at is finished.
@@ -2040,10 +2219,14 @@ export function QuizAuthoringPanel({
                                   isCorrect: option.isCorrect,
                                 }),
                               );
+                              const nextImportance = next.importance ?? null;
+                              const nextCategory = next.category ?? null;
                               setQuestionType(next.questionType);
                               setPrompt(next.prompt);
                               setExplanation(next.explanation ?? "");
                               setOptions(nextOptions);
+                              setImportance(nextImportance);
+                              setCategory(nextCategory);
                               setAiRevision((value) => value + 1);
                               scheduleAutoSaveQuestion(
                                 next.questionType,
@@ -2051,6 +2234,10 @@ export function QuizAuthoringPanel({
                                 next.prompt,
                                 undefined,
                                 next.explanation ?? "",
+                                {
+                                  importance: nextImportance,
+                                  category: nextCategory,
+                                },
                               );
                             }}
                           />
@@ -2126,6 +2313,40 @@ export function QuizAuthoringPanel({
                             })}
                           </div>
                         </div>
+
+                        {/* Importance */}
+                        <ImportancePicker
+                          label="Importance"
+                          guidance
+                          value={importance}
+                          onChange={(next) => {
+                            setImportance(next);
+                            scheduleAutoSaveQuestion(
+                              undefined,
+                              undefined,
+                              undefined,
+                              undefined,
+                              undefined,
+                              { importance: next },
+                            );
+                          }}
+                        />
+
+                        <CategoryPicker
+                          name={`question-category-${editingQuestionId ?? "new"}`}
+                          value={category}
+                          onChange={(next) => {
+                            setCategory(next);
+                            scheduleAutoSaveQuestion(
+                              undefined,
+                              undefined,
+                              undefined,
+                              undefined,
+                              undefined,
+                              { category: next },
+                            );
+                          }}
+                        />
 
                         {/* Points */}
                         <div className="w-full sm:w-44">
@@ -2220,23 +2441,60 @@ export function QuizAuthoringPanel({
                         {/* Short Answer (Input Box Question) vs Multiple Choice Options */}
                         {questionType === "short_answer" ? (
                           // A free response: the learner writes anything and
-                          // there is nothing to match it against, so there
-                          // is nothing for the author to fill in here.
+                          // there is nothing to match it against. The author
+                          // sets only how short or long the answer may be.
                           <div className="flex items-start gap-3 rounded-[10px] sm:rounded-[12px] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] p-3 sm:p-4 border border-[color-mix(in_srgb,var(--text)_8%,transparent)] shadow-[inset_0_1px_3px_color-mix(in_srgb,black_10%,transparent)]">
                             <FileText
                               size={18}
                               weight="duotone"
                               className="mt-0.5 shrink-0 text-(--accent)"
                             />
-                            <div>
+                            <div className="min-w-0 flex-1">
                               <span className="text-xs font-bold text-(--text) tracking-tight">
                                 Learners get a text box
                               </span>
                               <p className="mt-0.5 text-[0.72rem] leading-relaxed text-(--muted)">
-                                They can write anything. Any answer earns this
-                                question&apos;s full points; a blank answer
-                                earns none. There is no correct answer to set.
+                                They can write anything. Any answer within these
+                                limits earns this question&apos;s full points; a
+                                blank or too-short answer earns none. There is
+                                no correct answer to set.
                               </p>
+                              <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:max-w-md">
+                                {ANSWER_LIMIT_FIELDS.map(
+                                  ({ field, label: fieldLabel }) => (
+                                    <label key={field} className="block">
+                                      <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+                                        {fieldLabel}
+                                      </span>
+                                      <input
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={0}
+                                        max={QUIZ_TEXT_RESPONSE_MAX_LENGTH}
+                                        step={1}
+                                        value={answerLimitsInput[field]}
+                                        onChange={(event) =>
+                                          changeAnswerLimit(
+                                            field,
+                                            event.target.value,
+                                          )
+                                        }
+                                        onBlur={() =>
+                                          // An emptied or half-typed field
+                                          // shows the value that is kept.
+                                          setAnswerLimitsInput((current) => ({
+                                            ...current,
+                                            [field]: String(
+                                              answerLimits[field],
+                                            ),
+                                          }))
+                                        }
+                                        className={`${inputClass} w-full !h-9.5 sm:!h-10`}
+                                      />
+                                    </label>
+                                  ),
+                                )}
+                              </div>
                             </div>
                           </div>
                         ) : (

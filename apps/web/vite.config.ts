@@ -15,6 +15,10 @@ import {
 } from "vite";
 
 import { parseSiteOrigin } from "./src/routing/siteOrigin.ts";
+import {
+  headersFileBlock,
+  type SecurityHeadersInput,
+} from "./src/routing/securityHeaders.ts";
 import { colorMixFallbackPlugin } from "./scripts/colorMixFallbackPlugin.ts";
 import { containerUnitFallbackPlugin } from "./scripts/containerUnitFallbackPlugin.ts";
 import { legacyStylesheetsDevPlugin } from "./scripts/legacyStylesheetsDevPlugin.ts";
@@ -674,6 +678,40 @@ function warmServerBuildPlugin(): Plugin {
   };
 }
 
+const SECURITY_HEADERS_MARKER =
+  "# Security headers for every page (src/routing/securityHeaders.ts).";
+
+/**
+ * Appends the security headers (src/routing/securityHeaders.ts) to the
+ * client build's `_headers`, made from this build's own API, media and site
+ * addresses. Replaces an earlier block, so a rebuilt folder has one.
+ */
+function securityHeadersPlugin(input: SecurityHeadersInput): Plugin {
+  return {
+    name: "veo-security-headers",
+    apply: "build",
+    closeBundle() {
+      if (this.environment?.config.build.ssr) return;
+      const outDir = this.environment?.config.build.outDir;
+      if (!outDir) return;
+      const file = path.resolve(
+        this.environment.config.root,
+        outDir,
+        "_headers",
+      );
+      const existing = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+      const markerAt = existing.indexOf(SECURITY_HEADERS_MARKER);
+      const base = (
+        markerAt >= 0 ? existing.slice(0, markerAt) : existing
+      ).trimEnd();
+      fs.writeFileSync(
+        file,
+        `${base ? `${base}\n\n` : ""}${headersFileBlock(input)}`,
+      );
+    },
+  };
+}
+
 function bundleReportPlugin(): Plugin {
   return {
     name: "veo-bundle-report",
@@ -843,6 +881,16 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
       devSocketKeepalivePlugin(),
       bundleReportPlugin(),
       warmServerBuildPlugin(),
+      securityHeadersPlugin({
+        apiBaseUrl: config.VITE_API_BASE_URL,
+        mediaUrls: [
+          config.VITE_CDN_URL,
+          config.CDN_URL,
+          config.VITE_COURSE_MEDIA_BASE_URL,
+        ],
+        siteOrigin,
+        extraSources: environment.CSP_EXTRA_SOURCES,
+      }),
       extraStyleSourcesPlugin(),
       tailwindcss(),
       // Older Safari (iOS 15): see each plugin.

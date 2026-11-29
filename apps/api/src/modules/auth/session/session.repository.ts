@@ -155,6 +155,27 @@ export function listUserSessions(
     .execute();
 }
 
+/**
+ * The addresses an account has been signed in from since `since`, ended
+ * sessions included: where its owner is known to come from.
+ */
+export async function listSessionAddressesSince(
+  database: Executor,
+  userId: string,
+  since: Date,
+): Promise<string[]> {
+  const rows = await database
+    .selectFrom("sessions")
+    .select("ip_address")
+    .distinct()
+    .where("user_id", "=", userId)
+    .where("created_at", ">", since)
+    .where("ip_address", "is not", null)
+    .limit(200)
+    .execute();
+  return rows.flatMap((row) => (row.ip_address ? [row.ip_address] : []));
+}
+
 export type ActiveSession = NonNullable<
   Awaited<ReturnType<typeof findActiveSession>>
 >;

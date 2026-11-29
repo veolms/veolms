@@ -1,4 +1,8 @@
-import { cleanQuizTextAnswer } from "./quiz.text.ts";
+import {
+  answerLimitStatus,
+  LEGACY_ANSWER_LIMITS,
+  type QuizAnswerLimits,
+} from "@veolms/contracts";
 
 export interface QuizGradeQuestion {
   questionType?: string;
@@ -6,6 +10,11 @@ export interface QuizGradeQuestion {
   selectedOptionIds?: readonly string[];
   correctOptionIds?: readonly string[];
   textResponse?: string | null;
+  /**
+   * A written answer's limits. Null or omitted for a question saved before
+   * limits existed, which keeps `LEGACY_ANSWER_LIMITS`.
+   */
+  answerLimits?: QuizAnswerLimits | null;
 }
 
 export function gradeQuizQuestion({
@@ -14,12 +23,18 @@ export function gradeQuizQuestion({
   selectedOptionIds = [],
   correctOptionIds = [],
   textResponse,
+  answerLimits,
 }: QuizGradeQuestion) {
   if (questionType === "short_answer") {
     // A short answer is a free response: there is no key to match it
-    // against. Anything the learner wrote earns the points; a blank answer,
-    // or one made only of characters that are not text, earns none.
-    const isCorrect = cleanQuizTextAnswer(textResponse ?? "").length > 0;
+    // against. Anything the learner wrote within the question's limits earns
+    // the points; a blank answer, one made only of characters that are not
+    // text, or one shorter or longer than the limits allow earns none.
+    const isCorrect =
+      answerLimitStatus(
+        textResponse ?? "",
+        answerLimits ?? LEGACY_ANSWER_LIMITS,
+      ) === "ok";
     return { isCorrect, pointsAwarded: isCorrect ? points : 0 };
   }
   const selected = [...new Set(selectedOptionIds)].sort();

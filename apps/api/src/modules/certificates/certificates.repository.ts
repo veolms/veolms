@@ -278,7 +278,7 @@ export async function updateRecipientName(
 export async function markRevoked(
   database: DatabaseExecutor,
   id: string,
-  values: { revokedBy: string; reason: string; at: Date },
+  values: { revokedBy: string | null; reason: string; at: Date },
 ): Promise<void> {
   await database
     .updateTable("certificates")

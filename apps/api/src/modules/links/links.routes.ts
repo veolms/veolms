@@ -31,7 +31,15 @@ const linksRoutes: RoutePlugin = async (app, options) => {
     config,
     logger: app.log,
   });
-  const controller = createLinksController({ service });
+  const controller = createLinksController({
+    service,
+    visitKey: config.SHORT_LINKS_VISIT_KEY,
+  });
+  if (config.PRODUCTION_DEPLOYMENT && !config.SHORT_LINKS_VISIT_KEY) {
+    app.log.warn(
+      "SHORT_LINKS_VISIT_KEY is not set: anyone can raise a short link's visit count. Set it here and as the website Worker's LINKS_VISIT_KEY secret (docs/short-links.md).",
+    );
+  }
   // "platform": an instructor's role counts as well as an admin's.
   const manage = requires("link.manage", "platform");
   const linkParams = z.object({ linkId: z.uuid() });
@@ -178,10 +186,11 @@ const linksRoutes: RoutePlugin = async (app, options) => {
         tags: ["Links"],
         summary: "Count a visit to a link",
         description:
-          "Sent by the website Worker after it has answered the visit.",
+          "Sent by the website Worker after it has answered the visit, with the key it shares with the API in `x-veolms-links-key`. When the API has a key (SHORT_LINKS_VISIT_KEY), a report without it is refused.",
         body: shortLinkVisitRequestSchema,
         response: {
           200: jsonResponse("Counted.", z.object({ counted: z.literal(true) })),
+          403: errorResponse("Not sent by the website"),
         },
       },
     },

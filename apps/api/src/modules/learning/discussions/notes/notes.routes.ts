@@ -23,6 +23,7 @@ import { createDiscussionPermissions } from "../shared/discussion.permissions.ts
 import { createNotesController } from "./notes.controller.ts";
 import { createNotesRepository } from "./notes.repository.ts";
 import { createNotesService } from "./notes.service.ts";
+import { perAccount } from "../../../../lib/rate-limits.ts";
 
 /*
  * A note's `doc` is checked by the service (`parseLearnerNoteDoc`: depth,
@@ -131,6 +132,7 @@ const notesRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/notes",
     {
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "createLearningNote",
@@ -220,6 +222,7 @@ const notesRoutes: RoutePlugin = async (app, options) => {
   app.patch(
     "/notes/:noteId",
     {
+      config: { rateLimit: perAccount(120, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "updateLearningNote",
@@ -252,6 +255,7 @@ const notesRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/notes/:noteId",
     {
+      config: { rateLimit: perAccount(60, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "deleteLearningNote",

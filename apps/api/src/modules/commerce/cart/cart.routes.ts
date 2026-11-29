@@ -6,6 +6,7 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createCommerceContext } from "../shared/commerce.context.ts";
 import { createCartService } from "./cart.service.ts";
 import { createCartController } from "./cart.controller.ts";
+import { perAccount } from "../../../lib/rate-limits.ts";
 
 const cartRoutes: RoutePlugin = async (app, options) => {
   const ctx = createCommerceContext(options);
@@ -36,6 +37,7 @@ const cartRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/cart/items",
     {
+      config: { rateLimit: perAccount(60, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "addCartItem",
@@ -63,6 +65,7 @@ const cartRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/cart/items/:itemId",
     {
+      config: { rateLimit: perAccount(60, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "removeCartItem",
@@ -86,6 +89,7 @@ const cartRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/cart",
     {
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "clearCart",

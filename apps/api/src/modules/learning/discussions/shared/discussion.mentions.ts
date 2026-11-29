@@ -8,6 +8,7 @@ import {
 } from "../../../../events/outbox.service.ts";
 import { extractPlainText } from "./discussion.utils.ts";
 import { DISCUSSION_CONSTANTS } from "./discussion.constants.ts";
+import { createDiscussionAccess } from "./discussion.access.ts";
 import { createDiscussionRepository } from "./discussion.repository.ts";
 import {
   commentDeepLink,
@@ -24,6 +25,20 @@ const MAX_CONTEXT = 1000;
 const MAX_TITLE = 255;
 
 const discussionRepo = createDiscussionRepository();
+const discussionAccess = createDiscussionAccess();
+
+/**
+ * Whether someone may still read the course's discussions (the rule every
+ * discussion read uses), so a mention or a reply is never sent to someone
+ * who lost the course: refunded, or whose grant ended.
+ */
+function canStillRead(
+  db: DatabaseExecutor,
+  userId: string,
+  courseId: string,
+): Promise<boolean> {
+  return discussionAccess.canAccessCourse(db, { userId, roles: [] }, courseId);
+}
 
 export function createDiscussionOutbox(): OutboxService {
   return createOutboxService();
@@ -235,6 +250,7 @@ export async function syncMentionsAndNotify(
     });
 
     if (!inserted) continue;
+    if (!(await canStillRead(db, mentionedUserId, input.courseId))) continue;
 
     await outbox.publish(db, {
       type: "user.mentioned",
@@ -299,6 +315,9 @@ export async function syncMentionsAndNotify(
       ? snippetOf(repliedTo.plainText, 1000)
       : null;
     for (const subscriberUserId of subscriberIds) {
+      if (!(await canStillRead(db, subscriberUserId, input.courseId))) {
+        continue;
+      }
       // The reply is under the comment, answering it or a reply in it. The
       // comment's author, and whoever wrote the reply answered, are told it
       // was theirs and shown it. Anyone else follows the discussion, and is

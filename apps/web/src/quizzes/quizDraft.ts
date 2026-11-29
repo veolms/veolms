@@ -1,5 +1,8 @@
 import {
+  answerLimitStatus,
+  countAnswerCharacters,
   hasUnsafeQuizAnswerContent,
+  LEGACY_ANSWER_LIMITS,
   type BulkQuizAnswersRequest,
   type LearnerQuizAttempt,
   type QuizResponseValue,
@@ -18,14 +21,88 @@ export function isQuestionAnswered(
   if (!answer) return false;
   if (question.questionType === "short_answer") {
     // An answer the server would refuse is not an answer yet: it leaves the
-    // question open, so the quiz cannot be handed in around it.
-    return Boolean(
-      answer.textResponse &&
-      answer.textResponse.trim().length > 0 &&
-      !hasUnsafeQuizAnswerContent(answer.textResponse),
+    // question open, so the quiz cannot be handed in around it. That covers
+    // a blank, a too-short and a too-long answer as well as unsafe content.
+    const text = answer.textResponse ?? "";
+    return (
+      answerLimitStatus(text, question.answerLimits ?? LEGACY_ANSWER_LIMITS) ===
+        "ok" && !hasUnsafeQuizAnswerContent(text)
     );
   }
   return (answer.selectedOptionIds?.length ?? 0) > 0;
+}
+
+/** A question that would score 0 if the quiz were handed in now. */
+export interface IncompleteQuestion {
+  index: number;
+  /** What the learner reads: "Question 2 needs 24 more characters". */
+  reason: string;
+  /**
+   * The answer is over its maximum or holds unsafe content. It is not being
+   * saved, so "Submit anyway" would grade an older saved answer, or nothing,
+   * in its place: the learner has to change it before handing the quiz in.
+   */
+  mustChange: boolean;
+}
+
+const plural = (count: number) => (count === 1 ? "" : "s");
+
+/**
+ * Every question that is not ready, in quiz order, with why: a written
+ * answer under its minimum says how many characters it still needs, one over
+ * its maximum by how many it is over, and one with unsafe content that it
+ * must be changed; any other question that does not count as answered is
+ * "not answered".
+ */
+export function incompleteQuestions(
+  attempt: LearnerQuizAttempt,
+  draft: QuizAttemptDraft,
+): IncompleteQuestion[] {
+  return attempt.questions.flatMap((question, index): IncompleteQuestion[] => {
+    if (isQuestionAnswered(question, draft)) return [];
+    const number = index + 1;
+    if (question.questionType === "short_answer") {
+      const text = draft.answers[question.id]?.textResponse ?? "";
+      const limits = question.answerLimits ?? LEGACY_ANSWER_LIMITS;
+      if (hasUnsafeQuizAnswerContent(text)) {
+        return [
+          {
+            index,
+            reason: `Question ${number} has content that is not allowed`,
+            mustChange: true,
+          },
+        ];
+      }
+      const status = answerLimitStatus(text, limits);
+      if (status === "too_long") {
+        const over = countAnswerCharacters(text) - limits.maxLength;
+        return [
+          {
+            index,
+            reason: `Question ${number} is ${over} character${plural(over)} over the limit`,
+            mustChange: true,
+          },
+        ];
+      }
+      if (status === "too_short") {
+        const missing = limits.minLength - countAnswerCharacters(text);
+        return [
+          {
+            index,
+            reason: `Question ${number} needs ${missing} more character${plural(missing)}`,
+            mustChange: false,
+          },
+        ];
+      }
+    }
+    return [
+      {
+        index,
+        reason: `Question ${number} is not answered`,
+        mustChange: false,
+      },
+    ];
+  });
 }
 
 /** True while any written answer holds something the server would refuse. */
@@ -40,6 +117,39 @@ export function hasRefusedAnswer(
         draft.answers[question.id]?.textResponse ?? "",
       ),
   );
+}
+
+/**
+ * The draft without the written answers that are over their question's
+ * maximum. The server refuses a save holding one of them, and refuses the
+ * whole batch with it, so autosave sends the rest and that one answer waits
+ * until it is short enough. Everything else is kept as it is.
+ */
+export function withoutOverLimitAnswers(
+  attempt: LearnerQuizAttempt,
+  draft: QuizAttemptDraft,
+): QuizAttemptDraft {
+  const overLimit = new Set(
+    attempt.questions
+      .filter(
+        (question) =>
+          question.questionType === "short_answer" &&
+          answerLimitStatus(
+            draft.answers[question.id]?.textResponse ?? "",
+            question.answerLimits ?? LEGACY_ANSWER_LIMITS,
+          ) === "too_long",
+      )
+      .map((question) => question.id),
+  );
+  if (overLimit.size === 0) return draft;
+  return {
+    ...draft,
+    answers: Object.fromEntries(
+      Object.entries(draft.answers).filter(
+        ([questionId]) => !overLimit.has(questionId),
+      ),
+    ),
+  };
 }
 
 export function answeredQuestionCount(

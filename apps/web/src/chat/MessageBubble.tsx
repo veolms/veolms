@@ -10,7 +10,7 @@ import type {
   AssistantCard as AssistantCardData,
   ChatMessage,
 } from "@veolms/contracts";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
 import { cn } from "../lib/utils";
@@ -60,8 +60,6 @@ export interface BubbleContext {
   assistantCards?: ReadonlyMap<number, AssistantCardData>;
   /** A status card's Stop failed. */
   onAssistantError?: (message: string) => void;
-  /** "More" in the selection bar: open this message's menu. */
-  menuRequest?: { seq: number; token: number } | null;
   /** The message viewport: menus stay here, clear of the header and composer. */
   menuBoundary?: HTMLElement | null;
 }
@@ -129,14 +127,6 @@ export function MessageBubble({
     setMenuMounted(true);
     setMenuOpen(true);
   };
-  // "More" in the selection bar asks for this message's menu.
-  const menuToken =
-    ctx.menuRequest?.seq === message.seq ? ctx.menuRequest.token : 0;
-  useEffect(() => {
-    if (!menuToken) return;
-    setMenuMounted(true);
-    setMenuOpen(true);
-  }, [menuToken]);
   const touch = useRef<{
     x: number;
     y: number;

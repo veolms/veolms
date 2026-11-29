@@ -4,7 +4,7 @@
  *
  * - Notion's clipboard: `notionPayload` builds a small, made-up
  *   `text/_notion-blocks-v3-production` payload (the shape a copy from
- *   Notion carries, as in `17-lesson-notes.spec.ts`), and `pasteFromNotion`
+ *   Notion carries, as in `18-lesson-notes.spec.ts`), and `pasteFromNotion`
  *   lands it in a text box as a paste event.
  * - Notion's pictures: the API's learner import route is answered here
  *   (`answerNoteImageImports`).

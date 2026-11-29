@@ -3,6 +3,7 @@ import * as quizPricingRepo from "../../quizzes/shared/quiz-pricing.repository.t
 import type { AccessService } from "../../access/access.service.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import { syncLinkedCourseAccess } from "../../access/linked-course-access.ts";
+import { revokeCertificatesForRefundedCourses } from "../../certificates/certificate-refund-revocation.ts";
 import type { Executor } from "./repository.types.ts";
 import * as courseConfigRepo from "../../courses/configuration/configuration.repository.ts";
 import * as bundleRepo from "../bundles/bundle.repository.ts";
@@ -70,7 +71,8 @@ export interface CourseAccessService {
   /**
    * Revokes access_grants for the whole order and flips every course the
    * order resolves to (direct items + bundle-member courses + quizzes) to an enrollment
-   * status of "revoked".
+   * status of "revoked". The certificate of a course the buyer no longer
+   * holds afterwards is revoked too (both revoke calls do this).
    */
   revokeAccessForOrder(database: Executor, order: OrderRefLike): Promise<void>;
 
@@ -315,6 +317,11 @@ export function createCourseAccessService({
     await enrollmentRepo.revokeEnrollmentsByOrderId(database, order.id);
     await quizPricingRepo.revokeGrantsByOrderId(database, order.id);
     await syncLinkedCourseAccess(database, [order.user_id]);
+    // Refunded: a course no longer held takes its certificate with it.
+    await revokeCertificatesForRefundedCourses(database, {
+      userId: order.user_id,
+      courseIds,
+    });
   }
 
   async function revokeAccessForOrderItem(
@@ -322,8 +329,10 @@ export function createCourseAccessService({
     order: OrderRefLike,
     item: OrderItemRefLike,
   ): Promise<void> {
+    const releasedCourseIds: string[] = [];
     if (item.item_type === "course" && item.course_id) {
       await releaseCourseFromOrder(database, order, item.course_id);
+      releasedCourseIds.push(item.course_id);
     } else if (item.item_type === "bundle" && item.bundle_id) {
       const grantedCourseIds = item.id
         ? await orderItemCoursesRepo.listCourseIdsGrantedByOrderItem(
@@ -340,6 +349,7 @@ export function createCourseAccessService({
       for (const courseId of courseIds) {
         await releaseCourseFromOrder(database, order, courseId);
       }
+      releasedCourseIds.push(...courseIds);
     } else if (item.item_type === "quiz" && item.quiz_pricing_id) {
       const offering = await quizPricingRepo.findPricingById(
         database,
@@ -353,6 +363,10 @@ export function createCourseAccessService({
       }
     }
     await syncLinkedCourseAccess(database, [order.user_id]);
+    await revokeCertificatesForRefundedCourses(database, {
+      userId: order.user_id,
+      courseIds: releasedCourseIds,
+    });
   }
 
   async function withdrawCourseFromOrder(

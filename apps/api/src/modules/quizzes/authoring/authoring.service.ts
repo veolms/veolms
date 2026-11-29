@@ -12,6 +12,12 @@ import { AppError } from "../../../lib/errors.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import { presentAssignment } from "../shared/quiz.presenters.ts";
 import {
+  assertAnswerLimitsFit,
+  configurationOf,
+  mergeAnswerLimitsIntoConfiguration,
+  shownAnswerLimits,
+} from "../shared/quiz.answer-limits.ts";
+import {
   assertNoLearnerAttempts,
   reachesEveryQuiz,
   requireAcademyId,
@@ -38,6 +44,7 @@ function questionOptions(
 }
 
 function validateQuestionPayload(payload: CreateQuizQuestionRequest) {
+  assertAnswerLimitsFit(payload.questionType, payload.answerLimits);
   if (payload.questionType === "true_false" && payload.options.length !== 2)
     throw new AppError(
       400,
@@ -143,8 +150,15 @@ export function createAuthoringService(options: QuizServiceOptions) {
       prompt: question.prompt,
       points: question.points,
       position: question.position ?? position,
-      configuration: {},
+      configuration: mergeAnswerLimitsIntoConfiguration({
+        existing: {},
+        answerLimits: question.answerLimits,
+        questionType: question.questionType,
+        previousType: null,
+      }),
       explanation: question.explanation ?? null,
+      importance: question.importance ?? null,
+      category: question.category ?? null,
       created_at: now,
       updated_at: now,
       deleted_at: null,
@@ -258,6 +272,12 @@ export function createAuthoringService(options: QuizServiceOptions) {
                   text: option.option_text,
                   isCorrect: option.is_correct,
                 })),
+              importance: question.importance,
+              category: question.category,
+              answerLimits: shownAnswerLimits(
+                question.question_type,
+                configurationOf(question.configuration).answerLimits,
+              ),
             })),
           }
         : null,
@@ -321,6 +341,8 @@ export function createAuthoringService(options: QuizServiceOptions) {
           sourceQuestionId: question.id,
         },
         explanation: question.explanation,
+        importance: question.importance,
+        category: question.category,
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -443,8 +465,15 @@ export function createAuthoringService(options: QuizServiceOptions) {
         points: payload.points,
         position:
           payload.position ?? (await repo.countQuestions(trx, version.id)),
-        configuration: {},
+        configuration: mergeAnswerLimitsIntoConfiguration({
+          existing: {},
+          answerLimits: payload.answerLimits,
+          questionType: payload.questionType,
+          previousType: null,
+        }),
         explanation: payload.explanation ?? null,
+        importance: payload.importance ?? null,
+        category: payload.category ?? null,
         created_at: new Date(),
         updated_at: new Date(),
         deleted_at: null,
@@ -495,6 +524,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
             weight: Number(option.weight),
             position: option.position,
           })),
+        answerLimits: payload.answerLimits,
       } as CreateQuizQuestionRequest;
       validateQuestionPayload(next);
       await repo.updateQuestion(trx, editable.question.id, {
@@ -503,6 +533,16 @@ export function createAuthoringService(options: QuizServiceOptions) {
         points: next.points,
         position: next.position,
         explanation: next.explanation,
+        // Omitted (undefined) leaves the stars and the category as they
+        // are; null clears them.
+        importance: payload.importance,
+        category: payload.category,
+        configuration: mergeAnswerLimitsIntoConfiguration({
+          existing: editable.question.configuration,
+          answerLimits: payload.answerLimits,
+          questionType: next.questionType,
+          previousType: editable.question.question_type,
+        }),
       });
       // Options are rewritten when new ones are sent, and removed when the
       // question is, or has just become, a short answer.
