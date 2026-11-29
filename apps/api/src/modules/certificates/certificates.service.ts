@@ -383,6 +383,15 @@ export function createCertificatesService({
             : `Finish ${result.threshold}% of the lessons to unlock the certificate.`,
         );
       }
+      // The unlock is kept for good, but the course must still be the
+      // learner's now: a refunded or ended purchase claims nothing.
+      if (!options.force && !(await learnsWholeCourse(learner.id, course))) {
+        throw new AppError(
+          403,
+          "CERTIFICATE_NO_ACCESS",
+          "You no longer have access to this course.",
+        );
+      }
       // Asked only once it is unlocked: "finish the lessons" comes first.
       const recipientName = requirePrintableProfileName(
         learner,
@@ -480,6 +489,7 @@ export function createCertificatesService({
     if (profileNameProblem(profileName(viewer))) return;
     const result = await evaluate(database, viewer, course);
     if (result.state !== "unlocked") return;
+    if (!(await learnsWholeCourse(viewer.id, course))) return;
     await issue(viewer, course, { issuedBy: null, force: false });
   }
 

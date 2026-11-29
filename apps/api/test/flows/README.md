@@ -32,6 +32,7 @@ app does; nothing is mocked inside the API.
 | `34-quiz-categories-and-answer-limits.flow.test.ts` | Quiz question stars, categories and written-answer limits: counted in characters, too short/long, a maximum of 0 refused, submit anyway, deadline, old versions, republish |
 | `35-late-payments.flow.test.ts`                     | Late payments: an order paid long after it expired, or whose coupon reached its limit or was turned off, is refunded and grants nothing; within the grace it is delivered  |
 | `36-international-voluntary-amount.flow.test.ts`    | A voluntary amount from abroad stays in the dollar price, the extra added at the course's rate; in rupees in India as before                                               |
+| `37-access-ended.flow.test.ts`                      | A refunded learner: no chat push or @mention, no discussion reply/mention, no certificate claim; issued one revoked                                                        |
 
 ## Running them
 
