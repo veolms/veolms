@@ -59,6 +59,48 @@ export function resolveCourseCharge(input: {
 }
 
 /**
+ * What a buyer outside India is charged for a paid course that has a price
+ * for buyers there, in that price's minor units, when they may also have
+ * sent a voluntary amount.
+ *
+ * `customAmount` is always in the course's own currency (rupees), whole
+ * units, as it is for a buyer in India: it is checked by the same rules
+ * (resolveCourseCharge: never under the rupee price, never over the most a
+ * voluntary amount may be). What it adds over the rupee price is the
+ * voluntary part; it is converted at the course's own rate (its price for
+ * buyers abroad against its rupee price, as upgrade credit is) and added to
+ * the international price. The international price is what the buyer pays
+ * at the least, and the only part coupons may discount.
+ */
+export function internationalChargeWithExtra(input: {
+  international: { currency: string; salePriceMinor: number };
+  /** The rupee price, in whole units. */
+  catalogPrice: number;
+  customAmount?: number | null;
+  domesticCurrency: string;
+}): CourseCharge {
+  const { international, catalogPrice, customAmount, domesticCurrency } = input;
+  const base = international.salePriceMinor;
+  if (customAmount === undefined || customAmount === null) {
+    return { unitPrice: base, couponBase: base };
+  }
+  if (catalogPrice <= 0) {
+    throw CommerceErrors.PRICE_CALCULATION_FAILED(
+      "A voluntary amount cannot be added to this course.",
+    );
+  }
+  const domestic = resolveCourseCharge({
+    isPaidCourse: true,
+    catalogPrice,
+    customAmount,
+    currency: domesticCurrency,
+  });
+  const extraDomestic = domestic.unitPrice - catalogPrice;
+  const extra = Math.round((extraDomestic * base) / catalogPrice);
+  return { unitPrice: base + extra, couponBase: base };
+}
+
+/**
  * Coupon discounts apply only to `eligibleCatalogSubtotal` (catalog prices of
  * coupon-eligible items). Tips are added after the discount.
  */

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type { CSSProperties } from "react";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
@@ -15,13 +16,15 @@ import {
   LessonPlayerHeightHandle,
   ReadingFullHeightGuide,
 } from "../player/LessonPlayerHeightHandle";
-import {
-  QuizAttemptPanel,
-  QuizStageMessage,
-} from "../../quizzes/QuizAttemptPanel";
+import { QuizStageMessage } from "../../quizzes/attempt/QuizStageMessage";
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import type { MyQuizAssignment } from "@veolms/contracts";
 import type { useCourseQuizAssignments } from "../../services/quizzes/quizzes.queries";
+
+// The quiz attempt and its animations load only when a learner opens a quiz.
+const LazyQuizAttempt = lazy(
+  () => import("../../quizzes/attempt/LazyQuizAttempt"),
+);
 
 export interface LessonPlayerSlotProps {
   playerWrapRef: RefObject<HTMLDivElement | null>;
@@ -118,28 +121,45 @@ export function LessonPlayerSlot({
         // does. It used to sit in a padded box holding a second card.
         <div className="w-full min-w-0">
           {currentQuizAssignment ? (
-            <QuizAttemptPanel
-              key={`${currentQuizAssignment.id}-${currentLessonUuid ?? selectedLesson}`}
-              assignmentId={currentQuizAssignment.id}
-              courseId={courseId ?? currentQuizAssignment.courseId}
-              quizTitle={currentQuizAssignment.quizTitle}
-              activeAttemptId={currentQuizAssignment.activeAttemptId}
-              maxAttempts={currentQuizAssignment.maxAttempts}
-              attemptCount={currentQuizAssignment.attemptCount}
-              bestScore={currentQuizAssignment.bestScore}
-              latestPassed={currentQuizAssignment.latestPassed}
-              onBackToVideo={resumeLessonVideoPlayback}
-              onPassed={() => updateSelectedLessonProgress(100)}
-              lessonBadge={`Lesson ${selectedLesson} Quiz`}
-              onContinueCourse={
-                nextLessonId === undefined
-                  ? undefined
-                  : () => {
-                      resumeLessonVideoPlayback();
-                      onSelectLesson(nextLessonId);
-                    }
+            <Suspense
+              // The screen the quiz shows first, so nothing loads twice.
+              fallback={
+                <QuizStageMessage
+                  lessonBadge={`Lesson ${selectedLesson} Quiz`}
+                  onBackToVideo={resumeLessonVideoPlayback}
+                  role="status"
+                  label="Loading quiz"
+                  visual={
+                    <span className="text-(--muted)">
+                      <LoadingSpinnerIcon size={26} />
+                    </span>
+                  }
+                />
               }
-            />
+            >
+              <LazyQuizAttempt
+                key={`${currentQuizAssignment.id}-${currentLessonUuid ?? selectedLesson}`}
+                assignmentId={currentQuizAssignment.id}
+                courseId={courseId ?? currentQuizAssignment.courseId}
+                quizTitle={currentQuizAssignment.quizTitle}
+                activeAttemptId={currentQuizAssignment.activeAttemptId}
+                maxAttempts={currentQuizAssignment.maxAttempts}
+                attemptCount={currentQuizAssignment.attemptCount}
+                bestScore={currentQuizAssignment.bestScore}
+                latestPassed={currentQuizAssignment.latestPassed}
+                onBackToVideo={resumeLessonVideoPlayback}
+                onPassed={() => updateSelectedLessonProgress(100)}
+                lessonBadge={`Lesson ${selectedLesson} Quiz`}
+                onContinueCourse={
+                  nextLessonId === undefined
+                    ? undefined
+                    : () => {
+                        resumeLessonVideoPlayback();
+                        onSelectLesson(nextLessonId);
+                      }
+                }
+              />
+            </Suspense>
           ) : (
             <QuizStageMessage
               lessonBadge={`Lesson ${selectedLesson} Quiz`}

@@ -19,6 +19,7 @@ import { createThreadsRepository } from "../threads/threads.repository.ts";
 import { createEngagementsController } from "./engagements.controller.ts";
 import { createEngagementsRepository } from "./engagements.repository.ts";
 import { createEngagementsService } from "./engagements.service.ts";
+import { perAccount } from "../../../../lib/rate-limits.ts";
 
 const engagementsRoutes: RoutePlugin = async (app, options) => {
   const permissions = createDiscussionPermissions(options);
@@ -41,6 +42,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/interactions/likes",
     {
+      config: { rateLimit: perAccount(120, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "toggleLearningLike",
@@ -61,6 +63,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/threads/:threadId/bookmark",
     {
+      config: { rateLimit: perAccount(120, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "toggleLearningBookmark",
@@ -84,6 +87,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/notes/:noteId/bookmark",
     {
+      config: { rateLimit: perAccount(120, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "toggleNoteBookmark",
@@ -107,6 +111,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/threads/:threadId/follow",
     {
+      config: { rateLimit: perAccount(120, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "toggleLearningFollow",
@@ -127,6 +132,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/threads/:threadId/lock",
     {
+      config: { rateLimit: perAccount(60, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "lockLearningThread",

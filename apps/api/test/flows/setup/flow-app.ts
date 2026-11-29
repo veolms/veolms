@@ -8,6 +8,7 @@
 import "./flow-env.ts";
 
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import { sql } from "kysely";
 import type { AppServices, EmailContent, EmailService } from "@veolms/services";
 
 import { FakeObjectStorage } from "./fake-object-storage.ts";
@@ -118,6 +119,10 @@ export async function startFlowApp(
   const database = createDatabase(config.DATABASE_URL, {
     applicationName: "veolms-flow-tests",
   });
+  // Rate limits are counted in the database, shared by every API process.
+  // Each test file starts with none, as it did when each file's API counted
+  // in its own memory: files reuse visitor addresses and the one admin.
+  await sql`delete from rate_limit_counters`.execute(database);
   const email = new CapturingEmailService();
   const gateway = new FakePaymentGateway();
   const storage = new FakeObjectStorage();

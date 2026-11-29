@@ -232,11 +232,14 @@ export function createMessagesService(runtime: ChatRuntime) {
     roomTitle: string,
   ) {
     if (mentions.length === 0) return;
-    const recipients = await repository.listNotifiableMembers(
+    const members = await repository.listNotifiableMembers(
       database,
       roomId,
       mentions,
     );
+    // Only people the chat would still let in (not refunded, banned…).
+    const readers = await views.filterCanRead(database, roomId, members);
+    const recipients = members.filter((userId) => readers.has(userId));
     if (recipients.length === 0) return;
     await database.transaction().execute(async (trx) => {
       for (const recipientUserId of recipients) {

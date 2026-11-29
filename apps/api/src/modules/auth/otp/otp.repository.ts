@@ -2,6 +2,7 @@ import { sql } from "kysely";
 
 import { OTP_MAX_ATTEMPTS } from "../shared/auth.constants.ts";
 import type { IdentifierType } from "../shared/auth.types.ts";
+import { clientNetworkKey } from "../shared/client-network.ts";
 import type { Executor } from "../shared/repository.types.ts";
 
 export function findMatchingActiveOtp(
@@ -26,58 +27,73 @@ export function findMatchingActiveOtp(
     .executeTakeFirst();
 }
 
-export function findOutstandingOtp(
+/**
+ * Judges one guess at a code, and counts it, in a single statement.
+ *
+ * The live code rows for the address are locked first, so guesses are
+ * judged strictly one after another: a wrong guess is counted before the
+ * next one is looked at, and the fifth retires the code. Checking a guess
+ * and counting it in separate statements let every guess of a parallel
+ * burst be checked before any was counted, so an attacker had as many
+ * tries per code as they could send at once.
+ *
+ * A right guess consumes the code when `consume` is set. A wrong guess is
+ * not counted against a code whose hash is `unchargedCodeHash` (a shared
+ * test account's fixed code, which other testers are using).
+ */
+export async function judgeOtpGuess(
   database: Executor,
   input: {
     identifier: string;
     identifierType: IdentifierType;
     purpose: string;
+    codeHash: string;
     now: Date;
+    consume: boolean;
+    unchargedCodeHash: string | null;
   },
-) {
-  return database
-    .selectFrom("otp_codes")
-    .select(["id", "attempts", "code_hash"])
-    .where("identifier", "=", input.identifier)
-    .where("identifier_type", "=", input.identifierType)
-    .where("purpose", "=", input.purpose)
-    .where("consumed_at", "is", null)
-    .where("expires_at", ">", input.now)
-    .executeTakeFirst();
-}
-
-export async function recordOtpAttempt(
-  database: Executor,
-  otpId: string,
-  now: Date,
-): Promise<void> {
-  await sql`
-    update otp_codes
-    set attempts = attempts + 1,
-        consumed_at = case
-          when attempts + 1 >= ${OTP_MAX_ATTEMPTS} then ${now}
-          else consumed_at
-        end
-    where id = ${otpId}
-      and consumed_at is null
-  `.execute(database);
-}
-
-export async function consumeOtp(
-  database: Executor,
-  otpId: string,
-  now: Date,
 ): Promise<boolean> {
-  const result = await database
-    .updateTable("otp_codes")
-    .set({ consumed_at: now })
-    .where("id", "=", otpId)
-    .where("consumed_at", "is", null)
-    .where("expires_at", ">", now)
-    .where("attempts", "<", OTP_MAX_ATTEMPTS)
-    .executeTakeFirst();
-
-  return Number(result.numUpdatedRows) > 0;
+  const result = await sql<{ matched: boolean }>`
+    with live as (
+      select id, code_hash
+      from otp_codes
+      where identifier = ${input.identifier}
+        and identifier_type = ${input.identifierType}
+        and purpose = ${input.purpose}
+        and consumed_at is null
+        and expires_at > ${input.now}
+        and attempts < ${OTP_MAX_ATTEMPTS}
+      order by id
+      for update
+    ),
+    hit as (
+      select id from live where code_hash = ${input.codeHash} limit 1
+    ),
+    judged as (
+      update otp_codes as code
+      set attempts = case
+            when exists (select 1 from hit) then code.attempts
+            when code.code_hash is not distinct from ${input.unchargedCodeHash}::text
+              then code.attempts
+            else code.attempts + 1
+          end,
+          consumed_at = case
+            when code.id = (select id from hit) and ${input.consume}::boolean
+              then ${input.now}::timestamptz
+            when not exists (select 1 from hit)
+              and code.code_hash is distinct from ${input.unchargedCodeHash}::text
+              and code.attempts + 1 >= ${OTP_MAX_ATTEMPTS}
+              then ${input.now}::timestamptz
+            else code.consumed_at
+          end
+      from live
+      where code.id = live.id
+      returning code.id
+    )
+    select exists (select 1 from hit) as matched,
+           (select count(*) from judged) as judged_rows
+  `.execute(database);
+  return result.rows[0]?.matched === true;
 }
 
 /**
@@ -188,7 +204,11 @@ export async function countOtpsSince(
     .where("created_at", ">", input.since);
 
   if (input.requesterIp) {
-    query = query.where("requester_ip", "=", input.requesterIp);
+    query = query.where(
+      "requester_ip",
+      "=",
+      clientNetworkKey(input.requesterIp),
+    );
   }
 
   const row = await query.executeTakeFirst();
@@ -203,7 +223,7 @@ export async function countOtpsRequestedFromIpSince(
   const row = await database
     .selectFrom("otp_codes")
     .select((eb) => eb.fn.count<string>("id").as("count"))
-    .where("requester_ip", "=", input.requesterIp)
+    .where("requester_ip", "=", clientNetworkKey(input.requesterIp))
     .where("created_at", ">", input.since)
     .executeTakeFirst();
 
@@ -229,7 +249,7 @@ export async function countSignupDestinationsFromIpSince(
         "count",
       ),
     )
-    .where("requester_ip", "=", input.requesterIp)
+    .where("requester_ip", "=", clientNetworkKey(input.requesterIp))
     .where("purpose", "in", ["email_verification", "phone_verification"])
     .where("requester_user_id", "is", null)
     .where("created_at", ">", input.since)
@@ -285,7 +305,10 @@ export async function insertOtp(
       attempts: 0,
       expires_at: input.expiresAt,
       consumed_at: null,
-      requester_ip: input.requesterIp ?? null,
+      // Stored as the network it is counted under (an IPv6 /64).
+      requester_ip: input.requesterIp
+        ? clientNetworkKey(input.requesterIp)
+        : null,
       requester_user_id: input.requesterUserId ?? null,
     })
     .execute();

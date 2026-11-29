@@ -10,7 +10,9 @@
  * and purges it when the link changes.
  *
  * Needs the Worker variable LINKS_API_URL (the API base, such as
- * https://api.example.com/v1); without it there are no links.
+ * https://api.example.com/v1); without it there are no links. The Worker
+ * secret LINKS_VISIT_KEY (the API's SHORT_LINKS_VISIT_KEY) goes with every
+ * visit it reports, so the API counts only visits this Worker answered.
  */
 
 // Same rule as normalizeShortLinkPath in @veolms/contracts.
@@ -91,7 +93,13 @@ function countVisit(link, env, ctx) {
   ctx?.waitUntil?.(
     fetch(`${base}/links/visits`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        // Proves the report is this Worker's (the API's SHORT_LINKS_VISIT_KEY).
+        ...(env.LINKS_VISIT_KEY
+          ? { "x-veolms-links-key": env.LINKS_VISIT_KEY }
+          : {}),
+      },
       body: JSON.stringify({ id: link.id }),
     }).catch(() => {}),
   );

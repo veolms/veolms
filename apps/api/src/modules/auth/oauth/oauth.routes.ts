@@ -14,6 +14,7 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { acceptTextJsonBody } from "../../../lib/text-json-body.ts";
 import { createAuthContext } from "../shared/auth.context.ts";
 import { createOauthController } from "./oauth.controller.ts";
+import { perAddress } from "../../../lib/rate-limits.ts";
 
 const oauthRoutes: RoutePlugin = async (app, options) => {
   const controller = createOauthController(createAuthContext(options));
@@ -21,6 +22,7 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/oauth/url",
     {
+      config: { rateLimit: perAddress(30, "1 minute") },
       // Sign-in requests may arrive as text/plain (no CORS preflight).
       preValidation: acceptTextJsonBody,
       schema: {
@@ -45,6 +47,7 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/oauth/login",
     {
+      config: { rateLimit: perAddress(20, "1 minute") },
       // Sign-in requests may arrive as text/plain (no CORS preflight).
       preValidation: acceptTextJsonBody,
       schema: {
@@ -125,6 +128,7 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/auth/oauth/register",
     {
+      config: { rateLimit: perAddress(10, "1 minute") },
       // Sign-in requests may arrive as text/plain (no CORS preflight).
       preValidation: acceptTextJsonBody,
       schema: {

@@ -11,6 +11,7 @@ import type {
 import { createChatAccess } from "../shared/chat.access.ts";
 import { preview } from "../shared/chat.presenters.ts";
 import { createChatRepository } from "../shared/chat.repository.ts";
+import { createRoomViews } from "../shared/chat.room-views.ts";
 
 /**
  * Who gets a phone push for a chat message, and what it says, by the
@@ -18,7 +19,8 @@ import { createChatRepository } from "../shared/chat.repository.ts";
  *
  * - everyone in the chat but the sender, unless they muted it (a chat set
  *   to "mentions" pushes only when they are mentioned), already read it on
- *   another device, blocked the sender, or left;
+ *   another device, blocked the sender, or left, or may no longer open
+ *   the chat (refunded, grant ended, banned: `assertCanRead`);
  * - groups larger than CHAT_PUSH_GROUP_MAX_MEMBERS push only mentions and
  *   @everyone, so one message cannot wake thousands of phones;
  * - deleted and system messages, and declined private chats, push nothing.
@@ -113,6 +115,7 @@ export function createChatPushSource({
 }): ChatPushSource {
   const repository = createChatRepository();
   const access = createChatAccess(repository);
+  const views = createRoomViews({ repository, access });
 
   async function resolveMessagePush(
     payload: unknown,
@@ -138,7 +141,7 @@ export function createChatPushSource({
       return null;
     }
 
-    const recipients = event.reaction
+    const members = event.reaction
       ? await repository.reactionPushRecipient(database, {
           roomId: room.id,
           seq: event.seq,
@@ -153,6 +156,14 @@ export function createChatPushSource({
             (await repository.countActiveMembers(database, room.id)) >
               groupMaxMembers,
         });
+    // Member rows outlive access (a refund, an ended grant, a ban): only
+    // those the chat would still let in hear about it.
+    const readers = await views.filterCanRead(
+      database,
+      room.id,
+      members.map((member) => member.userId),
+    );
+    const recipients = members.filter((member) => readers.has(member.userId));
     if (recipients.length === 0) return null;
 
     let senderName =
