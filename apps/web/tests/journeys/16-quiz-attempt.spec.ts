@@ -7,14 +7,28 @@
  * "Must know" answer with the most stars first. Once the quiz is over, a number key
  * moves through the sidebar again.
  */
+import type { Page } from "@playwright/test";
+
 import {
   expect,
   expectVideoToPlay,
+  lessonInList,
   openLesson,
   pauseVideo,
   test,
   videoPosition,
 } from "./support/test";
+
+/** Opens a lesson's quiz the way a learner does: More, then Quiz. */
+async function openQuizFromMenu(page: Page, lessonNumber: number) {
+  await lessonInList(page, lessonNumber).hover();
+  await page
+    .getByRole("button", {
+      name: new RegExp(`^More for Lesson ${lessonNumber}$`, "u"),
+    })
+    .click();
+  await page.getByRole("menuitem", { name: "Quiz" }).click();
+}
 
 test("a learner answers a quiz with the keyboard", async ({
   page,
@@ -81,9 +95,7 @@ test("a learner answers a quiz with the keyboard", async ({
     .toBeCloseTo(6, 0);
   await expect(page).toHaveURL(onTheLesson);
 
-  await page
-    .getByRole("button", { name: /^Open quiz for lecture 2:/u })
-    .click();
+  await openQuizFromMenu(page, 2);
   await expect(questionHeading(1)).toBeVisible();
   // The focus moves from the lesson list into the quiz, so Enter moves on
   // instead of clicking the list's button again.
@@ -181,9 +193,7 @@ test("a learner submits a quiz anyway with a written answer too short", async ({
   });
 
   await openLesson(page, course, 2);
-  await page
-    .getByRole("button", { name: /^Open quiz for lecture 2:/u })
-    .click();
+  await openQuizFromMenu(page, 2);
   await page.getByText("const", { exact: true }).click();
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(
@@ -254,9 +264,7 @@ test("a learner cannot submit a quiz anyway with a written answer too long", asy
   });
 
   await openLesson(page, course, 2);
-  await page
-    .getByRole("button", { name: /^Open quiz for lecture 2:/u })
-    .click();
+  await openQuizFromMenu(page, 2);
   // Question 1 is left open, so the quiz has a question that would only
   // score 0 as well as one that cannot be handed in as it is.
   await page.getByRole("button", { name: "Next", exact: true }).click();
