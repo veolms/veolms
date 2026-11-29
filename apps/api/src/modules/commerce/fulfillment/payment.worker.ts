@@ -136,6 +136,10 @@ export function createPaymentWorker({
       paymentId: payment.id,
       gatewayPaymentId: event.gatewayPaymentId,
       paymentMethod: event.paymentMethod ?? null,
+      // The time the gateway gives its event (inside the signed body): a
+      // delivery that reaches us late, or is retried, is still judged by
+      // when the money was taken, not by when we processed it.
+      capturedAt: new Date(event.occurredAt),
     });
     // A payment in another currency: what it settles for, for the revenue
     // reports. Whichever path saw the capture first records it.
