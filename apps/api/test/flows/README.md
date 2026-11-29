@@ -30,6 +30,7 @@ app does; nothing is mocked inside the API.
 | `28-certificate-designs.flow.test.ts`               | Certificate designs: upload checks, layout, one finalised, preview                                                                                                         |
 | `29-certificate-automation.flow.test.ts`            | Certificates: 95% default, issued and emailed automatically, by hand, signature                                                                                            |
 | `34-quiz-categories-and-answer-limits.flow.test.ts` | Quiz question stars, categories and written-answer limits: counted in characters, too short/long, a maximum of 0 refused, submit anyway, deadline, old versions, republish |
+| `35-access-ended.flow.test.ts`                      | A refunded learner: no chat push or @mention, no discussion reply/mention, no certificate claim; issued one revoked                                                        |
 
 ## Running them
 
