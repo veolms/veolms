@@ -300,19 +300,24 @@ export function getCoursePlayerNote(search: string): string | null {
   return normalized && !normalized.startsWith("client-") ? normalized : null;
 }
 
+/**
+ * What the lesson shows in the video's place: the video itself, the
+ * lesson's quiz (`?view=quiz`) or its notes (`?view=notes`).
+ */
+export type CoursePlayerView = "video" | "quiz" | "notes";
+
 export function getCoursePlayerView(
   search: string,
-): "video" | "quiz" | undefined {
-  return new URLSearchParams(search).get("view") === "quiz"
-    ? "quiz"
-    : undefined;
+): Exclude<CoursePlayerView, "video"> | undefined {
+  const view = new URLSearchParams(search).get("view");
+  return view === "quiz" || view === "notes" ? view : undefined;
 }
 
 export interface CoursePlayerPathOptions extends CoursePlayerThreadLink {
   /** `threadFocus`, `threadReply` and `threadVia` are read only with it. */
   threadId?: string | null;
   noteId?: string | null;
-  view?: "video" | "quiz";
+  view?: CoursePlayerView;
 }
 
 /**
@@ -339,7 +344,9 @@ export function getCoursePlayerPath(
       if (options.threadVia === "email") search.set("via", "email");
     }
   }
-  if (options?.view === "quiz") search.set("view", "quiz");
+  if (options?.view === "quiz" || options?.view === "notes") {
+    search.set("view", options.view);
+  }
   const query = search.toString();
   return `/learn/${encodeURIComponent(courseId)}/${getLessonSlug(lessonId)}${query ? `?${query}` : ""}`;
 }

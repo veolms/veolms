@@ -1,5 +1,6 @@
 import "./learning-feature.css";
 import "./learning-split-layout.css";
+import type { LessonNotesMarks } from "./CurriculumLessonRows";
 import {
   lazy,
   Suspense,
@@ -47,6 +48,8 @@ import { useLessonPlayerProps } from "./workspace/hooks/useLessonPlayerProps";
 import { useLessonEditPath } from "./workspace/hooks/useLessonEditPath";
 import { useLessonHeader } from "./workspace/hooks/useLessonHeader";
 import { useShownAfterFirstPaint } from "./workspace/hooks/useShownAfterFirstPaint";
+import { useStageCoversPlayer } from "./workspace/hooks/useStageCoversPlayer";
+import type { CoursePlayerView } from "./coursePlayerNavigation";
 
 interface LearningWorkspaceProps {
   courseSlug: string | undefined;
@@ -57,10 +60,10 @@ interface LearningWorkspaceProps {
   deepLinkRouteSettled?: boolean;
   noteDeepLinkId?: string | null;
   courseNavigationActionLabel?: string;
-  initialLessonView?: "video" | "quiz";
+  initialLessonView?: CoursePlayerView;
   mobileBottomNavigation: boolean;
   mobileBottomNavigationHidden?: boolean;
-  onSelectLesson: (lessonId: number, view?: "video" | "quiz") => void;
+  onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
   onOpenCourseOverview: () => void;
   /** "Unlock the course" on a locked lesson. */
   onUnlockCourse: () => void;
@@ -263,6 +266,7 @@ export function LearningWorkspace({
     courseQuizAssignments,
     setActiveLessonView,
     hasLessonQuiz,
+    hasLessonNotes,
     curriculumLessonResources,
     curriculumQuizLessonNumbers,
     getLessonUuid,
@@ -270,6 +274,7 @@ export function LearningWorkspace({
     currentQuizAssignment,
     isDedicatedQuizLesson,
     showingQuiz,
+    showingNotes,
   } = useCurriculumModel({
     initialLessonView,
     quizAssignment,
@@ -277,8 +282,6 @@ export function LearningWorkspace({
     isAuthenticated,
     courseOverview,
     selectedLesson,
-    autoPlayOnLessonChange,
-    playerWrapRef,
   });
   const {
     protectedPlayback,
@@ -368,6 +371,41 @@ export function LearningWorkspace({
     selectedLesson,
     adaptedCurriculum,
   });
+  // `?view=notes` on a lesson the learner cannot open keeps the player,
+  // which shows the lesson's lock, rather than the notes stage. Known from
+  // the course's access, from the video's refusal, or from the notes' own.
+  const [notesRefusedLesson, setNotesRefusedLesson] = useState<number | null>(
+    null,
+  );
+  // A refusal holds for this learner on this visit to the lesson: after
+  // signing in, or on coming back to the lesson, the notes are asked again.
+  const notesRefusalScope = `${userId ?? ""}:${isAuthenticated ? 1 : 0}:${selectedLesson}`;
+  const [notesRefusalScopeSeen, setNotesRefusalScopeSeen] =
+    useState(notesRefusalScope);
+  if (notesRefusalScopeSeen !== notesRefusalScope) {
+    setNotesRefusalScopeSeen(notesRefusalScope);
+    setNotesRefusedLesson(null);
+  }
+  const refuseNotesForSelectedLesson = useCallback(
+    () => setNotesRefusedLesson(selectedLesson),
+    [selectedLesson],
+  );
+  const selectedLessonLocked =
+    lockedLessonNumbers.has(selectedLesson) ||
+    playbackAccessError?.kind === "login" ||
+    playbackAccessError?.kind === "access";
+  const notesStageShown =
+    showingNotes &&
+    !selectedLessonLocked &&
+    notesRefusedLesson !== selectedLesson;
+  // The quiz or the notes in the video's place: the player is hidden and
+  // nothing plays behind them.
+  const stageCoversPlayer = showingQuiz || notesStageShown;
+  useStageCoversPlayer({
+    stageCoversPlayer,
+    autoPlayOnLessonChange,
+    playerWrapRef,
+  });
   const {
     lessonSequence,
     recordProgress,
@@ -418,7 +456,7 @@ export function LearningWorkspace({
   } = useLessonPlayerSizing({
     theaterMode,
     playerWrapRef,
-    showingQuiz,
+    showingQuiz: stageCoversPlayer,
     stageLesson,
   });
   const {
@@ -453,6 +491,7 @@ export function LearningWorkspace({
     resumeLessonVideoPlayback,
     selectLesson,
     handleOpenLessonQuiz,
+    handleOpenLessonNotes,
     updateAutoplayEnabled,
     goToPreviousLesson,
     goToNextLesson,
@@ -695,7 +734,7 @@ export function LearningWorkspace({
       updatePlayerMinimizeGesture,
       currentLesson,
       playbackBootstrapError,
-      showingQuiz,
+      showingQuiz: stageCoversPlayer,
       protectedPlayback,
       playbackBootstrap,
       refreshPlaybackToken,
@@ -760,6 +799,14 @@ export function LearningWorkspace({
     lessonTitleOf,
     currentLesson: selectedLesson,
   });
+  const lessonNotes = useMemo<LessonNotesMarks>(
+    () => ({
+      hasNotes: hasLessonNotes,
+      activeLesson: notesStageShown ? selectedLesson : null,
+      onOpen: handleOpenLessonNotes,
+    }),
+    [handleOpenLessonNotes, hasLessonNotes, notesStageShown, selectedLesson],
+  );
 
   const { lessonHeader } = useLessonHeader({
     courseSlug,
@@ -813,7 +860,7 @@ export function LearningWorkspace({
         data-learning-motion-surface=""
         data-learning-split-lesson=""
         data-split-frame-sized=""
-        data-learning-quiz-active={showingQuiz ? "true" : undefined}
+        data-learning-quiz-active={stageCoversPlayer ? "true" : undefined}
         className={`learning-workspace__main ${curriculumCollapsed ? "is-curriculum-collapsed" : ""}`}
         inert={lessonDrawer ? true : undefined}
         aria-hidden={lessonDrawer || undefined}
@@ -827,6 +874,9 @@ export function LearningWorkspace({
             playerWrapRef={playerWrapRef}
             stickyPlayer={stickyPlayer}
             showingQuiz={showingQuiz}
+            showingNotes={notesStageShown}
+            lessonTitle={currentLesson[1]}
+            onNotesAccessRefused={refuseNotesForSelectedLesson}
             currentQuizAssignment={currentQuizAssignment}
             currentLessonUuid={currentLessonUuid}
             selectedLesson={selectedLesson}
@@ -891,6 +941,7 @@ export function LearningWorkspace({
             the course content, so the lesson card takes the full width. */}
         <CurriculumColumn
           lessonPractice={lessonPractice.marks}
+          lessonNotes={lessonNotes}
           splitPaneRef={splitPaneRef}
           theaterMode={theaterMode}
           curriculumCollapsed={curriculumCollapsed}
@@ -968,6 +1019,7 @@ export function LearningWorkspace({
       >
         <CourseLessonsDrawerContent
           lessonPractice={lessonPractice.marks}
+          lessonNotes={lessonNotes}
           lessonDrawerSurfaceRef={lessonDrawerSurfaceRef}
           lessonDrawerSkipFinalFocusRef={lessonDrawerSkipFinalFocusRef}
           previousFocusRef={previousFocusRef}

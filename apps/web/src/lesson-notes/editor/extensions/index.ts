@@ -1,0 +1,110 @@
+import type { Extensions } from "@tiptap/core";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
+import {
+  Table,
+  TableCell,
+  TableHeader,
+  TableRow,
+} from "@tiptap/extension-table";
+import { Placeholder } from "@tiptap/extensions";
+import StarterKit from "@tiptap/starter-kit";
+import { isAllowedNoteLink } from "@veolms/contracts";
+import {
+  NOTE_DIVIDER_CLASS,
+  NOTE_LINK_CLASS,
+  NOTE_LIST_CLASS,
+  NOTE_PARAGRAPH_CLASS,
+  NOTE_QUOTE_CLASS,
+  NOTE_TABLE_CELL_CLASS,
+  NOTE_TABLE_HEADER_CELL_CLASS,
+} from "../../blocks";
+import { NoteBookmark, NoteEmbed, NoteImage, NoteMath, NoteToc } from "./atoms";
+import { NoteBlockAttributes } from "./blockAttributes";
+import { Callout } from "./callout";
+import { NoteCodeBlock } from "./codeBlock";
+import { Column, Columns } from "./columns";
+import {
+  InlineMath,
+  NoteBackgroundColor,
+  NoteCode,
+  NoteTextColor,
+} from "./marks";
+import { Toggle, ToggleSummary } from "./toggle";
+
+const LIST_SPACING = "flex flex-col gap-1";
+// A list item's text and what is nested under it, as the reader spaces them.
+const LIST_ITEM_CLASS = "pl-1 [&>*+*]:mt-1";
+
+/**
+ * Everything the notes editor can hold: one extension per block and mark
+ * of the note format, drawn with the reader's classes.
+ */
+export function noteEditorExtensions(placeholder: string): Extensions {
+  return [
+    StarterKit.configure({
+      code: false,
+      codeBlock: false,
+      heading: { levels: [1, 2, 3] },
+      paragraph: { HTMLAttributes: { class: NOTE_PARAGRAPH_CLASS } },
+      bulletList: {
+        HTMLAttributes: {
+          class: `${LIST_SPACING} ${NOTE_LIST_CLASS.bulletList}`,
+        },
+      },
+      orderedList: {
+        HTMLAttributes: {
+          class: `${LIST_SPACING} ${NOTE_LIST_CLASS.orderedList}`,
+        },
+      },
+      listItem: { HTMLAttributes: { class: LIST_ITEM_CLASS } },
+      blockquote: { HTMLAttributes: { class: NOTE_QUOTE_CLASS } },
+      horizontalRule: { HTMLAttributes: { class: NOTE_DIVIDER_CLASS } },
+      link: {
+        openOnClick: false,
+        autolink: true,
+        defaultProtocol: "https",
+        isAllowedUri: (url) => isAllowedNoteLink(url),
+        HTMLAttributes: { class: NOTE_LINK_CLASS, rel: "noopener noreferrer" },
+      },
+    }),
+    TaskList.configure({
+      HTMLAttributes: { class: `${LIST_SPACING} ${NOTE_LIST_CLASS.todoList}` },
+    }),
+    TaskItem.configure({
+      nested: true,
+      HTMLAttributes: {
+        class:
+          "flex items-start gap-2.5 [&>label]:mt-1.5 [&>label>input]:size-4 [&>label>input]:accent-(--accent) [&>div]:min-w-0 [&>div]:flex-1 [&[data-checked=true]>div>p]:text-(--muted) [&[data-checked=true]>div>p]:line-through",
+      },
+    }),
+    Table.configure({
+      resizable: false,
+      HTMLAttributes: {
+        class:
+          "my-1 w-full border-collapse text-[0.9375rem] leading-6 [&[data-header-row]_tr:first-child>*]:bg-(--note-default-bg) [&[data-header-row]_tr:first-child>*]:font-semibold [&[data-header-column]_tr>*:first-child]:bg-(--note-default-bg) [&[data-header-column]_tr>*:first-child]:font-semibold",
+      },
+    }),
+    TableRow,
+    TableCell.configure({ HTMLAttributes: { class: NOTE_TABLE_CELL_CLASS } }),
+    TableHeader.configure({
+      HTMLAttributes: { class: NOTE_TABLE_HEADER_CELL_CLASS },
+    }),
+    Placeholder.configure({ placeholder }),
+    NoteCode,
+    NoteTextColor,
+    NoteBackgroundColor,
+    InlineMath,
+    NoteCodeBlock,
+    NoteBlockAttributes,
+    Toggle,
+    ToggleSummary,
+    Callout,
+    Columns,
+    Column,
+    NoteImage,
+    NoteEmbed,
+    NoteBookmark,
+    NoteMath,
+    NoteToc,
+  ];
+}

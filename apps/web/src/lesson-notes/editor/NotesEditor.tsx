@@ -1,0 +1,54 @@
+import { useState } from "react";
+import { Button } from "../../components/Button";
+import { getApiError } from "../../lib/api-error";
+import { useLessonNoteDraft } from "../../services/lesson-notes";
+import { NotesEditorSession } from "./NotesEditorSession";
+
+export interface NotesEditorProps {
+  courseId: string;
+  lessonId: string;
+}
+
+/**
+ * The lesson studio's Notes tab: the owner writes the lesson's notes, or
+ * pastes a whole Notion page, then saves and publishes them for learners.
+ * Loaded on its own (Tiptap is only in this chunk).
+ */
+export default function NotesEditor({ courseId, lessonId }: NotesEditorProps) {
+  const draft = useLessonNoteDraft(courseId, lessonId);
+  // A new sitting after "Reload the notes": the editor starts again from
+  // what is saved now.
+  const [sitting, setSitting] = useState(0);
+
+  if (draft.isPending) {
+    return (
+      <div
+        className="h-64 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] motion-safe:animate-pulse"
+        aria-hidden="true"
+      />
+    );
+  }
+  if (draft.isError) {
+    return (
+      <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-(--border) p-4 text-sm text-(--muted)">
+        <p role="alert">
+          The notes could not be opened. {getApiError(draft.error).message}
+        </p>
+        <Button variant="quiet" onClick={() => void draft.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <NotesEditorSession
+      key={sitting}
+      courseId={courseId}
+      lessonId={lessonId}
+      initial={draft.data}
+      onReload={() => {
+        void draft.refetch().then(() => setSitting((value) => value + 1));
+      }}
+    />
+  );
+}

@@ -1,4 +1,5 @@
 import type { LessonPracticeMarks } from "../coding-practice/learner/useLessonPractice";
+import type { LessonNotesMarks } from "./CurriculumLessonRows";
 import { OctopusIllustration } from "../components/OctopusIllustration";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
@@ -273,6 +274,8 @@ interface CurriculumProps {
   onOpenLessonQuiz?: (lessonNumber: number) => void;
   /** Lessons with coding practice, and opening it. */
   lessonPractice?: LessonPracticeMarks;
+  /** Lessons with published notes, and opening them. */
+  lessonNotes?: LessonNotesMarks;
 }
 
 /** A little over the time a section takes to close (learning.css). */
@@ -378,6 +381,7 @@ export const Curriculum = memo(function Curriculum({
   activeQuizLesson,
   onOpenLessonQuiz,
   lessonPractice,
+  lessonNotes,
 }: CurriculumProps) {
   const sectionIds = sections.map(({ id }) => id);
   const isExpandedControlled = controlledExpandedSectionIds !== undefined;
@@ -1702,6 +1706,7 @@ export const Curriculum = memo(function Curriculum({
                             activeQuizLesson={activeQuizLesson}
                             onOpenLessonQuiz={onOpenLessonQuiz}
                             lessonPractice={lessonPractice}
+                            lessonNotes={lessonNotes}
                             portalContainer={contextMenuPortalHostRef}
                           />
                         </ClosingSectionLessons>

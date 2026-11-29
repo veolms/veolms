@@ -1,0 +1,62 @@
+import {
+  createContext,
+  useContext,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import type { NoteHeading } from "@veolms/lesson-notes";
+
+/** What a picture stored as uploaded media is drawn with. */
+export interface NoteMediaImageProps {
+  mediaId: string;
+  alt: string;
+  className?: string;
+}
+
+/**
+ * What the blocks need from whoever shows them. The blocks fetch nothing
+ * themselves: the learner's reader and the owner's editor each say where a
+ * picture's address comes from (`MediaImage`) and what sits beside a
+ * heading (`renderHeadingAction`).
+ */
+export interface NoteBlocksEnvironment {
+  /** Draws a picture stored as media (the reader asks the learner route). */
+  MediaImage: ComponentType<NoteMediaImageProps>;
+  /** The document's headings, for a table-of-contents block. */
+  headings: readonly NoteHeading[];
+  /** Shown beside each heading, for example "Copy link". */
+  renderHeadingAction?: (heading: { id: string; text: string }) => ReactNode;
+}
+
+function MissingMediaImage({ alt, className }: NoteMediaImageProps) {
+  return (
+    <span
+      role="img"
+      aria-label={alt}
+      className={`block aspect-video w-full rounded-md bg-(--note-default-bg) ${className ?? ""}`}
+    />
+  );
+}
+
+const NoteBlocksContext = createContext<NoteBlocksEnvironment>({
+  MediaImage: MissingMediaImage,
+  headings: [],
+});
+
+export function NoteBlocksProvider({
+  value,
+  children,
+}: {
+  value: NoteBlocksEnvironment;
+  children: ReactNode;
+}) {
+  return (
+    <NoteBlocksContext.Provider value={value}>
+      {children}
+    </NoteBlocksContext.Provider>
+  );
+}
+
+export function useNoteBlocksEnvironment(): NoteBlocksEnvironment {
+  return useContext(NoteBlocksContext);
+}

@@ -34,6 +34,7 @@ app does; nothing is mocked inside the API.
 | `36-international-voluntary-amount.flow.test.ts`    | A voluntary amount from abroad stays in the dollar price, the extra added at the course's rate; in rupees in India as before                                               |
 | `37-access-ended.flow.test.ts`                      | A refunded learner: no chat push or @mention, no discussion reply/mention, no certificate claim; issued one revoked                                                        |
 | `38-international-mixed-order.flow.test.ts`         | Abroad, a dollar-priced course with rupee-only items is charged in dollars throughout (automatic dollar price); Tor pays dollars; India and single items as before         |
+| `39-lesson-notes.flow.test.ts`                      | Lesson notes: draft hidden until publish, hostile notes, lock, pictures, 409                                                                                               |
 
 ## Running them
 

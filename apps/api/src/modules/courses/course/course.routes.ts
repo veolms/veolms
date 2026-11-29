@@ -17,6 +17,7 @@ import {
   courseOverviewSchema,
   coursePublicCurriculumSchema,
   lessonDescriptionParamsSchema,
+  learnerLessonNoteSchema,
   lessonMediaLinkResponseSchema,
   lessonDescriptionResponseSchema,
   courseDeleteResponseSchema,
@@ -407,6 +408,67 @@ const courseRoutes: RoutePlugin = async (app, options) => {
       ],
     },
     controller.getLessonMediaLink,
+  );
+
+  app.get(
+    "/courses/:courseId/lessons/:lessonId/notes",
+    {
+      schema: {
+        operationId: "getLessonNotes",
+        tags: ["Courses"],
+        summary: "Get a lesson's published notes",
+        description:
+          "For whoever may open the lesson (the rule its video follows: 401 to sign in, 403 without the course). Only the published copy is given, never the owner's draft. Never cached. 404 NOTES_NOT_PUBLISHED when the lesson has no published notes.",
+        params: lessonDescriptionParamsSchema,
+        response: {
+          200: jsonResponse("The published notes", learnerLessonNoteSchema),
+          401: errorResponse("Sign in to open this lesson."),
+          403: errorResponse(
+            "The viewer does not have the course, or MFA step-up is required.",
+          ),
+          404: errorResponse(
+            "No such course or lesson for this viewer, or no published notes.",
+          ),
+        },
+      },
+      preHandler: [
+        ctx.middleware.authenticate,
+        ctx.middleware.requireMfaVerifiedIfAuthenticated,
+      ],
+    },
+    controller.getLessonNotes,
+  );
+
+  app.get(
+    "/courses/:courseId/lessons/:lessonId/notes/media/:mediaId",
+    {
+      schema: {
+        operationId: "getLessonNoteMediaLink",
+        tags: ["Courses"],
+        summary: "Get a short-lived address of a picture in a lesson's notes",
+        description:
+          "For whoever may read the lesson's notes. Only a picture the published notes of this lesson show is given; any other id is 404 NOTE_MEDIA_NOT_FOUND. The address works for 15 minutes. Never cached.",
+        params: lessonDescriptionParamsSchema.extend({ mediaId: z.uuid() }),
+        response: {
+          200: jsonResponse(
+            "The picture's address",
+            lessonMediaLinkResponseSchema,
+          ),
+          401: errorResponse("Sign in to open this lesson."),
+          403: errorResponse(
+            "The viewer does not have the course, or MFA step-up is required.",
+          ),
+          404: errorResponse(
+            "No such course or lesson for this viewer, or no such picture.",
+          ),
+        },
+      },
+      preHandler: [
+        ctx.middleware.authenticate,
+        ctx.middleware.requireMfaVerifiedIfAuthenticated,
+      ],
+    },
+    controller.getLessonNoteMediaLink,
   );
 
   // --- Course Authoring Basics ---

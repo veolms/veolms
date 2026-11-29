@@ -4,6 +4,7 @@ import type { Kysely, Transaction } from "kysely";
 export * from "./auth.schema.ts";
 export * from "./authorization.schema.ts";
 export * from "./courses.schema.ts";
+export * from "./course-lesson-notes.schema.ts";
 export * from "./chapters.schema.ts";
 export * from "./subtitles.schema.ts";
 export * from "./media.schema.ts";
@@ -73,6 +74,7 @@ import type {
   CourseDeletionJobTable,
   CourseDeletionStorageItemTable,
 } from "./courses.schema.ts";
+import type { CourseLessonNoteTable } from "./course-lesson-notes.schema.ts";
 import type { LessonChapterTable } from "./chapters.schema.ts";
 import type { LessonSubtitleTable } from "./subtitles.schema.ts";
 import type {
@@ -250,6 +252,7 @@ export interface Database {
   course_sections: CourseSectionTable;
   course_lessons: CourseLessonTable;
   course_lesson_contents: CourseLessonContentTable;
+  course_lesson_notes: CourseLessonNoteTable;
   lesson_resources: LessonResourceTable;
   course_access_rules: CourseAccessRuleTable;
   course_pricing: CoursePricingTable;

@@ -1,4 +1,5 @@
 import type { LessonPracticeMarks } from "../../coding-practice/learner/useLessonPractice";
+import type { LessonNotesMarks } from "../CurriculumLessonRows";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -82,6 +83,8 @@ export interface CurriculumColumnProps {
   handleOpenLessonQuiz: (lessonNumber: number) => void;
   /** Lessons with coding practice, and opening it. */
   lessonPractice?: LessonPracticeMarks;
+  /** Lessons with published notes, and opening them. */
+  lessonNotes?: LessonNotesMarks;
   isApiRoute: boolean;
   isCourseOverviewLoading: boolean;
   courseUnavailable: "failed" | "not-found" | "no-lessons" | null;
@@ -130,6 +133,7 @@ export function CurriculumColumn({
   showingQuiz,
   handleOpenLessonQuiz,
   lessonPractice,
+  lessonNotes,
   isApiRoute,
   isCourseOverviewLoading,
   courseUnavailable,
@@ -213,6 +217,7 @@ export function CurriculumColumn({
               activeQuizLesson={showingQuiz ? selectedLesson : null}
               onOpenLessonQuiz={handleOpenLessonQuiz}
               lessonPractice={lessonPractice}
+              lessonNotes={lessonNotes}
               isLoading={isApiRoute && isCourseOverviewLoading}
               unavailable={courseUnavailable !== null}
               loadFailed={courseUnavailable === "failed"}

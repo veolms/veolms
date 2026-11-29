@@ -14,6 +14,7 @@ import {
 import { LessonDescriptionEditor } from "../CourseDescriptionEditor";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import { InlineLessonPractice } from "../../coding-practice/authoring/InlineLessonPractice";
+import { NotesEditorLazy } from "../../lesson-notes/editor/NotesEditorLazy";
 import {
   LessonContentTypeIcon,
   LessonStudioEditor,
@@ -550,6 +551,18 @@ export function CurriculumStepPanel({
       </div>
     );
 
+  // A lecture's notes for learners (the Notes tab), for those who may
+  // change its content. Only a saved course and lecture have ids for them.
+  const notesSectionFor = (lessonId: string) =>
+    !editsLessonContent ? undefined : isSavedId(currentCourseId) &&
+      isSavedId(lessonId) ? (
+      <NotesEditorLazy courseId={currentCourseId} lessonId={lessonId} />
+    ) : (
+      <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
+        Save the course and lesson before writing notes.
+      </div>
+    );
+
   // prettier-ignore
   return (
     editingLessonTarget &&
@@ -817,6 +830,7 @@ export function CurriculumStepPanel({
                 )
               }
               practiceSection={practiceSectionFor(activeLesson.id, activeLesson.title)}
+              notesSection={notesSectionFor(activeLesson.id)}
             />
           </div>
         );
@@ -2043,6 +2057,7 @@ export function CurriculumStepPanel({
                                                   )
                                                 }
                                                 practiceSection={practiceSectionFor(les.id, les.title)}
+                                                notesSection={notesSectionFor(les.id)}
                                               />
                                             </div>
                                           ) : (

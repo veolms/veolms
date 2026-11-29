@@ -15,11 +15,23 @@ import { detectLanguage, languageLabel } from "./detectLanguage";
  * code with it, so the two look and colour code the same way.
  */
 
+/** The code card's frame; the notes editor draws its code in the same one. */
+export const CODE_BLOCK_FRAME_CLASS =
+  "group/code relative overflow-hidden rounded-xl bg-[color-mix(in_srgb,var(--canvas)_82%,#111827)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_10%,transparent)]";
+/** The bar across the top of the card, with the language name. */
+export const CODE_BLOCK_HEADER_CLASS =
+  "flex h-9 items-center justify-between border-b px-3 [border-color:color-mix(in_srgb,var(--text)_8%,transparent)]";
+/** The language name in that bar. */
+export const CODE_BLOCK_LABEL_CLASS =
+  "font-mono text-[11px] uppercase tracking-wide text-(--muted)";
+
 interface HighlightedCodeBlockProps {
   code: string;
   language?: string;
   /** Spacing and alignment where it is shown (default: a discussion post's). */
   className?: string;
+  /** Long lines wrap instead of scrolling sideways (lesson notes). */
+  wrap?: boolean;
 }
 
 interface HighlightedToken {
@@ -32,6 +44,7 @@ export function HighlightedCodeBlock({
   code,
   language,
   className = "my-3",
+  wrap = false,
 }: HighlightedCodeBlockProps) {
   const theme = useResolvedCodeTheme();
   const [tokens, setTokens] = useState<HighlightedToken[][] | null>(null);
@@ -68,16 +81,9 @@ export function HighlightedCodeBlock({
   };
 
   return (
-    <div
-      className={cn(
-        "group/code relative overflow-hidden rounded-xl bg-[color-mix(in_srgb,var(--canvas)_82%,#111827)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_10%,transparent)]",
-        className,
-      )}
-    >
-      <div className="flex h-9 items-center justify-between border-b px-3 [border-color:color-mix(in_srgb,var(--text)_8%,transparent)]">
-        <span className="font-mono text-[11px] uppercase tracking-wide text-(--muted)">
-          {label}
-        </span>
+    <div className={cn(CODE_BLOCK_FRAME_CLASS, className)}>
+      <div className={CODE_BLOCK_HEADER_CLASS}>
+        <span className={CODE_BLOCK_LABEL_CLASS}>{label}</span>
         <button
           type="button"
           onClick={copyCode}
@@ -87,7 +93,14 @@ export function HighlightedCodeBlock({
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <pre className="max-w-full overflow-x-auto p-3 font-mono text-[13px] leading-6 [overflow-wrap:normal] [scrollbar-width:thin]">
+      <pre
+        className={cn(
+          "max-w-full p-3 font-mono text-[13px] leading-6",
+          wrap
+            ? "[overflow-wrap:anywhere] whitespace-pre-wrap"
+            : "overflow-x-auto [overflow-wrap:normal] [scrollbar-width:thin]",
+        )}
+      >
         <code>
           {(tokens ?? fallbackTokens(code)).map((line, lineIndex) => (
             <span key={lineIndex} className="block min-h-6">

@@ -1,0 +1,374 @@
+import { cacheTags, invalidateCache } from "@veolms/api-core";
+import {
+  isLessonContentMimeType,
+  LESSON_NOTE_MAX_BYTES,
+  lessonNoteDocSchema,
+  type ImportNotionImageRequest,
+  type ImportNotionImageResponse,
+  type LearnerLessonNote,
+  type LessonMediaLinkResponse,
+  type LessonNoteDoc,
+  type LessonNoteDraftResponse,
+  type ValidationIssue,
+} from "@veolms/contracts";
+import type { Database } from "@veolms/database";
+import {
+  LESSON_NOTE_MAX_DEPTH,
+  noteByteSize,
+  noteDocDepth,
+  noteMediaIds,
+  notePlainText,
+} from "@veolms/lesson-notes";
+import type { Kysely } from "kysely";
+
+import { AppError } from "../../../lib/errors.ts";
+import type { AppServices } from "../../../services/index.ts";
+import { createMediaService } from "../../media/index.ts";
+import type { CurriculumService } from "../curriculum/curriculum.service.ts";
+import { getCourseAndVerifyOwner } from "../shared/courses.utils.ts";
+import { importNotionImage } from "./lesson-notes.image-import.ts";
+import * as notesRepo from "./lesson-notes.repository.ts";
+
+/** How long a learner's address of a note's picture works. */
+const NOTE_MEDIA_LINK_SECONDS = 15 * 60;
+
+/** More pictures than any note needs; each one is checked on save. */
+const MAX_NOTE_MEDIA = 500;
+
+export interface LessonNotesServiceOptions {
+  database: Kysely<Database>;
+  services: AppServices;
+  /** Finds a live lesson of a course (the curriculum feature owns lessons). */
+  lessons: Pick<CurriculumService, "findLessonById">;
+  /** Replaced in tests; the network otherwise. */
+  fetch?: typeof fetch;
+}
+
+type NoteRow = NonNullable<Awaited<ReturnType<typeof notesRepo.findNote>>>;
+
+function presentDraft(row: NoteRow): LessonNoteDraftResponse {
+  return {
+    status: row.status,
+    doc: row.doc,
+    publishedAt: row.published_at ? row.published_at.toISOString() : null,
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
+function notesInvalid(message: string, issues?: ValidationIssue[]) {
+  return new AppError(400, "NOTES_INVALID", message, issues);
+}
+
+/**
+ * A document from the client, checked in an order a hostile one cannot
+ * exploit: nesting first (the schema, `JSON.stringify` and the size count
+ * all recurse), then size, then the strict schema. The schema refuses
+ * unknown blocks and marks, unsafe links, embeds off the list, SVG that is
+ * not SVG, and pictures still waiting to be fetched (`pending:` ids).
+ */
+export function parseNoteDoc(input: unknown): LessonNoteDoc {
+  if (noteDocDepth(input) > LESSON_NOTE_MAX_DEPTH) {
+    throw notesInvalid(
+      `Notes can nest blocks up to ${LESSON_NOTE_MAX_DEPTH} levels deep.`,
+    );
+  }
+  if (input === undefined) throw notesInvalid("The notes are missing.");
+  if (noteByteSize(input as LessonNoteDoc) > LESSON_NOTE_MAX_BYTES) {
+    throw new AppError(
+      413,
+      "NOTES_TOO_LARGE",
+      "Notes can be up to 1.5 MB. Split them across lessons, or use fewer pictures drawn as SVG.",
+    );
+  }
+  const parsed = lessonNoteDocSchema.safeParse(input);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.slice(0, 20).map((issue) => ({
+      path: `/${issue.path.map(String).join("/")}`,
+      message: issue.message,
+    }));
+    throw notesInvalid("These notes cannot be saved as they are.", issues);
+  }
+  return parsed.data;
+}
+
+/**
+ * Lesson notes: the owner's draft, publishing it, and the copy learners
+ * read. Owner methods check the course may be managed with
+ * `lesson.content.update` and the lesson is the course's. Learner reads
+ * are gated by the course service (`findReadableLesson`), which calls
+ * `findPublishedNote` and `publishedMediaLink` only once the viewer may
+ * open the lesson.
+ */
+export function createLessonNotesService({
+  database,
+  services,
+  lessons,
+  fetch: fetchImpl = globalThis.fetch,
+}: LessonNotesServiceOptions) {
+  const mediaService = createMediaService({ database, services });
+
+  async function ownedLesson(
+    courseId: string,
+    lessonId: string,
+    userId: string,
+    userRoles: readonly string[] | undefined,
+  ) {
+    await getCourseAndVerifyOwner(
+      database,
+      courseId,
+      userId,
+      userRoles,
+      "lesson.content.update",
+    );
+    const lesson = await lessons.findLessonById(lessonId, courseId);
+    if (!lesson) {
+      throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
+    }
+    return lesson;
+  }
+
+  /**
+   * Every picture in the document is an image, uploaded and of a type
+   * learners can open, read through `executor` (the save's or publish's
+   * transaction). A picture new to the lesson's notes must also be one the
+   * saver may use (theirs, or anyone's for whoever manages every course's
+   * media); one the notes already hold is not asked about again, since
+   * another editor may have added it, but must still exist. `saver` null
+   * (publish) checks only that every picture still exists and is usable.
+   */
+  async function assertNoteMedia(
+    executor: Kysely<Database>,
+    doc: LessonNoteDoc,
+    existing: NoteRow | undefined,
+    saver: { userId: string; userRoles: readonly string[] | undefined } | null,
+  ) {
+    const ids = noteMediaIds(doc);
+    if (ids.length > MAX_NOTE_MEDIA) {
+      throw notesInvalid(`Notes can hold up to ${MAX_NOTE_MEDIA} pictures.`);
+    }
+    const known = new Set([
+      ...(existing ? noteMediaIds(existing.doc) : []),
+      ...(existing?.published_doc ? noteMediaIds(existing.published_doc) : []),
+    ]);
+    const media = createMediaService({ database: executor, services });
+    for (const id of ids) {
+      const asset =
+        saver && !known.has(id)
+          ? await media.getMediaAsset(id, saver.userId, saver.userRoles)
+          : await media.getMediaAsset(id);
+      if (
+        !asset ||
+        asset.type !== "image" ||
+        (asset.status !== "uploaded" && asset.status !== "ready") ||
+        !isLessonContentMimeType("image", asset.mime_type)
+      ) {
+        throw new AppError(
+          400,
+          "INVALID_MEDIA",
+          saver
+            ? "A picture in these notes is not one of your uploaded images."
+            : "A picture in these notes no longer exists. Save the notes again without it.",
+        );
+      }
+    }
+  }
+
+  async function getDraft(
+    courseId: string,
+    lessonId: string,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<LessonNoteDraftResponse> {
+    await ownedLesson(courseId, lessonId, userId, userRoles);
+    const row = await notesRepo.findNote(database, lessonId);
+    if (!row) {
+      throw new AppError(
+        404,
+        "NOTES_NOT_FOUND",
+        "This lesson has no notes yet.",
+      );
+    }
+    return presentDraft(row);
+  }
+
+  /**
+   * Saves the draft. With `expectedUpdatedAt`, a draft saved since (in
+   * another tab) is not overwritten: 409 `NOTES_CHANGED`. Learners keep
+   * reading the published copy until `publish`.
+   */
+  async function saveDraft(
+    courseId: string,
+    lessonId: string,
+    body: { doc: unknown; expectedUpdatedAt?: string },
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<LessonNoteDraftResponse> {
+    await ownedLesson(courseId, lessonId, userId, userRoles);
+    const doc = parseNoteDoc(body.doc);
+    const plainText = notePlainText(doc);
+    const changed = () =>
+      new AppError(
+        409,
+        "NOTES_CHANGED",
+        "These notes were changed somewhere else. Reload them before saving.",
+      );
+
+    return await database.transaction().execute(async (trx) => {
+      const existing = await notesRepo.findNoteForUpdate(trx, lessonId);
+      if (
+        body.expectedUpdatedAt !== undefined &&
+        (!existing ||
+          existing.updated_at.getTime() !== Date.parse(body.expectedUpdatedAt))
+      ) {
+        throw changed();
+      }
+      await assertNoteMedia(trx, doc, existing, { userId, userRoles });
+
+      // Milliseconds, as the client is told: `expectedUpdatedAt` compares.
+      let updatedAt = new Date();
+      if (existing && updatedAt.getTime() <= existing.updated_at.getTime()) {
+        updatedAt = new Date(existing.updated_at.getTime() + 1);
+      }
+      const values = { lessonId, doc, plainText, updatedBy: userId, updatedAt };
+      if (existing) {
+        await notesRepo.updateDraft(trx, values);
+      } else if (!(await notesRepo.insertDraft(trx, values))) {
+        throw changed();
+      }
+      const row = await notesRepo.findNote(trx, lessonId);
+      return presentDraft(row!);
+    });
+  }
+
+  /** Learners' copy becomes the draft. Clears the course's cached content. */
+  async function publish(
+    courseId: string,
+    lessonId: string,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<LessonNoteDraftResponse> {
+    await ownedLesson(courseId, lessonId, userId, userRoles);
+    const row = await database.transaction().execute(async (trx) => {
+      const existing = await notesRepo.findNoteForUpdate(trx, lessonId);
+      if (!existing) {
+        throw new AppError(
+          404,
+          "NOTES_NOT_FOUND",
+          "This lesson has no notes yet.",
+        );
+      }
+      // Checked again: the draft was saved under the rules of its day.
+      const doc = parseNoteDoc(existing.doc);
+      // A picture deleted since the save must not be published as a dead id.
+      await assertNoteMedia(trx, doc, existing, null);
+      await notesRepo.publishNote(trx, {
+        lessonId,
+        doc,
+        publishedAt: new Date(),
+      });
+      return await notesRepo.findNote(trx, lessonId);
+    });
+    invalidateCache([cacheTags.course(courseId)]);
+    return presentDraft(row!);
+  }
+
+  /** Removes the notes, draft and published copy. Succeeds when there are none. */
+  async function deleteNotes(
+    courseId: string,
+    lessonId: string,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<{ success: boolean }> {
+    await ownedLesson(courseId, lessonId, userId, userRoles);
+    const { wasPublished } = await notesRepo.deleteNote(database, lessonId);
+    if (wasPublished) invalidateCache([cacheTags.course(courseId)]);
+    return { success: true };
+  }
+
+  /**
+   * Fetches a picture from Notion for a paste: SVG as text, any other
+   * picture stored as the owner's protected media.
+   */
+  async function importImage(
+    courseId: string,
+    lessonId: string,
+    request: ImportNotionImageRequest,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<ImportNotionImageResponse> {
+    await ownedLesson(courseId, lessonId, userId, userRoles);
+    return await importNotionImage(request, {
+      fetch: fetchImpl,
+      storeImage: (image) => mediaService.storeImageBytes(userId, image),
+    });
+  }
+
+  /** The published copy, for a viewer the caller has let open the lesson. */
+  async function findPublishedNote(
+    lessonId: string,
+  ): Promise<LearnerLessonNote | null> {
+    const row = await notesRepo.findPublishedNote(database, lessonId);
+    if (!row?.published_doc || !row.published_at) return null;
+    return {
+      doc: row.published_doc,
+      publishedAt: row.published_at.toISOString(),
+    };
+  }
+
+  /**
+   * A short-lived address of a picture the lesson's published notes show,
+   * for a viewer the caller has let open the lesson. Any other id, a
+   * draft's picture included, is not found.
+   */
+  async function publishedMediaLink(
+    lessonId: string,
+    mediaId: string,
+  ): Promise<LessonMediaLinkResponse> {
+    const notFound = () =>
+      new AppError(
+        404,
+        "NOTE_MEDIA_NOT_FOUND",
+        "These notes have no such picture.",
+      );
+    const note = await findPublishedNote(lessonId);
+    if (!note || !noteMediaIds(note.doc).includes(mediaId)) throw notFound();
+    const media = await mediaService.getMediaAsset(mediaId);
+    if (
+      !media ||
+      media.type !== "image" ||
+      (media.status !== "uploaded" && media.status !== "ready")
+    ) {
+      throw notFound();
+    }
+    const url = await services.storage.getPresignedGetUrl(
+      media.storage_key,
+      NOTE_MEDIA_LINK_SECONDS,
+      { responseContentDisposition: "inline" },
+    );
+    return {
+      url,
+      mimeType: media.mime_type,
+      expiresAt: new Date(
+        Date.now() + NOTE_MEDIA_LINK_SECONDS * 1000,
+      ).toISOString(),
+    };
+  }
+
+  /** Of these lessons, the ones with published notes (`hasNotes`). */
+  async function listLessonIdsWithPublishedNotes(lessonIds: readonly string[]) {
+    return await notesRepo.listLessonIdsWithPublishedNotes(database, lessonIds);
+  }
+
+  return {
+    getDraft,
+    saveDraft,
+    publish,
+    deleteNotes,
+    importImage,
+    findPublishedNote,
+    publishedMediaLink,
+    listLessonIdsWithPublishedNotes,
+  };
+}
+
+export type LessonNotesService = ReturnType<typeof createLessonNotesService>;
