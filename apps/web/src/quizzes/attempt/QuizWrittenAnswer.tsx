@@ -1,8 +1,10 @@
 import type { DragEvent } from "react";
 import {
+  countAnswerCharacters,
   hasUnsafeQuizAnswerContent,
-  QUIZ_TEXT_RESPONSE_MAX_LENGTH,
+  QUIZ_TEXT_RESPONSE_RAW_MAX,
   UNSAFE_QUIZ_ANSWER_MESSAGE,
+  type QuizAnswerLimits,
 } from "@veolms/contracts";
 
 interface QuizWrittenAnswerProps {
@@ -10,12 +12,59 @@ interface QuizWrittenAnswerProps {
   /** The id of the question text, which names this box. */
   labelledBy: string;
   value: string;
+  /** The question's own limits, or the legacy ones when it has none. */
+  answerLimits: QuizAnswerLimits;
   disabled?: boolean;
   onChange: (value: string) => void;
 }
 
-/** From here on the counter warns that the limit is close. */
-const NEAR_LIMIT = QUIZ_TEXT_RESPONSE_MAX_LENGTH * 0.9;
+/** From this share of the maximum on, the meter warns that it is close. */
+const NEAR_LIMIT_SHARE = 0.9;
+
+function characters(count: number) {
+  return `character${count === 1 ? "" : "s"}`;
+}
+
+type MeterTone = "neutral" | "caution" | "negative";
+
+const METER_TONE_CLASS: Record<MeterTone, string> = {
+  neutral: "",
+  caution: "font-semibold text-(--quiz-caution)",
+  negative: "font-semibold text-(--quiz-negative)",
+};
+
+/**
+ * What the meter says about an answer of `count` characters: how much more
+ * it needs, that it is enough, how much room is left near the maximum, or
+ * how far over the maximum it is.
+ */
+function describeLength(
+  count: number,
+  { minLength, maxLength }: QuizAnswerLimits,
+): { text: string; tone: MeterTone } {
+  if (count < minLength) {
+    const short = minLength - count;
+    return {
+      text: `${short} more ${characters(short)} to go`,
+      tone: "neutral",
+    };
+  }
+  if (count === 0) {
+    return { text: "Write your answer", tone: "neutral" };
+  }
+  if (count > maxLength) {
+    const over = count - maxLength;
+    return {
+      text: `${over} ${characters(over)} over the limit`,
+      tone: "negative",
+    };
+  }
+  if (count >= maxLength * NEAR_LIMIT_SHARE) {
+    const left = maxLength - count;
+    return { text: `${left} ${characters(left)} left`, tone: "caution" };
+  }
+  return { text: "Enough to submit", tone: "neutral" };
+}
 
 /**
  * Where a learner writes a short answer.
@@ -35,6 +84,7 @@ export function QuizWrittenAnswer({
   questionId,
   labelledBy,
   value,
+  answerLimits,
   disabled = false,
   onChange,
 }: QuizWrittenAnswerProps) {
@@ -48,7 +98,10 @@ export function QuizWrittenAnswer({
   };
 
   const helpId = `question-help-${questionId}`;
-  const nearLimit = value.length >= NEAR_LIMIT;
+  const meterId = `question-meter-${questionId}`;
+  // Counted as the server counts: an emoji or a Hindi syllable is one.
+  const count = countAnswerCharacters(value);
+  const meter = describeLength(count, answerLimits);
   // Said here, next to the answer and in plain words, as it is typed. The
   // server makes the same check and would refuse the save with the same
   // sentence; the learner should not have to find that out from a failed
@@ -60,8 +113,8 @@ export function QuizWrittenAnswer({
       <textarea
         id={`question-input-${questionId}`}
         aria-labelledby={labelledBy}
-        aria-describedby={helpId}
-        aria-invalid={refused || undefined}
+        aria-describedby={`${helpId} ${meterId}`}
+        aria-invalid={refused || count > answerLimits.maxLength || undefined}
         disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -69,9 +122,10 @@ export function QuizWrittenAnswer({
         onDrop={refuseFiles}
         placeholder="Write your answer here"
         rows={6}
-        // The server takes no more than this; without the cap here a longer
-        // answer made the save of every answer fail.
-        maxLength={QUIZ_TEXT_RESPONSE_MAX_LENGTH}
+        // Only a guard against a runaway paste: the question's own maximum
+        // is in characters, which an emoji or Hindi text takes several of
+        // these units to make. The meter below holds the learner to it.
+        maxLength={QUIZ_TEXT_RESPONSE_RAW_MAX}
         autoComplete="off"
         className="block max-h-[70dvh] min-h-40 w-full resize-y field-sizing-content rounded-[14px] bg-(--card-surface-raised,var(--surface-strong)) px-4 py-3.5 text-base leading-relaxed text-(--text) ring-1 ring-[color-mix(in_srgb,var(--text)_12%,transparent)] transition-shadow outline-none ring-inset placeholder:text-(--muted) focus:ring-2 focus:ring-(--accent) disabled:cursor-not-allowed disabled:resize-none disabled:opacity-60 aria-invalid:ring-2 aria-invalid:ring-(--quiz-negative) sm:min-h-44"
       />
@@ -85,11 +139,18 @@ export function QuizWrittenAnswer({
       ) : null}
       <div className="mt-2 flex items-start justify-between gap-4 text-xs leading-relaxed text-(--muted)">
         <p id={helpId}>Write your answer in your own words, as plain text.</p>
+        {/* The answer box is described by this text, so a screen reader
+            says what the learner sees ("60 more characters to go"), then
+            the count. A label here would replace the words with the count
+            and never say how far the answer is from its minimum. */}
         <p
-          aria-label={`${value.length} of ${QUIZ_TEXT_RESPONSE_MAX_LENGTH} characters used`}
-          className={`shrink-0 tabular-nums ${nearLimit ? "font-semibold text-(--quiz-caution)" : ""}`}
+          id={meterId}
+          className={`shrink-0 text-right tabular-nums ${METER_TONE_CLASS[meter.tone]}`}
         >
-          {value.length} / {QUIZ_TEXT_RESPONSE_MAX_LENGTH}
+          {meter.text}
+          <span className="sr-only">
+            {` (${count} of ${answerLimits.maxLength} characters used)`}
+          </span>
         </p>
       </div>
     </div>

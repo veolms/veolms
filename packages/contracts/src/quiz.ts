@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  QUIZ_TEXT_RESPONSE_RAW_MAX,
+  quizAnswerLimitsSchema,
+} from "./quiz-answer-text.ts";
 
 export const quizStatusSchema = z.enum(["draft", "published", "archived"]);
 export const quizQuestionTypeSchema = z.enum([
@@ -20,13 +24,46 @@ export const quizFeedbackModeSchema = z.enum([
 ]);
 const uuid = z.uuid();
 const nonNegativeNumber = z.number().finite().nonnegative();
-
-/** The longest answer a learner can type into a short-answer question. */
-export const QUIZ_TEXT_RESPONSE_MAX_LENGTH = 2000;
+/**
+ * How important a question is in interviews and real engineering work: 1 to
+ * 5 stars, or null when it is not rated (no stars are shown). Optional, so
+ * an omitted rating leaves a stored one unchanged on an update. Declared
+ * before every schema that uses it.
+ */
+export const quizImportanceSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(5)
+  .nullable()
+  .optional();
+/**
+ * How much the course builds on a question, a three-step hierarchy: "core"
+ * (later topics build on it), "important" (needed, but less builds on it),
+ * "optional" (more practice of an idea already tested). A question has one
+ * category or none (null).
+ */
+export const quizQuestionCategorySchema = z.enum([
+  "core",
+  "important",
+  "optional",
+]);
+export type QuizQuestionCategory = z.infer<typeof quizQuestionCategorySchema>;
+/** The label learners and authors see for each category. */
+export const QUIZ_QUESTION_CATEGORY_LABELS: Record<
+  QuizQuestionCategory,
+  string
+> = {
+  core: "Must know",
+  important: "Important",
+  optional: "Extra practice",
+};
+/** Optional, so an omitted category leaves a stored one unchanged. */
+const questionCategoryField = quizQuestionCategorySchema.nullable().optional();
 
 export const quizResponseValueSchema = z.strictObject({
   selectedOptionIds: z.array(uuid).max(100).default([]),
-  textResponse: z.string().max(QUIZ_TEXT_RESPONSE_MAX_LENGTH).optional(),
+  textResponse: z.string().max(QUIZ_TEXT_RESPONSE_RAW_MAX).optional(),
 });
 export const quizAnswerInputSchema = z.strictObject({
   questionId: uuid,
@@ -52,6 +89,14 @@ export const learnerQuizQuestionSchema = z.strictObject({
   prompt: z.string().min(1),
   points: nonNegativeNumber,
   options: z.array(quizOptionSchema),
+  importance: quizImportanceSchema,
+  category: questionCategoryField,
+  /**
+   * A written answer's shortest and longest length, in characters. Null for
+   * a choice question and for a written answer saved before limits existed
+   * (it allows any answer that is not blank, up to 2000 characters).
+   */
+  answerLimits: quizAnswerLimitsSchema.nullable().optional(),
 });
 export const quizPricingTypeSchema = z.enum(["free", "paid"]);
 
@@ -105,6 +150,10 @@ export const quizAuthoringQuestionSchema = z.strictObject({
       isCorrect: z.boolean(),
     }),
   ),
+  importance: quizImportanceSchema,
+  category: questionCategoryField,
+  /** A short answer's length limits; null for legacy and choice questions. */
+  answerLimits: quizAnswerLimitsSchema.nullable().optional(),
 });
 /** A quiz as its author edits it. */
 export const quizSchema = z.strictObject({
@@ -174,6 +223,14 @@ export const createQuizQuestionRequestSchema = z.strictObject({
   // Empty for a short answer, which is a free response with no key. The
   // choice types are held to "at least one correct option" by the API.
   options: z.array(quizOptionInputSchema).max(100),
+  importance: quizImportanceSchema,
+  category: questionCategoryField,
+  /**
+   * Only for a short answer (the API refuses limits on a choice question).
+   * Omitted: a new short answer gets the default limits, an edited one keeps
+   * its own. Null removes them, so the question takes the legacy limits.
+   */
+  answerLimits: quizAnswerLimitsSchema.nullable().optional(),
 });
 export const createQuizWithQuestionsRequestSchema =
   createQuizRequestSchema.extend({
@@ -278,10 +335,23 @@ export const learnerQuizAttemptSchema = z.strictObject({
     z.string(),
     z.object({
       selectedOptionIds: z.array(uuid).default([]),
-      textResponse: z.string().max(QUIZ_TEXT_RESPONSE_MAX_LENGTH).optional(),
+      textResponse: z.string().max(QUIZ_TEXT_RESPONSE_RAW_MAX).optional(),
     }),
   ),
 });
+/** Why a question counted as incomplete when the quiz was submitted. */
+export const quizIncompleteReasonSchema = z.enum(["not_answered", "too_short"]);
+export type QuizIncompleteReason = z.infer<typeof quizIncompleteReasonSchema>;
+/**
+ * A learner's submit. With `allowIncomplete` ("Submit anyway") blank and
+ * too-short answers no longer stop it: they score 0. The body is optional.
+ */
+export const submitQuizAttemptRequestSchema = z
+  .strictObject({ allowIncomplete: z.boolean().optional() })
+  .optional();
+export type SubmitQuizAttemptRequest = z.infer<
+  typeof submitQuizAttemptRequestSchema
+>;
 export const quizResultSchema = z.strictObject({
   attemptId: uuid,
   attemptNumber: z.number().int().positive(),
@@ -306,6 +376,13 @@ export const quizResultSchema = z.strictObject({
         isCorrect: z.boolean(),
         pointsAwarded: nonNegativeNumber,
         explanation: z.string().nullable(),
+        importance: quizImportanceSchema,
+        category: questionCategoryField,
+        /**
+         * Why the question scored 0 without being wrong: nothing answered,
+         * or a written answer under its minimum. Null otherwise.
+         */
+        incompleteReason: quizIncompleteReasonSchema.nullable().optional(),
       }),
     )
     .optional(),
@@ -424,6 +501,7 @@ export const quizSubmissionQuestionSchema = z.strictObject({
       selected: z.boolean(),
     }),
   ),
+  importance: quizImportanceSchema,
 });
 
 /**

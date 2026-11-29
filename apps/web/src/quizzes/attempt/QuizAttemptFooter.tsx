@@ -2,14 +2,15 @@ import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { Button } from "../../components/Button";
+import type { IncompleteQuestion } from "../quizDraft";
 import { QUIZ_PRIMARY_ACTION } from "./QuizStage";
 
 interface QuizAttemptFooterProps {
   currentIndex: number;
   total: number;
   answeredCount: number;
-  /** The first question still open, when there is one. */
-  firstUnansweredIndex: number | null;
+  /** The first question that would score 0, and why; null when none. */
+  firstIncomplete: IncompleteQuestion | null;
   locked: boolean;
   submitting: boolean;
   onGoTo: (index: number) => void;
@@ -22,14 +23,15 @@ interface QuizAttemptFooterProps {
  * The buttons carry their names. They were two unlabelled arrow squares with
  * a percentage between them, and on the last question a greyed-out Submit
  * that did not say what it was waiting for; the middle of the row now says
- * how many questions are answered and, when some are not, takes the learner
- * to the first of them.
+ * how many questions are answered and, when some are not, says why the first
+ * of them is not ready and takes the learner to it. Submit stays clickable:
+ * the dialog it opens warns about what is missing.
  */
 export function QuizAttemptFooter({
   currentIndex,
   total,
   answeredCount,
-  firstUnansweredIndex,
+  firstIncomplete,
   locked,
   submitting,
   onGoTo,
@@ -37,14 +39,12 @@ export function QuizAttemptFooter({
 }: QuizAttemptFooterProps) {
   const isFirst = currentIndex === 0;
   const isLast = currentIndex === total - 1;
-  const complete = answeredCount === total;
-  const unanswered = total - answeredCount;
-  const pointToUnanswered =
-    isLast &&
-    !complete &&
-    !locked &&
-    firstUnansweredIndex !== null &&
-    firstUnansweredIndex !== currentIndex;
+  // On the last question the hint says why the first incomplete question is
+  // not ready: a button to it when it is elsewhere, plain text when it is
+  // the question on screen.
+  const showIncomplete = isLast && !locked && firstIncomplete !== null;
+  const pointToIncomplete =
+    showIncomplete && firstIncomplete.index !== currentIndex;
 
   return (
     <footer className="flex items-center gap-2 sm:gap-3">
@@ -60,17 +60,18 @@ export function QuizAttemptFooter({
       </button>
 
       <div className="min-w-0 flex-1 text-center text-[0.8125rem] text-(--muted)">
-        {pointToUnanswered ? (
+        {pointToIncomplete ? (
           <button
             type="button"
-            onClick={() => onGoTo(firstUnansweredIndex)}
+            onClick={() => onGoTo(firstIncomplete.index)}
             className="max-w-full cursor-pointer truncate rounded-md px-1.5 py-1 text-[0.8125rem]! font-semibold! text-(--accent-ink,var(--accent)) underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
           >
-            {unanswered} unanswered
-            <span className="max-[419px]:hidden"> — go to question</span>{" "}
-            <span className="min-[420px]:hidden">· Q</span>
-            {firstUnansweredIndex + 1}
+            {firstIncomplete.reason}
           </button>
+        ) : showIncomplete ? (
+          <p className="truncate font-semibold text-(--text-secondary)">
+            {firstIncomplete.reason}
+          </p>
         ) : (
           <p className="truncate tabular-nums">
             <span className="font-semibold text-(--text-secondary)">
@@ -83,7 +84,7 @@ export function QuizAttemptFooter({
 
       {isLast ? (
         <Button
-          disabled={!complete || submitting || locked}
+          disabled={submitting || locked}
           onClick={onSubmit}
           className={`${QUIZ_PRIMARY_ACTION} min-w-28`}
         >

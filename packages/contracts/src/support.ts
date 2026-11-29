@@ -83,6 +83,31 @@ const attachmentIdsSchema = z
   .max(SUPPORT_ATTACHMENTS_PER_MESSAGE)
   .default([]);
 
+/**
+ * Whether `value` is a page of this site ("/courses/x?tab=1"): what a
+ * ticket's "page it was reported from" may hold. Staff open it with one
+ * click, so it must never lead elsewhere: not another site
+ * ("https://…", "//host", or a backslash form of it), and not a script
+ * ("javascript:…").
+ */
+export function isSitePath(value: string | null | undefined): value is string {
+  if (!value || !value.startsWith("/") || value.startsWith("//")) return false;
+  // Backslashes and control characters are rewritten by browsers' URL
+  // parsers ("/" + backslash + "host" becomes "//host").
+  if (value.includes(String.fromCharCode(92))) return false;
+  for (const character of value) {
+    const code = character.charCodeAt(0);
+    if (code < 32 || code === 127) return false;
+  }
+  try {
+    const base = "https://site.invalid";
+    const url = new URL(value, base);
+    return url.origin === base && !url.pathname.startsWith("//");
+  } catch {
+    return false;
+  }
+}
+
 export const createSupportTicketRequestSchema = z
   .strictObject({
     kind: supportTicketKindSchema,
@@ -90,7 +115,13 @@ export const createSupportTicketRequestSchema = z
     /** Feedback only. */
     rating: z.number().int().min(1).max(5).nullable().optional(),
     content: z.string().trim().min(1).max(SUPPORT_MESSAGE_MAX_LENGTH),
-    pagePath: z.string().trim().max(500).nullable().optional(),
+    pagePath: z
+      .string()
+      .trim()
+      .max(500)
+      .refine(isSitePath, "The page must be a path on this site.")
+      .nullable()
+      .optional(),
     pageLabel: z.string().trim().max(200).nullable().optional(),
     courseId: z.uuid().nullable().optional(),
     technical: supportTechnicalDetailsSchema.nullable().optional(),

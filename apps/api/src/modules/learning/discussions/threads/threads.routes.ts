@@ -18,6 +18,10 @@ import { createBookmarksRepository } from "../bookmarks/bookmarks.repository.ts"
 import { createThreadsController } from "./threads.controller.ts";
 import { createThreadsRepository } from "./threads.repository.ts";
 import { createThreadsService } from "./threads.service.ts";
+import {
+  perAccount,
+  perAccountWhenSearching,
+} from "../../../../lib/rate-limits.ts";
 
 const threadsRoutes: RoutePlugin = async (app, options) => {
   const permissions = createDiscussionPermissions(options);
@@ -69,6 +73,7 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/courses/:courseId/lessons/:lessonId/threads",
     {
+      config: { rateLimit: perAccount(20, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "createLessonThread",
@@ -96,6 +101,9 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/threads",
     {
+      config: {
+        rateLimit: perAccountWhenSearching(60, "1 minute", ["search"]),
+      },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "listHubThreads",
@@ -180,6 +188,7 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
   app.patch(
     "/threads/:threadId",
     {
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "updateLearningThread",
@@ -203,6 +212,7 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
   app.delete(
     "/threads/:threadId",
     {
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: permissions.requireAuthenticated,
       schema: {
         operationId: "deleteLearningThread",

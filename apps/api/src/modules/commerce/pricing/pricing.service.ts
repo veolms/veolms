@@ -20,7 +20,11 @@ import * as courseConfigRepo from "../../courses/configuration/configuration.rep
 import * as bundleRepo from "../bundles/bundle.repository.ts";
 import * as couponRepo from "../coupons/coupon.repository.ts";
 import * as enrollmentRepo from "../enrollments/enrollment.repository.ts";
-import { raiseToMinimumCharge, resolveCourseCharge } from "./pricing.amount.ts";
+import {
+  internationalChargeWithExtra,
+  raiseToMinimumCharge,
+  resolveCourseCharge,
+} from "./pricing.amount.ts";
 import { allocateCouponDiscount } from "./coupon-allocation.ts";
 import { resolveQuizCharge } from "./quiz-pricing.amount.ts";
 import {
@@ -278,17 +282,20 @@ export function createPricingService({
     // One currency for the whole order. Outside India it is the price for
     // buyers there when every paid item has one; an order with anything
     // sold in rupees only (a bundle, a quiz pass, a course without that
-    // price, a voluntary amount) is charged in rupees throughout, as before.
+    // price) is charged in rupees throughout, as before.
+    //
+    // A voluntary amount (`customAmount`) does not change the currency. It
+    // used to: any course line carrying one put the whole order in rupees,
+    // so a buyer abroad could send the rupee price as their "voluntary
+    // amount" and pay it instead of the price for buyers there. It is now
+    // taken in that price's currency (see internationalChargeWithExtra).
     const chargeInternationally =
       pricingRegion === "international" &&
       items.every((it) => {
         if (it.itemType !== "course") return false;
         const pricing = pricingByCourseId.get(it.courseId!);
         if (resolveCoursePricing(pricing).pricingType !== "paid") return true;
-        return (
-          (it.customAmount === undefined || it.customAmount === null) &&
-          resolveInternationalCharge(pricing) !== null
-        );
+        return resolveInternationalCharge(pricing) !== null;
       });
 
     for (const item of items) {
@@ -358,10 +365,12 @@ export function createPricingService({
         const itemCurrency = international?.currency ?? domesticCurrency;
         const itemUnit: PricingAmountUnit = international ? "minor" : "major";
         const { unitPrice, couponBase } = international
-          ? {
-              unitPrice: international.salePriceMinor,
-              couponBase: international.salePriceMinor,
-            }
+          ? internationalChargeWithExtra({
+              international,
+              catalogPrice,
+              customAmount: item.customAmount,
+              domesticCurrency,
+            })
           : resolveCourseCharge({
               isPaidCourse,
               catalogPrice,

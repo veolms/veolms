@@ -1,21 +1,44 @@
 import { useEffect, useRef } from "react";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { Button } from "../../components/Button";
+import type { IncompleteQuestion } from "../quizDraft";
 import { QUIZ_PRIMARY_ACTION, QUIZ_SECONDARY_ACTION } from "./QuizStage";
 
 interface QuizSubmitDialogProps {
   answeredCount: number;
   total: number;
+  /** The questions that would score 0, in quiz order; empty when none. */
+  incomplete: readonly IncompleteQuestion[];
   onCancel: () => void;
-  onConfirm: () => void;
+  /** Hand the quiz in; `allowIncomplete` is "Submit anyway". */
+  onConfirm: (allowIncomplete: boolean) => void;
+  onGoTo: (index: number) => void;
 }
 
+/**
+ * Asks before handing the quiz in. With every question ready it only
+ * confirms. Otherwise it lists what is missing and why, and offers to go to
+ * the first of them or to submit anyway, those questions scoring 0. It
+ * used to be unreachable then: Submit stayed greyed out, and a written
+ * answer one character short read only as "1 unanswered". An answer that
+ * must be changed first (over its maximum, or unsafe) takes "Submit anyway"
+ * away until it is fixed.
+ */
 export function QuizSubmitDialog({
   answeredCount,
   total,
+  incomplete,
   onCancel,
   onConfirm,
+  onGoTo,
 }: QuizSubmitDialogProps) {
+  const firstIncomplete = incomplete[0];
+  // An answer over its maximum or with unsafe content is not saved, so
+  // "Submit anyway" would grade an older answer, or none, in its place. While
+  // there is one, the learner is sent to it instead.
+  const mustChange = incomplete.find((item) => item.mustChange);
+  const goToTarget = mustChange ?? firstIncomplete;
   const confirmRef = useRef<HTMLButtonElement>(null);
   // The quiz re-renders every second while a timer runs, handing this a new
   // `onCancel` each time. Read through a ref, the effect below runs once
@@ -45,40 +68,105 @@ export function QuizSubmitDialog({
         aria-modal="true"
         aria-labelledby="submit-quiz-title"
         aria-describedby="submit-quiz-description"
-        className="w-full max-w-md rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
+        // Never taller than the screen: a long list of missing answers
+        // scrolls inside, and the buttons stay in reach on a phone.
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
       >
-        <div className="grid size-11 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">
-          <CheckCircle size={24} weight="duotone" aria-hidden="true" />
+        <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">
+          {firstIncomplete ? (
+            <WarningCircle size={24} weight="duotone" aria-hidden="true" />
+          ) : (
+            <CheckCircle size={24} weight="duotone" aria-hidden="true" />
+          )}
         </div>
         <h2
           id="submit-quiz-title"
-          className="mt-4 text-xl font-bold tracking-tight"
+          className="mt-4 shrink-0 text-xl font-bold tracking-tight"
         >
           Submit your answers?
         </h2>
-        <p
-          id="submit-quiz-description"
-          className="mt-2 text-sm leading-relaxed text-(--text-secondary)"
-        >
-          You have answered {answeredCount} of {total} question
-          {total === 1 ? "" : "s"}. Once submitted, this attempt is graded and
-          its answers can no longer be changed.
-        </p>
-        <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-          <Button
-            motion="static"
-            onClick={onCancel}
-            className={QUIZ_SECONDARY_ACTION}
+        {firstIncomplete ? (
+          <div
+            id="submit-quiz-description"
+            className="mt-2 flex min-h-0 flex-col"
           >
-            Keep working
-          </Button>
-          <Button
-            ref={confirmRef}
-            onClick={onConfirm}
-            className={QUIZ_PRIMARY_ACTION}
+            {/* Focusable so a keyboard can scroll it when it is long. */}
+            <ul
+              tabIndex={0}
+              aria-label="Questions not ready"
+              className="grid min-h-0 gap-1 overflow-y-auto text-sm leading-relaxed text-(--text)"
+            >
+              {incomplete.map((item) => (
+                <li key={item.index} className="flex gap-2">
+                  <span aria-hidden="true" className="text-(--muted)">
+                    •
+                  </span>
+                  {item.reason}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 shrink-0 text-sm leading-relaxed text-(--text-secondary)">
+              {mustChange
+                ? "An answer needs changing before you can submit."
+                : "These questions score 0 if you submit now."}
+            </p>
+          </div>
+        ) : (
+          <p
+            id="submit-quiz-description"
+            className="mt-2 text-sm leading-relaxed text-(--text-secondary)"
           >
-            Submit quiz
-          </Button>
+            You have answered {answeredCount} of {total} question
+            {total === 1 ? "" : "s"}. Once submitted, this attempt is graded and
+            its answers can no longer be changed.
+          </p>
+        )}
+        <div className="mt-6 flex shrink-0 flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+          {goToTarget ? (
+            <>
+              {mustChange ? (
+                <Button
+                  motion="static"
+                  onClick={onCancel}
+                  className={QUIZ_SECONDARY_ACTION}
+                >
+                  Keep working
+                </Button>
+              ) : (
+                <Button
+                  motion="static"
+                  onClick={() => onConfirm(true)}
+                  className={QUIZ_SECONDARY_ACTION}
+                >
+                  Submit anyway
+                </Button>
+              )}
+              <Button
+                ref={confirmRef}
+                onClick={() => onGoTo(goToTarget.index)}
+                className={QUIZ_PRIMARY_ACTION}
+              >
+                Go to question {goToTarget.index + 1}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                motion="static"
+                onClick={onCancel}
+                className={QUIZ_SECONDARY_ACTION}
+              >
+                Keep working
+              </Button>
+              <Button
+                ref={confirmRef}
+                onClick={() => onConfirm(false)}
+                className={QUIZ_PRIMARY_ACTION}
+              >
+                Submit quiz
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </div>

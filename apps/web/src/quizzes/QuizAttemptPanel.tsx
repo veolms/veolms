@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
+import { AnimatePresence, motion, type Variants } from "motion/react";
 import type { QuizResult } from "@veolms/contracts";
 import { Button } from "../components/Button";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
@@ -22,6 +23,7 @@ import {
   useSubmitQuizAttempt,
 } from "../services/quizzes/quizzes.mutations";
 import { QuizAttemptFooter } from "./attempt/QuizAttemptFooter";
+import { QuizAttemptKeys } from "./attempt/QuizAttemptKeys";
 import { QuizCountdownChip } from "./attempt/QuizCountdownChip";
 import { useQuizClock, useQuizTimeExpired } from "./attempt/quizCountdown";
 import { QuizPreviousAttemptsView } from "./attempt/QuizPreviousAttemptsView";
@@ -42,9 +44,11 @@ import {
   answeredQuestionCount,
   hasAnsweredEveryQuestion,
   hasRefusedAnswer,
+  incompleteQuestions,
   isQuestionAnswered,
   serverClockOffsetMs,
   toBulkQuizAnswers,
+  withoutOverLimitAnswers,
   type QuizAttemptDraft,
 } from "./quizDraft";
 import { QuizEnrollmentCard } from "./QuizEnrollmentCard";
@@ -61,8 +65,30 @@ function learnerQuizError(error: unknown) {
     : apiError.message;
 }
 
-/** The lesson page shows this while the quiz assignment itself is loading. */
-export { QuizStageMessage };
+/** A refused submit names the questions it is about as `/questions/<id>`. */
+function firstRefusedQuestionId(error: unknown) {
+  const apiError = getApiError(error);
+  if (
+    apiError.code !== "ANSWER_TOO_SHORT" &&
+    apiError.code !== "ANSWER_TOO_LONG"
+  ) {
+    return null;
+  }
+  const details = apiError.details as
+    { error?: { issues?: Array<{ path?: unknown }> } } | undefined;
+  const path = details?.error?.issues?.[0]?.path;
+  return typeof path === "string" ? path.replace(/^\/questions\//, "") : null;
+}
+
+/**
+ * The next question comes in from the side the learner moved towards: from
+ * the right going forward, from the left going back.
+ */
+const QUESTION_SLIDE: Variants = {
+  enter: (direction: number) => ({ opacity: 0, x: direction < 0 ? -32 : 32 }),
+  shown: { opacity: 1, x: 0 },
+  leave: (direction: number) => ({ opacity: 0, x: direction < 0 ? 32 : -32 }),
+};
 
 interface QuizAttemptPanelProps {
   assignmentId: string;
@@ -134,6 +160,26 @@ export function QuizAttemptPanel({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
   const expiryRefreshRef = useRef<string | null>(null);
+  // Which way the learner last moved between questions: 1 forward, -1 back.
+  const directionRef = useRef(1);
+  // Where the question on screen is drawn: a key that changes the question
+  // checks whether the focus is in there (see goToByKey).
+  const questionAreaRef = useRef<HTMLDivElement>(null);
+  // The question's heading takes the focus when the quiz opens: the button
+  // that opened it is in the lesson list, where Enter would click it again
+  // instead of moving on. After that, only when a key changes the question
+  // while the focus is in the one that leaves (see goToByKey).
+  const headingFocusPendingRef = useRef(true);
+  // The heading on screen now. Going to the question already shown does not
+  // remount it, so its ref is not called again: that case focuses this.
+  // A leaving question's `null` is ignored, it would clear the new one.
+  const currentHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const takeHeadingFocus = useCallback((heading: HTMLHeadingElement | null) => {
+    if (heading) currentHeadingRef.current = heading;
+    if (!heading || !headingFocusPendingRef.current) return;
+    headingFocusPendingRef.current = false;
+    heading.focus({ preventScroll: true });
+  }, []);
   const start = useStartQuizAttempt();
   const {
     error: startError,
@@ -218,9 +264,14 @@ export function QuizAttemptPanel({
       }
       return true;
     },
+    // A written answer over its maximum waits on its own (the server would
+    // refuse the whole batch with it); every other answer keeps saving.
     sync: (draft) =>
       quizzesService
-        .saveAnswers(attempt!.id, toBulkQuizAnswers(draft))
+        .saveAnswers(
+          attempt!.id,
+          toBulkQuizAnswers(withoutOverLimitAnswers(attempt!, draft)),
+        )
         .catch((error: unknown) => {
           // The attempt is gone: see the restart below. Asking for it again
           // is what notices.
@@ -324,7 +375,7 @@ export function QuizAttemptPanel({
     void (async () => {
       try {
         await flushAutosync().catch(() => undefined);
-        const next = await submitAttempt(attempt.id);
+        const next = await submitAttempt({ attemptId: attempt.id });
         setResult(next);
         discardAutosync();
         if (next.passed) onPassed?.(next);
@@ -504,7 +555,7 @@ export function QuizAttemptPanel({
   const answered = attempt.questions.map((item) =>
     isQuestionAnswered(item, autosync.value),
   );
-  const firstUnanswered = answered.indexOf(false);
+  const incomplete = incompleteQuestions(attempt, autosync.value);
   const setSelected = (optionId: string) =>
     autosync.update((current) => {
       const existing = current.answers[question.id]?.selectedOptionIds ?? [];
@@ -530,26 +581,69 @@ export function QuizAttemptPanel({
         [question.id]: { selectedOptionIds: [], textResponse: value },
       },
     }));
-  const goTo = (index: number) =>
+  const goTo = (index: number) => {
+    const target = Math.max(0, Math.min(index, attempt.questions.length - 1));
+    if (target !== currentIndex) {
+      directionRef.current = Math.sign(target - currentIndex);
+    }
     autosync.update({
-      currentQuestionId:
-        attempt.questions[
-          Math.max(0, Math.min(index, attempt.questions.length - 1))
-        ]?.id ?? question.id,
+      currentQuestionId: attempt.questions[target]?.id ?? question.id,
     });
-  const handleSubmit = async () => {
-    if (!complete || !attemptId || submit.isPending || isSubmitting) return;
+  };
+  // The question that leaves is removed once it has slid out, and the
+  // focus with it when it was on one of its options, which dropped the
+  // learner back to the top of the page. The new question's heading takes
+  // it instead, and a screen reader says which question this is. Focus
+  // elsewhere (the footer's buttons, the progress rail) stays where it is.
+  const goToByKey = (index: number) => {
+    const target = Math.max(0, Math.min(index, attempt.questions.length - 1));
+    const focused = document.activeElement;
+    if (
+      target !== currentIndex &&
+      (!focused ||
+        focused === document.body ||
+        questionAreaRef.current?.contains(focused))
+    ) {
+      headingFocusPendingRef.current = true;
+    }
+    goTo(target);
+  };
+  // An answer over its maximum is not being saved; the learner is told so
+  // here, and its meter shows which one and by how much.
+  const answerHeldBack =
+    Object.keys(withoutOverLimitAnswers(attempt, autosync.value).answers)
+      .length < Object.keys(autosync.value.answers).length;
+  const handleSubmit = async (allowIncomplete: boolean) => {
+    if (!attemptId || submit.isPending || isSubmitting) return;
+    // A plain submit with something missing is refused by the server; only
+    // "Submit anyway" hands in an incomplete quiz.
+    if (!complete && !allowIncomplete) return;
+    // An answer over its maximum or with unsafe content is not saved, so
+    // handing in now would grade an older answer, or none, in its place.
+    // The dialog does not offer it; this keeps any other way in shut too.
+    const mustChange = incomplete.find((item) => item.mustChange);
+    if (mustChange) {
+      goTo(mustChange.index);
+      return;
+    }
     setIsSubmitting(true);
     try {
       await autosync.flush();
-      const next = await submit.mutateAsync(attemptId);
+      const next = await submit.mutateAsync({ attemptId, allowIncomplete });
       setResult(next);
       autosync.discard();
       if (next.passed && onPassed) {
         onPassed(next);
       }
-    } catch {
+    } catch (error) {
       /* Autosync keeps the draft for retry. */
+      // A written answer too short or too long: go to it. The notice below
+      // says what to change.
+      const refusedQuestionId = firstRefusedQuestionId(error);
+      const refusedIndex = attempt.questions.findIndex(
+        (item) => item.id === refusedQuestionId,
+      );
+      if (refusedIndex >= 0) goTo(refusedIndex);
       // If the attempt was removed meanwhile, this is what finds out.
       void attemptQuery.refetch();
     } finally {
@@ -557,8 +651,10 @@ export function QuizAttemptPanel({
     }
   };
 
+  // Always opens the dialog: with something missing it says what and
+  // offers "Submit anyway".
   const requestSubmit = () => {
-    if (!complete || timeExpired || isSubmitting || submit.isPending) return;
+    if (timeExpired || isSubmitting || submit.isPending) return;
     setShowSubmitConfirmation(true);
   };
 
@@ -582,6 +678,12 @@ export function QuizAttemptPanel({
             clockOffsetMs={clockOffsetMs}
           />
         )}
+        {/* Always there, and only its words change: a screen reader may
+            not announce a live region that appears together with its text.
+            Empty, it takes no room in the bar. */}
+        <p role="status" className="text-xs text-(--danger) empty:sr-only">
+          {answerHeldBack ? "An answer needs changing." : ""}
+        </p>
         <QuizStatusChip
           tone={answersUnsaved ? "caution" : "neutral"}
           icon={
@@ -611,16 +713,41 @@ export function QuizAttemptPanel({
       />
 
       <QuizStageBody className="pt-4 pb-5 sm:pt-7 sm:pb-7">
-        <QuizQuestionView
-          question={question}
-          index={currentIndex}
-          total={attempt.questions.length}
-          selectedOptionIds={selected}
-          textResponse={autosync.value.answers[question.id]?.textResponse ?? ""}
-          disabled={timeExpired}
-          onToggleOption={setSelected}
-          onTextChange={setTextResponse}
-        />
+        {/* Clipped at the sides, with room for the options' focus ring, so
+            a question sliding in never widens the page. */}
+        <div
+          ref={questionAreaRef}
+          className="relative -mx-2 overflow-x-clip px-2"
+        >
+          <AnimatePresence
+            mode="popLayout"
+            initial={false}
+            custom={directionRef.current}
+          >
+            <motion.div
+              key={question.id}
+              custom={directionRef.current}
+              variants={QUESTION_SLIDE}
+              initial="enter"
+              animate="shown"
+              exit="leave"
+            >
+              <QuizQuestionView
+                question={question}
+                index={currentIndex}
+                total={attempt.questions.length}
+                selectedOptionIds={selected}
+                textResponse={
+                  autosync.value.answers[question.id]?.textResponse ?? ""
+                }
+                disabled={timeExpired}
+                onToggleOption={setSelected}
+                onTextChange={setTextResponse}
+                headingRef={takeHeadingFocus}
+              />
+            </motion.div>
+          </AnimatePresence>
+        </div>
 
         {/* Held to the bottom of the stage, so the buttons stay where they
             are from one question to the next whatever its length. */}
@@ -662,7 +789,7 @@ export function QuizAttemptPanel({
             currentIndex={currentIndex}
             total={attempt.questions.length}
             answeredCount={answeredQuestionCount(attempt, autosync.value)}
-            firstUnansweredIndex={firstUnanswered < 0 ? null : firstUnanswered}
+            firstIncomplete={incomplete[0] ?? null}
             locked={timeExpired}
             submitting={submit.isPending || isSubmitting}
             onGoTo={goTo}
@@ -671,14 +798,39 @@ export function QuizAttemptPanel({
         </div>
       </QuizStageBody>
 
+      <QuizAttemptKeys
+        optionCount={question.options.length}
+        isLast={currentIndex === attempt.questions.length - 1}
+        disabled={timeExpired || showSubmitConfirmation || isSubmitting}
+        onPick={(optionIndex) => {
+          const option = question.options[optionIndex];
+          if (option) setSelected(option.id);
+        }}
+        onNext={() => goToByKey(currentIndex + 1)}
+        onPrevious={() => goToByKey(currentIndex - 1)}
+        onSubmit={requestSubmit}
+      />
+
       {showSubmitConfirmation ? (
         <QuizSubmitDialog
           answeredCount={answeredQuestionCount(attempt, autosync.value)}
           total={attempt.questions.length}
+          incomplete={incomplete}
           onCancel={() => setShowSubmitConfirmation(false)}
-          onConfirm={() => {
+          onConfirm={(allowIncomplete) => {
             setShowSubmitConfirmation(false);
-            void handleSubmit();
+            void handleSubmit(allowIncomplete);
+          }}
+          onGoTo={(index) => {
+            setShowSubmitConfirmation(false);
+            if (index === currentIndex) {
+              // Nothing remounts, so the pending flag would wait for the
+              // next question opened by mouse and take the focus there.
+              currentHeadingRef.current?.focus({ preventScroll: true });
+              return;
+            }
+            headingFocusPendingRef.current = true;
+            goTo(index);
           }}
         />
       ) : null}

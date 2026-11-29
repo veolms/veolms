@@ -4,7 +4,9 @@ import type {
   QuizResponseValue,
 } from "@veolms/contracts";
 import {
+  answerLimitStatus,
   hasUnsafeQuizAnswerContent,
+  LEGACY_ANSWER_LIMITS,
   UNSAFE_QUIZ_ANSWER_MESSAGE,
 } from "@veolms/contracts";
 import { cacheTags, createCache } from "@veolms/api-core";
@@ -16,6 +18,7 @@ import { resolveQuizCharge } from "../../commerce/pricing/quiz-pricing.amount.ts
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
 import { isAdmin, type QuizServiceOptions } from "../shared/quiz.types.ts";
 import { cleanQuizTextAnswer } from "../shared/quiz.text.ts";
+import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import {
   ANSWER_SAVE_GRACE_MS,
   attemptDeadline,
@@ -25,6 +28,7 @@ import {
   type GradedAttempt,
 } from "./attempt.closing.ts";
 import { presentAttemptResult, resultScope } from "./attempt.result.ts";
+import { answerIssues } from "./attempt.rules.ts";
 
 /**
  * Ids of the published free courses (every learner's quizzes include
@@ -270,8 +274,18 @@ export function createAttemptService(options: QuizServiceOptions) {
           questionType: question.question_type,
           prompt: question.prompt,
           points: Number(question.points),
+          importance: question.importance ?? null,
+          category: question.category,
+          // Only a written answer has limits; null for one saved before
+          // limits existed, which keeps the legacy rule.
+          answerLimits: shownAnswerLimits(
+            question.question_type,
+            question.answer_limits,
+          ),
           // A short answer's accepted texts are its key: never listed.
-          options: (assignment.shuffle_options
+          // True/false keeps its order: "False / True" reads oddly.
+          options: (assignment.shuffle_options &&
+          question.question_type !== "true_false"
             ? stableShuffle(questionOptions, attempt.id)
             : questionOptions
           ).map((option) => ({
@@ -476,7 +490,7 @@ export function createAttemptService(options: QuizServiceOptions) {
   }
 
   function validateResponse(
-    question: { question_type: string },
+    question: { question_type: string; answer_limits: unknown; id: string },
     response: QuizResponseValue,
     validOptionIds: Set<string>,
   ) {
@@ -492,12 +506,24 @@ export function createAttemptService(options: QuizServiceOptions) {
         );
       // Checked as it will be stored. The page refuses this before it is
       // sent; this is for whatever does not go through the page.
-      if (
-        hasUnsafeQuizAnswerContent(
-          cleanQuizTextAnswer(response.textResponse ?? ""),
-        )
-      )
+      const cleaned = cleanQuizTextAnswer(response.textResponse ?? "");
+      if (hasUnsafeQuizAnswerContent(cleaned))
         throw new AppError(400, "UNSAFE_ANSWER", UNSAFE_QUIZ_ANSWER_MESSAGE);
+      // An answer over its maximum is never saved. One under its minimum
+      // is: the learner is still writing it, and submit checks it.
+      if (
+        answerLimitStatus(
+          cleaned,
+          shownAnswerLimits(question.question_type, question.answer_limits) ??
+            LEGACY_ANSWER_LIMITS,
+        ) === "too_long"
+      )
+        throw new AppError(
+          400,
+          "ANSWER_TOO_LONG",
+          "A written answer is longer than its question allows. Shorten it, then try again.",
+          answerIssues([question.id], "Too long"),
+        );
       return;
     }
     const ids = response.selectedOptionIds ?? [];
@@ -667,14 +693,17 @@ export function createAttemptService(options: QuizServiceOptions) {
 
   /**
    * Grades the attempt. Before the deadline every question must be
-   * answered. At or after it the attempt is closed with whatever was saved,
-   * so a submit that arrives a moment late — or the page's automatic submit
-   * when the countdown ends — still produces a score.
+   * answered, unless the learner chose "Submit anyway" (`allowIncomplete`):
+   * then blank and too-short answers score zero. At or after the deadline
+   * the attempt is closed with whatever was saved, so a submit that arrives
+   * a moment late — or the page's automatic submit when the countdown ends —
+   * still produces a score.
    */
   async function submit(
     userId: string,
     attemptId: string,
     roles: readonly string[] = [],
+    options: { allowIncomplete?: boolean } = {},
   ) {
     const existing = await repo.findAttempt(database, attemptId);
     if (!existing || existing.user_id !== userId)
@@ -711,6 +740,7 @@ export function createAttemptService(options: QuizServiceOptions) {
           now,
           submittedAt: timedOut ? deadline : now,
           requireComplete: !timedOut,
+          allowIncomplete: options.allowIncomplete === true,
           // Already loaded for the access check above.
           findCourse: () => Promise.resolve(placement.course),
         });

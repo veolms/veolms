@@ -292,6 +292,8 @@ export async function listQuestions(
       "position",
       "configuration",
       "explanation",
+      "importance",
+      "category",
     ])
     .where("quiz_version_id", "=", versionId)
     .where("deleted_at", "is", null)
@@ -326,7 +328,10 @@ export async function listQuestionsByIds(
       "prompt",
       "points",
       "position",
+      "configuration",
       "explanation",
+      "importance",
+      "category",
     ])
     .where("quiz_version_id", "=", versionId)
     .where("id", "in", ids)
@@ -336,7 +341,8 @@ export async function listQuestionsByIds(
 
 /**
  * Questions as a learner sees them during an attempt, in authored order.
- * No explanation and no configuration: neither belongs on an open attempt.
+ * No explanation, and of the configuration only the answer limits: nothing
+ * else in it belongs on an open attempt.
  */
 export async function listAttemptQuestions(
   database: DatabaseExecutor,
@@ -344,14 +350,25 @@ export async function listAttemptQuestions(
 ) {
   return await database
     .selectFrom("quiz_questions")
-    .select(["id", "question_type", "prompt", "points"])
+    .select([
+      "id",
+      "question_type",
+      "prompt",
+      "points",
+      "importance",
+      "category",
+      sql<unknown>`configuration->'answerLimits'`.as("answer_limits"),
+    ])
     .where("quiz_version_id", "=", versionId)
     .where("deleted_at", "is", null)
     .orderBy("position", "asc")
     .execute();
 }
 
-/** Just enough of the answered questions to check an answer's shape. */
+/**
+ * Just enough of the answered questions to check an answer's shape and, for
+ * a written answer, its length.
+ */
 export async function listQuestionTypesByIds(
   database: DatabaseExecutor,
   versionId: string,
@@ -360,7 +377,11 @@ export async function listQuestionTypesByIds(
   if (ids.length === 0) return [];
   return await database
     .selectFrom("quiz_questions")
-    .select(["id", "question_type"])
+    .select([
+      "id",
+      "question_type",
+      sql<unknown>`configuration->'answerLimits'`.as("answer_limits"),
+    ])
     .where("quiz_version_id", "=", versionId)
     .where("id", "in", ids)
     .where("deleted_at", "is", null)
@@ -379,7 +400,14 @@ export async function listGradingQuestions(
 ) {
   return await database
     .selectFrom("quiz_questions")
-    .select(["id", "question_type", "points"])
+    .select([
+      "id",
+      "question_type",
+      "points",
+      "importance",
+      "category",
+      sql<unknown>`configuration->'answerLimits'`.as("answer_limits"),
+    ])
     .$if(include.prompt, (qb) => qb.select("prompt"))
     .$if(include.explanation, (qb) => qb.select("explanation"))
     .where("quiz_version_id", "=", versionId)

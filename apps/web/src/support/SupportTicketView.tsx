@@ -2,7 +2,10 @@ import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/Arro
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { MapPinIcon as MapPin } from "@phosphor-icons/react/MapPin";
 import { useQueryClient } from "@tanstack/react-query";
-import type { SupportTicketDetail } from "@veolms/contracts/support";
+import {
+  isSitePath,
+  type SupportTicketDetail,
+} from "@veolms/contracts/support";
 import { useEffect, type ReactNode } from "react";
 import { Link } from "react-router";
 
@@ -149,7 +152,7 @@ export function SupportTicketView({
                 {ticket.pageLabel}
               </span>
             </span>
-            {ticket.pagePath ? (
+            {isSitePath(ticket.pagePath) ? (
               <Link
                 to={ticket.pagePath}
                 className="ml-auto inline-flex shrink-0 items-center gap-1 font-semibold text-(--accent) hover:underline"

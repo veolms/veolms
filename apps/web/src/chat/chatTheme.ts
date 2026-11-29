@@ -24,4 +24,8 @@ export const CHAT_THEME = [
   "[:root[data-theme=light]_&]:[--chat-input:var(--surface-strong)]",
   "[:root[data-theme=light]_&]:[--chat-out:color-mix(in_srgb,var(--accent)_15%,var(--surface))]",
   "[:root[data-theme=light]_&]:[--chat-read:#0f9fe6]",
+  // Veo Onyx's accent is near-white: a quarter of it turned your bubbles a
+  // light grey on the black chat. A tenth keeps them a dark charcoal, a
+  // step above the incoming ones, as in the other dark themes.
+  "[:root[data-theme=dark][data-palette=codex]_&]:[--chat-out:color-mix(in_srgb,var(--accent)_10%,var(--surface))]",
 ].join(" ");

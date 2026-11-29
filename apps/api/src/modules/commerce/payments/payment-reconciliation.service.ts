@@ -5,7 +5,10 @@ import type { AccessService } from "../../access/access.service.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import * as paymentRepo from "./payment.repository.ts";
 import * as orderRepo from "../orders/order.repository.ts";
-import { recordCouponRedemptionForPaidOrder } from "../coupons/coupon-redemption.service.ts";
+import {
+  recordCouponRedemptionForPaidOrder,
+  redeemCouponForGatewayPayment,
+} from "../coupons/coupon-redemption.service.ts";
 import * as cartRepo from "../cart/cart.repository.ts";
 import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
@@ -18,7 +21,11 @@ import {
   decideCapturedPayment,
   describeExtraCaptureForClosedOrder,
   describeExtraCaptureForHeldItems,
+  describeExtraCaptureForLateOrder,
+  describeExtraCaptureForUnusableCoupon,
   isGatewayMoney,
+  isPastPaymentDeadline,
+  LATE_PAYMENT_GRACE_MS,
 } from "./extra-payment.ts";
 import {
   SURPLUS_CAPTURE_ERROR_CODE,
@@ -39,6 +46,13 @@ export interface FinalizePaymentParams {
    * payment is then recorded without reserving an automatic refund.
    */
   skipAutoRefund?: boolean;
+  /**
+   * When the gateway took the money, as the gateway says (a webhook's event
+   * time). Whether it came too late for its order, or for the order's
+   * coupon, is judged by it. Defaults to now, and a time in the future is
+   * read as now.
+   */
+  capturedAt?: Date;
 }
 
 export interface FinalizePaymentResult {
@@ -50,9 +64,11 @@ export interface FinalizePaymentResult {
    *   marked (see surplus-payment.ts); the order, its coupon and its access
    *   were not touched.
    * "recorded_as_extra" — The gateway took this money for an order that was
-   *   not paid, when the buyer already had something the order sells, or
-   *   for an order that had been closed and cannot be paid any more
-   *   (cancelled, failed) (see extra-payment.ts). The payment is recorded
+   *   not paid, when the buyer already had something the order sells, for
+   *   an order that had been closed and cannot be paid any more (cancelled,
+   *   failed), for an order that had expired longer ago than the grace, or
+   *   for an order whose coupon could no longer be used (see
+   *   extra-payment.ts). The payment is recorded
    *   and marked the same way, nothing was granted, and the order is closed
    *   unpaid.
    */
@@ -120,6 +136,12 @@ export function createPaymentReconciliationService({
     const autoRefund = autoRefundExtraPayments && !params.skipAutoRefund;
 
     const now = new Date();
+    const capturedAt =
+      params.capturedAt &&
+      !Number.isNaN(params.capturedAt.getTime()) &&
+      params.capturedAt.getTime() < now.getTime()
+        ? params.capturedAt
+        : now;
     let enrolledCourseIds: string[] = [];
     let orderId: string | undefined;
     let userId: string | undefined;
@@ -273,6 +295,10 @@ export function createPaymentReconciliationService({
         payment: claimed,
         heldTitles,
         autoRefund,
+        pastPaymentDeadline: isPastPaymentDeadline(
+          order.expires_at,
+          capturedAt,
+        ),
       });
       if (decision.kind === "extra" && decision.why === "already_held") {
         await recordExtraPayment(
@@ -301,6 +327,53 @@ export function createPaymentReconciliationService({
         );
         recordedAsExtra = true;
         return;
+      }
+
+      if (decision.kind === "extra" && decision.why === "past_deadline") {
+        // Money taken too long after the order expired. The order no longer
+        // held its coupon's place, and its price or the course may have
+        // changed since: it is not sold at the old terms. Nothing is
+        // granted and the money goes back, as for a cancelled order. An
+        // order the expiry job has not reached yet is closed as it would be.
+        await recordExtraPayment(
+          claimed,
+          describeExtraCaptureForLateOrder(order.order_number),
+          decision.refund,
+        );
+        await orderRepo.expirePendingOrders(trx, [order.id], now);
+        recordedAsExtra = true;
+        return;
+      }
+
+      // 1c. The coupon, for money taken through the gateway: recorded
+      //     before the order is marked paid, because a coupon that can no
+      //     longer be used (its limits reached, turned off, ended) does not
+      //     sell the order at its discount. The money goes back instead,
+      //     nothing is granted, and the order is closed unpaid.
+      if (
+        decision.kind === "fulfil" &&
+        order.coupon_id &&
+        isGatewayMoney(claimed)
+      ) {
+        const coupon = await redeemCouponForGatewayPayment(trx, {
+          order,
+          capturedAt,
+          graceMs: LATE_PAYMENT_GRACE_MS,
+          now,
+        });
+        if (!coupon.ok) {
+          await recordExtraPayment(
+            claimed,
+            describeExtraCaptureForUnusableCoupon(
+              order.order_number,
+              coupon.reason,
+            ),
+            autoRefund,
+          );
+          await orderRepo.expirePendingOrders(trx, [order.id], now);
+          recordedAsExtra = true;
+          return;
+        }
       }
 
       // 2. Mark order paid — idempotent conditional UPDATE
@@ -364,11 +437,12 @@ export function createPaymentReconciliationService({
       }
 
       // 3. Record coupon redemption — atomic global & per-user usage limit
-      //    check + idempotent insert. The gateway has already captured this
-      //    payment, so a limit reached here never blocks delivering what was
-      //    paid for: the redemption is skipped and an event is published
-      //    instead (see coupon-redemption.service.ts, shared with manual
-      //    payment verification).
+      //    check + idempotent insert. Gateway money already recorded it at
+      //    1c (this finds that row and does nothing more). For a no-cost
+      //    payment no money was taken that could go back, so a limit
+      //    reached here does not block it: the redemption is skipped and an
+      //    event is published instead (see coupon-redemption.service.ts,
+      //    shared with manual payment verification).
       await recordCouponRedemptionForPaidOrder(trx, {
         order,
         paymentId: claimed.id,

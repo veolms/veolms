@@ -4,6 +4,7 @@ export type QuizAttemptStatus =
   "in_progress" | "submitted" | "graded" | "expired";
 export type QuizQuestionType =
   "single_choice" | "multiple_choice" | "true_false" | "short_answer";
+export type QuizQuestionCategory = "core" | "important" | "optional";
 export interface QuizTable {
   id: string;
   academy_id: string;
@@ -32,6 +33,10 @@ export interface QuizQuestionTable {
   position: number;
   configuration: unknown;
   explanation: string | null;
+  /** 1 to 5 stars, or null when not rated. */
+  importance: number | null;
+  /** "core", "important" or "optional"; null when not set. */
+  category: QuizQuestionCategory | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
   deleted_at: Date | null;
