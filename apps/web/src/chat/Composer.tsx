@@ -710,7 +710,6 @@ export const Composer = forwardRef<
     fuzzyMatches(mentionQueryText, "everyone");
   const showMentionPicker =
     mentionQuery !== null &&
-    emojiQuery === null &&
     !emojiOpen &&
     (!members.isLoading || showMentionEveryone || mentionOptions.length > 0);
   const showMentionEmpty =
