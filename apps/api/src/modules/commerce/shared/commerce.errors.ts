@@ -249,6 +249,12 @@ export const CommerceErrors = {
       "WEBHOOK_SIGNATURE_INVALID",
       "Webhook signature verification failed.",
     ),
+  NO_PRICE_ABROAD_IN_MIXED_ORDER: (title: string) =>
+    new AppError(
+      400,
+      "NO_PRICE_ABROAD_IN_MIXED_ORDER",
+      `"${title}" has no price for buyers outside India, so it cannot be bought in the same order as a course that has one. Please buy it separately.`,
+    ),
   PRICE_CALCULATION_FAILED: (reason: string) =>
     new AppError(400, "PRICE_CALCULATION_FAILED", reason),
   IDEMPOTENCY_KEY_CONFLICT: () =>

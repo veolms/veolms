@@ -1,0 +1,70 @@
+/*
+ * Lesson notes: the Notion colours and the toggle's open and close.
+ *
+ * Plain CSS, owned by the notes blocks and loaded only with them, because:
+ * - the twenty note colours are custom properties derived once from the
+ *   palette tokens for everything inside a note. In Tailwind they would be
+ *   twenty arbitrary properties repeated on every element that renders a
+ *   note (the reader, and the owner's editor later);
+ * - a toggle's body slides open with `::details-content` and
+ *   `interpolate-size`, which Tailwind has no variant or utility for.
+ *
+ * Colours: a text colour is the Notion hue mixed with the palette's text
+ * colour, so it moves toward light on a dark palette and toward dark on a
+ * light one and stays readable on both. A background is the hue over
+ * transparent, a tint of whatever surface the note sits on.
+ *
+ * The hue shares are measured, not guessed: each text colour reaches 4.5:1
+ * against `--canvas` and `--surface` on all sixteen palettes, light and
+ * dark. Yellow, orange and green are light hues, so they take the most
+ * text colour.
+ */
+.lesson-note {
+  interpolate-size: allow-keywords;
+
+  --note-gray: color-mix(in oklab, #8f8f8f 62%, var(--text));
+  --note-brown: color-mix(in oklab, #a26a4f 62%, var(--text));
+  --note-orange: color-mix(in oklab, #e07a26 55%, var(--text));
+  --note-yellow: color-mix(in oklab, #cf9b16 50%, var(--text));
+  --note-green: color-mix(in oklab, #3c9a68 55%, var(--text));
+  --note-blue: color-mix(in oklab, #2f84d6 72%, var(--text));
+  --note-purple: color-mix(in oklab, #9a5fd0 65%, var(--text));
+  --note-pink: color-mix(in oklab, #d24f93 72%, var(--text));
+  --note-red: color-mix(in oklab, #e0534d 72%, var(--text));
+
+  --note-default-bg: color-mix(in srgb, var(--text) 6%, transparent);
+  --note-gray-bg: color-mix(in srgb, #8f8f8f 18%, transparent);
+  --note-brown-bg: color-mix(in srgb, #a26a4f 18%, transparent);
+  --note-orange-bg: color-mix(in srgb, #e07a26 18%, transparent);
+  --note-yellow-bg: color-mix(in srgb, #cf9b16 20%, transparent);
+  --note-green-bg: color-mix(in srgb, #3c9a68 18%, transparent);
+  --note-blue-bg: color-mix(in srgb, #2f84d6 18%, transparent);
+  --note-purple-bg: color-mix(in srgb, #9a5fd0 18%, transparent);
+  --note-pink-bg: color-mix(in srgb, #d24f93 18%, transparent);
+  --note-red-bg: color-mix(in srgb, #e0534d 18%, transparent);
+}
+
+@supports selector(::details-content) {
+  .lesson-note [data-note-toggle]::details-content {
+    block-size: 0;
+    overflow-y: clip;
+    transition:
+      block-size 200ms cubic-bezier(0.2, 0, 0, 1),
+      content-visibility 200ms allow-discrete;
+  }
+
+  .lesson-note [data-note-toggle][open]::details-content {
+    block-size: auto;
+  }
+}
+
+/* Opened for a heading link: at once, so the heading can be scrolled to. */
+.lesson-note [data-note-toggle][data-note-instant]::details-content {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lesson-note [data-note-toggle]::details-content {
+    transition: none;
+  }
+}

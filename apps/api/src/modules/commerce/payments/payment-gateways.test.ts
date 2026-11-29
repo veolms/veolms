@@ -34,9 +34,14 @@ await test("buyers in India get Razorpay and everyone else Dodo Payments, once D
 
 await test("a buyer whose country is not known gets the default gateway", () => {
   const all = gateways({ DODO_PAYMENTS_API_KEY: "dodo_test_key" });
-  for (const country of [null, undefined, "", "XX", "T1"]) {
+  for (const country of [null, undefined, "", "XX"]) {
     assert.equal(all.forCountry(country).providerName, "razorpay");
   }
+});
+
+await test("a buyer on Tor gets the gateway for buyers outside India, whose prices they pay", () => {
+  const all = gateways({ DODO_PAYMENTS_API_KEY: "dodo_test_key" });
+  assert.equal(all.forCountry("T1").providerName, "dodo");
 });
 
 await test("without a Dodo key every checkout stays on Razorpay, as before", () => {

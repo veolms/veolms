@@ -1,0 +1,369 @@
+{
+  "action": "copy",
+  "wasContiguousSelection": true,
+  "blocks": [
+    {
+      "blockId": "5a1e0000-0000-4000-8000-000000000002",
+      "blockSubtree": {
+        "__version__": 3,
+        "block": {
+          "5a1e0000-0000-4000-8000-000000000003": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000003",
+              "version": 1,
+              "type": "text",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000002",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "title": [["Read this page first.", [["b"]]], [" It is short."]]
+              }
+            }
+          },
+          "5a1e0000-0000-4000-8000-000000000002": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000002",
+              "version": 1,
+              "type": "callout",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000001",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "format": {
+                "page_icon": "/icons/compass_blue.svg",
+                "block_color": "blue_background"
+              },
+              "content": ["5a1e0000-0000-4000-8000-000000000003"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "blockId": "5a1e0000-0000-4000-8000-000000000004",
+      "blockSubtree": {
+        "__version__": 3,
+        "block": {
+          "5a1e0000-0000-4000-8000-000000000006": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000006",
+              "version": 1,
+              "type": "image",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000005",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "size": [["1 KiB"]],
+                "title": [["icon-kettle.svg"]],
+                "source": [
+                  [
+                    "attachment:7d0c1b2a-3e4f-4a5b-9c6d-7e8f9a0b1c2d:icon-kettle.svg"
+                  ]
+                ]
+              },
+              "format": {
+                "display_source": "attachment:7d0c1b2a-3e4f-4a5b-9c6d-7e8f9a0b1c2d:icon-kettle.svg"
+              }
+            }
+          },
+          "5a1e0000-0000-4000-8000-000000000005": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000005",
+              "version": 1,
+              "type": "column",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000004",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "format": {
+                "column_ratio": 0.125
+              },
+              "content": ["5a1e0000-0000-4000-8000-000000000006"]
+            }
+          },
+          "5a1e0000-0000-4000-8000-000000000008": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000008",
+              "version": 1,
+              "type": "sub_header",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000007",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "title": [["Boiling water"]]
+              },
+              "format": {
+                "toggleable": false
+              }
+            }
+          },
+          "5a1e0000-0000-4000-8000-000000000009": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000009",
+              "version": 1,
+              "type": "text",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000007",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "title": [
+                  ["A kettle heats water to "],
+                  ["100 °C", [["h", "blue"]]],
+                  ["."]
+                ]
+              }
+            }
+          },
+          "5a1e0000-0000-4000-8000-000000000007": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000007",
+              "version": 1,
+              "type": "column",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000004",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "format": {
+                "column_ratio": 0.875
+              },
+              "content": [
+                "5a1e0000-0000-4000-8000-000000000008",
+                "5a1e0000-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "5a1e0000-0000-4000-8000-000000000004": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000004",
+              "version": 1,
+              "type": "column_list",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000001",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "content": [
+                "5a1e0000-0000-4000-8000-000000000005",
+                "5a1e0000-0000-4000-8000-000000000007"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "blockId": "5a1e0000-0000-4000-8000-00000000000a",
+      "blockSubtree": {
+        "__version__": 3,
+        "block": {
+          "5a1e0000-0000-4000-8000-00000000000a": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-00000000000a",
+              "version": 1,
+              "type": "sub_sub_header",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000001",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "title": [["Q1. Why does water boil?\n"]]
+              },
+              "format": {
+                "toggleable": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "blockId": "5a1e0000-0000-4000-8000-00000000000b",
+      "blockSubtree": {
+        "__version__": 3,
+        "block": {
+          "5a1e0000-0000-4000-8000-00000000000c": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-00000000000c",
+              "version": 1,
+              "type": "text",
+              "parent_id": "5a1e0000-0000-4000-8000-00000000000b",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "title": [["➡️ The bubbles are steam."]]
+              }
+            }
+          },
+          "5a1e0000-0000-4000-8000-00000000000b": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-00000000000b",
+              "version": 1,
+              "type": "toggle",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000001",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "title": [["Answer"]]
+              },
+              "content": ["5a1e0000-0000-4000-8000-00000000000c"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "blockId": "5a1e0000-0000-4000-8000-00000000000d",
+      "blockSubtree": {
+        "__version__": 3,
+        "block": {
+          "5a1e0000-0000-4000-8000-00000000000e": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-00000000000e",
+              "version": 1,
+              "type": "table_row",
+              "parent_id": "5a1e0000-0000-4000-8000-00000000000d",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "k1": [["Word"]],
+                "k2": [["Meaning"]]
+              }
+            }
+          },
+          "5a1e0000-0000-4000-8000-00000000000f": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-00000000000f",
+              "version": 1,
+              "type": "table_row",
+              "parent_id": "5a1e0000-0000-4000-8000-00000000000d",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "k1": [["Steam", [["b"]]]],
+                "k2": [["Water as a gas"]]
+              }
+            }
+          },
+          "5a1e0000-0000-4000-8000-00000000000d": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-00000000000d",
+              "version": 1,
+              "type": "table",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000001",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "format": {
+                "table_block_column_order": ["k1", "k2"],
+                "table_block_column_header": true
+              },
+              "content": [
+                "5a1e0000-0000-4000-8000-00000000000e",
+                "5a1e0000-0000-4000-8000-00000000000f"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "blockId": "5a1e0000-0000-4000-8000-000000000010",
+      "blockSubtree": {
+        "__version__": 3,
+        "block": {
+          "5a1e0000-0000-4000-8000-000000000010": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000010",
+              "version": 1,
+              "type": "image",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000001",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "title": [["kettle.png"]],
+                "source": [
+                  ["attachment:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d:kettle.png"]
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "blockId": "5a1e0000-0000-4000-8000-000000000011",
+      "blockSubtree": {
+        "__version__": 3,
+        "block": {
+          "5a1e0000-0000-4000-8000-000000000011": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000011",
+              "version": 1,
+              "type": "divider",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000001",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d"
+            }
+          }
+        }
+      }
+    },
+    {
+      "blockId": "5a1e0000-0000-4000-8000-000000000012",
+      "blockSubtree": {
+        "__version__": 3,
+        "block": {
+          "5a1e0000-0000-4000-8000-000000000012": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000012",
+              "version": 1,
+              "type": "bulleted_list",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000001",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "title": [["➤ "], ["Fill", [["b"]]], [" the kettle"]]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "blockId": "5a1e0000-0000-4000-8000-000000000013",
+      "blockSubtree": {
+        "__version__": 3,
+        "block": {
+          "5a1e0000-0000-4000-8000-000000000013": {
+            "value": {
+              "id": "5a1e0000-0000-4000-8000-000000000013",
+              "version": 1,
+              "type": "code",
+              "parent_id": "5a1e0000-0000-4000-8000-000000000001",
+              "parent_table": "block",
+              "alive": true,
+              "space_id": "0b6f3c2e-1d4a-4e5b-8c7d-9e0f1a2b3c4d",
+              "properties": {
+                "title": [["boil(water);"]],
+                "language": [["JavaScript"]]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "blockId": "5a1e0000-0000-4000-8000-000000000014"
+    }
+  ]
+}

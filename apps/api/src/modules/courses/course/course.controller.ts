@@ -237,6 +237,47 @@ export function createCourseController({
     return await service.getLessonMediaLink(courseId, lessonId, user);
   }
 
+  /** A lesson's published notes. Gated per viewer: never cached. */
+  async function getLessonNotes(
+    request: FastifyRequest<{ Params: LessonDescriptionParams }>,
+    reply: FastifyReply,
+  ) {
+    const { courseId, lessonId } = request.params;
+    const user = request.user
+      ? {
+          id: request.user.id,
+          roles: request.user.roles,
+          learnerView: isLearnerViewRequest(request),
+        }
+      : undefined;
+    reply.header("Cache-Control", "private, no-store");
+    return await service.getLessonNotes(courseId, lessonId, user);
+  }
+
+  /** A short-lived address of a picture in a lesson's published notes. */
+  async function getLessonNoteMediaLink(
+    request: FastifyRequest<{
+      Params: LessonDescriptionParams & { mediaId: string };
+    }>,
+    reply: FastifyReply,
+  ) {
+    const { courseId, lessonId, mediaId } = request.params;
+    const user = request.user
+      ? {
+          id: request.user.id,
+          roles: request.user.roles,
+          learnerView: isLearnerViewRequest(request),
+        }
+      : undefined;
+    reply.header("Cache-Control", "private, no-store");
+    return await service.getLessonNoteMediaLink(
+      courseId,
+      lessonId,
+      mediaId,
+      user,
+    );
+  }
+
   async function deleteCourse(
     request: FastifyRequest<{ Params: { id: string } }>,
   ) {
@@ -353,6 +394,8 @@ export function createCourseController({
     getLessonDescription,
     getLessonDocument,
     getLessonMediaLink,
+    getLessonNotes,
+    getLessonNoteMediaLink,
     deleteCourse,
     getStaticPageRefreshStatus,
     retryStaticPageRefresh,

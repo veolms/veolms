@@ -5,6 +5,8 @@
  *   GET  /health                   the server is up
  *   GET  /emails/code?to=<email>   the sign-in code last emailed to <email>
  *   POST /courses                  writes a course (options of createCourse)
+ *   POST /lesson-extras            gives a lesson a quiz, a practice question, resources
+ *   POST /lesson-notes             writes (and publishes) a lesson's notes as its owner would
  *   POST /learners                 signs a new learner up; returns their session
  *   POST /sessions                 signs an existing learner in again (another device)
  *   POST /admin-session            signs the administrator in; returns the session
@@ -20,6 +22,7 @@
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
+import { clearAllCaches } from "@veolms/api-core";
 import type {
   CreateQuizQuestionRequest,
   Quiz,
@@ -37,8 +40,29 @@ import {
   createCourse,
   type FlowCourseOptions,
 } from "../flows/setup/flow-courses.ts";
+import { FLOW_ADMIN } from "../flows/setup/flow-fixtures.ts";
 
 const SESSION_COOKIE = "veolms-session";
+
+/** What `POST /lesson-notes` writes: a note document, published or left as a draft. */
+interface LessonNotes {
+  courseId: string;
+  lessonId: string;
+  doc: unknown;
+  publish?: boolean;
+}
+
+/** What `POST /lesson-extras` adds to one lesson of a course. */
+interface LessonExtras {
+  courseId: string;
+  lessonId: string;
+  /** A published quiz, attached to the lesson. */
+  quiz?: boolean;
+  /** One published coding practice question, on the lesson. */
+  practice?: boolean;
+  /** Titles of the downloadable files the lesson gets. */
+  resources?: string[];
+}
 
 async function readJson(request: IncomingMessage): Promise<any> {
   let body = "";
@@ -81,6 +105,136 @@ export function startControlServer(
 
     "POST /courses": async (_url, request) =>
       createCourse(flow, (await readJson(request)) as FlowCourseOptions),
+
+    "POST /lesson-extras": async (_url, request) => {
+      const extras = (await readJson(request)) as LessonExtras;
+      const admin = await staff();
+      const { courseId, lessonId } = extras;
+      const expect = (status: number, wanted: number, what: string) => {
+        if (status !== wanted) throw new Error(`${what} answered ${status}`);
+      };
+
+      if (extras.quiz) {
+        const created = await admin.post<{ id: string }>(
+          "/v1/quizzes/complete",
+          {
+            title: "Menu quiz",
+            questions: [
+              {
+                questionType: "single_choice",
+                prompt: "2 + 2 = ?",
+                points: 1,
+                options: [
+                  { text: "4", isCorrect: true },
+                  { text: "5", isCorrect: false },
+                ],
+              },
+            ],
+          },
+        );
+        expect(created.status, 201, "Creating the quiz");
+        const published = await admin.post<{
+          versions: { id: string; publishedAt: string | null }[];
+        }>(`/v1/quizzes/${created.body.data!.id}/publish`);
+        expect(published.status, 200, "Publishing the quiz");
+        const version = published.body.data!.versions.find(
+          (entry) => entry.publishedAt,
+        );
+        const attached = await admin.post(
+          `/v1/courses/${courseId}/lessons/${lessonId}/quiz-assignment`,
+          { quizVersionId: version!.id },
+        );
+        expect(attached.status, 201, "Attaching the quiz");
+      }
+
+      if (extras.practice) {
+        const exercise = await admin.post<{
+          id: string;
+          editable: { suiteHash: string };
+        }>(`/v1/courses/${courseId}/coding-exercises`, {
+          lessonId,
+          title: "Explore arrays",
+          kind: "function",
+        });
+        expect(exercise.status, 201, "Creating the practice question");
+        const written = await admin.patch<{ editable: { suiteHash: string } }>(
+          `/v1/coding-exercises/${exercise.body.data!.id}`,
+          { statement: "Try a few array methods." },
+        );
+        expect(written.status, 200, "Writing the practice question");
+        const published = await admin.post(
+          `/v1/coding-exercises/${exercise.body.data!.id}/publish`,
+          {
+            suiteHash: written.body.data!.editable.suiteHash,
+            solutionPassed: false,
+            starterFailed: false,
+          },
+        );
+        expect(published.status, 200, "Publishing the practice question");
+      }
+
+      for (const [index, title] of (extras.resources ?? []).entries()) {
+        const mediaId = crypto.randomUUID();
+        const storageKey = `protected/media/${mediaId}.pdf`;
+        const bytes = Buffer.from("%PDF-1.4\n%%EOF\n");
+        await flow.database
+          .insertInto("media_assets")
+          .values({
+            id: mediaId,
+            owner_id: FLOW_ADMIN.id,
+            type: "document",
+            storage_provider: "s3",
+            storage_key: storageKey,
+            original_filename: `${title}.pdf`,
+            mime_type: "application/pdf",
+            size_bytes: bytes.length,
+            width: null,
+            height: null,
+            duration_seconds: null,
+            metadata: JSON.stringify({}),
+            status: "uploaded",
+            upload_id: null,
+            upload_part_size: null,
+          })
+          .execute();
+        flow.storage.put(storageKey, bytes, "application/pdf");
+        await flow.database
+          .insertInto("lesson_resources")
+          .values({
+            id: crypto.randomUUID(),
+            lesson_id: lessonId,
+            media_asset_id: mediaId,
+            title,
+            description: null,
+            position: index + 1,
+            created_at: new Date(),
+          })
+          .execute();
+      }
+
+      // As the course editor's saves do (see createCourse).
+      clearAllCaches();
+      return { ok: true };
+    },
+
+    "POST /lesson-notes": async (_url, request) => {
+      const { courseId, lessonId, doc, publish } = (await readJson(
+        request,
+      )) as LessonNotes;
+      const admin = await staff();
+      const base = `/v1/courses/${courseId}/lessons/${lessonId}/notes`;
+      const saved = await admin.put(`${base}/draft`, { doc });
+      if (saved.status !== 200) {
+        throw new Error(`Saving the notes answered ${saved.status}`);
+      }
+      if (publish) {
+        const published = await admin.post(`${base}/publish`);
+        if (published.status !== 200) {
+          throw new Error(`Publishing the notes answered ${published.status}`);
+        }
+      }
+      return { ok: true };
+    },
 
     "POST /learners": async (_url, request) => {
       const { label } = await readJson(request);

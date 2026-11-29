@@ -26,6 +26,7 @@ watching the video, paying, and checking what is saved.
 | `19-chat-emoji-shortcodes.spec.ts` | Chat shortcode autocomplete: minimum query length, fuzzy aliases, hyphenated search, Tab and arrow-then-Enter insertion, Enter sending, loading and retry states, character-limit feedback, listbox ARIA relationships, selection resets, tray scrolling on keyboard wrap, boundaries, skin tones, caret-safe trailing text, links and times, mentions, full picker, phone tap |
 | `20-chat-emoticons.spec.ts`        | Traditional text emoticons: common and nose variants, heart and laughing forms, explicit selection, caret-safe insertion, listbox ARIA relationships, arrows, mouse and Escape, URL/word boundaries, incomplete expressions, shortcode coexistence                                                                                                                             |
 
+
 ## Running them
 
 Docker's Postgres must be running, and Google Chrome installed (it is on

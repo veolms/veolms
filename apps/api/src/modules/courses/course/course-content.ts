@@ -6,6 +6,7 @@ import type { CategoryService } from "../category/category.service.ts";
 import type { ConfigurationService } from "../configuration/configuration.service.ts";
 import type { CurriculumService } from "../curriculum/curriculum.service.ts";
 import type { IncludesService } from "../includes/includes.service.ts";
+import type { LessonNotesService } from "../notes/lesson-notes.service.ts";
 import type { CourseListResponse } from "@veolms/contracts";
 import type {
   listCourseAccessFacts,
@@ -45,6 +46,10 @@ export interface CourseContentSources {
   includesService: Pick<IncludesService, "listIncludesForAuthorizedCourse">;
   mediaService: Pick<MediaService, "getMediaAssets">;
   authService: Pick<AuthService, "listUserDisplayNamesByIds">;
+  lessonNotesService: Pick<
+    LessonNotesService,
+    "listLessonIdsWithPublishedNotes"
+  >;
 }
 
 type Loaded<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>;
@@ -81,6 +86,11 @@ export interface CourseContent {
         CourseContentSources["authService"]["listUserDisplayNamesByIds"]
       >[number]
     | null;
+  /**
+   * Lessons with published notes (`hasNotes`). Publishing or removing
+   * notes clears this cache (the course's tag); a draft never enters it.
+   */
+  notedLessonIds: string[];
 }
 
 export interface CourseContentKey {
@@ -160,6 +170,11 @@ async function loadCourseContent(
       ? await sources.mediaService.getMediaAssets([...mediaIds])
       : [];
 
+  const notedLessonIds =
+    await sources.lessonNotesService.listLessonIdsWithPublishedNotes(
+      lessons.map((lesson) => lesson.id),
+    );
+
   return {
     category: category ?? null,
     sections,
@@ -171,6 +186,7 @@ async function loadCourseContent(
     includes,
     media,
     creator: creators[0] ?? null,
+    notedLessonIds,
   };
 }
 

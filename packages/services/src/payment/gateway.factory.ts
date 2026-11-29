@@ -13,10 +13,12 @@ export const paymentGatewayPlugins: readonly PaymentGatewayPlugin[] = [
 ];
 
 /**
- * Countries a request can name without naming one: Cloudflare sends XX when
- * it does not know, T1 for Tor.
+ * A country a request can name without naming one: Cloudflare sends XX when
+ * it does not know. Tor (T1) is not one of them: it is priced as outside
+ * India (pricing-region.ts), so it gets the gateway the "*" rule gives every
+ * country outside the listed ones, the one that takes those prices.
  */
-const UNKNOWN_COUNTRIES = new Set(["XX", "T1"]);
+const UNKNOWN_COUNTRIES = new Set(["XX"]);
 
 /**
  * Sets up every gateway the config turns on, and the rule a new checkout

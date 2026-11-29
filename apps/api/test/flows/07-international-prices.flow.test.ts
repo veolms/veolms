@@ -406,7 +406,7 @@ await test("a dollar price can be removed, and a free course has none", async ()
   assert.equal(free.body.data?.international, null);
 });
 
-await test("an order mixing a dollar-priced course with a rupee-only one is charged in rupees abroad", async () => {
+await test("an order mixing a dollar-priced course with a rupee-only one is charged in dollars abroad", async () => {
   const dollars = await dualPricedCourse();
   const rupeesOnly = await createCourse(flow, { price: 799 });
   const { client: learner } = await signedUpLearner(flow);
@@ -422,9 +422,11 @@ await test("an order mixing a dollar-priced course with a rupee-only one is char
     FROM_JAPAN,
   );
   assert.equal(shown.status, 200, JSON.stringify(shown.body));
-  assert.equal(shown.body.data?.pricing.currency, "INR");
-  assert.equal(shown.body.data?.pricing.amountUnit, "major");
-  assert.equal(shown.body.data?.pricing.totalAmount, 3499 + 799);
+  // The rupee-only course gets its automatic dollar price (₹799 at 95 is
+  // $8.99), so the dollar course cannot be bought at its rupee price.
+  assert.equal(shown.body.data?.pricing.currency, "USD");
+  assert.equal(shown.body.data?.pricing.amountUnit, "minor");
+  assert.equal(shown.body.data?.pricing.totalAmount, 4399 + 899);
 });
 
 await test("a course priced in another currency gets no automatic dollar price", async () => {

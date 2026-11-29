@@ -1,15 +1,14 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useState,
-  type RefObject,
   type Dispatch,
   type SetStateAction,
 } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import { type Lesson, createLessonsById } from "../../courseContent";
+import type { CoursePlayerView } from "../../coursePlayerNavigation";
 import { useCourseQuizAssignments } from "../../../services/quizzes/quizzes.queries";
 import {
   adaptCourseOverviewToCurriculum,
@@ -18,19 +17,16 @@ import {
 } from "../../courseCurriculumAdapter";
 import { VideoPlaybackBootstrapError } from "../../videoPlaybackBootstrap";
 import { COURSE_CONTENT_DRAWER_QUERY } from "../workspaceConstants";
-import { safeResumeVideo } from "../workspaceDom";
 import type { MyQuizAssignment } from "@veolms/contracts";
 import type { useCourseOverview } from "../../../services/courses";
 
 export interface UseCurriculumModelArgs {
-  initialLessonView: "video" | "quiz";
+  initialLessonView: CoursePlayerView;
   quizAssignment: MyQuizAssignment | null;
   quizAssignments: readonly MyQuizAssignment[] | null;
   isAuthenticated: boolean;
   courseOverview: ReturnType<typeof useCourseOverview>["data"];
   selectedLesson: number;
-  autoPlayOnLessonChange: boolean;
-  playerWrapRef: RefObject<HTMLDivElement | null>;
 }
 
 export interface UseCurriculumModelResult {
@@ -46,8 +42,10 @@ export interface UseCurriculumModelResult {
   >;
   courseAccessRefused: boolean;
   courseQuizAssignments: ReturnType<typeof useCourseQuizAssignments>;
-  setActiveLessonView: Dispatch<SetStateAction<"video" | "quiz">>;
+  setActiveLessonView: Dispatch<SetStateAction<CoursePlayerView>>;
   hasLessonQuiz: (lessonNumber: number) => boolean;
+  /** Whether a lesson has published notes (the curriculum says). */
+  hasLessonNotes: (lessonNumber: number) => boolean;
   curriculumLessonResources: Map<
     number,
     readonly {
@@ -84,6 +82,8 @@ export interface UseCurriculumModelResult {
     | null;
   isDedicatedQuizLesson: boolean;
   showingQuiz: boolean;
+  /** `?view=notes`: the lesson's notes asked for in the video's place. */
+  showingNotes: boolean;
 }
 
 export function useCurriculumModel({
@@ -93,8 +93,6 @@ export function useCurriculumModel({
   isAuthenticated,
   courseOverview,
   selectedLesson,
-  autoPlayOnLessonChange,
-  playerWrapRef,
 }: UseCurriculumModelArgs): UseCurriculumModelResult {
   const isCourseContentDrawerLayout = useCallback(
     () => window.matchMedia(COURSE_CONTENT_DRAWER_QUERY).matches,
@@ -140,9 +138,8 @@ export function useCurriculumModel({
     courseOverview?.course.id,
     { enabled: isAuthenticated && !courseAccessRefused },
   );
-  const [activeLessonView, setActiveLessonView] = useState<"video" | "quiz">(
-    initialLessonView,
-  );
+  const [activeLessonView, setActiveLessonView] =
+    useState<CoursePlayerView>(initialLessonView);
 
   useEffect(() => {
     setActiveLessonView((currentView) =>
@@ -157,6 +154,12 @@ export function useCurriculumModel({
       return adaptedCurriculum?.lessonsByNumber.get(lessonNumber)?.id;
     },
     [curriculumLessonsById, adaptedCurriculum],
+  );
+
+  const hasLessonNotes = useCallback(
+    (lessonNumber: number): boolean =>
+      Boolean(adaptedCurriculum?.lessonsByNumber.get(lessonNumber)?.hasNotes),
+    [adaptedCurriculum],
   );
 
   const hasLessonQuiz = useCallback(
@@ -253,75 +256,9 @@ export function useCurriculumModel({
     Boolean(currentQuizAssignment) ||
     (isDedicatedQuizLesson && !currentLessonUuid);
   const showingQuiz = activeLessonView === "quiz";
+  const showingNotes = activeLessonView === "notes";
   const isQuizLesson = showingQuiz;
 
-  useLayoutEffect(() => {
-    const main = playerWrapRef.current?.closest<HTMLElement>(".courses-main");
-    if (!main) return;
-    if (showingQuiz) {
-      main.setAttribute("data-learning-quiz-active", "true");
-      const video = document.querySelector<HTMLVideoElement>(
-        "video:not([data-player-standby])",
-      );
-      if (video && !video.paused) {
-        video.pause();
-      }
-    } else {
-      main.removeAttribute("data-learning-quiz-active");
-      if (autoPlayOnLessonChange) {
-        const video = document.querySelector<HTMLVideoElement>(
-          "video:not([data-player-standby])",
-        );
-        safeResumeVideo(video);
-      }
-    }
-    return () => {
-      main.removeAttribute("data-learning-quiz-active");
-    };
-  }, [autoPlayOnLessonChange, showingQuiz, playerWrapRef]);
-
-  useEffect(() => {
-    if (!showingQuiz) return;
-
-    const pauseAllMedia = () => {
-      if (typeof document === "undefined") return;
-      const mediaElements =
-        document.querySelectorAll<HTMLMediaElement>("video, audio");
-      for (const el of mediaElements) {
-        if (!el.paused && typeof el.pause === "function") {
-          try {
-            el.pause();
-          } catch {
-            // ignore error
-          }
-        }
-      }
-    };
-
-    pauseAllMedia();
-
-    const handlePlayCapture = (event: Event) => {
-      const target = event.target;
-      if (
-        target instanceof HTMLMediaElement &&
-        typeof target.pause === "function"
-      ) {
-        try {
-          target.pause();
-        } catch {
-          // ignore error
-        }
-      }
-    };
-
-    window.addEventListener("play", handlePlayCapture, true);
-    window.addEventListener("playing", handlePlayCapture, true);
-
-    return () => {
-      window.removeEventListener("play", handlePlayCapture, true);
-      window.removeEventListener("playing", handlePlayCapture, true);
-    };
-  }, [showingQuiz]);
   return {
     isCourseContentDrawerLayout,
     adaptedCurriculum,
@@ -335,6 +272,7 @@ export function useCurriculumModel({
     courseQuizAssignments,
     setActiveLessonView,
     hasLessonQuiz,
+    hasLessonNotes,
     curriculumLessonResources,
     curriculumQuizLessonNumbers,
     getLessonUuid,
@@ -342,5 +280,6 @@ export function useCurriculumModel({
     currentQuizAssignment,
     isDedicatedQuizLesson,
     showingQuiz,
+    showingNotes,
   };
 }
