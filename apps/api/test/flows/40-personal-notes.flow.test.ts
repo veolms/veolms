@@ -533,6 +533,45 @@ await test("an edit that would pass 20 pictures and files is refused and changes
   assert.equal(swapped.attachments.length, 20);
 });
 
+await test("an edit that only adds files past 20 is refused and changes nothing", async () => {
+  const a = await enrolledLearner(course, "notesfilescap");
+  const pictures = await Promise.all(
+    Array.from({ length: 20 }, () => upload(a.userId)),
+  );
+  const docNote = ok(
+    await createNote(a, {
+      ...where,
+      doc: doc(...pictures.map((id) => image({ mediaId: id, alt: "p" }))),
+    }),
+    201,
+  );
+  const files = await Promise.all(
+    Array.from({ length: 20 }, () => upload(a.userId)),
+  );
+  const markdownNote = ok(
+    await createNote(a, { ...where, content: "Files", attachmentIds: files }),
+    201,
+  );
+  assert.equal(markdownNote.attachments.length, 20);
+  for (const note of [docNote, markdownNote]) {
+    const extra = await upload(a.userId);
+    failsWith(
+      await updateNote(a, note.id, { attachmentIds: [extra] }),
+      400,
+      "NOTE_TOO_MANY_PICTURES",
+    );
+    assert.deepEqual(await targetOf(extra), {
+      target_type: null,
+      target_id: null,
+    });
+  }
+  // An edit that adds nothing still saves a note already holding 20.
+  const retitled = ok(
+    await updateNote(a, markdownNote.id, { content: "Files, renamed" }),
+  );
+  assert.equal(retitled.attachments.length, 20);
+});
+
 await test("import-image refuses an address that is not Notion's, and anyone outside the course", async () => {
   const a = await enrolledLearner(course, "notesimport");
   const outsider = await signedUpLearner(flow, "notesimportout");

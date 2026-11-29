@@ -717,15 +717,21 @@ export function createNotesService(
       const { pictureIds = [], ...written } =
         updates.doc !== undefined ? writtenDoc(updates.doc) : {};
 
+      const addsFiles = (updates.attachmentIds?.length ?? 0) > 0;
       return withWriteTransaction(db, async (trx) => {
-        if (updates.doc !== undefined) {
+        if (updates.doc !== undefined || addsFiles) {
+          // The row stays locked until this edit is saved: a second edit
+          // of the note waits, then reads the pictures this one left.
+          const previous = await notesRepo.lockNoteDoc(trx, noteId);
           // Pictures the note already holds stay, whatever their status
           // now; those the edit no longer names are let go.
-          const previous = await notesRepo.findNoteById(trx, noteId);
           const keepIds = new Set(
             previous?.doc ? noteMediaIds(previous.doc) : [],
           );
-          const removed = [...keepIds].filter((id) => !pictureIds.includes(id));
+          const removed =
+            updates.doc !== undefined
+              ? [...keepIds].filter((id) => !pictureIds.includes(id))
+              : [];
           const linked = await notesRepo.listReadyNoteAttachments(trx, noteId);
           const counted = new Set([
             ...linked.map((a) => a.id).filter((id) => !removed.includes(id)),
@@ -735,13 +741,15 @@ export function createNotesService(
           if (counted.size > LEARNING_NOTE_MAX_ATTACHMENTS) {
             throw tooManyPicturesError();
           }
-          await notesRepo.unlinkAttachmentsFromNote(trx, removed, noteId);
-          await linkNotePictures(notesRepo, trx, {
-            pictureIds,
-            keepIds,
-            ownerId: actor.userId,
-            noteId,
-          });
+          if (updates.doc !== undefined) {
+            await notesRepo.unlinkAttachmentsFromNote(trx, removed, noteId);
+            await linkNotePictures(notesRepo, trx, {
+              pictureIds,
+              keepIds,
+              ownerId: actor.userId,
+              noteId,
+            });
+          }
         }
 
         await notesRepo.updateNote(trx, noteId, {

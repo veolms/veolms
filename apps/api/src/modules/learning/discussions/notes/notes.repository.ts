@@ -145,6 +145,16 @@ export interface NotesRepository {
 
   findNoteById(db: DatabaseExecutor, noteId: string): Promise<NoteRow | null>;
 
+  /**
+   * Locks the note's row until the transaction ends and reads its document
+   * as it is now, so two edits of one note link its pictures one after the
+   * other. Use only inside a transaction.
+   */
+  lockNoteDoc(
+    trx: DatabaseExecutor,
+    noteId: string,
+  ): Promise<{ doc: LessonNoteDoc | null } | null>;
+
   /** Reads only what an ownership or course-access check needs. */
   findNoteAccessTarget(
     db: DatabaseExecutor,
@@ -375,6 +385,17 @@ export function createNotesRepository(): NotesRepository {
         .executeTakeFirst();
 
       return (row as NoteRow | undefined) ?? null;
+    },
+
+    async lockNoteDoc(trx, noteId) {
+      const row = await trx
+        .selectFrom("learning_notes")
+        .select("doc")
+        .where("id", "=", noteId)
+        .forUpdate()
+        .executeTakeFirst();
+
+      return row ? { doc: (row.doc as LessonNoteDoc | null) ?? null } : null;
     },
 
     async findNoteAccessTarget(db, noteId) {
