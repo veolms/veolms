@@ -1,12 +1,11 @@
 import { ArrowBendUpLeftIcon as ArrowBendUpLeft } from "@phosphor-icons/react/ArrowBendUpLeft";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
-import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { ShareFatIcon as ShareFat } from "@phosphor-icons/react/ShareFat";
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { CHAT_FORWARD_MAX_MESSAGES } from "@veolms/contracts";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import { chatIconButton } from "./ChatControls";
 
@@ -14,7 +13,8 @@ import { chatIconButton } from "./ChatControls";
  * WhatsApp's bar while choosing messages: how many, Copy, Forward, Delete and ✕
  * (or Esc) to stop. With one message chosen (a long press chooses it, as
  * on WhatsApp's phone app) it also has Reply, Star and ⋮ (the message's
- * other actions). Takes the chat header's place.
+ * other actions: a menu that opens under it while the message stays
+ * chosen). Takes the chat header's place.
  */
 export function SelectionBar({
   count,
@@ -30,7 +30,8 @@ export function SelectionBar({
     onReply?: () => void;
     starred: boolean;
     onStar: () => void;
-    onMore: () => void;
+    /** ⋮ with the message's own menu. */
+    more: ReactNode;
   } | null;
   onCancel: () => void;
   onCopy: () => void;
@@ -124,17 +125,7 @@ export function SelectionBar({
       >
         <Trash size={20} />
       </button>
-      {single ? (
-        <button
-          type="button"
-          className={chatIconButton}
-          aria-label="More options"
-          title="More"
-          onClick={single.onMore}
-        >
-          <DotsThreeVertical size={20} weight="bold" />
-        </button>
-      ) : null}
+      {single?.more}
     </div>
   );
 }

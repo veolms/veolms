@@ -46,8 +46,12 @@ export interface SegmentAddress {
 /**
  * The lesson and rendition a segment address belongs to:
  * `…/protected/transcoded/<id>/<rendition>/seg-p000-00003.m4s` is lesson
- * `…/protected/transcoded/<id>/`, rendition `<rendition>`, segment 3. Null
- * for an address of any other shape.
+ * `…/protected/transcoded/<id>/`, rendition `<rendition>`, segment 3. The
+ * rendition is every folder between the lesson and the file, so the v2
+ * encodes' `…/transcoded/jsv2u-<id>/h264/e01/360/seg-00003.m4s` is
+ * rendition `h264/e01/360` (until 29 Nov 2026 it was read as `h264`, and
+ * every quality of a v2 lesson counted as one). Null for an address of any
+ * other shape.
  */
 export function parseSegmentAddress(url: string): SegmentAddress | null {
   try {
@@ -56,7 +60,7 @@ export function parseSegmentAddress(url: string): SegmentAddress | null {
     const marker = parts.indexOf("transcoded");
     if (marker < 0 || parts.length < marker + 4) return null;
     const id = parts[marker + 1];
-    const rendition = parts[marker + 2];
+    const rendition = parts.slice(marker + 2, -1).join("/");
     if (!id || !rendition) return null;
     const file = parts[parts.length - 1] ?? "";
     const number = /(\d+)\.\w+$/.exec(file);
@@ -69,6 +73,17 @@ export function parseSegmentAddress(url: string): SegmentAddress | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The picture height a rendition holds, from its last folder: `360`,
+ * `720p`, `stream_720p` (older HLS lessons) and `h264/e01/1080` (v2) are
+ * pictures; audio (`audio`, `audio/aac/e01`) is null.
+ */
+export function renditionHeight(rendition: string): number | null {
+  const last = rendition.split("/").at(-1) ?? "";
+  const match = /(?:^|_)(\d{3,4})p?$/iu.exec(last);
+  return match ? Number(match[1]) : null;
 }
 
 let databasePromise: Promise<IDBDatabase | null> | null = null;
@@ -339,6 +354,45 @@ export async function removeLesson(lessonKey: string): Promise<string[]> {
     return urls;
   } catch {
     return [];
+  }
+}
+
+/**
+ * Removes one rendition of a lesson (its rows and its share of the
+ * lesson's totals) in one transaction; returns the addresses that were
+ * listed, and how many bytes they held, for the caller to delete them.
+ */
+export async function removeRendition(
+  lessonKey: string,
+  rendition: string,
+): Promise<{ urls: string[]; bytes: number }> {
+  try {
+    const database = await openSegmentIndex();
+    if (!database) return { urls: [], bytes: 0 };
+    const transaction = database.transaction([SEGMENTS, LESSONS], "readwrite");
+    const segments = transaction.objectStore(SEGMENTS);
+    const lessons = transaction.objectStore(LESSONS);
+    const rows = (
+      (await request(
+        segments.index("lessonKey").getAll(lessonKey),
+      )) as SegmentRow[]
+    ).filter((row) => row.rendition === rendition);
+    let bytes = 0;
+    for (const row of rows) {
+      segments.delete(row.url);
+      bytes += row.bytes;
+    }
+    const lesson = (await request(lessons.get(lessonKey))) as
+      LessonRow | undefined;
+    if (lesson) {
+      lesson.bytes = Math.max(0, lesson.bytes - bytes);
+      delete lesson.renditions[rendition];
+      lessons.put(lesson);
+    }
+    await done(transaction);
+    return { urls: rows.map((row) => row.url), bytes };
+  } catch {
+    return { urls: [], bytes: 0 };
   }
 }
 

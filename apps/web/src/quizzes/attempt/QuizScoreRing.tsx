@@ -37,7 +37,8 @@ export function QuizScoreRing({
       <ProgressRing
         share={share}
         stroke={4.4}
-        arcClassName={RING_STROKE[tone]}
+        // The arc fills from empty once, as the result first shows.
+        arcClassName={`${RING_STROKE[tone]} starting:[stroke-dasharray:0_100]`}
         className="size-full"
       />
       <div className="absolute inset-0 grid place-content-center text-center">

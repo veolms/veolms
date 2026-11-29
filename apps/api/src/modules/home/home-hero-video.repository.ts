@@ -1,5 +1,5 @@
 import type { Database } from "@veolms/database";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 
 /** The lesson videos of a published course, in course order. */
 function publishedLessonsQuery(database: Kysely<Database>) {
@@ -106,4 +106,24 @@ export async function findVideoAsset(
       .where("id", "=", mediaId)
       .executeTakeFirst()) ?? null
   );
+}
+
+/**
+ * Whether a media asset is a lesson's content (the video learners watch,
+ * or one kept for another content kind of the lesson).
+ */
+export async function isLessonMedia(
+  database: Kysely<Database>,
+  mediaId: string,
+): Promise<boolean> {
+  const result = await sql<{ used: boolean }>`
+    select exists (
+      select 1 from course_lessons lesson
+      where lesson.content_media_id = ${mediaId}
+      union all
+      select 1 from course_lesson_contents content
+      where content.media_id = ${mediaId}
+    ) as used
+  `.execute(database);
+  return result.rows[0]?.used === true;
 }

@@ -1,4 +1,4 @@
-import { getLesson } from "./segmentCacheIndex";
+import { getLesson, renditionHeight } from "./segmentCacheIndex";
 
 /**
  * The picture height a lesson plays at when the device already keeps it
@@ -41,8 +41,8 @@ async function lookUp(lessonKey: string): Promise<number | null> {
   const lesson = await getLesson(lessonKey);
   let best: { height: number; count: number } | null = null;
   for (const [rendition, count] of Object.entries(lesson?.renditions ?? {})) {
-    const height = Number.parseInt(rendition, 10);
-    if (!Number.isFinite(height) || height <= 0) continue;
+    const height = renditionHeight(rendition);
+    if (height === null) continue;
     if (count < MIN_CACHED_SEGMENTS) continue;
     // On a tie, the taller: it is the one ABR stepped up to.
     if (

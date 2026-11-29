@@ -29,7 +29,9 @@ import { type SessionLocation } from "../shared/request-location.ts";
 import type { Executor } from "../shared/repository.types.ts";
 
 const ALLOW_MOCK_OAUTH =
-  config.NODE_ENV === "development" && config.OAUTH_ALLOW_MOCK_CODES;
+  config.NODE_ENV === "development" &&
+  !config.PRODUCTION_DEPLOYMENT &&
+  config.OAUTH_ALLOW_MOCK_CODES;
 
 const corsMatcher = createCorsMatcher(config);
 

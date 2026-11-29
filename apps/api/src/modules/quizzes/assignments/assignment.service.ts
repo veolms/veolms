@@ -151,7 +151,9 @@ export function createAssignmentService(options: QuizServiceOptions) {
         max_attempts: payload.maxAttempts ?? 1,
         time_limit_seconds: payload.timeLimitSeconds ?? null,
         shuffle_questions: payload.shuffleQuestions ?? false,
-        shuffle_options: payload.shuffleOptions ?? false,
+        // On unless the author turns it off, so the right answer does not
+        // always sit in the same place.
+        shuffle_options: payload.shuffleOptions ?? true,
         feedback_mode: payload.feedbackMode ?? "after_submit",
         available_from: payload.availableFrom ?? null,
         available_until: payload.availableUntil ?? null,

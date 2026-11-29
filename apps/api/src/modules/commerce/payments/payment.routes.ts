@@ -16,6 +16,7 @@ import { createPaymentService } from "./payment.service.ts";
 import { createPaymentController } from "./payment.controller.ts";
 import { createManualPaymentService } from "./manual-payment.service.ts";
 import { createManualPaymentController } from "./manual-payment.controller.ts";
+import { perAccount } from "../../../lib/rate-limits.ts";
 
 const paymentRoutes: RoutePlugin = async (app, options) => {
   const ctx = createCommerceContext(options);
@@ -37,6 +38,7 @@ const paymentRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/payments/verify",
     {
+      config: { rateLimit: perAccount(20, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "verifyPayment",
@@ -66,6 +68,7 @@ const paymentRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/orders/:orderId/manual-payment",
     {
+      config: { rateLimit: perAccount(5, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "submitManualPayment",
@@ -95,6 +98,7 @@ const paymentRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/orders/:orderId/manual-payment/withdraw",
     {
+      config: { rateLimit: perAccount(10, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "withdrawManualPayment",
