@@ -186,10 +186,19 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
   handlers.current.modEnter = options.onModEnter;
   handlers.current.svgFiles = (files, at) => {
     if (!editor) return;
+    // A Notion paste being brought in may replace the whole document.
+    if (pasteRunning()) {
+      setMessage(PASTE_RUNNING_MESSAGE);
+      return;
+    }
     void (async () => {
       // Read them all first, then put them in at once, in the order given.
       const pictures = await Promise.all(files.map(svgPictureNode));
       if (editor.isDestroyed) return;
+      if (pasteRunning()) {
+        setMessage(PASTE_RUNNING_MESSAGE);
+        return;
+      }
       const problems = pictures.flatMap((picture) =>
         "problem" in picture ? [picture.problem] : [],
       );
@@ -230,7 +239,9 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
         editor.setEditable(true);
         const fresh = withFreshHeadingIds(doc, headingIdsOf(editor));
         const json = fromDoc(fresh);
-        if (wasEmpty) {
+        // Replace only a document still empty now: anything put in while
+        // the paste was brought in stays.
+        if (wasEmpty && editor.isEmpty) {
           editor.chain().setContent(json).focus("start").run();
         } else {
           editor

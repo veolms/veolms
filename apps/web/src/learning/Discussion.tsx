@@ -1115,6 +1115,9 @@ function DiscussionInner({
   // The editor reads its text only when it mounts, so a draft put back after
   // a failed post is shown by giving the new-entry editor a fresh identity.
   const [draftRestoreToken, setDraftRestoreToken] = useState(0);
+  // While the new note's editor brings in a Notion paste, a refused note is
+  // not put back: that would replace the editor and drop the paste.
+  const newNoteBusyRef = useRef(false);
 
   // A failed post used to leave only a toast: the composer had already been
   // emptied, so the text was gone. Put the submitted snapshot back, but only
@@ -1126,6 +1129,7 @@ function DiscussionInner({
     if (submittedDraft.noteDoc) {
       if (
         !isMountedRef.current ||
+        newNoteBusyRef.current ||
         hasDiscussionDraftContent(noteDraftRef.current)
       ) {
         return;
@@ -2726,6 +2730,9 @@ function DiscussionInner({
             mobileLessonHeader={mobileLessonHeader}
             draft={activeDraft}
             draftRestoreToken={draftRestoreToken}
+            onNewNoteBusyChange={(busy) => {
+              newNoteBusyRef.current = busy;
+            }}
             entryKind={activeEntryKind}
             visibility={activeVisibility}
             editingEntryId={editingEntry?.id ?? null}

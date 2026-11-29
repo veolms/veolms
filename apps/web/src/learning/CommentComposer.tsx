@@ -33,6 +33,8 @@ interface CommentComposerProps {
   isSubmitting?: boolean;
   attachments?: LocalComposerAttachment[];
   onAttachmentsChange?: (attachments: LocalComposerAttachment[]) => void;
+  /** Told when the notes editor starts and stops bringing in a paste. */
+  onNoteEditorBusyChange?: (busy: boolean) => void;
   onDraftChange: (value: DiscussionDraft) => void;
   onEntryKindChange: (value: DiscussionEntryKind) => void;
   onVisibilityChange: (value: DiscussionVisibility) => void;
@@ -57,6 +59,7 @@ export function CommentComposer({
   isSubmitting = false,
   attachments: attachmentsProp,
   onAttachmentsChange: onAttachmentsChangeProp,
+  onNoteEditorBusyChange,
   onDraftChange,
   onEntryKindChange,
   onVisibilityChange,
@@ -127,6 +130,10 @@ export function CommentComposer({
     setEditorResetToken((current) => current + 1);
     setFormattingState(EMPTY_FORMATTING_STATE);
     setAttachmentError(null);
+    // A note from the notes editor carries its pictures in its document:
+    // the files chosen for the Markdown draft were not posted, so they stay
+    // with that draft.
+    if (writesNoteDoc) return;
     setInternalAttachments([]);
     onAttachmentsChangeProp?.([]);
   };
@@ -174,7 +181,10 @@ export function CommentComposer({
               label={getEditorLabel(entryKind, editing)}
               autoFocus={autoFocus}
               onChange={onDraftChange}
-              onBusyChange={setNoteEditorBusy}
+              onBusyChange={(busy) => {
+                setNoteEditorBusy(busy);
+                onNoteEditorBusyChange?.(busy);
+              }}
               onSubmitShortcut={post}
             />
           ) : (

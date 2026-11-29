@@ -23,7 +23,13 @@ export async function svgPictureNode(
   };
   // A character takes at most 4 bytes: a larger file is never read whole.
   if (file.size > NOTE_SVG_MAX_LENGTH * 4) return tooLarge;
-  const svg = await file.text();
+  let svg: string;
+  try {
+    svg = await file.text();
+  } catch {
+    // The browser may fail to read a file (moved, or its access revoked).
+    return { problem: `${file.name} could not be read. Try adding it again.` };
+  }
   if (svg.length > NOTE_SVG_MAX_LENGTH) return tooLarge;
   if (!isNoteSvg(svg)) {
     return { problem: `${file.name} is not an SVG picture.` };

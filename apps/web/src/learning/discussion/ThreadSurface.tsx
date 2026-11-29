@@ -156,6 +156,8 @@ interface ThreadSurfaceProps {
   authorAvatar?: string | null;
   attachments?: LocalComposerAttachment[];
   onAttachmentsChange?: (attachments: LocalComposerAttachment[]) => void;
+  /** Whether the new note's editor is bringing in a Notion paste. */
+  onNewNoteBusyChange?: (busy: boolean) => void;
   onDraftChange: (value: DiscussionDraft) => void;
   onEntryKindChange: (value: DiscussionEntryKind) => void;
   onVisibilityChange: (value: DiscussionVisibility) => void;
@@ -348,6 +350,7 @@ export function ThreadSurface({
   authorAvatar,
   attachments,
   onAttachmentsChange,
+  onNewNoteBusyChange,
   onDraftChange,
   onEntryKindChange,
   onVisibilityChange,
@@ -1244,6 +1247,9 @@ export function ThreadSurface({
               autoFocus
               attachments={attachments}
               onAttachmentsChange={onAttachmentsChange}
+              onNoteEditorBusyChange={
+                editingEntryId === null ? onNewNoteBusyChange : undefined
+              }
               onDraftChange={onDraftChange}
               onEntryKindChange={onEntryKindChange}
               onVisibilityChange={onVisibilityChange}
@@ -1477,6 +1483,9 @@ export function ThreadSurface({
               presentation="drawer"
               attachments={attachments}
               onAttachmentsChange={onAttachmentsChange}
+              onNoteEditorBusyChange={
+                editingEntryId === null ? onNewNoteBusyChange : undefined
+              }
               onDraftChange={onDraftChange}
               onEntryKindChange={onEntryKindChange}
               onVisibilityChange={onVisibilityChange}

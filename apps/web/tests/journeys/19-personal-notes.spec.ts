@@ -856,6 +856,57 @@ test("a page with more pictures than a note holds still posts", async ({
   }
 });
 
+test("posting a note keeps the file attached to the comment being written", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  const course = await academy.createCourse({
+    title: "Tea drafts",
+    pricing: "free",
+    lessons: [{ title: "Brewing basics", preview: true }],
+  });
+  const learner = await academy.signedInLearner("notes_keep_files");
+  await academy.giveCourse(learner, course);
+
+  // A comment with a file, not yet posted.
+  await openLesson(page, course, 1);
+  await page
+    .getByRole("button", { name: "Open discussion composer" })
+    .click({ timeout: 60_000 });
+  await page
+    .getByLabel("Choose image, video, document, or code file")
+    .setInputFiles({
+      name: "brewing-times.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Green tea: two minutes."),
+    });
+  await expect(
+    page.getByRole("button", { name: "Remove brewing-times.txt" }),
+  ).toBeVisible();
+
+  // A note is written and posted meanwhile.
+  await page.getByRole("button", { name: "Post options" }).click();
+  await page.getByRole("radio", { name: /Note/u }).click();
+  await page.keyboard.press("Escape");
+  const noteBox = page.getByRole("textbox", { name: "Write a note" });
+  await noteBox.click({ timeout: 60_000 });
+  await page.keyboard.type("Warm the pot first.");
+  await page.getByRole("button", { name: "Post note" }).click();
+  await expect(page.getByText("Warm the pot first.")).toBeVisible({
+    timeout: 60_000,
+  });
+
+  // Back in the comment, its file is still there.
+  await page.getByRole("button", { name: "Open discussion composer" }).click();
+  await page.getByRole("button", { name: "Post options" }).click();
+  await page.getByRole("radio", { name: /Comment/u }).click();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Remove brewing-times.txt" }),
+  ).toBeVisible();
+});
+
 test("a note the server refuses stays in the box with the reason", async ({
   page,
   academy,

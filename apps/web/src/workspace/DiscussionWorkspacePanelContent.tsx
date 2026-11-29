@@ -1061,6 +1061,13 @@ export function DiscussionPanelContent({
                 )}
                 label="Edit note"
               />
+            ) : isEditingPost && isNote && note.isLoading ? (
+              // Which editor a note opens in is known once its details are
+              // here; the Markdown box opened meanwhile would be swapped out,
+              // and what was typed in it lost.
+              <p role="status" className="m-0 text-sm text-(--muted)">
+                Opening the note…
+              </p>
             ) : isEditingPost ? (
               <PanelEditForm
                 key={card.id}
