@@ -120,16 +120,21 @@ test("a resource download goes on after the menu closes", async ({
   await lessonInList(page, 2).hover();
   await moreButton(page, 2).click();
   await page.getByRole("menuitem", { name: /^Resources \(2\)/u }).click();
-  await page.getByRole("menuitem", { name: "Download Resource 1" }).click();
+  const row = page.getByRole("menuitem", { name: "Download Resource 1" });
+  await row.click();
   await asked;
 
-  // The menu is closed and the download has not finished: reopened, the
-  // file is still being fetched, so its row cannot be pressed again.
+  // Picking a file leaves the menu open, its row busy.
+  await expect(row).toBeDisabled();
+
+  // The learner closes the menu before the download has finished: reopened,
+  // the file is still being fetched, so its row cannot be pressed again.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("menuitem")).toHaveCount(0);
   await lessonInList(page, 2).hover();
   await moreButton(page, 2).click();
   await page.getByRole("menuitem", { name: /^Resources \(2\)/u }).click();
-  const row = page.getByRole("menuitem", { name: "Download Resource 1" });
   await expect(row).toBeDisabled();
   await expect(
     page.getByRole("status").filter({ hasText: "Downloading Resource 1" }),
@@ -144,6 +149,42 @@ test("a resource download goes on after the menu closes", async ({
   await expect(row).toBeEnabled();
   await expect(row).not.toContainText("Couldn't download");
   await expect(row).not.toContainText("Enroll in this course");
+});
+
+test("a resource that fails to download says so on its row", async ({
+  page,
+  academy,
+}) => {
+  const course = await courseWithMenu(academy);
+  await openLesson(page, course, 1);
+
+  await page.route(/\/resources\/[^/]+\/download/u, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: false,
+        statusCode: 500,
+        error: { code: "INTERNAL_SERVER_ERROR", message: "Download failed" },
+      }),
+    }),
+  );
+
+  await lessonInList(page, 2).hover();
+  await moreButton(page, 2).click();
+  await page.getByRole("menuitem", { name: /^Resources \(2\)/u }).click();
+  const row = page.getByRole("menuitem", { name: "Download Resource 1" });
+  await row.click();
+
+  // The menu stays open, so the row says the download failed and can be
+  // pressed again.
+  await expect(row).toContainText("Couldn't download. Try again.");
+  await expect(row).toBeEnabled();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "1 of 2 resources could not be downloaded." }),
+  ).toBeAttached();
 });
 
 test("a lesson the learner cannot open has no More menu, only its lock", async ({

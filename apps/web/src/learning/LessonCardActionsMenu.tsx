@@ -126,8 +126,10 @@ function OpenerItem({
  * A row is there only when it applies to the lesson; with none, the button
  * is not drawn.
  *
- * The resource downloads' state lives here, above the popup, so closing the
- * menu does not lose it: a download goes on and shows when it is reopened.
+ * Picking a resource leaves the menu open, so its row shows how the
+ * download went, a failure included, and can be pressed again. The
+ * downloads' state lives here, above the popup, so closing the menu does not
+ * lose it: a download goes on and shows when it is reopened.
  */
 export function LessonCardActionsMenu({
   lessonTitle,
@@ -245,6 +247,7 @@ export function LessonCardActionsMenu({
               >
                 {rows.length > 1 ? (
                   <DropdownMenuItem
+                    closeOnClick={false}
                     disabled={downloadingAll}
                     onClick={() => void downloadAll(rows)}
                   >
@@ -256,6 +259,7 @@ export function LessonCardActionsMenu({
                   return (
                     <DropdownMenuItem
                       key={row.id}
+                      closeOnClick={false}
                       className="group/resource gap-3 py-1.5"
                       disabled={status === "downloading"}
                       aria-label={`Download ${row.name}`}
