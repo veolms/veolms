@@ -20,7 +20,6 @@ interface EmojiIndex {
   readonly records: readonly EmojiRecord[];
   readonly byAlias: ReadonlyMap<string, readonly number[]>;
   readonly byChar: ReadonlyMap<string, readonly number[]>;
-  readonly popularity: ReadonlyMap<string, number>;
 }
 
 interface ScoredEmoji {
@@ -61,6 +60,28 @@ const POPULARITY = new Map<string, number>(
 
 let indexPromise: Promise<EmojiIndex> | null = null;
 
+/**
+ * Suggestions start at the beginning of a message, after whitespace, or after
+ * opening punctuation and quotes. Shortcodes and emoticons share this rule.
+ */
+export function hasEmojiBoundary(value: string, start: number): boolean {
+  if (start === 0) return true;
+  const previous = value[start - 1] ?? "";
+  return /\s/u.test(previous) || /[([{"'“‘]/u.test(previous);
+}
+
+export function isInsideUrlOrEmail(value: string, start: number): boolean {
+  let index = start - 1;
+  while (index >= 0 && !/\s/u.test(value[index] ?? "")) index -= 1;
+  const token = value.slice(index + 1, start);
+  return (
+    token.includes("://") ||
+    token.startsWith("www.") ||
+    /@[\p{L}\p{N}.-]+\.[a-z]{2,}/iu.test(token) ||
+    /\.[a-z]{2,}(?:[/:?#]|$)/iu.test(token)
+  );
+}
+
 export function findEmojiShortcode(
   value: string,
   caret: number,
@@ -68,13 +89,14 @@ export function findEmojiShortcode(
   if (caret < 0 || caret > value.length) return null;
   const start = value.lastIndexOf(":", caret - 1);
   if (start < 0 || caret <= start) return null;
-  if (start > 0 && !/\s/u.test(value[start - 1] ?? "")) return null;
+  if (!hasEmojiBoundary(value, start) || isInsideUrlOrEmail(value, start)) {
+    return null;
+  }
 
   const query = value.slice(start + 1, caret);
-  if (query.length > EMOJI_QUERY_MAX_CHARS) return null;
+  if (query.length < 2 || query.length > EMOJI_QUERY_MAX_CHARS) return null;
   if (!EMOJI_QUERY_CHARS.test(query)) return null;
-  if (/^-+$/u.test(query)) return null;
-  if (/^[PpDd]$/u.test(query)) return null;
+  if (!/[\p{L}\p{N}]/u.test(query)) return null;
 
   return { start, end: caret, query };
 }
@@ -83,20 +105,10 @@ export async function getEmojiSuggestions(
   query: string,
   limit = EMOJI_SUGGESTION_LIMIT,
 ): Promise<readonly EmojiSuggestion[]> {
-  const index = await loadEmojiIndex();
   const key = normalizeAlias(query);
+  if (key.length < 2) return [];
 
-  if (!key) {
-    return index.records
-      .filter((record) => POPULARITY.has(record.unified))
-      .sort(
-        (a, b) =>
-          (POPULARITY.get(a.unified) ?? 0) - (POPULARITY.get(b.unified) ?? 0),
-      )
-      .slice(0, limit)
-      .map(toSuggestion);
-  }
-
+  const index = await loadEmojiIndex();
   const candidates = new Set<number>(index.byAlias.get(key) ?? []);
   if (candidates.size < limit * 3) {
     for (const candidate of substringCandidates(index, key)) {
@@ -182,9 +194,10 @@ function buildEmojiIndex(data: EmojiData): EmojiIndex {
         const label = modifier
           ? (SKIN_TONE_LABELS.get(modifier) ?? "skin tone")
           : `variation ${variationIndex + 1}`;
-        const number = modifier
-          ? (SKIN_TONES.findIndex((tone) => tone.code === modifier) ?? -1) + 1
-          : variationIndex + 1;
+        const toneIndex = modifier
+          ? SKIN_TONES.findIndex((tone) => tone.code === modifier)
+          : -1;
+        const number = toneIndex >= 0 ? toneIndex + 1 : variationIndex + 1;
         const variationAliases = new Set<string>();
         for (const name of names) {
           variationAliases.add(`${name} ${label}`);
@@ -205,7 +218,6 @@ function buildEmojiIndex(data: EmojiData): EmojiIndex {
     records,
     byAlias,
     byChar,
-    popularity: POPULARITY,
   };
 }
 

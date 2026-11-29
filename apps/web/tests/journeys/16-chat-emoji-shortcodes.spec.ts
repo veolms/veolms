@@ -56,13 +56,19 @@ function emojiOptions(page: Page) {
   return emojiListbox(page).getByRole("option");
 }
 
+function sentMessage(page: Page, body: string) {
+  return page
+    .getByRole("log", { name: "Messages" })
+    .getByText(body, { exact: true });
+}
+
 async function optionEmoji(option: Locator) {
   const emoji = (await option.textContent())?.trim();
   expect(Boolean(emoji)).toBe(true);
   return emoji!;
 }
 
-test("a person inserts an emoji with its shortcode and keeps writing", async ({
+test("Tab inserts the highlighted emoji and keeps writing", async ({
   page,
   academy,
 }) => {
@@ -73,7 +79,7 @@ test("a person inserts an emoji with its shortcode and keeps writing", async ({
   await expect(options.first()).toBeVisible();
   const emoji = await optionEmoji(options.first());
 
-  await box.press("Enter");
+  await box.press("Tab");
   await expect(box).toHaveValue(emoji);
   await expect(options).toHaveCount(0);
 
@@ -81,27 +87,28 @@ test("a person inserts an emoji with its shortcode and keeps writing", async ({
   await expect(box).toHaveValue(`${emoji} great`);
 });
 
-test("a bare colon offers popular emoji and Escape keeps the colon", async ({
+test("Enter sends while untouched suggestions are open", async ({
   page,
   academy,
 }) => {
   const { box } = await openChat(page, academy);
-  await box.press(":");
+  await box.pressSequentially(":funny", { delay: 10 });
 
   const options = emojiOptions(page);
-  await expect(options).toHaveCount(8);
+  await expect(options.first()).toBeVisible();
   await expect(box).toHaveAttribute(
     "aria-controls",
     (await emojiListbox(page).getAttribute("id"))!,
   );
-  await box.press("Escape");
-  await expect(options).toHaveCount(0);
-  await expect(box).not.toHaveAttribute("aria-controls");
   await expect(box).not.toHaveAttribute("aria-activedescendant");
-  await expect(box).toHaveValue(":");
+
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  await expect(sentMessage(page, ":funny")).toBeVisible();
+  await expect(options).toHaveCount(0);
 });
 
-test("a hyphen-only query does not show popular emoji", async ({
+test("incomplete and invalid queries do not open suggestions", async ({
   page,
   academy,
 }) => {
@@ -109,24 +116,36 @@ test("a hyphen-only query does not show popular emoji", async ({
   const options = emojiOptions(page);
 
   await box.press(":");
-  await expect(options).toHaveCount(8);
-  await box.fill("");
   await expect(options).toHaveCount(0);
-
-  await box.pressSequentially(":-", { delay: 10 });
-  await expect(options).toHaveCount(0);
-  await expect(box).toHaveValue(":-");
   await expect(box).not.toHaveAttribute("aria-controls");
 
+  await box.pressSequentially("s", { delay: 10 });
+  await expect(options).toHaveCount(0);
+  await expect(box).toHaveValue(":s");
+
+  await box.fill(":-");
+  await expect(options).toHaveCount(0);
+
+  await box.fill(":sm");
+  await expect(options.first()).toBeVisible();
+});
+
+test("hyphenated shortcodes still work after the minimum query length", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
   await box.fill(":heart-beat");
+
+  const options = emojiOptions(page);
   await expect(options.first()).toBeVisible();
   const picked = await optionEmoji(options.first());
   expect(picked).toBe("💓");
-  await box.press("Enter");
+  await box.press("Tab");
   await expect(box).toHaveValue(picked);
 });
 
-test("arrow keys change the highlighted emoji and a click keeps later text", async ({
+test("arrow keys make selection explicit and Enter then inserts", async ({
   page,
   academy,
 }) => {
@@ -141,7 +160,7 @@ test("arrow keys change the highlighted emoji and a click keeps later text", asy
   expect(listboxId && firstOptionId && secondOptionId).toBeTruthy();
   expect(firstOptionId).not.toBe(secondOptionId);
   await expect(box).toHaveAttribute("aria-controls", listboxId!);
-  await expect(box).toHaveAttribute("aria-activedescendant", firstOptionId!);
+  await expect(box).not.toHaveAttribute("aria-activedescendant");
   await expect(options.nth(0)).toHaveAttribute("aria-selected", "true");
   await box.press("ArrowDown");
   await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
@@ -161,6 +180,95 @@ test("arrow keys change the highlighted emoji and a click keeps later text", asy
   await expect(box).toHaveValue(`Hi ${picked} please review`);
 });
 
+test("keyboard wrap keeps the highlighted option visible in the tray", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const { box } = await openChat(page, academy);
+  await box.pressSequentially(":sm", { delay: 10 });
+
+  const listbox = emojiListbox(page);
+  const options = emojiOptions(page);
+  await expect(options.nth(7)).toBeVisible();
+  expect(await options.count()).toBe(8);
+  expect(await listbox.evaluate((element) => element.scrollLeft)).toBe(0);
+
+  await box.press("ArrowUp");
+  await expect(box).toHaveAttribute(
+    "aria-activedescendant",
+    (await options.nth(7).getAttribute("id"))!,
+  );
+  expect(
+    await listbox.evaluate((element) => element.scrollLeft),
+  ).toBeGreaterThan(0);
+
+  const listBox = await listbox.boundingBox();
+  const optionBox = await options.nth(7).boundingBox();
+  expect(listBox && optionBox).toBeTruthy();
+  expect(optionBox!.x).toBeGreaterThanOrEqual(listBox!.x);
+  expect(optionBox!.x + optionBox!.width).toBeLessThanOrEqual(
+    listBox!.x + listBox!.width,
+  );
+  await expect(box).toBeFocused();
+});
+
+test("explicit selection resets when the query or caret changes", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  const options = emojiOptions(page);
+
+  await box.pressSequentially(":funny", { delay: 10 });
+  await expect(options.first()).toBeVisible();
+  await box.press("ArrowDown");
+  await expect(box).toHaveAttribute(
+    "aria-activedescendant",
+    (await options.nth(1).getAttribute("id"))!,
+  );
+
+  await box.pressSequentially("y");
+  await expect(box).not.toHaveAttribute("aria-activedescendant");
+  await expect(box).toHaveValue(":funnyy");
+
+  await box.fill("Hi :fir there");
+  await box.press("Home");
+  for (let position = 0; position < 7; position += 1) {
+    await box.press("ArrowRight");
+  }
+  await box.press("e");
+  await expect(options.first()).toBeVisible();
+  await box.press("ArrowDown");
+  await expect(box).toHaveAttribute(
+    "aria-activedescendant",
+    (await options.nth(1).getAttribute("id"))!,
+  );
+
+  await box.press("ArrowLeft");
+  await expect(options).toHaveCount(0);
+  await expect(box).not.toHaveAttribute("aria-controls");
+  await expect(box).not.toHaveAttribute("aria-activedescendant");
+});
+
+test("shortcodes begin after whitespace or an opening bracket, not inside words", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  const options = emojiOptions(page);
+
+  await box.fill("(:smile");
+  await expect(options.first()).toBeVisible();
+
+  await box.fill("word:smile");
+  await expect(options).toHaveCount(0);
+  await expect(box).not.toHaveAttribute("aria-controls");
+
+  await box.fill("hello :smile");
+  await expect(options.first()).toBeVisible();
+});
+
 test("a person can pick a skin-tone emoji by shortcode", async ({
   page,
   academy,
@@ -173,7 +281,7 @@ test("a person can pick a skin-tone emoji by shortcode", async ({
   const tone = await optionEmoji(options.first());
   expect(tone).toContain("👍");
 
-  await box.press("Enter");
+  await box.press("Tab");
   await expect(box).toHaveValue(tone);
 });
 
@@ -223,11 +331,73 @@ test("emoji suggestions stay separate from mentions and the full picker", async 
   await expect(options).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: "Emoji" })).toBeVisible();
 });
+test("a failed emoji index load can be retried", async ({ page, academy }) => {
+  let attempts = 0;
+  let blockLoads = true;
+  await page.route("**/*emojis-en*", async (route) => {
+    attempts += 1;
+    if (blockLoads) await route.abort();
+    else await route.continue();
+  });
+
+  const { box } = await openChat(page, academy);
+  const options = emojiOptions(page);
+  await box.pressSequentially(":funny", { delay: 10 });
+  await expect(options).toHaveCount(0);
+  await expect(box).not.toHaveAttribute("aria-controls");
+  expect(attempts).toBeGreaterThanOrEqual(1);
+  blockLoads = false;
+
+  await box.fill("");
+  await box.pressSequentially(":funny", { delay: 10 });
+  await expect(options.first()).toBeVisible();
+  expect(attempts).toBeGreaterThanOrEqual(2);
+});
+
+test("Enter while emoji suggestions are loading still sends", async ({
+  page,
+  academy,
+}) => {
+  await page.route("**/*emojis-en*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
+
+  const { box } = await openChat(page, academy);
+  await box.pressSequentially(":funny", { delay: 10 });
+  await expect(emojiListbox(page)).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByText("Loading emoji…")).toBeVisible();
+
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  await expect(sentMessage(page, ":funny")).toBeVisible();
+});
+
+test("a rejected insertion reports the limit and closes the popup", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  const text = `${"a".repeat(1996)} :us`;
+  expect(text.length).toBe(2000);
+  await box.fill(text);
+
+  const options = emojiOptions(page);
+  await expect(options.first()).toBeVisible();
+  await box.press("Tab");
+
+  await expect(
+    page.getByText("Messages can be up to 2000 characters."),
+  ).toBeVisible();
+  await expect(box).toHaveValue(text);
+  await expect(options).toHaveCount(0);
+  await expect(box).not.toHaveAttribute("aria-controls");
+});
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("Enter inserts the highlighted emoji instead of sending", async ({
+  test("Enter does not silently select and a tap inserts an emoji", async ({
     page,
     academy,
   }) => {
@@ -237,7 +407,14 @@ test.describe("on a phone", () => {
     const options = emojiOptions(page);
     await expect(options.first()).toBeVisible();
     const emoji = await optionEmoji(options.first());
+
     await box.press("Enter");
+    await expect(box).toHaveValue(":funny\n");
+    await expect(options).toHaveCount(0);
+
+    await box.fill(":funny");
+    await expect(options.first()).toBeVisible();
+    await options.first().tap();
     await expect(box).toHaveValue(emoji);
   });
 });

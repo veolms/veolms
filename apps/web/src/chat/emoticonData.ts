@@ -1,4 +1,9 @@
-import { emojiFromUnified, type EmojiSuggestion } from "./emojiShortcodeData";
+import {
+  emojiFromUnified,
+  hasEmojiBoundary,
+  isInsideUrlOrEmail,
+  type EmojiSuggestion,
+} from "./emojiShortcodeData";
 
 export interface EmoticonSpan {
   readonly start: number;
@@ -57,7 +62,9 @@ export function findEmoticon(
     const start = caret - entry.emoticon.length;
     if (start < 0) continue;
     if (value.slice(start, caret) !== entry.emoticon) continue;
-    if (!hasBoundary(value, start) || isInsideUrl(value, start)) continue;
+    if (!hasEmojiBoundary(value, start) || isInsideUrlOrEmail(value, start)) {
+      continue;
+    }
     return { start, end: caret, emoticon: entry.emoticon };
   }
   return null;
@@ -75,21 +82,4 @@ export function getEmoticonSuggestions(
       name: entry.name,
     },
   ];
-}
-
-function hasBoundary(value: string, start: number): boolean {
-  if (start === 0) return true;
-  const previous = value[start - 1] ?? "";
-  return /\s/u.test(previous) || /[([{"'“‘]/u.test(previous);
-}
-
-function isInsideUrl(value: string, start: number): boolean {
-  let index = start - 1;
-  while (index >= 0 && !/\s/u.test(value[index] ?? "")) index -= 1;
-  const token = value.slice(index + 1, start);
-  return (
-    token.includes("://") ||
-    token.startsWith("www.") ||
-    /\.[a-z]{2,}(?:[/:?#]|$)/iu.test(token)
-  );
 }

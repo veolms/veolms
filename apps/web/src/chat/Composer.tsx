@@ -211,6 +211,7 @@ export const Composer = forwardRef<
     readonly EmojiSuggestion[]
   >([]);
   const [emojiSuggestionIndex, setEmojiSuggestionIndex] = useState(0);
+  const [emojiKeyboardSelected, setEmojiKeyboardSelected] = useState(false);
   const [emojiLoading, setEmojiLoading] = useState(false);
   const emojiListboxId = useId();
   const [slowUntil, setSlowUntil] = useState(0);
@@ -250,6 +251,7 @@ export const Composer = forwardRef<
     setEmojiQuery(null);
     setEmojiSuggestions((current) => (current.length === 0 ? current : []));
     setEmojiSuggestionIndex(0);
+    setEmojiKeyboardSelected(false);
     setEmojiLoading(false);
   }, []);
 
@@ -267,6 +269,9 @@ export const Composer = forwardRef<
       return;
     }
     const next = found;
+    if (!sameEmojiTrigger(emojiSpanRef.current, next)) {
+      setEmojiKeyboardSelected(false);
+    }
     emojiSpanRef.current = next;
     setEmojiQuery((current) =>
       sameEmojiTrigger(current, next) ? current : next,
@@ -396,6 +401,7 @@ export const Composer = forwardRef<
     let live = true;
     setEmojiSuggestions((current) => (current.length === 0 ? current : []));
     setEmojiSuggestionIndex(0);
+    setEmojiKeyboardSelected(false);
     setEmojiLoading(true);
     if (emojiQuery.kind === "emoticon") {
       setEmojiSuggestions(getEmoticonSuggestions(emojiQuery.emoticon));
@@ -547,7 +553,11 @@ export const Composer = forwardRef<
     }
     const next =
       value.slice(0, active.start) + suggestion.emoji + value.slice(active.end);
-    if (next.length > CHAT_BODY_MAX_CHARS) return;
+    if (next.length > CHAT_BODY_MAX_CHARS) {
+      clearEmojiQuery();
+      onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
+      return;
+    }
     const afterEmoji = active.start + suggestion.emoji.length;
     clearEmojiQuery();
     updateText(next);
@@ -718,7 +728,7 @@ export const Composer = forwardRef<
     (_, index) => `${emojiListboxId}-option-${index}`,
   );
   const activeEmojiOptionId =
-    showEmojiSuggestions && activeEmojiSuggestion
+    showEmojiSuggestions && emojiKeyboardSelected && activeEmojiSuggestion
       ? (emojiOptionIds[emojiSuggestionIndex] ?? null)
       : null;
 
@@ -1011,6 +1021,11 @@ export const Composer = forwardRef<
                   showEmojiSuggestions &&
                   activeEmojiAt(area.value, area.selectionStart);
                 if (!event.nativeEvent.isComposing && emojiActive) {
+                  const plainKey =
+                    !event.shiftKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.altKey;
                   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                     event.preventDefault();
                     if (emojiSuggestions.length > 0) {
@@ -1020,20 +1035,27 @@ export const Composer = forwardRef<
                           (current + direction + emojiSuggestions.length) %
                           emojiSuggestions.length,
                       );
+                      setEmojiKeyboardSelected(true);
                     }
                     return;
                   }
                   if (
-                    event.key === "Enter" &&
+                    event.key === "Tab" &&
                     !event.shiftKey &&
-                    !event.ctrlKey &&
-                    !event.metaKey &&
-                    !event.altKey
+                    activeEmojiSuggestion
                   ) {
                     event.preventDefault();
-                    if (activeEmojiSuggestion) {
-                      insertEmoji(activeEmojiSuggestion);
-                    }
+                    insertEmoji(activeEmojiSuggestion);
+                    return;
+                  }
+                  if (
+                    event.key === "Enter" &&
+                    plainKey &&
+                    emojiKeyboardSelected &&
+                    activeEmojiSuggestion
+                  ) {
+                    event.preventDefault();
+                    insertEmoji(activeEmojiSuggestion);
                     return;
                   }
                   if (event.key === "Escape") {

@@ -75,7 +75,7 @@ test("a person picks common emoticons explicitly", async ({
     await expect(box).toHaveValue(emoticon);
     await expect(options).toHaveCount(1);
     await expect(options.first()).toHaveText(emoji);
-    await box.press("Enter");
+    await box.press("Tab");
     await expect(box).toHaveValue(emoji);
     await expect(options).toHaveCount(0);
   }
@@ -92,7 +92,7 @@ test("an emoticon replaces only its text in the middle of a message", async ({
   const options = emojiOptions(page);
   await box.pressSequentially(":)");
   await expect(options).toHaveCount(1);
-  await box.press("Enter");
+  await box.press("Tab");
   await expect(box).toHaveValue("Hello 🙂 everyone");
 });
 
@@ -109,7 +109,7 @@ test("arrows, mouse selection and Escape work with emoticon suggestions", async 
   const optionId = await options.first().getAttribute("id");
   expect(listboxId && optionId).toBeTruthy();
   await expect(box).toHaveAttribute("aria-controls", listboxId!);
-  await expect(box).toHaveAttribute("aria-activedescendant", optionId!);
+  await expect(box).not.toHaveAttribute("aria-activedescendant");
   await expect(options.first()).toHaveAttribute("aria-selected", "true");
   await box.press("ArrowDown");
   await expect(options.first()).toHaveAttribute("aria-selected", "true");
@@ -134,17 +134,24 @@ test("URLs, word colons and incomplete expressions do not suggest emoticons", as
   const options = emojiOptions(page);
 
   await box.fill(":");
-  await expect(options).toHaveCount(8);
-
-  await box.fill("Visit https://example.com:8080 and meet at 12:30 note:this");
   await expect(options).toHaveCount(0);
 
   await box.fill(":-");
   await expect(options).toHaveCount(0);
+
   await box.pressSequentially("D");
   await expect(options).toHaveCount(1);
-  await box.press("Enter");
+  await box.press("Tab");
   await expect(box).toHaveValue("😃");
+
+  await box.fill("Visit https://example.com:8080 and meet at 12:30 note:this");
+  await expect(options).toHaveCount(0);
+
+  await box.fill("hello:)");
+  await expect(options).toHaveCount(0);
+
+  await box.fill("(:)");
+  await expect(options).toHaveCount(1);
 });
 
 test("shortcode autocomplete still works alongside emoticons", async ({
@@ -157,7 +164,7 @@ test("shortcode autocomplete still works alongside emoticons", async ({
   const options = emojiOptions(page);
   await expect(options.first()).toBeVisible();
   expect(await options.count()).toBeGreaterThan(1);
-  await box.press("Enter");
+  await box.press("Tab");
   await expect(box).not.toHaveValue(":funny");
   await expect(options).toHaveCount(0);
 });

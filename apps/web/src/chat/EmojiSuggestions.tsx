@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import { cn } from "../lib/utils";
 import type { EmojiSuggestion } from "./emojiShortcodeData";
 
@@ -18,9 +20,26 @@ export function EmojiSuggestions({
   onPick: (suggestion: EmojiSuggestion) => void;
   onActiveChange: (index: number) => void;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const list = listRef.current;
+    const option =
+      list?.querySelectorAll<HTMLElement>('[role="option"]')[activeIndex];
+    if (!list || !option) return;
+    const listBox = list.getBoundingClientRect();
+    const optionBox = option.getBoundingClientRect();
+    if (optionBox.left < listBox.left) {
+      list.scrollLeft -= listBox.left - optionBox.left;
+    } else if (optionBox.right > listBox.right) {
+      list.scrollLeft += optionBox.right - listBox.right;
+    }
+  }, [activeIndex, suggestions]);
+
   return (
     <div className="absolute bottom-full left-14 z-40 mb-1 max-w-[min(28rem,calc(100%-4rem))] overflow-hidden rounded-xl border border-(--chat-line) bg-(--chat-in) shadow-[0_18px_48px_rgb(0_0_0/0.3)]">
       <div
+        ref={listRef}
         id={listboxId}
         role="listbox"
         aria-label="Emoji suggestions"
