@@ -54,6 +54,18 @@ export class FakeObjectStorage {
         else for await (const chunk of body) chunks.push(Buffer.from(chunk));
         this.put(key, Buffer.concat(chunks), contentType);
       },
+      // Files streamed in by the API (a picture a learner brings from Notion).
+      putObjectStream: async (
+        key: string,
+        body: Readable,
+        contentType: string,
+      ) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of body) chunks.push(Buffer.from(chunk));
+        const bytes = Buffer.concat(chunks);
+        this.put(key, bytes, contentType);
+        return { bytes: bytes.length };
+      },
       getObject: async (key: string) => {
         const bytes = this.#files.get(key);
         if (!bytes) return null;

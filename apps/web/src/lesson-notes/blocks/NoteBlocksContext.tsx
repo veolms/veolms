@@ -26,6 +26,12 @@ export interface NoteBlocksEnvironment {
   headings: readonly NoteHeading[];
   /** Shown beside each heading, for example "Copy link". */
   renderHeadingAction?: (heading: { id: string; text: string }) => ReactNode;
+  /**
+   * Put before each heading's DOM id and its contents link, so two notes
+   * on one page (a learner's notes in the comments) never share a heading
+   * id. The lesson's own notes have none: their ids are their addresses.
+   */
+  headingIdPrefix?: string;
 }
 
 function MissingMediaImage({ alt, className }: NoteMediaImageProps) {

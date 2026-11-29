@@ -19,6 +19,7 @@ watching the video, paying, and checking what is saved.
 | `16-quiz-attempt.spec.ts`       | Answering a quiz by keyboard: number and letter keys, Enter, the written-answer meter, submit, the review order; submitting anyway with a written answer too short; no submitting anyway with one too long                                                                                                                         |
 | `17-lesson-card-menu.spec.ts`   | The lesson card's More menu: quiz and coding practice open from it, a resource download goes on after it closes, a locked lesson has none, keyboard use, and on a phone                                                                                                                                                            |
 | `18-lesson-notes.spec.ts`       | Lesson notes: the owner pastes a Notion page into the lesson studio, saves and publishes; a learner opens it from the More menu and reads it; a heading link opens at the heading; a locked lesson keeps its notes locked; Back to video; a saved draft stays hidden until published; the studio asks before leaving unsaved notes |
+| `19-personal-notes.spec.ts`     | Personal notes: a note pasted from Notion is written in the notes editor, posted, read with its pictures after a reload, in the lesson and the workspace; old Markdown notes keep the Markdown box; limits and refusals                                                                                                            |
 
 ## Running them
 

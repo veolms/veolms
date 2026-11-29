@@ -2,7 +2,6 @@ import { cacheTags, invalidateCache } from "@veolms/api-core";
 import {
   isLessonContentMimeType,
   LESSON_NOTE_MAX_BYTES,
-  lessonNoteDocSchema,
   type ImportNotionImageRequest,
   type ImportNotionImageResponse,
   type LearnerLessonNote,
@@ -13,9 +12,8 @@ import {
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import {
+  checkNoteDoc,
   LESSON_NOTE_MAX_DEPTH,
-  noteByteSize,
-  noteDocDepth,
   noteMediaIds,
   notePlainText,
 } from "@veolms/lesson-notes";
@@ -67,28 +65,27 @@ function notesInvalid(message: string, issues?: ValidationIssue[]) {
  * not SVG, and pictures still waiting to be fetched (`pending:` ids).
  */
 export function parseNoteDoc(input: unknown): LessonNoteDoc {
-  if (noteDocDepth(input) > LESSON_NOTE_MAX_DEPTH) {
-    throw notesInvalid(
-      `Notes can nest blocks up to ${LESSON_NOTE_MAX_DEPTH} levels deep.`,
-    );
+  const check = checkNoteDoc(input, LESSON_NOTE_MAX_BYTES);
+  if (check.ok) return check.doc;
+  switch (check.problem) {
+    case "too-deep":
+      throw notesInvalid(
+        `Notes can nest blocks up to ${LESSON_NOTE_MAX_DEPTH} levels deep.`,
+      );
+    case "missing":
+      throw notesInvalid("The notes are missing.");
+    case "too-large":
+      throw new AppError(
+        413,
+        "NOTES_TOO_LARGE",
+        "Notes can be up to 1.5 MB. Split them across lessons, or use fewer pictures drawn as SVG.",
+      );
+    case "invalid":
+      throw notesInvalid(
+        "These notes cannot be saved as they are.",
+        check.issues,
+      );
   }
-  if (input === undefined) throw notesInvalid("The notes are missing.");
-  if (noteByteSize(input as LessonNoteDoc) > LESSON_NOTE_MAX_BYTES) {
-    throw new AppError(
-      413,
-      "NOTES_TOO_LARGE",
-      "Notes can be up to 1.5 MB. Split them across lessons, or use fewer pictures drawn as SVG.",
-    );
-  }
-  const parsed = lessonNoteDocSchema.safeParse(input);
-  if (!parsed.success) {
-    const issues = parsed.error.issues.slice(0, 20).map((issue) => ({
-      path: `/${issue.path.map(String).join("/")}`,
-      message: issue.message,
-    }));
-    throw notesInvalid("These notes cannot be saved as they are.", issues);
-  }
-  return parsed.data;
 }
 
 /**

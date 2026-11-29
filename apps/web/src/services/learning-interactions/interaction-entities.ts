@@ -1,12 +1,18 @@
-import type {
-  CreateLearningNoteRequest,
-  CreateLearningReplyRequest,
-  LearningNote,
-  CreateLearningThreadRequest,
-  LearningReply,
-  LearningThreadAttachmentSummary,
-  LearningThread,
+import {
+  LEARNING_NOTE_CONTENT_MAX_LENGTH,
+  type CreateLearningNoteRequest,
+  type CreateLearningReplyRequest,
+  type LearningNote,
+  type CreateLearningThreadRequest,
+  type LearningReply,
+  type LearningThreadAttachmentSummary,
+  type LearningThread,
 } from "@veolms/contracts";
+import {
+  cutText,
+  noteMarkdownDigest,
+  notePlainText,
+} from "@veolms/lesson-notes";
 import {
   createClientEntityId,
   type InteractionAttachment,
@@ -232,11 +238,18 @@ export function createOptimisticLearningNote(
   const now = new Date().toISOString();
   const displayName = context.displayName?.trim() || "You";
   const username = context.username?.trim() || "you";
-  const plainText = payload.content
-    .replace(/<[^>]*>/g, " ")
-    .replace(/[*_`~#>]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  // A note written in the notes editor shows its digest until the server's
+  // copy arrives, as the server stores it.
+  const content = payload.doc
+    ? noteMarkdownDigest(payload.doc, LEARNING_NOTE_CONTENT_MAX_LENGTH)
+    : (payload.content ?? "");
+  const plainText = payload.doc
+    ? cutText(notePlainText(payload.doc), LEARNING_NOTE_CONTENT_MAX_LENGTH)
+    : content
+        .replace(/<[^>]*>/g, " ")
+        .replace(/[*_`~#>]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
 
   return {
     id: clientId,
@@ -251,8 +264,9 @@ export function createOptimisticLearningNote(
     courseId: payload.courseId,
     lessonId: payload.lessonId,
     title: payload.title,
-    content: payload.content,
+    content,
     plainText,
+    doc: payload.doc ?? null,
     visibility: payload.visibility ?? "private",
     tags: [...(payload.tags ?? [])],
     timestampSeconds: payload.timestampSeconds ?? null,

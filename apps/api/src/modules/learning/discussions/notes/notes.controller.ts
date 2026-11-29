@@ -1,16 +1,22 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseExecutor } from "@veolms/database";
 import type {
-  CreateLearningNoteRequest,
+  ImportLearnerNoteImageRequest,
   ListLearningNotesQuery,
-  UpdateLearningNoteRequest,
 } from "@veolms/contracts";
 import { discussionActor } from "../shared/discussion.access.ts";
-import type { NotesService } from "./notes.service.ts";
+import type {
+  CreateNoteInput,
+  NotesService,
+  UpdateNoteInput,
+} from "./notes.service.ts";
+
+/** The body of a new note; `doc` is passed on unchecked, for the service. */
+type CreateNoteBody = Omit<CreateNoteInput, "userId" | "roles">;
 
 export interface NotesController {
   createNote(
-    request: FastifyRequest<{ Body: CreateLearningNoteRequest }>,
+    request: FastifyRequest<{ Body: CreateNoteBody }>,
     reply: FastifyReply,
   ): Promise<void>;
 
@@ -32,13 +38,18 @@ export interface NotesController {
   updateNote(
     request: FastifyRequest<{
       Params: { noteId: string };
-      Body: UpdateLearningNoteRequest;
+      Body: UpdateNoteInput;
     }>,
     reply: FastifyReply,
   ): Promise<void>;
 
   deleteNote(
     request: FastifyRequest<{ Params: { noteId: string } }>,
+    reply: FastifyReply,
+  ): Promise<void>;
+
+  importImage(
+    request: FastifyRequest<{ Body: ImportLearnerNoteImageRequest }>,
     reply: FastifyReply,
   ): Promise<void>;
 }
@@ -120,6 +131,18 @@ export function createNotesController({
 
       await service.deleteNote(database, noteId, discussionActor(user));
       await reply.status(200).send({ message: "Note deleted successfully." });
+    },
+
+    async importImage(request, reply) {
+      const user = request.user!;
+      reply.header("Cache-Control", "private, no-store");
+
+      const picture = await service.importImage(
+        database,
+        discussionActor(user),
+        request.body,
+      );
+      await reply.status(200).send(picture);
     },
   };
 }

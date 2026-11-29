@@ -45,7 +45,7 @@ export const NOTE_TOGGLE_SUMMARY_CLASS =
   "group/toggle-summary flex cursor-pointer list-none items-start gap-1 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) [&::-webkit-details-marker]:hidden";
 
 export function NoteHeadingBlock({ block }: { block: NoteHeadingBlockData }) {
-  const { renderHeadingAction } = useNoteBlocksEnvironment();
+  const { renderHeadingAction, headingIdPrefix } = useNoteBlocksEnvironment();
   const Tag = HEADING_TAG[block.level];
   // The action (copy link) sits beside the heading, not in it: inside, it
   // would become part of the heading's name for a screen reader.
@@ -58,7 +58,7 @@ export function NoteHeadingBlock({ block }: { block: NoteHeadingBlockData }) {
       className={`group/heading flex min-w-0 items-start gap-1.5 ${block.toggle ? "flex-1" : NOTE_HEADING_SPACE[block.level]}`}
     >
       <Tag
-        id={block.id}
+        id={`${headingIdPrefix ?? ""}${block.id}`}
         // Focusable from script only: a heading link moves focus here.
         tabIndex={-1}
         className={`min-w-0 scroll-mt-24 break-words outline-none ${NOTE_HEADING_CLASS[block.level]} ${noteBlockColorClass(block.color)}`}

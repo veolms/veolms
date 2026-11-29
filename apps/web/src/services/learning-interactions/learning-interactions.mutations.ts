@@ -4,6 +4,8 @@ import type {
   CreateLearningNoteRequest,
   CreateLearningReplyRequest,
   CreateLearningThreadRequest,
+  ImportLearnerNoteImageRequest,
+  ImportLearnerNoteImageResponse,
   LockThreadRequest,
   ToggleLikeRequest,
   UpdateLearningNoteRequest,
@@ -558,6 +560,18 @@ export function useUpdateNote(noteId?: string) {
     onError: (_error, _variables, context) => {
       if (context) rollbackOptimisticEdit(queryClient, context);
     },
+  });
+}
+
+/** Brings one picture of a Notion paste into a learner's note. */
+export function useImportNoteImage() {
+  return useMutation<
+    ImportLearnerNoteImageResponse,
+    ApiError,
+    { body: ImportLearnerNoteImageRequest; signal?: AbortSignal }
+  >({
+    mutationFn: ({ body, signal }) =>
+      learningInteractionsService.importNoteImage(body, signal),
   });
 }
 
