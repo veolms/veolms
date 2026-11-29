@@ -3,6 +3,8 @@ import { productName } from "../../routing/routeDescriptors";
 import { useCurrentUser } from "../../services/auth";
 import {
   openGatewayCheckout,
+  PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE,
+  paymentWasRefunded,
   readCheckoutStartError,
   useAwaitPaidOrder,
   useCreateCheckoutOrder,
@@ -105,6 +107,10 @@ export function useCourseUpgradePurchase({
         return;
       }
 
+      // Set when the server took the payment but it bought nothing (the
+      // order had expired): the window closing afterwards is not a
+      // cancellation.
+      let paymentRefunded = false;
       const releaseThisOrder = () =>
         void releaseOrder
           .mutateAsync(order.order.id)
@@ -136,8 +142,17 @@ export function useCourseUpgradePurchase({
           onPaid: async (proof) => {
             endWindow();
             try {
-              await verify.mutateAsync({ orderId: order.order.id, ...proof });
+              const result = await verify.mutateAsync({
+                orderId: order.order.id,
+                ...proof,
+              });
               setBusy(false);
+              if (paymentWasRefunded(result)) {
+                paymentRefunded = true;
+                idempotencyKeyRef.current = null;
+                setError(PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE);
+                return;
+              }
               onUnlocked();
             } catch {
               // Only our confirmation failed; the server still fulfils the
@@ -149,6 +164,7 @@ export function useCourseUpgradePurchase({
             endWindow();
             const confirmation = confirmationRef.current;
             if (confirmation && !confirmation.signal.aborted) return;
+            if (paymentRefunded) return;
             setError(
               "The payment window was closed before the payment was completed. You can try again whenever you are ready.",
             );
@@ -161,6 +177,7 @@ export function useCourseUpgradePurchase({
           },
           onClosedUnanswered: () => {
             endWindow();
+            if (paymentRefunded) return;
             void waitUntilPaid(
               order.order.id,
               "The payment window closed before we heard back from it. If your payment went through, the course unlocks by itself within a few minutes, so please check Purchase History before paying again.",

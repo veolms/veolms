@@ -20,6 +20,20 @@ export type ConfirmedPurchase = "course" | "quiz";
 export const PAYMENT_BEING_CONFIRMED_MESSAGE =
   "Payment received. We are confirming your access — this can take a few minutes. Please do not pay again.";
 
+/**
+ * Whether the server took the payment without it buying anything: the
+ * order had expired by the time the money arrived (or could no longer be
+ * sold as it was), so the payment is being refunded in full. The browser's
+ * confirmation then answers with the order's status, not "paid".
+ */
+export function paymentWasRefunded(result: { orderStatus: string }): boolean {
+  return result.orderStatus !== "paid";
+}
+
+/** Shown when the payment arrived for an order that had already expired. */
+export const PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE =
+  "This order had expired before your payment reached us, so nothing was bought. Your payment is being refunded in full. You can buy again whenever you are ready.";
+
 /** Shown when the wait ran out before the order was marked paid. */
 export function paymentConfirmationDelayedMessage(
   purchase: ConfirmedPurchase,

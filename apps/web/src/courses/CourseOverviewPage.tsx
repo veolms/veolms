@@ -80,6 +80,8 @@ import { trackAnalyticsEvent } from "../lib/analytics-track";
 import {
   readCheckoutStartError,
   openGatewayCheckout,
+  PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE,
+  paymentWasRefunded,
   type StopGatewayCheckout,
   useCheckoutPreview,
   useAwaitPaidOrder,
@@ -843,6 +845,10 @@ function CoursePurchaseSection({
       // the closed window's time runs out. The button waits for that
       // answer, so a quick second click does not race it. A payment the
       // gateway may still take keeps its order.
+      // Set when the server took the payment but it bought nothing (the
+      // order had expired): the window closing afterwards is not a
+      // cancellation, and the order is not let go a second time.
+      let paymentRefunded = false;
       const releaseThisOrder = () =>
         void releaseOrder
           .mutateAsync(order.order.id)
@@ -877,7 +883,18 @@ function CoursePurchaseSection({
               outcome: "paid",
             });
             try {
-              await verify.mutateAsync({ orderId: order.order.id, ...proof });
+              const result = await verify.mutateAsync({
+                orderId: order.order.id,
+                ...proof,
+              });
+              if (paymentWasRefunded(result)) {
+                paymentRefunded = true;
+                checkoutIntentRef.current = null;
+                setIsPaymentBusy(false);
+                setPaymentNotice(null);
+                setPaymentError(PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE);
+                return;
+              }
               trackPaidEnrollment(order.order.id);
               setIsPaymentBusy(false);
               onNavigatePage?.(
@@ -896,6 +913,7 @@ function CoursePurchaseSection({
             // closing its own window afterwards is not a cancellation.
             const confirmation = paymentConfirmationRef.current;
             if (confirmation && !confirmation.signal.aborted) return;
+            if (paymentRefunded) return;
             trackAnalyticsEvent("payment_result", {
               courseId: course.id,
               orderId: order.order.id,
@@ -917,8 +935,9 @@ function CoursePurchaseSection({
             setPaymentError(message);
             releaseThisOrder();
           },
-          onClosedUnanswered: () =>
-            void followUpUnansweredClose(order.order.id),
+          onClosedUnanswered: () => {
+            if (!paymentRefunded) void followUpUnansweredClose(order.order.id);
+          },
         },
       );
       trackAnalyticsEvent("checkout_step", {
