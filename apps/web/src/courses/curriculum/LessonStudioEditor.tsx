@@ -1,6 +1,7 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
+import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { CloudArrowUpIcon as CloudArrowUp } from "@phosphor-icons/react/CloudArrowUp";
@@ -110,6 +111,8 @@ export interface LessonStudioEditorProps {
   quizSection?: ReactNode;
   /** The lecture's coding practice questions (a tab next to Quiz). */
   practiceSection?: ReactNode;
+  /** The lecture's notes for learners (a tab next to Quiz and Practice). */
+  notesSection?: ReactNode;
   resourcesSection?: ReactNode;
   hideHeader?: boolean;
   playbackSuspended?: boolean;
@@ -170,6 +173,7 @@ export const LessonStudioEditor = forwardRef<
     descriptionSection,
     quizSection,
     practiceSection,
+    notesSection,
     resourcesSection,
     hideHeader = false,
     playbackSuspended = false,
@@ -208,8 +212,14 @@ export const LessonStudioEditor = forwardRef<
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [isResourceDragOver, setIsResourceDragOver] = useState(false);
   const [activeContentTab, setActiveContentTab] = useState<
-    "resources" | "description" | "quiz" | "practice"
+    "resources" | "description" | "quiz" | "practice" | "notes"
   >("resources");
+  // The notes stay open once opened, so moving to another tab and back
+  // keeps what is being written.
+  const [notesOpened, setNotesOpened] = useState(false);
+  useEffect(() => {
+    if (activeContentTab === "notes") setNotesOpened(true);
+  }, [activeContentTab]);
 
   const resourceFileInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -798,6 +808,21 @@ export const LessonStudioEditor = forwardRef<
               <span>Practice</span>
             </button>
           )}
+
+          {notesSection && (
+            <button
+              type="button"
+              onClick={() => setActiveContentTab("notes")}
+              className={`flex items-center gap-1.5 !rounded-none border-b-2 px-3.5 py-2.5 text-[0.80rem] sm:text-[0.82rem] font-bold cursor-pointer transition-colors ${
+                activeContentTab === "notes"
+                  ? "border-(--accent) text-(--accent)"
+                  : "border-transparent text-(--muted) hover:text-(--text)"
+              }`}
+            >
+              <Notepad size={15} weight="bold" />
+              <span>Notes</span>
+            </button>
+          )}
         </div>
 
         <div className="w-full p-4">
@@ -805,6 +830,9 @@ export const LessonStudioEditor = forwardRef<
           {activeContentTab === "description" && descriptionSection}
           {activeContentTab === "quiz" && quizSection}
           {activeContentTab === "practice" && practiceSection}
+          {notesSection && (activeContentTab === "notes" || notesOpened) ? (
+            <div hidden={activeContentTab !== "notes"}>{notesSection}</div>
+          ) : null}
         </div>
       </ElevatedCard>
     </div>

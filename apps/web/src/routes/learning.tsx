@@ -40,10 +40,12 @@ import {
 // placeholder, then drew it again.
 import { LearningWorkspace } from "../learning/LearningWorkspace";
 import {
+  type CoursePlayerView,
   getCoursePlayerNote,
   getCoursePlayerPath,
   getCoursePlayerThread,
   getCoursePlayerThreadLink,
+  getCoursePlayerView,
   getStoredCourseLessonId,
   migrateCoursePlayerSessionKey,
   upsertCoursePlayerSessionFromRoute,
@@ -211,7 +213,8 @@ export default function LearningRoute() {
     (threadDeepLinkId || noteDeepLinkId) && targetLessonUuid
       ? targetLessonUuid
       : null;
-  const isQuizViewRequested = searchParams.get("view") === "quiz";
+  // The quiz (`?view=quiz`) or the notes (`?view=notes`) in the video's place.
+  const requestedLessonView = getCoursePlayerView(location.search);
   const hasDiscussionReturnPath = isDiscussionsReturnPath(playerReturnPath);
 
   const canonicalCourseSlug = courseOverview?.course.slug;
@@ -344,10 +347,11 @@ export default function LearningRoute() {
         )
       : playerReturnPath;
     if (currentPath !== nextPath) {
-      void navigate(keepLoginDialogOpen(location.search, nextPath), {
-        replace: true,
-        state: withKeepScroll(location.state),
-      });
+      // A heading of the notes (`#<heading id>`) stays in the address.
+      void navigate(
+        `${keepLoginDialogOpen(location.search, nextPath)}${location.hash}`,
+        { replace: true, state: withKeepScroll(location.state) },
+      );
     }
   }, [
     courseSlug,
@@ -356,6 +360,7 @@ export default function LearningRoute() {
     hasDiscussionDeepLink,
     isLessonUuidResolutionPending,
     lessonId,
+    location.hash,
     location.pathname,
     location.search,
     navigate,
@@ -379,19 +384,21 @@ export default function LearningRoute() {
       threadId,
       ...getCoursePlayerThreadLink(location.search),
       noteId: noteDeepLinkId,
-      view: isQuizViewRequested ? "quiz" : undefined,
+      view: requestedLessonView,
     });
-    void navigate(keepLoginDialogOpen(location.search, nextPath), {
-      replace: true,
-      state: withKeepScroll(location.state),
-    });
+    // A heading of the notes (`#<heading id>`) stays in the address.
+    void navigate(
+      `${keepLoginDialogOpen(location.search, nextPath)}${location.hash}`,
+      { replace: true, state: withKeepScroll(location.state) },
+    );
   }, [
     canonicalCourseSlug,
     courseSlug,
     hasDiscussionDeepLink,
-    isQuizViewRequested,
+    requestedLessonView,
     isLessonUuidResolutionPending,
     lessonId,
+    location.hash,
     location.search,
     navigate,
     noteDeepLinkId,
@@ -399,7 +406,7 @@ export default function LearningRoute() {
   ]);
 
   const selectLesson = useCallback(
-    (nextLessonId: number, view?: "video" | "quiz") => {
+    (nextLessonId: number, view?: CoursePlayerView) => {
       if (!courseSlug) return;
       const isSameLesson = nextLessonId === lessonId;
       const noteId = isSameLesson ? getCoursePlayerNote(location.search) : null;
@@ -489,7 +496,7 @@ export default function LearningRoute() {
         courseSlug={courseSlug}
         userId={learnerId}
         lessonId={lessonId}
-        initialLessonView={isQuizViewRequested ? "quiz" : "video"}
+        initialLessonView={requestedLessonView ?? "video"}
         mobileBottomNavigation={mobileBottomNavigation}
         mobileBottomNavigationHidden={mobileBottomNavigationHidden}
         onSelectLesson={selectLesson}

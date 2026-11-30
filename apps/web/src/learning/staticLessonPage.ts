@@ -97,6 +97,26 @@ export function openingDiscussionKind(
   return kinds.length === 1 ? kinds[0]! : "all";
 }
 
+/**
+ * A lesson's discussions with each note's document left out (its Markdown
+ * digest stays), for building the lesson page: a document can be up to
+ * 500 KB, and it would be in every visitor's first load of the page. Such
+ * a note shows its digest until the page's own request for its
+ * discussions, made at once, brings the document.
+ */
+export function withoutNoteDocs(
+  page: LessonDiscussionsListResponse,
+): LessonDiscussionsListResponse {
+  return {
+    ...page,
+    items: page.items.map((item) =>
+      item.sourceType === "note" && item.note.doc !== null
+        ? { ...item, note: { ...item.note, doc: null } }
+        : item,
+    ),
+  };
+}
+
 export function toLessonPageSeed(
   curriculum: CoursePublicCurriculum,
   lessonNumber: number,

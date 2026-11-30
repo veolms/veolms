@@ -1,15 +1,21 @@
 import crypto from "node:crypto";
+import { Readable } from "node:stream";
 import type { Database, DatabaseExecutor } from "@veolms/database";
 import type { Transaction } from "kysely";
 import type {
   CourseNotesOverviewResponse,
-  CreateLearningNoteRequest,
+  ImportLearnerNoteImageRequest,
+  ImportLearnerNoteImageResponse,
   LearningNote,
   LearningNotesListResponse,
+  LearningThreadAttachmentSummary,
+  LessonNoteDoc,
   LessonNotesOverviewItem,
   ListLearningNotesQuery,
   UpdateLearningNoteRequest,
 } from "@veolms/contracts";
+import { LEARNING_NOTE_MAX_ATTACHMENTS } from "@veolms/contracts";
+import { noteMediaIds } from "@veolms/lesson-notes";
 import type { S3StorageService } from "@veolms/storage";
 import { httpError } from "../../../../lib/errors.ts";
 import { hasAcademyPermission } from "../../../authorization/index.ts";
@@ -33,13 +39,66 @@ import {
 import { getAttachmentDimensionFields } from "../shared/discussion-attachment-metadata.ts";
 import { getCdnDeliveryUrl } from "../../../../services/cdn-delivery.ts";
 import { createDiscussionRepository } from "../shared/discussion.repository.ts";
+import type { AttachmentsService } from "../attachments/attachments.service.ts";
 import type {
   NoteAttachmentRow,
   NoteRow,
   NotesRepository,
 } from "./notes.repository.ts";
+import {
+  noteDocColumns,
+  noteEmptyError,
+  parseLearnerNoteDoc,
+} from "./note-doc.ts";
+import { importLearnerNoteImage } from "./notes.image-import.ts";
 
 type NoteAttachmentItem = NoteAttachmentRow;
+
+/**
+ * A new note: Markdown `content`, or a `doc` written in the notes editor
+ * (the route lets exactly one through). `doc` is as the client sent it;
+ * the service checks it.
+ */
+export interface CreateNoteInput {
+  userId: string;
+  roles: readonly string[];
+  courseId: string;
+  lessonId: string;
+  title?: string;
+  content?: string;
+  doc?: unknown;
+  timestampSeconds?: number | null;
+  visibility?: "public" | "unlisted" | "private";
+  tags?: string[];
+  attachmentIds?: string[];
+}
+
+/** A note's change; `doc` is as the client sent it, checked by the service. */
+export type UpdateNoteInput = Omit<UpdateLearningNoteRequest, "doc"> & {
+  doc?: unknown;
+};
+
+/** A note written in the notes editor: its document and what is kept beside it. */
+function writtenDoc(input: unknown): {
+  doc: LessonNoteDoc;
+  content: string;
+  plainText: string;
+  pictureIds: string[];
+} {
+  const doc = parseLearnerNoteDoc(input);
+  return { doc, ...noteDocColumns(doc) };
+}
+
+/** A note written in Markdown, stored as it always was. */
+function writtenMarkdown(content: string | undefined): {
+  doc: null;
+  content: string;
+  plainText: string;
+} {
+  // The route lets no note through without content or a document.
+  if (content === undefined) throw noteEmptyError();
+  return { doc: null, content, plainText: extractPlainText(content) };
+}
 
 // Links caller-owned, ready attachments to a note in two batched queries
 // (one lookup + one update) instead of one round trip per attachment id.
@@ -71,21 +130,69 @@ async function linkOwnedAttachments(
   await notesRepo.linkAttachmentsToNote(trx, validIds, noteId);
 }
 
+const NOTE_PICTURE_MIME_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+];
+
+function tooManyPicturesError() {
+  return httpError(
+    400,
+    "NOTE_TOO_MANY_PICTURES",
+    `A note can hold ${LEARNING_NOTE_MAX_ATTACHMENTS} pictures and files.`,
+  );
+}
+
+// Links the raster pictures a note's document names. Each must be the
+// learner's own, ready, still unlinked image upload; `keepIds` (pictures the
+// note already holds) are accepted as they are, whatever their status now.
+// One bad picture throws, which rolls the whole write back.
+async function linkNotePictures(
+  notesRepo: NotesRepository,
+  trx: Transaction<Database>,
+  input: {
+    pictureIds: readonly string[];
+    keepIds: ReadonlySet<string>;
+    ownerId: string;
+    noteId: string;
+  },
+): Promise<void> {
+  const newIds = [...new Set(input.pictureIds)].filter(
+    (id) => !input.keepIds.has(id),
+  );
+  if (newIds.length === 0) return;
+
+  const candidates = new Map(
+    (await notesRepo.listAttachmentLinkCandidates(trx, newIds)).map((a) => [
+      a.id,
+      a,
+    ]),
+  );
+  for (const id of newIds) {
+    const a = candidates.get(id);
+    if (
+      !a ||
+      a.owner_id !== input.ownerId ||
+      a.status !== "ready" ||
+      !NOTE_PICTURE_MIME_TYPES.includes(a.mime_type) ||
+      a.target_id !== null
+    ) {
+      throw httpError(
+        400,
+        "NOTE_PICTURE_INVALID",
+        "A picture in this note is not one you added. Paste it again.",
+      );
+    }
+  }
+  await notesRepo.linkAttachmentsToNote(trx, newIds, input.noteId);
+}
+
 export interface NotesService {
   createNote(
     db: DatabaseExecutor,
-    input: {
-      userId: string;
-      roles: readonly string[];
-      courseId: string;
-      lessonId: string;
-      title?: string;
-      content: string;
-      timestampSeconds?: number | null;
-      visibility?: "public" | "unlisted" | "private";
-      tags?: string[];
-      attachmentIds?: string[];
-    },
+    input: CreateNoteInput,
   ): Promise<LearningNote>;
 
   getNote(
@@ -126,7 +233,7 @@ export interface NotesService {
     db: DatabaseExecutor,
     noteId: string,
     actor: DiscussionActor,
-    updates: UpdateLearningNoteRequest,
+    updates: UpdateNoteInput,
   ): Promise<LearningNote>;
 
   deleteNote(
@@ -134,15 +241,85 @@ export interface NotesService {
     noteId: string,
     actor: DiscussionActor,
   ): Promise<void>;
+
+  /**
+   * A picture of a Notion paste into a note, for a learner who may write
+   * notes in the lesson (refused before anything is fetched otherwise):
+   * SVG as text, any other picture stored as the learner's upload through
+   * the discussion uploads (their quota, storage space and file types).
+   */
+  importImage(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    input: ImportLearnerNoteImageRequest,
+  ): Promise<ImportLearnerNoteImageResponse>;
+}
+
+/** What only `importImage` uses; the lesson feed's notes service has none. */
+export interface NotesServiceDeps {
+  attachments?: Pick<AttachmentsService, "processUpload">;
+  /** Replaced in tests; the network otherwise. */
+  fetch?: typeof fetch;
 }
 
 export function createNotesService(
   notesRepo: NotesRepository,
   storage?: S3StorageService,
+  deps: NotesServiceDeps = {},
 ): NotesService {
   const courseAccess = createDiscussionAccess();
   const outbox = createDiscussionOutbox();
   const discussionRepo = createDiscussionRepository();
+
+  /** An attachment as a note response shows it, its address signed. */
+  function presentNoteAttachment(
+    row: NoteAttachmentRow,
+  ): LearningThreadAttachmentSummary {
+    return {
+      id: row.id,
+      kind: row.kind,
+      fileName: row.file_name,
+      fileUrl: storage
+        ? getCdnDeliveryUrl(storage, row.storage_key).url
+        : row.file_url,
+      mimeType: row.mime_type,
+      fileSize: Number(row.file_size || 0),
+      ...getAttachmentDimensionFields(row.metadata),
+    };
+  }
+
+  /**
+   * The caller may write notes in this lesson: the course exists, they take
+   * part in it and may open it, it has notes turned on, and the lesson is
+   * one of its live lessons.
+   */
+  async function assertCanWriteNoteIn(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    courseId: string,
+    lessonId: string,
+  ): Promise<void> {
+    const course = await discussionRepo.findCourseId(db, courseId);
+
+    if (!course) {
+      throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
+    }
+
+    await courseAccess.assertCanParticipateInCourse(db, actor, courseId);
+    await courseAccess.assertCanAccessCourse(db, actor, courseId);
+    await courseAccess.assertNotesEnabled(db, courseId);
+
+    // Not under a lesson that has been removed (see threads.service.ts).
+    const lesson = await discussionRepo.findActiveLessonCourseId(db, lessonId);
+
+    if (!lesson || lesson.course_id !== courseId) {
+      throw httpError(
+        400,
+        "INVALID_LESSON",
+        "Lesson does not belong to this course",
+      );
+    }
+  }
 
   function mapNoteRow(
     row: NoteRow,
@@ -164,6 +341,7 @@ export function createNotesService(
       title: row.title ?? null,
       content: row.content,
       plainText: row.plainText,
+      doc: row.doc,
       visibility: row.visibility || "private",
       tags: row.tags || [],
       likesCount: Number(row.likesCount || 0),
@@ -171,17 +349,7 @@ export function createNotesService(
       isLiked,
       isBookmarked,
       isOwn,
-      attachments: attachments.map((a) => ({
-        id: a.id,
-        kind: a.kind,
-        fileName: a.file_name,
-        fileUrl: storage
-          ? getCdnDeliveryUrl(storage, a.storage_key).url
-          : a.file_url,
-        mimeType: a.mime_type,
-        fileSize: Number(a.file_size || 0),
-        ...getAttachmentDimensionFields(a.metadata),
-      })),
+      attachments: attachments.map(presentNoteAttachment),
       createdAt:
         row.createdAt instanceof Date
           ? row.createdAt.toISOString()
@@ -247,40 +415,14 @@ export function createNotesService(
       const academyId = await resolveAcademyId(db);
 
       // Validate course and lesson hierarchy
-      const course = await discussionRepo.findCourseId(db, input.courseId);
-
-      if (!course) {
-        throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
-      }
-
-      await courseAccess.assertCanParticipateInCourse(
+      await assertCanWriteNoteIn(
         db,
         { userId: input.userId, roles: input.roles },
         input.courseId,
-      );
-      await courseAccess.assertCanAccessCourse(
-        db,
-        { userId: input.userId, roles: input.roles },
-        input.courseId,
-      );
-      await courseAccess.assertNotesEnabled(db, input.courseId);
-
-      // Not under a lesson that has been removed (see threads.service.ts).
-      const lesson = await discussionRepo.findActiveLessonCourseId(
-        db,
         input.lessonId,
       );
 
-      if (!lesson || lesson.course_id !== input.courseId) {
-        throw httpError(
-          400,
-          "INVALID_LESSON",
-          "Lesson does not belong to this course",
-        );
-      }
-
       const id = crypto.randomUUID();
-      const plainText = extractPlainText(input.content);
       const visibility = input.visibility ?? "private";
       // A shared note is posted to the course like a comment, so a learner
       // suspended from commenting cannot share one. Private notes are their
@@ -294,6 +436,20 @@ export function createNotesService(
         );
       }
 
+      // A document is checked only once the caller may write here. Its
+      // Markdown digest is the note's content, so mentions are read from it.
+      const written =
+        input.doc !== undefined
+          ? writtenDoc(input.doc)
+          : writtenMarkdown(input.content);
+      const pictureIds = "pictureIds" in written ? written.pictureIds : [];
+      if (
+        new Set([...pictureIds, ...(input.attachmentIds ?? [])]).size >
+        LEARNING_NOTE_MAX_ATTACHMENTS
+      ) {
+        throw tooManyPicturesError();
+      }
+
       return withWriteTransaction(db, async (trx) => {
         await notesRepo.createNote(trx, {
           id,
@@ -303,10 +459,18 @@ export function createNotesService(
           lessonId: input.lessonId,
           timestampSeconds: input.timestampSeconds ?? null,
           title: input.title || null,
-          content: input.content,
-          plainText,
+          content: written.content,
+          plainText: written.plainText,
+          doc: written.doc,
           tags: input.tags || [],
           visibility,
+        });
+
+        await linkNotePictures(notesRepo, trx, {
+          pictureIds,
+          keepIds: new Set(),
+          ownerId: input.userId,
+          noteId: id,
         });
 
         if (visibility !== "private") {
@@ -314,10 +478,10 @@ export function createNotesService(
             sourceType: "note",
             sourceId: id,
             actorUserId: input.userId,
-            content: input.content,
+            content: written.content,
             courseId: input.courseId,
             lessonId: input.lessonId,
-            plainText,
+            plainText: written.plainText,
           });
         }
 
@@ -534,10 +698,69 @@ export function createNotesService(
         }
       }
 
+      // A note stays in the format it was written in: old Markdown notes
+      // are never turned into documents, nor documents back into Markdown.
+      if (updates.doc !== undefined && !note.hasDoc) {
+        throw httpError(
+          409,
+          "NOTE_FORMAT_MISMATCH",
+          "This note was written in Markdown and stays Markdown.",
+        );
+      }
+      if (updates.content !== undefined && note.hasDoc) {
+        throw httpError(
+          409,
+          "NOTE_FORMAT_MISMATCH",
+          "This note was written in the notes editor; send its document.",
+        );
+      }
+      const { pictureIds = [], ...written } =
+        updates.doc !== undefined ? writtenDoc(updates.doc) : {};
+
+      const addsFiles = (updates.attachmentIds?.length ?? 0) > 0;
       return withWriteTransaction(db, async (trx) => {
+        if (updates.doc !== undefined || addsFiles) {
+          // The row stays locked until this edit is saved: a second edit
+          // of the note waits, then reads the pictures this one left.
+          const previous = await notesRepo.lockNoteDoc(trx, noteId);
+          // Pictures the note already holds stay, whatever their status
+          // now; those the edit no longer names are let go.
+          const keepIds = new Set(
+            previous?.doc ? noteMediaIds(previous.doc) : [],
+          );
+          const removed =
+            updates.doc !== undefined
+              ? [...keepIds].filter((id) => !pictureIds.includes(id))
+              : [];
+          const linked = await notesRepo.listReadyNoteAttachments(trx, noteId);
+          const counted = new Set([
+            ...linked.map((a) => a.id).filter((id) => !removed.includes(id)),
+            ...pictureIds,
+            ...(updates.attachmentIds ?? []),
+          ]);
+          if (counted.size > LEARNING_NOTE_MAX_ATTACHMENTS) {
+            throw tooManyPicturesError();
+          }
+          if (updates.doc !== undefined) {
+            await notesRepo.unlinkAttachmentsFromNote(trx, removed, noteId);
+            await linkNotePictures(notesRepo, trx, {
+              pictureIds,
+              keepIds,
+              ownerId: actor.userId,
+              noteId,
+            });
+          }
+        }
+
         await notesRepo.updateNote(trx, noteId, {
-          ...updates,
+          title: updates.title,
+          content: updates.content,
+          timestampSeconds: updates.timestampSeconds,
+          visibility: updates.visibility,
+          tags: updates.tags,
           ...(plainText !== undefined ? { plainText } : {}),
+          // The document, with its digest as content and its words.
+          ...written,
         });
 
         // Read the saved note once: it supplies the content for the mention
@@ -552,6 +775,7 @@ export function createNotesService(
           await discussionRepo.deleteMentionsBySource(trx, "note", noteId);
         } else if (
           updates.content !== undefined ||
+          updates.doc !== undefined ||
           note.visibility === "private"
         ) {
           await syncMentionsAndNotify(trx, outbox, {
@@ -605,6 +829,42 @@ export function createNotesService(
       }
       await courseAccess.assertCanParticipateInCourse(db, actor, note.courseId);
       await notesRepo.deleteNote(db, noteId);
+    },
+
+    async importImage(db, actor, input) {
+      const { attachments } = deps;
+      if (!attachments) {
+        throw new Error("This notes service cannot store uploads.");
+      }
+      // Before anything is fetched: a learner who may not write notes here
+      // never makes the server reach Notion.
+      await assertCanWriteNoteIn(db, actor, input.courseId, input.lessonId);
+
+      return importLearnerNoteImage(input, {
+        fetch: deps.fetch ?? globalThis.fetch,
+        storeAttachment: async (image) => {
+          const uploaded = await attachments.processUpload(
+            db,
+            actor,
+            { courseId: input.courseId, lessonId: input.lessonId },
+            {
+              filename: image.filename,
+              mimetype: image.contentType,
+              stream: Readable.from([image.bytes]),
+              isTruncated: () => false,
+            },
+          );
+          const row = await notesRepo.findReadyAttachment(db, uploaded.id);
+          if (!row) {
+            throw httpError(
+              500,
+              "UPLOAD_FAILED",
+              "Failed to retrieve the stored picture",
+            );
+          }
+          return presentNoteAttachment(row);
+        },
+      });
     },
   };
 }

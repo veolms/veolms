@@ -25,11 +25,29 @@ import {
 } from "../workspaceConstants";
 import { safeResumeVideo } from "../workspaceDom";
 import { getVideoPlaybackBootstrap } from "../../videoPlaybackBootstrap";
+import type { CoursePlayerView } from "../../coursePlayerNavigation";
+
+/**
+ * Puts `?view=notes` in the address without a navigation, as the quiz does
+ * with `?view=quiz`. A heading of the notes (`#id`) is kept when the notes
+ * were already shown, and dropped otherwise.
+ */
+function writeNotesViewToUrl() {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("view") !== "notes") url.hash = "";
+  url.searchParams.set("view", "notes");
+  window.history.replaceState(
+    null,
+    "",
+    `${url.pathname}${url.search}${url.hash}`,
+  );
+}
 
 export interface UseLessonNavigationArgs {
   lessonId: number;
   courseSlug: string | undefined;
-  onSelectLesson: (lessonId: number, view?: "video" | "quiz") => void;
+  onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
   selectedLesson: number;
   setSelectedLesson: Dispatch<SetStateAction<number>>;
   pendingLessonSelectionRef: RefObject<number | null>;
@@ -42,7 +60,7 @@ export interface UseLessonNavigationArgs {
   playerWrapRef: RefObject<HTMLDivElement | null>;
   curriculumLessonsById: Map<number, Lesson>;
   firstCurriculumLessonId: number | undefined;
-  setActiveLessonView: Dispatch<SetStateAction<"video" | "quiz">>;
+  setActiveLessonView: Dispatch<SetStateAction<CoursePlayerView>>;
   hasLessonQuiz: (lessonNumber: number) => boolean;
   lessonStagePlan: LessonStagePlan;
   recordProgress: (lessonNumber: number, progressPercent: number) => void;
@@ -60,8 +78,13 @@ export interface UseLessonNavigationResult {
     width: number;
   } | null;
   resumeLessonVideoPlayback: () => void;
-  selectLesson: (lessonNumber: number, view?: "video" | "quiz") => void;
+  selectLesson: (lessonNumber: number, view?: CoursePlayerView) => void;
   handleOpenLessonQuiz: (lessonNumber: number) => void;
+  /**
+   * Shows a lesson's notes in the video's place (`?view=notes`), from any
+   * path: the lesson card's menu, a link.
+   */
+  handleOpenLessonNotes: (lessonNumber: number) => void;
   updateAutoplayEnabled: (enabled: boolean) => void;
   goToPreviousLesson: () => void;
   goToNextLesson: () => void;
@@ -176,6 +199,8 @@ export function useLessonNavigation({
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       if (url.searchParams.has("view")) {
+        // A heading of the notes means nothing once the video is back.
+        if (url.searchParams.get("view") === "notes") url.hash = "";
         url.searchParams.delete("view");
         window.history.replaceState(
           null,
@@ -194,12 +219,15 @@ export function useLessonNavigation({
   }, [setActiveLessonView, setAutoPlayOnLessonChange]);
 
   const selectLesson = useCallback(
-    (lessonNumber: number, view?: "video" | "quiz") => {
+    (lessonNumber: number, view?: CoursePlayerView) => {
       const targetLesson = curriculumLessonsById.get(lessonNumber);
       const isTargetDedicatedQuiz = targetLesson?.[5] === "quiz";
       const targetHasQuiz = hasLessonQuiz(lessonNumber);
 
-      if (
+      if (view === "notes") {
+        setActiveLessonView("notes");
+        writeNotesViewToUrl();
+      } else if (
         view === "quiz" ||
         (view === undefined && isTargetDedicatedQuiz && targetHasQuiz)
       ) {
@@ -264,6 +292,30 @@ export function useLessonNavigation({
       }
       if (lessonNumber !== selectedLesson) {
         selectLesson(lessonNumber, "quiz");
+      }
+      if (phoneLessonDrawer && lessonDrawer) {
+        setLessonDrawer(false);
+      }
+    },
+    [
+      lessonDrawer,
+      phoneLessonDrawer,
+      selectLesson,
+      selectedLesson,
+      setActiveLessonView,
+      setLessonDrawer,
+    ],
+  );
+
+  const handleOpenLessonNotes = useCallback(
+    (lessonNumber: number) => {
+      // As the quiz: the notes open outside the player, which must not stay
+      // full screen over them.
+      leavePlayerFullscreen();
+      setActiveLessonView("notes");
+      writeNotesViewToUrl();
+      if (lessonNumber !== selectedLesson) {
+        selectLesson(lessonNumber, "notes");
       }
       if (phoneLessonDrawer && lessonDrawer) {
         setLessonDrawer(false);
@@ -383,6 +435,7 @@ export function useLessonNavigation({
     resumeLessonVideoPlayback,
     selectLesson,
     handleOpenLessonQuiz,
+    handleOpenLessonNotes,
     updateAutoplayEnabled,
     goToPreviousLesson,
     goToNextLesson,

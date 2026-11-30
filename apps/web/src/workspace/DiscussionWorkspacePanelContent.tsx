@@ -50,6 +50,11 @@ import { useCommentTapGestures } from "../learning/useCommentTapGestures";
 import { useCapabilities } from "../services/authorization";
 import { useReplyHeartMutation } from "../services/learning-interactions/thread-marks";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
+import type { NoteDocBodyProps } from "../learning/note-doc/NoteDocBody";
+import { NoteDocBodyLazy } from "../learning/note-doc/NoteDocBodyLazy";
+import { NoteDocEditorLazy } from "../learning/note-doc/NoteDocEditorLazy";
+import { createNoteDocDraft } from "../learning/note-doc/noteDocDraft";
+import { attachmentsBesidesPictures } from "../learning/note-doc/notePictures";
 
 /** The thread's replies as the replies query keeps them. */
 type RepliesPages = InfiniteData<{ replies: LearningReply[] }>;
@@ -82,10 +87,13 @@ function PostBody({
   content,
   label,
   size = "base",
+  note,
 }: {
   content: string;
   label: string;
   size?: "base" | "sm";
+  /** A note written in the notes editor: drawn from its document. */
+  note?: Pick<NoteDocBodyProps, "doc" | "attachments" | "headingIdPrefix">;
 }) {
   const [textScale] = useDiscussionTextScale();
   // The post: marked important, as the renderer's own size (14px on phones, 15px wider)
@@ -95,20 +103,28 @@ function PostBody({
     size === "base"
       ? "text-[0.9375rem]! leading-relaxed"
       : "text-[0.9375rem] leading-relaxed";
+  const markdown = (
+    <DiscussionMarkdown
+      content={{
+        format: "markdown",
+        markdown: content,
+        plainText: content,
+      }}
+      label={label}
+      className={`max-w-none wrap-anywhere text-(--text) ${textClass}`}
+    />
+  );
   return (
     // The viewer's text size ("Aa" beside the author) scales the post as a
     // whole: text, line height and what is embedded in it, such as a link
     // preview, keep their proportions.
     <div style={textScale === 1 ? undefined : { zoom: textScale }}>
-      <DiscussionMarkdown
-        content={{
-          format: "markdown",
-          markdown: content,
-          plainText: content,
-        }}
-        label={label}
-        className={`max-w-none wrap-anywhere text-(--text) ${textClass}`}
-      />
+      {note ? (
+        // `content` is the note's digest, shown while the reader loads.
+        <NoteDocBodyLazy {...note} label={label} fallback={markdown} />
+      ) : (
+        markdown
+      )}
     </div>
   );
 }
@@ -117,6 +133,47 @@ interface PanelEditHandlers {
   saving: boolean;
   onCancel: () => void;
   onSave: (content: string) => void;
+  /** A note written in the notes editor: its document and its pictures. */
+  onSaveDoc: (draft: DiscussionDraft) => void;
+}
+
+const PANEL_EDIT_FRAME =
+  "flex flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-(--surface)";
+
+/** Cancel and Save, under the text being edited. */
+function PanelEditFooter({
+  saving,
+  canSave,
+  onCancel,
+  onSave,
+}: {
+  saving: boolean;
+  canSave: boolean;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-end gap-1.5 border-t ${LINE} px-2 py-2`}
+    >
+      <button
+        type="button"
+        onClick={onCancel}
+        disabled={saving}
+        className="inline-flex h-8 items-center rounded-lg px-3 text-[0.8125rem] font-semibold text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={onSave}
+        disabled={!canSave || saving}
+        className="inline-flex h-8 items-center rounded-lg bg-(--accent) px-3.5 text-[0.8125rem] font-bold text-(--on-accent) transition-opacity disabled:opacity-40"
+      >
+        {saving ? "Saving…" : "Save"}
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -130,7 +187,7 @@ function PanelEditForm({
   saving,
   onCancel,
   onSave,
-}: PanelEditHandlers & {
+}: Omit<PanelEditHandlers, "onSaveDoc"> & {
   documentId: string;
   initialContent: string;
   label: string;
@@ -156,10 +213,7 @@ function PanelEditForm({
   };
 
   return (
-    <div
-      onKeyDownCapture={onKeyDownCapture}
-      className="flex flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-(--surface)"
-    >
+    <div onKeyDownCapture={onKeyDownCapture} className={PANEL_EDIT_FRAME}>
       <DiscussionEditor
         documentId={documentId}
         value={draft}
@@ -172,26 +226,96 @@ function PanelEditForm({
         mentionsEnabled
         onChange={setDraft}
       />
-      <div
-        className={`flex items-center justify-end gap-1.5 border-t ${LINE} px-2 py-2`}
-      >
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={saving}
-          className="inline-flex h-8 items-center rounded-lg px-3 text-[0.8125rem] font-semibold text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={save}
-          disabled={!hasDiscussionDraftContent(draft) || saving}
-          className="inline-flex h-8 items-center rounded-lg bg-(--accent) px-3.5 text-[0.8125rem] font-bold text-(--on-accent) transition-opacity disabled:opacity-40"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
+      <PanelEditFooter
+        saving={saving}
+        canSave={hasDiscussionDraftContent(draft)}
+        onCancel={onCancel}
+        onSave={save}
+      />
+    </div>
+  );
+}
+
+/**
+ * A note written in the notes editor, in that editor, in place of its text:
+ * the same frame and keys as `PanelEditForm`, except that a key pressed in
+ * one of the toolbar's menus is the menu's. The save carries the document
+ * and the pictures it draws.
+ */
+function PanelNoteDocEditForm({
+  courseId,
+  lessonId,
+  initialDraft,
+  label,
+  saving,
+  onCancel,
+  onSaveDoc,
+}: Pick<PanelEditHandlers, "saving" | "onCancel" | "onSaveDoc"> & {
+  courseId: string;
+  lessonId: string;
+  initialDraft: DiscussionDraft;
+  label: string;
+}) {
+  // The draft the edit started from; it stays the draft until the editor
+  // reports a change.
+  const [startDraft] = useState(initialDraft);
+  const [draft, setDraft] = useState<DiscussionDraft>(startDraft);
+  const [busy, setBusy] = useState(false);
+  // The document as the editor first held it. A change is told from that,
+  // not from the digest, which carries no colour, layout or picture swap,
+  // and not from the stored note, which the editor may write a little
+  // differently.
+  const openedDoc = useRef<string | null>(null);
+  const canSave = hasDiscussionDraftContent(draft) && !busy;
+  const save = () => {
+    if (!canSave || saving || !draft.noteDoc) return;
+    const unchanged =
+      draft === startDraft ||
+      JSON.stringify(draft.noteDoc) === openedDoc.current;
+    if (unchanged) onCancel();
+    else onSaveDoc(draft);
+  };
+  // Capturing, before the editor, which takes every Escape for itself. A
+  // key pressed in one of the toolbar's menus (drawn elsewhere in the page,
+  // but its keys still pass through here), or one already handled, is left
+  // alone: Escape in the colour menu closes the menu, not the edit.
+  const onKeyDownCapture = (event: ReactKeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      !event.currentTarget.contains(event.target as Node)
+    )
+      return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+    } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      save();
+    }
+  };
+
+  return (
+    <div onKeyDownCapture={onKeyDownCapture} className={PANEL_EDIT_FRAME}>
+      <NoteDocEditorLazy
+        courseId={courseId}
+        lessonId={lessonId}
+        initialDraft={startDraft}
+        label={label}
+        autoFocus
+        onChange={setDraft}
+        onOpen={(opened) => {
+          openedDoc.current = JSON.stringify(opened.noteDoc);
+        }}
+        onBusyChange={setBusy}
+        onSubmitShortcut={save}
+      />
+      <PanelEditFooter
+        saving={saving}
+        canSave={canSave}
+        onCancel={onCancel}
+        onSave={save}
+      />
     </div>
   );
 }
@@ -453,6 +577,13 @@ export function DiscussionPanelContent({
     ? `${baseAuthorName || "You"} (You)`
     : baseAuthorName;
   const postContent = post?.content ?? card.content;
+  // A note written in the notes editor: drawn from its document, its
+  // pictures in it rather than under it.
+  const noteDoc = isNote ? (note.data?.doc ?? undefined) : undefined;
+  const postAttachments = attachmentsBesidesPictures(
+    post?.attachments ?? [],
+    noteDoc,
+  );
 
   // The editor's code is fetched while the reader reads, not when they
   // start to write.
@@ -578,6 +709,35 @@ export function DiscussionPanelContent({
       } else {
         updateThread.mutate({ content }, afterEdit);
       }
+    },
+    // The note's pictures go with its document, so one pasted in the edit
+    // shows as soon as it is saved, not after the next fetch.
+    onSaveDoc: (draft) => {
+      const doc = draft.noteDoc;
+      if (!doc) return;
+      updateNote.mutate(
+        {
+          noteId: card.id,
+          payload: { doc },
+          __optimistic: {
+            clientId: card.id,
+            serverId: card.id,
+            baseline: {
+              content: note.data?.content ?? card.content,
+              plainText: note.data?.plainText ?? card.content,
+              doc: note.data?.doc ?? null,
+              attachments: [...(note.data?.attachments ?? [])],
+            },
+            optimistic: {
+              content: draft.markdown,
+              plainText: draft.plainText,
+              doc,
+              attachments: [...(draft.noteAttachments ?? [])],
+            },
+          },
+        },
+        afterEdit,
+      );
     },
   };
 
@@ -884,7 +1044,31 @@ export function DiscussionPanelContent({
             </h2>
           )}
           <div className="mt-3">
-            {isEditingPost ? (
+            {isEditingPost &&
+            noteDoc &&
+            note.data?.lessonId &&
+            card.courseId ? (
+              <PanelNoteDocEditForm
+                key={card.id}
+                saving={editHandlers.saving}
+                onCancel={editHandlers.onCancel}
+                onSaveDoc={editHandlers.onSaveDoc}
+                courseId={card.courseId}
+                lessonId={note.data.lessonId}
+                initialDraft={createNoteDocDraft(
+                  noteDoc,
+                  note.data.attachments ?? [],
+                )}
+                label="Edit note"
+              />
+            ) : isEditingPost && isNote && note.isLoading ? (
+              // Which editor a note opens in is known once its details are
+              // here; the Markdown box opened meanwhile would be swapped out,
+              // and what was typed in it lost.
+              <p role="status" className="m-0 text-sm text-(--muted)">
+                Opening the note…
+              </p>
+            ) : isEditingPost ? (
               <PanelEditForm
                 key={card.id}
                 {...editHandlers}
@@ -893,12 +1077,24 @@ export function DiscussionPanelContent({
                 label={`Edit ${kindName === "Q&A" ? "question" : kindName.toLowerCase()}`}
               />
             ) : (
-              <PostBody content={postContent} label={kindName} />
+              <PostBody
+                content={postContent}
+                label={kindName}
+                note={
+                  noteDoc
+                    ? {
+                        doc: noteDoc,
+                        attachments: note.data?.attachments ?? [],
+                        headingIdPrefix: `workspace-note-${card.id}-`,
+                      }
+                    : undefined
+                }
+              />
             )}
             {/* The images and files posted with it, as under the video. */}
-            {!editing && post?.attachments && post.attachments.length > 0 && (
+            {!editing && postAttachments.length > 0 && (
               <DiscussionAttachmentsList
-                attachments={post.attachments}
+                attachments={postAttachments}
                 className="mt-3"
               />
             )}

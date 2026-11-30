@@ -40,6 +40,7 @@ import {
   buildPricingPayload,
 } from "../pricingState";
 import type { ApiError } from "../../../lib/api-error";
+import { confirmLeavingLessonNotes } from "../../../store/unsavedLessonNotes";
 import type { IncludeDraftItem } from "../editorLocalTypes";
 
 export interface UseStepSavesAndNavigationArgs {
@@ -788,6 +789,10 @@ export function useStepSavesAndNavigation({
     }
 
     const leavingStep = activeStep;
+    // Leaving the curriculum closes any open notes editor.
+    if (leavingStep === "curriculum" && !confirmLeavingLessonNotes()) {
+      return;
+    }
 
     if (
       leavingStep === "basics" &&

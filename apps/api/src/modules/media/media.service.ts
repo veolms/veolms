@@ -410,6 +410,49 @@ export function createMediaService({
   }
 
   /**
+   * Stores a picture the server already holds (a lesson note's picture
+   * fetched from Notion) as an uploaded one ends up: privately, under the
+   * key an image upload gets, and ready at once (as `confirmUpload` makes a
+   * picture). The file is written before its row, so no row points at a
+   * file that is not there. The caller checks the bytes are a picture.
+   */
+  async function storeImageBytes(
+    ownerId: string,
+    image: { bytes: Buffer; contentType: string; filename: string },
+  ): Promise<{ mediaId: string }> {
+    const mediaId = crypto.randomUUID();
+    const storageKey = resolveUploadStorageKey(
+      ownerId,
+      {
+        type: "image",
+        filename: image.filename,
+        contentType: image.contentType,
+        fileSize: image.bytes.length,
+        visibility: "protected",
+      },
+      mediaId,
+    );
+    await services.storage.putObject(
+      storageKey,
+      image.bytes,
+      image.contentType,
+      image.bytes.length,
+    );
+    await mediaRepo.insertMediaAsset(database, {
+      id: mediaId,
+      owner_id: ownerId,
+      type: "image",
+      storage_provider: "s3",
+      storage_key: storageKey,
+      original_filename: image.filename,
+      mime_type: image.contentType,
+      size_bytes: image.bytes.length,
+      status: "ready",
+    });
+    return { mediaId };
+  }
+
+  /**
    * Starts a resumable multipart upload for a video. The returned media id is
    * the anchor a client stores locally: after a reload it asks the API which
    * parts storage already has and uploads only the rest.
@@ -2703,6 +2746,7 @@ export function createMediaService({
   return {
     reachesAllMedia,
     presignMediaUpload,
+    storeImageBytes,
     startMultipartUpload,
     getMultipartUploadStatus,
     presignMultipartUploadParts,

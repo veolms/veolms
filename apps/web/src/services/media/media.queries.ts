@@ -41,6 +41,21 @@ export function useMediaSource(mediaAssetId: string | null) {
 }
 
 /**
+ * A file's address for its owner (or staff) to look at, for example a
+ * picture in notes that are not published yet. The address runs out, so
+ * it is asked for again after a few minutes.
+ */
+export function useMediaDelivery(mediaAssetId: string | null) {
+  return useQuery({
+    queryKey: mediaKeys.delivery(mediaAssetId ?? ""),
+    queryFn: () => mediaService.getMediaDelivery(mediaAssetId!),
+    enabled: Boolean(mediaAssetId),
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+/**
  * Whether this account may import lesson videos from YouTube: the academy
  * turned it on and the account holds the permission. Any error (403 for
  * everyone without the permission) reads as "not available".

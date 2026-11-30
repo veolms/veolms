@@ -840,6 +840,10 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
         "recharts",
         "@veolms/analytics-ui > recharts",
         "@veolms/video-player > shaka-player",
+        // The lesson notes editor (Tiptap) reads React's store hook through
+        // the CommonJS shim package.
+        "@tiptap/react > use-sync-external-store/shim/index.js",
+        "@tiptap/react > use-sync-external-store/shim/with-selector.js",
       ],
       holdUntilCrawlEnd: false,
     },

@@ -150,6 +150,7 @@ export function presentCurriculum({
   omitLessonDescriptions = false,
   withheldDescriptionLessonIds,
   contents,
+  lessonIdsWithNotes,
 }: {
   sections: readonly SectionRow[];
   lessons: readonly LessonRow[];
@@ -174,6 +175,8 @@ export function presentCurriculum({
    * lessons carry no `contents` (a learner is shown only the selected kind).
    */
   contents?: readonly LessonContentRow[];
+  /** Lessons with published notes; every other lesson has `hasNotes: false`. */
+  lessonIdsWithNotes?: ReadonlySet<string>;
 }): CourseSection[] {
   const contentsByLesson = contents
     ? Map.groupBy(contents, (row) => row.lesson_id)
@@ -197,6 +200,7 @@ export function presentCurriculum({
         position: lesson.position,
         isPreview: lesson.is_preview,
         isPublished: lesson.is_published,
+        hasNotes: lessonIdsWithNotes?.has(lesson.id) ?? false,
         resources: resources
           .filter((resource) => resource.lesson_id === lesson.id)
           .map((resource) => {

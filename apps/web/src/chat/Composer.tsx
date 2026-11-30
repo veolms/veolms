@@ -1025,7 +1025,10 @@ export const Composer = forwardRef<
                     !event.ctrlKey &&
                     !event.metaKey &&
                     !event.altKey;
-                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  if (
+                    plainKey &&
+                    (event.key === "ArrowDown" || event.key === "ArrowUp")
+                  ) {
                     event.preventDefault();
                     if (emojiSuggestions.length > 0) {
                       const direction = event.key === "ArrowDown" ? 1 : -1;

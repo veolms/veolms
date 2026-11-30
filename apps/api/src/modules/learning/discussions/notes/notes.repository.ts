@@ -7,6 +7,7 @@ import type {
   AttachmentKind,
   AttachmentStatus,
   DiscussionVisibility,
+  LessonNoteDoc,
   ListLearningNotesQuery,
   UpdateLearningNoteRequest,
 } from "@veolms/contracts";
@@ -32,6 +33,8 @@ export interface NoteRow {
   title: string | null;
   content: string;
   plainText: string;
+  /** Set for a note written in the notes editor; `content` is its digest. */
+  doc: LessonNoteDoc | null;
   visibility: DiscussionVisibility;
   tags: string[];
   likesCount: number;
@@ -52,6 +55,8 @@ export interface NoteAccessRow {
   visibility: DiscussionVisibility;
   /** A moderator made the note private; it cannot be shared again. */
   heldPrivate: boolean;
+  /** Written in the notes editor (it has a document), not in Markdown. */
+  hasDoc: boolean;
 }
 
 export interface CourseSectionRow {
@@ -90,6 +95,7 @@ export interface AttachmentLinkCandidateRow {
   id: string;
   owner_id: string;
   status: AttachmentStatus;
+  mime_type: string;
   target_id: string | null;
 }
 
@@ -109,6 +115,7 @@ const noteSelect = [
   "n.title",
   "n.content",
   "n.plain_text as plainText",
+  "n.doc",
   "n.visibility as visibility",
   "n.tags",
   "n.likes_count as likesCount",
@@ -129,12 +136,24 @@ export interface NotesRepository {
       title: string | null;
       content: string;
       plainText: string;
+      /** The note's document, or null for a note written in Markdown. */
+      doc: LessonNoteDoc | null;
       tags: string[];
       visibility: "public" | "unlisted" | "private";
     },
   ): Promise<void>;
 
   findNoteById(db: DatabaseExecutor, noteId: string): Promise<NoteRow | null>;
+
+  /**
+   * Locks the note's row until the transaction ends and reads its document
+   * as it is now, so two edits of one note link its pictures one after the
+   * other. Use only inside a transaction.
+   */
+  lockNoteDoc(
+    trx: DatabaseExecutor,
+    noteId: string,
+  ): Promise<{ doc: LessonNoteDoc | null } | null>;
 
   /** Reads only what an ownership or course-access check needs. */
   findNoteAccessTarget(
@@ -190,7 +209,10 @@ export interface NotesRepository {
   updateNote(
     db: DatabaseExecutor,
     noteId: string,
-    updates: UpdateLearningNoteRequest & { plainText?: string },
+    updates: Omit<UpdateLearningNoteRequest, "attachmentIds" | "doc"> & {
+      plainText?: string;
+      doc?: LessonNoteDoc;
+    },
   ): Promise<void>;
 
   deleteNote(db: DatabaseExecutor, noteId: string): Promise<void>;
@@ -210,6 +232,19 @@ export interface NotesRepository {
     attachmentIds: string[],
     noteId: string,
   ): Promise<void>;
+
+  /** Lets go of uploads linked to this note (and only to this note). */
+  unlinkAttachmentsFromNote(
+    db: DatabaseExecutor,
+    attachmentIds: readonly string[],
+    noteId: string,
+  ): Promise<void>;
+
+  /** One upload, if it is ready, as a note response shows it. */
+  findReadyAttachment(
+    db: DatabaseExecutor,
+    attachmentId: string,
+  ): Promise<NoteAttachmentRow | null>;
 
   /** Ready attachments of one note, in upload order. */
   listReadyNoteAttachments(
@@ -334,6 +369,7 @@ export function createNotesRepository(): NotesRepository {
           title: note.title,
           content: note.content,
           plain_text: note.plainText,
+          doc: note.doc === null ? null : JSON.stringify(note.doc),
           tags: note.tags,
           visibility: note.visibility,
         })
@@ -351,6 +387,17 @@ export function createNotesRepository(): NotesRepository {
       return (row as NoteRow | undefined) ?? null;
     },
 
+    async lockNoteDoc(trx, noteId) {
+      const row = await trx
+        .selectFrom("learning_notes")
+        .select("doc")
+        .where("id", "=", noteId)
+        .forUpdate()
+        .executeTakeFirst();
+
+      return row ? { doc: (row.doc as LessonNoteDoc | null) ?? null } : null;
+    },
+
     async findNoteAccessTarget(db, noteId) {
       const row = await db
         .selectFrom("learning_notes")
@@ -361,6 +408,7 @@ export function createNotesRepository(): NotesRepository {
           "lesson_id as lessonId",
           "visibility",
           "moderated_private_at as moderatedPrivateAt",
+          sql<boolean>`doc is not null`.as("hasDoc"),
         ])
         .where("id", "=", noteId)
         .executeTakeFirst();
@@ -373,6 +421,7 @@ export function createNotesRepository(): NotesRepository {
         lessonId: row.lessonId,
         visibility: row.visibility,
         heldPrivate: Boolean(row.moderatedPrivateAt),
+        hasDoc: row.hasDoc,
       };
     },
 
@@ -494,6 +543,8 @@ export function createNotesRepository(): NotesRepository {
       if (updates.content !== undefined) updateData.content = updates.content;
       if (updates.plainText !== undefined)
         updateData.plain_text = updates.plainText;
+      if (updates.doc !== undefined)
+        updateData.doc = JSON.stringify(updates.doc);
       if (updates.timestampSeconds !== undefined)
         updateData.timestamp_seconds = updates.timestampSeconds;
       if (updates.tags !== undefined) updateData.tags = updates.tags;
@@ -522,7 +573,7 @@ export function createNotesRepository(): NotesRepository {
     async listAttachmentLinkCandidates(db, attachmentIds) {
       return db
         .selectFrom("learning_attachments")
-        .select(["id", "owner_id", "status", "target_id"])
+        .select(["id", "owner_id", "status", "mime_type", "target_id"])
         .where("id", "in", attachmentIds)
         .execute();
     },
@@ -537,6 +588,35 @@ export function createNotesRepository(): NotesRepository {
         .where("status", "=", "ready")
         .where("target_id", "is", null)
         .execute();
+    },
+
+    async unlinkAttachmentsFromNote(db, attachmentIds, noteId) {
+      if (attachmentIds.length === 0) return;
+      await db
+        .updateTable("learning_attachments")
+        .set({ target_type: null, target_id: null })
+        .where("id", "in", [...attachmentIds])
+        .where("target_id", "=", noteId)
+        .execute();
+    },
+
+    async findReadyAttachment(db, attachmentId) {
+      const row = await db
+        .selectFrom("learning_attachments")
+        .select([
+          "id",
+          "kind",
+          "file_name",
+          "storage_key",
+          "file_url",
+          "mime_type",
+          "file_size",
+          "metadata",
+        ])
+        .where("id", "=", attachmentId)
+        .where("status", "=", "ready")
+        .executeTakeFirst();
+      return row ?? null;
     },
 
     async listReadyNoteAttachments(db, noteId) {

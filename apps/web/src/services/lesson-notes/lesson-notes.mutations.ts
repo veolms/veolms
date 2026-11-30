@@ -1,0 +1,73 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type {
+  ImportNotionImageRequest,
+  ImportNotionImageResponse,
+  LessonNoteDraftResponse,
+  SaveLessonNoteRequest,
+} from "@veolms/contracts";
+import type { ApiError } from "../../lib/api-error";
+import { courseKeys } from "../courses";
+import { lessonNotesKeys } from "./lesson-notes.keys";
+import { lessonNotesService } from "./lesson-notes.service";
+
+/** Saves the owner's draft; the answer becomes the cached draft. */
+export function useSaveLessonNoteDraft(courseId: string, lessonId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<LessonNoteDraftResponse, ApiError, SaveLessonNoteRequest>({
+    mutationFn: (body) =>
+      lessonNotesService.saveDraft(courseId, lessonId, body),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(
+        lessonNotesKeys.draft(courseId, lessonId),
+        saved,
+      );
+    },
+  });
+}
+
+/** Publishes the saved draft; learners' copies are asked for again. */
+export function usePublishLessonNote(courseId: string, lessonId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<LessonNoteDraftResponse, ApiError, void>({
+    mutationFn: () => lessonNotesService.publish(courseId, lessonId),
+    onSuccess: (published) => {
+      queryClient.setQueryData(
+        lessonNotesKeys.draft(courseId, lessonId),
+        published,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: lessonNotesKeys.allLearner(),
+      });
+      // The curriculum shows a Notes entry from the course overview.
+      void queryClient.invalidateQueries({ queryKey: courseKeys.overviews() });
+    },
+  });
+}
+
+/** Deletes the notes (draft and published copy). */
+export function useDeleteLessonNote(courseId: string, lessonId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<unknown, ApiError, void>({
+    mutationFn: () => lessonNotesService.deleteNotes(courseId, lessonId),
+    onSuccess: () => {
+      queryClient.setQueryData(lessonNotesKeys.draft(courseId, lessonId), null);
+      void queryClient.invalidateQueries({
+        queryKey: lessonNotesKeys.allLearner(),
+      });
+      // The curriculum shows a Notes entry from the course overview.
+      void queryClient.invalidateQueries({ queryKey: courseKeys.overviews() });
+    },
+  });
+}
+
+/** Fetches one picture of a Notion paste through the server. */
+export function useImportNotionImage(courseId: string, lessonId: string) {
+  return useMutation<
+    ImportNotionImageResponse,
+    ApiError,
+    { body: ImportNotionImageRequest; signal?: AbortSignal }
+  >({
+    mutationFn: ({ body, signal }) =>
+      lessonNotesService.importNotionImage(courseId, lessonId, body, signal),
+  });
+}
