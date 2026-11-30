@@ -36,6 +36,12 @@ import {
   reloadOnceForNewBuild,
 } from "./lib/chunk-reload";
 import { QueryProvider } from "./providers/query-provider";
+import {
+  getAccountDeviceCopyBootstrapScript,
+  startAccountDeviceCopy,
+} from "./store/accountDeviceCopy";
+import { authStore } from "./store/auth.store";
+import { getCurrentUserHeadStartScript } from "./services/auth/currentUserHeadStart";
 import { ReadingModeEffects } from "./reading-mode/ReadingModeEffects";
 import { getSessionPresenceBootstrapScript } from "./store/sessionPresence";
 import { getProfileHintBootstrapScript } from "./shell/profileHintEarlyState";
@@ -311,13 +317,13 @@ export function Layout({ children }: LayoutProps) {
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `${getOauthDialogReturnScript()}${getOauthPopupHandoffScript()}${getLoginDialogSnapshotScript(OAUTH_REDIRECT_RESULT_STORAGE_KEY)}${getSessionPresenceBootstrapScript()}${getProfileHintBootstrapScript()}${getNavigationOriginBootstrapScript()}${getLessonMenuSectionBootstrapScript()}${getCourseCardsEarlyStateBootstrapScript()}${getCoursePricesEarlyBootstrapScript()}${getLearnerStartedBootstrapScript()}${getHomeHintBootstrapScript()}${getLearnerHomeSnapshotBootstrapScript()}${getSidebarShellBootstrapScript()}${getSidebarCollapsedMarkupBootstrapScript()}${getSidebarPresentationBootstrapScript()}${getLearningShellBootstrapScript()}${getLearningPlayerBootstrapScript()}${getPlayerThemeBootstrapScript()}${getLessonPageEarlyStateScript()}${getCurriculumEarlyScrollScript()}`,
+            __html: `${getOauthDialogReturnScript()}${getOauthPopupHandoffScript()}${getLoginDialogSnapshotScript(OAUTH_REDIRECT_RESULT_STORAGE_KEY)}${getAccountDeviceCopyBootstrapScript(appBaseStylesheet)}${getSessionPresenceBootstrapScript()}${getProfileHintBootstrapScript()}${getNavigationOriginBootstrapScript()}${getLessonMenuSectionBootstrapScript()}${getCourseCardsEarlyStateBootstrapScript()}${getCoursePricesEarlyBootstrapScript()}${getLearnerStartedBootstrapScript()}${getHomeHintBootstrapScript()}${getLearnerHomeSnapshotBootstrapScript()}${getSidebarShellBootstrapScript()}${getSidebarCollapsedMarkupBootstrapScript()}${getSidebarPresentationBootstrapScript()}${getLearningShellBootstrapScript()}${getLearningPlayerBootstrapScript()}${getPlayerThemeBootstrapScript()}${getLessonPageEarlyStateScript()}${getCurriculumEarlyScrollScript()}`,
           }}
         />
         <Meta />
         <script
           dangerouslySetInnerHTML={{
-            __html: `${getPlaybackBootstrapHeadStartScript(getApiBaseUrl())}${getPriceRegionBootstrapScript(getApiBaseUrl())}`,
+            __html: `${getPlaybackBootstrapHeadStartScript(getApiBaseUrl())}${getPriceRegionBootstrapScript(getApiBaseUrl())}${getCurrentUserHeadStartScript(getApiBaseUrl())}`,
           }}
         />
         <script
@@ -484,8 +490,13 @@ function HydrationMarker() {
     registerSegmentCacheReclaimer();
     const cancelRenderingCheck = markSoftwareRendering(root);
     const stopMarkingLessonPlaying = markLessonPlaying(root);
+    const stopDeviceCopy = startAccountDeviceCopy(
+      appBaseStylesheet,
+      () => authStore.getState().user?.id ?? null,
+    );
 
     return () => {
+      stopDeviceCopy();
       stopMarkingLessonPlaying();
       cancelRenderingCheck();
       removeChunkReloadHandler();

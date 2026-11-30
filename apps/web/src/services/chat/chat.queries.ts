@@ -27,7 +27,10 @@ import {
 } from "./chat.realtime";
 import { chatService, type ChatRoomList } from "./chat.service";
 
-export function useChatRooms(enabled = true) {
+function useChatRoomsQuery<T>(
+  enabled: boolean,
+  select?: (rooms: ChatRoomList) => T,
+) {
   const live = useSyncExternalStore(
     subscribeChatStreamLive,
     isChatStreamLive,
@@ -41,7 +44,19 @@ export function useChatRooms(enabled = true) {
     // The stream keeps it current; without it, ask again now and then.
     refetchInterval: live ? false : 60_000,
     refetchOnWindowFocus: true,
+    select,
   });
+}
+
+export function useChatRooms(enabled = true) {
+  return useChatRoomsQuery<ChatRoomList>(enabled);
+}
+
+const unreadTotalOf = (rooms: ChatRoomList) => rooms.unreadTotal;
+
+/** How many chats' messages are unread; changes only when the count does. */
+export function useUnreadChatCount(enabled = true): number {
+  return useChatRoomsQuery(enabled, unreadTotalOf).data ?? 0;
 }
 
 /**

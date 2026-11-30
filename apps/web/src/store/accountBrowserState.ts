@@ -92,6 +92,12 @@ export const LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX = "veolms-learner-home:";
 export const PROFILE_CHIP_SESSION_KEY = "veolms-profile-chip";
 
 /**
+ * The entries above as kept on this device between openings (local storage,
+ * `<prefix><session-storage key>`, see `accountDeviceCopy.ts`).
+ */
+export const DEVICE_COPY_KEY_PREFIX = "veolms-device:";
+
+/**
  * Session-storage keys forgotten with the session, besides the remembered
  * Settings and Discussions tabs: the catalogue search, each course's
  * lesson search and whether it was open (`learning/Curriculum.tsx`,
@@ -118,8 +124,9 @@ export function isAccountSessionStorageKey(key: string): boolean {
 }
 
 /**
- * Local-storage keys forgotten with the session, and on the next page load
- * (`forgetLegacyLearningProgress`): the per-course progress map the player
+ * Local-storage keys forgotten with the session: what is kept of the account
+ * between openings, and, also on the next page load
+ * (`forgetLegacyLearningProgress`), the per-course progress map the player
  * used to write (`veolms-learning-<course>-progress`). Nothing writes or
  * reads it any more. It carried no account and was never lowered, and the
  * course cards showed the higher of it and the server's figure: the next
@@ -133,6 +140,12 @@ export function isAccountSessionStorageKey(key: string): boolean {
  * of the two with a ":" in it, and it holds progress not yet sent.
  */
 export function isAccountLocalStorageKey(key: string): boolean {
+  return (
+    isLegacyLearningProgressKey(key) || key.startsWith(DEVICE_COPY_KEY_PREFIX)
+  );
+}
+
+function isLegacyLearningProgressKey(key: string): boolean {
   return (
     key.startsWith("veolms-learning-") &&
     key.endsWith("-progress") &&
@@ -209,7 +222,7 @@ export function forgetAccountBrowserState(): void {
 
 /**
  * Removes the progress maps the player used to leave under
- * `veolms-learning-<course>-progress` (see `isAccountLocalStorageKey`).
+ * `veolms-learning-<course>-progress` (see `isLegacyLearningProgressKey`).
  * Nothing reads them any more; this clears what earlier visits left behind,
  * whoever is signed in.
  */
@@ -221,7 +234,7 @@ export function forgetLegacyLearningProgress(
 ): void {
   if (!storage) return;
   try {
-    removeMatchingKeys(storage as Storage, isAccountLocalStorageKey);
+    removeMatchingKeys(storage as Storage, isLegacyLearningProgressKey);
   } catch {
     // Local storage can be unavailable in privacy-restricted contexts.
   }
