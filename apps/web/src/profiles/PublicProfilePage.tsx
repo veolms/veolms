@@ -138,7 +138,6 @@ export function PublicProfilePage({
     profileId: profile?.id,
     onNavigatePage: navigateTo,
   });
-  const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const view = resolvePublicProfileView({
     isLoading,
     isError,
@@ -216,8 +215,6 @@ export function PublicProfilePage({
         <PublicProfileCard
           displayName={profile.displayName}
           username={profile.username}
-          userId={profile.id}
-          onUserIdCopied={(msg) => setCopyNotice(msg)}
           avatar={<PublicProfileAvatar profile={profile} />}
           bio={profile.bio}
           badge={profile.teamTitle}
@@ -226,14 +223,14 @@ export function PublicProfilePage({
             <SealCheck size={21} weight="fill" aria-label="Verified profile" />
           }
           footer={
-            directMessage.canMessage || copyNotice || directMessage.hint ? (
+            directMessage.canMessage || directMessage.hint ? (
               <div className="relative z-1 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_4%,transparent)]">
-                {(directMessage.hint || copyNotice) && (
+                {directMessage.hint && (
                   <p
                     role="status"
                     className="m-0 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-2 text-center text-xs font-medium text-(--muted)"
                   >
-                    {directMessage.hint || copyNotice}
+                    {directMessage.hint}
                   </p>
                 )}
                 {directMessage.canMessage && (
