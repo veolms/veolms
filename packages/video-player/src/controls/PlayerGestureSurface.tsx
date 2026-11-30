@@ -506,7 +506,6 @@ export function PlayerGestureSurface({
     if (pausedScrubRef.current !== null) {
       gesture.moved = true;
       if (pointerPressRef.current) pointerPressRef.current.moved = true;
-      event.preventDefault();
       updatePausedScrub(pressX(event.currentTarget, touch));
       return;
     }
@@ -557,7 +556,9 @@ export function PlayerGestureSurface({
       data-player-ready={ready ? "true" : "false"}
       className={classNames(
         "absolute inset-0 z-0 !cursor-[inherit] !rounded-none border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white",
-        mobileInteraction ? "touch-none" : "touch-pan-y",
+        mobileInteraction
+          ? "touch-none"
+          : "touch-pan-y [[data-player-fullscreen-swipe=true]_&]:touch-none",
         className,
       )}
       aria-label={surfaceLabel}

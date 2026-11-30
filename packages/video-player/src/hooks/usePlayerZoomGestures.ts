@@ -856,7 +856,6 @@ export function usePlayerZoomGestures(
       const first = event.touches[0];
       const second = event.touches[1];
       if (!first || !second) return false;
-      event.preventDefault();
       suppressLegacyTouchUntilRef.current = Number.POSITIVE_INFINITY;
       return beginPinch(
         event.currentTarget,
@@ -882,7 +881,6 @@ export function usePlayerZoomGestures(
       const first = event.touches[0];
       const second = event.touches[1];
       if (!first || !second) return false;
-      event.preventDefault();
       return updatePinch(
         event.currentTarget,
         touchPoint(event.currentTarget, first),
@@ -905,7 +903,6 @@ export function usePlayerZoomGestures(
       suppressLegacyTouchUntilRef.current = Number.POSITIVE_INFINITY;
       beginVisualFeedback();
     }
-    event.preventDefault();
     const zoom = controller.getSnapshot().ui.zoom;
     const nextPan = clampPlayerPan(
       { x: pan.startPanX + deltaX, y: pan.startPanY + deltaY },
@@ -924,7 +921,6 @@ export function usePlayerZoomGestures(
   const onTouchEnd = (event: ReactTouchEvent<HTMLElement>) => {
     if (legacyTouchIsPointerBacked()) return false;
     if (pinchRef.current) {
-      event.preventDefault();
       finishGesture();
       const remainingTouch = event.touches[0];
       if (remainingTouch) {
@@ -940,7 +936,6 @@ export function usePlayerZoomGestures(
       if (event.touches.length === 0) panRef.current = null;
       return false;
     }
-    event.preventDefault();
     finishGesture();
     return true;
   };
