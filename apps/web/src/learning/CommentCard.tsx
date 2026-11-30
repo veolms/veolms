@@ -37,6 +37,8 @@ import {
 } from "./discussion-editor/types";
 import { DiscussionMarkdown } from "./discussion-editor/DiscussionMarkdown";
 import { DiscussionEditor } from "./discussion-editor/DiscussionEditor";
+import { NoteDocBodyLazy } from "./note-doc/NoteDocBodyLazy";
+import { attachmentsBesidesPictures } from "./note-doc/notePictures";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { canOpenShareSheet } from "../lib/share";
 import { HighlightedText, useSearchHighlight } from "../lib/searchHighlight";
@@ -671,6 +673,24 @@ export const CommentCard = React.memo(function CommentCard({
     return null;
   }
 
+  const noteDoc = comment.content?.noteDoc;
+  const markdownBody = (
+    <DiscussionMarkdown
+      content={comment.content ?? createDiscussionDraft(comment.text)}
+      label={`${entryLabel} by ${comment.name}`}
+      linkedAttachments={comment.attachments}
+      enableInlineTimestamps={Boolean(onSeekToTimestamp)}
+      onSeekToTimestamp={onSeekToTimestamp}
+      preserveSoftBreaks
+      className="mt-1 pr-0 text-[0.9375rem]! leading-relaxed! text-(--text)! sm:pr-10 sm:text-base!"
+    />
+  );
+  // The pictures a note's document draws are in the note, not under it.
+  const listedAttachments = attachmentsBesidesPictures(
+    comment.attachments ?? [],
+    noteDoc,
+  );
+
   return (
     <article
       ref={articleRef}
@@ -946,18 +966,23 @@ export const CommentCard = React.memo(function CommentCard({
                 />
               </div>
 
-              <DiscussionMarkdown
-                content={comment.content ?? createDiscussionDraft(comment.text)}
-                label={`${entryLabel} by ${comment.name}`}
-                linkedAttachments={comment.attachments}
-                enableInlineTimestamps={Boolean(onSeekToTimestamp)}
-                onSeekToTimestamp={onSeekToTimestamp}
-                preserveSoftBreaks
-                className="mt-1 pr-0 text-[0.9375rem]! leading-relaxed! text-(--text)! sm:pr-10 sm:text-base!"
-              />
+              {noteDoc ? (
+                // A note written in the notes editor reads as written; its
+                // digest shows while the reader loads.
+                <NoteDocBodyLazy
+                  doc={noteDoc}
+                  attachments={comment.content?.noteAttachments ?? []}
+                  label={`${entryLabel} by ${comment.name}`}
+                  headingIdPrefix={`note-${serverId ?? clientId}-`}
+                  className="mt-1 max-w-[72ch] pr-0 sm:pr-10"
+                  fallback={markdownBody}
+                />
+              ) : (
+                markdownBody
+              )}
 
-              {comment.attachments && comment.attachments.length > 0 ? (
-                <DiscussionAttachmentsList attachments={comment.attachments} />
+              {listedAttachments.length > 0 ? (
+                <DiscussionAttachmentsList attachments={listedAttachments} />
               ) : comment.attachment && !isNote ? (
                 <div className="mt-3 flex w-fit max-w-full items-center gap-3 rounded-xl bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] px-3.5 py-2.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]">
                   <FileText

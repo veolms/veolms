@@ -633,6 +633,12 @@ export const courseLessonSchema = z.object({
   resources: z.array(lessonResourceSchema).optional(),
   /** Every kind's content; in the editor's curriculum only. */
   contents: z.array(lessonContentSchema).optional(),
+  /**
+   * Whether the lesson has published notes (`?view=notes`). A draft that
+   * was never published does not count. Optional only so older builds of
+   * either side keep parsing; the API always sends it.
+   */
+  hasNotes: z.boolean().optional(),
 });
 
 export const courseSectionSchema = z.object({

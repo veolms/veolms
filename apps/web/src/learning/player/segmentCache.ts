@@ -15,6 +15,7 @@ import {
   recordSegment,
   removeLesson,
   removeRendition,
+  renditionHeight,
   touchLesson,
   type LessonRow,
 } from "./segmentCacheIndex";
@@ -163,8 +164,8 @@ function inUse(lessonKey: string, now = Date.now()): boolean {
 const totalBytes = (lessons: readonly LessonRow[]) =>
   lessons.reduce((sum, lesson) => sum + (lesson.bytes || 0), 0);
 
-/** A picture rendition (`360`, `720`); audio and the rest are kept. */
-const isVideoRendition = (name: string) => /^\d+p?$/iu.test(name);
+/** A picture rendition (`360`, `stream_720p`, `h264/e01/1080`); audio is kept. */
+const isVideoRendition = (name: string) => renditionHeight(name) !== null;
 
 /**
  * Brings the cache down to at most `limit` bytes; returns the bytes let go.

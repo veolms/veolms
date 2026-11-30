@@ -6,6 +6,7 @@ import type {
 import { chatUploadMaxBytes } from "@veolms/contracts";
 import type { DatabaseExecutor as Executor } from "@veolms/database";
 
+import { AppError } from "../../../lib/errors.ts";
 import { ROLE_LEVEL } from "./chat.access.ts";
 import { ChatErrors } from "./chat.errors.ts";
 import { chatRoomIconUrl, presentMessage, preview } from "./chat.presenters.ts";
@@ -46,7 +47,9 @@ export interface RoomAccess {
  * Turns chat rows into what the chat list and a chat's header show, and
  * answers "may this person read / post here" the same way everywhere.
  */
-export function createRoomViews(runtime: ChatRuntime) {
+export function createRoomViews(
+  runtime: Pick<ChatRuntime, "repository" | "access">,
+) {
   const { repository, access } = runtime;
 
   function activeRestriction(
@@ -137,6 +140,28 @@ export function createRoomViews(runtime: ChatRuntime) {
       isHelper: false,
       restrictions,
     };
+  }
+
+  /**
+   * Of `userIds`, those who may still open this chat (`assertCanRead`), so
+   * a push or an @mention never reaches someone the chat itself refuses: a
+   * learner refunded, whose grant ended, or banned from the group.
+   */
+  async function filterCanRead(
+    db: Executor,
+    roomId: string,
+    userIds: readonly string[],
+  ): Promise<Set<string>> {
+    const allowed = new Set<string>();
+    for (const userId of userIds) {
+      try {
+        await assertCanRead(db, userId, roomId);
+        allowed.add(userId);
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+      }
+    }
+    return allowed;
   }
 
   function cannotPostReason(
@@ -542,6 +567,7 @@ export function createRoomViews(runtime: ChatRuntime) {
 
   return {
     assertCanRead,
+    filterCanRead,
     activeRestriction,
     cannotPostReason,
     summaries,

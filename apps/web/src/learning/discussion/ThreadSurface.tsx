@@ -156,6 +156,8 @@ interface ThreadSurfaceProps {
   authorAvatar?: string | null;
   attachments?: LocalComposerAttachment[];
   onAttachmentsChange?: (attachments: LocalComposerAttachment[]) => void;
+  /** Whether the new note's editor is bringing in a Notion paste. */
+  onNewNoteBusyChange?: (busy: boolean) => void;
   onDraftChange: (value: DiscussionDraft) => void;
   onEntryKindChange: (value: DiscussionEntryKind) => void;
   onVisibilityChange: (value: DiscussionVisibility) => void;
@@ -202,6 +204,8 @@ interface ThreadSurfaceProps {
   onReplyEditFailure?: () => void;
   onDeleteFailure?: (message: string) => void;
   courseId?: string;
+  /** The lesson a note is written under; its pictures are brought in there. */
+  lessonId?: string;
 }
 
 export function shouldShowDiscussionEnd({
@@ -346,6 +350,7 @@ export function ThreadSurface({
   authorAvatar,
   attachments,
   onAttachmentsChange,
+  onNewNoteBusyChange,
   onDraftChange,
   onEntryKindChange,
   onVisibilityChange,
@@ -371,6 +376,7 @@ export function ThreadSurface({
   onReplyEditFailure,
   onDeleteFailure,
   courseId,
+  lessonId,
 }: ThreadSurfaceProps) {
   const isPhone = usePhoneComposerLayout();
   // On a phone the search is a button until it is pressed.
@@ -591,11 +597,14 @@ export function ThreadSurface({
       const target = event.target;
       // The emoji picker and the Post button's options open in a layer
       // outside the composer; a press there closed the composer before the
-      // emoji was inserted or the option picked.
+      // emoji was inserted or the option picked. The notes editor's tools
+      // (colours, links, columns) open popovers there too; a popover open
+      // while the composer is open was opened from it, since a press
+      // anywhere else closes the composer first.
       if (
         target instanceof Element &&
         target.closest(
-          "[data-comment-composer-container], [data-comment-emoji-picker], [data-comment-post-menu]",
+          '[data-comment-composer-container], [data-comment-emoji-picker], [data-comment-post-menu], [data-slot="popover-content"]',
         )
       ) {
         return;
@@ -1238,12 +1247,16 @@ export function ThreadSurface({
               autoFocus
               attachments={attachments}
               onAttachmentsChange={onAttachmentsChange}
+              onNoteEditorBusyChange={
+                editingEntryId === null ? onNewNoteBusyChange : undefined
+              }
               onDraftChange={onDraftChange}
               onEntryKindChange={onEntryKindChange}
               onVisibilityChange={onVisibilityChange}
               onSubmit={submitAndCollapse}
               onClose={closeComposer}
               courseId={courseId}
+              lessonId={lessonId}
             />
           ) : (
             <CompactComposer
@@ -1470,12 +1483,16 @@ export function ThreadSurface({
               presentation="drawer"
               attachments={attachments}
               onAttachmentsChange={onAttachmentsChange}
+              onNoteEditorBusyChange={
+                editingEntryId === null ? onNewNoteBusyChange : undefined
+              }
               onDraftChange={onDraftChange}
               onEntryKindChange={onEntryKindChange}
               onVisibilityChange={onVisibilityChange}
               onSubmit={submitAndCollapse}
               onClose={closeComposer}
               courseId={courseId}
+              lessonId={lessonId}
             />
           </DrawerContent>
         </Drawer>

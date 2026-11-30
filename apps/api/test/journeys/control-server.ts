@@ -5,11 +5,16 @@
  *   GET  /health                   the server is up
  *   GET  /emails/code?to=<email>   the sign-in code last emailed to <email>
  *   POST /courses                  writes a course (options of createCourse)
+ *   POST /lesson-extras            gives a lesson a quiz, a practice question, resources
+ *   POST /lesson-notes             writes (and publishes) a lesson's notes as its owner would
+ *   POST /discussion-attachments   a learner's uploaded picture (a 1×1 PNG), ready to link
+ *   POST /learning-notes           a learner posts a personal note (Markdown or a document)
  *   POST /learners                 signs a new learner up; returns their session
  *   POST /sessions                 signs an existing learner in again (another device)
  *   POST /admin-session            signs the administrator in; returns the session
  *   POST /grants                   staff give a learner a course
  *   POST /revocations              staff take a course away from a learner
+ *   POST /quizzes                  staff write a quiz, publish it and attach it to a lesson
  *   POST /payments/pay             the fake gateway takes a payment for an order
  *   GET  /cdn/requests?mediaId=    what the test CDN was asked for that video
  *
@@ -18,6 +23,13 @@
  * Signing in by code is itself tested through the screens.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
+
+import { clearAllCaches } from "@veolms/api-core";
+import type {
+  CreateQuizQuestionRequest,
+  Quiz,
+  QuizAssignment,
+} from "@veolms/contracts";
 
 import type { CdnRequest } from "./cdn-server.ts";
 import {
@@ -30,8 +42,53 @@ import {
   createCourse,
   type FlowCourseOptions,
 } from "../flows/setup/flow-courses.ts";
+import { FLOW_ADMIN } from "../flows/setup/flow-fixtures.ts";
 
 const SESSION_COOKIE = "veolms-session";
+
+/** What `POST /lesson-notes` writes: a note document, published or left as a draft. */
+interface LessonNotes {
+  courseId: string;
+  lessonId: string;
+  doc: unknown;
+  publish?: boolean;
+}
+
+/** Whose picture `POST /discussion-attachments` stores, and where it was uploaded. */
+interface LearnerUpload {
+  ownerId: string;
+  courseId: string;
+  lessonId: string;
+}
+
+/** What `POST /learning-notes` posts: exactly one of `content` and `doc`. */
+interface LearnerNote {
+  /** The learner who writes it; signed in for the note. */
+  email: string;
+  courseId: string;
+  lessonId: string;
+  visibility: "public" | "private" | "unlisted";
+  content?: string;
+  doc?: unknown;
+}
+
+/** A 1×1 transparent PNG: every uploaded picture the tests stage. */
+const ONE_PIXEL_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/** What `POST /lesson-extras` adds to one lesson of a course. */
+interface LessonExtras {
+  courseId: string;
+  lessonId: string;
+  /** A published quiz, attached to the lesson. */
+  quiz?: boolean;
+  /** One published coding practice question, on the lesson. */
+  practice?: boolean;
+  /** Titles of the downloadable files the lesson gets. */
+  resources?: string[];
+}
 
 async function readJson(request: IncomingMessage): Promise<any> {
   let body = "";
@@ -75,6 +132,205 @@ export function startControlServer(
     "POST /courses": async (_url, request) =>
       createCourse(flow, (await readJson(request)) as FlowCourseOptions),
 
+    "POST /lesson-extras": async (_url, request) => {
+      const extras = (await readJson(request)) as LessonExtras;
+      const admin = await staff();
+      const { courseId, lessonId } = extras;
+      const expect = (status: number, wanted: number, what: string) => {
+        if (status !== wanted) throw new Error(`${what} answered ${status}`);
+      };
+
+      if (extras.quiz) {
+        const created = await admin.post<{ id: string }>(
+          "/v1/quizzes/complete",
+          {
+            title: "Menu quiz",
+            questions: [
+              {
+                questionType: "single_choice",
+                prompt: "2 + 2 = ?",
+                points: 1,
+                options: [
+                  { text: "4", isCorrect: true },
+                  { text: "5", isCorrect: false },
+                ],
+              },
+            ],
+          },
+        );
+        expect(created.status, 201, "Creating the quiz");
+        const published = await admin.post<{
+          versions: { id: string; publishedAt: string | null }[];
+        }>(`/v1/quizzes/${created.body.data!.id}/publish`);
+        expect(published.status, 200, "Publishing the quiz");
+        const version = published.body.data!.versions.find(
+          (entry) => entry.publishedAt,
+        );
+        const attached = await admin.post(
+          `/v1/courses/${courseId}/lessons/${lessonId}/quiz-assignment`,
+          { quizVersionId: version!.id },
+        );
+        expect(attached.status, 201, "Attaching the quiz");
+      }
+
+      if (extras.practice) {
+        const exercise = await admin.post<{
+          id: string;
+          editable: { suiteHash: string };
+        }>(`/v1/courses/${courseId}/coding-exercises`, {
+          lessonId,
+          title: "Explore arrays",
+          kind: "function",
+        });
+        expect(exercise.status, 201, "Creating the practice question");
+        const written = await admin.patch<{ editable: { suiteHash: string } }>(
+          `/v1/coding-exercises/${exercise.body.data!.id}`,
+          { statement: "Try a few array methods." },
+        );
+        expect(written.status, 200, "Writing the practice question");
+        const published = await admin.post(
+          `/v1/coding-exercises/${exercise.body.data!.id}/publish`,
+          {
+            suiteHash: written.body.data!.editable.suiteHash,
+            solutionPassed: false,
+            starterFailed: false,
+          },
+        );
+        expect(published.status, 200, "Publishing the practice question");
+      }
+
+      for (const [index, title] of (extras.resources ?? []).entries()) {
+        const mediaId = crypto.randomUUID();
+        const storageKey = `protected/media/${mediaId}.pdf`;
+        const bytes = Buffer.from("%PDF-1.4\n%%EOF\n");
+        await flow.database
+          .insertInto("media_assets")
+          .values({
+            id: mediaId,
+            owner_id: FLOW_ADMIN.id,
+            type: "document",
+            storage_provider: "s3",
+            storage_key: storageKey,
+            original_filename: `${title}.pdf`,
+            mime_type: "application/pdf",
+            size_bytes: bytes.length,
+            width: null,
+            height: null,
+            duration_seconds: null,
+            metadata: JSON.stringify({}),
+            status: "uploaded",
+            upload_id: null,
+            upload_part_size: null,
+          })
+          .execute();
+        flow.storage.put(storageKey, bytes, "application/pdf");
+        await flow.database
+          .insertInto("lesson_resources")
+          .values({
+            id: crypto.randomUUID(),
+            lesson_id: lessonId,
+            media_asset_id: mediaId,
+            title,
+            description: null,
+            position: index + 1,
+            created_at: new Date(),
+          })
+          .execute();
+      }
+
+      // As the course editor's saves do (see createCourse).
+      clearAllCaches();
+      return { ok: true };
+    },
+
+    "POST /lesson-notes": async (_url, request) => {
+      const { courseId, lessonId, doc, publish } = (await readJson(
+        request,
+      )) as LessonNotes;
+      const admin = await staff();
+      const base = `/v1/courses/${courseId}/lessons/${lessonId}/notes`;
+      const saved = await admin.put(`${base}/draft`, { doc });
+      if (saved.status !== 200) {
+        throw new Error(`Saving the notes answered ${saved.status}`);
+      }
+      if (publish) {
+        const published = await admin.post(`${base}/publish`);
+        if (published.status !== 200) {
+          throw new Error(`Publishing the notes answered ${published.status}`);
+        }
+      }
+      return { ok: true };
+    },
+
+    // A picture the learner uploaded (as a Notion picture brought into a
+    // note becomes), stored as the upload route leaves it: ready, linked to
+    // nothing yet.
+    "POST /discussion-attachments": async (_url, request) => {
+      const { ownerId, courseId, lessonId } = (await readJson(
+        request,
+      )) as LearnerUpload;
+      const id = crypto.randomUUID();
+      const storageKey = `protected/discussion-uploads/${id}.png`;
+      const fileUrl = `/v1/discussion-uploads/${id}.png`;
+      await flow.database
+        .insertInto("learning_attachments")
+        .values({
+          id,
+          owner_id: ownerId,
+          target_type: null,
+          target_id: null,
+          kind: "image",
+          storage_key: storageKey,
+          file_name: "leaves.png",
+          file_url: fileUrl,
+          mime_type: "image/png",
+          file_size: ONE_PIXEL_PNG.length,
+          status: "ready",
+          metadata: JSON.stringify({
+            uploadedAt: new Date().toISOString(),
+            courseId,
+            lessonId,
+            width: 1,
+            height: 1,
+          }),
+        })
+        .execute();
+      flow.storage.put(storageKey, ONE_PIXEL_PNG, "image/png");
+      return {
+        id,
+        kind: "image",
+        fileName: "leaves.png",
+        fileUrl,
+        mimeType: "image/png",
+        fileSize: ONE_PIXEL_PNG.length,
+        width: 1,
+        height: 1,
+      };
+    },
+
+    "POST /learning-notes": async (_url, request) => {
+      const { email, courseId, lessonId, visibility, content, doc } =
+        (await readJson(request)) as LearnerNote;
+      const learner = flow.visitor();
+      const signedIn = await learner.signIn(email);
+      if (signedIn.status !== 200) {
+        throw new Error(`Signing in answered ${signedIn.status}`);
+      }
+      const created = await learner.post("/v1/notes", {
+        courseId,
+        lessonId,
+        visibility,
+        ...(content === undefined ? {} : { content }),
+        ...(doc === undefined ? {} : { doc }),
+      });
+      if (created.status !== 201) {
+        throw new Error(
+          `Posting the note answered ${created.status}: ${JSON.stringify(created.body.error)}`,
+        );
+      }
+      return created.body.data;
+    },
+
     "POST /learners": async (_url, request) => {
       const { label } = await readJson(request);
       const { client, learner, userId } = await signedUpLearner(flow, label);
@@ -117,6 +373,70 @@ export function startControlServer(
         throw new Error(`Revoking answered ${response.status}`);
       }
       return { ok: true };
+    },
+
+    // A quiz on a lesson, as staff leave it in the quiz editor: written,
+    // published, and attached to the lesson with feedback after submitting
+    // and the options not shuffled.
+    "POST /quizzes": async (_url, request) => {
+      const { courseId, lessonId, title, questions } = (await readJson(
+        request,
+      )) as {
+        courseId: string;
+        lessonId: string;
+        title?: string;
+        questions: CreateQuizQuestionRequest[];
+      };
+      const author = await staff();
+
+      const created = await author.post<Quiz>("/v1/quizzes/complete", {
+        title: title ?? "Journey quiz",
+        questions,
+      });
+      if (created.status !== 201 || !created.body.data) {
+        throw new Error(
+          `Creating the quiz answered ${created.status}: ${JSON.stringify(created.body)}`,
+        );
+      }
+      const quizId = created.body.data.id;
+
+      const published = await author.post<Quiz>(
+        `/v1/quizzes/${quizId}/publish`,
+        {},
+      );
+      if (published.status !== 200 || !published.body.data) {
+        throw new Error(
+          `Publishing the quiz answered ${published.status}: ${JSON.stringify(published.body)}`,
+        );
+      }
+      // With no draft left, the version edits would go to is the one just
+      // published: the questions learners answer.
+      const version = published.body.data.editableVersion;
+      if (!version?.publishedAt) {
+        throw new Error("Publishing the quiz left no published version.");
+      }
+
+      const assigned = await author.post<QuizAssignment>(
+        `/v1/courses/${courseId}/lessons/${lessonId}/quiz-assignment`,
+        // Options in the order written, so a test can pick "the second
+        // option" by its key; new assignments shuffle them otherwise.
+        {
+          quizVersionId: version.id,
+          feedbackMode: "after_submit",
+          shuffleOptions: false,
+        },
+      );
+      if (assigned.status !== 201 || !assigned.body.data) {
+        throw new Error(
+          `Attaching the quiz answered ${assigned.status}: ${JSON.stringify(assigned.body)}`,
+        );
+      }
+
+      return {
+        quizId,
+        assignmentId: assigned.body.data.id,
+        questionIds: version.questions.map((question) => question.id),
+      };
     },
 
     "POST /payments/pay": async (_url, request) => {

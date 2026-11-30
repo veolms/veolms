@@ -429,15 +429,12 @@ export function createPaymentService({
       throw CommerceErrors.PAYMENT_SIGNATURE_INVALID();
     }
 
-    // Allow a 15-minute grace period past expires_at for in-flight checkouts where
-    // the user opened the gateway modal right before expiry and completed payment.
-    const GRACE_PERIOD_MS = 15 * 60 * 1000;
-    const isOrderPastGracePeriod =
-      new Date(order.expires_at).getTime() + GRACE_PERIOD_MS < Date.now();
-
-    if (isOrderPastGracePeriod) {
-      throw CommerceErrors.ORDER_EXPIRED();
-    }
+    // A payment made too long after the order expired (past the grace in
+    // extra-payment.ts's LATE_PAYMENT_GRACE_MS) is not refused here any
+    // more: it is checked like any other, and finalization records it as an
+    // extra payment that goes back to the buyer, granting nothing. Refusing
+    // it here left the money to the webhook, which used to deliver the
+    // order at its old terms.
 
     // 2. Fetch authoritative payment status from Gateway (OUTSIDE transaction)
     const paymentDetails = await paymentGateway

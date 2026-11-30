@@ -10,6 +10,8 @@ export const mediaKeys = {
     [...mediaKeys.all, "attached-video-status", mediaAssetId] as const,
   lessonYoutubeImport: (lessonId: string) =>
     [...mediaKeys.all, "lesson-youtube-import", lessonId] as const,
+  delivery: (mediaAssetId: string) =>
+    [...mediaKeys.all, "delivery", mediaAssetId] as const,
   source: (mediaAssetId: string) =>
     [...mediaKeys.all, "source", mediaAssetId] as const,
 };

@@ -22,6 +22,7 @@ import {
   type CreateQuizQuestionRequest,
   type CreateQuizWithQuestionsRequest,
   type SetQuizCoursePricingRequest,
+  type SubmitQuizAttemptRequest,
   type UpdateQuizAssignmentRequest,
   type UpdateQuizQuestionRequest,
   type UpdateQuizRequest,
@@ -169,11 +170,18 @@ export const quizzesService = {
       ),
     );
   },
-  submit: async (attemptId: string) =>
+  /**
+   * Hands the attempt in. `allowIncomplete` is "Submit anyway": blank and
+   * too-short answers then score 0 instead of stopping the submit.
+   */
+  submit: async ({
+    attemptId,
+    allowIncomplete,
+  }: { attemptId: string } & NonNullable<SubmitQuizAttemptRequest>) =>
     quizResultSchema.parse(
       await api.post<unknown>(
         `/quiz-attempts/${encodeURIComponent(attemptId)}/submit`,
-        {},
+        allowIncomplete ? { allowIncomplete: true } : {},
       ),
     ),
   getResult: async (attemptId: string) =>

@@ -28,10 +28,29 @@ export interface LessonCardActionProps {
   actionClassName: string;
 }
 
+/** One row a plugin adds to a lesson card's "More" menu. */
+export interface LessonCardMenuItem {
+  label: string;
+  icon: ComponentType<{ size?: number; className?: string }>;
+  onSelect(): void;
+}
+
+/**
+ * A plugin's action on every lesson card. Give a `menuItem` to appear as a
+ * row in the card's More menu (return `null` for lessons it is not for), or
+ * a `component` to draw its own button beside the menu (it keeps its own
+ * progress state and dialogs). At least one of the two is required.
+ *
+ * `menuItem` is called while the card renders: keep it pure, with no hooks,
+ * and return `null` when it does not apply to the lesson. A throw counts as
+ * `null`. A plugin that gives both forms is drawn as its menu item only (its
+ * `component` is not drawn, not even when `menuItem` returns `null`).
+ */
 export interface LessonCardActionContribution {
   id: string;
   order?: number;
-  component: ComponentType<LessonCardActionProps>;
+  component?: ComponentType<LessonCardActionProps>;
+  menuItem?: (props: LessonCardActionProps) => LessonCardMenuItem | null;
 }
 
 export interface ProfileMenuIconProps {
@@ -537,6 +556,9 @@ function update(next: Partial<WebContributions>): void {
 export function registerLessonCardAction(
   contribution: LessonCardActionContribution,
 ): () => void {
+  if (!contribution.component && !contribution.menuItem) {
+    throw new Error("A lesson card action needs a component or a menuItem");
+  }
   const others = getStore().snapshot.lessonCardActions.filter(
     (entry) => entry.id !== contribution.id,
   );

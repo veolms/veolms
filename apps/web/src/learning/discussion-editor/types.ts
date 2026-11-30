@@ -1,3 +1,8 @@
+import type {
+  LearningThreadAttachmentSummary,
+  LessonNoteDoc,
+} from "@veolms/contracts";
+
 export type DiscussionEntryKind = "comment" | "question" | "note";
 export type DiscussionVisibility = "public" | "private" | "unlisted";
 
@@ -5,6 +10,13 @@ export interface DiscussionContent {
   format: "markdown";
   markdown: string;
   plainText: string;
+  /** A note written in the notes editor; `markdown` is then its digest. */
+  noteDoc?: LessonNoteDoc;
+  /**
+   * The attachments of a note written in the notes editor, which its
+   * pictures are drawn from; `markdown` is then its digest.
+   */
+  noteAttachments?: readonly LearningThreadAttachmentSummary[];
 }
 
 export type DiscussionDraft = DiscussionContent;
@@ -18,9 +30,16 @@ export const createDiscussionDraft = (markdown = ""): DiscussionDraft => ({
 export const createEmptyDiscussionDraft = (): DiscussionDraft =>
   createDiscussionDraft();
 
+/**
+ * Whether there is anything to post. A note written in the notes editor has
+ * something exactly when its digest does (the server refuses an empty
+ * digest as `NOTE_EMPTY`).
+ */
 export const hasDiscussionDraftContent = (draft: DiscussionDraft): boolean =>
-  Boolean(draft.plainText.trim()) ||
-  getDiscussionAttachmentCount(draft.markdown) > 0;
+  draft.noteDoc
+    ? draft.markdown.trim() !== ""
+    : Boolean(draft.plainText.trim()) ||
+      getDiscussionAttachmentCount(draft.markdown) > 0;
 
 export const getDiscussionAttachmentCount = (markdown: string): number =>
   Array.from(

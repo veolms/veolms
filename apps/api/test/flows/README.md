@@ -5,30 +5,37 @@ buy a course, watch its lessons, save progress, and what only staff may do.
 Each test signs people up, makes courses and calls the API exactly as the web
 app does; nothing is mocked inside the API.
 
-| File                                     | What it covers                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `01-sign-in.flow.test.ts`                | Emailed codes, wrong/used/expired codes, sign-out, the device limit             |
-| `02-course-access.flow.test.ts`          | Which lessons play for whom: previews, free, paid, grants, archived             |
-| `03-buying-a-course.flow.test.ts`        | Checkout, payment confirmation, webhooks, forged or repeated payments           |
-| `04-learning-progress.flow.test.ts`      | Completion, course progress, resume on another device, late positions           |
-| `05-staff-only.flow.test.ts`             | The admin area refuses learners and visitors; uploading and publishing          |
-| `06-coupons-and-refunds.flow.test.ts`    | What coupons take off, refused coupons, refunds and what they revoke            |
-| `07-international-prices.flow.test.ts`   | Dollar prices for buyers outside India, coupons on them, revenue in ₹           |
-| `08-course-order.flow.test.ts`           | The admin's course order, on every list; who may set it                         |
-| `09-coupon-course-rates.flow.test.ts`    | One coupon with a different discount per course; rates it refuses               |
-| `10-chat.flow.test.ts`                   | Chat: groups, retries, catch-up, mutes, helpers, private chats, live            |
-| `11-coding-practice.flow.test.ts`        | Lecture practice: questions, JS/TS/Node kinds, access, submits                  |
-| `15-lesson-pdf-reading.flow.test.ts`     | Who is given a reading lesson's PDF; only the lesson page's own request         |
-| `16-web-push.flow.test.ts`               | Browser push for chat: subscribe, encrypted delivery, mutes, retry, 410         |
-| `18-push-actions.flow.test.ts`           | Reply / Mark as read from a phone notification: tokens, retries, stale          |
-| `19-chat-push-pictures.flow.test.ts`     | Pictures in phone chat pushes: sender, reactor, course; none in private         |
-| `20-assistant.flow.test.ts`              | Chat assistant: who may use it, inbox and acks, cards, Stop, agent token        |
-| `21-quiz-draft-publish.flow.test.ts`     | Quiz draft/publish: attach as draft, publish, hide, the course switch           |
-| `22-storage-space.flow.test.ts`          | Learners' storage: limit, uploads at once, freeing, requests, blocks            |
-| `24-coding-lab-ai.flow.test.ts`          | AI-written coding drafts (fake AI), AI settings, practice streak + stats        |
-| `27-certificates.flow.test.ts`           | Certificates: unlock kept, claim once, PDF, public check, revoke, names         |
-| `28-certificate-designs.flow.test.ts`    | Certificate designs: upload checks, layout, one finalised, preview              |
-| `29-certificate-automation.flow.test.ts` | Certificates: 95% default, issued and emailed automatically, by hand, signature |
+| File                                                | What it covers                                                                                                                                                             |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `01-sign-in.flow.test.ts`                           | Emailed codes, wrong/used/expired codes, sign-out, the device limit                                                                                                        |
+| `02-course-access.flow.test.ts`                     | Which lessons play for whom: previews, free, paid, grants, archived                                                                                                        |
+| `03-buying-a-course.flow.test.ts`                   | Checkout, payment confirmation, webhooks, forged or repeated payments                                                                                                      |
+| `04-learning-progress.flow.test.ts`                 | Completion, course progress, resume on another device, late positions                                                                                                      |
+| `05-staff-only.flow.test.ts`                        | The admin area refuses learners and visitors; uploading and publishing                                                                                                     |
+| `06-coupons-and-refunds.flow.test.ts`               | What coupons take off, refused coupons, refunds and what they revoke                                                                                                       |
+| `07-international-prices.flow.test.ts`              | Dollar prices for buyers outside India, coupons on them, revenue in ₹                                                                                                      |
+| `08-course-order.flow.test.ts`                      | The admin's course order, on every list; who may set it                                                                                                                    |
+| `09-coupon-course-rates.flow.test.ts`               | One coupon with a different discount per course; rates it refuses                                                                                                          |
+| `10-chat.flow.test.ts`                              | Chat: groups, retries, catch-up, mutes, helpers, private chats, live                                                                                                       |
+| `11-coding-practice.flow.test.ts`                   | Lecture practice: questions, JS/TS/Node kinds, access, submits                                                                                                             |
+| `15-lesson-pdf-reading.flow.test.ts`                | Who is given a reading lesson's PDF; only the lesson page's own request                                                                                                    |
+| `16-web-push.flow.test.ts`                          | Browser push for chat: subscribe, encrypted delivery, mutes, retry, 410                                                                                                    |
+| `18-push-actions.flow.test.ts`                      | Reply / Mark as read from a phone notification: tokens, retries, stale                                                                                                     |
+| `19-chat-push-pictures.flow.test.ts`                | Pictures in phone chat pushes: sender, reactor, course; none in private                                                                                                    |
+| `20-assistant.flow.test.ts`                         | Chat assistant: who may use it, inbox and acks, cards, Stop, agent token                                                                                                   |
+| `21-quiz-draft-publish.flow.test.ts`                | Quiz draft/publish: attach as draft, publish, hide, the course switch                                                                                                      |
+| `22-storage-space.flow.test.ts`                     | Learners' storage: limit, uploads at once, freeing, requests, blocks                                                                                                       |
+| `24-coding-lab-ai.flow.test.ts`                     | AI-written coding drafts (fake AI), AI settings, practice streak + stats                                                                                                   |
+| `27-certificates.flow.test.ts`                      | Certificates: unlock kept, claim once, PDF, public check, revoke, names                                                                                                    |
+| `28-certificate-designs.flow.test.ts`               | Certificate designs: upload checks, layout, one finalised, preview                                                                                                         |
+| `29-certificate-automation.flow.test.ts`            | Certificates: 95% default, issued and emailed automatically, by hand, signature                                                                                            |
+| `34-quiz-categories-and-answer-limits.flow.test.ts` | Quiz question stars, categories and written-answer limits: counted in characters, too short/long, a maximum of 0 refused, submit anyway, deadline, old versions, republish |
+| `35-late-payments.flow.test.ts`                     | Late payments: an order paid long after it expired, or whose coupon reached its limit or was turned off, is refunded and grants nothing; within the grace it is delivered  |
+| `36-international-voluntary-amount.flow.test.ts`    | A voluntary amount from abroad stays in the dollar price, the extra added at the course's rate; in rupees in India as before                                               |
+| `37-access-ended.flow.test.ts`                      | A refunded learner: no chat push or @mention, no discussion reply/mention, no certificate claim; issued one revoked                                                        |
+| `38-international-mixed-order.flow.test.ts`         | Abroad, a dollar-priced course with rupee-only items is charged in dollars throughout (automatic dollar price); Tor pays dollars; India and single items as before         |
+| `39-lesson-notes.flow.test.ts`                      | Lesson notes: draft hidden until publish, hostile notes, lock, pictures, 409                                                                                               |
+| `40-personal-notes.flow.test.ts`                    | Personal notes as documents: digest, size and hostile checks, format kept, visibility, mentions, pictures, import-image                                                    |
 
 ## Running them
 

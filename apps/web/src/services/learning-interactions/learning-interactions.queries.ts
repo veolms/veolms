@@ -25,7 +25,10 @@ import { interactionCreationCoordinator } from "./interaction-creation-coordinat
 import { desiredStateCoordinator } from "./desired-state-coordinator";
 import { calculateNextLikesCount } from "./cache-updaters";
 import { applyOptimisticEditFields } from "./edit-cache-updaters";
-import { optimisticEditCoordinator } from "./optimistic-edit-coordinator";
+import {
+  optimisticEditCoordinator,
+  type OptimisticEditFields,
+} from "./optimistic-edit-coordinator";
 import {
   optimisticDeletionCoordinator,
   useOptimisticDeletionRevision,
@@ -167,14 +170,39 @@ function matchesAcceptedReply(
   );
 }
 
+/** An entity's attachments as their ids, in one order. */
+function attachmentIds(value: unknown): string {
+  return Array.isArray(value)
+    ? value
+        .map((attachment) => String((attachment as { id?: unknown }).id))
+        .sort()
+        .join(",")
+    : "";
+}
+
 function entityMatchesEditFields(
-  entity: { content?: string; plainText?: string; visibility?: string },
-  fields: { content?: string; plainText?: string; visibility?: string },
+  entity: {
+    content?: string;
+    plainText?: string;
+    visibility?: string;
+    doc?: unknown;
+    attachments?: unknown;
+  },
+  fields: OptimisticEditFields,
 ): boolean {
   return (
     (fields.content === undefined || entity.content === fields.content) &&
     (fields.plainText === undefined || entity.plainText === fields.plainText) &&
-    (fields.visibility === undefined || entity.visibility === fields.visibility)
+    (fields.visibility === undefined ||
+      entity.visibility === fields.visibility) &&
+    // A note document's change need not show in its digest (a picture,
+    // a colour), so the document itself is compared.
+    (fields.doc === undefined ||
+      entity.doc === fields.doc ||
+      JSON.stringify(entity.doc ?? null) === JSON.stringify(fields.doc)) &&
+    // Its pictures by id: their addresses are signed afresh on each answer.
+    (fields.attachments === undefined ||
+      attachmentIds(entity.attachments) === attachmentIds(fields.attachments))
   );
 }
 

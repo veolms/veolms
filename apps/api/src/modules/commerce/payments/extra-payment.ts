@@ -63,6 +63,28 @@ function canStillBePaid(status: OrderStatus): boolean {
   );
 }
 
+/**
+ * How long after an order's `expires_at` money taken for it is still a
+ * purchase: a buyer who opened the payment window just before the order
+ * expired can finish paying.
+ */
+export const LATE_PAYMENT_GRACE_MS = 15 * 60 * 1000;
+
+/**
+ * Whether money taken at `capturedAt` came too late for the order: longer
+ * than LATE_PAYMENT_GRACE_MS after it expired. By then the order no longer
+ * holds its coupon's place, and its price and the course may have changed,
+ * so it cannot be sold at the terms it was made with.
+ */
+export function isPastPaymentDeadline(
+  expiresAt: Date | string,
+  capturedAt: Date,
+): boolean {
+  return (
+    new Date(expiresAt).getTime() + LATE_PAYMENT_GRACE_MS < capturedAt.getTime()
+  );
+}
+
 export type CapturedPaymentDecision =
   /** The first payment for something the buyer does not have: deliver it. */
   | { kind: "fulfil" }
@@ -72,7 +94,11 @@ export type CapturedPaymentDecision =
    */
   | {
       kind: "extra";
-      why: "order_already_paid" | "already_held" | "order_closed";
+      why:
+        | "order_already_paid"
+        | "already_held"
+        | "order_closed"
+        | "past_deadline";
       refund: boolean;
     }
   /**
@@ -97,12 +123,22 @@ export type CapturedPaymentDecision =
  * cancelled because the purchase itself was called off (the buyer enrolled
  * for free in what it sells, or it never got a payment to go with it), so
  * paying it late grants nothing and the money goes back.
+ *
+ * An expired order is honoured only within LATE_PAYMENT_GRACE_MS of its
+ * expiry (`pastPaymentDeadline`, see isPastPaymentDeadline). Money taken
+ * later is extra money as well, whatever the order's status says: the
+ * gateway keeps an old order payable, and paying it hours later used to
+ * deliver it at the terms it was made with (a one-use coupon spent by many
+ * buyers, a sale price kept after it ended). With automatic refunds off it
+ * is listed for staff, and still nothing is delivered.
  */
 export function decideCapturedPayment(input: {
   orderStatus: OrderStatus;
   payment: { gateway_provider: string; amount: number };
   heldTitles: readonly string[];
   autoRefund: boolean;
+  /** The money was taken too late for the order (isPastPaymentDeadline). */
+  pastPaymentDeadline?: boolean;
 }): CapturedPaymentDecision {
   const refundable = input.autoRefund && isGatewayMoney(input.payment);
   if (isOrderAlreadyPaid(input.orderStatus)) {
@@ -117,6 +153,13 @@ export function decideCapturedPayment(input: {
   // delivered, so they buy the items they do not have again.
   if (refundable && input.heldTitles.length > 0) {
     return { kind: "extra", why: "already_held", refund: true };
+  }
+  if (
+    canStillBePaid(input.orderStatus) &&
+    input.pastPaymentDeadline &&
+    input.payment.amount > 0
+  ) {
+    return { kind: "extra", why: "past_deadline", refund: refundable };
   }
   if (canStillBePaid(input.orderStatus)) return { kind: "fulfil" };
   return input.payment.amount > 0
@@ -158,6 +201,33 @@ export function describeExtraCaptureForClosedOrder(
         : "had been closed";
   return (
     `Captured by the gateway for order ${orderNumber} after it ${closed}. ` +
+    "Nothing was granted for it. Return this money from the gateway dashboard."
+  );
+}
+
+/** For money captured too long after its order expired. */
+export function describeExtraCaptureForLateOrder(orderNumber: string): string {
+  return (
+    `Captured by the gateway for order ${orderNumber} after the order had expired. ` +
+    "Nothing was granted for it. Return this money from the gateway dashboard."
+  );
+}
+
+/** For money captured for an order whose coupon could no longer be used. */
+export function describeExtraCaptureForUnusableCoupon(
+  orderNumber: string,
+  reason: string,
+): string {
+  const why =
+    reason === "coupon_inactive"
+      ? "had been turned off"
+      : reason === "coupon_ended"
+        ? "had ended"
+        : reason === "coupon_missing"
+          ? "no longer existed"
+          : "had reached its usage limit";
+  return (
+    `Captured by the gateway for order ${orderNumber} when its coupon ${why}. ` +
     "Nothing was granted for it. Return this money from the gateway dashboard."
   );
 }

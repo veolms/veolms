@@ -1,3 +1,4 @@
+import { lazy, Suspense, useEffect, useRef } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type { CSSProperties } from "react";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
@@ -15,18 +16,37 @@ import {
   LessonPlayerHeightHandle,
   ReadingFullHeightGuide,
 } from "../player/LessonPlayerHeightHandle";
-import {
-  QuizAttemptPanel,
-  QuizStageMessage,
-} from "../../quizzes/QuizAttemptPanel";
+import { QuizStageMessage } from "../../quizzes/attempt/QuizStageMessage";
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import type { MyQuizAssignment } from "@veolms/contracts";
 import type { useCourseQuizAssignments } from "../../services/quizzes/quizzes.queries";
+import type { CoursePlayerView } from "../coursePlayerNavigation";
+import { NotesStageFallback } from "../../lesson-notes/reader/NotesStageFallback";
+
+// The notes reader (blocks, highlighter, its styles) is fetched only when
+// a lesson's notes are opened.
+const NotesStage = lazy(() => import("../../lesson-notes/reader/NotesStage"));
+
+/** The lesson's title button (`useLessonHeader`), focused on leaving the notes. */
+const LESSON_TITLE_TRIGGER_ID = "learning-course-content-trigger";
+
+// The quiz attempt and its animations load only when a learner opens a quiz.
+const LazyQuizAttempt = lazy(
+  () => import("../../quizzes/attempt/LazyQuizAttempt"),
+);
 
 export interface LessonPlayerSlotProps {
   playerWrapRef: RefObject<HTMLDivElement | null>;
   stickyPlayer: boolean;
   showingQuiz: boolean;
+  /**
+   * The notes in the video's place. False on a lesson the learner cannot
+   * open: the player stays, showing the lesson's lock.
+   */
+  showingNotes: boolean;
+  lessonTitle: string;
+  /** The server refused the notes: show the lesson's lock instead. */
+  onNotesAccessRefused: () => void;
   currentQuizAssignment:
     | MyQuizAssignment
     | {
@@ -46,7 +66,7 @@ export interface LessonPlayerSlotProps {
   resumeLessonVideoPlayback: () => void;
   updateSelectedLessonProgress: (progress: number) => void;
   nextLessonId: number | undefined;
-  onSelectLesson: (lessonId: number, view?: "video" | "quiz") => void;
+  onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
   quizAssignmentLoading: boolean;
   courseQuizAssignments: ReturnType<typeof useCourseQuizAssignments>;
   isDedicatedQuizLesson: boolean;
@@ -72,6 +92,9 @@ export function LessonPlayerSlot({
   playerWrapRef,
   stickyPlayer,
   showingQuiz,
+  showingNotes,
+  lessonTitle,
+  onNotesAccessRefused,
   currentQuizAssignment,
   currentLessonUuid,
   selectedLesson,
@@ -95,6 +118,16 @@ export function LessonPlayerSlot({
   setPlayerHeight,
   readingGrowable,
 }: LessonPlayerSlotProps) {
+  // "Back to video" goes away with the notes, and focus with it. Once the
+  // notes are gone, focus lands on the lesson's title under the video.
+  const focusTitleAfterNotes = useRef(false);
+  useEffect(() => {
+    if (showingNotes || !focusTitleAfterNotes.current) return;
+    focusTitleAfterNotes.current = false;
+    document
+      .getElementById(LESSON_TITLE_TRIGGER_ID)
+      ?.focus({ preventScroll: true });
+  }, [showingNotes]);
   // prettier-ignore
   return (
     <div
@@ -118,28 +151,45 @@ export function LessonPlayerSlot({
         // does. It used to sit in a padded box holding a second card.
         <div className="w-full min-w-0">
           {currentQuizAssignment ? (
-            <QuizAttemptPanel
-              key={`${currentQuizAssignment.id}-${currentLessonUuid ?? selectedLesson}`}
-              assignmentId={currentQuizAssignment.id}
-              courseId={courseId ?? currentQuizAssignment.courseId}
-              quizTitle={currentQuizAssignment.quizTitle}
-              activeAttemptId={currentQuizAssignment.activeAttemptId}
-              maxAttempts={currentQuizAssignment.maxAttempts}
-              attemptCount={currentQuizAssignment.attemptCount}
-              bestScore={currentQuizAssignment.bestScore}
-              latestPassed={currentQuizAssignment.latestPassed}
-              onBackToVideo={resumeLessonVideoPlayback}
-              onPassed={() => updateSelectedLessonProgress(100)}
-              lessonBadge={`Lesson ${selectedLesson} Quiz`}
-              onContinueCourse={
-                nextLessonId === undefined
-                  ? undefined
-                  : () => {
-                      resumeLessonVideoPlayback();
-                      onSelectLesson(nextLessonId);
-                    }
+            <Suspense
+              // The screen the quiz shows first, so nothing loads twice.
+              fallback={
+                <QuizStageMessage
+                  lessonBadge={`Lesson ${selectedLesson} Quiz`}
+                  onBackToVideo={resumeLessonVideoPlayback}
+                  role="status"
+                  label="Loading quiz"
+                  visual={
+                    <span className="text-(--muted)">
+                      <LoadingSpinnerIcon size={26} />
+                    </span>
+                  }
+                />
               }
-            />
+            >
+              <LazyQuizAttempt
+                key={`${currentQuizAssignment.id}-${currentLessonUuid ?? selectedLesson}`}
+                assignmentId={currentQuizAssignment.id}
+                courseId={courseId ?? currentQuizAssignment.courseId}
+                quizTitle={currentQuizAssignment.quizTitle}
+                activeAttemptId={currentQuizAssignment.activeAttemptId}
+                maxAttempts={currentQuizAssignment.maxAttempts}
+                attemptCount={currentQuizAssignment.attemptCount}
+                bestScore={currentQuizAssignment.bestScore}
+                latestPassed={currentQuizAssignment.latestPassed}
+                onBackToVideo={resumeLessonVideoPlayback}
+                onPassed={() => updateSelectedLessonProgress(100)}
+                lessonBadge={`Lesson ${selectedLesson} Quiz`}
+                onContinueCourse={
+                  nextLessonId === undefined
+                    ? undefined
+                    : () => {
+                        resumeLessonVideoPlayback();
+                        onSelectLesson(nextLessonId);
+                      }
+                }
+              />
+            </Suspense>
           ) : (
             <QuizStageMessage
               lessonBadge={`Lesson ${selectedLesson} Quiz`}
@@ -173,6 +223,23 @@ export function LessonPlayerSlot({
                 : "It is not currently assigned to your course access."}
             </QuizStageMessage>
           )}
+        </div>
+      ) : showingNotes ? (
+        // The notes take the video's place edge to edge, as the quiz does.
+        <div className="w-full min-w-0">
+          <Suspense fallback={<NotesStageFallback />}>
+            <NotesStage
+              key={currentLessonUuid ?? selectedLesson}
+              courseId={courseId}
+              lessonId={currentLessonUuid}
+              lessonTitle={lessonTitle}
+              onBackToVideo={() => {
+                focusTitleAfterNotes.current = true;
+                resumeLessonVideoPlayback();
+              }}
+              onAccessRefused={onNotesAccessRefused}
+            />
+          </Suspense>
         </div>
       ) : isDedicatedQuizLesson && !hasLessonQuiz(selectedLesson) ? (
         <div className="w-full max-w-4xl mx-auto p-8 sm:p-12 text-center">

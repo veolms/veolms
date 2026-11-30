@@ -5,6 +5,8 @@ import type {
   CreateLearningNoteRequest,
   CreateLearningReplyRequest,
   CreateLearningThreadRequest,
+  ImportLearnerNoteImageRequest,
+  ImportLearnerNoteImageResponse,
   InitiateAttachmentUploadRequest,
   InitiateAttachmentUploadResponse,
   LearningNote,
@@ -300,6 +302,21 @@ export const learningInteractionsService = {
   deleteNote(noteId: string): Promise<{ message: string }> {
     const serverId = requireServerEntityId(noteId);
     return api.delete<{ message: string }>(`/notes/${serverId}`);
+  },
+
+  /**
+   * One picture of a Notion page pasted into a learner's note: SVG comes
+   * back as text, any other picture as the learner's upload.
+   */
+  importNoteImage(
+    body: ImportLearnerNoteImageRequest,
+    signal?: AbortSignal,
+  ): Promise<ImportLearnerNoteImageResponse> {
+    return api.post<ImportLearnerNoteImageResponse>(
+      "/notes/import-image",
+      body,
+      signal ? { signal } : undefined,
+    );
   },
 
   /**

@@ -20,7 +20,16 @@ import * as courseConfigRepo from "../../courses/configuration/configuration.rep
 import * as bundleRepo from "../bundles/bundle.repository.ts";
 import * as couponRepo from "../coupons/coupon.repository.ts";
 import * as enrollmentRepo from "../enrollments/enrollment.repository.ts";
-import { raiseToMinimumCharge, resolveCourseCharge } from "./pricing.amount.ts";
+import {
+  automaticInternationalPrice,
+  exchangeRates as sharedExchangeRates,
+  type ExchangeRates,
+} from "./automatic-international-price.ts";
+import {
+  internationalChargeWithExtra,
+  raiseToMinimumCharge,
+  resolveCourseCharge,
+} from "./pricing.amount.ts";
 import { allocateCouponDiscount } from "./coupon-allocation.ts";
 import { resolveQuizCharge } from "./quiz-pricing.amount.ts";
 import {
@@ -83,8 +92,14 @@ export interface PricingService {
 
 export function createPricingService({
   database,
+  exchangeRates = sharedExchangeRates,
 }: {
   database: Executor;
+  /**
+   * Rupees per dollar, for rupee-only items in an order charged in dollars
+   * (see `chargeInternationally`).
+   */
+  exchangeRates?: ExchangeRates;
 }): PricingService {
   async function calculateQuizPricing(params: {
     userId?: string | null;
@@ -275,21 +290,63 @@ export function createPricingService({
     }
     const quizzesByPricingId = new Map(quizRows.map((q) => [q.pricing_id, q]));
 
-    // One currency for the whole order. Outside India it is the price for
-    // buyers there when every paid item has one; an order with anything
-    // sold in rupees only (a bundle, a quiz pass, a course without that
-    // price, a voluntary amount) is charged in rupees throughout, as before.
-    const chargeInternationally =
-      pricingRegion === "international" &&
-      items.every((it) => {
-        if (it.itemType !== "course") return false;
-        const pricing = pricingByCourseId.get(it.courseId!);
-        if (resolveCoursePricing(pricing).pricingType !== "paid") return true;
-        return (
-          (it.customAmount === undefined || it.customAmount === null) &&
-          resolveInternationalCharge(pricing) !== null
-        );
-      });
+    // One currency for the whole order. Outside India, an order holding a
+    // course that has a price for buyers there is charged in that price's
+    // currency. Anything in it sold in rupees only (a bundle, a quiz pass,
+    // a course without that price) is charged its automatic dollar price:
+    // its rupee price at the day's rate, rounded up as a course's automatic
+    // price is (automaticInternationalPrice), so it never comes to less
+    // than the rupee price. Such an order used to be charged in rupees
+    // throughout, which sold the course with a dollar price at its rupee
+    // price to anyone abroad who added a rupee-only item. An item that
+    // cannot be converted (not priced in rupees, or no rate to be had) is
+    // refused with NO_PRICE_ABROAD_IN_MIXED_ORDER: bought on its own it is
+    // sold in rupees as before. An order with no such course is charged in
+    // rupees, as before.
+    //
+    // A voluntary amount (`customAmount`) does not change the currency. It
+    // used to: any course line carrying one put the whole order in rupees,
+    // so a buyer abroad could send the rupee price as their "voluntary
+    // amount" and pay it instead of the price for buyers there. It is now
+    // taken in that price's currency (see internationalChargeWithExtra).
+    const internationalCurrency =
+      pricingRegion === "international"
+        ? (items
+            .filter((it) => it.itemType === "course")
+            .map((it) => {
+              const pricing = pricingByCourseId.get(it.courseId!);
+              return resolveCoursePricing(pricing).pricingType === "paid"
+                ? resolveInternationalCharge(pricing)?.currency
+                : undefined;
+            })
+            .find((currency) => currency !== undefined) ?? null)
+        : null;
+    const chargeInternationally = internationalCurrency !== null;
+
+    /**
+     * A rupee-only item's price in an order charged in dollars, in cents:
+     * its automatic dollar price. Nothing for nothing.
+     */
+    const inrPerUsd: { rate?: number | null } = {};
+    async function rupeePriceAbroad(input: {
+      rupees: number;
+      currency: string;
+      title: string;
+    }): Promise<number> {
+      if (input.rupees <= 0) return 0;
+      if (input.currency !== "INR" || internationalCurrency !== "USD") {
+        throw CommerceErrors.NO_PRICE_ABROAD_IN_MIXED_ORDER(input.title);
+      }
+      inrPerUsd.rate ??= await exchangeRates.inrPerUsd();
+      if (!inrPerUsd.rate) {
+        throw CommerceErrors.NO_PRICE_ABROAD_IN_MIXED_ORDER(input.title);
+      }
+      return automaticInternationalPrice({
+        salePrice: input.rupees,
+        price: input.rupees,
+        inrPerUsd: inrPerUsd.rate,
+      }).salePriceMinor;
+    }
 
     for (const item of items) {
       if (item.itemType === "course") {
@@ -350,18 +407,29 @@ export function createPricingService({
         // Outside India, a course that has a price for buyers there is sold
         // at it, in cents, when the whole order can be (see
         // `chargeInternationally`).
-        const international =
-          chargeInternationally && isPaidCourse
-            ? resolveInternationalCharge(pricing)
-            : null;
         const domesticCurrency = pricing?.currency ?? "INR";
+        // A course without a price for buyers abroad, in an order charged
+        // in dollars, is charged its automatic one.
+        const international =
+          internationalCurrency && isPaidCourse
+            ? (resolveInternationalCharge(pricing) ?? {
+                currency: internationalCurrency,
+                salePriceMinor: await rupeePriceAbroad({
+                  rupees: catalogPrice,
+                  currency: domesticCurrency,
+                  title: course.title,
+                }),
+              })
+            : null;
         const itemCurrency = international?.currency ?? domesticCurrency;
         const itemUnit: PricingAmountUnit = international ? "minor" : "major";
         const { unitPrice, couponBase } = international
-          ? {
-              unitPrice: international.salePriceMinor,
-              couponBase: international.salePriceMinor,
-            }
+          ? internationalChargeWithExtra({
+              international,
+              catalogPrice,
+              customAmount: item.customAmount,
+              domesticCurrency,
+            })
           : resolveCourseCharge({
               isPaidCourse,
               catalogPrice,
@@ -475,12 +543,27 @@ export function createPricingService({
           );
         }
 
-        const unitPrice = bundle.price;
-        const itemCurrency = bundle.currency ?? "INR";
+        // In an order charged in dollars, its automatic dollar price.
+        const bundleCurrency = bundle.currency ?? "INR";
+        const unitPrice = chargeInternationally
+          ? await rupeePriceAbroad({
+              rupees: bundle.price,
+              currency: bundleCurrency,
+              title: bundle.title,
+            })
+          : bundle.price;
+        const itemCurrency = internationalCurrency ?? bundleCurrency;
+        const itemUnit: PricingAmountUnit = chargeInternationally
+          ? "minor"
+          : "major";
         if (!currencyInitialized) {
           detectedCurrency = itemCurrency;
+          amountUnit = itemUnit;
           currencyInitialized = true;
-        } else if (itemCurrency !== detectedCurrency && unitPrice > 0) {
+        } else if (
+          (itemCurrency !== detectedCurrency || itemUnit !== amountUnit) &&
+          unitPrice > 0
+        ) {
           throw CommerceErrors.PRICE_CALCULATION_FAILED(
             `Cart contains items with mixed currencies (${detectedCurrency} and ${itemCurrency}).`,
           );
@@ -492,7 +575,7 @@ export function createPricingService({
           title: bundle.title,
           unitPrice,
           couponBase: unitPrice,
-          domesticCouponBase: unitPrice,
+          domesticCouponBase: bundle.price,
           discountAmount: 0,
           taxAmount: 0,
           finalAmount: unitPrice,
@@ -534,11 +617,27 @@ export function createPricingService({
           }
         }
 
-        const itemCurrency = offering.currency ?? "INR";
+        // In an order charged in dollars, its automatic dollar price.
+        const passCurrency = offering.currency ?? "INR";
+        const passPrice = chargeInternationally
+          ? await rupeePriceAbroad({
+              rupees: charge.effectivePrice,
+              currency: passCurrency,
+              title: passTitle,
+            })
+          : charge.effectivePrice;
+        const itemCurrency = internationalCurrency ?? passCurrency;
+        const itemUnit: PricingAmountUnit = chargeInternationally
+          ? "minor"
+          : "major";
         if (!currencyInitialized) {
           detectedCurrency = itemCurrency;
+          amountUnit = itemUnit;
           currencyInitialized = true;
-        } else if (itemCurrency !== detectedCurrency) {
+        } else if (
+          itemCurrency !== detectedCurrency ||
+          itemUnit !== amountUnit
+        ) {
           throw CommerceErrors.PRICE_CALCULATION_FAILED(
             `Cart contains items with mixed currencies (${detectedCurrency} and ${itemCurrency}).`,
           );
@@ -548,14 +647,14 @@ export function createPricingService({
           itemType: "quiz",
           itemId: quizPricingId,
           title: passTitle,
-          unitPrice: charge.effectivePrice,
+          unitPrice: passPrice,
           couponBase: 0, // quizzes are not coupon-eligible
           domesticCouponBase: 0,
           discountAmount: 0,
           taxAmount: 0,
-          finalAmount: charge.effectivePrice,
+          finalAmount: passPrice,
         });
-        subtotalAmount += charge.effectivePrice;
+        subtotalAmount += passPrice;
         itemCourseMap.set(quizPricingId, [offering.course_id]);
       }
     }

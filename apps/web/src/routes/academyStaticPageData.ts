@@ -31,6 +31,7 @@ import {
   findCurriculumLesson,
   openingDiscussionKind,
   toLessonPageSeed,
+  withoutNoteDocs,
   type LessonPageSeed,
 } from "../learning/staticLessonPage";
 
@@ -430,7 +431,7 @@ async function loadLessonPageSeed(
   return toLessonPageSeed(
     curriculum,
     lessonNumber,
-    kind && page ? { kind, page } : null,
+    kind && page ? { kind, page: withoutNoteDocs(page) } : null,
     Date.now(),
   );
 }
