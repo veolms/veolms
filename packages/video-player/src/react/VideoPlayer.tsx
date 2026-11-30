@@ -257,19 +257,23 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
 
         const orientation =
           screen.orientation as unknown as ScreenOrientationWithLock;
-        const portraitViewport =
+        // Lock on any phone-sized viewport (even while still sideways from a
+        // recent exit or held horizontally) so an in-flight unlock cannot
+        // rotate a newly entered fullscreen session back to portrait.
+        const phoneSizedViewport =
           typeof window !== "undefined" &&
-          window.innerHeight > window.innerWidth;
-        if (!portraitViewport || !orientation.lock) return;
+          (window.innerHeight > window.innerWidth ||
+            Math.min(window.innerWidth, window.innerHeight) <= 640);
+        if (!phoneSizedViewport || !orientation.lock) return;
         const lockLandscape = orientation.lock.bind(orientation);
 
         const generation = orientationLockGenerationRef.current + 1;
         orientationLockGenerationRef.current = generation;
-        // Two frames: the screen turns once the video fills it, so the turn
-        // shows the video, not the page it left.
+        // Wait one animation frame after fullscreenchange so the fullscreen
+        // shell has painted before the OS starts its landscape turn.
         const lockOnceDrawn = () =>
           new Promise<void>((resolve) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            requestAnimationFrame(() => resolve()),
           );
         void lockOnceDrawn()
           .then(() => {

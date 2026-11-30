@@ -12,11 +12,13 @@ import {
 import { useVirtualizer, useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
+import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { PhoneIcon as Phone } from "@phosphor-icons/react/Phone";
 import type { StudentListItem } from "@veolms/contracts";
+import { useStartDirectChat } from "../chat/useStartDirectChat";
 import type { NavigateTo } from "../routing/navigation";
 import { getApplicationScrollElement } from "../shell/applicationScroll";
 import { ElevatedCard } from "../components/ElevatedCard";
@@ -26,7 +28,7 @@ const STUDENT_ROW_OVERSCAN = 8;
 const STUDENT_LOAD_AHEAD = 12;
 
 const studentListGridColumns =
-  "@3xl/students:grid-cols-[minmax(220px,1.35fr)_minmax(180px,1.2fr)_minmax(190px,1.15fr)_minmax(160px,1fr)_minmax(110px,0.75fr)_minmax(105px,0.7fr)_minmax(60px,0.35fr)]";
+  "@3xl/students:grid-cols-[minmax(170px,1.25fr)_minmax(145px,1.15fr)_minmax(130px,0.95fr)_minmax(115px,0.8fr)_minmax(86px,0.6fr)_minmax(80px,0.55fr)_minmax(84px,0.5fr)]";
 
 const joinedDateFormatter = new Intl.DateTimeFormat(undefined, {
   month: "short",
@@ -188,6 +190,8 @@ interface StudentVirtualRowProps {
   transform: string;
   onCopyEmail: (email: string, event: MouseEvent<HTMLElement>) => void;
   onNavigateStudent: (username: string) => void;
+  onMessageStudent: (studentId: string, event: MouseEvent<HTMLElement>) => void;
+  messagingStudentId: string | null;
 }
 
 const StudentVirtualRow = memo(function StudentVirtualRow({
@@ -197,9 +201,12 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
   transform,
   onCopyEmail,
   onNavigateStudent,
+  onMessageStudent,
+  messagingStudentId,
 }: StudentVirtualRowProps) {
   const isActive = student.enrolledCoursesCount > 0;
   const progress = Math.min(100, Math.max(0, student.averageProgressPercent));
+  const isMessaging = messagingStudentId === student.id;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -217,7 +224,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
       aria-label={`View profile of ${student.displayName}`}
       onClick={() => onNavigateStudent(student.username)}
       onKeyDown={handleKeyDown}
-      className={`group absolute inset-x-0 top-0 w-auto flex cursor-pointer flex-col gap-3 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 transition-colors hover:bg-(--hover) focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${studentListGridColumns} @3xl/students:grid @3xl/students:min-w-[1080px] @3xl/students:items-center @3xl/students:gap-0 @3xl/students:p-0`}
+      className={`group absolute inset-x-0 top-0 w-auto flex cursor-pointer flex-col gap-3 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 transition-colors hover:bg-(--hover) focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${studentListGridColumns} @3xl/students:grid @3xl/students:min-w-[880px] @3xl/students:items-center @3xl/students:gap-0 @3xl/students:p-0`}
       style={{ transform }}
     >
       <div
@@ -347,8 +354,22 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
 
       <div
         role="cell"
-        className="absolute right-4 top-4 @3xl/students:static @3xl/students:px-5 @3xl/students:py-3.5 @3xl/students:text-right"
+        className="absolute right-4 top-4 flex items-center gap-1.5 @3xl/students:static @3xl/students:justify-end @3xl/students:px-5 @3xl/students:py-3.5"
       >
+        <button
+          type="button"
+          onClick={(event) => onMessageStudent(student.id, event)}
+          disabled={isMessaging}
+          aria-label={`Message ${student.displayName}`}
+          title="Direct message"
+          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent) active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isMessaging ? (
+            <CircleNotch size={15} className="animate-spin" />
+          ) : (
+            <ChatCircleText size={16} weight="bold" />
+          )}
+        </button>
         <button
           type="button"
           onClick={(event) => {
@@ -356,6 +377,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
             onNavigateStudent(student.username);
           }}
           aria-label={`View profile of ${student.displayName}`}
+          title="View student profile"
           className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent) active:scale-95"
         >
           <ArrowSquareOut size={16} weight="bold" />
@@ -406,6 +428,8 @@ interface VirtualizedStudentSurfaceProps {
   feedRef: RefObject<HTMLDivElement | null>;
   onCopyEmail: (email: string, event: MouseEvent<HTMLElement>) => void;
   onNavigateStudent: (username: string) => void;
+  onMessageStudent: (studentId: string, event: MouseEvent<HTMLElement>) => void;
+  messagingStudentId: string | null;
 }
 
 function VirtualizedStudentSurface({
@@ -421,6 +445,8 @@ function VirtualizedStudentSurface({
   feedRef,
   onCopyEmail,
   onNavigateStudent,
+  onMessageStudent,
+  messagingStudentId,
 }: VirtualizedStudentSurfaceProps) {
   const virtualItems = virtualizer.getVirtualItems();
   const lastVirtualIndex = virtualItems.at(-1)?.index ?? -1;
@@ -449,7 +475,7 @@ function VirtualizedStudentSurface({
       ref={feedRef}
       role="rowgroup"
       aria-busy={isLoading || isTransitioning || isFetchingNextPage}
-      className="relative min-w-0 w-full @3xl/students:min-w-[1080px]"
+      className="relative min-w-0 w-full @3xl/students:min-w-[880px]"
       style={{ height: `${virtualizer.getTotalSize()}px` }}
     >
       {virtualItems.map((virtualItem) => {
@@ -465,6 +491,8 @@ function VirtualizedStudentSurface({
             transform={`translateY(${virtualItem.start - scrollMargin}px)`}
             onCopyEmail={onCopyEmail}
             onNavigateStudent={onNavigateStudent}
+            onMessageStudent={onMessageStudent}
+            messagingStudentId={messagingStudentId}
           />
         );
       })}
@@ -542,6 +570,10 @@ export function StudentsTable({
   setNotice,
 }: StudentsTableProps) {
   const useWindowScroll = useStudentScrollMode();
+  const directChat = useStartDirectChat({
+    onNavigatePage,
+    onError: (message) => setNotice?.(message),
+  });
 
   const handleCopyEmail = useCallback(
     (email: string, event: MouseEvent<HTMLElement>) => {
@@ -561,6 +593,14 @@ export function StudentsTable({
     [onNavigatePage],
   );
 
+  const handleMessageStudent = useCallback(
+    (studentId: string, event: MouseEvent<HTMLElement>) => {
+      event.stopPropagation();
+      void directChat.openDirectByUserId(studentId);
+    },
+    [directChat],
+  );
+
   const listProps: VirtualizedStudentListProps = {
     students,
     totalCount,
@@ -571,6 +611,8 @@ export function StudentsTable({
     fetchNextPage,
     onCopyEmail: handleCopyEmail,
     onNavigateStudent: handleNavigateStudent,
+    onMessageStudent: handleMessageStudent,
+    messagingStudentId: directChat.pendingKey,
   };
 
   return (
@@ -585,7 +627,7 @@ export function StudentsTable({
           >
             <div
               role="row"
-              className={`hidden min-w-[1080px] border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_45%,transparent)] text-[11px] font-bold uppercase tracking-wider text-(--muted) select-none @3xl/students:grid ${studentListGridColumns}`}
+              className={`hidden min-w-[880px] border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_45%,transparent)] text-[11px] font-bold uppercase tracking-wider text-(--muted) select-none @3xl/students:grid ${studentListGridColumns}`}
             >
               <div role="columnheader" className="px-5 py-3.5">
                 Learner

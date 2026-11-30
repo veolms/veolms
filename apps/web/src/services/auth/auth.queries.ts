@@ -72,6 +72,7 @@ export function updatePublicProfileCacheFromUser(
 ) {
   const username = user.username.toLowerCase();
   const publicProfile: PublicProfileResponse = {
+    id: user.id,
     username,
     displayName: user.displayName,
     avatarDataUrl: user.avatarDataUrl ?? null,

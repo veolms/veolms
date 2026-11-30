@@ -1,3 +1,5 @@
+import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
+import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { GithubLogoIcon as GithubLogo } from "@phosphor-icons/react/GithubLogo";
 import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
@@ -5,12 +7,14 @@ import { LinkedinLogoIcon as LinkedinLogo } from "@phosphor-icons/react/Linkedin
 import { PhoneIcon as Phone } from "@phosphor-icons/react/Phone";
 import { SealCheckIcon as SealCheck } from "@phosphor-icons/react/SealCheck";
 import { UserIcon as User } from "@phosphor-icons/react/User";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useState } from "react";
 import type { PublicProfileResponse } from "@veolms/contracts";
+import { useProfileDirectMessage } from "../chat/useStartDirectChat";
 import { PageHeading } from "../components/PageHeading";
 import { safeExternalUrl } from "../lib/external-url";
 import { PublicProfileCard } from "../components/PublicProfileCard";
 import { ResponsiveAvatar } from "../components/ResponsiveAvatar";
+import { ProfileNavigationContext } from "./ProfileLink";
 import {
   NOT_FOUND_SECTION,
   notFoundDocumentTitle,
@@ -122,6 +126,7 @@ export function PublicProfilePage({
   username,
   onNavigateBack,
 }: PublicProfilePageProps) {
+  const navigateTo = useContext(ProfileNavigationContext);
   const {
     data: profile,
     error,
@@ -129,6 +134,10 @@ export function PublicProfilePage({
     isLoading,
     refetch,
   } = usePublicProfile(username);
+  const directMessage = useProfileDirectMessage({
+    profileId: profile?.id,
+    onNavigatePage: navigateTo,
+  });
   const view = resolvePublicProfileView({
     isLoading,
     isError,
@@ -212,6 +221,48 @@ export function PublicProfilePage({
           links={<PublicProfileLinks profile={profile} />}
           verifiedIcon={
             <SealCheck size={21} weight="fill" aria-label="Verified profile" />
+          }
+          footer={
+            directMessage.canMessage || directMessage.hint ? (
+              <div className="relative z-1 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_4%,transparent)]">
+                {directMessage.hint && (
+                  <p
+                    role="status"
+                    className="m-0 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-2 text-center text-xs font-medium text-(--muted)"
+                  >
+                    {directMessage.hint}
+                  </p>
+                )}
+                {directMessage.canMessage && (
+                  <button
+                    type="button"
+                    disabled={directMessage.isPending}
+                    onClick={() => directMessage.startChat()}
+                    title={directMessage.blockedMessage ?? undefined}
+                    className={`flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 border-0 bg-transparent text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 ${
+                      directMessage.blockedMessage
+                        ? "text-(--muted) hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]"
+                        : "text-(--accent) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+                    }`}
+                  >
+                    {directMessage.isPending ? (
+                      <CircleNotch
+                        size={16}
+                        className="animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ChatCircleText
+                        size={17}
+                        weight="bold"
+                        aria-hidden="true"
+                      />
+                    )}
+                    Message
+                  </button>
+                )}
+              </div>
+            ) : undefined
           }
         />
       )}

@@ -401,26 +401,34 @@ export function ChatList({
               People
             </h3>
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-              {people.data!.results.map((person) => (
-                <li key={person.id}>
-                  <button
-                    type="button"
-                    onClick={() => onStartDirect(person.id)}
-                    className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
-                  >
-                    <ChatAvatar name={person.name} url={person.avatarUrl} />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[0.98rem]">
-                        {person.name}
+              {people.data!.results.map((person) => {
+                const roleLabel =
+                  teamBadge(person.role, person.title) ?? "Learner";
+                const identityLabel = formatPersonSubline(
+                  person.username,
+                  roleLabel,
+                );
+                return (
+                  <li key={person.id}>
+                    <button
+                      type="button"
+                      onClick={() => onStartDirect(person.id)}
+                      title={formatPersonTooltip(person.name, person.username)}
+                      className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
+                    >
+                      <ChatAvatar name={person.name} url={person.avatarUrl} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[0.98rem]">
+                          {person.name}
+                        </span>
+                        <span className="block truncate text-[0.8rem] text-(--muted)">
+                          {identityLabel}
+                        </span>
                       </span>
-                      <span className="block truncate text-[0.8rem] text-(--muted)">
-                        {teamBadge(person.role, person.title) ?? "Learner"} ·
-                        tap to message
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ) : null}
@@ -898,6 +906,22 @@ function ChatRow({
   );
 }
 
+function formatPersonSubline(
+  username: string | null | undefined,
+  roleLabel: string,
+): string {
+  return [username ? `@${username}` : null, roleLabel]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function formatPersonTooltip(
+  name: string,
+  username: string | null | undefined,
+): string {
+  return username ? `${name} (@${username})` : name;
+}
+
 /** WhatsApp's "New chat": only people you are allowed to message. */
 function NewChatPanel({
   onBack,
@@ -911,25 +935,34 @@ function NewChatPanel({
   const term = useDebounce(search.trim(), 250);
   const candidates = useChatCandidates(term, true);
   const person = (
-    p: { id: string; name: string; avatarUrl: string | null },
-    note: string,
-  ) => (
-    <li key={p.id}>
-      <button
-        type="button"
-        onClick={() => onStartDirect(p.id)}
-        className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
-      >
-        <ChatAvatar name={p.name} url={p.avatarUrl} />
-        <span className="min-w-0">
-          <span className="block truncate text-[0.98rem]">{p.name}</span>
-          <span className="block truncate text-[0.8rem] text-(--muted)">
-            {note}
+    p: {
+      id: string;
+      name: string;
+      avatarUrl: string | null;
+      username?: string | null;
+    },
+    roleLabel: string,
+  ) => {
+    const note = formatPersonSubline(p.username, roleLabel);
+    return (
+      <li key={p.id}>
+        <button
+          type="button"
+          onClick={() => onStartDirect(p.id)}
+          title={formatPersonTooltip(p.name, p.username)}
+          className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
+        >
+          <ChatAvatar name={p.name} url={p.avatarUrl} />
+          <span className="min-w-0">
+            <span className="block truncate text-[0.98rem]">{p.name}</span>
+            <span className="block truncate text-[0.8rem] text-(--muted)">
+              {note}
+            </span>
           </span>
-        </span>
-      </button>
-    </li>
-  );
+        </button>
+      </li>
+    );
+  };
   const heading = (text: string) => (
     <h3 className="m-0 px-4 pt-4 pb-1.5 text-[0.82rem] font-semibold text-(--accent-ink)">
       {text}

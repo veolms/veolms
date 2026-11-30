@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   loginResponseSchema,
+  publicProfileResponseSchema,
   userProfileResponseSchema,
 } from "@veolms/contracts";
 
@@ -87,4 +88,25 @@ await test("names exactly at the limits are not cut", () => {
 
   assert.equal(payload.user.username, "b".repeat(30));
   assert.equal(payload.user.displayName, "M".repeat(100));
+});
+
+await test("public profile response schema accepts user id alongside username", () => {
+  const parsed = publicProfileResponseSchema.safeParse({
+    id: "11111111-1111-4111-8111-111111111111",
+    username: "arpan_rewatkar",
+    displayName: "Arpan Rewatkar",
+    avatarDataUrl: null,
+    avatarSrcSet: [],
+    bio: null,
+    email: null,
+    phoneNo: null,
+    linkedinUrl: null,
+    githubUrl: null,
+    websiteUrl: null,
+    teamTitle: null,
+  });
+  assert.equal(parsed.success, true);
+  if (parsed.success) {
+    assert.equal(parsed.data.id, "11111111-1111-4111-8111-111111111111");
+  }
 });

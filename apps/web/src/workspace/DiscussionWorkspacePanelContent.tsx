@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -6,12 +7,15 @@ import {
 } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
+import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { LearningReply } from "@veolms/contracts";
+import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
+import { ProfileLink, ProfileNavigationContext } from "../profiles/ProfileLink";
 import { ThreadReplyComposer } from "../learning/ThreadReplyComposer";
 import {
   DiscussionEditor,
@@ -23,6 +27,7 @@ import {
   type DiscussionDraft,
 } from "../learning/discussion-editor/types";
 import { useCurrentUser } from "../services/auth";
+import { getUserRoles, isStaffRole } from "../shell/workspaceRole";
 import {
   learningInteractionKeys,
   learningInteractionsService,
@@ -227,20 +232,26 @@ function PanelReply({
           : ""
       }`}
     >
-      <DiscussionAvatar
-        src={reply.author.avatarUrl ?? null}
-        className="size-8 shrink-0 rounded-full object-cover"
-        width={32}
-        height={32}
-        loading="lazy"
-      />
+      <ProfileLink username={reply.author.username} variant="picture">
+        <DiscussionAvatar
+          src={reply.author.avatarUrl ?? null}
+          className="size-8 shrink-0 rounded-full object-cover"
+          width={32}
+          height={32}
+          loading="lazy"
+        />
+      </ProfileLink>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="text-sm font-bold text-(--text)">
+          <ProfileLink
+            username={reply.author.username}
+            variant="name"
+            className="text-sm font-bold text-(--text)"
+          >
             {reply.isOwn
               ? `${reply.author.displayName || "You"} (You)`
               : reply.author.displayName}
-          </span>
+          </ProfileLink>
           <RoleBadge role={reply.author.role} />
           <TimeAgo value={reply.createdAt} className="text-xs text-(--muted)" />
         </div>
@@ -348,6 +359,8 @@ export interface DiscussionPanelContentProps {
   onClose?: () => void;
   /** Called on Escape, where the container does not handle it itself. */
   onEscape?: () => void;
+  /** Runs after closing a panel history layer before navigating away. */
+  onLeavePanel?: (then: () => void) => void;
   onOpenInCourse: (path: string) => void;
   onReport?: (card: DiscussionWorkspaceCard) => void;
   setNotice?: (message: string) => void;
@@ -369,6 +382,7 @@ export function DiscussionPanelContent({
   onEditingChange,
   onClose,
   onEscape,
+  onLeavePanel,
   onOpenInCourse,
   onReport,
   setNotice,
@@ -452,6 +466,18 @@ export function DiscussionPanelContent({
   const authorName = isOwnPost
     ? `${baseAuthorName || "You"} (You)`
     : baseAuthorName;
+  const authorUsername = (
+    (isNote
+      ? card.authorUsername
+      : (author?.username ?? card.authorUsername)) ?? ""
+  ).replace(/^@+/, "");
+  const navContext = useContext(ProfileNavigationContext);
+  const isStaff = isStaffRole(getUserRoles(currentUser));
+  const directChat = useStartDirectChat({
+    onNavigatePage: navContext,
+    onError: (message) => setNotice?.(message),
+  });
+  const canMessageAuthor = Boolean(!isOwnPost && authorUsername && isStaff);
   const postContent = post?.content ?? card.content;
 
   // The editor's code is fetched while the reader reads, not when they
@@ -845,21 +871,27 @@ export function DiscussionPanelContent({
           onClick={postGestures.onClick}
         >
           <div className="flex items-center gap-3">
-            <DiscussionAvatar
-              src={
-                (isNote ? card.avatar : author?.avatarUrl) ||
-                card.avatar ||
-                null
-              }
-              className="size-10 shrink-0 rounded-full object-cover"
-              width={40}
-              height={40}
-            />
+            <ProfileLink username={authorUsername || null} variant="picture">
+              <DiscussionAvatar
+                src={
+                  (isNote ? card.avatar : author?.avatarUrl) ||
+                  card.avatar ||
+                  null
+                }
+                className="size-10 shrink-0 rounded-full object-cover"
+                width={40}
+                height={40}
+              />
+            </ProfileLink>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="text-[0.9375rem] font-bold text-(--text)">
+                <ProfileLink
+                  username={authorUsername || null}
+                  variant="name"
+                  className="text-[0.9375rem] font-bold text-(--text)"
+                >
                   {authorName}
-                </span>
+                </ProfileLink>
                 <RoleBadge role={author?.role} />
                 <KindBadge label={kindLabel} />
               </div>
@@ -876,6 +908,21 @@ export function DiscussionPanelContent({
                 />
               )}
             </div>
+            {canMessageAuthor && (
+              <button
+                type="button"
+                disabled={directChat.isPending}
+                onClick={() =>
+                  void directChat.openDirectByUsername(authorUsername, {
+                    leave: onLeavePanel,
+                  })
+                }
+                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) px-2.5 text-xs font-semibold text-(--accent) transition-colors hover:border-(--accent) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <ChatCircleText size={14} weight="bold" aria-hidden="true" />
+                <span>{directChat.isPending ? "Opening…" : "Message"}</span>
+              </button>
+            )}
           </div>
 
           {post?.title && (

@@ -129,11 +129,18 @@ export function createDirectService(runtime: ChatRuntime) {
         : await repository.findDirectRoom(database, directKey(userId, peerId));
       const directRoomId =
         direct && rows.some((row) => row.id === direct.id) ? direct.id : null;
+      const settings = await repository.getSettings(database);
       if (
         groups.length === 0 &&
         !directRoomId &&
         !self &&
-        !(await access.isChatStaff(database, userId))
+        !(await access.isChatStaff(database, userId)) &&
+        !(await access.directAllowed(
+          database,
+          settings.direct_policy,
+          userId,
+          peerId,
+        ))
       ) {
         throw ChatErrors.userNotFound();
       }
@@ -322,7 +329,12 @@ export function createDirectService(runtime: ChatRuntime) {
         (p) =>
           !p.is_deleted &&
           (!search ||
-            p.display_name.toLowerCase().includes(search.toLowerCase())),
+            p.display_name.toLowerCase().includes(search.toLowerCase()) ||
+            Boolean(
+              p.username
+                ?.toLowerCase()
+                .includes(search.trim().replace(/^@/, "").toLowerCase()),
+            )),
       );
 
       const userStaff = (await staffRole(userId)) !== "learner";
@@ -445,6 +457,7 @@ export function createDirectService(runtime: ChatRuntime) {
               id: c.id,
               name: c.display_name,
               avatarUrl: c.avatar_data_url,
+              username: c.username ?? null,
               role: "learner" as const,
             })),
         })),

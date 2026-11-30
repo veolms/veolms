@@ -242,6 +242,7 @@ export const publicProfileUsernameParamsSchema = z.strictObject({
 });
 
 export const publicProfileResponseSchema = z.strictObject({
+  id: z.uuid().optional(),
   username: z.string().min(3).max(30),
   displayName: z.string().min(1).max(100),
   avatarDataUrl: z.string().max(3_000_000).nullable(),

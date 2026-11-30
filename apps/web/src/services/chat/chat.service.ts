@@ -121,6 +121,7 @@ export interface ChatMemberPage {
     id: string;
     name: string;
     avatarUrl: string | null;
+    username?: string | null;
     role: ChatSenderRole;
     /** A team member's own badge ("Lead Engineer"). */
     title?: string | null;
@@ -131,34 +132,25 @@ export interface ChatMemberPage {
   total: number | null;
 }
 
+export interface ChatCandidatePerson {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  username?: string | null;
+  role: ChatSenderRole;
+  /** A team member's own badge ("Lead Engineer"). */
+  title?: string | null;
+}
+
 export interface ChatCandidates {
   /** With a search: everyone found whom you may message. */
-  results: Array<{
-    id: string;
-    name: string;
-    avatarUrl: string | null;
-    role: ChatSenderRole;
-    /** A team member's own badge ("Lead Engineer"). */
-    title?: string | null;
-  }>;
-  staff: Array<{
-    id: string;
-    name: string;
-    avatarUrl: string | null;
-    role: ChatSenderRole;
-    /** A team member's own badge ("Lead Engineer"). */
-    title?: string | null;
-  }>;
+  results: ChatCandidatePerson[];
+  staff: ChatCandidatePerson[];
   courses: Array<{
     courseId: string;
     title: string;
     directAllowed: boolean;
-    people: Array<{
-      id: string;
-      name: string;
-      avatarUrl: string | null;
-      role: ChatSenderRole;
-    }>;
+    people: ChatCandidatePerson[];
   }>;
 }
 

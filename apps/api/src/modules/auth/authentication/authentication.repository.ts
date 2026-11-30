@@ -131,6 +131,7 @@ export function findPublicProfileByUsername(
   return database
     .selectFrom("users")
     .select([
+      "id",
       "username",
       "display_name",
       "avatar_data_url",
