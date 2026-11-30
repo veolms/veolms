@@ -2310,7 +2310,7 @@ export function LessonVideoPlayer({
         // panning back to the page. The tap surface inside allows vertical
         // panning by itself at these widths, so it is told the same.
         presentation === "full" &&
-          "touch-pan-x touch-pinch-zoom min-[641px]:[@media(pointer:fine)]:touch-pan-y [@media(pointer:coarse)]:[&_[data-player-zoom-surface]]:touch-none!",
+          "touch-pan-x touch-pinch-zoom min-[641px]:[@media(pointer:fine)]:touch-pan-y [@media(any-pointer:coarse)]:[&_[data-video-player-root]]:touch-none! [@media(any-pointer:coarse)]:[&_[data-player-zoom-surface]]:touch-none!",
         presentation === "mini"
           ? MINI_PLAYER_VIDEO_SHELL_CLASS
           : fullscreenCoursePanelActive
