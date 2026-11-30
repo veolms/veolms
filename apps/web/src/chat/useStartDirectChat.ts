@@ -50,18 +50,24 @@ export function useStartDirectChat({
   const [resolvingKey, setResolvingKey] = useState<string | null>(null);
 
   const goToRoom = useCallback(
-    (roomId: string, onBeforeNavigate?: () => void) => {
-      onBeforeNavigate?.();
-      if (onOpenChat) {
-        onOpenChat(roomId);
+    (roomId: string, leave?: (then: () => void) => void) => {
+      const navigateToRoom = () => {
+        if (onOpenChat) {
+          onOpenChat(roomId);
+          return;
+        }
+        const target = `/chat/${roomId}`;
+        if (onNavigatePage) {
+          onNavigatePage(target);
+          return;
+        }
+        routerNavigate(target);
+      };
+      if (leave) {
+        leave(navigateToRoom);
         return;
       }
-      const target = `/chat/${roomId}`;
-      if (onNavigatePage) {
-        onNavigatePage(target);
-        return;
-      }
-      routerNavigate(target);
+      navigateToRoom();
     },
     [onNavigatePage, onOpenChat, routerNavigate],
   );
@@ -71,17 +77,17 @@ export function useStartDirectChat({
       userId: string,
       options?: {
         directRoomId?: string | null;
-        onBeforeNavigate?: () => void;
+        leave?: (then: () => void) => void;
       },
     ) => {
       if (options?.directRoomId) {
-        goToRoom(options.directRoomId, options.onBeforeNavigate);
+        goToRoom(options.directRoomId, options.leave);
         return;
       }
       setResolvingKey(userId);
       try {
         const { room } = await startDirect.mutateAsync(userId);
-        goToRoom(room.id, options?.onBeforeNavigate);
+        goToRoom(room.id, options?.leave);
       } catch (error) {
         onError?.(getApiError(error).message);
       } finally {
@@ -95,7 +101,7 @@ export function useStartDirectChat({
     async (
       username: string,
       options?: {
-        onBeforeNavigate?: () => void;
+        leave?: (then: () => void) => void;
       },
     ) => {
       const normalized = username.trim().replace(/^@+/, "").toLowerCase();
@@ -112,7 +118,7 @@ export function useStartDirectChat({
           return;
         }
         const { room } = await startDirect.mutateAsync(profile.id);
-        goToRoom(room.id, options?.onBeforeNavigate);
+        goToRoom(room.id, options?.leave);
       } catch (error) {
         onError?.(getApiError(error).message);
       } finally {
@@ -163,7 +169,7 @@ export function useProfileDirectMessage({
       : null;
 
   const startChat = useCallback(
-    (onBeforeNavigate?: () => void) => {
+    (leave?: (then: () => void) => void) => {
       if (!profileId || !canMessage) return;
       if (blockedMessage) {
         setHint(blockedMessage);
@@ -172,7 +178,7 @@ export function useProfileDirectMessage({
       setHint(null);
       void openDirectByUserId(profileId, {
         directRoomId: personCard.data?.directRoomId ?? null,
-        onBeforeNavigate,
+        leave,
       });
     },
     [

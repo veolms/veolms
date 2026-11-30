@@ -11,7 +11,6 @@ import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
-import { UserIdBadge } from "../profiles/UserIdBadge";
 import {
   useBlockUser,
   useChatPersonCard,
@@ -72,7 +71,7 @@ export function PersonCard({
   const [sheet, setSheet] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 640,
   );
-  useBackDismiss({ open: true, onDismiss: onClose });
+  const dismissThen = useBackDismiss({ open: true, onDismiss: onClose });
   useSwipeDownToClose({
     sheetRef: boxRef,
     backdropRef,
@@ -123,14 +122,13 @@ export function PersonCard({
 
   function message() {
     if (data?.directRoomId) {
-      onClose();
-      onOpenChat(data.directRoomId);
+      const roomId = data.directRoomId;
+      dismissThen(() => onOpenChat(roomId));
       return;
     }
     startDirect.mutate(person.id, {
       onSuccess: ({ room }) => {
-        onClose();
-        onOpenChat(room.id);
+        dismissThen(() => onOpenChat(room.id));
       },
       onError: (error) => onToast(getApiError(error).message),
     });
@@ -197,11 +195,6 @@ export function PersonCard({
               </span>
             ) : null}
           </span>
-          <UserIdBadge
-            userId={shown.id}
-            className="mt-1.5"
-            onCopied={onToast}
-          />
           <PersonTitleEditor
             userId={person.id}
             role={person.role}
@@ -248,8 +241,7 @@ export function PersonCard({
               type="button"
               className={action}
               onClick={() => {
-                onClose();
-                navigate(profilePath);
+                dismissThen(() => navigate(profilePath));
               }}
             >
               <UserCircle size={20} aria-hidden="true" />

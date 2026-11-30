@@ -404,19 +404,16 @@ export function ChatList({
               {people.data!.results.map((person) => {
                 const roleLabel =
                   teamBadge(person.role, person.title) ?? "Learner";
-                const identityLabel = [
-                  person.username ? `@${person.username}` : null,
-                  `#${person.id.slice(0, 8)}`,
+                const identityLabel = formatPersonSubline(
+                  person.username,
                   roleLabel,
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
+                );
                 return (
                   <li key={person.id}>
                     <button
                       type="button"
                       onClick={() => onStartDirect(person.id)}
-                      title={`${person.name}${person.username ? ` (@${person.username})` : ""} · ID: ${person.id}`}
+                      title={formatPersonTooltip(person.name, person.username)}
                       className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
                     >
                       <ChatAvatar name={person.name} url={person.avatarUrl} />
@@ -909,6 +906,22 @@ function ChatRow({
   );
 }
 
+function formatPersonSubline(
+  username: string | null | undefined,
+  roleLabel: string,
+): string {
+  return [username ? `@${username}` : null, roleLabel]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function formatPersonTooltip(
+  name: string,
+  username: string | null | undefined,
+): string {
+  return username ? `${name} (@${username})` : name;
+}
+
 /** WhatsApp's "New chat": only people you are allowed to message. */
 function NewChatPanel({
   onBack,
@@ -930,19 +943,13 @@ function NewChatPanel({
     },
     roleLabel: string,
   ) => {
-    const note = [
-      p.username ? `@${p.username}` : null,
-      `#${p.id.slice(0, 8)}`,
-      roleLabel,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const note = formatPersonSubline(p.username, roleLabel);
     return (
       <li key={p.id}>
         <button
           type="button"
           onClick={() => onStartDirect(p.id)}
-          title={`${p.name}${p.username ? ` (@${p.username})` : ""} · ID: ${p.id}`}
+          title={formatPersonTooltip(p.name, p.username)}
           className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
         >
           <ChatAvatar name={p.name} url={p.avatarUrl} />

@@ -16,7 +16,7 @@ interface UserIdBadgeProps {
 export function UserIdBadge({
   userId,
   className,
-  label = "ID",
+  label = "User ID",
   onCopied,
 }: UserIdBadgeProps) {
   const [copied, setCopied] = useState(false);

@@ -23,7 +23,6 @@ import {
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
-import { UserIdBadge } from "../profiles/UserIdBadge";
 import {
   chatKeys,
   chatService,
@@ -300,24 +299,21 @@ export function RoomInfoPanel({
               : (room.peer && teamBadge(room.peer.role, room.peer.title)) ||
                 "Learner"}
           </p>
-          {!isGroup && room.peer ? (
-            <div className="mt-2.5 flex max-w-full flex-col items-center gap-2">
-              <UserIdBadge userId={room.peer.id} onCopied={onToast} />
-              {(() => {
+          {!isGroup && room.peer?.username
+            ? (() => {
                 const profilePath = getPublicProfilePath(room.peer.username);
                 if (!profilePath) return null;
                 return (
                   <button
                     type="button"
                     onClick={() => navigate(profilePath)}
-                    className="h-8 cursor-pointer rounded-full border border-solid border-(--chat-line) bg-transparent px-3.5 text-[0.8rem] font-semibold text-(--accent-ink) transition-colors hover:bg-(--chat-hover)"
+                    className="mt-2.5 h-8 cursor-pointer rounded-full border border-solid border-(--chat-line) bg-transparent px-3.5 text-[0.8rem] font-semibold text-(--accent-ink) transition-colors hover:bg-(--chat-hover)"
                   >
                     View profile
                   </button>
                 );
-              })()}
-            </div>
-          ) : null}
+              })()
+            : null}
         </div>
 
         {room.description || admin ? (

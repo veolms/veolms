@@ -483,6 +483,8 @@ export interface DiscussionPanelContentProps {
   onClose?: () => void;
   /** Called on Escape, where the container does not handle it itself. */
   onEscape?: () => void;
+  /** Runs after closing a panel history layer before navigating away. */
+  onLeavePanel?: (then: () => void) => void;
   onOpenInCourse: (path: string) => void;
   onReport?: (card: DiscussionWorkspaceCard) => void;
   setNotice?: (message: string) => void;
@@ -504,6 +506,7 @@ export function DiscussionPanelContent({
   onEditingChange,
   onClose,
   onEscape,
+  onLeavePanel,
   onOpenInCourse,
   onReport,
   setNotice,
@@ -1070,7 +1073,9 @@ export function DiscussionPanelContent({
                 type="button"
                 disabled={directChat.isPending}
                 onClick={() =>
-                  void directChat.openDirectByUsername(authorUsername)
+                  void directChat.openDirectByUsername(authorUsername, {
+                    leave: onLeavePanel,
+                  })
                 }
                 className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) px-2.5 text-xs font-semibold text-(--accent) transition-colors hover:border-(--accent) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60"
               >
