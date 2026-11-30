@@ -79,7 +79,9 @@ export function OrderHistoryPage({
           ? `Your refund of ${refundOrder.formattedAmount} is on its way. It usually reaches you within 5 to 10 business days.`
           : refundOrder.refund?.manualTransfer
             ? "Refund requested. We'll send your money back by bank transfer and let you know."
-            : "Refund requested. We're processing it and will let you know.",
+            : refundOrder.refund?.staffReview
+              ? "Refund requested. Our team will review it; you'll see their decision here."
+              : "Refund requested. We're processing it and will let you know.",
       );
       setRefundOrder(null);
     } catch (error) {

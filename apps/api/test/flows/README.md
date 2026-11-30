@@ -36,6 +36,7 @@ app does; nothing is mocked inside the API.
 | `38-international-mixed-order.flow.test.ts`         | Abroad, a dollar-priced course with rupee-only items is charged in dollars throughout (automatic dollar price); Tor pays dollars; India and single items as before         |
 | `39-lesson-notes.flow.test.ts`                      | Lesson notes: draft hidden until publish, hostile notes, lock, pictures, 409                                                                                               |
 | `40-personal-notes.flow.test.ts`                    | Personal notes as documents: digest, size and hostile checks, format kept, visibility, mentions, pictures, import-image                                                    |
+| `41-repeat-refunds.flow.test.ts`                    | One automatic refund per learner and course: a later request (the course again, in a bundle, or the whole after a part) waits for staff, who see and answer it             |
 
 ## Running them
 

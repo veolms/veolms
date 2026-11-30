@@ -53,6 +53,8 @@ export function RefundRequestDialog({
 
   if (!order) return null;
   const manualTransfer = order.refund?.manualTransfer ?? false;
+  // Refunded once already for this course: staff decide, nothing ends yet.
+  const staffReview = order.refund?.staffReview ?? false;
 
   /** Escape cancels; Tab and Shift+Tab stay among the dialog's controls. */
   const onKeyDown = (event: ReactKeyboardEvent<HTMLFormElement>) => {
@@ -131,9 +133,11 @@ export function RefundRequestDialog({
         <p className="mt-2 text-sm leading-relaxed text-(--text-secondary)">
           This refunds the whole order: everything bought in it, not only the
           course shown.{" "}
-          {manualTransfer
-            ? `We'll send ${order.formattedAmount} back by bank transfer and let you know when it's done. Your access to every course in the order ends when the refund is made.`
-            : `${order.formattedAmount} goes back to your original payment method, usually within 5 to 10 business days. You'll lose access to every course in the order straight away.`}
+          {staffReview
+            ? "You've asked for a refund of this course before, so our team will review this request first. You keep your access until they decide. If they approve it, the money goes back and your access to every course in the order ends."
+            : manualTransfer
+              ? `We'll send ${order.formattedAmount} back by bank transfer and let you know when it's done. Your access to every course in the order ends when the refund is made.`
+              : `${order.formattedAmount} goes back to your original payment method, usually within 5 to 10 business days. You'll lose access to every course in the order straight away.`}
         </p>
 
         <label
@@ -176,7 +180,7 @@ export function RefundRequestDialog({
             {submitting && (
               <CircleNotch size={15} className="animate-spin" aria-hidden />
             )}
-            {manualTransfer
+            {manualTransfer || staffReview
               ? "Request refund"
               : `Refund ${order.formattedAmount}`}
           </button>
