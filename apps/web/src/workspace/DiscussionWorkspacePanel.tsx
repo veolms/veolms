@@ -178,6 +178,7 @@ function TabletPanel({
           card={card}
           variant="tablet"
           onEscape={onClose}
+          onLeavePanel={dismissThroughHistory}
           onOpenInCourse={(path) =>
             // The panel's Back entry is taken off first, so Back from the
             // lesson returns to the list and not to a closed panel.
@@ -373,6 +374,11 @@ function PhonePanel({
                 card={card}
                 step={step}
                 variant="phone"
+                onLeavePanel={(then) => {
+                  const dismissThen = dismissThenRef.current;
+                  if (dismissThen) dismissThen(then);
+                  else then();
+                }}
                 onOpenInCourse={(path) => {
                   const navigate = () =>
                     onNavigatePage?.(path, { exact: true });

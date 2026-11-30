@@ -351,7 +351,6 @@ function ProfilePreviewCard({
       <PublicProfileCard
         displayName={profile.displayName}
         username={profile.username}
-        userId={profile.id}
         nameLink={{ href: path, onClick: onOpenPage }}
         avatar={
           canZoom ? (
@@ -391,9 +390,7 @@ function ProfilePreviewCard({
                   <button
                     type="button"
                     disabled={directMessage.isPending}
-                    onClick={() =>
-                      directMessage.startChat(() => onLeave(() => {}))
-                    }
+                    onClick={() => directMessage.startChat(onLeave)}
                     title={directMessage.blockedMessage ?? undefined}
                     className={`relative flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 border-0 bg-transparent text-sm font-semibold transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 ${
                       directMessage.blockedMessage
