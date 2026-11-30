@@ -106,6 +106,7 @@ export function createAuthController(context: AuthContext) {
     const user = await authService.getPublicProfile(request.params.username);
 
     return {
+      id: user.id,
       username: user.username,
       // A name stored before display names were bounded can be longer than
       // this response allows.

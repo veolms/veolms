@@ -65,6 +65,7 @@ export function presentPerson(row: PersonRow): ChatPerson {
     id: row.id,
     name: row.is_deleted ? DELETED_USER : row.display_name,
     avatarUrl: row.is_deleted ? null : row.avatar_data_url,
+    username: row.is_deleted ? null : (row.username ?? null),
   };
 }
 

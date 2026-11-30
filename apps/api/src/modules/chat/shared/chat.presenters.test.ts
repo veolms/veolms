@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { directKey } from "./chat.access.ts";
-import { presentMessage, preview } from "./chat.presenters.ts";
+import { presentMessage, presentPerson, preview } from "./chat.presenters.ts";
 import type { MessageRow } from "./chat.repository.ts";
 
 function row(overrides: Partial<MessageRow> = {}): MessageRow {
@@ -159,4 +159,25 @@ await test("a reply to a photo carries the photo for the quote; a deleted one do
     }),
   );
   assert.equal(gone.replyTo?.media ?? null, null);
+});
+
+await test("a chat person carries their username when active, and hides it when deleted", () => {
+  const active = presentPerson({
+    id: "11111111-1111-4111-8111-111111111111",
+    display_name: "Sachin Sharma",
+    avatar_data_url: null,
+    username: "sachin_sharma_01",
+    is_deleted: false,
+  });
+  assert.equal(active.username, "sachin_sharma_01");
+
+  const deleted = presentPerson({
+    id: "11111111-1111-4111-8111-111111111111",
+    display_name: "Sachin Sharma",
+    avatar_data_url: null,
+    username: "sachin_sharma_01",
+    is_deleted: true,
+  });
+  assert.equal(deleted.name, "Deleted user");
+  assert.equal(deleted.username, null);
 });

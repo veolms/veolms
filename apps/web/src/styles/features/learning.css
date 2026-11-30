@@ -1358,6 +1358,20 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   }
 }
 
+/* On a short horizontal touch viewport (for example a phone rotated sideways
+   outside full screen), keep the inline player and its bottom controls within
+   the viewport height so the fullscreen button remains visible and tappable. */
+@media (min-width: 641px) and (max-height: 540px) and (any-pointer: coarse) {
+  .learning-workspace__player-wrap
+    .video-shell:not(:fullscreen):not([data-phone-video-leaving-surface])
+    .youtube-player,
+  .learning-persistent-player--full
+    .video-shell:not(:fullscreen):not([data-phone-video-leaving-surface])
+    .youtube-player {
+    max-height: calc(100dvh - 24px);
+  }
+}
+
 @media (max-width: 640px) {
   .courses-main--learning .learning-workspace {
     height: 100dvh;

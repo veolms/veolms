@@ -43,6 +43,7 @@ export interface PersonRow {
   id: string;
   display_name: string;
   avatar_data_url: string | null;
+  username?: string | null;
   is_deleted: boolean;
   /** A team member's own badge, where the query reads it. */
   team_title?: string | null;
@@ -541,6 +542,7 @@ export function createChatRepository() {
           "u.id",
           "u.display_name",
           "u.avatar_data_url",
+          "u.username",
           "u.is_deleted",
           "u.team_title",
         ])
@@ -758,6 +760,10 @@ export function createChatRepository() {
       const pattern = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
       const digits = text.replace(/\D/g, "");
       const looksLikeNumber = /^[+\d\s()-]+$/.test(text) && digits.length >= 4;
+      const looksLikeUuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          text,
+        );
       const phoneDigits = sql<string>`regexp_replace(coalesce(u.phone_no, ''), '[^0-9]', '', 'g')`;
       return (
         db
@@ -766,6 +772,7 @@ export function createChatRepository() {
             "u.id",
             "u.display_name",
             "u.avatar_data_url",
+            "u.username",
             "u.is_deleted",
             "u.team_title",
           ])
@@ -801,6 +808,7 @@ export function createChatRepository() {
           )
           .where((eb) =>
             eb.or([
+              ...(looksLikeUuid ? [eb("u.id", "=", text)] : []),
               eb("u.display_name", "ilike", pattern),
               eb("u.username", "ilike", pattern),
               eb(
@@ -1341,6 +1349,7 @@ export function createChatRepository() {
           "id",
           "display_name",
           "avatar_data_url",
+          "username",
           "is_deleted",
           "team_title",
         ])
@@ -1356,17 +1365,19 @@ export function createChatRepository() {
       perCourse: number,
     ) {
       if (courseIds.length === 0) return [];
-      const pattern = search
-        ? `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+      const text = search?.trim().replace(/^@/, "");
+      const pattern = text
+        ? `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
         : null;
       const result = await sql<{
         course_id: string;
         id: string;
         display_name: string;
         avatar_data_url: string | null;
+        username: string | null;
       }>`
-        select course_id, id, display_name, avatar_data_url from (
-          select r.course_id, u.id, u.display_name, u.avatar_data_url,
+        select course_id, id, display_name, avatar_data_url, username from (
+          select r.course_id, u.id, u.display_name, u.avatar_data_url, u.username,
             row_number() over (partition by r.course_id order by u.display_name, u.id) as rn
           from chat_members cm
           join chat_rooms r on r.id = cm.room_id and r.kind = 'course'
@@ -1375,7 +1386,7 @@ export function createChatRepository() {
             and cm.user_id <> ${userId}::uuid
             and cm.state = 'active'
             and u.is_deleted = false
-            and (${pattern}::text is null or u.display_name ilike ${pattern})
+            and (${pattern}::text is null or u.display_name ilike ${pattern} or u.username ilike ${pattern})
         ) ranked
         where rn <= ${perCourse}
       `.execute(db);

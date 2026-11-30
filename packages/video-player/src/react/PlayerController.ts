@@ -1179,6 +1179,18 @@ export class PlayerController {
     const container =
       this.getPresentationContainer() as WebkitFullscreenElement | null;
     if (!container) return;
+    if (typeof document !== "undefined") {
+      const webkitDocument = document as WebkitFullscreenDocument;
+      const currentFullscreenElement =
+        document.fullscreenElement ?? webkitDocument.webkitFullscreenElement;
+      if (
+        currentFullscreenElement === container ||
+        this.#pageFullscreenShell === container
+      ) {
+        this.syncFullscreen();
+        return;
+      }
+    }
     if (!canUseElementFullscreen(container)) {
       const video = this.videoFullscreen();
       if (video) {
@@ -1222,8 +1234,12 @@ export class PlayerController {
       return;
     }
     const webkitDocument = document as WebkitFullscreenDocument;
-    if (document.exitFullscreen) await document.exitFullscreen();
-    else await webkitDocument.webkitExitFullscreen?.();
+    const currentFullscreenElement =
+      document.fullscreenElement ?? webkitDocument.webkitFullscreenElement;
+    if (currentFullscreenElement) {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else await webkitDocument.webkitExitFullscreen?.();
+    }
     this.syncFullscreen();
   }
 

@@ -274,6 +274,7 @@ export function createRoomViews(runtime: ChatRuntime) {
               id: peer.id,
               name: peer.is_deleted ? "Deleted user" : peer.display_name,
               avatarUrl: peer.is_deleted ? null : peer.avatar_data_url,
+              username: peer.is_deleted ? null : (peer.username ?? null),
               role: peerRole,
               title: peer.is_deleted ? null : (peer.team_title ?? null),
             }

@@ -1,0 +1,133 @@
+/// <reference types="node" />
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { createInitialVideoEngineSnapshot } from "../../core/snapshot";
+import type { VideoEngine } from "../../core/VideoEngine";
+import { PlayerController } from "../PlayerController";
+
+function createStubEngine(): VideoEngine {
+  const snapshot = createInitialVideoEngineSnapshot();
+  return {
+    name: "native",
+    async attach() {},
+    async detach() {},
+    async load() {},
+    async unload() {},
+    async destroy() {},
+    async play() {},
+    pause() {},
+    seek() {},
+    setVolume() {},
+    setMuted() {},
+    setPlaybackRate() {},
+    getCapabilities: () => ({
+      browserSupported: true,
+      adaptiveStreaming: false,
+      drm: false,
+      nativeHls: false,
+      pictureInPicture: false,
+    }),
+    getSnapshot: () => snapshot,
+    getQualities: () => [],
+    selectQuality() {},
+    enableAutoQuality() {},
+    getAudioTracks: () => [],
+    selectAudioTrack() {},
+    getTextTracks: () => [],
+    selectTextTrack() {},
+    on: () => () => undefined,
+  };
+}
+
+describe("PlayerController fullscreen transitions", () => {
+  it("handles repeated enter/exit/re-enter cycles and ignores redundant calls", async () => {
+    const previousDocument = globalThis.document;
+    const listeners = new Map<string, Set<() => void>>();
+    let fullscreenElement: Element | null = null;
+    let requestCalls = 0;
+    let exitCalls = 0;
+
+    const emitDocEvent = (type: string) => {
+      for (const listener of listeners.get(type) ?? []) listener();
+    };
+
+    const container = {
+      requestFullscreen: async () => {
+        requestCalls += 1;
+        fullscreenElement = container as unknown as Element;
+        emitDocEvent("fullscreenchange");
+      },
+    } as unknown as HTMLDivElement;
+
+    const fakeDocument = {
+      fullscreenEnabled: true,
+      get fullscreenElement() {
+        return fullscreenElement;
+      },
+      addEventListener(type: string, listener: () => void) {
+        const set = listeners.get(type) ?? new Set<() => void>();
+        set.add(listener);
+        listeners.set(type, set);
+      },
+      removeEventListener(type: string, listener: () => void) {
+        listeners.get(type)?.delete(listener);
+      },
+      async exitFullscreen() {
+        if (!fullscreenElement) {
+          throw new TypeError("Document not active");
+        }
+        exitCalls += 1;
+        fullscreenElement = null;
+        emitDocEvent("fullscreenchange");
+      },
+    } as unknown as Document;
+
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: fakeDocument,
+    });
+
+    const controller = new PlayerController(createStubEngine());
+    try {
+      controller.setPresentationContainer(container);
+      controller.activate();
+
+      // Cycle 1: enter -> exit
+      await controller.enterFullscreen();
+      assert.equal(controller.getSnapshot().ui.fullscreen, true);
+      assert.equal(requestCalls, 1);
+
+      // Redundant enter is a safe no-op.
+      await controller.enterFullscreen();
+      assert.equal(requestCalls, 1);
+
+      await controller.exitFullscreen();
+      assert.equal(controller.getSnapshot().ui.fullscreen, false);
+      assert.equal(exitCalls, 1);
+
+      // Redundant exit never calls document.exitFullscreen() on an inactive doc.
+      await controller.exitFullscreen();
+      assert.equal(exitCalls, 1);
+
+      // Cycle 2 & 3: rapid re-entry toggles via toggleFullscreen()
+      await controller.toggleFullscreen();
+      assert.equal(controller.getSnapshot().ui.fullscreen, true);
+      assert.equal(requestCalls, 2);
+
+      await controller.toggleFullscreen();
+      assert.equal(controller.getSnapshot().ui.fullscreen, false);
+      assert.equal(exitCalls, 2);
+
+      await controller.enterFullscreen();
+      assert.equal(controller.getSnapshot().ui.fullscreen, true);
+      assert.equal(requestCalls, 3);
+    } finally {
+      await controller.destroy();
+      Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        value: previousDocument,
+      });
+    }
+  });
+});

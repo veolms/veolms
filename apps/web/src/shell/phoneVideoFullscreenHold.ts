@@ -20,24 +20,27 @@ import { COMPACT_NAVIGATION_QUERY } from "./sidebarVisibility";
  * `RELEASE_TIMEOUT_MS` gets the page back, still in the phone layout (see
  * `uncover`).
  */
-const RELEASE_TIMEOUT_MS = 2_000;
+const RELEASE_TIMEOUT_MS = 900;
 const HELD_ATTRIBUTE = "data-phone-layout-held";
 const LEAVING_ATTRIBUTE = "data-phone-video-leaving";
 const LEAVING_SURFACE_ATTRIBUTE = "data-phone-video-leaving-surface";
 
 let held = false;
+let surfaceSuspended = false;
 let leavingSurface: Element | null = null;
+let leavingRaf: number | null = null;
 let releaseTimer: number | null = null;
 let installed = 0;
 let uninstall: (() => void) | null = null;
 const releaseListeners = new Set<() => void>();
+const queryReleaseListeners = new Set<() => void>();
 // Queries read through `layoutQueryMatches`, and their answers when the
 // hold began.
 const layoutQueries = new Map<string, MediaQueryList>();
 const heldAnswers = new Map<string, boolean>();
 
 export function isPhoneLayoutHeld(): boolean {
-  return held;
+  return surfaceSuspended;
 }
 
 /** The media query list for `query`, kept so the hold can freeze it. */
@@ -61,6 +64,7 @@ export function layoutQueryMatches(media: MediaQueryList): boolean {
 
 function startHold(): void {
   held = true;
+  surfaceSuspended = true;
   // The lesson behind the video is not laid out meanwhile (see player.css):
   // a wider layout re-measured its discussion feed and re-rendered every
   // comment during the turn.
@@ -79,35 +83,46 @@ function isVideoSurface(element: Element): boolean {
 }
 
 function clearLeaving(): void {
+  if (leavingRaf !== null) {
+    window.cancelAnimationFrame(leavingRaf);
+    leavingRaf = null;
+  }
   document.documentElement.removeAttribute(LEAVING_ATTRIBUTE);
   leavingSurface?.removeAttribute(LEAVING_SURFACE_ATTRIBUTE);
   leavingSurface = null;
 }
 
 function release(): void {
-  if (!held) return;
+  if (!held && !surfaceSuspended) return;
   held = false;
+  surfaceSuspended = false;
   heldAnswers.clear();
   document.documentElement.removeAttribute(HELD_ATTRIBUTE);
   if (releaseTimer !== null) window.clearTimeout(releaseTimer);
   releaseTimer = null;
   // The page catches up first; the video steps back into it a frame later,
   // once the upright layout is drawn.
+  for (const listener of [...queryReleaseListeners]) listener();
   for (const listener of [...releaseListeners]) listener();
-  window.requestAnimationFrame(clearLeaving);
+  if (leavingRaf !== null) window.cancelAnimationFrame(leavingRaf);
+  leavingRaf = window.requestAnimationFrame(() => {
+    leavingRaf = null;
+    clearLeaving();
+  });
 }
 
 /**
  * A phone kept sideways after its video left full screen: the page shows
- * again, laid out, but still in the phone layout, which the hold keeps until
- * the screen is upright (`releaseWhenUpright`). Let go here, the wide layout
- * took over, sidebar and all, and stayed until the phone was turned back,
- * so turning it upright a moment later showed the desktop sidebar on the way.
+ * again, laid out, while layout queries stay in the phone layout until the
+ * screen is upright (`releaseWhenUpright`). Surface suspension ends so player
+ * sizing and scroll measurements resume once the page is visible.
  */
 function uncover(): void {
   releaseTimer = null;
+  surfaceSuspended = false;
   document.documentElement.removeAttribute(HELD_ATTRIBUTE);
   clearLeaving();
+  for (const listener of [...releaseListeners]) listener();
 }
 
 function install(): () => void {
@@ -130,6 +145,7 @@ function install(): () => void {
         startHold();
       }
       if (held) {
+        surfaceSuspended = true;
         clearLeaving();
         document.documentElement.setAttribute(HELD_ATTRIBUTE, "");
         if (releaseTimer !== null) window.clearTimeout(releaseTimer);
@@ -142,11 +158,16 @@ function install(): () => void {
       release();
       return;
     }
-    // Still sideways: only the video shows until the screen turns upright,
-    // or for `RELEASE_TIMEOUT_MS` at most.
+    // Still sideways: only the video player shows until the screen turns
+    // upright, or for `RELEASE_TIMEOUT_MS` at most.
+    if (leavingRaf !== null) {
+      window.cancelAnimationFrame(leavingRaf);
+      leavingRaf = null;
+    }
     leavingSurface = fullscreenSurface;
     leavingSurface?.setAttribute(LEAVING_SURFACE_ATTRIBUTE, "");
     document.documentElement.setAttribute(LEAVING_ATTRIBUTE, "");
+    if (releaseTimer !== null) window.clearTimeout(releaseTimer);
     releaseTimer = window.setTimeout(uncover, RELEASE_TIMEOUT_MS);
   };
 
@@ -222,9 +243,9 @@ function watchLayoutChange(
     onChange();
   };
   target.addEventListener(type, handle);
-  releaseListeners.add(catchUp);
+  queryReleaseListeners.add(catchUp);
   return () => {
     target.removeEventListener(type, handle);
-    releaseListeners.delete(catchUp);
+    queryReleaseListeners.delete(catchUp);
   };
 }

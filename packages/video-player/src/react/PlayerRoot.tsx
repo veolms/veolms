@@ -191,13 +191,14 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       readTouchScreen,
       () => false,
     );
+    const fullscreenSwipeActive =
+      zoomEnabled &&
+      fullscreenSwipeEnabled &&
+      // The phone layout, or any touch screen (a tablet or sideways phone).
+      (mobileInteraction || touchScreen);
     const fullscreenSwipe = usePlayerFullscreenSwipe(
       controller,
-      zoomEnabled &&
-        fullscreenSwipeEnabled &&
-        // The phone layout, or any touch screen (a tablet in the desktop
-        // layout).
-        (mobileInteraction || touchScreen),
+      fullscreenSwipeActive,
     );
     const zoomGestures = usePlayerZoomGestures(controller);
     const controlsHiddenAtPointerDownRef = useRef(false);
@@ -387,7 +388,9 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
               ref={setContainer}
               className={classNames(
                 resolvedTheme.className,
-                mobileInteraction ? "touch-none" : "touch-pan-y",
+                mobileInteraction || fullscreenSwipeActive
+                  ? "touch-none"
+                  : "touch-pan-y",
                 // A touch screen in full screen (a tablet's, laid out as a
                 // desktop) has nothing to scroll: every touch is the
                 // player's. Allowed to pan, the browser took a pinch over as
@@ -400,6 +403,9 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
               data-player-theme={resolvedTheme.id}
               data-player-mobile-interaction={
                 mobileInteraction ? "true" : "false"
+              }
+              data-player-fullscreen-swipe={
+                fullscreenSwipeActive ? "true" : undefined
               }
               data-player-zoom-enabled={zoomEnabled}
               onClickCapture={(event) => {
@@ -507,7 +513,6 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
                     fullscreenSwipe.suppressLegacyTouch() ||
                     zoomGestures.suppressLegacyTouch())
                 ) {
-                  event.preventDefault();
                   event.stopPropagation();
                 }
               }}
@@ -524,7 +529,6 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
                     fullscreenSwipe.suppressLegacyTouch() ||
                     zoomGestures.suppressLegacyTouch())
                 ) {
-                  event.preventDefault();
                   event.stopPropagation();
                 }
               }}
@@ -547,7 +551,6 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
                     fullscreenSwipe.suppressLegacyTouch() ||
                     zoomGestures.suppressLegacyTouch())
                 ) {
-                  event.preventDefault();
                   event.stopPropagation();
                 }
               }}
@@ -568,7 +571,6 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
                     fullscreenSwipe.suppressLegacyTouch() ||
                     zoomGestures.suppressLegacyTouch())
                 ) {
-                  event.preventDefault();
                   event.stopPropagation();
                 }
               }}

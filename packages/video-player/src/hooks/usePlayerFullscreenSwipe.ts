@@ -5,7 +5,11 @@ import {
   type PointerEvent as ReactPointerEvent,
   type TouchEvent as ReactTouchEvent,
 } from "react";
-import { playerRectOf, toPlayerPoint } from "../react/pageFullscreen";
+import {
+  PAGE_FULLSCREEN_CHANGE_EVENT,
+  playerRectOf,
+  toPlayerPoint,
+} from "../react/pageFullscreen";
 import type { PlayerController } from "../react/PlayerController";
 import type { PlayerZoomState } from "../react/playerState";
 
@@ -101,8 +105,82 @@ function gesturePoint(
   return toPlayerPoint(point.clientX, point.clientY, element);
 }
 
+function preventDefaultIfCancelable(event: {
+  cancelable: boolean;
+  preventDefault(): void;
+}): void {
+  if (event.cancelable) event.preventDefault();
+}
+
+function resolveSwipeEndPoint(
+  gesture: Pick<FullscreenSwipeGesture, "lastX" | "lastY">,
+  point: GesturePoint,
+  cancelled: boolean,
+): GesturePoint {
+  if (
+    cancelled &&
+    point.x === 0 &&
+    point.y === 0 &&
+    Math.hypot(gesture.lastX, gesture.lastY) > 40
+  ) {
+    return { x: gesture.lastX, y: gesture.lastY };
+  }
+  return point;
+}
+
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
+}
+
+export interface FullscreenSwipeReleaseInput {
+  cancelled: boolean;
+  elapsedMs: number;
+  fullscreen: boolean;
+  height: number;
+  lastX: number;
+  lastY: number;
+  point: GesturePoint;
+  startY: number;
+}
+
+/**
+ * Resolves whether an active fullscreen swipe gesture should commit or snap
+ * back, including touch drags cancelled when the finger reaches a system edge.
+ */
+export function evaluateFullscreenSwipeRelease({
+  cancelled,
+  elapsedMs,
+  fullscreen,
+  height,
+  lastX,
+  lastY,
+  point,
+  startY,
+}: FullscreenSwipeReleaseInput): boolean {
+  const effectivePoint = resolveSwipeEndPoint(
+    { lastX, lastY },
+    point,
+    cancelled,
+  );
+  const distance = fullscreen
+    ? effectivePoint.y - startY
+    : startY - effectivePoint.y;
+  const commitDistance = clamp(
+    height * SWIPE_COMMIT_DISTANCE_RATIO,
+    SWIPE_COMMIT_MIN_PX,
+    SWIPE_COMMIT_MAX_PX,
+  );
+  const flicked =
+    elapsedMs <= FLICK_COMMIT_DURATION_MS &&
+    distance >= FLICK_COMMIT_DISTANCE_PX;
+  const canceledIntoTopBezel =
+    cancelled &&
+    flicked &&
+    !fullscreen &&
+    (effectivePoint.y <= 32 || lastY <= 32);
+  return cancelled
+    ? distance >= commitDistance || canceledIntoTopBezel
+    : distance >= commitDistance || flicked;
 }
 
 export function usePlayerFullscreenSwipe(
@@ -241,21 +319,20 @@ export function usePlayerFullscreenSwipe(
         swipeRef.current = null;
         return false;
       }
-      if (!cancelled) updateSwipe(gesture.pointerId, point);
+      const effectivePoint = resolveSwipeEndPoint(gesture, point, cancelled);
+      if (!cancelled) updateSwipe(gesture.pointerId, effectivePoint);
       swipeRef.current = null;
 
-      const distance = gesture.fullscreen
-        ? point.y - gesture.startY
-        : gesture.startY - point.y;
-      const commitDistance = clamp(
-        gesture.height * SWIPE_COMMIT_DISTANCE_RATIO,
-        SWIPE_COMMIT_MIN_PX,
-        SWIPE_COMMIT_MAX_PX,
-      );
-      const flicked =
-        Date.now() - gesture.startedAt <= FLICK_COMMIT_DURATION_MS &&
-        distance >= FLICK_COMMIT_DISTANCE_PX;
-      const committed = !cancelled && (distance >= commitDistance || flicked);
+      const committed = evaluateFullscreenSwipeRelease({
+        cancelled,
+        elapsedMs: Date.now() - gesture.startedAt,
+        fullscreen: gesture.fullscreen,
+        height: gesture.height,
+        lastX: gesture.lastX,
+        lastY: gesture.lastY,
+        point: effectivePoint,
+        startY: gesture.startY,
+      });
 
       if (!committed) {
         restoreInitialZoom(gesture);
@@ -263,23 +340,23 @@ export function usePlayerFullscreenSwipe(
         return true;
       }
 
+      clearTransitionTimer();
       controller.setZoomState({
         feedbackVisible: false,
         gestureActive: false,
         panX: 0,
         panY: 0,
         scale: 1,
-        transitioning: true,
+        transitioning: false,
       });
       controller.setControlsVisible(true);
-      scheduleTransitionEnd();
       const fullscreenAction = gesture.fullscreen
         ? controller.exitFullscreen()
         : controller.enterFullscreen();
       void fullscreenAction.catch(() => undefined);
       return true;
     },
-    [controller, restoreInitialZoom, scheduleTransitionEnd, updateSwipe],
+    [clearTransitionTimer, controller, restoreInitialZoom, updateSwipe],
   );
 
   useEffect(
@@ -289,6 +366,50 @@ export function usePlayerFullscreenSwipe(
     },
     [clearTransitionTimer],
   );
+
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") {
+      return undefined;
+    }
+    const resetInterruptedGesture = () => {
+      clearTransitionTimer();
+      const gesture = swipeRef.current;
+      swipeRef.current = null;
+      suppressLegacyTouchUntilRef.current = Number.NEGATIVE_INFINITY;
+      if (!gesture?.active) return;
+      controller.setZoomState({
+        feedbackVisible: false,
+        gestureActive: false,
+        transitioning: false,
+      });
+      controller.setControlsVisible(true);
+    };
+    const handleBlur = () => {
+      if (swipeRef.current) resetInterruptedGesture();
+    };
+    document.addEventListener("fullscreenchange", resetInterruptedGesture);
+    document.addEventListener(
+      "webkitfullscreenchange",
+      resetInterruptedGesture,
+    );
+    document.addEventListener(
+      PAGE_FULLSCREEN_CHANGE_EVENT,
+      resetInterruptedGesture,
+    );
+    window.addEventListener("blur", handleBlur);
+    return () => {
+      document.removeEventListener("fullscreenchange", resetInterruptedGesture);
+      document.removeEventListener(
+        "webkitfullscreenchange",
+        resetInterruptedGesture,
+      );
+      document.removeEventListener(
+        PAGE_FULLSCREEN_CHANGE_EVENT,
+        resetInterruptedGesture,
+      );
+      window.removeEventListener("blur", handleBlur);
+    };
+  }, [clearTransitionTimer, controller]);
 
   useEffect(() => {
     if (!enabled) cancelSwipe(true);
@@ -316,8 +437,11 @@ export function usePlayerFullscreenSwipe(
       return false;
     }
     if (swipeRef.current !== null) {
+      const existingPointerId = swipeRef.current.pointerId;
       cancelSwipe(false);
-      return false;
+      if (!event.isPrimary && existingPointerId !== event.pointerId) {
+        return false;
+      }
     }
     prepareSwipe(
       event.currentTarget,
@@ -334,7 +458,7 @@ export function usePlayerFullscreenSwipe(
       event.pointerId,
       gesturePoint(event.currentTarget, event),
     );
-    if (handled) event.preventDefault();
+    if (handled) preventDefaultIfCancelable(event);
     return handled;
   };
 
@@ -347,7 +471,7 @@ export function usePlayerFullscreenSwipe(
       event.type === "pointercancel",
     );
     if (handled) {
-      event.preventDefault();
+      preventDefaultIfCancelable(event);
       suppressLegacyTouchUntilRef.current =
         Date.now() + POINTER_TOUCH_DEDUPE_MS;
     }
@@ -390,7 +514,6 @@ export function usePlayerFullscreenSwipe(
       gesturePoint(event.currentTarget, touch),
     );
     if (handled) {
-      event.preventDefault();
       suppressLegacyTouchUntilRef.current = Number.POSITIVE_INFINITY;
     }
     return handled;
@@ -411,7 +534,6 @@ export function usePlayerFullscreenSwipe(
         : { x: gesture.lastX, y: gesture.lastY },
       event.type === "touchcancel",
     );
-    if (handled) event.preventDefault();
     suppressLegacyTouchUntilRef.current = handled
       ? Date.now() + POINTER_TOUCH_DEDUPE_MS
       : Number.NEGATIVE_INFINITY;

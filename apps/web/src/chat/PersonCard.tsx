@@ -22,6 +22,7 @@ import { roomAvatarUrl } from "./chatIcon";
 import { CHAT_THEME } from "./chatTheme";
 import { PersonTitleEditor } from "./PersonTitleEditor";
 import { useSwipeDownToClose } from "./useSwipeDownToClose";
+import { DIRECT_BLOCKED_REASON } from "./useStartDirectChat";
 
 export interface CardPerson {
   id: string;
@@ -31,18 +32,6 @@ export interface CardPerson {
   /** A team member's own badge ("Lead Engineer"). */
   title?: string | null;
 }
-
-const WHY_NOT: Record<
-  NonNullable<ChatPersonCardResponse["messageBlocked"]>,
-  string
-> = {
-  self: "",
-  deleted: "This account was deleted.",
-  blocked:
-    "You can’t message each other while one of you has blocked the other.",
-  staffFirst: "Instructors and admins write first; you can reply once they do.",
-  notAllowed: "Private chats with this person aren’t allowed here.",
-};
 
 const CARD_WIDTH = 304;
 
@@ -82,7 +71,7 @@ export function PersonCard({
   const [sheet, setSheet] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 640,
   );
-  useBackDismiss({ open: true, onDismiss: onClose });
+  const dismissThen = useBackDismiss({ open: true, onDismiss: onClose });
   useSwipeDownToClose({
     sheetRef: boxRef,
     backdropRef,
@@ -133,14 +122,13 @@ export function PersonCard({
 
   function message() {
     if (data?.directRoomId) {
-      onClose();
-      onOpenChat(data.directRoomId);
+      const roomId = data.directRoomId;
+      dismissThen(() => onOpenChat(roomId));
       return;
     }
     startDirect.mutate(person.id, {
       onSuccess: ({ room }) => {
-        onClose();
-        onOpenChat(room.id);
+        dismissThen(() => onOpenChat(room.id));
       },
       onError: (error) => onToast(getApiError(error).message),
     });
@@ -227,7 +215,9 @@ export function PersonCard({
                 startDirect.isPending ||
                 (blockedReason !== null && !data.directRoomId)
               }
-              title={blockedReason ? WHY_NOT[blockedReason] : undefined}
+              title={
+                blockedReason ? DIRECT_BLOCKED_REASON[blockedReason] : undefined
+              }
             >
               <ChatCircleText size={20} aria-hidden="true" />
               Message
@@ -251,8 +241,7 @@ export function PersonCard({
               type="button"
               className={action}
               onClick={() => {
-                onClose();
-                navigate(profilePath);
+                dismissThen(() => navigate(profilePath));
               }}
             >
               <UserCircle size={20} aria-hidden="true" />
@@ -263,7 +252,7 @@ export function PersonCard({
 
         {blockedReason && blockedReason !== "self" && !data?.directRoomId ? (
           <p className="m-0 px-5 pb-3 text-center text-[0.76rem] leading-snug text-(--muted)">
-            {WHY_NOT[blockedReason]}
+            {DIRECT_BLOCKED_REASON[blockedReason]}
           </p>
         ) : null}
 
