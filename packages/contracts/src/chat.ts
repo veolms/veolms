@@ -90,6 +90,7 @@ export const chatPersonSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   avatarUrl: z.string().nullable(),
+  username: z.string().nullable().optional(),
 });
 export type ChatPerson = z.infer<typeof chatPersonSchema>;
 

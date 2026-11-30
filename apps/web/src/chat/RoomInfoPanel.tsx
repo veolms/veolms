@@ -12,6 +12,7 @@ import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/Ma
 import { useQueryClient } from "@tanstack/react-query";
 import type { ChatRoomDetail } from "@veolms/contracts";
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router";
 
 import {
   DropdownMenu,
@@ -21,6 +22,8 @@ import {
 } from "../components/ui/dropdown-menu";
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
+import { getPublicProfilePath } from "../profiles/ProfileLink";
+import { UserIdBadge } from "../profiles/UserIdBadge";
 import {
   chatKeys,
   chatService,
@@ -104,6 +107,7 @@ export function RoomInfoPanel({
   onOpenMedia: (url: string) => void;
 }) {
   const client = useQueryClient();
+  const navigate = useNavigate();
   const [view, setView] = useState<"info" | "reports" | "restricted">("info");
   const [editingAbout, setEditingAbout] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -285,12 +289,35 @@ export function RoomInfoPanel({
           <h3 className="m-0 mt-3 text-[1.2rem] font-semibold text-(--text)">
             {room.title}
           </h3>
+          {!isGroup && room.peer?.username ? (
+            <p className="m-0 mt-0.5 text-[0.84rem] text-(--muted)">
+              @{room.peer.username}
+            </p>
+          ) : null}
           <p className="m-0 mt-1 text-[0.86rem] text-(--muted)">
             {isGroup
               ? `${room.kind === "course" ? "Course group" : "Team group"}${room.memberCount ? ` · ${room.memberCount.toLocaleString()} members` : ""}`
               : (room.peer && teamBadge(room.peer.role, room.peer.title)) ||
                 "Learner"}
           </p>
+          {!isGroup && room.peer ? (
+            <div className="mt-2.5 flex max-w-full flex-col items-center gap-2">
+              <UserIdBadge userId={room.peer.id} onCopied={onToast} />
+              {(() => {
+                const profilePath = getPublicProfilePath(room.peer.username);
+                if (!profilePath) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => navigate(profilePath)}
+                    className="h-8 cursor-pointer rounded-full border border-solid border-(--chat-line) bg-transparent px-3.5 text-[0.8rem] font-semibold text-(--accent-ink) transition-colors hover:bg-(--chat-hover)"
+                  >
+                    View profile
+                  </button>
+                );
+              })()}
+            </div>
+          ) : null}
         </div>
 
         {room.description || admin ? (

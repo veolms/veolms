@@ -9,9 +9,14 @@ import {
 } from "react";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { ChatCircleIcon as ChatCircle } from "@phosphor-icons/react/ChatCircle";
+import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
+import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
+import { ProfileLink } from "../profiles/ProfileLink";
 import type { NavigateTo } from "../routing/navigation";
+import { useCurrentUser } from "../services/auth/auth.queries";
+import { isStaffRole, getUserRoles } from "../shell/workspaceRole";
 import { DiscussionLikeButton } from "./DiscussionLikeButton";
 import { useCommentTapGestures } from "../learning/useCommentTapGestures";
 import { DiscussionRowAction } from "./DiscussionRowAction";
@@ -180,6 +185,13 @@ export function DiscussionWorkspaceRow({
   const isNote = card.itemType === "note" || card.kind === "note";
   const username = card.authorUsername.replace(/^@+/, "");
   const search = useSearchHighlight();
+  const { data: currentUser } = useCurrentUser();
+  const isStaff = isStaffRole(getUserRoles(currentUser));
+  const directChat = useStartDirectChat({
+    onNavigatePage,
+    onError: (message) => setNotice?.(message),
+  });
+  const canMessageAuthor = Boolean(!card.isOwn && username && isStaff);
 
   // The row, its name and Enter select it; pressed again while it is the
   // open discussion, they close the panel. "Reply" always opens it.
@@ -229,11 +241,13 @@ export function DiscussionWorkspaceRow({
         open(event);
       }}
     >
-      <DiscussionAvatar
-        src={card.avatar || null}
-        className="size-10 shrink-0 rounded-full object-cover"
-        loading="lazy"
-      />
+      <ProfileLink username={username || null} variant="picture">
+        <DiscussionAvatar
+          src={card.avatar || null}
+          className="size-10 shrink-0 rounded-full object-cover"
+          loading="lazy"
+        />
+      </ProfileLink>
       {/* On a phone the name line sits beside the picture and the rest
           runs under both, from the picture's left edge (the list's phone
           width, as in DiscussionWorkspaceVirtualFeed). */}
@@ -279,9 +293,13 @@ export function DiscussionWorkspaceRow({
             )}
           </div>
           {username && (
-            <span className="truncate text-[0.8125rem] text-(--muted)">
+            <ProfileLink
+              username={username}
+              variant="name"
+              className="w-fit max-w-full truncate text-[0.8125rem] text-(--muted)"
+            >
               @<HighlightedText text={username} />
-            </span>
+            </ProfileLink>
           )}
         </div>
 
@@ -417,6 +435,17 @@ export function DiscussionWorkspaceRow({
                 // Opening is enough to show where to type; asked again
                 // while it is open, the reply area pulses once as well.
                 requestDiscussionReplyFocus(card.id, { pulse: selected });
+              }}
+            />
+          )}
+          {canMessageAuthor && (
+            <DiscussionRowAction
+              icon={<ChatCircleText size={15} aria-hidden="true" />}
+              label={directChat.isPending ? "Opening…" : "Message"}
+              onClick={() => {
+                if (!directChat.isPending) {
+                  void directChat.openDirectByUsername(username);
+                }
               }}
             />
           )}

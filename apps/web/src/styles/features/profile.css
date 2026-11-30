@@ -92,6 +92,7 @@
   position: relative;
   display: flex;
   flex: 1;
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: 14px;
@@ -130,6 +131,7 @@
 .settings-profile__public-content {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   align-content: center;
   justify-items: center;
