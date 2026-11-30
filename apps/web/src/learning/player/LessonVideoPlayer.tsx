@@ -185,9 +185,9 @@ const REMOTE_VOLUME_ECHO_MS = 2_000;
 /** Another tab's volume is applied at most this often. */
 const REMOTE_VOLUME_APPLY_INTERVAL_MS = 150;
 const MAX_MINI_PLAYER_RESTORE_DRIFT_SECONDS = 0.35;
+// J and L seek 10 seconds back and forward (K plays and pauses), as on
+// YouTube; only theater mode and picture-in-picture are left out.
 const LESSON_PLAYER_SHORTCUTS = {
-  seekBackwardLarge: false,
-  seekForwardLarge: false,
   toggleTheaterMode: false,
   togglePictureInPicture: false,
 } as const;

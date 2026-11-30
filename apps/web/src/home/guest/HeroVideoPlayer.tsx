@@ -32,9 +32,9 @@ import {
 // As the lesson page's player (LessonVideoPlayer).
 const CONTROLS_IDLE_DELAY_MS = 1_000;
 const CONTROLS_TOUCH_IDLE_DELAY_MS = 3_000;
+// J and L seek 10 seconds back and forward (K plays and pauses), as on
+// YouTube; only theater mode and picture-in-picture are left out.
 const SHORTCUTS = {
-  seekBackwardLarge: false,
-  seekForwardLarge: false,
   toggleTheaterMode: false,
   togglePictureInPicture: false,
 } as const;
