@@ -22,7 +22,6 @@ import type { AdminOrder, StudentCourseDetail } from "@veolms/contracts";
 import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { safeExternalUrl } from "../lib/external-url";
 import { OrderRefundModal } from "../orders/OrderRefundModal";
-import { UserIdBadge } from "../profiles/UserIdBadge";
 import type { NavigateTo } from "../routing/navigation";
 import { useFetchOrder } from "../services/orders";
 import { useStudent } from "../services/students";
@@ -288,7 +287,7 @@ export function StudentDetailsPage({
                     </p>
                   )}
 
-                  {/* Metadata Badges: Joined, User ID, Email, Phone */}
+                  {/* Metadata Badges: Joined, Email, Phone */}
                   <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
                     <div className="inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted)">
                       <CalendarBlank
@@ -306,12 +305,6 @@ export function StudentDetailsPage({
                         )}
                       </span>
                     </div>
-
-                    <UserIdBadge
-                      userId={student.id}
-                      onCopied={setNotice}
-                      className="rounded-lg bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 text-[11.5px]"
-                    />
 
                     {student.email && (
                       <button

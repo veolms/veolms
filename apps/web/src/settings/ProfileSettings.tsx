@@ -1306,7 +1306,6 @@ export function ProfileSettings({
               <PublicProfileCard
                 displayName={displayName}
                 username={username}
-                userId={activeUser?.id}
                 avatar={avatar(
                   "settings-profile__avatar settings-profile__avatar--large",
                 )}
