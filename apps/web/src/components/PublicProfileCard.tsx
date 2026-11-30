@@ -1,8 +1,10 @@
 import type { MouseEvent, ReactNode } from "react";
+import { UserIdBadge } from "../profiles/UserIdBadge";
 
 interface PublicProfileCardProps {
   displayName: string;
   username: string;
+  userId?: string | null;
   avatar: ReactNode;
   bio?: string | null;
   links?: ReactNode;
@@ -16,6 +18,7 @@ interface PublicProfileCardProps {
   /** Shown inside the card, under its content (the preview's link on to
    * the full profile page). */
   footer?: ReactNode;
+  onUserIdCopied?: (message: string) => void;
   nameLink?: {
     href?: string;
     onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
@@ -29,6 +32,7 @@ const NAME_LINK_CLASS =
 export function PublicProfileCard({
   displayName,
   username,
+  userId,
   avatar,
   bio,
   links,
@@ -38,6 +42,7 @@ export function PublicProfileCard({
   photoActions,
   nameLink,
   footer,
+  onUserIdCopied,
 }: PublicProfileCardProps) {
   const handle = nameLink ? (
     <a
@@ -63,6 +68,11 @@ export function PublicProfileCard({
           {displayName} {verifiedIcon}
         </h3>
         <p className="settings-profile__username">{handle}</p>
+        <UserIdBadge
+          userId={userId}
+          onCopied={onUserIdCopied}
+          className="mt-0.5"
+        />
         {badge ? (
           <p className="m-0 mt-1.5 flex justify-center">
             <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-xs font-semibold text-sky-600 dark:text-sky-400">

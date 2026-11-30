@@ -401,26 +401,37 @@ export function ChatList({
               People
             </h3>
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-              {people.data!.results.map((person) => (
-                <li key={person.id}>
-                  <button
-                    type="button"
-                    onClick={() => onStartDirect(person.id)}
-                    className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
-                  >
-                    <ChatAvatar name={person.name} url={person.avatarUrl} />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[0.98rem]">
-                        {person.name}
+              {people.data!.results.map((person) => {
+                const roleLabel =
+                  teamBadge(person.role, person.title) ?? "Learner";
+                const identityLabel = [
+                  person.username ? `@${person.username}` : null,
+                  `#${person.id.slice(0, 8)}`,
+                  roleLabel,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <li key={person.id}>
+                    <button
+                      type="button"
+                      onClick={() => onStartDirect(person.id)}
+                      title={`${person.name}${person.username ? ` (@${person.username})` : ""} · ID: ${person.id}`}
+                      className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
+                    >
+                      <ChatAvatar name={person.name} url={person.avatarUrl} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[0.98rem]">
+                          {person.name}
+                        </span>
+                        <span className="block truncate text-[0.8rem] text-(--muted)">
+                          {identityLabel}
+                        </span>
                       </span>
-                      <span className="block truncate text-[0.8rem] text-(--muted)">
-                        {teamBadge(person.role, person.title) ?? "Learner"} ·
-                        tap to message
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ) : null}
@@ -911,25 +922,40 @@ function NewChatPanel({
   const term = useDebounce(search.trim(), 250);
   const candidates = useChatCandidates(term, true);
   const person = (
-    p: { id: string; name: string; avatarUrl: string | null },
-    note: string,
-  ) => (
-    <li key={p.id}>
-      <button
-        type="button"
-        onClick={() => onStartDirect(p.id)}
-        className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
-      >
-        <ChatAvatar name={p.name} url={p.avatarUrl} />
-        <span className="min-w-0">
-          <span className="block truncate text-[0.98rem]">{p.name}</span>
-          <span className="block truncate text-[0.8rem] text-(--muted)">
-            {note}
+    p: {
+      id: string;
+      name: string;
+      avatarUrl: string | null;
+      username?: string | null;
+    },
+    roleLabel: string,
+  ) => {
+    const note = [
+      p.username ? `@${p.username}` : null,
+      `#${p.id.slice(0, 8)}`,
+      roleLabel,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <li key={p.id}>
+        <button
+          type="button"
+          onClick={() => onStartDirect(p.id)}
+          title={`${p.name}${p.username ? ` (@${p.username})` : ""} · ID: ${p.id}`}
+          className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
+        >
+          <ChatAvatar name={p.name} url={p.avatarUrl} />
+          <span className="min-w-0">
+            <span className="block truncate text-[0.98rem]">{p.name}</span>
+            <span className="block truncate text-[0.8rem] text-(--muted)">
+              {note}
+            </span>
           </span>
-        </span>
-      </button>
-    </li>
-  );
+        </button>
+      </li>
+    );
+  };
   const heading = (text: string) => (
     <h3 className="m-0 px-4 pt-4 pb-1.5 text-[0.82rem] font-semibold text-(--accent-ink)">
       {text}

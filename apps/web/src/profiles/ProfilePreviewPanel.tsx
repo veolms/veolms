@@ -1,4 +1,6 @@
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
+import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
+import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { SealCheckIcon as SealCheck } from "@phosphor-icons/react/SealCheck";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { PublicProfileResponse } from "@veolms/contracts";
@@ -11,6 +13,7 @@ import {
   type MouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { useProfileDirectMessage } from "../chat/useStartDirectChat";
 import { PublicProfileCard } from "../components/PublicProfileCard";
 import { ResponsiveAvatar } from "../components/ResponsiveAvatar";
 import {
@@ -155,10 +158,11 @@ function PopoverPreview({
     };
   }, [anchor]);
 
-  const openPage = useOpenProfilePage(username, (then) => {
+  const leave = (then: () => void) => {
     closeProfilePreview();
     then();
-  });
+  };
+  const openPage = useOpenProfilePage(username, leave);
 
   return createPortal(
     <div
@@ -171,9 +175,13 @@ function PopoverPreview({
           : { left: 0, top: 0, visibility: "hidden" }
       }
       // The pop-up is the rounded box; the profile card fills it.
-      className={`fixed z-1000 w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--canvas) shadow-2xl`}
+      className={`fixed z-1000 w-[28rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--canvas) shadow-2xl`}
     >
-      <ProfilePreviewBody username={username} onOpenPage={openPage} />
+      <ProfilePreviewBody
+        username={username}
+        onOpenPage={openPage}
+        onLeave={leave}
+      />
     </div>,
     document.body,
   );
@@ -189,14 +197,15 @@ function PhonePreview({ username }: { username: string }) {
   }, []);
   const dismissThenRef = useRef<DrawerDismissThen | null>(null);
   const openedRef = useRef(false);
-  const openPage = useOpenProfilePage(username, (then) => {
+  const leave = (then: () => void) => {
     const dismissThen = dismissThenRef.current;
     if (dismissThen) dismissThen(then);
     else {
       closeProfilePreview();
       then();
     }
-  });
+  };
+  const openPage = useOpenProfilePage(username, leave);
   return (
     <Drawer
       open={open}
@@ -219,7 +228,11 @@ function PhonePreview({ username }: { username: string }) {
         className="bg-(--surface) data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)]"
       >
         <div data-profile-sheet className="min-h-0 flex-1 overflow-y-auto">
-          <ProfilePreviewBody username={username} onOpenPage={openPage} />
+          <ProfilePreviewBody
+            username={username}
+            onOpenPage={openPage}
+            onLeave={leave}
+          />
         </div>
       </DrawerContent>
     </Drawer>
@@ -229,9 +242,11 @@ function PhonePreview({ username }: { username: string }) {
 function ProfilePreviewBody({
   username,
   onOpenPage,
+  onLeave,
 }: {
   username: string;
   onOpenPage: OpenProfilePage;
+  onLeave: (then: () => void) => void;
 }) {
   const {
     data: profile,
@@ -272,7 +287,12 @@ function ProfilePreviewBody({
   }
 
   return (
-    <ProfilePreviewCard profile={profile} path={path} onOpenPage={onOpenPage} />
+    <ProfilePreviewCard
+      profile={profile}
+      path={path}
+      onOpenPage={onOpenPage}
+      onLeave={onLeave}
+    />
   );
 }
 
@@ -284,11 +304,18 @@ function ProfilePreviewCard({
   profile,
   path,
   onOpenPage,
+  onLeave,
 }: {
   profile: PublicProfileResponse;
   path: string | undefined;
   onOpenPage: OpenProfilePage;
+  onLeave: (then: () => void) => void;
 }) {
+  const navigateTo = useContext(ProfileNavigationContext);
+  const directMessage = useProfileDirectMessage({
+    profileId: profile.id,
+    onNavigatePage: navigateTo,
+  });
   const rootRef = useRef<HTMLDivElement>(null);
   const photoButtonRef = useRef<HTMLButtonElement>(null);
   // Where the picture sits in the card when it is opened: the big view
@@ -317,13 +344,14 @@ function ProfilePreviewCard({
       ref={rootRef}
       // The card fills the pop-up or the sheet edge to edge, without a frame
       // of its own, at a preview's size rather than the profile page's, with
-      // "View profile" as its bottom strip. In the phone sheet it is at least
-      // as tall as it is wide, so the picture opened large shows whole.
+      // the footer bar at the bottom. In the phone sheet it is at least as
+      // tall as it is wide, so the picture opened large shows whole.
       className="relative flex flex-col [[data-profile-sheet]_&]:min-h-[min(100vw,calc(100dvh-6rem))] [&_[class*=photo]]:size-24! [&_[class*=public-card]]:flex-1 [&_[class*=public-card]]:flex-col! [&_[class*=public-card]]:rounded-none! [&_[class*=public-card]]:border-0! [&_[class*=public-card]]:shadow-none! [&_[class*=public-content]]:min-h-0! [&_[class*=public-content]]:px-4! [&_[class*=public-content]]:pt-7! [&_[class*=public-content]]:pb-5!"
     >
       <PublicProfileCard
         displayName={profile.displayName}
         username={profile.username}
+        userId={profile.id}
         nameLink={{ href: path, onClick: onOpenPage }}
         avatar={
           canZoom ? (
@@ -348,17 +376,62 @@ function ProfilePreviewCard({
           <SealCheck size={21} weight="fill" aria-label="Verified profile" />
         }
         footer={
-          <a
-            href={path}
-            onClick={onOpenPage}
-            // The card's whole bottom strip opens the full page; a shade apart
-            // so it does not run into the card above it. In the phone sheet it
-            // clears the bottom of the screen.
-            className="relative flex min-h-12 w-full items-center justify-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] [[data-profile-sheet]_&]:pb-[env(safe-area-inset-bottom)] text-sm font-semibold text-(--accent) no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
-          >
-            View profile
-            <ArrowRight size={16} weight="bold" aria-hidden="true" />
-          </a>
+          <div className="border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] [[data-profile-sheet]_&]:pb-[env(safe-area-inset-bottom)]">
+            {directMessage.hint && (
+              <p
+                role="status"
+                className="m-0 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] px-3 py-2 text-center text-xs font-medium text-(--muted)"
+              >
+                {directMessage.hint}
+              </p>
+            )}
+            <div className="flex w-full items-stretch">
+              {directMessage.canMessage && (
+                <>
+                  <button
+                    type="button"
+                    disabled={directMessage.isPending}
+                    onClick={() =>
+                      directMessage.startChat(() => onLeave(() => {}))
+                    }
+                    title={directMessage.blockedMessage ?? undefined}
+                    className={`relative flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 border-0 bg-transparent text-sm font-semibold transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 ${
+                      directMessage.blockedMessage
+                        ? "text-(--muted)"
+                        : "text-(--text)"
+                    }`}
+                  >
+                    {directMessage.isPending ? (
+                      <CircleNotch
+                        size={16}
+                        className="animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ChatCircleText
+                        size={16}
+                        weight="bold"
+                        aria-hidden="true"
+                      />
+                    )}
+                    Message
+                  </button>
+                  <span
+                    className="w-px self-stretch bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+              <a
+                href={path}
+                onClick={onOpenPage}
+                className="relative flex min-h-12 flex-1 items-center justify-center gap-2 text-sm font-semibold text-(--accent) no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
+              >
+                View profile
+                <ArrowRight size={16} weight="bold" aria-hidden="true" />
+              </a>
+            </div>
+          </div>
         }
       />
       {photoFrom && profile.avatarDataUrl && (

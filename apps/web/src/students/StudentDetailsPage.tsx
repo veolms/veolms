@@ -2,7 +2,9 @@ import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { ChartLineUpIcon as ChartLineUp } from "@phosphor-icons/react/ChartLineUp";
+import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { GithubLogoIcon as GithubLogo } from "@phosphor-icons/react/GithubLogo";
@@ -17,8 +19,10 @@ import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { lazy, Suspense, useState } from "react";
 import type { AdminOrder, StudentCourseDetail } from "@veolms/contracts";
+import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { safeExternalUrl } from "../lib/external-url";
 import { OrderRefundModal } from "../orders/OrderRefundModal";
+import { UserIdBadge } from "../profiles/UserIdBadge";
 import type { NavigateTo } from "../routing/navigation";
 import { useFetchOrder } from "../services/orders";
 import { useStudent } from "../services/students";
@@ -83,6 +87,10 @@ export function StudentDetailsPage({
   const canIssueRefunds = can("billing.manage");
   const canAssignRoles = can("role.assign");
   const [makingTeamMember, setMakingTeamMember] = useState(false);
+  const directChat = useStartDirectChat({
+    onNavigatePage,
+    onError: (message) => setNotice?.(message),
+  });
 
   // The refund dialog is the one the Orders screen uses, so it needs the
   // whole order; it is read when "Issue refund" is picked on a course.
@@ -280,7 +288,7 @@ export function StudentDetailsPage({
                     </p>
                   )}
 
-                  {/* Metadata Badges: Joined, Email, Phone */}
+                  {/* Metadata Badges: Joined, User ID, Email, Phone */}
                   <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
                     <div className="inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted)">
                       <CalendarBlank
@@ -298,6 +306,12 @@ export function StudentDetailsPage({
                         )}
                       </span>
                     </div>
+
+                    <UserIdBadge
+                      userId={student.id}
+                      onCopied={setNotice}
+                      className="rounded-lg bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 text-[11.5px]"
+                    />
 
                     {student.email && (
                       <button
@@ -356,8 +370,29 @@ export function StudentDetailsPage({
                 </div>
               </div>
 
-              {/* Right: Progress, and social links */}
-              <div className="flex items-center gap-2 sm:self-start shrink-0 pt-2 sm:pt-0">
+              {/* Right: Direct message, Progress, and social links */}
+              <div className="flex flex-wrap items-center gap-2 sm:self-start shrink-0 pt-2 sm:pt-0">
+                <button
+                  type="button"
+                  disabled={directChat.isPending}
+                  onClick={() => void directChat.openDirectByUserId(student.id)}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent) px-3.5 text-xs font-semibold text-(--on-accent,#ffffff) shadow-xs transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {directChat.isPending ? (
+                    <CircleNotch
+                      size={15}
+                      className="animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <ChatCircleText
+                      size={16}
+                      weight="bold"
+                      aria-hidden="true"
+                    />
+                  )}
+                  Direct message
+                </button>
                 {canOpenProgress ? (
                   <button
                     type="button"
