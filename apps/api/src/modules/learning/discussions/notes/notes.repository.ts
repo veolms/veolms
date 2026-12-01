@@ -490,20 +490,52 @@ export function createNotesRepository(): NotesRepository {
         return { course: null, sections: [], lessons: [], notes: [] };
       }
 
+      // The lessons a learner is shown (published ones), and any other lesson
+      // the caller holds a note on: an unpublished lesson's title is not
+      // given to everyone who can open the course. A section is left out
+      // when every lesson in it is.
+      const shownLesson = (lesson: "l" | "sl") =>
+        sql<boolean>`(
+          ${sql.ref(`${lesson}.is_published`)}
+          or exists (
+            select 1 from learning_notes as own
+            where own.lesson_id = ${sql.ref(`${lesson}.id`)}
+              and own.user_id = ${userId}
+          )
+        )`;
       const [sections, lessons, notes] = await Promise.all([
         db
-          .selectFrom("course_sections")
-          .select(["id", "title", "position"])
-          .where("course_id", "=", courseId)
-          .where("deleted_at", "is", null)
-          .orderBy("position", "asc")
+          .selectFrom("course_sections as s")
+          .select(["s.id", "s.title", "s.position"])
+          .where("s.course_id", "=", courseId)
+          .where("s.deleted_at", "is", null)
+          .where(
+            sql<boolean>`(
+              not exists (
+                select 1 from course_lessons as sl
+                where sl.section_id = s.id and sl.deleted_at is null
+              )
+              or exists (
+                select 1 from course_lessons as sl
+                where sl.section_id = s.id and sl.deleted_at is null
+                  and ${shownLesson("sl")}
+              )
+            )`,
+          )
+          .orderBy("s.position", "asc")
           .execute(),
         db
-          .selectFrom("course_lessons")
-          .select(["id", "section_id as sectionId", "title", "position"])
-          .where("course_id", "=", courseId)
-          .where("deleted_at", "is", null)
-          .orderBy("position", "asc")
+          .selectFrom("course_lessons as l")
+          .select([
+            "l.id",
+            "l.section_id as sectionId",
+            "l.title",
+            "l.position",
+          ])
+          .where("l.course_id", "=", courseId)
+          .where("l.deleted_at", "is", null)
+          .where(shownLesson("l"))
+          .orderBy("l.position", "asc")
           .execute(),
         db
           .selectFrom("learning_notes as n")
