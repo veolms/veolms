@@ -857,6 +857,31 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   font-weight: 700;
 }
 
+/*
+ * Written on an open section's heading and on the frame around its lessons
+ * at every scroll event (useStuckSectionHeadings), and read by those two
+ * alone. Left to inherit, as a custom property does unless registered, each
+ * write had every lesson of the section styled again: some 650 elements a
+ * step, most of what scrolling a long course cost on a phone.
+ */
+@property --frame-clip-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --section-foot-radius {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --section-foot-border-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .learning-curriculum__section-lessons {
   display: grid;
   grid-template-rows: 0fr;
