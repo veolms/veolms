@@ -1,6 +1,6 @@
 import { lazy, useState, type ComponentType } from "react";
 import { authStore } from "../store/auth.store";
-import { readHomeHint } from "../store/homeHint";
+import { isDashboardHomeHint, readHomeHint } from "../store/homeHint";
 import { isSignedInSettingsTab, normalizeSettingsTab } from "./tabSessionState";
 import {
   CATALOGUE_CHUNK_URL_PLACEHOLDER,
@@ -182,6 +182,17 @@ export function preloadPrerenderedBodies(): Promise<unknown> | null {
     readHomeHint() === null
   ) {
     pending.push(authenticatedHomeBody.preload(), learnerHomeBody.preload());
+  }
+  // An account whose home is the dashboard: its code and the module that
+  // asks for its numbers start now, not once the app has. Not waited for:
+  // what stands in for the dashboard is there already.
+  if (
+    (isDevelopmentHome || documentPreloads(GUEST_HOME_CHUNK_URL_PLACEHOLDER)) &&
+    document.documentElement.dataset.sessionHint &&
+    isDashboardHomeHint(readHomeHint())
+  ) {
+    void creatorDashboardBody.preload().catch(() => undefined);
+    void import("../services/analytics").catch(() => undefined);
   }
   if (documentPreloads(CATALOGUE_CHUNK_URL_PLACEHOLDER)) {
     pending.push(courseCatalogueBody.preload());

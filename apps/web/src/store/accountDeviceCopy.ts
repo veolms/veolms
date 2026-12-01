@@ -1,6 +1,8 @@
 import {
   COURSE_ACCESS_SESSION_KEY_PREFIX,
   COURSE_ENROLMENT_WORDS_SESSION_KEY_PREFIX,
+  DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX,
+  DASHBOARD_SUMMARY_SESSION_KEY_PREFIX,
   DEVICE_COPY_KEY_PREFIX,
   ENROLLED_COURSES_SESSION_KEY_PREFIX,
   LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX,
@@ -19,7 +21,7 @@ import {
  * The app opens as it was left.
  *
  * What a tab knows about the signed-in learner (who they are, their courses,
- * where to carry on, their home as last drawn) is kept in its session
+ * where to carry on, their home or dashboard as last drawn) is kept in its session
  * storage, and a reload is drawn from it at once. Session storage ends with
  * the tab: an installed app that was closed, a new tab, or a tab the phone
  * put away started from placeholders and waited for every answer again.
@@ -54,6 +56,8 @@ const KEPT_PREFIXES = [
   LEARNING_SUMMARY_SESSION_KEY_PREFIX,
   NOTIFICATION_SUMMARY_SESSION_KEY_PREFIX,
   LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX,
+  DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX,
+  DASHBOARD_SUMMARY_SESSION_KEY_PREFIX,
 ];
 
 /** In all. The rest of local storage is the app's own small settings. */

@@ -85,6 +85,12 @@ export const LESSON_DISCUSSIONS_SESSION_KEY_PREFIX =
  */
 export const LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX = "veolms-learner-home:";
 /**
+ * The dashboard as it was last drawn, and its numbers as last fetched, for
+ * the next load (see `home/creator/dashboardSnapshot.ts`).
+ */
+export const DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX = "veolms-dashboard-page:";
+export const DASHBOARD_SUMMARY_SESSION_KEY_PREFIX = "veolms-dashboard-numbers:";
+/**
  * What the sidebar's profile button last showed under the name (the handle,
  * or the role with its icon), for the next load's first paint (see
  * `shell/profileHintEarlyState.ts`).
@@ -117,6 +123,8 @@ export function isAccountSessionStorageKey(key: string): boolean {
     key.startsWith(LESSON_DISCUSSION_COUNTS_SESSION_KEY_PREFIX) ||
     key.startsWith(LESSON_DISCUSSIONS_SESSION_KEY_PREFIX) ||
     key.startsWith(LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX) ||
+    key.startsWith(DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX) ||
+    key.startsWith(DASHBOARD_SUMMARY_SESSION_KEY_PREFIX) ||
     key.startsWith(PLAYBACK_BOOTSTRAP_SESSION_KEY_PREFIX) ||
     key === PROFILE_CHIP_SESSION_KEY ||
     /^veolms-learning-.+-curriculum-search(-open)?$/.test(key)

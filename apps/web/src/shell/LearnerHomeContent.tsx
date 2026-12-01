@@ -3,7 +3,7 @@ import type { GuestHomePageResponse } from "@veolms/contracts";
 import type { ToastMessage } from "../ToastNotification";
 import type { LearningCourse } from "../StudentPages";
 import type { Course, CourseOpenOptions } from "../courses/catalogue";
-import { CreatorDashboardSkeleton } from "../home/creator/CreatorDashboardSkeleton";
+import { KeptDashboardInDocument } from "../home/creator/KeptDashboard";
 import { LearnerHomeShell } from "../home/learner/LearnerHomeSkeleton";
 import { GUEST_HOME_CHUNK_URL_PLACEHOLDER } from "../routing/routeChunkPreloads";
 import { ChunkStylesheets } from "../routing/ChunkStylesheets";
@@ -140,7 +140,7 @@ export function LearnerHomeContent({
                 </div>
               </div>
               <div className={dashboardHomePendingClasses}>
-                <CreatorDashboardSkeleton />
+                <KeptDashboardInDocument />
               </div>
             </>
           )}
