@@ -226,28 +226,94 @@ test("a keyboard user reaches the lesson menu, opens it, moves in it and leaves 
   await expect(more).toBeFocused();
 });
 
-test("the More button stays in sight while its menu is open on a lesson that is not playing", async ({
+test("a learner sees and opens the More menu of a lesson that is not playing, without hovering it", async ({
   page,
   academy,
 }) => {
   const course = await courseWithMenu(academy);
   await openLesson(page, course, 1);
 
-  await lessonInList(page, 2).hover();
-  await moreButton(page, 2).click();
-  await expect(page.getByRole("menuitem", { name: "Quiz" })).toBeVisible();
-
-  // The pointer leaves the card; the button must not fade out under the menu.
+  // The pointer is nowhere near the lesson list.
   await page.mouse.move(0, 0);
   await expect(moreButton(page, 2)).toBeVisible();
+  await moreButton(page, 2).click();
+  await expect(page.getByRole("menuitem", { name: "Quiz" })).toBeVisible();
+});
+
+/**
+ * Adds, as a plugin does from its own code, an action that draws its own
+ * button on every lesson card: "Save for offline", which notes the lesson
+ * it was pressed for. It goes through the page's own web-core and React,
+ * found among the modules the dev server has sent.
+ */
+async function addPluginButton(page: Page) {
+  await page.evaluate(async () => {
+    const loaded = performance
+      .getEntriesByType("resource")
+      .map((entry) => entry.name);
+    const reactUrl = loaded.find((name) =>
+      /\/\.vite\/deps\/react\.js(\?|$)/u.test(name),
+    );
+    const webCoreUrl = loaded.find((name) =>
+      /\/web-core\/src\/contributions\.ts(\?|$)/u.test(name),
+    );
+    if (!reactUrl || !webCoreUrl) {
+      throw new Error("The page's React or web-core was not found");
+    }
+    type ReactModule = {
+      createElement(type: string, props: object, child: string): unknown;
+    };
+    // The dev server hands React over as a CommonJS module's default.
+    const reactModule = (await import(/* @vite-ignore */ reactUrl)) as {
+      default?: ReactModule;
+    } & Partial<ReactModule>;
+    const React = (reactModule.default ?? reactModule) as ReactModule;
+    const webCore = (await import(/* @vite-ignore */ webCoreUrl)) as {
+      registerLessonCardAction(contribution: object): () => void;
+    };
+    webCore.registerLessonCardAction({
+      id: "save-offline",
+      component: (props: { lessonNumber: number; actionClassName: string }) =>
+        React.createElement(
+          "button",
+          {
+            type: "button",
+            "aria-label": "Save for offline",
+            className: props.actionClassName,
+            onClick: () => {
+              (window as unknown as { savedOffline?: number }).savedOffline =
+                props.lessonNumber;
+            },
+          },
+          "↓",
+        ),
+    });
+  });
+}
+
+test("a plugin's own button is a row of the More menu, not a button beside it", async ({
+  page,
+  academy,
+}) => {
+  const course = await courseWithMenu(academy);
+  await openLesson(page, course, 1);
+  await expect(moreButton(page, 2)).toBeVisible();
+  await addPluginButton(page);
+
+  const card = lessonInList(page, 2).locator("..");
+  await expect(
+    card.getByRole("button", { name: "Save for offline" }),
+  ).toHaveCount(0);
+
+  await moreButton(page, 2).click();
+  await page.getByRole("menuitem", { name: "Save for offline" }).click();
   await expect
     .poll(() =>
-      moreButton(page, 2).evaluate(
-        (button) => getComputedStyle(button.parentElement!).opacity,
+      page.evaluate(
+        () => (window as unknown as { savedOffline?: number }).savedOffline,
       ),
     )
-    .toBe("1");
-  await expect(page.getByRole("menuitem", { name: "Quiz" })).toBeVisible();
+    .toBe(2);
 });
 
 test.describe("on a phone", () => {
