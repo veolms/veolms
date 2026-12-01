@@ -1382,6 +1382,7 @@ export function CoursesPage({
           renderMain ? ".learning-workspace__lesson-column" : undefined
         }
         enableHorizontalDrag={Boolean(renderMain)}
+        wideOnly
       />
 
       {compactNavigation && !mobileSidebarNavigationActive && (
