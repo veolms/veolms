@@ -16,6 +16,7 @@ import {
   userSuspensionSchema,
 } from "@veolms/contracts";
 import { errorResponse } from "../../../../lib/errors.ts";
+import { perAccount } from "../../../../lib/rate-limits.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
@@ -25,6 +26,17 @@ import { createThreadsRepository } from "../threads/threads.repository.ts";
 import { createModerationController } from "./moderation.controller.ts";
 import { createModerationRepository } from "./moderation.repository.ts";
 import { createModerationService } from "./moderation.service.ts";
+
+const MODERATION_LIMITS = {
+  /** One person reporting what they read. */
+  reports: perAccount(20, "1 minute"),
+  /** The moderation pages. */
+  reads: perAccount(120, "1 minute"),
+  /** Hide, lock, delete, close a report: a click each. */
+  actions: perAccount(60, "1 minute"),
+  /** Each may send an email the person cannot switch off. */
+  suspensions: perAccount(60, "1 hour"),
+} as const;
 
 const moderationRoutes: RoutePlugin = async (app, options) => {
   const permissions = createDiscussionPermissions(options);
@@ -49,7 +61,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/reports",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: MODERATION_LIMITS.reports },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "createLearningReport",
         tags: ["Learning Moderation"],
@@ -75,7 +88,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/courses/:courseId/moderation/reports",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: MODERATION_LIMITS.reads },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "listCourseModerationReports",
         tags: ["Course Moderation"],
@@ -99,7 +113,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/courses/:courseId/moderation/reports/:reportId/status",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: MODERATION_LIMITS.actions },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "updateCourseReportStatus",
         tags: ["Course Moderation"],
@@ -128,7 +143,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/courses/:courseId/moderation/threads/:threadId",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: MODERATION_LIMITS.actions },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "moderateCourseThread",
         tags: ["Course Moderation"],
@@ -157,7 +173,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/courses/:courseId/moderation/replies/:replyId",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: MODERATION_LIMITS.actions },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "moderateCourseReply",
         tags: ["Course Moderation"],
@@ -185,7 +202,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/courses/:courseId/moderation/notes/:noteId",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: MODERATION_LIMITS.actions },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "moderateCourseNote",
         tags: ["Course Moderation"],
@@ -213,7 +231,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/courses/:courseId/moderation/users/:userId/suspend",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: MODERATION_LIMITS.suspensions },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "suspendCourseParticipant",
         tags: ["Course Moderation"],
@@ -237,7 +256,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/courses/:courseId/moderation/users/:userId/unsuspend",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: MODERATION_LIMITS.suspensions },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "unsuspendCourseParticipant",
         tags: ["Course Moderation"],
@@ -266,7 +286,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/courses/:courseId/moderation/audit-logs",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: MODERATION_LIMITS.reads },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "listCourseModerationAuditLogs",
         tags: ["Course Moderation"],
@@ -294,7 +315,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/moderation/reports",
     {
-      preHandler: permissions.requirePlatformModerator,
+      config: { rateLimit: MODERATION_LIMITS.reads },
+      preHandler: [...permissions.requirePlatformModerator],
       schema: {
         operationId: "listPlatformModerationReports",
         tags: ["Platform Moderation"],
@@ -317,7 +339,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/moderation/reports/:reportId/status",
     {
-      preHandler: permissions.requirePlatformModerator,
+      config: { rateLimit: MODERATION_LIMITS.actions },
+      preHandler: [...permissions.requirePlatformModerator],
       schema: {
         operationId: "updatePlatformReportStatus",
         tags: ["Platform Moderation"],
@@ -343,7 +366,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/moderation/threads/:threadId",
     {
-      preHandler: permissions.requirePlatformModerator,
+      config: { rateLimit: MODERATION_LIMITS.actions },
+      preHandler: [...permissions.requirePlatformModerator],
       schema: {
         operationId: "moderatePlatformThread",
         tags: ["Platform Moderation"],
@@ -368,7 +392,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/moderation/replies/:replyId",
     {
-      preHandler: permissions.requirePlatformModerator,
+      config: { rateLimit: MODERATION_LIMITS.actions },
+      preHandler: [...permissions.requirePlatformModerator],
       schema: {
         operationId: "moderatePlatformReply",
         tags: ["Platform Moderation"],
@@ -393,7 +418,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/moderation/notes/:noteId",
     {
-      preHandler: permissions.requirePlatformModerator,
+      config: { rateLimit: MODERATION_LIMITS.actions },
+      preHandler: [...permissions.requirePlatformModerator],
       schema: {
         operationId: "moderatePlatformNote",
         tags: ["Platform Moderation"],
@@ -418,7 +444,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/moderation/users/:userId/suspend",
     {
-      preHandler: permissions.requirePlatformModerator,
+      config: { rateLimit: MODERATION_LIMITS.suspensions },
+      preHandler: [...permissions.requirePlatformModerator],
       schema: {
         operationId: "suspendPlatformUser",
         tags: ["Platform Moderation"],
@@ -439,7 +466,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/moderation/users/:userId/unsuspend",
     {
-      preHandler: permissions.requirePlatformModerator,
+      config: { rateLimit: MODERATION_LIMITS.suspensions },
+      preHandler: [...permissions.requirePlatformModerator],
       schema: {
         operationId: "unsuspendPlatformUser",
         tags: ["Platform Moderation"],
@@ -463,7 +491,8 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/moderation/audit-logs",
     {
-      preHandler: permissions.requirePlatformModerator,
+      config: { rateLimit: MODERATION_LIMITS.reads },
+      preHandler: [...permissions.requirePlatformModerator],
       schema: {
         operationId: "listPlatformAuditLogs",
         tags: ["Platform Moderation"],
