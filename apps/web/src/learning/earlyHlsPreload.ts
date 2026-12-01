@@ -23,6 +23,7 @@ import { installSegmentCache } from "./player/segmentCache";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 import { canAffordSpeculativePlayback } from "./player/playbackHeadroom";
 import { cannotStreamLesson } from "./player/mediaSourceSupport";
+import { warmLikelyLesson, warmOpenedLesson } from "./player/cdnWarm";
 
 // Before this module loads the player's runtime (see segmentCache.ts).
 installSegmentCache();
@@ -176,7 +177,10 @@ export async function startEarlyHlsPreload(
       )
     ) {
       void getVideoPlaybackBootstrap(fromAddress)
-        .then((early) => preconnectToMediaOrigin(early.manifestUrl))
+        .then((early) => {
+          preconnectToMediaOrigin(early.manifestUrl);
+          void warmOpenedLesson(early);
+        })
         .catch(() => undefined);
     }
     return null;
@@ -202,6 +206,7 @@ export async function startEarlyHlsPreload(
     });
     if (requestKey !== latestRequestKey) return null;
     mark("playback-bootstrap-ready");
+    void warmOpenedLesson(playbackBootstrap);
     const refreshSegmentToken = playbackBootstrap.segmentToken
       ? async () => {
           const token = await refreshVideoPlaybackToken(requestMetadata);
@@ -216,6 +221,24 @@ export async function startEarlyHlsPreload(
   } catch {
     mark("playback-bootstrap-failed");
     return null;
+  }
+}
+
+/**
+ * Has the CDN get a lesson's start ready (see cdnWarm.ts) without fetching
+ * any video here: for a lesson likely to be opened, on any device. The
+ * playback bootstrap is kept for the click that may follow.
+ */
+export async function warmLessonPlayback(
+  courseSlug: string,
+  lessonNumber: number,
+): Promise<void> {
+  try {
+    await warmLikelyLesson(
+      await getVideoPlaybackBootstrap({ courseSlug, lessonNumber }),
+    );
+  } catch {
+    // Opening the lesson then works as it always has.
   }
 }
 
@@ -259,6 +282,8 @@ export async function preloadLessonPlayback(
   } catch {
     return;
   }
+  // A few hundred bytes, whatever the connection (see cdnWarm.ts).
+  void warmLikelyLesson(playbackBootstrap);
   if (prefersReducedData() || !mayReplacePreloadSession()) return;
 
   const refreshSegmentToken = playbackBootstrap.segmentToken
@@ -290,10 +315,15 @@ export function scheduleLessonHoverPreload(
   lessonNumber: number,
 ): () => void {
   if (typeof window === "undefined") return () => undefined;
-  // A guess: only with room to spare (see canAffordSpeculativePlayback).
-  if (!canAffordSpeculativePlayback()) return () => undefined;
+  // A guess: its video only with room to spare (see
+  // canAffordSpeculativePlayback). The CDN can still get it ready.
+  const affordable = canAffordSpeculativePlayback();
+  if (!affordable && prefersReducedData()) return () => undefined;
   const timer = window.setTimeout(() => {
-    void preloadLessonPlayback(courseIdOrSlug, lessonNumber);
+    void (affordable ? preloadLessonPlayback : warmLessonPlayback)(
+      courseIdOrSlug,
+      lessonNumber,
+    );
   }, LESSON_HOVER_PRELOAD_DELAY_MS);
   return () => window.clearTimeout(timer);
 }
