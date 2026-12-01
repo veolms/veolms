@@ -370,6 +370,11 @@ export function createNotificationService({
   ): Promise<{ group: OptionalNotificationGroup } | null> {
     const claims = readUnsubscribeToken(token);
     if (!claims) return null;
+    // The link may be opened on another site than the one that sent it: it
+    // then names nobody here, and nothing is saved.
+    if (!(await notificationRepository.userExists(database, claims.userId))) {
+      return null;
+    }
     const types = OPTIONAL_NOTIFICATION_GROUPS[claims.group];
     await database.transaction().execute(async (transaction) => {
       const current = await notificationRepository.getPreferences(

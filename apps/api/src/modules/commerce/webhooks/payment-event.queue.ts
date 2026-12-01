@@ -4,8 +4,8 @@ import type {
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
-import type { Kysely } from "kysely";
-import { runBackgroundItem, runBackgroundPass } from "@veolms/api-core";
+import { sql, type Kysely } from "kysely";
+import { runBackgroundItem, runBackgroundScopes } from "@veolms/api-core";
 
 import { withAcademyGateways } from "../payments/gateways/academy-gateways.ts";
 import * as webhookRepo from "./webhook.repository.ts";
@@ -153,28 +153,49 @@ export class DurablePostgresPaymentEventQueue implements PaymentEventQueue {
     );
   }
 
+  /** Events claimed at most in one poll. */
+  private static readonly CLAIM_LIMIT = 10;
+
   private async runPendingEvents(): Promise<void> {
     try {
-      // Atomically claim due events (FOR UPDATE SKIP LOCKED + lease) — safe
-      // against other replicas and against a poll tick racing an enqueue kick.
-      const pendingEvents = await runBackgroundPass(JOB, () =>
-        webhookRepo.claimDueWebhookEvents(this.database, {
-          limit: 10,
-          leaseSeconds: DurablePostgresPaymentEventQueue.CLAIM_LEASE_SECONDS,
-        }),
+      // One scope at a time, each with its share of the places: a flood of
+      // one's events cannot hold back the others'.
+      await runBackgroundScopes(
+        JOB,
+        (turn) =>
+          this.runPendingEventsOfScope(
+            turn.share(DurablePostgresPaymentEventQueue.CLAIM_LIMIT),
+          ),
+        {
+          table: "webhook_events",
+          due: sql`processed_at is null and dead_at is null
+            and (next_attempt_at is null or next_attempt_at <= now())`,
+        },
       );
-
-      for (const eventRow of pendingEvents) {
-        await runBackgroundItem(
-          JOB,
-          { table: "webhook_events", id: eventRow.id },
-          () => withAcademyGateways(() => this.runEvent(eventRow)),
-        );
-      }
     } catch (pollErr: unknown) {
       this.logger?.error(
         { err: pollErr },
         "Failed during payment queue event polling loop",
+      );
+    }
+  }
+
+  private async runPendingEventsOfScope(limit: number): Promise<void> {
+    // Atomically claim due events (FOR UPDATE SKIP LOCKED + lease) — safe
+    // against other replicas and against a poll tick racing an enqueue kick.
+    const pendingEvents = await webhookRepo.claimDueWebhookEvents(
+      this.database,
+      {
+        limit,
+        leaseSeconds: DurablePostgresPaymentEventQueue.CLAIM_LEASE_SECONDS,
+      },
+    );
+
+    for (const eventRow of pendingEvents) {
+      await runBackgroundItem(
+        JOB,
+        { table: "webhook_events", id: eventRow.id },
+        () => withAcademyGateways(() => this.runEvent(eventRow)),
       );
     }
   }

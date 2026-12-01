@@ -1,3 +1,8 @@
+import {
+  captureBackgroundScope,
+  groupByScope,
+  type BackgroundScope,
+} from "@veolms/api-core";
 import type { DatabaseExecutor as Executor } from "@veolms/database";
 
 import type { ChatRepository } from "../shared/chat.repository.ts";
@@ -20,15 +25,20 @@ const MAX_PENDING = 20_000;
 const MARKED_GROUP_MAX = 1_024;
 const FLUSH_CHUNK = 1_000;
 
-interface Pending {
+interface Receipt {
   roomId: string;
   userId: string;
   readSeq: number;
   deliveredSeq: number;
 }
 
+/** A position waiting to be written, inside the scope it was read in. */
+interface Pending extends Receipt {
+  scope: BackgroundScope;
+}
+
 export interface ReceiptsBatcher {
-  add(entry: Pending): void;
+  add(entry: Receipt): void;
   flush(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -183,15 +193,21 @@ export function createReceiptsBatcher({
     if (pending.size === 0) return;
     const batch = [...pending.values()];
     pending = new Map();
-    flushing = flushOnce(batch)
-      .catch((error: unknown) => {
-        logger.warn(
-          { err: error, receipts: batch.length },
-          "Chat read positions could not be saved; keeping them for the next try",
-        );
-        // Put them back unless newer ones arrived meanwhile.
-        for (const entry of batch) merge(entry);
-      })
+    flushing = Promise.all(
+      groupByScope(batch).map(({ scope, entries }) =>
+        scope
+          .run(() => flushOnce(entries))
+          .catch((error: unknown) => {
+            logger.warn(
+              { err: error, receipts: entries.length },
+              "Chat read positions could not be saved; keeping them for the next try",
+            );
+            // Put them back unless newer ones arrived meanwhile.
+            for (const entry of entries) merge(entry);
+          }),
+      ),
+    )
+      .then(() => undefined)
       .finally(() => {
         flushing = null;
       });
@@ -212,7 +228,7 @@ export function createReceiptsBatcher({
   return {
     add(entry) {
       if (stopped) return;
-      merge(entry);
+      merge({ ...entry, scope: captureBackgroundScope() });
     },
     flush,
     async stop() {

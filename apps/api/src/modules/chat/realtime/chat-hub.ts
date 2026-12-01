@@ -1,5 +1,11 @@
 import pg from "pg";
-import { runBackgroundItem } from "@veolms/api-core";
+import {
+  captureBackgroundScope,
+  groupByScope,
+  runBackgroundItem,
+  runDetached,
+  type BackgroundScope,
+} from "@veolms/api-core";
 
 import {
   NOTIFICATION_SIGNAL_CHANNEL,
@@ -57,8 +63,8 @@ export interface ChatHub {
   setRoomLoader(loader: RoomLoader): void;
   /** Told when a person's first stream here opens and their last one closes. */
   setPresenceHooks(hooks: PresenceHooks): void;
-  /** Everyone with a stream open in this process. */
-  userIds(): string[];
+  /** Everyone with a stream open in this process, by their scope. */
+  userIdsByScope(): { scope: BackgroundScope; userIds: string[] }[];
   /** Told for each person a new message reached (their open app has it). */
   setDeliveryHook(hook: DeliveryHook): void;
   stop(): Promise<void>;
@@ -97,6 +103,12 @@ export function createChatHub({
   const byRoom = new Map<string, Set<ChatStreamConnection>>();
   const byUser = new Map<string, Set<ChatStreamConnection>>();
   const heads = new Map<string, RoomHead>();
+  /**
+   * The scope each stream was opened in. What an open stream leads to later
+   * (a delivery, someone gone) happens outside its request, from the one
+   * LISTEN connection or a closing socket, and is done inside this.
+   */
+  const scopes = new Map<ChatStreamConnection, BackgroundScope>();
   let client: pg.Client | null = null;
   let started = false;
   let listening = false;
@@ -205,7 +217,9 @@ export function createChatHub({
           for (const stream of byRoom.get(event.roomId) ?? []) {
             if (seen.has(stream.userId)) continue;
             seen.add(stream.userId);
-            delivered(event.roomId, stream.userId, event.seq);
+            scopes
+              .get(stream)
+              ?.run(() => delivered?.(event.roomId, stream.userId, event.seq));
           }
         }
         return;
@@ -418,7 +432,7 @@ export function createChatHub({
     if (stopped || retryTimer) return;
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
-      void connect();
+      void runDetached(connect);
     }, retryDelay);
     retryTimer.unref();
     retryDelay = Math.min(retryDelay * 2, RECONNECT_MAX_MS);
@@ -483,9 +497,11 @@ export function createChatHub({
     add(stream, roomHeads) {
       if (!started && !stopped) {
         started = true;
-        void connect();
+        // Serves every scope's streams, so it belongs to none.
+        void runDetached(connect);
       }
       streams.add(stream);
+      scopes.set(stream, captureBackgroundScope());
       const first = !byUser.has(stream.userId);
       index(byUser, stream.userId, stream);
       if (first) presence?.online(stream.userId);
@@ -504,7 +520,11 @@ export function createChatHub({
       if (!streams.delete(stream)) return;
       unindex(byUser, stream.userId, stream);
       for (const roomId of [...stream.rooms]) leaveRoom(stream, roomId);
-      if (!byUser.has(stream.userId)) presence?.away(stream.userId);
+      const scope = scopes.get(stream);
+      scopes.delete(stream);
+      if (!byUser.has(stream.userId)) {
+        scope?.run(() => presence?.away(stream.userId));
+      }
     },
     head: (roomId) => heads.get(roomId),
     countFor: (userId) => byUser.get(userId)?.size ?? 0,
@@ -516,7 +536,16 @@ export function createChatHub({
     setPresenceHooks(hooks) {
       presence = hooks;
     },
-    userIds: () => [...byUser.keys()],
+    userIdsByScope() {
+      const people = new Map<string, BackgroundScope>();
+      for (const [stream, scope] of scopes) people.set(stream.userId, scope);
+      return groupByScope(
+        [...people].map(([userId, scope]) => ({ userId, scope })),
+      ).map(({ scope, entries }) => ({
+        scope,
+        userIds: entries.map((entry) => entry.userId),
+      }));
+    },
     setDeliveryHook(hook) {
       delivered = hook;
     },
@@ -526,6 +555,7 @@ export function createChatHub({
       clearTimeout(retryTimer);
       for (const stream of [...streams]) stream.close();
       streams.clear();
+      scopes.clear();
       byRoom.clear();
       byUser.clear();
       heads.clear();

@@ -1,3 +1,4 @@
+import { scopeRowCondition } from "@veolms/api-core";
 import type {
   MarketingAudience,
   MarketingEmailStats,
@@ -681,7 +682,11 @@ export async function canStillReceive(
 ): Promise<boolean> {
   const result = await sql<{ ok: boolean }>`
     select (
-      not exists (select 1 from email_suppressions s where s.email = lower(${email}))
+      exists (
+        select 1 from users u
+        where u.id = ${userId} and ${scopeRowCondition("u")}
+      )
+      and not exists (select 1 from email_suppressions s where s.email = lower(${email}))
       and not exists (
         select 1 from notification_preferences p
         where p.user_id = ${userId} and p.notification_type = 'marketing.email'

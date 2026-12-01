@@ -582,3 +582,16 @@ export async function publishSignal(
     database,
   );
 }
+
+/** Whether the account is one of this site's. */
+export async function userExists(
+  database: DatabaseExecutor,
+  userId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("users")
+    .select("id")
+    .where("id", "=", userId)
+    .executeTakeFirst();
+  return row !== undefined;
+}

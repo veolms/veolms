@@ -9,6 +9,8 @@ import {
   createNotificationStreamHandler,
   type NotificationStreamHub,
 } from "./notification-stream.ts";
+import { siteSettings } from "@veolms/config";
+
 import { config } from "../../config.ts";
 import { AppError } from "../../lib/errors.ts";
 import {
@@ -86,7 +88,10 @@ export function createNotificationController({
   }
 
   function settingsUrl(): string {
-    return new URL("/settings/notifications", config.WEB_URL).toString();
+    return new URL(
+      "/settings/notifications",
+      siteSettings(config).webUrl,
+    ).toString();
   }
 
   async function showUnsubscribePage(
@@ -102,7 +107,7 @@ export function createNotificationController({
       .header("Cache-Control", "no-store")
       .header("X-Robots-Tag", "noindex");
     return renderUnsubscribePage({
-      academyName: config.ACADEMY_NAME,
+      academyName: siteSettings(config).name,
       state: claims ? (request.query.done === "1" ? "done" : "ask") : "invalid",
       ...(claims ? { groupLabel: unsubscribeGroupLabel(claims.group) } : {}),
       settingsUrl: settingsUrl(),

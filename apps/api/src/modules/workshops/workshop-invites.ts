@@ -1,6 +1,8 @@
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
+import { siteSettings } from "@veolms/config";
+
 import { config } from "../../config.ts";
 import { parseMailbox, workshopInvite } from "./workshop-calendar.ts";
 import * as repository from "./workshops.repository.ts";
@@ -23,8 +25,11 @@ export function createWorkshopInviteBuilder({
   from,
 }: {
   database: Kysely<Database>;
-  /** The sender, also the invitation's organizer (replies go there). */
-  from: string;
+  /**
+   * The sender, also the invitation's organizer (replies go there). Left
+   * out, it is the sender of the site the invitation is for.
+   */
+  from?: string;
 }): WorkshopInviteBuilder {
   return {
     async build({ workshopId, method, attendeeEmail }) {
@@ -34,15 +39,15 @@ export function createWorkshopInviteBuilder({
       if (sessions.length === 0) return null;
       const pageUrl = new URL(
         `/workshops/${workshop.slug}`,
-        config.WEB_URL,
+        siteSettings(config).webUrl,
       ).toString();
       const content = workshopInvite({
         method,
         title: workshop.title,
         summary: workshop.summary,
         pageUrl,
-        uidDomain: new URL(config.WEB_URL).hostname,
-        organizer: parseMailbox(from),
+        uidDomain: new URL(siteSettings(config).webUrl).hostname,
+        organizer: parseMailbox(from ?? siteSettings(config).emailFrom),
         attendeeEmail,
         // Every save moves updated_at forward, so the number only rises.
         sequence: Math.floor(new Date(workshop.updated_at).getTime() / 1000),

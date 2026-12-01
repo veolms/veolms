@@ -1,3 +1,4 @@
+import { hasOwnSiteAddress, onSiteApi, siteApiUrl } from "@veolms/config";
 import {
   normalizeShortLinkPath,
   type CreateShortLinkRequest,
@@ -115,17 +116,22 @@ export function createLinksService({
   config: LinksServiceConfig;
   logger?: FastifyBaseLogger;
 }) {
-  const ownHosts = collectOwnHosts([
-    config.WEB_URL,
-    config.API_PUBLIC_URL,
-    config.SHORT_LINKS_RESOLVE_URL,
-    ...(config.CORS_ORIGINS ?? []),
-  ]);
-  const canPurge = Boolean(
-    config.SHORT_LINKS_RESOLVE_URL &&
-    config.CLOUDFLARE_ZONE_ID &&
-    config.CLOUDFLARE_CACHE_PURGE_TOKEN,
-  );
+  const ownHosts = () =>
+    collectOwnHosts([
+      config.WEB_URL,
+      hasOwnSiteAddress() ? siteApiUrl(config) : undefined,
+      config.API_PUBLIC_URL,
+      config.SHORT_LINKS_RESOLVE_URL,
+      ...(config.CORS_ORIGINS ?? []),
+    ]);
+  // The purge reaches the server's own zone: a site with an address of its
+  // own has its answers kept briefly instead.
+  const canPurge = () =>
+    Boolean(
+      config.SHORT_LINKS_RESOLVE_URL &&
+      config.CLOUDFLARE_ZONE_ID &&
+      config.CLOUDFLARE_CACHE_PURGE_TOKEN,
+    ) && !hasOwnSiteAddress();
 
   async function appSegments(): Promise<Set<string>> {
     const deployed = await readDeployedSegments(config.WEB_URL);
@@ -227,14 +233,15 @@ export function createLinksService({
   }
 
   function requireDestination(destination: string): string {
-    const problem = checkDestination(destination, ownHosts);
+    const problem = checkDestination(destination, ownHosts());
     if (problem) throw httpError(400, "LINK_DESTINATION_INVALID", problem);
     return new URL(destination.trim()).toString();
   }
 
   function resolveUrlFor(path: string): string | null {
     if (!config.SHORT_LINKS_RESOLVE_URL) return null;
-    return `${config.SHORT_LINKS_RESOLVE_URL}?path=${encodeURIComponent(path)}`;
+    const resolveUrl = onSiteApi(config, config.SHORT_LINKS_RESOLVE_URL);
+    return `${resolveUrl}?path=${encodeURIComponent(path)}`;
   }
 
   async function purgeOnce(urls: string[]) {
@@ -261,7 +268,7 @@ export function createLinksService({
    * the old row just before it was saved and put that back in the cache.
    */
   function purgeEdge(paths: readonly string[]) {
-    if (!canPurge) return;
+    if (!canPurge()) return;
     const urls = [...new Set(paths)]
       .map(resolveUrlFor)
       .filter((url): url is string => url !== null);
@@ -284,7 +291,9 @@ export function createLinksService({
   }
 
   return {
-    edgeCacheSeconds: canPurge ? PURGED_EDGE_SECONDS : UNPURGED_EDGE_SECONDS,
+    get edgeCacheSeconds() {
+      return canPurge() ? PURGED_EDGE_SECONDS : UNPURGED_EDGE_SECONDS;
+    },
 
     async list(): Promise<ShortLink[]> {
       return (await repository.listLinks(database)).map(presentLink);

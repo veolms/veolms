@@ -1,4 +1,5 @@
 import type { MarketingAudience, MarketingSegment } from "@veolms/contracts";
+import { scopeRowCondition } from "@veolms/api-core";
 import { sql, type RawBuilder } from "kysely";
 
 /**
@@ -26,9 +27,15 @@ export const activeEnrollment = (alias: string) =>
     `${alias}.status = 'active' and (${alias}.access_expires_at is null or ${alias}.access_expires_at > now())`,
   );
 
-/** Can get marketing email at all (also checked again when it is sent). */
-export const canReceiveMarketing = sql`
-  u.is_deleted = false
+/**
+ * Can get marketing email at all (also checked again when it is sent). Only
+ * the people of the scope the query runs for, stated here as well as kept
+ * by the database: a job that one day asks across scopes finds nobody,
+ * rather than everybody.
+ */
+export const canReceiveMarketing = () => sql`
+  ${scopeRowCondition("u")}
+  and u.is_deleted = false
   and u.email is not null
   and not exists (
     select 1 from email_suppressions s where s.email = lower(u.email)
@@ -127,7 +134,7 @@ export function audienceQuery(audience: MarketingAudience): RawBuilder<{
   return sql<{ user_id: string; email: string }>`
     select u.id as user_id, u.email as email
     from users u
-    where ${canReceiveMarketing}
+    where ${canReceiveMarketing()}
       and ${segmentCondition(audience.segment)}
       ${exclude}
   `;

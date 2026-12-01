@@ -57,7 +57,7 @@ export function qualifyingQuery(
       return sql<QualifyingRow>`
         select u.id as user_id, u.email, null::uuid as course_id, u.created_at + ${wait} as due_at
         from users u
-        where ${canReceiveMarketing}
+        where ${canReceiveMarketing()}
           and u.created_at >= ${since}
           and not exists (
             select 1 from user_roles ur join roles r on r.id = ur.role_id
@@ -72,7 +72,7 @@ export function qualifyingQuery(
         from enrollments e
         join users u on u.id = e.user_id
         join orders o on o.id = e.order_id and o.total_amount > 0
-        where ${canReceiveMarketing}
+        where ${canReceiveMarketing()}
           and e.created_at >= ${since}
           ${courseFilter("e.course_id", settings.courseId)}
         order by u.id, e.created_at
@@ -83,7 +83,7 @@ export function qualifyingQuery(
           u.id as user_id, u.email, e.course_id, now() as due_at
         from enrollments e
         join users u on u.id = e.user_id
-        where ${canReceiveMarketing}
+        where ${canReceiveMarketing()}
           and ${activeEnrollment("e")}
           and e.created_at + ${wait} <= now()
           and e.created_at + ${wait} >= ${since}
@@ -104,7 +104,7 @@ export function qualifyingQuery(
           group by a.user_id
         ) last
         join users u on u.id = last.user_id
-        where ${canReceiveMarketing}
+        where ${canReceiveMarketing()}
           and last.last_day + ${settings.wait}::int <= current_date
           and (last.last_day + ${settings.wait}::int)::timestamptz >= ${since}
           and exists (
@@ -117,7 +117,7 @@ export function qualifyingQuery(
           u.id as user_id, u.email, e.course_id, now() as due_at
         from enrollments e
         join users u on u.id = e.user_id
-        where ${canReceiveMarketing}
+        where ${canReceiveMarketing()}
           and e.status = 'active'
           and e.access_expires_at > now()
           and e.access_expires_at - ${wait} <= now()
@@ -133,7 +133,7 @@ export function qualifyingQuery(
         from orders o
         join order_items oi on oi.order_id = o.id and oi.course_id is not null
         join users u on u.id = o.user_id
-        where ${canReceiveMarketing}
+        where ${canReceiveMarketing()}
           and o.status in ('pending', 'payment_failed', 'cancelled', 'expired')
           and o.created_at + ${wait} <= now()
           and o.created_at + ${wait} >= ${since}

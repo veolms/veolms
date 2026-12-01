@@ -2,7 +2,13 @@ import type { ServerConfig } from "@veolms/config";
 import type { Database, NotificationDeliveryLane } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
 import { sql, type Kysely } from "kysely";
-import { runBackgroundItem, runBackgroundPass } from "@veolms/api-core";
+import {
+  captureBackgroundScope,
+  hasBackgroundScopes,
+  runBackgroundItem,
+  runBackgroundPass,
+  runBackgroundScopes,
+} from "@veolms/api-core";
 import { z } from "zod";
 
 import * as outboxRepository from "../../events/outbox.repository.ts";
@@ -154,13 +160,21 @@ export function createNotificationProcessor({
    * When each lane may send again. A lane rests after the provider
    * throttles us or refuses a message for policy: sending more right then
    * only burns quota and reputation. Kept in memory: the lock above means
-   * one process sends, and a restart simply tries again.
+   * one process sends, and a restart simply tries again. Each scope rests
+   * on its own: one's refused mail never holds back another's.
    */
-  const lanePausedUntil = new Map<NotificationDeliveryLane, number>();
+  const lanePausedUntil = new Map<string, number>();
+
+  const laneKey = (lane: NotificationDeliveryLane) =>
+    `${captureBackgroundScope().key}|${lane}`;
 
   function lanePauseEnd(lane: NotificationDeliveryLane, nowMs: number) {
-    const until = lanePausedUntil.get(lane);
-    return until !== undefined && until > nowMs ? until : null;
+    const key = laneKey(lane);
+    const until = lanePausedUntil.get(key);
+    if (until === undefined) return null;
+    if (until > nowMs) return until;
+    lanePausedUntil.delete(key);
+    return null;
   }
 
   function pauseLane(
@@ -169,27 +183,43 @@ export function createNotificationProcessor({
     reason: string,
   ) {
     const until = nowMs + config.NOTIFICATION_THROTTLE_PAUSE_SECONDS * 1000;
-    const current = lanePausedUntil.get(lane) ?? 0;
+    const key = laneKey(lane);
+    const current = lanePausedUntil.get(key) ?? 0;
     if (until <= current) return;
-    lanePausedUntil.set(lane, until);
+    lanePausedUntil.set(key, until);
     log.warn(
       { lane, pausedUntil: new Date(until).toISOString(), reason },
       "Email lane paused",
     );
   }
 
-  async function processOutbox() {
+  async function processOutbox(result: NotificationProcessorResult["outbox"]) {
+    await runBackgroundScopes(
+      "notification-outbox",
+      (turn) =>
+        processOutboxScope(turn.share(config.NOTIFICATION_BATCH_SIZE), result),
+      {
+        table: "outbox_events",
+        due: sql`status in ('pending', 'processing')
+          and attempt_count < ${config.NOTIFICATION_OUTBOX_MAX_ATTEMPTS}`,
+      },
+    );
+  }
+
+  async function processOutboxScope(
+    limit: number,
+    result: NotificationProcessorResult["outbox"],
+  ) {
     const now = new Date();
     const leaseUntil = new Date(
       now.getTime() + config.NOTIFICATION_LEASE_SECONDS * 1000,
     );
     const claimed = await outboxRepository.claimBatch(database, {
-      limit: config.NOTIFICATION_BATCH_SIZE,
+      limit,
       now,
       leaseUntil,
       maxAttempts: config.NOTIFICATION_OUTBOX_MAX_ATTEMPTS,
     });
-    const result = { processed: 0, retried: 0, failed: 0 };
 
     for (const event of claimed) {
       await runBackgroundItem(
@@ -302,7 +332,6 @@ export function createNotificationProcessor({
         },
       );
     }
-    return result;
   }
 
   /**
@@ -341,18 +370,21 @@ export function createNotificationProcessor({
   async function processEmail() {
     // The lock lives for this transaction, which only holds the lock: the
     // sends and their marks use the pool as before.
-    return await database.transaction().execute(async (lockHolder) => {
-      const lock = await sql<{ locked: boolean }>`
-        select pg_try_advisory_xact_lock(${sql.lit(EMAIL_SENDER_LOCK_KEY)}) as locked
-      `.execute(lockHolder);
-      if (!lock.rows[0]?.locked) {
-        log.debug("Another process is sending email; skipped this cycle");
-        return noEmailWork;
-      }
-      const notices = await sendDueEmails();
-      if (marketing) await sendMarketing();
-      return notices;
-    });
+    return await runBackgroundPass("notification-email-lock", () =>
+      database.transaction().execute(async (lockHolder) => {
+        const lock = await sql<{ locked: boolean }>`
+          select pg_try_advisory_xact_lock(${sql.lit(EMAIL_SENDER_LOCK_KEY)}) as locked
+        `.execute(lockHolder);
+        if (!lock.rows[0]?.locked) {
+          log.debug("Another process is sending email; skipped this cycle");
+          return noEmailWork;
+        }
+        const notices = { ...noEmailWork };
+        await isolated("Notification email", () => sendDueEmails(notices));
+        if (marketing) await sendMarketing();
+        return notices;
+      }),
+    );
   }
 
   /**
@@ -361,7 +393,7 @@ export function createNotificationProcessor({
    */
   async function sendMarketing() {
     try {
-      await marketing!.prepare();
+      await isolated("Marketing preparation", () => marketing!.prepare());
       await marketing!.send({
         budget: config.MARKETING_EMAILS_PER_CYCLE,
         isPaused: () => lanePauseEnd("bulk", Date.now()) !== null,
@@ -375,7 +407,49 @@ export function createNotificationProcessor({
     }
   }
 
-  async function sendDueEmails() {
+  /**
+   * Runs one step of the cycle. With several scopes, a step one of them
+   * failed in is logged and the cycle goes on: the others' later steps do
+   * not wait for it. With one, the failure ends the cycle.
+   */
+  async function isolated(
+    step: string,
+    work: () => Promise<unknown>,
+  ): Promise<void> {
+    if (!hasBackgroundScopes()) {
+      await work();
+      return;
+    }
+    try {
+      await work();
+    } catch (error) {
+      log.error({ err: error, step }, "Notification step failed for a scope");
+    }
+  }
+
+  async function sendDueEmails(result: NotificationProcessorResult["email"]) {
+    await runBackgroundScopes(
+      "notification-email",
+      (turn) =>
+        sendDueEmailsOfScope(
+          {
+            limit: turn.share(config.NOTIFICATION_BATCH_SIZE),
+            bulkLimit: turn.share(config.NOTIFICATION_BULK_PER_CYCLE),
+          },
+          result,
+        ),
+      {
+        table: "notification_deliveries",
+        due: sql`channel = 'email' and status in ('pending', 'processing')
+          and attempt_count < ${config.NOTIFICATION_EMAIL_MAX_ATTEMPTS}`,
+      },
+    );
+  }
+
+  async function sendDueEmailsOfScope(
+    limits: { limit: number; bulkLimit: number },
+    result: NotificationProcessorResult["email"],
+  ) {
     const now = new Date();
     const leaseMs = config.NOTIFICATION_LEASE_SECONDS * 1000;
     let leaseUntil = new Date(now.getTime() + leaseMs);
@@ -383,11 +457,9 @@ export function createNotificationProcessor({
     const claimed = await notificationRepository.claimEmailDeliveries(
       database,
       {
-        limit: config.NOTIFICATION_BATCH_SIZE,
+        limit: limits.limit,
         bulkLimit:
-          lanePauseEnd("bulk", now.getTime()) === null
-            ? config.NOTIFICATION_BULK_PER_CYCLE
-            : 0,
+          lanePauseEnd("bulk", now.getTime()) === null ? limits.bulkLimit : 0,
         transactionalPaused:
           lanePauseEnd("transactional", now.getTime()) !== null,
         now,
@@ -395,8 +467,6 @@ export function createNotificationProcessor({
         maxAttempts: config.NOTIFICATION_EMAIL_MAX_ATTEMPTS,
       },
     );
-    const result = { ...noEmailWork };
-
     for (const [index, delivery] of claimed.entries()) {
       // A slow provider must not make the batch outlive its lease: another
       // worker would re-claim and re-send what is still in flight here.
@@ -551,20 +621,25 @@ export function createNotificationProcessor({
         },
       );
     }
-    return result;
   }
 
+  /**
+   * Every queue once. Each queue is claimed from one scope at a time, so
+   * a long one takes its share and no more, and each claimed row is handled
+   * as its own item.
+   */
   async function process(): Promise<NotificationProcessorResult> {
-    // One pass over every queue: claims and clean-up see every row, and
-    // each claimed row is then handled as its own item.
-    return await runBackgroundPass("notifications", processAll);
-  }
-
-  async function processAll(): Promise<NotificationProcessorResult> {
-    const outbox = await processOutbox();
-    const emailResult = await processEmail();
-    const pushResult = push ? await push.process() : null;
+    const outbox = { processed: 0, retried: 0, failed: 0 };
+    await isolated("Outbox", () => processOutbox(outbox));
+    let emailResult: NotificationProcessorResult["email"] = noEmailWork;
+    await isolated("Email", async () => {
+      emailResult = await processEmail();
+    });
+    let pushResult: PushSendResult | null = null;
     if (push) {
+      await isolated("Push", async () => {
+        pushResult = await push.process();
+      });
       await push
         .maintain(config.NOTIFICATION_OUTBOX_RETENTION_DAYS)
         .catch((error: unknown) => {
@@ -575,9 +650,21 @@ export function createNotificationProcessor({
       Date.now() -
         config.NOTIFICATION_OUTBOX_RETENTION_DAYS * 24 * 60 * 60 * 1000,
     );
-    const cleanedUp = await outboxRepository.cleanupProcessed(
-      database,
-      olderThan,
+    let cleanedUp = 0;
+    await isolated("Outbox clean-up", () =>
+      runBackgroundScopes(
+        "notification-outbox-cleanup",
+        async () => {
+          cleanedUp += await outboxRepository.cleanupProcessed(
+            database,
+            olderThan,
+          );
+        },
+        {
+          table: "outbox_events",
+          due: sql`status = 'processed' and processed_at < ${olderThan}`,
+        },
+      ),
     );
     return { outbox, email: emailResult, push: pushResult, cleanedUp };
   }

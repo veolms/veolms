@@ -1,6 +1,9 @@
 import type { FastifyBaseLogger } from "fastify";
 import { sql, type Kysely } from "kysely";
 import type { Database } from "@veolms/database";
+import { runBackgroundPass, runBackgroundScopes } from "@veolms/api-core";
+
+const JOB = "workshop-reminder-worker";
 
 import { createOutboxService } from "../../events/outbox.service.ts";
 import { audienceOf } from "./workshop-links.ts";
@@ -88,7 +91,8 @@ export class WorkshopReminderWorker {
   async runCycle(): Promise<void> {
     if (this.isRunning) return;
     this.isRunning = true;
-    const cycle = this.executeCycle();
+    // The pass is for the lock alone: sessions are looked at in each scope.
+    const cycle = runBackgroundPass(JOB, () => this.executeCycle());
     this.activeCycle = cycle;
     try {
       await cycle;
@@ -113,14 +117,22 @@ export class WorkshopReminderWorker {
       if (!lock.rows[0]?.locked) return;
       try {
         const now = new Date();
-        const published = await this.publishDue(now);
+        let published = 0;
+        let recordings = 0;
+        await runBackgroundScopes(
+          JOB,
+          async () => {
+            published += await this.publishDue(now);
+            recordings += (await this.markReadyRecordings?.(now)) ?? 0;
+          },
+          { table: "workshop_sessions", due: sql`true` },
+        );
         if (published > 0) {
           this.logger?.info(
             { job: "workshop-reminder-worker", published },
             "Workshop reminders published",
           );
         }
-        const recordings = (await this.markReadyRecordings?.(now)) ?? 0;
         if (recordings > 0) {
           this.logger?.info(
             { job: "workshop-reminder-worker", recordings },

@@ -1,4 +1,4 @@
-import { runBackgroundItem } from "@veolms/api-core";
+import { runBackgroundItem, runBackgroundScopes } from "@veolms/api-core";
 import {
   readMarketingDesign,
   marketingAudienceSchema,
@@ -80,33 +80,48 @@ export function createMarketingSender({
 
   async function startBroadcasts(now: Date): Promise<number> {
     let started = 0;
+    // Left for the next cycle: a broadcast that cannot be started must not
+    // hold back the ones behind it.
+    const failed: string[] = [];
     // One transaction per broadcast: marked sending and its queue filled
     // together, so a crash leaves it scheduled, never half-queued.
     for (;;) {
-      const done = await database.transaction().execute(async (trx) => {
-        const due = await sql<{ id: string }>`
-          select id from marketing_emails
-          where kind = 'broadcast' and status = 'scheduled'
-            and scheduled_at <= ${now} and deleted_at is null
-          order by scheduled_at
-          limit 1
-          for update skip locked
-        `.execute(trx);
-        const id = due.rows[0]?.id;
-        if (!id) return false;
-        const email = await repository.findEmail(trx, id);
-        const audience = marketingAudienceSchema.safeParse(email?.audience);
-        if (audience.success) {
-          await repository.queueAudience(trx, id, audience.data);
-        }
-        await sql`
-          update marketing_emails
-          set status = 'sending', started_at = ${now}, updated_at = ${now}
-          where id = ${id}
-        `.execute(trx);
-        return true;
-      });
-      if (!done) break;
+      let id: string | undefined;
+      try {
+        await database.transaction().execute(async (trx) => {
+          const due = await sql<{ id: string }>`
+            select id from marketing_emails
+            where kind = 'broadcast' and status = 'scheduled'
+              and scheduled_at <= ${now} and deleted_at is null
+              and id <> all(${sql.val(failed)}::uuid[])
+            order by scheduled_at
+            limit 1
+            for update skip locked
+          `.execute(trx);
+          id = due.rows[0]?.id;
+          if (!id) return;
+          const email = await repository.findEmail(trx, id);
+          const audience = marketingAudienceSchema.safeParse(email?.audience);
+          if (audience.success) {
+            await repository.queueAudience(trx, id, audience.data);
+          }
+          await sql`
+            update marketing_emails
+            set status = 'sending', started_at = ${now}, updated_at = ${now}
+            where id = ${id}
+          `.execute(trx);
+        });
+      } catch (error) {
+        // Nothing was claimed: not this broadcast's own trouble.
+        if (!id) throw error;
+        failed.push(id);
+        log.error(
+          { err: error, emailId: id },
+          "Scheduled broadcast could not be started; tried again later",
+        );
+        continue;
+      }
+      if (!id) break;
       started += 1;
     }
     return started;
@@ -148,27 +163,52 @@ export function createMarketingSender({
 
   async function prepare() {
     const now = new Date();
-    const started = await startBroadcasts(now);
-    let queued = 0;
-    if (Date.now() - automationsCheckedAt >= AUTOMATION_EVERY_MS) {
-      automationsCheckedAt = Date.now();
-      queued = await queueAutomations();
-    }
-    return { started, queued };
+    const withAutomations =
+      Date.now() - automationsCheckedAt >= AUTOMATION_EVERY_MS;
+    if (withAutomations) automationsCheckedAt = Date.now();
+    const prepared = { started: 0, queued: 0 };
+    // Each scope's broadcasts and automations inside that scope: who they
+    // go to, and the copies queued for them, are its own.
+    await runBackgroundScopes(
+      "marketing-prepare",
+      async () => {
+        prepared.started += await startBroadcasts(now);
+        if (withAutomations) prepared.queued += await queueAutomations();
+      },
+      {
+        table: "marketing_emails",
+        due: sql`status in ('scheduled', 'active') and deleted_at is null`,
+      },
+    );
+    return prepared;
   }
 
-  async function send({
-    budget,
-    isPaused,
-    pause,
-  }: Parameters<MarketingSender["send"]>[0]): Promise<MarketingSendResult> {
+  async function send(
+    options: Parameters<MarketingSender["send"]>[0],
+  ): Promise<MarketingSendResult> {
     const result: MarketingSendResult = {
       sent: 0,
       retried: 0,
       failed: 0,
       skipped: 0,
     };
-    if (budget <= 0 || isPaused()) return result;
+    await runBackgroundScopes(
+      "marketing-send",
+      (turn) =>
+        sendScope({ ...options, budget: turn.share(options.budget) }, result),
+      {
+        table: "marketing_emails",
+        due: sql`status in ('sending', 'active') and deleted_at is null`,
+      },
+    );
+    return result;
+  }
+
+  async function sendScope(
+    { budget, isPaused, pause }: Parameters<MarketingSender["send"]>[0],
+    result: MarketingSendResult,
+  ): Promise<void> {
+    if (budget <= 0 || isPaused()) return;
     const now = new Date();
     const leaseUntil = new Date(
       now.getTime() + config.NOTIFICATION_LEASE_SECONDS * 1000,
@@ -181,7 +221,7 @@ export function createMarketingSender({
     });
     if (claimed.length === 0) {
       await repository.finishBroadcasts(database, now);
-      return result;
+      return;
     }
 
     const emails = new Map<string, repository.MarketingEmailRow | null>();
@@ -356,7 +396,6 @@ export function createMarketingSender({
       config.NOTIFICATION_EMAIL_MAX_ATTEMPTS,
     );
     await repository.finishBroadcasts(database, new Date());
-    return result;
   }
 
   return { prepare, send };

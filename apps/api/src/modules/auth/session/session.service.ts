@@ -1,6 +1,12 @@
 import crypto from "node:crypto";
 import { isIP } from "node:net";
 
+import {
+  captureBackgroundScope,
+  groupByScope,
+  runDetached,
+  type BackgroundScope,
+} from "@veolms/api-core";
 import { withLocalCommit, type Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
@@ -64,8 +70,14 @@ export interface SessionServiceOptions {
 const touchedSessions = new Map<string, number>();
 const SESSION_TOUCH_EVERY_MS = 15 * 60 * 1000;
 
-/** Sessions waiting to be written, with the time each was used. */
-const pendingTouches = new Map<string, Date>();
+/**
+ * Sessions waiting to be written, with the time each was used and the scope
+ * it was used in (it is written inside that one).
+ */
+const pendingTouches = new Map<
+  string,
+  { id: string; at: Date; scope: BackgroundScope }
+>();
 const SESSION_TOUCH_FLUSH_MS = 5_000;
 let flushTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -94,40 +106,53 @@ export function touchSessionInBackground(
       if (now - at >= SESSION_TOUCH_EVERY_MS) touchedSessions.delete(id);
     }
   }
-  pendingTouches.set(sessionId, new Date(now));
+  pendingTouches.set(sessionId, {
+    id: sessionId,
+    at: new Date(now),
+    scope: captureBackgroundScope(),
+  });
   if (!flushTimer) {
-    flushTimer = setInterval(() => {
-      void flushSessionTouches(database);
-    }, SESSION_TOUCH_FLUSH_MS);
-    flushTimer.unref();
+    // For every scope's sessions, so it belongs to none.
+    const timer = runDetached(() =>
+      setInterval(() => {
+        void flushSessionTouches(database);
+      }, SESSION_TOUCH_FLUSH_MS),
+    );
+    timer.unref();
+    flushTimer = timer;
   }
   return true;
 }
 
-/** Writes the waiting session times in one statement; returns how many. */
+/** Writes the waiting session times, one statement a scope; how many. */
 export async function flushSessionTouches(
   database: Kysely<Database>,
 ): Promise<number> {
   if (pendingTouches.size === 0) return 0;
-  const batch = [...pendingTouches];
+  const groups = groupByScope(pendingTouches.values());
   pendingTouches.clear();
-  const usedAt = batch.reduce(
-    (latest, [, at]) => (at > latest ? at : latest),
-    batch[0]![1],
-  );
-  try {
-    await withLocalCommit(database, (executor) =>
-      sessionRepository.touchSessions(
-        executor,
-        batch.map(([id]) => id),
-        usedAt,
-      ),
+  let written = 0;
+  for (const { scope, entries } of groups) {
+    const usedAt = entries.reduce(
+      (latest, { at }) => (at > latest ? at : latest),
+      entries[0]!.at,
     );
-    return batch.length;
-  } catch {
-    for (const [id] of batch) touchedSessions.delete(id);
-    return 0;
+    try {
+      await scope.run(() =>
+        withLocalCommit(database, (executor) =>
+          sessionRepository.touchSessions(
+            executor,
+            entries.map(({ id }) => id),
+            usedAt,
+          ),
+        ),
+      );
+      written += entries.length;
+    } catch {
+      for (const { id } of entries) touchedSessions.delete(id);
+    }
   }
+  return written;
 }
 
 /**

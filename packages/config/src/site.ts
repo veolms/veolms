@@ -67,3 +67,45 @@ export function siteSettings(config: SiteSettingsSource): SiteSettings {
     },
   };
 }
+
+/**
+ * Whether the site running now has an address of its own (from the
+ * provider), rather than the configured WEB_URL. Its links, and what
+ * outside services call, must then use that address: the shared API address
+ * cannot tell which site a call is for.
+ */
+export function hasOwnSiteAddress(): boolean {
+  return Boolean(provider?.()?.webUrl);
+}
+
+interface SiteApiSource {
+  WEB_URL: string;
+  EMAIL_API_URL?: string | undefined;
+}
+
+/**
+ * Where the site's API answers, for links that must reach the API itself:
+ * EMAIL_API_URL, or the site's own address followed by `/api`.
+ */
+export function siteApiUrl(config: SiteApiSource): string {
+  const own = provider?.()?.webUrl;
+  const base =
+    (own ? undefined : config.EMAIL_API_URL) ??
+    new URL("/api", own || config.WEB_URL).toString();
+  return base.replace(/\/+$/u, "");
+}
+
+/**
+ * A configured API address (`https://api.example.com/v1/...`) as the site
+ * running now is reached: unchanged, unless the site has an address of its
+ * own.
+ */
+export function onSiteApi(
+  config: SiteApiSource,
+  configuredUrl: string,
+): string {
+  if (!hasOwnSiteAddress()) return configuredUrl;
+  const { pathname, search } = new URL(configuredUrl);
+  const path = pathname.replace(/^\/api(?=\/)/u, "");
+  return `${siteApiUrl(config)}${path}${search}`;
+}

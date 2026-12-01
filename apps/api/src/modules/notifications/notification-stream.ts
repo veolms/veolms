@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import pg from "pg";
+import { runDetached, watchScopeClosed } from "@veolms/api-core";
 
 import { AppError } from "../../lib/errors.ts";
 import {
@@ -95,7 +96,7 @@ export function createNotificationStreamHub({
     if (stopped || retryTimer) return;
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
-      void connect();
+      void runDetached(connect);
     }, retryDelay);
     retryTimer.unref();
     retryDelay = Math.min(retryDelay * 2, RECONNECT_MAX_MS);
@@ -163,7 +164,8 @@ export function createNotificationStreamHub({
     subscribe(userId, subscriber) {
       if (!started && !stopped) {
         started = true;
-        void connect();
+        // Serves every scope's streams, so it belongs to none.
+        void runDetached(connect);
       }
       let forUser = subscribers.get(userId);
       if (!forUser) {
@@ -293,9 +295,13 @@ export function createNotificationStreamHandler({
       MAX_STREAM_MS + Math.floor(Math.random() * MAX_STREAM_JITTER_MS),
     );
 
+    // A site that is suspended or closed ends its open streams.
+    const stopScopeWatch = watchScopeClosed(() => end());
+
     function end() {
       if (ended) return;
       ended = true;
+      stopScopeWatch();
       clearInterval(heartbeat);
       clearTimeout(lifetime);
       clearTimeout(throttleTimer);

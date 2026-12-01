@@ -76,10 +76,7 @@ try {
       groupMaxMembers: config.CHAT_PUSH_GROUP_MAX_MEMBERS,
       storage: storage,
     }),
-    calendarInvites: createWorkshopInviteBuilder({
-      database,
-      from: config.EMAIL_FROM,
-    }),
+    calendarInvites: createWorkshopInviteBuilder({ database }),
     attachments: createInvoiceAttachmentResolver(
       createInvoiceService({ database, storage: invoiceStorage(storage) }),
     ),

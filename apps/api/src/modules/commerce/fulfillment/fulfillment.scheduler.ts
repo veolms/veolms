@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import { sql, type Kysely } from "kysely";
 import type { Database } from "@veolms/database";
-import { runBackgroundPass } from "@veolms/api-core";
+import { runBackgroundPass, runBackgroundScopes } from "@veolms/api-core";
 import type { PaymentGateways } from "@veolms/contracts";
 import { createOrderExpirationWorker } from "./order-expiration.worker.ts";
 import { createPaymentRecoveryWorker } from "./payment-recovery.worker.ts";
@@ -11,6 +11,7 @@ import {
   createExtraPaymentRefundService,
   type ExtraPaymentRefundService,
 } from "../payments/extra-payment-refund.service.ts";
+import { withAcademyGateways } from "../payments/gateways/academy-gateways.ts";
 import { config } from "../../../config.ts";
 
 export interface FulfillmentSchedulerOptions {
@@ -120,8 +121,7 @@ export class CommerceFulfillmentScheduler {
   async runCycle(): Promise<void> {
     if (this.isRunning) return;
     this.isRunning = true;
-    // One pass: the reconciliation queries see every row, and each row
-    // they act on is handled as its own item by the workers.
+    // The pass is for the lock alone: the workers run inside each scope.
     const cycle = runBackgroundPass("commerce-fulfillment", () =>
       this.executeCycle(),
     );
@@ -166,7 +166,11 @@ export class CommerceFulfillmentScheduler {
       }
 
       try {
-        await this.runWorkers();
+        // With its academy's own payment keys loaded: which gateways a scope
+        // has decides which of its extra payments can be refunded.
+        await runBackgroundScopes("commerce-fulfillment", () =>
+          withAcademyGateways(() => this.runWorkers()),
+        );
       } finally {
         await sql`
           select pg_advisory_unlock(

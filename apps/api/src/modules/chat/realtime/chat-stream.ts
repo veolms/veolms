@@ -1,3 +1,4 @@
+import { watchScopeClosed } from "@veolms/api-core";
 import type { ChatStreamReadyEvent } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
@@ -105,6 +106,7 @@ export function createChatStreamHandler({
       clearInterval(sessionCheck);
       clearTimeout(lifetime);
       clearTimeout(notifyTimer);
+      stopScopeWatch();
       hub.remove(stream);
       response.end();
     }
@@ -118,6 +120,7 @@ export function createChatStreamHandler({
         clearInterval(sessionCheck);
         clearTimeout(lifetime);
         clearTimeout(notifyTimer);
+        stopScopeWatch();
         hub.remove(stream);
         response.destroy();
         return;
@@ -170,6 +173,8 @@ export function createChatStreamHandler({
           // Can't tell right now (database busy): keep the stream.
         });
     }, SESSION_CHECK_MS);
+    // A site that is suspended or closed ends its open streams.
+    const stopScopeWatch = watchScopeClosed(end);
     response.on("close", end);
 
     hub.add(stream, heads);

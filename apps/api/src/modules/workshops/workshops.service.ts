@@ -27,6 +27,7 @@ import {
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
+import { siteSettings } from "@veolms/config";
 import { config } from "../../config.ts";
 import { createOutboxService } from "../../events/outbox.service.ts";
 import { AppError } from "../../lib/errors.ts";
@@ -907,7 +908,7 @@ export function createWorkshopsService({
     const sessions = await repository.listSessions(database, workshopId);
     const pageUrl = new URL(
       `/workshops/${row.slug}`,
-      config.WEB_URL,
+      siteSettings(config).webUrl,
     ).toString();
     return {
       filename: `${row.slug}.ics`,
@@ -915,7 +916,7 @@ export function createWorkshopsService({
         title: row.title,
         summary: row.summary,
         pageUrl,
-        uidDomain: new URL(config.WEB_URL).hostname,
+        uidDomain: new URL(siteSettings(config).webUrl).hostname,
         now,
         sessions: sessions.map((session) => ({
           id: session.id,

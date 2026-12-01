@@ -22,6 +22,8 @@ const ONLINE_SECONDS = 90;
 const BEAT_CHUNK = 1_000;
 
 export interface PresenceTracker {
+  /** One beat: everyone connected here stays online. The timer calls it. */
+  beat(): Promise<void>;
   stop(): void;
 }
 
@@ -72,21 +74,30 @@ export function createPresenceTracker({
     },
   });
 
+  /** Each scope's people inside that scope; one's failure stays its own. */
+  async function beat() {
+    for (const { scope, userIds } of hub.userIdsByScope()) {
+      await scope
+        .run(async () => {
+          for (let i = 0; i < userIds.length; i += BEAT_CHUNK) {
+            await repository.markOnline(
+              database,
+              userIds.slice(i, i + BEAT_CHUNK),
+              ONLINE_SECONDS,
+            );
+          }
+        })
+        .catch(report);
+    }
+  }
+
   const timer = setInterval(() => {
-    const userIds = hub.userIds();
-    void (async () => {
-      for (let i = 0; i < userIds.length; i += BEAT_CHUNK) {
-        await repository.markOnline(
-          database,
-          userIds.slice(i, i + BEAT_CHUNK),
-          ONLINE_SECONDS,
-        );
-      }
-    })().catch(report);
+    void beat();
   }, BEAT_MS);
   timer.unref();
 
   return {
+    beat,
     stop() {
       clearInterval(timer);
       hub.setPresenceHooks({ online() {}, away() {} });

@@ -3,12 +3,13 @@ import {
   invalidateCache,
   runBackgroundItem,
   runBackgroundPass,
+  runBackgroundScopes,
 } from "@veolms/api-core";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { FastifyBaseLogger } from "fastify";
 import type { Database } from "@veolms/database";
 import {
@@ -152,38 +153,58 @@ export function startYoutubeImportWorker({
   let stopped = false;
   let polling = false;
 
+  const hasRoom = () =>
+    !stopped && running.size < config.YOUTUBE_IMPORT_CONCURRENCY;
+
+  /** Claims the scope's next job and starts it; false when there is none. */
+  const startNextJob = async (): Promise<boolean> => {
+    if (!hasRoom()) return false;
+    const job = await importRepo.claimNextImportJob(
+      database,
+      workerId,
+      LEASE_MS,
+    );
+    if (!job) return false;
+    const controller = new AbortController();
+    const control: JobControl = {
+      controller,
+      reason: null,
+      stop(reason) {
+        control.reason ??= reason;
+        if (!controller.signal.aborted) controller.abort();
+      },
+      done: Promise.resolve(),
+    };
+    control.done = runBackgroundItem(
+      JOB,
+      { table: "youtube_import_jobs", id: job.id },
+      () => runJob(job, control),
+    )
+      .catch((error: unknown) =>
+        log.error(
+          { err: error, importJobId: job.id },
+          "YouTube import crashed",
+        ),
+      )
+      .finally(() => running.delete(job.id));
+    running.set(job.id, control);
+    return true;
+  };
+
   const poll = async () => {
     if (stopped || polling) return;
     polling = true;
     try {
-      while (!stopped && running.size < config.YOUTUBE_IMPORT_CONCURRENCY) {
-        const job = await runBackgroundPass(JOB, () =>
-          importRepo.claimNextImportJob(database, workerId, LEASE_MS),
-        );
-        if (!job) break;
-        const controller = new AbortController();
-        const control: JobControl = {
-          controller,
-          reason: null,
-          stop(reason) {
-            control.reason ??= reason;
-            if (!controller.signal.aborted) controller.abort();
-          },
-          done: Promise.resolve(),
-        };
-        control.done = runBackgroundItem(
-          JOB,
-          { table: "youtube_import_jobs", id: job.id },
-          () => runJob(job, control),
-        )
-          .catch((error: unknown) =>
-            log.error(
-              { err: error, importJobId: job.id },
-              "YouTube import crashed",
-            ),
-          )
-          .finally(() => running.delete(job.id));
-        running.set(job.id, control);
+      while (hasRoom()) {
+        // One job a scope in each round, so one's long list of videos does
+        // not keep the others' waiting.
+        const claimed = await runBackgroundScopes(JOB, startNextJob, {
+          table: "youtube_import_jobs",
+          due: sql`status = 'queued'
+            or (status = any(${sql.val([...importRepo.ACTIVE_IMPORT_STATUSES])})
+              and (lease_expires_at is null or lease_expires_at < now()))`,
+        });
+        if (!claimed.includes(true)) break;
       }
     } catch (error) {
       log.error({ err: error }, "YouTube import poll failed");
@@ -743,22 +764,24 @@ export function startYoutubeImportWorker({
 
   const sweep = async () => {
     try {
-      const stale = await importRepo.listStaleImportScratchDirs(
-        database,
-        new Date(Date.now() - SCRATCH_KEEP_MS),
-      );
       const root = await tools.getScratchRoot();
-      for (const row of stale) {
-        // Only ever delete inside this instance's scratch root.
-        if (
-          path
-            .resolve(row.scratch_dir)
-            .startsWith(`${path.resolve(root)}${path.sep}`)
-        ) {
-          await fs.rm(row.scratch_dir, { recursive: true, force: true });
+      await runBackgroundScopes("youtube-import-scratch", async () => {
+        const stale = await importRepo.listStaleImportScratchDirs(
+          database,
+          new Date(Date.now() - SCRATCH_KEEP_MS),
+        );
+        for (const row of stale) {
+          // Only ever delete inside this instance's scratch root.
+          if (
+            path
+              .resolve(row.scratch_dir)
+              .startsWith(`${path.resolve(root)}${path.sep}`)
+          ) {
+            await fs.rm(row.scratch_dir, { recursive: true, force: true });
+          }
+          await importRepo.clearImportScratchDir(database, row.id);
         }
-        await importRepo.clearImportScratchDir(database, row.id);
-      }
+      });
       // Folders whose job is gone (its course or media was deleted while
       // it ran) have no row to find them by.
       const entries = await fs
@@ -770,7 +793,11 @@ export function startYoutubeImportWorker({
         const dir = path.join(root, entry.name);
         const stat = await fs.stat(dir).catch(() => null);
         if (!stat || Date.now() - stat.mtimeMs < SCRATCH_KEEP_MS) continue;
-        if (!(await importRepo.findImportJobByMediaId(database, entry.name))) {
+        // Asked across every scope: this disk holds all of their folders.
+        const job = await runBackgroundPass("youtube-import-orphans", () =>
+          importRepo.findImportJobByMediaId(database, entry.name),
+        );
+        if (!job) {
           await fs.rm(dir, { recursive: true, force: true });
         }
       }

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { runBackgroundItem, runBackgroundPass } from "@veolms/api-core";
+import { runBackgroundItem, runBackgroundScopes } from "@veolms/api-core";
 import { z } from "zod";
 import type { Kysely } from "kysely";
 import type { Database } from "@veolms/database";
@@ -309,13 +309,28 @@ export function createCourseDeletionService({
     };
   }
 
-  /** One pass: claims see every queued row; each row is its own item. */
+  /** Once inside each scope; each claimed row is its own item. */
   async function purgeDueCourses(
     options: { now?: Date; batchSize?: number } = {},
   ) {
-    return await runBackgroundPass(PURGE_JOB, () =>
+    const results = await runBackgroundScopes(PURGE_JOB, () =>
       purgeDueCoursesPass(options),
     );
+    const total = {
+      claimed: 0,
+      completed: 0,
+      failed: 0,
+      storage: { claimed: 0, completed: 0, failed: 0 },
+    };
+    for (const result of results) {
+      total.claimed += result.claimed;
+      total.completed += result.completed;
+      total.failed += result.failed;
+      total.storage.claimed += result.storage.claimed;
+      total.storage.completed += result.storage.completed;
+      total.storage.failed += result.storage.failed;
+    }
+    return total;
   }
 
   async function purgeDueCoursesPass({

@@ -1,7 +1,11 @@
 import type { FastifyBaseLogger } from "fastify";
 import { sql, type Kysely } from "kysely";
 import type { Database } from "@veolms/database";
-import { runBackgroundItem, runBackgroundPass } from "@veolms/api-core";
+import {
+  runBackgroundItem,
+  runBackgroundPass,
+  runBackgroundScopes,
+} from "@veolms/api-core";
 
 const JOB = "learning-reminder-worker";
 
@@ -90,6 +94,7 @@ export class LearningReminderWorker {
   async runCycle(): Promise<void> {
     if (this.isRunning) return;
     this.isRunning = true;
+    // The pass is for the lock alone: reminders are looked for in each scope.
     const cycle = runBackgroundPass(JOB, () => this.executeCycle());
     this.activeCycle = cycle;
     try {
@@ -115,7 +120,10 @@ export class LearningReminderWorker {
       if (!lock.rows[0]?.locked) return;
 
       try {
-        await this.publishDueReminders();
+        await runBackgroundScopes(JOB, () => this.publishDueReminders(), {
+          table: "user_learning_settings",
+          due: sql`reminders_enabled and daily_goal_minutes is not null`,
+        });
       } finally {
         await sql`
           select pg_advisory_unlock(

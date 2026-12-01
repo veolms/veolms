@@ -1,4 +1,5 @@
-import { runBackgroundItem } from "@veolms/api-core";
+import { runBackgroundScopes } from "@veolms/api-core";
+import { sql } from "kysely";
 import type { Invoice, OrderScope } from "@veolms/contracts";
 import type { S3StorageService } from "@veolms/storage";
 import type { Executor } from "../shared/repository.types.ts";
@@ -334,17 +335,15 @@ export function createInvoiceService({
   }): Promise<InvoicePdfRun> {
     const run: InvoicePdfRun = { issued: 0, failures: [] };
     if (!storage) return run;
-    const orderIds = await listOrdersAwaitingInvoicePdf(database, {
-      paidSince,
-      limit,
-      excludeOrderIds,
-    });
-    for (const orderId of orderIds) {
-      // Each order is its own item of background work.
-      await runBackgroundItem(
-        "invoice-pdfs",
-        { table: "orders", id: orderId },
-        async () => {
+    await runBackgroundScopes(
+      "invoice-pdfs",
+      async (turn) => {
+        const orderIds = await listOrdersAwaitingInvoicePdf(database, {
+          paidSince,
+          limit: turn.share(limit),
+          excludeOrderIds,
+        });
+        for (const orderId of orderIds) {
           try {
             // An order paid without a number (by code from before invoice
             // numbers, during a deploy) is numbered here too.
@@ -355,9 +354,13 @@ export function createInvoiceService({
             // makes it in the meantime.
             run.failures.push({ orderId, error });
           }
-        },
-      );
-    }
+        }
+      },
+      {
+        table: "orders",
+        due: sql`invoice_pdf_key is null and paid_at >= ${paidSince}`,
+      },
+    );
     return run;
   }
 

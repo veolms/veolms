@@ -1,7 +1,8 @@
+import { runBackgroundScopes } from "@veolms/api-core";
 import { PUSH_ACTION_DATA_KEYS } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 
 import type { FcmClient, FcmOutcome } from "./fcm.client.ts";
 import type { PushActionTokenService } from "./push-action-tokens.service.ts";
@@ -265,17 +266,33 @@ export function createPushSender({
       skipped: 0,
       devicesRemoved: 0,
     };
+    await runBackgroundScopes(
+      "push",
+      (turn) => processScope(turn.share(config.batchSize), result),
+      {
+        table: "push_deliveries",
+        due: sql`status in ('pending', 'processing')
+          and attempt_count < ${config.maxAttempts}`,
+      },
+    );
+    return result;
+  }
+
+  async function processScope(
+    limit: number,
+    result: PushSendResult,
+  ): Promise<void> {
     const claimTime = now();
     const leaseUntil = new Date(
       claimTime.getTime() + config.leaseSeconds * 1000,
     );
     const claimed = await deliveryRepository.claimPushDeliveries(database, {
-      limit: config.batchSize,
+      limit,
       now: claimTime,
       leaseUntil,
       maxAttempts: config.maxAttempts,
     });
-    if (claimed.length === 0) return result;
+    if (claimed.length === 0) return;
 
     const loaded = await deviceRepository.listDevicesForUsers(
       database,
@@ -515,8 +532,6 @@ export function createPushSender({
       });
       result.retried += 1;
     }
-
-    return result;
   }
 
   async function maintain(retentionDays: number) {
@@ -525,7 +540,34 @@ export function createPushSender({
       return { devicesRemoved: 0, deliveriesRemoved: 0 };
     }
     lastMaintenance = at.getTime();
+    const sweepSignedOut =
+      at.getTime() - lastSignedOutSweep >= SIGNED_OUT_SWEEP_EVERY_MS;
+    if (sessions && sweepSignedOut) lastSignedOutSweep = at.getTime();
 
+    const total = { devicesRemoved: 0, deliveriesRemoved: 0 };
+    let tokensRemoved = 0;
+    await runBackgroundScopes("push-upkeep", async () => {
+      const done = await maintainScope(at, retentionDays, sweepSignedOut);
+      total.devicesRemoved += done.devicesRemoved;
+      total.deliveriesRemoved += done.deliveriesRemoved;
+      tokensRemoved += done.tokensRemoved;
+    });
+
+    if (
+      total.devicesRemoved > 0 ||
+      total.deliveriesRemoved > 0 ||
+      tokensRemoved > 0
+    ) {
+      log.info({ ...total, tokensRemoved }, "Push upkeep done");
+    }
+    return total;
+  }
+
+  async function maintainScope(
+    at: Date,
+    retentionDays: number,
+    sweepSignedOut: boolean,
+  ) {
     let devicesRemoved = await deviceRepository.deleteStaleDevices(
       database,
       new Date(at.getTime() - STALE_DEVICE_MS),
@@ -544,11 +586,7 @@ export function createPushSender({
     // Installs whose login was signed out but that got no push since (the
     // send-time check catches the rest): before old sessions are purged
     // and the link is lost.
-    if (
-      sessions &&
-      at.getTime() - lastSignedOutSweep >= SIGNED_OUT_SWEEP_EVERY_MS
-    ) {
-      lastSignedOutSweep = at.getTime();
+    if (sessions && sweepSignedOut) {
       let afterId: string | null = null;
       for (;;) {
         const page = await deviceRepository.listSessionLinkedDevices(
@@ -573,13 +611,7 @@ export function createPushSender({
       }
     }
 
-    if (devicesRemoved > 0 || deliveriesRemoved > 0 || tokensRemoved > 0) {
-      log.info(
-        { devicesRemoved, deliveriesRemoved, tokensRemoved },
-        "Push upkeep done",
-      );
-    }
-    return { devicesRemoved, deliveriesRemoved };
+    return { devicesRemoved, deliveriesRemoved, tokensRemoved };
   }
 
   return { sendsToBrowsers: web !== null, process, maintain };

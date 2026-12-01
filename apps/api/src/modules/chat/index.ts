@@ -3,7 +3,10 @@
  * Routes are autoloaded from the feature folders; this is what other
  * modules and the background jobs may use.
  */
-export { createChatRetention } from "./retention/retention.service.ts";
+export {
+  CHAT_RETENTION_JOB,
+  createChatRetention,
+} from "./retention/retention.service.ts";
 export {
   CHAT_CHANNEL,
   decodeChatEvent,

@@ -1,7 +1,12 @@
 import { homePageHeroVideoSchema } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
+import {
+  captureBackgroundScope,
+  runBackgroundScopes,
+  type BackgroundScope,
+} from "@veolms/api-core";
 import { findVideoAsset } from "./home-hero-video.repository.ts";
 import {
   findHomePageSettings,
@@ -55,26 +60,40 @@ export function createHeroVideoReadyWatch({
   pollIntervalMs?: number;
   timeoutMs?: number;
 }): HeroVideoReadyWatch {
-  let current: {
+  interface Watched {
+    scope: BackgroundScope;
     mediaId: string;
     until: number;
     /** It was seen not ready yet, so its becoming ready is a change. */
     wasPending: boolean;
     timer: ReturnType<typeof setTimeout> | null;
-  } | null = null;
+  }
+  /** Each scope's hero video, by the scope's key. */
+  const watching = new Map<string, Watched>();
   const log = { feature: "home-hero-video" };
 
-  function stop() {
-    if (current?.timer) clearTimeout(current.timer);
-    current = null;
+  const isCurrent = (watched: Watched) =>
+    watching.get(watched.scope.key) === watched;
+
+  function stopScope(key: string) {
+    const watched = watching.get(key);
+    if (watched?.timer) clearTimeout(watched.timer);
+    watching.delete(key);
   }
 
-  function later(watched: NonNullable<typeof current>, delayMs: number) {
-    watched.timer = setTimeout(() => void check(watched), delayMs);
+  function stop() {
+    for (const key of [...watching.keys()]) stopScope(key);
+  }
+
+  function later(watched: Watched, delayMs: number) {
+    watched.timer = setTimeout(
+      () => void watched.scope.run(() => check(watched)),
+      delayMs,
+    );
     watched.timer.unref?.();
   }
 
-  async function check(watched: NonNullable<typeof current>) {
+  async function check(watched: Watched) {
     watched.timer = null;
     let status: string | null;
     try {
@@ -85,14 +104,15 @@ export function createHeroVideoReadyWatch({
         { ...log, err: error, mediaId: watched.mediaId },
         "Could not read the hero video's status; trying again",
       );
-      if (current === watched) later(watched, pollIntervalMs);
+      if (isCurrent(watched)) later(watched, pollIntervalMs);
       return;
     }
     // Another video was chosen meanwhile.
-    if (current !== watched) return;
+    if (!isCurrent(watched)) return;
+    const stopWatched = () => stopScope(watched.scope.key);
 
     if (status === "ready") {
-      stop();
+      stopWatched();
       // Ready when it was chosen: the save that chose it refreshed the page.
       if (watched.wasPending) {
         logger.info(
@@ -102,9 +122,9 @@ export function createHeroVideoReadyWatch({
         onReady();
       }
     } else if (status === null || status === "failed") {
-      stop();
+      stopWatched();
     } else if (Date.now() >= watched.until) {
-      stop();
+      stopWatched();
       logger.warn(
         { ...log, mediaId: watched.mediaId },
         "The hero video is still not ready; no longer waiting for it",
@@ -116,15 +136,18 @@ export function createHeroVideoReadyWatch({
   }
 
   function watch(mediaId: string | null) {
-    if (mediaId === null) return stop();
-    if (current?.mediaId === mediaId) return;
-    stop();
-    current = {
+    const scope = captureBackgroundScope();
+    if (mediaId === null) return stopScope(scope.key);
+    if (watching.get(scope.key)?.mediaId === mediaId) return;
+    stopScope(scope.key);
+    const current: Watched = {
+      scope,
       mediaId,
       until: Date.now() + timeoutMs,
       wasPending: false,
       timer: null,
     };
+    watching.set(scope.key, current);
     void check(current);
   }
 
@@ -134,19 +157,25 @@ export function createHeroVideoReadyWatch({
     // A video found ready here is taken as refreshed already: a restart
     // rebuilds nothing on its own.
     async resume() {
-      let row: Awaited<ReturnType<typeof findHomePageSettings>>;
-      try {
-        row = await findHomePageSettings(database);
-      } catch (error) {
-        if (isMissingHomePageSettingsTable(error)) return;
-        throw error;
-      }
-      const heroVideo = homePageHeroVideoSchema.safeParse(
-        (row?.settings as { heroVideo?: unknown } | undefined)?.heroVideo,
+      await runBackgroundScopes(
+        "home-hero-video",
+        async () => {
+          let row: Awaited<ReturnType<typeof findHomePageSettings>>;
+          try {
+            row = await findHomePageSettings(database);
+          } catch (error) {
+            if (isMissingHomePageSettingsTable(error)) return;
+            throw error;
+          }
+          const heroVideo = homePageHeroVideoSchema.safeParse(
+            (row?.settings as { heroVideo?: unknown } | undefined)?.heroVideo,
+          );
+          if (heroVideo.success && heroVideo.data.source === "upload") {
+            watch(heroVideo.data.mediaId);
+          }
+        },
+        { table: "home_page_settings", due: sql`true` },
       );
-      if (heroVideo.success && heroVideo.data.source === "upload") {
-        watch(heroVideo.data.mediaId);
-      }
     },
 
     stop,

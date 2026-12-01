@@ -36,6 +36,7 @@ import {
   getPushDeliveryBacklog,
 } from "./modules/notifications/index.ts";
 import {
+  CHAT_RETENTION_JOB,
   createChatPushSource,
   createChatRetention,
 } from "./modules/chat/index.ts";
@@ -48,7 +49,11 @@ import {
 } from "./modules/commerce/invoices/invoice.service.ts";
 import { createOrderConfirmationService } from "./modules/commerce/orders/order-confirmation.service.ts";
 import { createInvoiceAttachmentResolver } from "./modules/commerce/invoices/invoice-email-attachment.ts";
-import { getCacheStats, runBackgroundPass } from "@veolms/api-core";
+import {
+  getCacheStats,
+  runBackgroundPass,
+  runBackgroundScopes,
+} from "@veolms/api-core";
 import { getDatabasePoolMetrics } from "@veolms/database";
 import * as webhookRepo from "./modules/commerce/webhooks/webhook.repository.ts";
 import * as outboxRepo from "./events/outbox.repository.ts";
@@ -195,7 +200,6 @@ export function registerBackgroundJobs(
   return paymentEventQueue;
 }
 
-const CHAT_RETENTION_JOB = "chat-retention";
 const CHAT_RETENTION_FIRST_RUN_MS = 5 * 60 * 1000;
 
 /**
@@ -217,9 +221,7 @@ function startChatRetention(
     if (stopped || activeCycle) return;
     activeCycle = (async () => {
       try {
-        const result = await runBackgroundPass(CHAT_RETENTION_JOB, () =>
-          retention.run(database),
-        );
+        const result = await retention.run(database);
         app.log.info(
           { job: CHAT_RETENTION_JOB, ...result },
           "Chat retention complete",
@@ -307,15 +309,13 @@ function startInvoicePdfJob(
             retries.delete(orderId);
           }
         }
-        const result = await runBackgroundPass(INVOICE_PDF_JOB, () =>
-          invoices.issuePendingInvoicePdfs({
-            paidSince: new Date(now - INVOICE_PDF_LOOKBACK_MS),
-            limit: INVOICE_PDF_BATCH,
-            excludeOrderIds: [...retries]
-              .filter(([, retry]) => retry.notBefore > now)
-              .map(([orderId]) => orderId),
-          }),
-        );
+        const result = await invoices.issuePendingInvoicePdfs({
+          paidSince: new Date(now - INVOICE_PDF_LOOKBACK_MS),
+          limit: INVOICE_PDF_BATCH,
+          excludeOrderIds: [...retries]
+            .filter(([, retry]) => retry.notBefore > now)
+            .map(([orderId]) => orderId),
+        });
         if (result.issued > 0) {
           app.log.info(
             { job: INVOICE_PDF_JOB, issued: result.issued },
@@ -413,15 +413,30 @@ function startDiscussionUploadPurge(
     if (stopped || activeCycle) return;
     const cycle = (async () => {
       try {
-        const result = await runBackgroundPass("discussion-upload-purge", () =>
-          attachments.purgeAbandonedUploads(database, {
-            olderThan: new Date(Date.now() - retentionDays * 24 * HOUR_MS),
-            apply: true,
-            limit: DISCUSSION_UPLOAD_PURGE_LIMIT,
-            findReferencedElsewhere: (attachmentIds) =>
-              findIdsMentionedInCourseContent(database, attachmentIds),
-          }),
+        const results = await runBackgroundScopes(
+          DISCUSSION_UPLOAD_PURGE_JOB,
+          (turn) =>
+            attachments.purgeAbandonedUploads(database, {
+              olderThan: new Date(Date.now() - retentionDays * 24 * HOUR_MS),
+              apply: true,
+              limit: turn.share(DISCUSSION_UPLOAD_PURGE_LIMIT),
+              findReferencedElsewhere: (attachmentIds) =>
+                findIdsMentionedInCourseContent(database, attachmentIds),
+            }),
         );
+        const result = {
+          examined: 0,
+          referenced: 0,
+          removable: 0,
+          removableBytes: 0,
+          skipped: 0,
+          failed: 0,
+        };
+        for (const one of results) {
+          for (const key of Object.keys(result) as (keyof typeof result)[]) {
+            result[key] += one[key];
+          }
+        }
         // `failed` uploads could not be removed; they are tried again on
         // the next run.
         app.log[result.failed > 0 ? "warn" : "info"](
@@ -563,10 +578,7 @@ function startInlineNotificationLoop(
       groupMaxMembers: config.CHAT_PUSH_GROUP_MAX_MEMBERS,
       storage: services.storage,
     }),
-    calendarInvites: createWorkshopInviteBuilder({
-      database,
-      from: config.EMAIL_FROM,
-    }),
+    calendarInvites: createWorkshopInviteBuilder({ database }),
     attachments: createInvoiceAttachmentResolver(
       createInvoiceService({
         database,

@@ -11,7 +11,7 @@ import {
   type VideoJobEvent,
   type VideoQualityLevel,
 } from "@veolms/contracts";
-import type { ServerConfig } from "@veolms/config";
+import { onSiteApi, type ServerConfig } from "@veolms/config";
 import type { FastifyBaseLogger } from "fastify";
 import type { VideoDispatchResult, VideoDispatchService } from "./types.ts";
 
@@ -94,7 +94,10 @@ export function createMediaConvertDispatcher(options: {
       userMetadata.masterPlaylistKey = capture.masterPlaylistKey;
     }
     if (config.MEDIACONVERT_WEBHOOK_URL) {
-      userMetadata.webhookUrl = config.MEDIACONVERT_WEBHOOK_URL;
+      userMetadata.webhookUrl = onSiteApi(
+        config,
+        config.MEDIACONVERT_WEBHOOK_URL,
+      );
       if (config.MEDIACONVERT_WEBHOOK_SECRET) {
         userMetadata.webhookSecret = config.MEDIACONVERT_WEBHOOK_SECRET;
       }
@@ -408,7 +411,10 @@ export function createMediaConvertDispatcher(options: {
     }
 
     if (config.MEDIACONVERT_WEBHOOK_URL) {
-      userMetadata.webhookUrl = config.MEDIACONVERT_WEBHOOK_URL;
+      userMetadata.webhookUrl = onSiteApi(
+        config,
+        config.MEDIACONVERT_WEBHOOK_URL,
+      );
       if (config.MEDIACONVERT_WEBHOOK_SECRET) {
         userMetadata.webhookSecret = config.MEDIACONVERT_WEBHOOK_SECRET;
       } else {
