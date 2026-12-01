@@ -534,7 +534,12 @@ export function createCertificatesService({
       "certificate.issue",
     );
     const learner = await repository.findLearner(database, userId);
-    if (!learner) {
+    // Only someone who is or was on the course (the people `candidates`
+    // offers): a course's certificate could be issued to any account.
+    if (
+      !learner ||
+      !(await repository.isOrWasOnCourse(database, learner.id, course.id))
+    ) {
       throw new AppError(404, "LEARNER_NOT_FOUND", "Learner not found.");
     }
     const { certificate } = await issue(
