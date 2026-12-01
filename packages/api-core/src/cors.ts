@@ -5,6 +5,22 @@ export interface CorsMatcher {
   isAllowedOrigin: (origin: string | undefined) => boolean;
 }
 
+/**
+ * A rule a deployment may set to decide an origin itself, asked each time
+ * (for example from state kept per request): true or false is the answer,
+ * undefined leaves it to CORS_ORIGINS as usual. For a deployment that
+ * serves several sites from one API, where CORS_ORIGINS has to cover all of
+ * them but each request should trust only the site it came to.
+ */
+export type CorsOriginRule = (origin: string) => boolean | undefined;
+
+let originRule: CorsOriginRule | null = null;
+
+/** Sets the rule (replacing an earlier one); null removes it. */
+export function setCorsOriginRule(next: CorsOriginRule | null): void {
+  originRule = next;
+}
+
 export function createCorsMatcher(config: ServerConfig): CorsMatcher {
   // CORS_ORIGINS entries may use a leading `*.` host wildcard (for example
   // `https://*.dev-preview.veolms.org`) to allow every subdomain of that host
@@ -37,6 +53,10 @@ export function createCorsMatcher(config: ServerConfig): CorsMatcher {
   };
 
   const isAllowedOrigin = (origin: string | undefined): boolean => {
+    if (origin) {
+      const ruled = originRule?.(origin);
+      if (ruled !== undefined) return ruled;
+    }
     if (
       !origin ||
       config.CORS_ORIGINS.includes(origin) ||

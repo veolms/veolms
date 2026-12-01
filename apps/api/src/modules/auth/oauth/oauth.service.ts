@@ -12,6 +12,7 @@ import { OAUTH_STATE_COOKIE } from "../shared/auth.constants.ts";
 import type { AuthLogger, SessionUser } from "../shared/auth.types.ts";
 import {
   generatePkce,
+  pkceChallenge,
   generateRandomToken,
   hashToken,
 } from "../shared/auth.utils.ts";
@@ -128,8 +129,13 @@ export function createOauthService({
     let codeVerifier: string | undefined;
 
     if (provider === "google") {
-      const pkce = generatePkce();
-      codeVerifier = pkce.verifier;
+      // A relay may make the secret itself (see GoogleSignInRelay): then it
+      // is not put in the cookie, and is made again when the code returns.
+      const derived = google.relay?.codeVerifier?.(state);
+      const pkce = derived
+        ? { verifier: derived, challenge: pkceChallenge(derived) }
+        : generatePkce();
+      codeVerifier = derived ? undefined : pkce.verifier;
       // Through a relay, Google returns to the relay with the state sealed
       // around the page to return to; the page gets the plain state back,
       // which the cookie below is checked against as usual.
@@ -200,6 +206,9 @@ export function createOauthService({
     // relay's, when Google was sent there.
     const relay =
       request.provider === "google" ? googleSignIn(config).relay : null;
+    if (!isMock && relay?.codeVerifier && request.state) {
+      codeVerifier = relay.codeVerifier(request.state);
+    }
     const profile = await fetchOauthProfile({
       provider: request.provider,
       code: oauthCode,

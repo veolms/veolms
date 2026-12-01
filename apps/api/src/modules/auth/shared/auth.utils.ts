@@ -117,11 +117,12 @@ export function toUserProfileFields(user: SessionUser): UserProfileFields {
 
 export function generatePkce(): { verifier: string; challenge: string } {
   const verifier = crypto.randomBytes(32).toString("base64url");
-  const challenge = crypto
-    .createHash("sha256")
-    .update(verifier)
-    .digest("base64url");
-  return { verifier, challenge };
+  return { verifier, challenge: pkceChallenge(verifier) };
+}
+
+/** The S256 challenge sent to the provider for a PKCE secret. */
+export function pkceChallenge(verifier: string): string {
+  return crypto.createHash("sha256").update(verifier).digest("base64url");
 }
 
 // 3. Encrypted TOTP Secrets (AES-256-GCM)

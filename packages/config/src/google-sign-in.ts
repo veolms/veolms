@@ -25,6 +25,15 @@ export interface GoogleSignInRelay {
    * hands the page back the state it was given.
    */
   sealState(state: string, returnUri: string): string;
+  /**
+   * The PKCE secret of a sign-in, made on the server from its state rather
+   * than kept in the visitor's cookie. A relay serves many sites with one
+   * client: a secret the visitor can read would let a code that reached one
+   * site be spent on another. Made from the state and the site, the code
+   * Google issues is good only where the sign-in began. Left out, the
+   * secret is random and kept in the cookie.
+   */
+  codeVerifier?(state: string): string;
 }
 
 export interface GoogleSignInSettings {
