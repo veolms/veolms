@@ -584,4 +584,44 @@ await test("asked again after the gateway failed the refund, a course played sin
   assert.equal(flow.gateway.refundsOf(bought.gatewayPaymentId).length, 1);
 });
 
+// ------------------------------- a refund and an older order's period
+
+await test("refunding a renewal does not give the earlier, ended purchase a new period", async () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const course = await createCourse(flow, { price: 999 });
+  await flow.database
+    .updateTable("course_access_rules")
+    .set({ duration_type: "fixed_duration", duration_days: 90 })
+    .where("course_id", "=", course.id)
+    .execute();
+  const { client, userId } = await signedUpLearner(flow, "renewal");
+  const first = await buy(client, [item(course)]);
+  // Bought 200 days ago: its 90 days ran out long since.
+  const ranOut = new Date(Date.now() - 110 * DAY);
+  await flow.database
+    .updateTable("orders")
+    .set({ paid_at: new Date(Date.now() - 200 * DAY) })
+    .where("id", "=", first.orderId)
+    .execute();
+  await flow.database
+    .updateTable("access_grants")
+    .set({ valid_until: ranOut })
+    .where("user_id", "=", userId)
+    .where("course_id", "=", course.id)
+    .execute();
+  await flow.database
+    .updateTable("enrollments")
+    .set({ access_expires_at: ranOut })
+    .where("user_id", "=", userId)
+    .where("course_id", "=", course.id)
+    .execute();
+  const renewal = await buy(client, [item(course)]);
+
+  const asked = await requestRefund(client, renewal.orderId);
+
+  assert.equal(asked.body.data?.status, "approved", JSON.stringify(asked.body));
+  assert.ok(!(await myCourseIds(client)).includes(course.id));
+  assert.equal((await play(client, course, 2)).status, 403);
+});
+
 await flow.close();

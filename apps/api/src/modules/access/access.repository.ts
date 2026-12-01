@@ -288,6 +288,19 @@ export async function listActiveGrantCourseIdsByOrderId(
   return rows.map((row) => row.course_id);
 }
 
+/** Sets when the grant an order holds for a course ends. */
+export async function setAccessGrantValidUntil(
+  database: Executor,
+  input: { orderId: string; courseId: string; validUntil: Date | null },
+) {
+  await database
+    .updateTable("access_grants")
+    .set({ valid_until: input.validUntil, updated_at: new Date() })
+    .where("order_id", "=", input.orderId)
+    .where("course_id", "=", input.courseId)
+    .execute();
+}
+
 /**
  * Hands a course grant from one order to another without interrupting
  * access. Used when the order that owns the row is refunded but the buyer
