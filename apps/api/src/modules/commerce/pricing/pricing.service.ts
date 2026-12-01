@@ -38,6 +38,7 @@ import {
   resolveInternationalCharge,
 } from "./purchasable.ts";
 import {
+  creditValue,
   listCoursesOpenedBy,
   listPartialHoldings,
   type PartialHolding,
@@ -74,9 +75,25 @@ export interface QuizPricingResult {
   isEnrolled: boolean;
 }
 
+/**
+ * What an order line keeps besides what the buyer is shown: written with
+ * the order, never sent to the page.
+ */
+export interface PricedItemRecord {
+  /** What of `unitPrice` the buyer added of their own will. */
+  voluntaryAmount: number;
+  /** On an upgrade, the part order lines whose price came off it. */
+  creditedOrderItemIds: string[] | null;
+}
+
+/** The pricing, with what each line keeps for the order (PricedItemRecord). */
+export type PricedOrder = Omit<PricingCalculation, "items"> & {
+  items: Array<PricingCalculation["items"][number] & PricedItemRecord>;
+};
+
 export interface PricingService {
   calculatePricing(params: CalculatePricingParams): Promise<{
-    pricing: PricingCalculation;
+    pricing: PricedOrder;
     couponValidation?: CouponValidationResult;
   }>;
   calculateQuizPricing(params: {
@@ -204,6 +221,9 @@ export function createPricingService({
         ])
       : [new Set<string>(), new Map<string, PartialHolding>()];
     let upgradeCredit: { amount: number; from: string[] } | undefined;
+    // A part's price comes off one course: two upgrades in one order
+    // cannot both take it.
+    const creditTaken = new Set<string>();
 
     const calculatedItems: Array<{
       itemType: "course" | "bundle" | "quiz";
@@ -222,6 +242,9 @@ export function createPricingService({
       discountAmount: number;
       taxAmount: number;
       finalAmount: number;
+      /** What of `unitPrice` the buyer added of their own will. */
+      voluntaryAmount: number;
+      creditedOrderItemIds: string[] | null;
     }> = [];
     let amountUnit: PricingAmountUnit = "major";
 
@@ -456,18 +479,27 @@ export function createPricingService({
         // course's own rate (its price in cents against its rupee price).
         const holding = partialHoldings.get(courseId);
         if (holding && isPaidCourse) {
+          // What the parts were paid, not what was added to them as a tip.
+          // As many of them as it takes to cover the price, the largest
+          // first: those are the ones kept with the line and looked at
+          // again when it is paid (findWithdrawnUpgradeCredit).
+          const rate = {
+            itemCurrency,
+            domesticCurrency,
+            catalogPrice,
+            international,
+          };
+          const credited: typeof holding.sources = [];
           let held = 0;
-          if (holding.currency === itemCurrency) {
-            held = international ? holding.creditMinor : holding.credit;
-          } else if (
-            international &&
-            holding.currency === domesticCurrency &&
-            catalogPrice > 0
-          ) {
-            held = Math.floor(
-              (holding.credit * international.salePriceMinor) / catalogPrice,
-            );
+          for (const source of holding.sources) {
+            if (held >= unitPrice) break;
+            if (creditTaken.has(source.orderItemId)) continue;
+            const next = creditValue([...credited, source], rate);
+            if (next <= held) continue;
+            credited.push(source);
+            held = next;
           }
+          for (const source of credited) creditTaken.add(source.orderItemId);
           const credit = Math.min(unitPrice, held);
           calculatedItems.push({
             itemType: "course",
@@ -479,6 +511,8 @@ export function createPricingService({
             discountAmount: credit,
             taxAmount: 0,
             finalAmount: unitPrice - credit,
+            voluntaryAmount: unitPrice - couponBase,
+            creditedOrderItemIds: credited.map((source) => source.orderItemId),
           });
           subtotalAmount += unitPrice;
           itemCourseMap.set(courseId, [courseId]);
@@ -498,6 +532,8 @@ export function createPricingService({
           domesticCouponBase: international ? catalogPrice : couponBase,
           discountAmount: 0,
           taxAmount: 0,
+          voluntaryAmount: unitPrice - couponBase,
+          creditedOrderItemIds: null,
           finalAmount: unitPrice,
         });
         subtotalAmount += unitPrice;
@@ -580,6 +616,8 @@ export function createPricingService({
           discountAmount: 0,
           taxAmount: 0,
           finalAmount: unitPrice,
+          voluntaryAmount: 0,
+          creditedOrderItemIds: null,
         });
         subtotalAmount += unitPrice;
         itemCourseMap.set(bundleId, bundleCourseIds);
@@ -654,6 +692,8 @@ export function createPricingService({
           discountAmount: 0,
           taxAmount: 0,
           finalAmount: passPrice,
+          voluntaryAmount: 0,
+          creditedOrderItemIds: null,
         });
         subtotalAmount += passPrice;
         itemCourseMap.set(quizPricingId, [offering.course_id]);
@@ -920,7 +960,7 @@ export function createPricingService({
       }
     }
 
-    const pricing: PricingCalculation = {
+    const pricing: PricedOrder = {
       amountUnit,
       subtotalAmount,
       discountAmount: totalDiscount,
@@ -939,6 +979,8 @@ export function createPricingService({
         discountAmount: it.discountAmount,
         taxAmount: it.taxAmount,
         finalAmount: it.finalAmount,
+        voluntaryAmount: it.voluntaryAmount,
+        creditedOrderItemIds: it.creditedOrderItemIds,
       })),
     };
 

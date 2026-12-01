@@ -44,6 +44,7 @@ app does; nothing is mocked inside the API.
 | `46-instructor-boundaries.flow.test.ts`             | Instructors cannot change the academy's certificate settings, images or designs, nor list every learner's storage; their own courses stay theirs                           |
 | `47-account-and-money-guards.flow.test.ts`          | Changed or added sign-in details told and signed out, sign-in limits without the database, navigation before the second step, invitations, own transfers, draft bundles    |
 | `48-media-guards.flow.test.ts`                      | Transcode callbacks: own output only, no other video, no old events; protected uploads that are not what they were declared as; signed links' types                        |
+| `49-money-guards.flow.test.ts`                      | Upgrade credit: a tip is no credit, a refunded part buys no upgrade (paid, late, webhook, transfer); refunds judged per paid course                                        |
 
 ## Running them
 

@@ -1,0 +1,353 @@
+/**
+ * Money guards (security review of 1 Dec): upgrade credit that was refunded
+ * buys nothing, a tip is no credit, refunds judge each paid course on its
+ * own, a refund waiting at the gateway takes the course away, and staff do
+ * not approve their own refunds. Honest purchases, upgrades and refunds
+ * work as before.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  type FlowClient,
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
+import {
+  createCourse,
+  type FlowCourse,
+  myCourseIds,
+  play,
+} from "./setup/flow-courses.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+
+interface CheckoutOrder {
+  order: { id: string; status: string };
+  gateway: { gatewayOrderId: string; amount: number; currency: string } | null;
+}
+
+type Item = {
+  itemType: "course";
+  courseId: string;
+  customAmount?: number;
+};
+
+const item = (course: FlowCourse, customAmount?: number): Item => ({
+  itemType: "course",
+  courseId: course.id,
+  ...(customAmount ? { customAmount } : {}),
+});
+
+async function checkout(
+  client: FlowClient,
+  items: Item[],
+  headers: Record<string, string> = {},
+) {
+  const started = await client.request<CheckoutOrder>(
+    "POST",
+    "/v1/checkout/orders",
+    { items },
+    headers,
+  );
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  return started.body.data!;
+}
+
+/** The buyer pays in the gateway's window and the page confirms it. */
+async function payAndConfirm(client: FlowClient, order: CheckoutOrder) {
+  const paid = flow.gateway.pay(order.gateway!.gatewayOrderId);
+  const confirmed = await client.post<{ orderStatus: string }>(
+    "/v1/payments/verify",
+    {
+      orderId: order.order.id,
+      gatewayOrderId: order.gateway!.gatewayOrderId,
+      ...paid,
+    },
+  );
+  return { paid, confirmed };
+}
+
+async function buy(client: FlowClient, items: Item[]) {
+  const order = await checkout(client, items);
+  const { paid, confirmed } = await payAndConfirm(client, order);
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  return {
+    orderId: order.order.id,
+    amount: order.gateway!.amount,
+    gatewayPaymentId: paid.gatewayPaymentId,
+  };
+}
+
+function deliverCaptured(gatewayPaymentId: string) {
+  const body = JSON.stringify({ event: "payment.captured", gatewayPaymentId });
+  return flow.visitor().request("POST", "/v1/webhooks/razorpay", body, {
+    "x-razorpay-signature": flow.gateway.webhookSignatureFor(body),
+    "x-razorpay-event-id": `evt_${gatewayPaymentId}_captured`,
+  });
+}
+
+async function waitFor(check: () => Promise<boolean>, what: string) {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.fail(`timed out waiting until ${what}`);
+}
+
+const requestRefund = (client: FlowClient, orderId: string) =>
+  client.post<{ id: string; status: string }>(
+    `/v1/orders/${orderId}/refund-requests`,
+    { reason: "Changed my mind." },
+  );
+
+async function orderStatus(orderId: string) {
+  const row = await flow.database
+    .selectFrom("orders")
+    .select("status")
+    .where("id", "=", orderId)
+    .executeTakeFirstOrThrow();
+  return row.status;
+}
+
+const refundsOf = (gatewayPaymentId: string) =>
+  flow.gateway.refundsOf(gatewayPaymentId).map((refund) => refund.amount);
+
+/** What the hourly expiry job leaves: the order expired `agoMs` ago. */
+async function expireOrder(orderId: string, agoMs: number) {
+  await flow.database
+    .updateTable("orders")
+    .set({ status: "expired", expires_at: new Date(Date.now() - agoMs) })
+    .where("id", "=", orderId)
+    .execute();
+}
+
+/**
+ * Part of `course` sold on its own: an unlisted course opening its first
+ * section, as the course editor's "Partial access" sets it up.
+ */
+async function partOf(course: FlowCourse, price: number) {
+  const part = await createCourse(flow, { price, lessons: [] });
+  const section = await flow.database
+    .selectFrom("course_sections")
+    .select("id")
+    .where("course_id", "=", course.id)
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .updateTable("courses")
+    .set({ unlisted: true })
+    .where("id", "=", part.id)
+    .execute();
+  await flow.database
+    .insertInto("course_links")
+    .values({
+      course_id: part.id,
+      linked_course_id: course.id,
+      section_ids: [section.id],
+    })
+    .execute();
+  return part;
+}
+
+/** Staff refund an order from the Orders screen. */
+function staffRefund(orderId: string) {
+  return admin.post("/v1/refunds", { orderId });
+}
+
+// ------------------------------------------- upgrade credit (finding 1)
+
+await test("a tip on part of a course is not credited toward the whole course", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const part = await partOf(course, 499);
+  const { client } = await signedUpLearner(flow, "tip");
+  const boughtPart = await buy(client, [item(part, 1_298)]);
+  assert.equal(boughtPart.amount, 129_800);
+
+  const upgrade = await checkout(client, [item(course)]);
+
+  // Only the part's ₹499 comes off; the ₹799 tip does not.
+  assert.equal(upgrade.gateway?.amount, 80_000);
+});
+
+await test("part of a course is not refunded while an expired upgrade can still be paid", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const part = await partOf(course, 499);
+  const { client } = await signedUpLearner(flow, "lateupgrade");
+  const boughtPart = await buy(client, [item(part)]);
+  const upgrade = await checkout(client, [item(course)]);
+  await expireOrder(upgrade.order.id, 60 * 1000);
+
+  const asked = await requestRefund(client, boughtPart.orderId);
+
+  assert.equal(asked.status, 400, JSON.stringify(asked.body));
+  assert.equal(asked.body.error?.code, "REFUND_NOT_ELIGIBLE");
+  assert.deepEqual(refundsOf(boughtPart.gatewayPaymentId), []);
+
+  // The late payment within the grace is delivered as any other.
+  const { confirmed } = await payAndConfirm(client, upgrade);
+  assert.equal(confirmed.body.data?.orderStatus, "paid");
+  assert.ok((await myCourseIds(client)).includes(course.id));
+});
+
+await test("part of a course is refunded once its expired upgrade can no longer be paid", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const part = await partOf(course, 499);
+  const { client } = await signedUpLearner(flow, "deadupgrade");
+  const boughtPart = await buy(client, [item(part)]);
+  const upgrade = await checkout(client, [item(course)]);
+  await expireOrder(upgrade.order.id, 60 * 60 * 1000);
+
+  const asked = await requestRefund(client, boughtPart.orderId);
+
+  assert.equal(asked.status, 201, JSON.stringify(asked.body));
+  assert.equal(asked.body.data?.status, "approved");
+  assert.deepEqual(refundsOf(boughtPart.gatewayPaymentId), [49_900]);
+});
+
+await test("an upgrade paid after its part was refunded is sent back and grants nothing", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const part = await partOf(course, 499);
+  const { client } = await signedUpLearner(flow, "refundedpart");
+  const boughtPart = await buy(client, [item(part)]);
+  const upgrade = await checkout(client, [item(course)]);
+  assert.equal(upgrade.gateway?.amount, 80_000);
+  // Staff refund the part while the upgrade is open.
+  const refunded = await staffRefund(boughtPart.orderId);
+  assert.equal(refunded.status, 200, JSON.stringify(refunded.body));
+
+  const { paid, confirmed } = await payAndConfirm(client, upgrade);
+
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  assert.notEqual(confirmed.body.data?.orderStatus, "paid");
+  await waitFor(
+    async () => refundsOf(paid.gatewayPaymentId).length > 0,
+    "the upgrade's payment is sent back",
+  );
+  assert.deepEqual(refundsOf(paid.gatewayPaymentId), [80_000]);
+  assert.ok(!(await myCourseIds(client)).includes(course.id));
+  assert.equal((await play(client, course, 3)).status, 403);
+});
+
+await test("the gateway's webhook for such an upgrade sends it back too", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const part = await partOf(course, 499);
+  const { client } = await signedUpLearner(flow, "webhookpart");
+  const boughtPart = await buy(client, [item(part)]);
+  const upgrade = await checkout(client, [item(course)]);
+  await staffRefund(boughtPart.orderId);
+
+  const paid = flow.gateway.pay(upgrade.gateway!.gatewayOrderId);
+  const delivered = await deliverCaptured(paid.gatewayPaymentId);
+  assert.equal(delivered.status, 200, JSON.stringify(delivered.body));
+
+  await waitFor(
+    async () => refundsOf(paid.gatewayPaymentId).length > 0,
+    "the upgrade's payment is sent back",
+  );
+  assert.deepEqual(refundsOf(paid.gatewayPaymentId), [80_000]);
+  assert.notEqual(await orderStatus(upgrade.order.id), "paid");
+  assert.ok(!(await myCourseIds(client)).includes(course.id));
+});
+
+await test("a bank transfer for an upgrade whose part was refunded is not verified", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const part = await partOf(course, 499);
+  const { client } = await signedUpLearner(flow, "transferpart");
+  const boughtPart = await buy(client, [item(part)]);
+  const upgrade = await checkout(client, [item(course)]);
+  const reported = await client.post<{ id: string }>(
+    `/v1/orders/${upgrade.order.id}/manual-payment`,
+    { paymentMethod: "bank_transfer", transactionReference: `N1${Date.now()}` },
+  );
+  assert.ok(reported.status < 300, JSON.stringify(reported.body));
+  // While the transfer waits, the part is not refunded at the learner's
+  // request.
+  const asked = await requestRefund(client, boughtPart.orderId);
+  assert.equal(asked.body.error?.code, "REFUND_NOT_ELIGIBLE");
+  await staffRefund(boughtPart.orderId);
+
+  const verified = await admin.post(
+    `/v1/manual-payments/${reported.body.data!.id}/verify`,
+    { action: "verify" },
+  );
+
+  assert.equal(verified.status, 409, JSON.stringify(verified.body));
+  assert.equal(verified.body.error?.code, "MANUAL_PAYMENT_CREDIT_WITHDRAWN");
+  assert.ok(!(await myCourseIds(client)).includes(course.id));
+});
+
+await test("staff approving a request made before the upgrade do not refund the credited part", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const part = await partOf(course, 499);
+  const { client, userId } = await signedUpLearner(flow, "approvepart");
+  const boughtPart = await buy(client, [item(part)]);
+  // A request left with staff (a repeat, say), then the upgrade.
+  const requestId = crypto.randomUUID();
+  await flow.database
+    .insertInto("refund_requests")
+    .values({
+      id: requestId,
+      order_id: boughtPart.orderId,
+      user_id: userId,
+      reason: "Changed my mind.",
+      status: "pending",
+    })
+    .execute();
+  await buy(client, [item(course)]);
+
+  const approved = await admin.post(`/v1/refund-requests/${requestId}/review`, {
+    action: "approve",
+  });
+
+  assert.equal(approved.status, 400, JSON.stringify(approved.body));
+  assert.equal(approved.body.error?.code, "REFUND_NOT_ELIGIBLE");
+  assert.deepEqual(refundsOf(boughtPart.gatewayPaymentId), []);
+});
+
+await test("an honest upgrade is delivered, and the upgrade itself can be refunded", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const part = await partOf(course, 499);
+  const { client } = await signedUpLearner(flow, "honestupgrade");
+  await buy(client, [item(part)]);
+
+  const upgrade = await buy(client, [item(course)]);
+
+  assert.equal(upgrade.amount, 80_000);
+  assert.ok((await myCourseIds(client)).includes(course.id));
+  assert.equal((await play(client, course, 3)).status, 200);
+  const asked = await requestRefund(client, upgrade.orderId);
+  assert.equal(asked.body.data?.status, "approved", JSON.stringify(asked.body));
+});
+
+await test("abroad, a tip on part of a course is not turned into dollar credit", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  await flow.database
+    .updateTable("course_pricing")
+    .set({
+      international_currency: "USD",
+      international_price_minor: 4_900,
+      international_sale_price_minor: 4_900,
+      international_price_auto: false,
+    })
+    .where("course_id", "=", course.id)
+    .execute();
+  const part = await partOf(course, 499);
+  const { client } = await signedUpLearner(flow, "abroadtip");
+  await buy(client, [item(part, 1_298)]);
+
+  const upgrade = await checkout(client, [item(course)], {
+    "cf-ipcountry": "JP",
+  });
+
+  // $49 less ₹499 at the course's own rate ($18.82), not less ₹1,298.
+  assert.equal(upgrade.gateway?.currency, "USD");
+  assert.equal(
+    upgrade.gateway?.amount,
+    4_900 - Math.floor((499 * 4_900) / 1_299),
+  );
+});
+
+await flow.close();

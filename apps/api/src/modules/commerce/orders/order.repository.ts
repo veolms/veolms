@@ -953,6 +953,8 @@ export async function insertOrderItems(
     discount_amount?: number;
     tax_amount?: number;
     final_amount: number;
+    voluntary_amount?: number | null;
+    credited_order_item_ids?: string[] | null;
     created_at?: Date;
   }>,
 ) {

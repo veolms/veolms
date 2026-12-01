@@ -16,11 +16,26 @@ import {
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import { outsideRefundId, refundChannelRefusal } from "./outside-refund.ts";
 import * as refundRepo from "./refund.repository.ts";
+import { listOrdersCreditedToUpgrade } from "./refund-eligibility.repository.ts";
+import { REFUND_REASON_MESSAGES } from "./refund-eligibility.ts";
 import { toRefundContract } from "./refund.mapper.ts";
 import * as orderRepo from "../orders/order.repository.ts";
 import * as paymentRepo from "../payments/payment.repository.ts";
 import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
+
+export interface RefundOptions {
+  initiatedBy?: "staff" | "student";
+  /**
+   * Refused when the order is part of a course whose price an upgrade
+   * that is paid, or can still be paid, has taken off (a learner's request,
+   * and staff approving one). Asked under the order's row lock, which a
+   * payment of the upgrade takes too before it decides, so the two cannot
+   * both go through. A staff refund from the order itself is not asked:
+   * staff may refund what they choose.
+   */
+  refuseIfCreditedToUpgrade?: boolean;
+}
 
 export interface RefundService {
   /**
@@ -30,7 +45,7 @@ export interface RefundService {
   processRefund(
     initiatorUserId: string,
     request: CreateRefundRequest,
-    options?: { initiatedBy?: "staff" | "student" },
+    options?: RefundOptions,
   ): Promise<Refund>;
   getRefundById(refundId: string): Promise<Refund | undefined>;
   listRefundsForOrder(orderId: string): Promise<Refund[]>;
@@ -112,7 +127,7 @@ export function createRefundService({
   async function processRefund(
     adminUserId: string,
     request: CreateRefundRequest,
-    options: { initiatedBy?: "staff" | "student" } = {},
+    options: RefundOptions = {},
   ): Promise<Refund> {
     const { orderId, orderItemId, amount, reason, idempotencyKey } = request;
     const newRefundId = crypto.randomUUID();
@@ -217,6 +232,17 @@ export function createRefundService({
       if (order.status !== "paid" && order.status !== "partially_refunded") {
         throw CommerceErrors.REFUND_NOT_ALLOWED(
           "Order is not in a refundable state.",
+        );
+      }
+
+      if (
+        options.refuseIfCreditedToUpgrade &&
+        (await listOrdersCreditedToUpgrade(trx, [order.id])).has(order.id)
+      ) {
+        throw new AppError(
+          400,
+          "REFUND_NOT_ELIGIBLE",
+          REFUND_REASON_MESSAGES.credited_to_upgrade,
         );
       }
 
