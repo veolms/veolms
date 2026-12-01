@@ -367,6 +367,11 @@ export function createLearnerService(options: CodingServiceOptions) {
     courseId: string,
     lessonId: string,
   ): Promise<LecturePracticeResponse> {
+    // The lesson must be the named course's: staff of one course read
+    // another's practice titles by naming their own course.
+    if (!(await courseService.findLessonById(courseId, lessonId))) {
+      throw CodingErrors.assignmentNotFound();
+    }
     const { isManager } = await requireLessonAccess(actor, {
       course_id: courseId,
       lesson_id: lessonId,
