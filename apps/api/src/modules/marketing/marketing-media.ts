@@ -17,6 +17,11 @@ import { config } from "../../config.ts";
 import { AppError } from "../../lib/errors.ts";
 import type { AppServices } from "../../services/index.ts";
 import { readLogo } from "../academy/academy-logo.ts";
+import {
+  completeImageUpload,
+  findImageUpload,
+  recordImageUpload,
+} from "../academy/image-uploads.repository.ts";
 import { detectImageContentType } from "../avatars/avatar-storage.ts";
 import { createCourseService } from "../courses/index.ts";
 import { findWorkshopCard } from "../workshops/index.ts";
@@ -107,20 +112,36 @@ export function createMarketingMedia({
       // Public: the type is bound, so it cannot be stored as anything else.
       { bindContentType: true },
     );
+    await recordImageUpload(database, {
+      id: uploadId,
+      kind: "marketing",
+      contentType: input.contentType,
+    });
     return { uploadId, uploadUrl };
   }
 
-  /** Checks the uploaded file is the image it claims; answers its address. */
+  /**
+   * Checks the uploaded file is the image it claims; answers its address.
+   * Only an upload whose address was handed out here is looked at, and one
+   * already in use is never deleted.
+   */
   async function completeImage(
     input: MarketingImageCompleteRequest,
   ): Promise<{ url: string }> {
     const store = requireStorage();
     const key = marketingImageKey(input.uploadId, input.contentType);
+    const upload = await findImageUpload(database, {
+      id: input.uploadId,
+      kind: "marketing",
+      contentType: input.contentType,
+    });
     const reject = async (message: string): Promise<never> => {
-      await store.deleteObject(key).catch(() => undefined);
+      if (upload && !upload.completed_at) {
+        await store.deleteObject(key).catch(() => undefined);
+      }
       throw new AppError(400, "INVALID_IMAGE_UPLOAD", message);
     };
-    const head = await store.headObject(key);
+    const head = upload ? await store.headObject(key) : null;
     if (!head) {
       throw new AppError(
         400,
@@ -140,6 +161,7 @@ export function createMarketingMedia({
     if (!url) {
       return await reject("Images cannot be stored: no public address is set.");
     }
+    await completeImageUpload(database, input.uploadId);
     return { url };
   }
 

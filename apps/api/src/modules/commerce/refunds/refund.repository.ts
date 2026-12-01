@@ -167,8 +167,10 @@ export async function upsertRefundByGatewayRefundId(
   return await database
     .insertInto("refunds")
     .values(values)
+    // By the rule's name, not its column: a deployment may make the rule
+    // unique within a set of rows of its own (see platform-settings.repository.ts).
     .onConflict((oc) =>
-      oc.column("gateway_refund_id").doUpdateSet({
+      oc.constraint("refunds_gateway_refund_id_key").doUpdateSet({
         status: values.status,
         updated_at: values.updated_at ?? new Date(),
       }),

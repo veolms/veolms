@@ -23,6 +23,7 @@ export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
 export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
+export * from "./image-uploads.schema.ts";
 export * from "./legal-pages.schema.ts";
 export * from "./site-pages.schema.ts";
 
@@ -153,6 +154,7 @@ import type {
 } from "./learning-goals.schema.ts";
 import type { HomePageSettingsTable } from "./home-page.schema.ts";
 import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
+import type { ImageUploadTable } from "./image-uploads.schema.ts";
 import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type {
   SiteTable,
@@ -310,6 +312,7 @@ export interface Database {
   user_learning_settings: UserLearningSettingsTable;
   home_page_settings: HomePageSettingsTable;
   platform_settings: PlatformSettingsTable;
+  image_uploads: ImageUploadTable;
   legal_pages: LegalPageTable;
   sites: SiteTable;
   site_pages: SitePageTable;

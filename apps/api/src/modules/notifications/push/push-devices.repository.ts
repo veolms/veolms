@@ -64,8 +64,9 @@ export async function upsertDevice(
       last_seen_at: now,
       last_success_at: null,
     })
+    // By the rule's name, not its column: see platform-settings.repository.ts.
     .onConflict((conflict) =>
-      conflict.column("fid").doUpdateSet({
+      conflict.constraint("push_devices_fid_unique").doUpdateSet({
         user_id: input.userId,
         application_id: input.applicationId,
         platform: input.platform,

@@ -16,6 +16,11 @@ import { detectImageContentType } from "../avatars/avatar-storage.ts";
 import { forgetAcademy, getAcademyRow } from "../auth/index.ts";
 import * as repository from "./academy-brand.repository.ts";
 import {
+  completeImageUpload,
+  findImageUpload,
+  recordImageUpload,
+} from "./image-uploads.repository.ts";
+import {
   academyLogoKey,
   academyLogoUrl,
   imageDimensions,
@@ -131,13 +136,20 @@ export function createAcademyBrandService({
       // stored as anything else.
       { bindContentType: true },
     );
+    await recordImageUpload(database, {
+      id: uploadId,
+      kind: "logo",
+      contentType: input.contentType,
+    });
     return { uploadId, uploadUrl };
   }
 
   /**
    * Checks a file uploaded to a `presignLogo` address is the PNG or JPEG it
    * claims to be, and one an invoice can draw; answers its public address.
-   * A file that fails is deleted. Used for the academy's logo and for the
+   * A file that fails is deleted, unless it is already in use. Only an
+   * upload whose address was handed out here is looked at (the id comes
+   * from the caller, and a logo's id is in its public address). Used for the academy's logo and for the
    * invoice-only logo (Platform > Invoice).
    */
   async function verifyUploadedLogo(
@@ -152,12 +164,19 @@ export function createAcademyBrandService({
   ): Promise<string> {
     const store = requireStorage();
     const key = academyLogoKey(input.uploadId, input.contentType);
+    const upload = await findImageUpload(database, {
+      id: input.uploadId,
+      kind: "logo",
+      contentType: input.contentType,
+    });
     const reject = async (message: string): Promise<never> => {
-      await store.deleteObject(key).catch(() => undefined);
+      if (upload && !upload.completed_at) {
+        await store.deleteObject(key).catch(() => undefined);
+      }
       throw new AppError(400, "INVALID_LOGO_UPLOAD", message);
     };
 
-    const head = await store.headObject(key);
+    const head = upload ? await store.headObject(key) : null;
     if (!head) {
       throw new AppError(
         400,
@@ -207,6 +226,7 @@ export function createAcademyBrandService({
     if (!logoUrl) {
       return await reject("Logos cannot be stored: no public address is set.");
     }
+    await completeImageUpload(database, input.uploadId);
     return logoUrl;
   }
 

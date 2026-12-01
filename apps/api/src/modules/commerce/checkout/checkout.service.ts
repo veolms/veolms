@@ -691,6 +691,21 @@ export function createCheckoutService({
     request: CreateCheckoutOrderRequest,
     context: CheckoutContext = {},
   ): Promise<CreateCheckoutOrderResponse> {
+    return await createOrderOnce(user, request, context, false);
+  }
+
+  /** `isRepeat`: this is the one repeat after a collision on the key. */
+  async function createOrderOnce(
+    user: {
+      id: string;
+      name: string;
+      email?: string | null;
+      phone?: string | null;
+    },
+    request: CreateCheckoutOrderRequest,
+    context: CheckoutContext,
+    isRepeat: boolean,
+  ): Promise<CreateCheckoutOrderResponse> {
     const { items, couponCode, idempotencyKey } = request;
 
     // 1. Idempotency Check: return existing order if same idempotency key was submitted
@@ -797,7 +812,10 @@ export function createCheckoutService({
       // commits). The loser surfaces here as a unique violation on
       // orders.idempotency_key — previously an unhandled 500. The winner
       // is committed by the time Postgres raises this, so re-entering
-      // createOrder replays its order via the step-1 branch.
+      // createOrder replays its order via the step-1 branch. Once only: a
+      // key that is refused again although no order of it can be read is
+      // one this buyer cannot use, and trying for ever would keep the
+      // database busy long after the buyer had left.
       if (
         idempotencyKey &&
         isUniqueViolation(err) &&
@@ -805,7 +823,8 @@ export function createCheckoutService({
           "idempotency",
         )
       ) {
-        return await createOrder(user, request, context);
+        if (isRepeat) throw CommerceErrors.IDEMPOTENCY_KEY_CONFLICT();
+        return await createOrderOnce(user, request, context, true);
       }
       throw err;
     }
