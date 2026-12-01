@@ -39,8 +39,7 @@ export const PLATFORM_TAB_PERMISSIONS: Readonly<Record<PlatformTab, string>> = {
   security: "platform.settings.update",
   general: "platform.branding.update",
   invoice: "platform.settings.update",
-  // Administrators and instructors upload and finalise certificate designs.
-  certificates: "certificate.issue",
+  certificates: "platform.settings.update",
   legal: "platform.settings.update",
   ai: "platform.settings.update",
 };

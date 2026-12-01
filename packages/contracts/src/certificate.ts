@@ -316,8 +316,8 @@ export const CERTIFICATE_IMAGE_RULES: Record<
 };
 
 /**
- * The academy's certificate settings (Platform > Certificates), for staff
- * with `certificate.issue`.
+ * The academy's certificate settings (Platform > Certificates), for
+ * administrators.
  */
 export const certificateAcademySettingsSchema = z.object({
   /** The share of lessons a course asks for unless it sets its own. */

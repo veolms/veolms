@@ -37,6 +37,8 @@ app does; nothing is mocked inside the API.
 | `39-lesson-notes.flow.test.ts`                      | Lesson notes: draft hidden until publish, hostile notes, lock, pictures, 409                                                                                               |
 | `40-personal-notes.flow.test.ts`                    | Personal notes as documents: digest, size and hostile checks, format kept, visibility, mentions, pictures, import-image                                                    |
 | `41-repeat-refunds.flow.test.ts`                    | One automatic refund per learner and course: a later request (the course again, in a bundle, or the whole after a part) waits for staff, who see and answer it             |
+| `45-plausible-completion.flow.test.ts`              | Certificates and refunds look at what the server saw: forged completion waits, honest, offline and earlier learners do not; blank code is no pass                          |
+| `46-instructor-boundaries.flow.test.ts`             | Instructors cannot change the academy's certificate settings, images or designs, nor list every learner's storage; their own courses stay theirs                           |
 
 ## Running them
 
