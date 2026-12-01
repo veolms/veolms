@@ -18,8 +18,16 @@ export function containsNullCharacter(value: unknown, depth = 0): boolean {
   if (Array.isArray(value)) {
     return value.some((item) => containsNullCharacter(item, depth + 1));
   }
-  const prototype = Object.getPrototypeOf(value) as unknown;
-  if (prototype !== Object.prototype && prototype !== null) return false;
+  // Raw bytes and streams (uploads, licences) are not text. Plain objects
+  // are looked into whatever their prototype: Fastify parses the query
+  // into one whose prototype is not Object.prototype.
+  if (
+    ArrayBuffer.isView(value) ||
+    value instanceof ArrayBuffer ||
+    typeof (value as { pipe?: unknown }).pipe === "function"
+  ) {
+    return false;
+  }
   for (const [key, item] of Object.entries(value)) {
     if (key.includes("\u0000") || containsNullCharacter(item, depth + 1)) {
       return true;
