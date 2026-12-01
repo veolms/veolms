@@ -652,19 +652,23 @@ export function createThreadsService(
         });
 
         // Same rule as create (and as notes): a private thread carries no
-        // mentions. Turning a thread private drops the ones it had.
+        // mentions. Turning a thread private drops the ones it had; making
+        // it public tells those it names, who were not told before.
         const finalVisibility = updates.visibility ?? row.visibility;
+        const becamePublic =
+          finalVisibility === "public" && row.visibility !== "public";
         if (finalVisibility === "private") {
           await discussionRepo.deleteMentionsBySource(trx, "thread", threadId);
-        } else if (updates.content) {
+        } else if (updates.content || becamePublic) {
           await syncMentionsAndNotify(trx, outbox, {
             sourceType: "thread",
             sourceId: threadId,
             actorUserId: actor.userId,
-            content: updates.content,
+            content: updates.content ?? row.content,
             courseId: row.courseId,
             threadId,
             plainText,
+            becamePublic,
           });
         }
 
