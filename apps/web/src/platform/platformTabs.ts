@@ -1,4 +1,5 @@
 import { CertificateIcon as Certificate } from "@phosphor-icons/react/Certificate";
+import { CreditCardIcon as CreditCard } from "@phosphor-icons/react/CreditCard";
 import { IdentificationCardIcon as IdentificationCard } from "@phosphor-icons/react/IdentificationCard";
 import { LayoutIcon as Layout } from "@phosphor-icons/react/Layout";
 import { PaletteIcon as Palette } from "@phosphor-icons/react/Palette";
@@ -21,6 +22,7 @@ export const PLATFORM_TAB_DEFINITIONS: readonly PageTabDefinition<PlatformTab>[]
       Icon: IdentificationCard,
       tone: "violet",
     },
+    { id: "payments", label: "Payments", Icon: CreditCard, tone: "rose" },
     { id: "invoice", label: "Invoice", Icon: Receipt, tone: "green" },
     {
       id: "certificates",
@@ -38,6 +40,7 @@ export const PLATFORM_TAB_PERMISSIONS: Readonly<Record<PlatformTab, string>> = {
   appearance: "platform.settings.update",
   security: "platform.settings.update",
   general: "platform.branding.update",
+  payments: "payment.gateway.manage",
   invoice: "platform.settings.update",
   // Administrators and instructors upload and finalise certificate designs.
   certificates: "certificate.issue",

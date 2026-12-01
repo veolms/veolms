@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
-import type {
-  PaymentGateways,
-  PaymentProvider,
-  VerifyPaymentRequest,
-  VerifyPaymentResponse,
+import {
+  SINGLE_USE_ORDER_PROVIDERS,
+  type PaymentGateways,
+  type PaymentProvider,
+  type VerifyPaymentRequest,
+  type VerifyPaymentResponse,
 } from "@veolms/contracts";
 import type { Database, DatabaseExecutor as Executor } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
@@ -27,6 +28,7 @@ import { config } from "../../../config.ts";
 import { toPaymentProvider } from "./payment.mapper.ts";
 import { reportDuplicatePurchases } from "./duplicate-purchase.ts";
 import { findGatewayCapture } from "./captured-gateway-payment.ts";
+import { recordSettlement } from "./settlement.ts";
 
 /**
  * What the gateway is asked to charge for an order. Order totals are stored
@@ -120,6 +122,17 @@ export function createPaymentService({
     paymentGateways,
     logger,
   });
+  /** A try that is over for good: its row stays as it is, for what it was. */
+  function isEnded(payment: {
+    status: string;
+    gateway_provider: string;
+  }): boolean {
+    return (
+      payment.status === "failed" &&
+      SINGLE_USE_ORDER_PROVIDERS.has(payment.gateway_provider)
+    );
+  }
+
   /**
    * Initializes a payment for an internal pending order through the gateway
    * for the buyer's country, or the one its payment was started with.
@@ -169,6 +182,8 @@ export function createPaymentService({
       );
     }
 
+    await paymentGateways.ready?.();
+
     // 1. Check if a payment record already exists for this order
     const payment = await paymentRepo.findPaymentByOrderId(database, orderId);
 
@@ -181,9 +196,23 @@ export function createPaymentService({
     // A payment keeps the gateway it was started with: the gateway order it
     // has there may still be paid, which only that gateway would tell us.
     // An order's first payment goes to the gateway for the buyer's country.
-    const paymentGateway =
-      (payment && paymentGateways.get(payment.gateway_provider)) ??
-      paymentGateways.forCountry(country);
+    // So does the next try after one that ended for good (PayGlocal): the
+    // ended one keeps its row, and the new one gets a row of its own.
+    const startedWith =
+      payment && !isEnded(payment)
+        ? paymentGateways.get(payment.gateway_provider)
+        : undefined;
+    // A try still open there is never replaced by another gateway's, nor
+    // its row overwritten: the buyer may be paying it.
+    if (
+      payment &&
+      !startedWith &&
+      !isEnded(payment) &&
+      SINGLE_USE_ORDER_PROVIDERS.has(payment.gateway_provider)
+    ) {
+      throw CommerceErrors.PAYMENT_GATEWAY_UNAVAILABLE();
+    }
+    const paymentGateway = startedWith ?? paymentGateways.forCountry(country);
 
     // 2. Reuse an in-flight gateway order when nothing changed. Every
     //    re-initialization used to create a FRESH gateway order and
@@ -196,7 +225,8 @@ export function createPaymentService({
       row.gateway_order_id !== null &&
       row.amount === gatewayAmount &&
       row.currency === order.currency &&
-      row.gateway_provider === paymentGateway.providerName;
+      (row.gateway_provider === paymentGateway.providerName ||
+        SINGLE_USE_ORDER_PROVIDERS.has(row.gateway_provider));
 
     /**
      * Hands a gateway order out, and writes the payment row for a `fresh`
@@ -244,7 +274,9 @@ export function createPaymentService({
               amount: row.amount,
               currency: row.currency,
               keyId: row.gateway_key_id ?? undefined,
-              checkoutUrl: paymentGateway.checkoutUrl(row.gateway_order_id),
+              checkoutUrl: paymentGateways
+                .get(row.gateway_provider)
+                ?.checkoutUrl(row.gateway_order_id, row.gateway_key_id),
             },
           };
         }
@@ -255,29 +287,30 @@ export function createPaymentService({
         // conditionally: if a webhook captured the old gateway order
         // meanwhile, stomping the row back to "initiated" would orphan that
         // captured money.
-        const written = row
-          ? await paymentRepo.reinitializePaymentIfNotFinal(trx, row.id, {
-              // The same gateway as before, unless that one is no longer
-              // set up (see paymentGateway above).
-              gateway_provider: fresh.provider,
-              gateway_order_id: fresh.gatewayOrderId,
-              gateway_key_id: fresh.keyId ?? null,
-              amount: fresh.amount,
-              currency: order.currency,
-            })
-          : await paymentRepo.insertPayment(trx, {
-              id: crypto.randomUUID(),
-              order_id: order.id,
-              gateway_provider: paymentGateway.providerName,
-              gateway_order_id: fresh.gatewayOrderId,
-              gateway_payment_id: null,
-              gateway_key_id: fresh.keyId ?? null,
-              // Persist the gateway amount so refunds and gateway events use
-              // the same minor-unit representation as Razorpay.
-              amount: fresh.amount,
-              currency: order.currency,
-              status: "initiated",
-            });
+        const written =
+          row && !isEnded(row)
+            ? await paymentRepo.reinitializePaymentIfNotFinal(trx, row.id, {
+                // The same gateway as before, unless that one is no longer
+                // set up (see paymentGateway above).
+                gateway_provider: fresh.provider,
+                gateway_order_id: fresh.gatewayOrderId,
+                gateway_key_id: fresh.keyId ?? null,
+                amount: fresh.amount,
+                currency: order.currency,
+              })
+            : await paymentRepo.insertPayment(trx, {
+                id: crypto.randomUUID(),
+                order_id: order.id,
+                gateway_provider: paymentGateway.providerName,
+                gateway_order_id: fresh.gatewayOrderId,
+                gateway_payment_id: null,
+                gateway_key_id: fresh.keyId ?? null,
+                // Persist the gateway amount so refunds and gateway events use
+                // the same minor-unit representation as Razorpay.
+                amount: fresh.amount,
+                currency: order.currency,
+                status: "initiated",
+              });
         if (!written) {
           throw CommerceErrors.PAYMENT_ALREADY_PROCESSED();
         }
@@ -381,6 +414,7 @@ export function createPaymentService({
     }
 
     // The gateway the payment was made with.
+    await paymentGateways.ready?.();
     const paymentGateway = paymentGateways.get(payment.gateway_provider);
     if (!paymentGateway) {
       throw CommerceErrors.PAYMENT_NOT_FOUND(gatewayOrderId);
@@ -397,6 +431,10 @@ export function createPaymentService({
           throw toClientGatewayError(err);
         },
       );
+      if (capture.state === "mismatch") {
+        // Recorded, for staff to return, by the recovery cycle.
+        throw CommerceErrors.PAYMENT_AMOUNT_MISMATCH();
+      }
       if (capture.state !== "captured") {
         throw CommerceErrors.PAYMENT_NOT_CAPTURED();
       }
@@ -495,6 +533,11 @@ export function createPaymentService({
         amount: paymentDetails.settlementAmount,
         currency: paymentDetails.settlementCurrency,
       });
+    } else if (
+      result.outcome === "finalized" ||
+      result.outcome === "already_captured"
+    ) {
+      await recordSettlement(database, payment);
     }
 
     if (

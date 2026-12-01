@@ -23,6 +23,7 @@ import {
   describeExtraCaptureForHeldItems,
   describeExtraCaptureForLateOrder,
   describeExtraCaptureForUnusableCoupon,
+  describeExtraCaptureForWrongAmount,
   isGatewayMoney,
   isPastPaymentDeadline,
   LATE_PAYMENT_GRACE_MS,
@@ -53,6 +54,13 @@ export interface FinalizePaymentParams {
    * read as now.
    */
   capturedAt?: Date;
+  /**
+   * Set when the gateway took another sum, or another currency, than the
+   * order asks for. The payment is recorded as an extra one and listed for
+   * staff; it is not refunded by itself, as the sum to send back is not the
+   * one this server knows.
+   */
+  paidInstead?: { amount: number; currency: string };
 }
 
 export interface FinalizePaymentResult {
@@ -277,6 +285,22 @@ export function createPaymentReconciliationService({
         attempt_number: attemptCount + 1,
         status: "captured",
       });
+
+      // 1a. Another sum than was asked for buys nothing (see paidInstead).
+      if (params.paidInstead) {
+        await recordExtraPayment(
+          claimed,
+          describeExtraCaptureForWrongAmount(
+            order.order_number,
+            claimed,
+            params.paidInstead,
+          ),
+          false,
+        );
+        await orderRepo.expirePendingOrders(trx, [order.id], now);
+        recordedAsExtra = true;
+        return;
+      }
 
       // 1b. Is this money for something the buyer already has? The order
       //     row and the buyer's checkout are locked, so what is read here

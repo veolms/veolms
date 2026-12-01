@@ -35,6 +35,7 @@ export const paymentProviderSchema = z.enum([
   "razorpay",
   "dodo",
   "cashfree",
+  "payglocal",
   "stripe",
   "mock",
   "free",
@@ -93,6 +94,23 @@ export const releaseCheckoutOrderResponseSchema = z.strictObject({
 });
 export type ReleaseCheckoutOrderResponse = z.infer<
   typeof releaseCheckoutOrderResponseSchema
+>;
+/**
+ * What became of an order whose buyer came back from a gateway's own payment
+ * page, by the gateway's answer:
+ *
+ * - `paid`: paid for and delivered.
+ * - `pending`: a payment for it may still arrive; not to be paid again.
+ * - `not_paid`: nothing was taken; another payment may start.
+ * - `not_accepted`: money was taken but it could not buy this (the order
+ *   had expired, or the sum was wrong); it is sent back.
+ * - `refunded`: paid for, and refunded since.
+ */
+export const confirmCheckoutReturnResponseSchema = z.strictObject({
+  outcome: z.enum(["paid", "pending", "not_paid", "not_accepted", "refunded"]),
+});
+export type ConfirmCheckoutReturnResponse = z.infer<
+  typeof confirmCheckoutReturnResponseSchema
 >;
 export const createPurchaseResponseSchema = createCheckoutOrderResponseSchema;
 export type CreatePurchaseResponse = CreateCheckoutOrderResponse;
@@ -273,8 +291,9 @@ export interface GatewayOrderOutput {
   currency: string;
   /**
    * What the gateway's own window is opened with, besides the order: the
-   * Razorpay key id, or a Cashfree payment session (see the Cashfree
-   * gateway for its form). Kept on the payment row and handed out again.
+   * Razorpay key id, a Cashfree payment session (see the Cashfree gateway
+   * for its form), or the address of PayGlocal's payment page. Kept on the
+   * payment row and handed out again.
    */
   keyId?: string;
   /** Where a hosted checkout is opened (Dodo Payments). */
@@ -329,6 +348,16 @@ export interface GatewayOrderStatus {
 }
 
 /**
+ * Gateways whose order takes one payment and is over when that fails
+ * (PayGlocal): the next try is made in a new gateway order, on a payment row
+ * of its own, and the ended one stays on record in case money still arrives
+ * for it. Any other gateway's order stays payable after a failed try. By
+ * name, so that it holds for a payment whose gateway is not to be had now.
+ */
+export const SINGLE_USE_ORDER_PROVIDERS: ReadonlySet<string> =
+  new Set<PaymentProvider>(["payglocal"]);
+
+/**
  * One payment gateway (Razorpay, Dodo Payments). "Gateway order" is the
  * gateway's own record of what is to be paid: a Razorpay order, a Dodo
  * checkout session. Every amount is in the order's currency and its smallest
@@ -339,10 +368,14 @@ export interface PaymentGateway {
   createOrder(input: CreateGatewayOrderInput): Promise<GatewayOrderOutput>;
   /**
    * Where the buyer pays a gateway order of this gateway's, for one whose
-   * checkout is a page of its own (Dodo Payments); undefined for one whose
-   * widget is opened with the order's id (Razorpay).
+   * checkout is a page of its own (Dodo Payments, PayGlocal); undefined for
+   * one whose widget is opened with the order's id (Razorpay). `keyId` is
+   * what the payment row kept.
    */
-  checkoutUrl(gatewayOrderId: string): string | undefined;
+  checkoutUrl(
+    gatewayOrderId: string,
+    keyId?: string | null,
+  ): string | undefined;
   fetchOrder(gatewayOrderId: string): Promise<GatewayOrderStatus>;
   /**
    * Ends a gateway order that is not to be paid (the buyer closed its window
@@ -362,6 +395,16 @@ export interface PaymentGateway {
   getPayment(gatewayPaymentId: string): Promise<GatewayPaymentDetails>;
   refundPayment(input: CreateGatewayRefundInput): Promise<GatewayRefundOutput>;
   fetchRefund(gatewayRefundId: string): Promise<GatewayRefundDetails>;
+  /**
+   * The refund asked for under a key, for a gateway that tells nobody about
+   * its refunds (PayGlocal): how a refund whose answer was lost is found.
+   * Undefined when the gateway says it has none. Absent where the gateway's
+   * webhook reports refunds.
+   */
+  findRefund?(input: {
+    gatewayPaymentId: string;
+    idempotencyKey: string;
+  }): Promise<GatewayRefundDetails | undefined>;
   /** Whether a webhook delivery was signed by the gateway. */
   verifyWebhookSignature(
     rawBody: string | Uint8Array,
@@ -382,6 +425,14 @@ export interface PaymentGateway {
  * checkout gets the gateway for the buyer's country.
  */
 export interface PaymentGateways {
+  /**
+   * Makes sure the gateways the academy connected itself, and its choice of
+   * gateway for each region, are known here. Awaited before any of the
+   * rest is used; throws when they cannot be read, so that no payment is
+   * taken through, or looked for at, the wrong gateway. Absent where every
+   * gateway comes from the server's config.
+   */
+  ready?(): Promise<void>;
   /** The gateway a checkout gets when its buyer's country is not known. */
   readonly primary: PaymentGateway;
   /** Every gateway, the primary first. */
@@ -390,9 +441,16 @@ export interface PaymentGateways {
   get(provider: string): PaymentGateway | undefined;
   /**
    * The gateway a new checkout opens for a buyer in `country` (ISO 3166-1
-   * alpha-2), or the primary one when the country is not known.
+   * alpha-2), or the primary one when the country is not known. An academy
+   * that chose its gateways gets the one it chose for the country's region;
+   * throws when that one cannot be used, and never picks another instead.
    */
   forCountry(country: string | null | undefined): PaymentGateway;
+  /**
+   * The gateway the server's own rule gives a country, whatever the academy
+   * chose. Absent where an academy cannot choose.
+   */
+  defaultForCountry?(country: string | null | undefined): PaymentGateway;
 }
 
 export const webhookEventStatusSchema = z.enum([

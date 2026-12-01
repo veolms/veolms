@@ -171,6 +171,7 @@ export class DurablePostgresPaymentEventQueue implements PaymentEventQueue {
         try {
           // Reconstruct normalized domain event from stored database
           // payload, by the gateway that sent it.
+          await this.paymentGateways.ready?.();
           const paymentGateway = this.paymentGateways.get(eventRow.provider);
           if (!paymentGateway) {
             throw new Error(

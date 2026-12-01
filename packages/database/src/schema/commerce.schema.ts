@@ -296,7 +296,21 @@ export interface CreatorPaymentConfigTable {
   encrypted_key_secret: string;
   encrypted_webhook_secret: string | null;
   is_active: Generated<boolean>;
+  /** Whether the credentials are test or live ones, where that is known. */
+  mode: "test" | "live" | null;
+  /** What ties a payment's ids to these credentials (PayGlocal). */
+  account_ref: string | null;
+  /** When they were replaced or disconnected; kept for older payments. */
+  retired_at: Date | null;
   created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** The gateway an academy chose for a region; no row: the server's rule. */
+export interface PaymentGatewayRoutingTable {
+  region: "domestic" | "international";
+  provider: string;
+  updated_by: string | null;
   updated_at: Generated<Date>;
 }
 

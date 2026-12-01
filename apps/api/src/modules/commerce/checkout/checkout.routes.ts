@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   checkoutPreviewRequestSchema,
   checkoutPreviewResponseSchema,
+  confirmCheckoutReturnResponseSchema,
   createCheckoutOrderRequestSchema,
   createCheckoutOrderResponseSchema,
   pricingRegionResponseSchema,
@@ -155,6 +156,32 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.releaseCheckoutOrder,
+  );
+
+  // 4. POST /checkout/orders/:orderId/confirm - Back from a gateway's own page
+  app.post(
+    "/checkout/orders/:orderId/confirm",
+    {
+      config: { rateLimit: perAccount(30, "1 minute") },
+      preHandler: ctx.requireAuthenticated,
+      schema: {
+        operationId: "confirmCheckoutReturn",
+        tags: ["Commerce - Checkout"],
+        summary: "Settle an order whose buyer came back from a payment page",
+        description:
+          "Asks the gateway about every payment tried for the buyer's order and settles the order by its answers: delivers it, or lets it go when nothing was taken. Nothing the browser says is taken as proof.",
+        params: z.object({ orderId: z.uuid() }),
+        response: {
+          200: jsonResponse(
+            "What became of the order",
+            confirmCheckoutReturnResponseSchema,
+          ),
+          401: errorResponse("Unauthorized"),
+          404: errorResponse("Order not found"),
+        },
+      },
+    },
+    controller.confirmCheckoutReturn,
   );
 };
 

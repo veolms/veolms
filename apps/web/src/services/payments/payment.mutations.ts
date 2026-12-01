@@ -1,10 +1,14 @@
 import { useCallback } from "react";
 import {
   useMutation,
+  useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import type { ManualPaymentRequest } from "@veolms/contracts";
+import type {
+  ConfirmCheckoutReturnResponse,
+  ManualPaymentRequest,
+} from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { courseKeys } from "../courses/courses.keys";
 import { orderKeys } from "../orders/orders.keys";
@@ -38,6 +42,34 @@ export function useCreateCheckoutOrder() {
 }
 export const useReleaseCheckoutOrder = () =>
   useMutation({ mutationFn: paymentService.releaseOrder });
+
+/**
+ * How the payment of an order ended, for a buyer back from a gateway's own
+ * page. Asked again every few seconds while the gateway has not settled it,
+ * for as long as the server's own recovery takes to.
+ */
+export function useCheckoutReturn(orderId: string) {
+  const queryClient = useQueryClient();
+  return useQuery<ConfirmCheckoutReturnResponse["outcome"], ApiError>({
+    queryKey: ["checkout-return", orderId],
+    queryFn: async () => {
+      const result = await paymentService.confirmReturn(orderId);
+      if (result.outcome === "paid") await invalidateAfterPurchase(queryClient);
+      return result.outcome;
+    },
+    refetchInterval: ({ state }) =>
+      state.dataUpdateCount + state.errorUpdateCount <
+        PAID_ORDER_POLL_ATTEMPTS &&
+      state.error?.status !== 404 &&
+      (state.data === undefined || state.data === "pending")
+        ? PAID_ORDER_POLL_INTERVAL_MS
+        : false,
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+}
 
 export function useVerifyPayment() {
   const queryClient = useQueryClient();

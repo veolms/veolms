@@ -63,6 +63,11 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "support-ticket",
       caseSensitive: true,
     }),
+    // Back from a gateway's own payment page (PayGlocal).
+    route("payment/:orderId", "routes/payment/result.tsx", {
+      id: "payment-result",
+      caseSensitive: true,
+    }),
     // Certificates: the learner's own, and the public check by code at
     // /verify/<code> (the QR code on each PDF opens it; the PDF prints
     // <site>/verify). Each route renders its own page.

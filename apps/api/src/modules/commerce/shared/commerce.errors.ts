@@ -207,6 +207,13 @@ export const CommerceErrors = {
       "PAYMENT_SIGNATURE_INVALID",
       "Payment signature verification failed.",
     ),
+  PAYMENT_GATEWAY_UNAVAILABLE: () =>
+    new AppError(
+      503,
+      "PAYMENT_GATEWAY_UNAVAILABLE",
+      "Payments are not available right now. Please try again later.",
+    ),
+
   PAYMENT_AMOUNT_MISMATCH: () =>
     new AppError(
       400,

@@ -10,6 +10,7 @@ import { mapWithConcurrency } from "../../../lib/concurrency.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { settleExtraPaymentRefund } from "../payments/extra-payment-refund.service.ts";
 import { SURPLUS_CAPTURE_ERROR_CODE } from "../payments/surplus-payment.ts";
+import { gatewayRefundKey } from "../refunds/gateway-refund-key.ts";
 
 export interface RefundReconciliationWorkerOptions {
   database: Kysely<Database>;
@@ -49,6 +50,52 @@ export function createRefundReconciliationWorker({
   const outbox = createOutboxService();
 
   /**
+   * Looks for refunds whose answer was lost, at the gateways that can be
+   * asked for one by its key (PayGlocal, which reports no refunds). One that
+   * was made gets its gateway id here and is completed like any pending
+   * refund below. Returns those that could not be asked about.
+   */
+  async function confirmLostRefunds(
+    log: FastifyBaseLogger | undefined,
+  ): Promise<string[]> {
+    const providers = paymentGateways.all
+      .filter((gateway) => gateway.findRefund)
+      .map((gateway) => gateway.providerName);
+    const notAsked: string[] = [];
+    for (const refund of await refundRepo.listUnconfirmedRefunds(
+      database,
+      { providers, olderThanMinutes: staleAfterMinutes },
+      batchSize,
+    )) {
+      try {
+        const found =
+          refund.gateway_payment_id &&
+          (await paymentGateways.get(refund.gateway_provider)?.findRefund?.({
+            gatewayPaymentId: refund.gateway_payment_id,
+            idempotencyKey: gatewayRefundKey(refund),
+          }));
+        if (!found || found.status === "failed") continue;
+        await refundRepo.finalizePendingRefund(database, refund.id, {
+          gateway_refund_id: found.gatewayRefundId,
+          status: "pending",
+          updated_at: new Date(),
+        });
+        log?.warn(
+          { refundId: refund.id, gatewayRefundId: found.gatewayRefundId },
+          "Found a refund whose answer had been lost",
+        );
+      } catch (err) {
+        notAsked.push(refund.id);
+        log?.error(
+          { err, refundId: refund.id },
+          "Could not ask the gateway about an unconfirmed refund",
+        );
+      }
+    }
+    return notAsked;
+  }
+
+  /**
    * Polls the gateway for any refunds that have been pending for longer than
    * `staleAfterMinutes`. Updates the database status to match gateway truth.
    * Safe to call repeatedly — each update is conditional on current status.
@@ -59,15 +106,19 @@ export function createRefundReconciliationWorker({
     errors: number;
   }> {
     const log = logger?.child({ job: "refund-reconciliation-worker" });
+    await paymentGateways.ready?.();
 
     // Reservations with no gateway refund id cannot be reconciled below
     // (there is nothing to look up). After a day without a webhook claiming
     // them they are released so they stop blocking further refunds. Logged
     // at error level: someone should confirm in the gateway dashboard that
     // no refund was actually issued for them.
+    const notAsked = await confirmLostRefunds(log);
     const stranded = await refundRepo.failStrandedReservations(
       database,
       STRANDED_RESERVATION_HOURS,
+      undefined,
+      notAsked,
     );
     for (const reservation of stranded) {
       log?.error(

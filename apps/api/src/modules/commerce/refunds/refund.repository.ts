@@ -285,6 +285,8 @@ export async function failStrandedReservations(
   database: Executor,
   olderThanHours: number,
   limit = 100,
+  /** Reservations whose gateway could not be asked: left as they are. */
+  exceptIds: readonly string[] = [],
 ) {
   const cutoff = new Date(Date.now() - olderThanHours * 60 * 60 * 1000);
   return await database
@@ -297,12 +299,40 @@ export async function failStrandedReservations(
         .where("status", "=", "pending")
         .where("gateway_refund_id", "is", null)
         .where("created_at", "<", cutoff)
+        .$if(exceptIds.length > 0, (query) =>
+          query.where("id", "not in", [...exceptIds]),
+        )
         .orderBy("created_at", "asc")
         .limit(limit),
     )
     .where("status", "=", "pending")
     .where("gateway_refund_id", "is", null)
     .returning(["id", "order_id", "amount", "currency", "created_at"])
+    .execute();
+}
+
+/**
+ * Reservations of these gateways' payments that never got a gateway refund
+ * id: their refund may have been made, and its answer lost.
+ */
+export async function listUnconfirmedRefunds(
+  database: Executor,
+  input: { providers: readonly string[]; olderThanMinutes: number },
+  limit = 100,
+) {
+  if (input.providers.length === 0) return [];
+  const cutoff = new Date(Date.now() - input.olderThanMinutes * 60 * 1000);
+  return await database
+    .selectFrom("refunds")
+    .innerJoin("payments", "payments.id", "refunds.payment_id")
+    .selectAll("refunds")
+    .select(["payments.gateway_provider", "payments.gateway_payment_id"])
+    .where("refunds.status", "=", "pending")
+    .where("refunds.gateway_refund_id", "is", null)
+    .where("refunds.created_at", "<", cutoff)
+    .where("payments.gateway_provider", "in", [...input.providers])
+    .orderBy("refunds.created_at", "asc")
+    .limit(limit)
     .execute();
 }
 

@@ -36,13 +36,16 @@ export async function upsertCreatorPaymentConfig(
       updated_at: values.updated_at ?? new Date(),
     })
     .onConflict((oc) =>
-      oc.columns(["creator_id", "provider"]).doUpdateSet({
-        encrypted_key_id: values.encrypted_key_id,
-        encrypted_key_secret: values.encrypted_key_secret,
-        encrypted_webhook_secret: values.encrypted_webhook_secret ?? null,
-        is_active: values.is_active ?? true,
-        updated_at: new Date(),
-      }),
+      oc
+        .columns(["creator_id", "provider"])
+        .where("is_active", "=", true)
+        .doUpdateSet({
+          encrypted_key_id: values.encrypted_key_id,
+          encrypted_key_secret: values.encrypted_key_secret,
+          encrypted_webhook_secret: values.encrypted_webhook_secret ?? null,
+          is_active: values.is_active ?? true,
+          updated_at: new Date(),
+        }),
     )
     .returningAll()
     .executeTakeFirstOrThrow();

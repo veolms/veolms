@@ -24,6 +24,7 @@
     "@veolms/database": "workspace:*",
     "@veolms/storage": "workspace:*",
     "fastify": "5.12.8",
+    "jose": "^6.2.12",
     "kysely": "catalog:",
     "nodemailer": "^10.6.1",
     "zod": "catalog:"

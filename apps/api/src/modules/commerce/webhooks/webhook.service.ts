@@ -33,6 +33,7 @@ export function createWebhookService({
   ) {
     // A gateway that is not set up has no secret to check a delivery with;
     // it is answered as any delivery that is not signed.
+    await paymentGateways.ready?.();
     const paymentGateway = paymentGateways.get(provider);
     if (!paymentGateway || !rawBody) {
       throw CommerceErrors.WEBHOOK_SIGNATURE_INVALID();

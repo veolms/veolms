@@ -40,9 +40,10 @@ export type StopGatewayCheckout = () => void;
 
 /**
  * Opens the payment window of the gateway the server chose for this order
- * (by the buyer's country): Razorpay's or Cashfree's own window, or Dodo
- * Payments' hosted checkout over the page. Throws when the gateway's script cannot be loaded,
- * before anything is shown.
+ * (by the buyer's country): Razorpay's or Cashfree's own window, Dodo
+ * Payments' hosted checkout over the page, or PayGlocal's own page, which the
+ * buyer leaves this one for. Throws when the gateway's script cannot be
+ * loaded, before anything is shown.
  *
  * Each gateway's code (and Razorpay's stylesheet) is fetched here, on the
  * way to paying, and not with the pages that offer a purchase.
@@ -61,6 +62,10 @@ export async function openGatewayCheckout(
     case "cashfree": {
       const { openCashfreeCheckout } = await import("./cashfreeCheckout");
       return await openCashfreeCheckout(request, callbacks);
+    }
+    case "payglocal": {
+      const { openPayGlocalCheckout } = await import("./payglocalCheckout");
+      return await openPayGlocalCheckout(request, callbacks);
     }
     case "razorpay": {
       const { openRazorpayCheckout } = await import("./razorpayCheckout");

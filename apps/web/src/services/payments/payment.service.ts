@@ -1,6 +1,7 @@
 import type {
   CheckoutPreviewRequest,
   CheckoutPreviewResponse,
+  ConfirmCheckoutReturnResponse,
   CreateCheckoutOrderRequest,
   CreateCheckoutOrderResponse,
   ManualPaymentRequest,
@@ -23,6 +24,14 @@ export const paymentService = {
   releaseOrder: (orderId: string) =>
     api.post<ReleaseCheckoutOrderResponse>(
       `/checkout/orders/${encodeURIComponent(orderId)}/release`,
+    ),
+  /**
+   * The buyer is back from a gateway's own payment page: the server asks the
+   * gateway how it ended and settles the order by the answer.
+   */
+  confirmReturn: (orderId: string) =>
+    api.post<ConfirmCheckoutReturnResponse>(
+      `/checkout/orders/${encodeURIComponent(orderId)}/confirm`,
     ),
   verify: (input: VerifyPaymentRequest) =>
     api.post<VerifyPaymentResponse>("/payments/verify", input),

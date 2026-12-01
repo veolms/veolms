@@ -19,6 +19,7 @@ import { SettingsTabBar } from "../settings/SettingsTabBar";
 import { useSettingsTabShortcuts } from "../settings/useSettingsTabShortcuts";
 import { PlatformCertificatesTab } from "../certificates/designs/PlatformCertificatesTab";
 import { PlatformAiTab } from "./PlatformAiTab";
+import { PlatformPaymentsTab } from "./payments/PlatformPaymentsTab";
 import { PlatformAppearanceTab } from "./PlatformAppearanceTab";
 import { PlatformInvoiceTab } from "./PlatformInvoiceTab";
 import { PlatformLegalPagesTab } from "./legal-pages/PlatformLegalPagesTab";
@@ -86,6 +87,8 @@ const PlatformTabContent = memo(function PlatformTabContent({
       return <PlatformCertificatesTab setNotice={setNotice} />;
     case "legal":
       return <PlatformLegalPagesTab setNotice={setNotice} />;
+    case "payments":
+      return <PlatformPaymentsTab setNotice={setNotice} />;
     case "ai":
       return <PlatformAiTab setNotice={setNotice} />;
   }

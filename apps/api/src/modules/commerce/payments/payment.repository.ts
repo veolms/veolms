@@ -6,6 +6,7 @@ import type {
 } from "@veolms/database";
 import type { Executor } from "../shared/repository.types.ts";
 import { CHECKOUT_HAND_OUT_ATTEMPT_STATUS } from "../shared/open-orders.ts";
+import { SURPLUS_CAPTURE_ERROR_CODE } from "./surplus-payment.ts";
 
 export async function findPaymentById(database: Executor, paymentId: string) {
   return await database
@@ -20,7 +21,11 @@ export async function findPaymentById(database: Executor, paymentId: string) {
 // listPaymentsForOrders puts `refunded` and `processing` ahead of
 // `initiated`); the two are kept apart on purpose, because aligning them
 // would change which payment existing orders resolve to here.
-const paymentRankForOrder = sql`CASE WHEN status = 'captured' THEN 0 WHEN status = 'authorized' THEN 1 WHEN status = 'pending' THEN 2 WHEN status = 'initiated' THEN 3 ELSE 4 END`;
+//
+// An order tried more than once through a gateway whose orders are used
+// once (PayGlocal) has a row per try, and more than one can be captured:
+// the one that paid the order comes before one kept as extra money.
+const paymentRankForOrder = sql`CASE WHEN status = 'captured' AND error_code IS DISTINCT FROM ${SURPLUS_CAPTURE_ERROR_CODE} THEN -1 WHEN status = 'captured' THEN 0 WHEN status = 'authorized' THEN 1 WHEN status = 'pending' THEN 2 WHEN status = 'initiated' THEN 3 ELSE 4 END`;
 
 export async function findPaymentByOrderId(
   database: Executor,
@@ -79,6 +84,21 @@ export async function findPaymentByGatewayOrderId(
     .selectAll()
     .where("gateway_order_id", "=", gatewayOrderId)
     .executeTakeFirst();
+}
+
+/** Every payment tried for an order through a gateway, newest first. */
+export async function listGatewayPaymentsByOrderId(
+  database: Executor,
+  orderId: string,
+) {
+  return await database
+    .selectFrom("payments")
+    .selectAll()
+    .where("order_id", "=", orderId)
+    .where("gateway_provider", "not in", ["free", "manual"])
+    .where("amount", ">", 0)
+    .orderBy("created_at", "desc")
+    .execute();
 }
 
 export async function findPaymentByGatewayPaymentId(

@@ -704,6 +704,9 @@ importers:
       fastify:
         specifier: 5.12.8
         version: 5.12.8
+      jose:
+        specifier: ^6.2.12
+        version: 6.2.12
       kysely:
         specifier: 'catalog:'
         version: 0.29.6

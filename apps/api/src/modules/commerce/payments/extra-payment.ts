@@ -232,6 +232,18 @@ export function describeExtraCaptureForUnusableCoupon(
   );
 }
 
+/** For money captured in another sum or currency than its order asks for. */
+export function describeExtraCaptureForWrongAmount(
+  orderNumber: string,
+  expected: { amount: number; currency: string },
+  paid: { amount: number; currency: string },
+): string {
+  return (
+    `Captured by the gateway for order ${orderNumber} as ${paid.amount} ${paid.currency}, not ${expected.amount} ${expected.currency} (minor units). ` +
+    "Nothing was granted for it. Return this money from the gateway dashboard."
+  );
+}
+
 /** One order line, as the question "does the buyer have this?" needs it. */
 export interface SoldItem {
   item_type: string;

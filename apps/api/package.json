@@ -17,6 +17,7 @@
     "check:team-permissions": "node --env-file-if-exists=../../.env src/cli/check-team-permissions.ts",
     "check:deployment": "node --env-file-if-exists=../../.env src/cli/check-deployment.ts",
     "user:mfa-reset": "node --env-file-if-exists=../../.env src/cli/mfa-reset.ts",
+    "payglocal:sandbox": "node src/cli/payglocal-sandbox.ts",
     "encryption-key:rotate": "node --env-file-if-exists=../../.env src/cli/rotate-encryption-key.ts",
     "import:youtube": "node --env-file-if-exists=../../.env src/cli/import-youtube.ts",
     "import:course-manifest": "node --env-file-if-exists=../../.env src/cli/import-course-manifest.ts",

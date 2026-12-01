@@ -19,7 +19,8 @@ import {
 import { FLOW_ADMIN } from "./flow-fixtures.ts";
 
 const { createDatabase } = await import("@veolms/database");
-const { createServices } = await import("@veolms/services");
+const { createServices, withAcademyGateways } =
+  await import("@veolms/services");
 const { config } = await import("../../../src/config.ts");
 const { createApp } = await import("../../../src/app.ts");
 
@@ -138,7 +139,8 @@ export async function startFlowApp(
         return { status: "logged" as const };
       },
     },
-    paymentGateways: fakePaymentGateways(gateway),
+    // With what an academy connects itself, as the real ones are.
+    paymentGateways: withAcademyGateways(fakePaymentGateways(gateway)),
   };
   storage.install(services.storage);
   const app = await createApp({

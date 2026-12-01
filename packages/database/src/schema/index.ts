@@ -104,6 +104,7 @@ import type {
   AccessGrantTable,
   EnrollmentTable,
   CreatorPaymentConfigTable,
+  PaymentGatewayRoutingTable,
   RefundRequestTable,
   ManualPaymentRequestTable,
   CreditNoteTable,
@@ -288,6 +289,7 @@ export interface Database {
   access_grants: AccessGrantTable;
   enrollments: EnrollmentTable;
   creator_payment_configs: CreatorPaymentConfigTable;
+  payment_gateway_routing: PaymentGatewayRoutingTable;
   refund_requests: RefundRequestTable;
   manual_payment_requests: ManualPaymentRequestTable;
   credit_notes: CreditNoteTable;

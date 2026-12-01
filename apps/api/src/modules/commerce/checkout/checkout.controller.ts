@@ -100,10 +100,20 @@ export function createCheckoutController({
     );
   }
 
+  async function confirmCheckoutReturn(
+    request: FastifyRequest<{ Params: { orderId: string } }>,
+  ) {
+    return await service.confirmCheckoutReturn(
+      request.user!.id,
+      request.params.orderId,
+    );
+  }
+
   return {
     previewCheckout,
     getPricingRegion,
     createOrder,
     releaseCheckoutOrder,
+    confirmCheckoutReturn,
   };
 }

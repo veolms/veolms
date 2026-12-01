@@ -14,6 +14,7 @@ import {
   toClientGatewayError,
 } from "../shared/commerce.errors.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
+import { gatewayRefundKey } from "./gateway-refund-key.ts";
 import { outsideRefundId, refundChannelRefusal } from "./outside-refund.ts";
 import * as refundRepo from "./refund.repository.ts";
 import { toRefundContract } from "./refund.mapper.ts";
@@ -115,6 +116,9 @@ export function createRefundService({
     options: { initiatedBy?: "staff" | "student" } = {},
   ): Promise<Refund> {
     const { orderId, orderItemId, amount, reason, idempotencyKey } = request;
+    // Before anything is reserved: a gateway that cannot be read about now
+    // must not be taken for one that is not set up.
+    await paymentGateways.ready?.();
     const newRefundId = crypto.randomUUID();
     const outsideId = request.outsideRefund
       ? outsideRefundId(request.outsideRefund.reference)
@@ -356,12 +360,11 @@ export function createRefundService({
     //    after an ambiguous failure (timeout where the gateway did settle)
     //    hits the gateway's own dedupe instead of issuing a second refund.
     //    Hashed to stay within any header length limit.
-    const gatewayIdempotencyKey = idempotencyKey
-      ? crypto
-          .createHash("sha256")
-          .update(`refund:${order.id}:${idempotencyKey}`)
-          .digest("hex")
-      : refundId;
+    const gatewayIdempotencyKey = gatewayRefundKey({
+      id: refundId,
+      order_id: order.id,
+      idempotency_key: idempotencyKey ?? null,
+    });
     //
     //    An outside refund was already made by staff: there is nothing to
     //    send, and it is settled as soon as it is recorded.
@@ -403,7 +406,15 @@ export function createRefundService({
       // resolves to the original refund rather than a second one.
       // Both branches decide on the gateway's own status first; only what is
       // thrown to the caller is stripped of the provider's status and text.
-      if (idempotencyKey && !isDefinitiveGatewayRejection(err)) {
+      //
+      // Kept as well where the refund can be looked for later without the
+      // caller (findRefund): the reconciliation cycle does.
+      if (
+        (idempotencyKey ||
+          (!outsideId &&
+            paymentGateways.get(payment.gateway_provider)?.findRefund)) &&
+        !isDefinitiveGatewayRejection(err)
+      ) {
         throw toClientGatewayError(err);
       }
 

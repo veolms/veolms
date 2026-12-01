@@ -5,4 +5,5 @@ export * from "./order.ts";
 export * from "./order-filters.ts";
 export * from "./payment.ts";
 export * from "./pricing-region.ts";
+export * from "./payment-gateway-settings.ts";
 export * from "./refund.ts";

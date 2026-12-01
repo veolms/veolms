@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
 import {
   CHECKOUT_WINDOW_SECONDS,
+  SINGLE_USE_ORDER_PROVIDERS,
   type CheckoutPreviewRequest,
   type CheckoutPreviewResponse,
+  type ConfirmCheckoutReturnResponse,
   type CreateCheckoutOrderRequest,
   type CreateCheckoutOrderResponse,
   type PaymentGateway,
@@ -47,6 +49,8 @@ import {
   findGatewayCapture,
   gatewayOrderHasNoLivePayment,
 } from "../payments/captured-gateway-payment.ts";
+import { createGatewayPaymentCheck } from "../payments/gateway-payment-check.ts";
+import { recordSettlement } from "../payments/settlement.ts";
 import { createExtraPaymentRefundService } from "../payments/extra-payment-refund.service.ts";
 import { courseSaleState } from "../pricing/purchasable.ts";
 import { pricingAmountToMinorUnits } from "../shared/currency.ts";
@@ -87,6 +91,11 @@ export interface CheckoutService {
     userId: string,
     orderId: string,
   ): Promise<ReleaseCheckoutOrderResponse>;
+  /** The buyer is back from a gateway's own payment page. */
+  confirmCheckoutReturn(
+    userId: string,
+    orderId: string,
+  ): Promise<ConfirmCheckoutReturnResponse>;
 }
 
 /** What is known about where a checkout comes from. */
@@ -131,6 +140,12 @@ export function createCheckoutService({
   const extraPaymentRefunds = createExtraPaymentRefundService({
     database,
     paymentGateways,
+  });
+  const checkGatewayPayment = createGatewayPaymentCheck({
+    database,
+    paymentGateways,
+    reconciliation: reconciliationService,
+    extraPaymentRefunds,
   });
   /**
    * Generates a preview of checkout calculation with live item pricing and optional coupon.
@@ -366,7 +381,9 @@ export function createCheckoutService({
    * is asked first, and a captured payment is settled here, exactly once,
    * through the same path as the webhook and the recovery worker.
    *
-   * Returns true when the order was found paid for and has been delivered.
+   * Returns "paid" when the order was found paid for and has been
+   * delivered, and "ended" when this try at paying is over for good and the
+   * next one needs a new gateway order (see SINGLE_USE_ORDER_PROVIDERS).
    * A gateway that cannot be reached is no reason to refuse the checkout:
    * the order is then continued as before, and recovery settles it later.
    */
@@ -375,26 +392,64 @@ export function createCheckoutService({
     payment: NonNullable<
       Awaited<ReturnType<typeof paymentRepo.findPaymentByOrderId>>
     >,
-  ): Promise<boolean> {
-    if (existingOrder.status !== "pending") return false;
-    if (payment.status === "captured") return false;
+  ): Promise<"paid" | "ended" | "open"> {
+    if (existingOrder.status !== "pending") return "open";
+    if (payment.status === "captured") return "open";
+    await paymentGateways.ready?.();
     const paymentGateway = paymentGateways.get(payment.gateway_provider);
-    if (!paymentGateway) return false;
-    if (payment.amount === 0 || !payment.gateway_order_id) return false;
+    if (!paymentGateway) return "open";
+    if (payment.amount === 0 || !payment.gateway_order_id) return "open";
 
     let capture: Awaited<ReturnType<typeof findGatewayCapture>>;
     try {
       capture = await findGatewayCapture(paymentGateway, payment);
+      if (
+        capture.state === "unpaid" &&
+        SINGLE_USE_ORDER_PROVIDERS.has(payment.gateway_provider) &&
+        // An old one's page may no longer open, and nothing says so: past
+        // the time a payment window has, the next try gets a new one.
+        (payment.status === "failed" ||
+          isPastCheckoutWindow(payment.created_at) ||
+          (await gatewayOrderHasNoLivePayment(
+            paymentGateway,
+            payment.gateway_order_id,
+          )))
+      ) {
+        // It stays on record as the try it was; money that still arrives
+        // for it is found and settled as for any failed payment.
+        await paymentRepo.transitionPaymentStatus(
+          database,
+          payment.id,
+          "failed",
+          ["initiated", "processing"],
+          {
+            error_code: "PAYMENT_FAILED",
+            error_description: "The payment was not completed.",
+          },
+        );
+        return "ended";
+      }
     } catch {
-      return false;
+      return "open";
     }
-    if (capture.state !== "captured") return false;
+    if (capture.state !== "captured" && capture.state !== "mismatch") {
+      return "open";
+    }
 
     const result = await reconciliationService.finalizeSuccessfulPayment({
       paymentId: payment.id,
       gatewayPaymentId: capture.gatewayPaymentId,
       paymentMethod: capture.paymentMethod,
+      ...(capture.state === "mismatch"
+        ? { paidInstead: capture.paidInstead }
+        : {}),
     });
+    if (
+      result.outcome === "finalized" ||
+      result.outcome === "already_captured"
+    ) {
+      await recordSettlement(database, payment);
+    }
     // The capture found here is settled by the rule every capture is: money
     // for an order that is already paid, or for something the buyer already
     // has, is not a purchase. Nothing was granted for it and it goes back.
@@ -407,7 +462,7 @@ export function createCheckoutService({
       await assertStillPurchasable(existingOrder);
       throw CommerceErrors.ORDER_EXPIRED();
     }
-    return true;
+    return "paid";
   }
 
   /**
@@ -433,7 +488,10 @@ export function createCheckoutService({
     // Before its gateway order goes out again: the buyer may already have
     // paid for this order without our hearing of it. If so it is delivered
     // now and no checkout is opened.
-    if (payment && (await settleIfAlreadyCaptured(existingOrder, payment))) {
+    const settled = payment
+      ? await settleIfAlreadyCaptured(existingOrder, payment)
+      : "open";
+    if (settled === "paid") {
       return {
         order: { id: existingOrder.id, status: "paid" },
         gateway: null,
@@ -448,7 +506,7 @@ export function createCheckoutService({
       await assertStillPurchasable(existingOrder);
     }
 
-    if (payment) {
+    if (payment && settled !== "ended") {
       const isFreeOrder =
         payment.gateway_provider === "free" || payment.amount === 0;
 
@@ -481,7 +539,10 @@ export function createCheckoutService({
                 keyId: payment.gateway_key_id ?? undefined,
                 checkoutUrl: paymentGateways
                   .get(payment.gateway_provider)
-                  ?.checkoutUrl(payment.gateway_order_id),
+                  ?.checkoutUrl(
+                    payment.gateway_order_id,
+                    payment.gateway_key_id,
+                  ),
                 amount: payment.amount,
                 currency: payment.currency,
               },
@@ -518,6 +579,14 @@ export function createCheckoutService({
         currency: gatewayOrder.currency,
       },
     };
+  }
+
+  function isPastCheckoutWindow(startedAt: Date): boolean {
+    return (
+      new Date(startedAt).getTime() +
+        (CHECKOUT_WINDOW_SECONDS + CHECKOUT_WINDOW_GRACE_SECONDS) * 1000 <
+      Date.now()
+    );
   }
 
   /** What an order is for, as the buyer knows it. */
@@ -1062,6 +1131,7 @@ export function createCheckoutService({
       }
       // A gateway that is no longer set up cannot be asked: the order is
       // left as it is, as when the gateway cannot be reached.
+      await paymentGateways.ready?.();
       const paymentGateway = paymentGateways.get(payment.gateway_provider);
       let noLivePayment = false;
       try {
@@ -1123,9 +1193,83 @@ export function createCheckoutService({
     return result;
   }
 
+  /**
+   * The buyer is back from a gateway's own payment page (PayGlocal). That
+   * they came back says nothing about how it ended: the gateway is asked
+   * about every payment tried for the order, and the order is settled by
+   * its answers. One that was not paid is let go, as when a payment window
+   * is closed (releaseCheckoutOrder), so that paying again can start at
+   * once. "Not paid" is only said when the gateway says so of every one of
+   * them: not while one may still be paid, nor when it cannot be asked.
+   */
+  async function confirmCheckoutReturn(
+    userId: string,
+    orderId: string,
+  ): Promise<ConfirmCheckoutReturnResponse> {
+    const scope = { type: "user", id: userId } as const;
+    const order = await orderRepo.findOrderById(database, orderId, scope);
+    if (!order) throw CommerceErrors.ORDER_NOT_FOUND(orderId);
+
+    let mayStillBePaid = false;
+    let extra = false;
+    if (order.status !== "paid") {
+      await paymentGateways.ready?.();
+      for (const payment of await paymentRepo.listGatewayPaymentsByOrderId(
+        database,
+        orderId,
+      )) {
+        if (payment.status === "captured" || payment.status === "refunded") {
+          continue;
+        }
+        try {
+          const gateway = paymentGateways.get(payment.gateway_provider);
+          if (
+            !gateway ||
+            ((await checkGatewayPayment(payment)) === "open" &&
+              !(await gatewayOrderHasNoLivePayment(
+                gateway,
+                payment.gateway_order_id,
+              )))
+          ) {
+            mayStillBePaid = true;
+          }
+        } catch {
+          // Not known; the recovery cycle asks again.
+          mayStillBePaid = true;
+        }
+      }
+      // Read again: another path may have settled one meanwhile. Money taken
+      // for an order that is not paid is extra money.
+      extra = (
+        await paymentRepo.listGatewayPaymentsByOrderId(database, orderId)
+      ).some(
+        (payment) =>
+          payment.status === "captured" || payment.status === "refunded",
+      );
+    }
+
+    const current = await orderRepo.findOrderById(database, orderId, scope);
+    if (!current) throw CommerceErrors.ORDER_NOT_FOUND(orderId);
+    if (current.status === "paid") return { outcome: "paid" };
+    if (
+      current.status === "refunded" ||
+      current.status === "partially_refunded"
+    ) {
+      return { outcome: "refunded" };
+    }
+    if (extra) return { outcome: "not_accepted" };
+    if (mayStillBePaid) return { outcome: "pending" };
+    if (current.status === "pending") {
+      const { released } = await releaseCheckoutOrder(userId, orderId);
+      return { outcome: released ? "not_paid" : "pending" };
+    }
+    return { outcome: "not_paid" };
+  }
+
   return {
     previewCheckout,
     createOrder,
     releaseCheckoutOrder,
+    confirmCheckoutReturn,
   };
 }

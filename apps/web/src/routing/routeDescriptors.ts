@@ -491,6 +491,12 @@ export const routeDescriptors = {
     title: "Help and feedback",
     description: "A report or feedback and its conversation with the team.",
   },
+  "payment-result": {
+    kind: "shell",
+    page: "extension",
+    title: "Your payment",
+    description: "How your payment went.",
+  },
   certificates: {
     kind: "shell",
     page: "extension",

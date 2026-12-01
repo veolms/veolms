@@ -15,6 +15,7 @@ export type PlatformTab =
   | "appearance"
   | "security"
   | "general"
+  | "payments"
   | "invoice"
   | "certificates"
   | "legal"
@@ -62,6 +63,7 @@ export const PLATFORM_TABS: readonly PlatformTab[] = [
   "appearance",
   "security",
   "general",
+  "payments",
   "invoice",
   "certificates",
   "legal",

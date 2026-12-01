@@ -1,13 +1,15 @@
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import type { FastifyBaseLogger } from "fastify";
-import type { PaymentGateways } from "@veolms/contracts";
+import {
+  SINGLE_USE_ORDER_PROVIDERS,
+  type PaymentGateways,
+} from "@veolms/contracts";
 import type { AccessService } from "../../access/access.service.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import { createPaymentReconciliationService } from "../payments/payment-reconciliation.service.ts";
 import * as paymentRepo from "../payments/payment.repository.ts";
-import { findGatewayCapture } from "../payments/captured-gateway-payment.ts";
-import { reportDuplicatePurchases } from "../payments/duplicate-purchase.ts";
+import { createGatewayPaymentCheck } from "../payments/gateway-payment-check.ts";
 import { createExtraPaymentRefundService } from "../payments/extra-payment-refund.service.ts";
 import { mapWithConcurrency } from "../../../lib/concurrency.ts";
 import { config } from "../../../config.ts";
@@ -69,9 +71,6 @@ export function createPaymentRecoveryWorker({
     paymentGateways,
     logger,
   });
-  /** The gateways asked about: every one that is set up. */
-  const providers = paymentGateways.all.map((gateway) => gateway.providerName);
-
   async function recoverStalePayments(): Promise<{
     recovered: number;
     failed: number;
@@ -79,6 +78,15 @@ export function createPaymentRecoveryWorker({
     errors: number;
   }> {
     const log = logger?.child({ job: "payment-recovery-worker" });
+
+    // The gateways asked about: every one that is set up now.
+    await paymentGateways.ready?.();
+    const providers = paymentGateways.all.map(
+      (gateway) => gateway.providerName,
+    );
+    const singleUseProviders = providers.filter((provider) =>
+      SINGLE_USE_ORDER_PROVIDERS.has(provider),
+    );
 
     const staleMinuteCutoff = new Date(
       Date.now() - staleAfterMinutes * 60 * 1000,
@@ -90,89 +98,13 @@ export function createPaymentRecoveryWorker({
     let skipped = 0;
     let errors = 0;
 
-    type StalePayment = Awaited<ReturnType<typeof listRecent>>[number];
-
-    /**
-     * Asks the gateway about one payment and fulfils it if the money was
-     * captured. "open" means nothing was captured (yet).
-     */
-    async function reconcile(
-      payment: StalePayment,
-    ): Promise<"recovered" | "already-final" | "open"> {
-      // Listed by provider below, so its gateway is set up.
-      const paymentGateway = paymentGateways.get(payment.gateway_provider)!;
-      const capture = await findGatewayCapture(paymentGateway, payment);
-      if (capture.state === "unpaid") return "open";
-
-      if (capture.state === "paid-unidentified") {
-        log?.warn(
-          {
-            paymentId: payment.id,
-            gatewayOrderId: payment.gateway_order_id,
-          },
-          "Gateway order is paid but no captured payment found via API; deferring to webhook",
-        );
-        return "open";
-      }
-
-      const targetPaymentId = capture.gatewayPaymentId;
-      const paymentMethod = capture.paymentMethod;
-
-      const result = await reconciliation.finalizeSuccessfulPayment({
-        paymentId: payment.id,
-        gatewayPaymentId: targetPaymentId,
-        paymentMethod,
-      });
-
-      if (result.outcome === "finalized") {
-        log?.info(
-          { paymentId: payment.id, orderId: result.orderId },
-          "Payment recovered and fulfilled via gateway order verification",
-        );
-        if (result.orderId && result.userId) {
-          // See duplicate-purchase.ts: a recovered payment is often the one
-          // for an order the buyer had already replaced and paid again.
-          await reportDuplicatePurchases({
-            database,
-            log,
-            order: { id: result.orderId, userId: result.userId },
-            payment: {
-              id: payment.id,
-              gatewayPaymentId: targetPaymentId,
-              amount: payment.amount,
-              currency: payment.currency,
-            },
-          });
-        }
-        return "recovered";
-      }
-      if (result.autoRefundReserved) {
-        // The money was captured for an order that is already paid, or for
-        // something the buyer already has. It goes back to them.
-        log?.warn(
-          { paymentId: payment.id, orderId: result.orderId },
-          "Recovered payment is an extra payment; nothing granted, and it is being refunded automatically",
-        );
-        await extraPaymentRefunds.refundExtraPayment(payment.id);
-        return "already-final";
-      }
-      if (
-        result.outcome === "recorded_as_surplus" ||
-        result.outcome === "recorded_as_extra"
-      ) {
-        // Logged as an error on purpose: someone has to return this money.
-        log?.error(
-          { paymentId: payment.id, orderId: result.orderId },
-          "Recovered payment is an extra payment that is not refunded automatically; nothing granted. Refund it from the gateway dashboard",
-        );
-        return "already-final";
-      }
-      log?.info(
-        { paymentId: payment.id },
-        "Payment already finalized by another path",
-      );
-      return "already-final";
-    }
+    const reconcile = createGatewayPaymentCheck({
+      database,
+      paymentGateways,
+      reconciliation,
+      extraPaymentRefunds,
+      log,
+    });
 
     // --- 1. Payments still inside the recovery window ----------------------
     //
@@ -192,6 +124,28 @@ export function createPaymentRecoveryWorker({
     // usually pays it on the next try in the same window. If that capture's
     // webhook and the browser's confirmation were both lost, nothing ever
     // looked at the row again: money taken, nothing delivered.
+    //
+    // One of a gateway whose orders are used once (PayGlocal) is looked at
+    // whatever became of its order: the buyer may have paid on a later try,
+    // and a try that ended as declined can, rarely, still be completed.
+    //
+    // One of those that could not be asked about is stamped too. A try that
+    // was never opened may be unknown to its gateway for good, and a few
+    // dozen of them would otherwise be all this ever looked at.
+    const stamp = (payment: { id: string }) =>
+      database
+        .updateTable("payments")
+        .set({ updated_at: new Date() })
+        .where("id", "=", payment.id)
+        .where("status", "in", ["initiated", "processing", "failed"])
+        .execute();
+    const stampIfSingleUse = async (payment: {
+      id: string;
+      gateway_provider: string;
+    }) => {
+      if (!SINGLE_USE_ORDER_PROVIDERS.has(payment.gateway_provider)) return;
+      await stamp(payment).catch(() => undefined);
+    };
     function listRecent() {
       return database
         .selectFrom("payments")
@@ -214,6 +168,14 @@ export function createPaymentRecoveryWorker({
                   ]),
               ),
             ]),
+            ...(singleUseProviders.length > 0
+              ? [
+                  eb.and([
+                    eb("status", "=", "failed"),
+                    eb("gateway_provider", "in", singleUseProviders),
+                  ]),
+                ]
+              : []),
           ]),
         )
         .where("updated_at", "<", staleMinuteCutoff)
@@ -243,12 +205,7 @@ export function createPaymentRecoveryWorker({
         skipped++;
         if (outcome === "open") {
           // Mark as checked so the next tick moves on to other payments.
-          await database
-            .updateTable("payments")
-            .set({ updated_at: new Date() })
-            .where("id", "=", payment.id)
-            .where("status", "in", ["initiated", "processing", "failed"])
-            .execute();
+          await stamp(payment);
         }
       } catch (err: unknown) {
         log?.error(
@@ -256,6 +213,7 @@ export function createPaymentRecoveryWorker({
           "Error recovering stale payment",
         );
         errors++;
+        await stampIfSingleUse(payment);
       }
     });
 
@@ -273,7 +231,7 @@ export function createPaymentRecoveryWorker({
       .where("gateway_provider", "in", providers)
       .where("status", "in", ["initiated", "processing"])
       .where("created_at", "<=", maxAgeCutoff)
-      .orderBy("created_at", "asc")
+      .orderBy("updated_at", "asc")
       .limit(batchSize)
       .execute();
 
@@ -284,7 +242,7 @@ export function createPaymentRecoveryWorker({
           recovered++;
           return;
         }
-        if (outcome === "already-final") {
+        if (outcome !== "open") {
           skipped++;
           return;
         }
@@ -308,6 +266,7 @@ export function createPaymentRecoveryWorker({
           "Error on the final check of an aged-out payment",
         );
         errors++;
+        await stampIfSingleUse(payment);
       }
     });
 

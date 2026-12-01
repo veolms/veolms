@@ -159,6 +159,7 @@ export function createExtraPaymentRefundService({
   const log = logger?.child({ job: "extra-payment-refund" });
 
   async function send(paymentId: string): Promise<ExtraPaymentRefundOutcome> {
+    await paymentGateways.ready?.();
     const reservation = await refundRepo.findAutoRefundForPayment(
       database,
       paymentId,
@@ -331,6 +332,7 @@ export function createExtraPaymentRefundService({
       refused: 0,
       retry_later: 0,
     };
+    await paymentGateways.ready?.();
     const unsent = await refundRepo.listDueAutoRefunds(database, {
       now: new Date(),
       gatewayProviders: paymentGateways.all.map(

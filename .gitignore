@@ -28,3 +28,6 @@ tasks/
 # Browser tests (apps/web/tests/journeys): what the last run left
 apps/web/test-results/
 apps/web/playwright-report/
+
+# PayGlocal test credentials (docs/payglocal.md)
+.payglocal-sandbox/

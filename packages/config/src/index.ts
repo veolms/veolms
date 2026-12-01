@@ -978,7 +978,14 @@ const serverConfigSchema = z.object({
   CASHFREE_SECRET_KEY: z.string().optional(),
   CASHFREE_ENVIRONMENT: z.enum(["sandbox", "production"]).default("sandbox"),
 
-  // Which gateway a new checkout opens. PAYMENT_GATEWAY_BY_COUNTRY lists
+  // PayGlocal is connected in Platform → Payments, not here. These only
+  // change the addresses its API is called at (https://api.uat.payglocal.in
+  // for test credentials, https://api.prod.payglocal.in for live ones).
+  PAYGLOCAL_API_URL_TEST: z.url().optional(),
+  PAYGLOCAL_API_URL_LIVE: z.url().optional(),
+
+  // Which gateway a new checkout opens, where the academy has not chosen
+  // one itself (Platform → Payments). PAYMENT_GATEWAY_BY_COUNTRY lists
   // country:gateway pairs, ISO country codes, "*" for every other country:
   // by default buyers in India pay through Razorpay and everyone else
   // through Dodo Payments. A pair naming a gateway that is not set up is
