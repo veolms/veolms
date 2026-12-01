@@ -9,6 +9,12 @@ import workspaceStylesheet from "../styles/features/workspace.css?url";
  * order it links them. Kept apart from the route so that the shell can ask
  * for the same files ahead of a visit (see the Settings warm-up in
  * CoursesPage.tsx) without the two lists drifting apart.
+ *
+ * The page and its tabs import none of them where the route alone shows them:
+ * the page's own stylesheet was then the same file as one linked here, the
+ * build named the two alike in the browser but not in the page it had made,
+ * and React, finding another link than it expected, drew every settings
+ * page a second time over the first.
  */
 export const SETTINGS_ROUTE_STYLESHEETS = [
   settingsFoundationStylesheet,
@@ -17,10 +23,6 @@ export const SETTINGS_ROUTE_STYLESHEETS = [
   // Settings feature styles are linked in the route head so a direct refresh
   // starts with the active screen styled before the client route is hydrated.
   settingsProfileStylesheet,
-  // Linked here only. While the page's code imported it too, that code's own
-  // stylesheet was the same file, and the build named the two alike in the
-  // browser but not in the page it had made: React found another link than
-  // it expected and drew every settings page a second time.
   settingsLearningStylesheet,
 ] as const;
 
