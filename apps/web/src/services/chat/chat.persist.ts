@@ -35,6 +35,18 @@ const key = (userId: string, ...parts: string[]) =>
 
 let restoredFor: string | null = null;
 
+/** What is being put back was never changed: it is not saved again. */
+let puttingBack = false;
+
+function putBack(put: () => void) {
+  puttingBack = true;
+  try {
+    put();
+  } finally {
+    puttingBack = false;
+  }
+}
+
 /** Puts the kept copies in the query cache (never over fresher data). */
 export async function restoreChatCache(client: QueryClient, userId: string) {
   if (restoredFor === userId) return;
@@ -44,9 +56,11 @@ export async function restoreChatCache(client: QueryClient, userId: string) {
     chatCacheGet<string[]>(key(userId, "order")),
   ]);
   if (rooms && !client.getQueryData(chatKeys.rooms())) {
-    client.setQueryData(chatKeys.rooms(), rooms.value, {
-      updatedAt: rooms.savedAt,
-    });
+    putBack(() =>
+      client.setQueryData(chatKeys.rooms(), rooms.value, {
+        updatedAt: rooms.savedAt,
+      }),
+    );
   }
   const ids = (order ?? []).slice(0, KEPT_CHATS);
   const [threads, details] = await Promise.all([
@@ -57,20 +71,24 @@ export async function restoreChatCache(client: QueryClient, userId: string) {
       ids.map((id) => key(userId, "room", id)),
     ),
   ]);
-  ids.forEach((id, index) => {
-    const thread = threads[index];
-    if (thread && !client.getQueryData(chatKeys.messages(id))) {
-      client.setQueryData(chatKeys.messages(id), thread.value, {
-        updatedAt: thread.savedAt,
-      });
-    }
-    const detail = details[index];
-    if (detail && !client.getQueryData(chatKeys.room(id))) {
-      client.setQueryData(chatKeys.room(id), detail.value, {
-        updatedAt: detail.savedAt,
-      });
-    }
-  });
+  // Every page load used to save all of it right back, and in doing so to
+  // turn round the order of which chats were opened last.
+  putBack(() =>
+    ids.forEach((id, index) => {
+      const thread = threads[index];
+      if (thread && !client.getQueryData(chatKeys.messages(id))) {
+        client.setQueryData(chatKeys.messages(id), thread.value, {
+          updatedAt: thread.savedAt,
+        });
+      }
+      const detail = details[index];
+      if (detail && !client.getQueryData(chatKeys.room(id))) {
+        client.setQueryData(chatKeys.room(id), detail.value, {
+          updatedAt: detail.savedAt,
+        });
+      }
+    }),
+  );
 }
 
 /** The latest messages only: older ones load from the server on scroll. */
@@ -130,6 +148,7 @@ export function startChatCachePersistence(
   }
 
   const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (puttingBack) return;
     if (event.type !== "updated" || event.action.type !== "success") return;
     const queryKey = event.query.queryKey as readonly unknown[];
     if (queryKey[0] !== "chat") return;
