@@ -82,6 +82,18 @@ function playerPlaylistUrl(url: string, token: string): string {
   return withToken.toString();
 }
 
+/** A playlist as text, or null. The player's own request may reuse it. */
+async function fetchPlaylist(
+  url: string,
+  token: string,
+): Promise<string | null> {
+  const response = await fetch(playerPlaylistUrl(url, token), {
+    credentials: "omit",
+    signal: AbortSignal.timeout(PLAYLIST_LIMIT_MS),
+  });
+  return response.ok ? await response.text() : null;
+}
+
 async function planFiles(
   bootstrap: VideoPlaybackBootstrap,
   token: string,
@@ -106,8 +118,10 @@ async function planFiles(
     maxHeight: settings.abrRestrictions?.maxHeight,
     canPlayAudio,
   };
-  // Not inlined (a large manifest): nothing to plan from without fetching it.
-  const manifest = bootstrap.inlinedMasterManifest;
+  // Not inlined for every lesson (a large manifest, a video just encoded).
+  const manifest =
+    bootstrap.inlinedMasterManifest ??
+    (await fetchPlaylist(manifestUrl, token));
   if (!manifest) return [];
   const resolve = (base: string) => (file: string) =>
     new URL(file, base).toString();
@@ -117,12 +131,10 @@ async function planFiles(
   const variant = chooseHlsVariant(manifest, options);
   if (!variant) return [];
   const variantUrl = new URL(variant, manifestUrl).toString();
-  const response = await fetch(playerPlaylistUrl(variantUrl, token), {
-    credentials: "omit",
-    signal: AbortSignal.timeout(PLAYLIST_LIMIT_MS),
-  });
-  if (!response.ok) return [];
-  return planHlsWarm(await response.text(), options).map(resolve(variantUrl));
+  const playlist = await fetchPlaylist(variantUrl, token);
+  return playlist
+    ? planHlsWarm(playlist, options).map(resolve(variantUrl))
+    : [];
 }
 
 async function warm(
