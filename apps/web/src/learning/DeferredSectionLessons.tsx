@@ -3,8 +3,18 @@ import type { ReactNode, RefObject } from "react";
 
 /** Sections drawn in the very frame they open in, when they are in view. */
 const DRAWN_AT_ONCE = 3;
-/** After "Expand all": past the opening transition (learning.css), a margin. */
-const IDLE_START_MS = 900;
+/** How long nothing must have been touched before the rest is drawn. */
+const UNTOUCHED_MS = 1_500;
+/** Between two sections of the rest. */
+const REST_INTERVAL_MS = 250;
+/** What counts as touching the page. */
+const TOUCHES = [
+  "pointermove",
+  "pointerdown",
+  "wheel",
+  "keydown",
+  "scroll",
+] as const;
 
 interface Waiting {
   place: HTMLElement;
@@ -19,6 +29,7 @@ class WaitingSections {
   readonly #entries = new Map<Element, Waiting>();
   readonly #observer: IntersectionObserver;
   #idleTimer = 0;
+  #touchedAt = 0;
   /** How many were drawn at once in the commit that is going on. */
   #drawnNow = 0;
 
@@ -63,31 +74,42 @@ class WaitingSections {
     entry.draw();
   }
 
+  readonly #touched = () => {
+    this.#touchedAt = performance.now();
+  };
+
   /**
    * On a computer with room for it, the rest is drawn too, a section at a
-   * time whenever the page has nothing to do, so that the browser's own
-   * "find in page" finds every lesson of an open section. Not on a phone or
-   * a small machine, where what is in the page is what makes it slow.
+   * time while nothing is being touched, so that the browser's own "find in
+   * page" finds every lesson of an open section. Not on a phone or a small
+   * machine, where what is in the page is what makes it slow.
    */
   #drawRestWhenIdle() {
     if (this.#idleTimer || !hasRoomForAll()) return;
-    const next = () => {
+    this.#touched();
+    for (const type of TOUCHES) {
+      window.addEventListener(type, this.#touched, {
+        capture: true,
+        passive: true,
+      });
+    }
+    const step = () => {
       const [place] = this.#entries.keys();
       if (!place) {
         this.#idleTimer = 0;
+        for (const type of TOUCHES) {
+          window.removeEventListener(type, this.#touched, true);
+        }
         return;
       }
-      this.#draw(place);
-      this.#idleTimer = window.setTimeout(wait, 60);
+      const untouchedFor = performance.now() - this.#touchedAt;
+      if (untouchedFor >= UNTOUCHED_MS && !document.hidden) this.#draw(place);
+      this.#idleTimer = window.setTimeout(
+        step,
+        Math.max(REST_INTERVAL_MS, UNTOUCHED_MS - untouchedFor),
+      );
     };
-    const wait = () => {
-      if (typeof window.requestIdleCallback === "function") {
-        window.requestIdleCallback(next);
-      } else {
-        this.#idleTimer = window.setTimeout(next, 120);
-      }
-    };
-    this.#idleTimer = window.setTimeout(wait, IDLE_START_MS);
+    this.#idleTimer = window.setTimeout(step, UNTOUCHED_MS);
   }
 }
 
