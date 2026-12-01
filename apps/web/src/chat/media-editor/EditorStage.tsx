@@ -16,7 +16,6 @@ import {
   scaleBox,
   scaleOf,
   strokeTouches,
-  thinPoints,
   determinant,
   turnBox,
   viewAngle,
@@ -514,7 +513,7 @@ export function EditorStage({
     if (current.kind === "stroke") {
       const layer = {
         ...current.layer,
-        points: thinPoints([...current.layer.points], 0.35 / fit),
+        points: [...current.layer.points],
       };
       gesture.current = null;
       show(null);

@@ -96,7 +96,7 @@ export function VideoTrimBar({
   /** Seconds. */
   duration: number;
   edits: VideoEdits;
-  /** Why it can't be trimmed here (no video encoder), if so. */
+  /** Why it can't be trimmed, if so ("" while that isn't known yet). */
   disabledReason: string | null;
   onCommit: (
     next: (edits: VideoEdits) => VideoEdits,
@@ -126,15 +126,15 @@ export function VideoTrimBar({
     };
     return {
       role: "slider",
-      tabIndex: disabledReason ? -1 : 0,
+      tabIndex: disabledReason === null ? 0 : -1,
       "aria-label": which === "start" ? "Start of the clip" : "End of the clip",
       "aria-valuemin": 0,
       "aria-valuemax": Math.round(duration * 10) / 10,
       "aria-valuenow": Math.round(at * 10) / 10,
       "aria-valuetext": formatDuration(at * 1000),
-      "aria-disabled": disabledReason ? true : undefined,
+      "aria-disabled": disabledReason === null ? undefined : true,
       onPointerDown: (event: PointerEvent) => {
-        if (disabledReason || event.button !== 0) return;
+        if (disabledReason !== null || event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
       },
@@ -145,7 +145,7 @@ export function VideoTrimBar({
       onPointerUp: onSeal,
       onPointerCancel: onSeal,
       onKeyDown: (event: KeyboardEvent) => {
-        if (disabledReason) return;
+        if (disabledReason !== null) return;
         const step = event.shiftKey ? 1 : 0.1;
         const way =
           event.key === "ArrowLeft" || event.key === "ArrowDown"
@@ -171,7 +171,7 @@ export function VideoTrimBar({
         ref={barRef}
         className={cn(
           "relative mx-3 h-12 touch-none rounded-lg bg-(--chat-in) select-none",
-          disabledReason && "opacity-50",
+          disabledReason !== null && "opacity-50",
         )}
       >
         <div
@@ -221,7 +221,7 @@ export function VideoTrimBar({
         className="m-0 text-center text-[0.78rem] text-(--muted) tabular-nums"
         aria-live="polite"
       >
-        {disabledReason ??
+        {disabledReason ||
           (trimmed
             ? `${formatDuration(start * 1000)} – ${formatDuration(end * 1000)} · ${formatDuration(length * 1000)} will be sent`
             : `${formatDuration(duration * 1000)} · drag the ends to trim`)}

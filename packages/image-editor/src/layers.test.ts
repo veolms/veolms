@@ -18,7 +18,7 @@ import {
 import { apply, IDENTITY, scaleOf } from "./matrix.ts";
 import { blurBlock, coveredBox, outputMatrix } from "./render.ts";
 import { traceShape } from "./shapes.ts";
-import { addPoint, strokeTouches, thinPoints, tracePoints } from "./stroke.ts";
+import { addPoint, strokeTouches, tracePoints } from "./stroke.ts";
 import { breakLines, readableOn, textBox } from "./text.ts";
 import {
   NO_EDITS,
@@ -177,14 +177,30 @@ await test("the eraser touches a line by its edge, not only its middle", () => {
   assert.ok(strokeTouches(stroke([5, 5]), { x: 8, y: 5 }, 1));
 });
 
-await test("a line is thinned without moving it", () => {
+await test("a sharp corner stays sharp: the line passes by it", () => {
+  // Down and then across, a point every 2 pixels, as a finger draws an L.
   const points: number[] = [];
-  for (let x = 0; x <= 100; x += 1) points.push(x, x === 50 ? 20 : 0);
-  const thin = thinPoints(points, 0.5);
-  assert.ok(thin.length < 20);
-  assert.deepEqual(thin.slice(0, 2), [0, 0]);
-  assert.deepEqual(thin.slice(-2), [100, 0]);
-  assert.ok(thin.includes(20));
+  for (let y = 0; y <= 40; y += 2) points.push(0, y);
+  for (let x = 2; x <= 40; x += 2) points.push(x, 40);
+  let nearest = Number.POSITIVE_INFINITY;
+  let from = { x: 0, y: 0 };
+  const pass = (x: number, y: number) => {
+    nearest = Math.min(nearest, Math.hypot(x, y - 40));
+    from = { x, y };
+  };
+  tracePoints(
+    {
+      moveTo: pass,
+      lineTo: pass,
+      quadraticCurveTo: (cx, cy, x, y) => {
+        // The curve's middle.
+        pass(from.x / 4 + cx / 2 + x / 4, from.y / 4 + cy / 2 + y / 4);
+        pass(x, y);
+      },
+    },
+    points,
+  );
+  assert.ok(nearest < 1.5, `${nearest} from the corner`);
 });
 
 await test("points closer than the minimum are left out", () => {

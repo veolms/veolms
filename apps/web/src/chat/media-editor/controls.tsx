@@ -5,6 +5,7 @@ import { createContext, useContext, type ReactNode } from "react";
 
 import { AppSlider } from "../../AppSlider";
 import { cn } from "../../lib/utils";
+import { useShortcutPlatform } from "../../useShortcutPlatform";
 import { chatIconButton } from "../ChatControls";
 import { COLOURS, SIZE_NAMES } from "./editorTools";
 
@@ -24,18 +25,23 @@ export function ToolButton({
   children,
 }: {
   label: string;
-  /** Shown with the label on hover. */
+  /** Shown with the label on hover ("Mod": Ctrl, or ⌘ on a Mac). */
   shortcut?: string;
   pressed?: boolean;
   disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
+  const mac = useShortcutPlatform() === "mac";
   return (
     <button
       type="button"
       aria-label={label}
-      title={shortcut ? `${label} (${shortcut})` : label}
+      title={
+        shortcut
+          ? `${label} (${shortcut.replace("Mod+", mac ? "⌘" : "Ctrl+")})`
+          : label
+      }
       aria-pressed={pressed}
       disabled={disabled}
       // A text being typed keeps the caret (and a phone its keyboard).

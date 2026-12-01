@@ -98,7 +98,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
     <>
       <ToolButton
         label="Undo"
-        shortcut="Ctrl+Z"
+        shortcut="Mod+Z"
         disabled={!props.canUndo}
         onClick={props.onUndo}
       >
@@ -106,7 +106,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
       </ToolButton>
       <ToolButton
         label="Redo"
-        shortcut="Ctrl+Y"
+        shortcut="Mod+Y"
         disabled={!props.canRedo}
         onClick={props.onRedo}
       >

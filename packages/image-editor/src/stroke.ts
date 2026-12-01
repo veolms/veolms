@@ -1,4 +1,4 @@
-/** Drawn lines: smoothed as they are drawn, thinned when they are done. */
+/** Drawn lines: smoothed between the points the finger passed. */
 import type { Point, StrokeLayer } from "./types.ts";
 
 type PathTarget = Pick<
@@ -64,44 +64,6 @@ export function distanceToSegment(
       ? 0
       : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length));
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-/** Points that make no visible difference dropped (Ramer, Douglas, Peucker). */
-export function thinPoints(points: number[], tolerance: number): number[] {
-  const count = points.length / 2;
-  if (count <= 2) return points;
-  const keep = new Uint8Array(count);
-  keep[0] = 1;
-  keep[count - 1] = 1;
-  const parts: [number, number][] = [[0, count - 1]];
-  while (parts.length > 0) {
-    const [from, to] = parts.pop()!;
-    let worst = 0;
-    let index = -1;
-    for (let i = from + 1; i < to; i += 1) {
-      const far = distanceToSegment(
-        points[i * 2]!,
-        points[i * 2 + 1]!,
-        points[from * 2]!,
-        points[from * 2 + 1]!,
-        points[to * 2]!,
-        points[to * 2 + 1]!,
-      );
-      if (far > worst) {
-        worst = far;
-        index = i;
-      }
-    }
-    if (index >= 0 && worst > tolerance) {
-      keep[index] = 1;
-      parts.push([from, index], [index, to]);
-    }
-  }
-  const out: number[] = [];
-  for (let i = 0; i < count; i += 1) {
-    if (keep[i]) out.push(points[i * 2]!, points[i * 2 + 1]!);
-  }
-  return out;
 }
 
 /** Whether the eraser (a circle of `radius` at `at`) touches the line. */

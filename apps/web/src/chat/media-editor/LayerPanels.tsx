@@ -82,7 +82,7 @@ export interface LayerActions {
 function LayerButtons({ onDelete, onDuplicate, onRaise }: LayerActions) {
   return (
     <>
-      <ToolButton label="Duplicate" shortcut="Ctrl+D" onClick={onDuplicate}>
+      <ToolButton label="Duplicate" shortcut="Mod+D" onClick={onDuplicate}>
         <CopySimple size={20} />
       </ToolButton>
       <ToolButton label="Bring to front" onClick={onRaise}>

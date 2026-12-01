@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { OutgoingFile } from "../../services/chat";
 import { ChatVideoFrame } from "../ChatVideoFrame";
 import { ToolButton } from "./controls";
-import { canEditVideos } from "./videoEdits";
+import { videoAbilities, type VideoAbilities } from "./videoEdits";
 import { VideoTrimBar } from "./VideoTrimBar";
 
 /** A picked video: the player, its trim and whether its sound is sent. */
@@ -33,17 +33,17 @@ export function VideoStage({
   const rangeRef = useRef(range);
   rangeRef.current = range;
 
-  // Whether this browser can cut a video at all.
-  const [able, setAble] = useState<boolean | null>(null);
+  // What this browser can do to this video.
+  const [able, setAble] = useState<VideoAbilities | null>(null);
   useEffect(() => {
     let live = true;
-    void canEditVideos().then((answer) => {
+    void videoAbilities(file.file).then((answer) => {
       if (live) setAble(answer);
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [file.file]);
 
   // The preview is silent when the sound isn't sent.
   useEffect(() => {
@@ -89,7 +89,7 @@ export function VideoStage({
           <ToolButton
             label={edits.muted ? "Send with sound" : "Send without sound"}
             pressed={edits.muted}
-            disabled={able === false}
+            disabled={!able?.mute}
             onClick={() => onCommit((now) => ({ ...now, muted: !now.muted }))}
           >
             {edits.muted ? (
@@ -103,9 +103,11 @@ export function VideoStage({
             duration={duration}
             edits={edits}
             disabledReason={
-              able === false
-                ? "This browser can’t trim videos. The whole video is sent."
-                : null
+              able === null
+                ? ""
+                : able.trim
+                  ? null
+                  : "This video can’t be trimmed in this browser. All of it is sent."
             }
             onCommit={onCommit}
             onSeal={onSeal}
