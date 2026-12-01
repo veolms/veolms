@@ -109,11 +109,30 @@ export function getDiscussionAttachmentDisposition(
     /['()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  const isInlineMedia =
-    mimeType.startsWith("image/") || mimeType.startsWith("video/");
+  const isInlineMedia = isShownInline(mimeType);
   const dispositionType = isInlineMedia ? "inline" : "attachment";
   return `${dispositionType}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
 }
+
+/**
+ * Shown in the page: pictures a browser only paints, and videos. Never by
+ * the word "image" alone: an SVG is an image and a document with scripts.
+ */
+export function isShownInline(mimeType: string): boolean {
+  const type = mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return (
+    /^image\/(?:avif|gif|jpeg|png|webp)$/u.test(type) ||
+    type.startsWith("video/")
+  );
+}
+
+/**
+ * Sent with every stored upload: opened as a page of its own on the API's
+ * address, a file runs no script and loads nothing. Inside a page (a
+ * picture, a video) it changes nothing.
+ */
+export const UPLOAD_CONTENT_SECURITY_POLICY =
+  "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
 const SAFE_FILE_NAME = /^[0-9a-f-]{36}\.[A-Za-z0-9]{1,16}$/i;
 

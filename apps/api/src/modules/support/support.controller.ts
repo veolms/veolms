@@ -10,7 +10,10 @@ import type {
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { httpError } from "../../lib/errors.ts";
-import { getDiscussionAttachmentDisposition } from "../discussion-uploads/index.ts";
+import {
+  getDiscussionAttachmentDisposition,
+  UPLOAD_CONTENT_SECURITY_POLICY,
+} from "../discussion-uploads/index.ts";
 import type { SupportService } from "./support.service.ts";
 
 type TicketParams = {
@@ -167,6 +170,7 @@ export function createSupportController({
           getDiscussionAttachmentDisposition(file.mimeType, file.fileName),
         )
         .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", UPLOAD_CONTENT_SECURITY_POLICY)
         // Never kept by the browser: access is checked on every request.
         .header("Cache-Control", "private, no-store")
         .send(file.stream)

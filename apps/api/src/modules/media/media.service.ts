@@ -241,8 +241,35 @@ function isNoSuchUploadError(error: unknown): boolean {
   );
 }
 
+/**
+ * Endings an uploaded file's address never has, public or not. A delivery
+ * layer may treat an address by its ending: a streaming manifest's ending
+ * can make it open to everyone, a page's or a script's can make a browser
+ * run it. An upload's name is whatever its uploader typed.
+ */
+const UNSAFE_UPLOAD_EXTENSIONS: ReadonlySet<string> = new Set([
+  "m3u8",
+  "mpd",
+  "htm",
+  "html",
+  "shtml",
+  "xhtml",
+  "xht",
+  "svg",
+  "svgz",
+  "xml",
+  "xsl",
+  "xslt",
+  "js",
+  "mjs",
+  "cjs",
+  "css",
+  "wasm",
+  "swf",
+]);
+
 /** The object key a newly presigned upload will be written to. */
-function resolveUploadStorageKey(
+export function resolveUploadStorageKey(
   ownerId: string,
   payload: PresignMediaRequest,
   mediaId: string,
@@ -256,11 +283,17 @@ function resolveUploadStorageKey(
     : "";
   const isPublic = payload.visibility === "public";
   const visibilityPrefix = isPublic ? "public" : "protected";
-  const imageExtension = isPublic
+  const namedImageExtension = isPublic
     ? resolvePublicImageExtension(payload.filename, payload.contentType)
     : resolveImageExtension(payload.filename, payload.contentType);
+  const imageExtension = UNSAFE_UPLOAD_EXTENSIONS.has(namedImageExtension)
+    ? "bin"
+    : namedImageExtension;
   const fileExtension =
-    isPublic && !(ext && PUBLIC_VIDEO_EXTENSIONS.has(ext)) ? "" : ext;
+    (isPublic && !(ext && PUBLIC_VIDEO_EXTENSIONS.has(ext))) ||
+    (ext && UNSAFE_UPLOAD_EXTENSIONS.has(ext))
+      ? ""
+      : ext;
 
   return payload.type === "image"
     ? `${visibilityPrefix}/thumbnails/${mediaId}/original.${imageExtension}`

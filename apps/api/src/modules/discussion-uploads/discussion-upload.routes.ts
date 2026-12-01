@@ -25,6 +25,7 @@ import { createThreadsRepository } from "../learning/discussions/threads/threads
 import {
   createDiscussionUploadStore,
   getDiscussionAttachmentDisposition,
+  UPLOAD_CONTENT_SECURITY_POLICY,
 } from "./discussion-upload.storage.ts";
 
 const fileNameSchema = z.string().regex(/^[0-9a-f-]{36}\.[A-Za-z0-9]{1,16}$/i);
@@ -231,19 +232,24 @@ const discussionUploadRoutes: RoutePlugin = async (app, options) => {
         throw notFound();
       }
 
-      return (reply as FastifyReply)
-        .header("Content-Type", file.mimeType)
-        .header("Content-Length", file.size)
-        .header(
-          "Content-Disposition",
-          getDiscussionAttachmentDisposition(
-            file.mimeType,
-            attachment.fileName,
-          ),
-        )
-        .header("X-Content-Type-Options", "nosniff")
-        .header("Cache-Control", "no-store")
-        .send(file.stream);
+      return (
+        (reply as FastifyReply)
+          .header("Content-Type", file.mimeType)
+          .header("Content-Length", file.size)
+          .header(
+            "Content-Disposition",
+            getDiscussionAttachmentDisposition(
+              file.mimeType,
+              attachment.fileName,
+            ),
+          )
+          .header("X-Content-Type-Options", "nosniff")
+          // The type is the one storage holds, which whoever uploaded the
+          // file chose: whatever it is, it is never run as a page here.
+          .header("Content-Security-Policy", UPLOAD_CONTENT_SECURITY_POLICY)
+          .header("Cache-Control", "no-store")
+          .send(file.stream)
+      );
     },
   );
 };

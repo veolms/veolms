@@ -26,9 +26,15 @@ test("with no hooks there is one scope, and a job runs once with the whole limit
   assert.deepEqual(results, [10]);
   const scope = captureBackgroundScope();
   assert.equal(scope.key, "");
-  assert.equal(scope.run(() => 7), 7);
+  assert.equal(
+    scope.run(() => 7),
+    7,
+  );
   assert.equal(await scope.isOpen(), true);
-  assert.equal(runDetached(() => 3), 3);
+  assert.equal(
+    runDetached(() => 3),
+    3,
+  );
 });
 
 test("a job runs once inside each scope, with an equal share of its limit", async () => {
@@ -187,8 +193,7 @@ test("every timer and LISTEN handler goes through the background helpers, or is 
     "These files have a timer or a LISTEN handler and do not use the helpers of background-work.ts. Use them, or add the file to NO_DATABASE_BEHIND_ITS_TIMER with the reason.",
   );
   const gone = Object.keys(NO_DATABASE_BEHIND_ITS_TIMER).filter(
-    (name) =>
-      !withTimers.has(name) && name !== "packages/config/src/index.ts",
+    (name) => !withTimers.has(name) && name !== "packages/config/src/index.ts",
   );
   assert.deepEqual(gone, [], "Listed, but no longer has a timer: remove it.");
 });
