@@ -538,9 +538,14 @@ export async function updateUserPhoneNumber(
   );
 }
 
+/**
+ * Confirms `email` on the account, only while it is still the account's
+ * address: the code proved this one, and staff may have replaced it since.
+ */
 export async function markUserEmailVerified(
   database: Executor,
   userId: string,
+  email: string,
   verifiedAt: Date,
 ) {
   return database
@@ -550,6 +555,7 @@ export async function markUserEmailVerified(
       updated_at: new Date(),
     })
     .where("id", "=", userId)
+    .where("email", "=", email)
     .where("is_deleted", "=", false)
     .returning("id")
     .executeTakeFirst();

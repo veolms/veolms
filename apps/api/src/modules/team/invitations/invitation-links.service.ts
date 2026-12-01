@@ -179,7 +179,11 @@ export function createSignInClaim(
     user: { id: string; email: string },
   ): Promise<number> => {
     try {
-      return await links.claimPendingTeamAccess(database, user);
+      const claimed = await links.claimPendingTeamAccess(database, user);
+      // The person's other sessions were cached with their old roles (and,
+      // joining the team, as needing no second step): read afresh.
+      if (claimed > 0) evictCachedUserSessions(user.id);
+      return claimed;
     } catch (error) {
       log.error(
         { err: error, userId: user.id },
