@@ -25,6 +25,7 @@ import {
 } from "../workspaceConstants";
 import { safeResumeVideo } from "../workspaceDom";
 import { getVideoPlaybackBootstrap } from "../../videoPlaybackBootstrap";
+import { noteLessonSwitch } from "../../../lib/scheduleWarmUp";
 import type { CoursePlayerView } from "../../coursePlayerNavigation";
 
 /**
@@ -249,6 +250,9 @@ export function useLessonNavigation({
       // has rendered for the new lesson (0.3-0.75 s later on production);
       // the player's own request for it shares this one.
       if (courseSlug && !isTargetDedicatedQuiz && view !== "quiz") {
+        // Only a video has a first frame to wait for (a reading shows its
+        // discussions as before).
+        if ((targetLesson?.[5] ?? "video") === "video") noteLessonSwitch();
         void getVideoPlaybackBootstrap({ courseSlug, lessonNumber }).catch(
           () => undefined,
         );

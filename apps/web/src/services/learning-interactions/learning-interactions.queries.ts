@@ -19,6 +19,7 @@ import type {
   PublicPopularDiscussionsResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
+import { afterLessonSwitch } from "../../lib/scheduleWarmUp";
 import { learningInteractionKeys } from "./learning-interactions.keys";
 import { learningInteractionsService } from "./learning-interactions.service";
 import { interactionCreationCoordinator } from "./interaction-creation-coordinator";
@@ -99,6 +100,7 @@ async function fetchLessonInteractionCounts(
   courseId: string,
   lessonId: string,
 ): Promise<LessonInteractionCounts> {
+  await afterLessonSwitch();
   const response: LessonDiscussionCountsResponse =
     await learningInteractionsService.getLessonInteractionCounts(
       courseId,
@@ -759,12 +761,19 @@ export function useLessonDiscussions(
     string | null
   >({
     queryKey,
-    queryFn: ({ pageParam }) =>
-      learningInteractionsService.listLessonDiscussions(courseId, lessonId, {
-        ...query,
-        limit: 20,
-        ...(pageParam ? { cursor: pageParam } : {}),
-      } as ListLessonDiscussionsQuery),
+    queryFn: async ({ pageParam }) => {
+      // A lesson just picked in the player shows its video first.
+      if (pageParam === null) await afterLessonSwitch();
+      return learningInteractionsService.listLessonDiscussions(
+        courseId,
+        lessonId,
+        {
+          ...query,
+          limit: 20,
+          ...(pageParam ? { cursor: pageParam } : {}),
+        } as ListLessonDiscussionsQuery,
+      );
+    },
     initialPageParam: null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: options?.enabled ?? Boolean(courseId && lessonId),
