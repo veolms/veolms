@@ -56,6 +56,7 @@ import {
   presentWorkshopPublic,
   presentWorkshopPublicListItem,
 } from "./workshops.presenter.ts";
+import { csvCell } from "../commerce/orders/orders-csv.ts";
 import * as repository from "./workshops.repository.ts";
 import { createRegistration } from "./workshop-orders.ts";
 import type { WorkshopCourseLessons } from "./workshop-course-lessons.ts";
@@ -1084,12 +1085,9 @@ export function createWorkshopsService({
       repository.listRegistrants(database, workshopId),
       repository.listSessions(database, workshopId),
     ]);
-    const cell = (value: string | null | undefined): string => {
-      const text = value ?? "";
-      return /[",\r\n]/.test(text)
-        ? '"' + text.replace(/"/g, '""') + '"'
-        : text;
-    };
+    // A registrant chooses their own name: a cell a spreadsheet would run
+    // as a formula is written as text (see orders-csv.ts).
+    const cell = csvCell;
     const sourceLabel = {
       free: "Free",
       order: "Paid",

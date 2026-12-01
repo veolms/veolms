@@ -37,6 +37,10 @@ export const canReceiveMarketing = () => sql`
   ${scopeRowCondition("u")}
   and u.is_deleted = false
   and u.email is not null
+  -- Only an address its owner has confirmed (a sign-in code, Google). Staff
+  -- can add people by address, one by one or a list at a time: without this
+  -- an academy could have marketing email sent to any list of strangers.
+  and u.email_verified_at is not null
   and not exists (
     select 1 from email_suppressions s where s.email = lower(u.email)
   )
