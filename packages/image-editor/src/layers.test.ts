@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { viewMatrix } from "./frame.ts";
+import { outputSize, viewMatrix } from "./frame.ts";
 import {
   addLayer,
   boxBetween,
@@ -15,8 +15,8 @@ import {
   scaleBox,
   tidyAngle,
 } from "./layers.ts";
-import { apply, IDENTITY } from "./matrix.ts";
-import { blurBlock, coveredBox } from "./render.ts";
+import { apply, IDENTITY, scaleOf } from "./matrix.ts";
+import { blurBlock, coveredBox, outputMatrix } from "./render.ts";
 import { traceShape } from "./shapes.ts";
 import { addPoint, strokeTouches, thinPoints, tracePoints } from "./stroke.ts";
 import { breakLines, readableOn, textBox } from "./text.ts";
@@ -25,6 +25,7 @@ import {
   NO_FRAME,
   SHAPE_KINDS,
   type BlurLayer,
+  type Frame,
   type StrokeLayer,
   type TextLayer,
 } from "./types.ts";
@@ -290,4 +291,25 @@ await test("a blur looks alike at any size and is never too fine to hide", () =>
   assert.ok(blurBlock(0, 1000) >= 8);
   assert.ok(blurBlock(100, 1000) > blurBlock(20, 1000));
   assert.ok(blurBlock(0, 100) >= 4);
+});
+
+await test("cropping after blurring does not make the blur finer", () => {
+  // Counted on the picture itself: 20 squares along a blurred number stay 20.
+  const source = { width: 4000, height: 3000 };
+  const squares = (frame: Frame) => {
+    const matrix = outputMatrix(
+      source,
+      { ...NO_EDITS, frame },
+      outputSize(source, frame, 1600).width,
+    );
+    const block = blurBlock(
+      50,
+      Math.max(source.width, source.height) * scaleOf(matrix),
+    );
+    return block / scaleOf(matrix);
+  };
+  near(
+    squares(NO_FRAME),
+    squares({ ...NO_FRAME, crop: { x: 0, y: 0, width: 400, height: 300 } }),
+  );
 });

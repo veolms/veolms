@@ -18,7 +18,7 @@ import type { OutgoingFile } from "../services/chat/chat.outbox";
 
 export type SendQuality = "standard" | "hd";
 
-const PHOTO = {
+export const PHOTO_QUALITY = {
   standard: { edge: 1600, webp: 0.75, jpeg: 0.78 },
   hd: { edge: 4096, webp: 0.9, jpeg: 0.92 },
 } as const;
@@ -107,6 +107,29 @@ function looksBlank(canvas: HTMLCanvasElement): boolean {
   return true;
 }
 
+const EXTENSIONS: Record<string, string> = {
+  "image/webp": ".webp",
+  "image/png": ".png",
+};
+
+/** Whether any pixel is see-through, read a strip at a time. */
+function isSeeThrough(canvas: HTMLCanvasElement): boolean {
+  const context = canvas.getContext("2d")!;
+  const rows = 256;
+  for (let top = 0; top < canvas.height; top += rows) {
+    const { data } = context.getImageData(
+      0,
+      top,
+      canvas.width,
+      Math.min(rows, canvas.height - top),
+    );
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i]! < 250) return true;
+    }
+  }
+  return false;
+}
+
 function canvasBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
   return new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, type, quality),
@@ -119,7 +142,7 @@ export async function encodePhoto(
   name: string,
   quality: SendQuality,
 ): Promise<Prepared> {
-  const settings = PHOTO[quality];
+  const settings = PHOTO_QUALITY[quality];
   const { image, release } = await loadImage(file);
   const scale = Math.min(
     1,
@@ -130,8 +153,10 @@ export async function encodePhoto(
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
+  const context = canvas.getContext("2d")!;
+  context.imageSmoothingQuality = "high";
   try {
-    canvas.getContext("2d")!.drawImage(image, 0, 0, width, height);
+    context.drawImage(image, 0, 0, width, height);
   } finally {
     release();
   }
@@ -141,8 +166,13 @@ export async function encodePhoto(
   let blob = await canvasBlob(canvas, "image/webp", settings.webp);
   let mimeType = "image/webp";
   if (!blob || blob.type !== "image/webp") {
-    blob = await canvasBlob(canvas, "image/jpeg", settings.jpeg);
-    mimeType = "image/jpeg";
+    // JPEG has no transparency (it would come out black): such a picture
+    // stays PNG.
+    mimeType =
+      file.type !== "image/jpeg" && isSeeThrough(canvas)
+        ? "image/png"
+        : "image/jpeg";
+    blob = await canvasBlob(canvas, mimeType, settings.jpeg);
   }
   if (!blob) throw new Error("This photo could not be prepared.");
   return {
@@ -150,7 +180,7 @@ export async function encodePhoto(
     mimeType,
     width,
     height,
-    name: renamed(name, mimeType === "image/webp" ? ".webp" : ".jpg"),
+    name: renamed(name, EXTENSIONS[mimeType] ?? ".jpg"),
   };
 }
 

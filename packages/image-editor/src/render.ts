@@ -236,12 +236,12 @@ export function drawLayer(
   width: number,
   height: number,
   bitmaps: LayerBitmaps,
-  { makeCanvas }: Pick<DrawOptions, "makeCanvas">,
+  { source, makeCanvas }: Pick<DrawOptions, "source" | "makeCanvas">,
 ) {
   if (layer.kind === "stroke") drawStroke(context, layer, matrix);
   else if (layer.kind === "shape") drawShape(context, layer, matrix);
   else if (layer.kind === "blur") {
-    drawBlur(context, layer, matrix, width, height, makeCanvas);
+    drawBlur(context, layer, matrix, source, width, height, makeCanvas);
   } else if (isBitmapLayer(layer)) {
     const bitmap = bitmaps.get(layer.id);
     if (!bitmap) return;
@@ -310,7 +310,10 @@ function drawShape(context: Context, shape: ShapeLayer, matrix: Matrix) {
   context.globalAlpha = 1;
 }
 
-/** The squares (or the blur's reach), as a share of the longest side. */
+/**
+ * The squares (or the blur's reach), as a share of the longest side of the
+ * whole picture: cropping it afterwards must not make what is hidden finer.
+ */
 export function blurBlock(strength: number, longest: number): number {
   const share = 0.008 + 0.042 * Math.max(0, Math.min(1, strength / 100));
   return Math.max(4, longest * share);
@@ -320,6 +323,7 @@ function drawBlur(
   context: Context,
   layer: BlurLayer,
   matrix: Matrix,
+  source: Size,
   width: number,
   height: number,
   makeCanvas: MakeCanvas,
@@ -355,7 +359,10 @@ function drawBlur(
     context.fill();
     return;
   }
-  const block = blurBlock(layer.strength, Math.max(width, height));
+  const block = blurBlock(
+    layer.strength,
+    Math.max(source.width, source.height) * scaleOf(matrix),
+  );
   const box = coveredBox(local, layer.width, layer.height, width, height);
   if (!box) return;
   // Drawn small and back up: what was under it is really gone, and it needs
