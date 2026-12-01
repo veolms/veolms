@@ -402,10 +402,23 @@ export function useLearningProgress({
     };
   }, [courseKey, flushProgress, syncEnabled]);
 
-  const lessonProgress = useMemo(
-    () => getLearningProgressMap(localState),
-    [localState],
-  );
+  // The same map while no lesson's figure has changed: a save marks what it
+  // sent, and a new map for that had the whole course list, every open
+  // section of it, rendered again once a minute while a lesson plays.
+  const progressMapRef = useRef<Record<number, number>>({});
+  const lessonProgress = useMemo(() => {
+    const before = progressMapRef.current;
+    const next = getLearningProgressMap(localState);
+    const lessons = Object.keys(next);
+    if (
+      lessons.length === Object.keys(before).length &&
+      lessons.every((lesson) => next[+lesson] === before[+lesson])
+    ) {
+      return before;
+    }
+    progressMapRef.current = next;
+    return next;
+  }, [localState]);
   const pendingCount = localState.items.filter((item) => item.pending).length;
   useEffect(() => {
     if (pendingCount >= MAX_BATCH_ITEMS) void flushProgress();

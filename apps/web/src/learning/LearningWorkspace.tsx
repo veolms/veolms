@@ -976,13 +976,18 @@ export function LearningWorkspace({
           isCourseOverviewLoading={isCourseOverviewLoading}
           courseUnavailable={courseUnavailable}
           setChaptersPanelHost={setChaptersPanelHost}
-          listShown={lowerPartsShown}
+          // Where the lessons are in a sheet the column is not shown
+          // (learning.css): a second list in it, kept up to date, was never
+          // seen. Built with the page, it goes as the page starts.
+          listShown={lowerPartsShown && !courseContentDrawerViewport}
         />
       </main>
 
       <PrerenderedMobileCommentComposer />
 
       <FloatingScrollbar
+        // The list it scrolls comes and goes with the column.
+        key={courseContentDrawerViewport ? "no-column" : "column"}
         scrollportRef={curriculumScrollportRef}
         ariaControls="learning-course-curriculum-scrollport"
         ariaLabel="Course curriculum scroll position"
