@@ -19,21 +19,14 @@ import type { Permission } from "@veolms/contracts";
 import { ADMIN_ROLE } from "../../auth/index.ts";
 import { createAccessService } from "../../access/index.ts";
 import { canActOnCourse } from "../../authorization/index.ts";
-import {
-  actsAsCourseCreator,
-  actsAsCourseCreatorIn,
-} from "../../authorization/course-creator.ts";
 
 const accessService = createAccessService();
 
 /**
  * The single course-management rule: an admin manages every course, anyone
- * else manages only the courses they created, while on the team. Holding the
- * instructor role is NOT enough — it used to be, which let any instructor
- * edit (and re-price) every other instructor's course — and neither is
- * authorship alone: an instructor taken off the team kept their courses.
- * Without `userRoles` a creator is not recognised here; `mayManageCourse`
- * reads them.
+ * else manages only the courses they created. Holding the instructor role is
+ * NOT enough — it used to be, which let any instructor edit (and re-price)
+ * every other instructor's course.
  */
 export function canManageCourse(
   course: { creator_id: string | null },
@@ -41,10 +34,7 @@ export function canManageCourse(
   userRoles?: readonly string[],
 ): boolean {
   if (userRoles?.includes(ADMIN_ROLE)) return true;
-  return actsAsCourseCreator(
-    course,
-    userId ? { id: userId, roles: userRoles } : null,
-  );
+  return Boolean(userId) && course.creator_id === userId;
 }
 
 /**
@@ -92,10 +82,7 @@ export async function mayManageCourse(
   userRoles: readonly string[] | undefined,
   permission?: Permission,
 ): Promise<boolean> {
-  if (userRoles?.includes(ADMIN_ROLE)) return true;
-  if (await actsAsCourseCreatorIn(database, course, userId, userRoles)) {
-    return true;
-  }
+  if (canManageCourse(course, userId, userRoles)) return true;
   if (!permission || !userId) return false;
   return await canActOnCourse(database, { userId, permission, course });
 }

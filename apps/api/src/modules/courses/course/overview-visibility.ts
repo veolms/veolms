@@ -1,5 +1,4 @@
 import { ADMIN_ROLE } from "../../auth/index.ts";
-import { actsAsCourseCreator } from "../../authorization/course-creator.ts";
 
 /**
  * Who is looking at a course overview, and how much of the course that
@@ -38,7 +37,7 @@ export function resolveOverviewVisibility(
   course: { status: string; creator_id: string | null },
   viewer: OverviewViewer | undefined,
 ): OverviewVisibility {
-  const isOwner = actsAsCourseCreator(course, viewer);
+  const isOwner = Boolean(viewer && viewer.id === course.creator_id);
   const isAdmin = Boolean(viewer?.roles?.includes(ADMIN_ROLE));
   const isStaff = isOwner || isAdmin;
   return {

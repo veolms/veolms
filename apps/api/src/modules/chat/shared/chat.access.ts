@@ -1,4 +1,4 @@
-import { cacheTags, createCache } from "@veolms/api-core";
+import { createCache } from "@veolms/api-core";
 import type { ChatSenderRole } from "@veolms/contracts";
 import {
   isAssistantUserId,
@@ -83,8 +83,6 @@ export function createChatAccess(repository: ChatRepository) {
       async () =>
         (await isPlatformModerator(db, userId)) ||
         (await repository.createsAnyCourse(db, userId)),
-      // A role change clears it (the person's label), as their sign-in.
-      { tags: [cacheTags.user(userId)] },
     );
   }
 
@@ -103,21 +101,17 @@ export function createChatAccess(repository: ChatRepository) {
     userId: string,
     courseId: string,
   ): Promise<boolean> {
-    return courseAccessCache.fetch(
-      `${userId}:${courseId}`,
-      async () => {
-        if (await isPlatformModerator(db, userId)) return true;
-        const course = await courseGate(db, courseId);
-        if (!course) return false;
-        if (course.creator_id === userId) return true;
-        if (course.deleted_at !== null) return false;
-        if (course.status === "published" && isOpenFreeCourse(course)) {
-          return true;
-        }
-        return access.hasActiveAccess(db, userId, courseId);
-      },
-      { tags: [cacheTags.user(userId)] },
-    );
+    return courseAccessCache.fetch(`${userId}:${courseId}`, async () => {
+      if (await isPlatformModerator(db, userId)) return true;
+      const course = await courseGate(db, courseId);
+      if (!course) return false;
+      if (course.creator_id === userId) return true;
+      if (course.deleted_at !== null) return false;
+      if (course.status === "published" && isOpenFreeCourse(course)) {
+        return true;
+      }
+      return access.hasActiveAccess(db, userId, courseId);
+    });
   }
 
   /**
@@ -130,18 +124,14 @@ export function createChatAccess(repository: ChatRepository) {
     userId: string,
     courseId: string,
   ): Promise<boolean> {
-    return courseAccessCache.fetch(
-      `post:${userId}:${courseId}`,
-      async () => {
-        if (await isPlatformModerator(db, userId)) return true;
-        const course = await courseGate(db, courseId);
-        if (!course || course.deleted_at !== null)
-          return course?.creator_id === userId;
-        if (course.creator_id === userId) return true;
-        return access.hasActiveAccess(db, userId, courseId);
-      },
-      { tags: [cacheTags.user(userId)] },
-    );
+    return courseAccessCache.fetch(`post:${userId}:${courseId}`, async () => {
+      if (await isPlatformModerator(db, userId)) return true;
+      const course = await courseGate(db, courseId);
+      if (!course || course.deleted_at !== null)
+        return course?.creator_id === userId;
+      if (course.creator_id === userId) return true;
+      return access.hasActiveAccess(db, userId, courseId);
+    });
   }
 
   async function canModerateCourse(
@@ -167,18 +157,14 @@ export function createChatAccess(repository: ChatRepository) {
     db: Executor,
     userId: string,
   ): Promise<string[] | "all"> {
-    return accessibleCoursesCache.fetch(
-      userId,
-      async () => {
-        if (await isPlatformModerator(db, userId)) return "all";
-        const [scopes, created] = await Promise.all([
-          access.listAccessScopes(db, userId),
-          repository.listCreatedCourseIds(db, userId),
-        ]);
-        return [...new Set([...scopes.keys(), ...created])];
-      },
-      { tags: [cacheTags.user(userId)] },
-    );
+    return accessibleCoursesCache.fetch(userId, async () => {
+      if (await isPlatformModerator(db, userId)) return "all";
+      const [scopes, created] = await Promise.all([
+        access.listAccessScopes(db, userId),
+        repository.listCreatedCourseIds(db, userId),
+      ]);
+      return [...new Set([...scopes.keys(), ...created])];
+    });
   }
 
   /** The badge someone carries in a room (stored on each message). */

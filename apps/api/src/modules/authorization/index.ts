@@ -5,4 +5,3 @@ export * from "./course-action.ts";
 export * from "./permission-prehandlers.ts";
 export * from "./authorization.controller.ts";
 export { default as authorizationRoutes } from "./authorization.routes.ts";
-export * from "./course-creator.ts";

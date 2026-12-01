@@ -4,7 +4,6 @@ import type {
   CourseTable,
   DatabaseExecutor,
 } from "@veolms/database";
-import { holdsTeamRole, teamCreatorId } from "@veolms/database";
 import type { SuspensionScope } from "@veolms/contracts";
 import { sql } from "kysely";
 import type { DiscussionAttachmentRow } from "./discussion-attachments.ts";
@@ -25,7 +24,7 @@ import type { DiscussionAttachmentRow } from "./discussion-attachments.ts";
 export function isCourseParticipant(courseId: string) {
   return sql<boolean>`(
     users.id = (
-      select ${teamCreatorId("c.creator_id")} from courses as c
+      select c.creator_id from courses as c
       where c.id = ${courseId} and c.deleted_at is null
     )
     or exists (
@@ -241,12 +240,10 @@ export function createDiscussionRepository(): DiscussionRepository {
         .executeTakeFirst();
     },
 
-    // Every creator read here counts its creator only while they are on
-    // the team (teamCreatorId): authorship alone opens nothing.
     async findCourseCreatorId(db, courseId) {
       return db
         .selectFrom("courses")
-        .select(teamCreatorId("courses.creator_id").as("creator_id"))
+        .select("creator_id")
         .where("id", "=", courseId)
         .executeTakeFirst();
     },
@@ -265,7 +262,7 @@ export function createDiscussionRepository(): DiscussionRepository {
         .leftJoin("course_access_rules as ar", "ar.course_id", "c.id")
         .leftJoin("course_pricing as p", "p.course_id", "c.id")
         .select([
-          teamCreatorId("c.creator_id").as("creator_id"),
+          "c.creator_id",
           "c.status",
           "c.deleted_at",
           "ar.access_type",
@@ -280,7 +277,6 @@ export function createDiscussionRepository(): DiscussionRepository {
         .selectFrom("courses")
         .select("id")
         .where("creator_id", "=", creatorId)
-        .where(holdsTeamRole(sql`${creatorId}::uuid`))
         .execute();
     },
 
@@ -290,7 +286,6 @@ export function createDiscussionRepository(): DiscussionRepository {
         .select("id")
         .where("creator_id", "=", creatorId)
         .where("deleted_at", "is", null)
-        .where(holdsTeamRole(sql`${creatorId}::uuid`))
         .execute();
     },
 
@@ -344,7 +339,7 @@ export function createDiscussionRepository(): DiscussionRepository {
         )
         .select([
           "courses.status as courseStatus",
-          teamCreatorId("courses.creator_id").as("courseCreatorId"),
+          "courses.creator_id as courseCreatorId",
           "course_lessons.is_published as isPublished",
         ])
         .where("course_lessons.id", "=", lessonId)

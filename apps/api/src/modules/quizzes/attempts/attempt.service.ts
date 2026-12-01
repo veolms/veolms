@@ -17,7 +17,6 @@ import * as pricingRepo from "../shared/quiz-pricing.repository.ts";
 import { resolveQuizCharge } from "../../commerce/pricing/quiz-pricing.amount.ts";
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
 import { isAdmin, type QuizServiceOptions } from "../shared/quiz.types.ts";
-import { actsAsCourseCreator } from "../../authorization/course-creator.ts";
 import { cleanQuizTextAnswer } from "../shared/quiz.text.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import {
@@ -148,11 +147,7 @@ export function createAttemptService(options: QuizServiceOptions) {
     roles: readonly string[],
   ) {
     return (
-      isAdmin({ id: userId, roles }) ||
-      Boolean(
-        placement.course &&
-        actsAsCourseCreator(placement.course, { id: userId, roles }),
-      )
+      isAdmin({ id: userId, roles }) || placement.course?.creator_id === userId
     );
   }
 
