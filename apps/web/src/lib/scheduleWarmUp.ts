@@ -151,8 +151,10 @@ export function isSlowOrMeteredConnection(): boolean {
 
 /** Nothing touched for this long: the visitor is looking, not doing. */
 const UNTOUCHED_MS = 800;
-/** Warm-ups that become idle this close together are run together. */
-const TOGETHER_MS = 300;
+/** How often it is looked whether the visitor is doing something. */
+const LOOK_AGAIN_MS = 300;
+/** From one warm-up to the next: room for a frame, and for a touch. */
+const BETWEEN_MS = 40;
 /** Never put off longer than this past when it could have run. */
 const PUT_OFF_CAP_MS = 8_000;
 const TOUCHES = [
@@ -174,35 +176,27 @@ function touched() {
 /**
  * What is warmed brings its stylesheets with it, and each one added has the
  * whole page styled again (20 to 55 ms on a laptop, a tenth of a second and
- * more on a budget phone, some ten of them). One by one in the first idle
- * moments, that fell on the visitor's first scroll. So they wait until the
- * page has loaded and nothing is being touched, and go together, their
- * stylesheets in as few passes as may be.
+ * more on a budget phone, some ten of them). In the first idle moments, that
+ * fell on the visitor's first scroll. So they wait until the page has loaded
+ * and nothing is being touched, and go one at a time, stopping when something
+ * is: all of them in one go held the page for as long as ten of them.
  */
 function runReady() {
   readyTimer = 0;
   const now = performance.now();
   const quiet =
     document.readyState === "complete" && now - touchedAt >= UNTOUCHED_MS;
-  const due = [...ready].filter(([, latest]) => quiet || now >= latest);
-  for (const [warm] of due) ready.delete(warm);
-  for (const [warm] of due) {
-    try {
-      warm();
-    } catch (error) {
-      // As from a timer of its own: reported, and nothing else is stopped.
-      window.setTimeout(() => {
-        throw error;
-      }, 0);
+  const due = [...ready].find(([, latest]) => quiet || now >= latest);
+  if (due) ready.delete(due[0]);
+  if (ready.size > 0) {
+    readyTimer = window.setTimeout(runReady, due ? BETWEEN_MS : LOOK_AGAIN_MS);
+  } else {
+    for (const type of TOUCHES) {
+      window.removeEventListener(type, touched, true);
     }
   }
-  if (ready.size > 0) {
-    readyTimer = window.setTimeout(runReady, TOGETHER_MS);
-    return;
-  }
-  for (const type of TOUCHES) {
-    window.removeEventListener(type, touched, true);
-  }
+  // Last, so that one failing stops none of the others.
+  due?.[0]();
 }
 
 function runWhenUntouched(warm: () => void) {
@@ -211,7 +205,7 @@ function runWhenUntouched(warm: () => void) {
   for (const type of TOUCHES) {
     window.addEventListener(type, touched, { capture: true, passive: true });
   }
-  readyTimer = window.setTimeout(runReady, TOGETHER_MS);
+  readyTimer = window.setTimeout(runReady, LOOK_AGAIN_MS);
 }
 
 /**
