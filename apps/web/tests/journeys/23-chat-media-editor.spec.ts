@@ -543,7 +543,8 @@ test("a video is trimmed and sent without its sound", async ({
     { name: "clip.mp4", mimeType: "video/mp4", buffer: testVideo() },
   ]);
   const start = page.getByRole("slider", { name: "Start of the clip" });
-  await expect(start).toBeVisible({ timeout: 30_000 });
+  // The handles wait until it is known that this browser can cut the video.
+  await expect(start).toBeEnabled({ timeout: 30_000 });
   await start.focus();
   for (let i = 0; i < 4; i += 1) await page.keyboard.press("Shift+ArrowRight");
   await page.getByRole("slider", { name: "End of the clip" }).focus();
