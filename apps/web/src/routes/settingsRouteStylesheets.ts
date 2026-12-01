@@ -17,10 +17,6 @@ export const SETTINGS_ROUTE_STYLESHEETS = [
   // Settings feature styles are linked in the route head so a direct refresh
   // starts with the active screen styled before the client route is hydrated.
   settingsProfileStylesheet,
-  // Linked here only. While the page's code imported it too, that code's own
-  // stylesheet was the same file, and the build named the two alike in the
-  // browser but not in the page it had made: React found another link than
-  // it expected and drew every settings page a second time.
   settingsLearningStylesheet,
 ] as const;
 

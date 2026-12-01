@@ -12,6 +12,7 @@ import { StorageSettingsCard } from "./StorageSettingsCard";
 import { StorageUsageCard } from "../storage/StorageUsageCard";
 import { useAdminOnlySettings } from "./useAdminOnlySettings";
 import { LearningSelectRow, LearningToggleRow } from "./SettingsControls";
+import "../styles/features/settings/learning.css";
 import {
   LEARNING_PREFERENCES_KEY,
   LEARNING_PREFERENCES_EVENT,
