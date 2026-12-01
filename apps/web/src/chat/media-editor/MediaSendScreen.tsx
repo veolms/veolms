@@ -2,7 +2,7 @@ import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { MusicNotesIcon as MusicNotes } from "@phosphor-icons/react/MusicNotes";
 import { CHAT_MAX_ATTACHMENTS_PER_MESSAGE } from "@veolms/contracts";
 import { hasEdits, type Size } from "@veolms/image-editor";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
@@ -13,6 +13,7 @@ import { formatBytes } from "../chatFormat";
 import { canCopyImages } from "../copyImage";
 import { LocalPdfPreview } from "../LocalPdfPreview";
 import { hasQualityChoice, type SendQuality } from "../mediaQuality";
+import { EditorRoom } from "./controls";
 import { editedName, renderEditedPhoto, saveFile } from "./editedMedia";
 import type { Tool } from "./editorTools";
 import { EditorToolbar } from "./EditorToolbar";
@@ -28,8 +29,10 @@ import { VideoStage } from "./VideoStage";
 const ONE_ROW_WIDTH = 700;
 /** Too low for a tool's panel, the caption and the strip together. */
 const LOW_HEIGHT = 620;
-/** A phone with its keyboard up: the strip makes room for the picture. */
+/** A phone on its side or with its keyboard up: the strip makes room. */
 const KEYBOARD_HEIGHT = 420;
+/** Every button in one row when it is that low. */
+const LOW_ROW_WIDTH = 600;
 
 function useSize() {
   const ref = useRef<HTMLDivElement>(null);
@@ -281,13 +284,31 @@ export function MediaSendScreen({
   const canAdd = files.length < CHAT_MAX_ATTACHMENTS_PER_MESSAGE;
   const narrow = root.width > 0 && root.width < ONE_ROW_WIDTH;
   const low = root.height > 0 && root.height < LOW_HEIGHT;
-  const keyboardUp = root.height > 0 && root.height < KEYBOARD_HEIGHT;
+  // A phone on its side, or with its keyboard up.
+  const veryLow = root.height > 0 && root.height < KEYBOARD_HEIGHT;
+  const slim = root.width < LOW_ROW_WIDTH;
+  const roomValue = useMemo(
+    () => ({ low: veryLow, narrow: slim }),
+    [veryLow, slim],
+  );
   const panelOpen = tool !== null && tool !== "emoji" && tool !== "sticker";
   const hideFoot = panelOpen && (narrow || low);
   const title =
     files.length > 1
       ? `${files.length} files · ${formatBytes(totalBytes)}`
       : formatBytes(active.file.size);
+
+  const strip = (
+    <ThumbStrip
+      files={files}
+      activeId={active.localId}
+      canAdd={canAdd}
+      onShow={showFile}
+      onRemove={onRemove}
+      onReorder={onReorder}
+      onAddMore={onAddMore}
+    />
+  );
 
   return (
     <div
@@ -297,7 +318,8 @@ export function MediaSendScreen({
       aria-label="Files to send"
     >
       <EditorToolbar
-        narrow={narrow}
+        narrow={narrow && !(veryLow && root.width >= LOW_ROW_WIDTH)}
+        oneRow={veryLow && root.width >= LOW_ROW_WIDTH}
         tool={tool}
         editable={editable}
         stickers={stickers !== null}
@@ -325,22 +347,24 @@ export function MediaSendScreen({
       />
 
       {editable ? (
-        <PhotoEditor
-          key={active.localId}
-          ref={editorRef}
-          file={active}
-          source={source}
-          edits={image.edits}
-          editedPreview={editedPreview}
-          tool={tool}
-          stickerSource={stickers}
-          narrow={narrow}
-          onTool={setTool}
-          onCommit={image.commit}
-          onSeal={image.seal}
-          onDrop={image.drop}
-          onNotice={onNotice}
-        />
+        <EditorRoom.Provider value={roomValue}>
+          <PhotoEditor
+            key={active.localId}
+            ref={editorRef}
+            file={active}
+            source={source}
+            edits={image.edits}
+            editedPreview={editedPreview}
+            tool={tool}
+            stickerSource={stickers}
+            narrow={narrow}
+            onTool={setTool}
+            onCommit={image.commit}
+            onSeal={image.seal}
+            onDrop={image.drop}
+            onNotice={onNotice}
+          />
+        </EditorRoom.Provider>
       ) : (
         <div
           ref={stageRef}
@@ -382,28 +406,28 @@ export function MediaSendScreen({
         className={cn("shrink-0", hideFoot && "hidden")}
         data-testid="media-send-foot"
       >
-        <div className="mx-auto w-full max-w-3xl px-3 pt-1 pb-2">{caption}</div>
         <div
           className={cn(
-            "flex items-center gap-2 border-t border-solid border-(--chat-line) px-3 pb-[max(0.375rem,env(safe-area-inset-bottom))]",
-            keyboardUp ? "pt-1" : "pt-1.5",
+            "mx-auto flex w-full items-end gap-2 px-3 pt-1",
+            veryLow
+              ? "pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+              : "max-w-3xl pb-2",
           )}
         >
-          {keyboardUp ? (
-            <span className="flex-1" />
-          ) : (
-            <ThumbStrip
-              files={files}
-              activeId={active.localId}
-              canAdd={canAdd}
-              onShow={showFile}
-              onRemove={onRemove}
-              onReorder={onReorder}
-              onAddMore={onAddMore}
-            />
-          )}
-          {sendButton}
+          {veryLow && !slim ? (
+            <div className="flex max-w-2/5 min-w-0">{strip}</div>
+          ) : null}
+          <div className={cn("min-w-0 flex-1", veryLow && "self-center")}>
+            {caption}
+          </div>
+          {veryLow ? <div className="self-center">{sendButton}</div> : null}
         </div>
+        {veryLow ? null : (
+          <div className="flex items-center gap-2 border-t border-solid border-(--chat-line) px-3 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+            {strip}
+            {sendButton}
+          </div>
+        )}
       </div>
 
       <span className="sr-only" role="status" aria-live="polite">

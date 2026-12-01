@@ -1,8 +1,9 @@
 import {
   contextOf,
   createGlLook,
+  drawColoursFrom,
+  drawFrame,
   drawLayers,
-  drawPicture,
   freeCanvas,
   lookOf,
   type Adjustments,
@@ -47,7 +48,11 @@ export function usePictureCanvas({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const work = useRef<{
+    /** The picture turned and cut; then with its colours. */
+    framed: HTMLCanvasElement | null;
     base: HTMLCanvasElement | null;
+    /** The graphics card holds `framed` as it is. */
+    onCard: boolean;
     key: {
       frame: Frame;
       adjust: Adjustments;
@@ -61,7 +66,9 @@ export function usePictureCanvas({
     frame: number;
   }>(null);
   work.current ??= {
+    framed: null,
     base: null,
+    onCard: false,
     key: null,
     gl: undefined,
     glCanvas: null,
@@ -90,7 +97,7 @@ export function usePictureCanvas({
     const height = Math.max(1, Math.round(now.box.height * density));
     if (lookOf(now.edits.adjust) && state.gl === undefined) {
       state.glCanvas = makeCanvas(1, 1);
-      state.gl = createGlLook(state.glCanvas);
+      state.gl = createGlLook(state.glCanvas, false);
     }
     const options = {
       source: now.source,
@@ -102,19 +109,31 @@ export function usePictureCanvas({
       without: now.without,
     };
     const key = state.key;
-    if (
-      !key ||
-      !state.base ||
-      key.frame !== now.edits.frame ||
-      key.adjust !== now.edits.adjust ||
-      key.preview !== now.preview ||
-      key.width !== width ||
-      key.height !== height
-    ) {
+    const framedIsCurrent =
+      key !== null &&
+      state.framed !== null &&
+      key.frame === now.edits.frame &&
+      key.preview === now.preview &&
+      key.width === width &&
+      key.height === height;
+    if (!framedIsCurrent || !state.base || key.adjust !== now.edits.adjust) {
+      state.framed ??= makeCanvas(width, height);
       state.base ??= makeCanvas(width, height);
-      if (state.base.width !== width) state.base.width = width;
-      if (state.base.height !== height) state.base.height = height;
-      drawPicture(contextOf(state.base), now.preview, options);
+      for (const canvas of [state.framed, state.base]) {
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+      }
+      if (!framedIsCurrent) {
+        drawFrame(contextOf(state.framed), now.preview, options);
+        state.onCard = false;
+      }
+      drawColoursFrom(
+        contextOf(state.base),
+        state.framed,
+        options,
+        state.onCard,
+      );
+      state.onCard ||= lookOf(now.edits.adjust) !== null && options.gl !== null;
       state.key = {
         frame: now.edits.frame,
         adjust: now.edits.adjust,
@@ -157,8 +176,11 @@ export function usePictureCanvas({
       const state = work.current!;
       cancelAnimationFrame(state.frame);
       state.frame = 0;
+      freeCanvas(state.framed);
       freeCanvas(state.base);
+      state.framed = null;
       state.base = null;
+      state.onCard = false;
       state.key = null;
       state.gl?.dispose();
       state.gl = undefined;

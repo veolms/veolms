@@ -5,6 +5,8 @@
 import { contextOf, freeCanvas, type Size } from "@veolms/image-editor";
 import { useEffect, useState } from "react";
 
+import { readInWorker, workerAvailable } from "./editWorkerClient";
+
 export type Preview = ImageBitmap | HTMLCanvasElement;
 
 const KEPT = 3;
@@ -23,22 +25,12 @@ async function read(file: Blob, source: Size): Promise<Preview> {
   );
   const width = Math.max(1, Math.round(source.width * scale));
   const height = Math.max(1, Math.round(source.height * scale));
-  if (typeof createImageBitmap === "function") {
+  if (workerAvailable()) {
     try {
-      const bitmap = await createImageBitmap(file, {
-        imageOrientation: "from-image",
-        ...(scale < 1
-          ? {
-              resizeWidth: width,
-              resizeHeight: height,
-              resizeQuality: "high",
-            }
-          : {}),
-      });
-      if (bitmap.width === width && bitmap.height === height) return bitmap;
-      bitmap.close();
+      // Off the page: a 48 MP photo takes a second or more to read.
+      return await readInWorker(file, source, { width, height });
     } catch {
-      // Options this browser doesn't know: read as a picture below.
+      // Read in the page below.
     }
   }
   const url = URL.createObjectURL(file);

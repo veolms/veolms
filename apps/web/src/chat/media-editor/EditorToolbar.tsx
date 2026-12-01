@@ -52,6 +52,8 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 export interface EditorToolbarProps {
   /** Too narrow for one row: tools get a row of their own. */
   narrow: boolean;
+  /** Too low for a second row with a tool open: everything in one. */
+  oneRow: boolean;
   tool: Tool | null;
   /** The photo can be drawn on (a GIF or a video can't). */
   editable: boolean;
@@ -197,6 +199,25 @@ export function EditorToolbar(props: EditorToolbarProps) {
     </ToolButton>
   );
 
+  if (props.oneRow) {
+    return (
+      <div
+        role="toolbar"
+        aria-label="Editing tools"
+        onKeyDown={moveFocus}
+        onPointerEnter={props.onNear}
+        className="flex h-11 shrink-0 items-center overflow-x-auto px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {close}
+        {history}
+        {tools}
+        <span className="min-w-0 flex-1" />
+        {hd}
+        {save}
+        {done}
+      </div>
+    );
+  }
   if (narrow) {
     return (
       <div

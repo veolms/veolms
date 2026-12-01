@@ -488,6 +488,8 @@ export const Composer = forwardRef<
       onError("Files can't be sent in this group.");
       return;
     }
+    // The send screen is fetched while the files are read.
+    void preloadMediaScreen().catch(() => {});
     const room_left = CHAT_MAX_ATTACHMENTS_PER_MESSAGE - files.length;
     for (const file of picked.slice(0, room_left)) {
       try {

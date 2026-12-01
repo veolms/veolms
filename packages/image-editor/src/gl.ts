@@ -54,19 +54,30 @@ type UniformName = (typeof UNIFORMS)[number];
 export interface GlLook {
   /** The largest side it can draw. */
   maxSize: number;
-  /** Draws `source` with the look; the result until the next call. */
+  /**
+   * Draws `source` with the look; the result until the next call. With
+   * `same`, it is the last call's source (only the look has changed).
+   */
   draw: (
     source: TexImageSource,
     width: number,
     height: number,
     look: Look,
     radius: number,
+    same?: boolean,
   ) => AnyCanvas | null;
   dispose: () => void;
 }
 
-/** Null when there is no WebGL here (or it is not worth trusting). */
-export function createGlLook(canvas: AnyCanvas): GlLook | null {
+/**
+ * Null when there is no WebGL here. `checked` makes sure of every draw (a
+ * card out of memory draws nothing): it waits for the card, so it is for
+ * the copy that is sent, not for a slider being dragged.
+ */
+export function createGlLook(
+  canvas: AnyCanvas,
+  checked: boolean,
+): GlLook | null {
   const gl = (canvas as HTMLCanvasElement).getContext("webgl", {
     alpha: true,
     premultipliedAlpha: false,
@@ -124,7 +135,7 @@ export function createGlLook(canvas: AnyCanvas): GlLook | null {
 
   return {
     maxSize,
-    draw(source, width, height, look, radius) {
+    draw(source, width, height, look, radius, same = false) {
       if (gl.isContextLost() || width > maxSize || height > maxSize) {
         return null;
       }
@@ -138,14 +149,16 @@ export function createGlLook(canvas: AnyCanvas): GlLook | null {
         return null;
       }
       gl.viewport(0, 0, width, height);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        source,
-      );
+      if (!same) {
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          source,
+        );
+      }
       const m = look.matrix;
       gl.uniform2f(spots.pixel, radius / width, radius / height);
       gl.uniform4f(spots.rowR, m[0]!, m[1]!, m[2]!, m[3]!);
@@ -155,7 +168,7 @@ export function createGlLook(canvas: AnyCanvas): GlLook | null {
       gl.uniform1f(spots.highlights, look.highlights);
       gl.uniform1f(spots.sharpen, look.sharpness * SHARPEN_REACH);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      return gl.getError() === gl.NO_ERROR ? canvas : null;
+      return checked && gl.getError() !== gl.NO_ERROR ? null : canvas;
     },
     dispose() {
       gl.getExtension("WEBGL_lose_context")?.loseContext();

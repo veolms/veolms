@@ -6,8 +6,10 @@
 import {
   contextOf,
   createGlLook,
+  cropRect,
+  drawColours,
+  drawFrame,
   drawLayers,
-  drawPicture,
   freeCanvas,
   lookOf,
   outputSize,
@@ -44,9 +46,11 @@ export class BlankPictureError extends Error {}
 
 export interface RenderTools {
   makeCanvas: MakeCanvas;
+  /** `scale`: the size it will be drawn at (a big one is read smaller). */
   decode: (
     file: Blob,
     source: Size,
+    scale: number,
   ) => Promise<{ image: CanvasImageSource; release: () => void }>;
   encode: (
     canvas: AnyCanvas,
@@ -77,13 +81,16 @@ export async function renderEdited(
   tools: RenderTools,
 ): Promise<Rendered> {
   const { width, height } = renderSize(job);
-  const decoded = await tools.decode(job.file, job.source);
+  const scale = width / cropRect(job.source, job.edits.frame).width;
+  const decoded = await tools.decode(job.file, job.source, scale);
   const canvas = tools.makeCanvas(width, height);
   const look = lookOf(job.edits.adjust);
   const glCanvas = look ? tools.makeCanvas(1, 1) : null;
-  const gl = glCanvas ? createGlLook(glCanvas) : null;
+  const gl = glCanvas ? createGlLook(glCanvas, true) : null;
   try {
-    const context = contextOf(canvas);
+    // In the page's own memory: nothing is held twice (and it is read back
+    // to be encoded anyway).
+    const context = contextOf(canvas, { willReadFrequently: true });
     const options = {
       source: job.source,
       edits: job.edits,
@@ -92,8 +99,10 @@ export async function renderEdited(
       makeCanvas: tools.makeCanvas,
       gl,
     };
-    drawPicture(context, decoded.image, options);
+    drawFrame(context, decoded.image, options);
+    // A 48 MP photo takes 200 MB: let go before anything else is made.
     decoded.release();
+    drawColours(context, options);
     // A picture of one flat colour may be one that did not draw (Android
     // Chrome, 21 Nov 2026). Looked at before the layers hide it.
     if (!tools.acceptFlat && isFlat(canvas, tools.makeCanvas)) {

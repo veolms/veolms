@@ -37,11 +37,12 @@ import {
   type TextFont,
   type TextLayer,
 } from "@veolms/image-editor";
-import type { ComponentType } from "react";
+import { useContext, type ComponentType } from "react";
 
 import { cn } from "../../lib/utils";
 import {
   ColourRow,
+  EditorRoom,
   Panel,
   PanelDivider,
   PanelRow,
@@ -107,6 +108,9 @@ function OpacityRow({
   onEnd: () => void;
   actions?: LayerActions | null;
 }) {
+  const { low, narrow } = useContext(EditorRoom);
+  // With a phone's keyboard up the picture needs this row.
+  if (low && narrow && !actions) return null;
   return (
     <div className="flex w-full max-w-xl items-center justify-center gap-1">
       <PanelSlider

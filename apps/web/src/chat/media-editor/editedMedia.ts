@@ -12,7 +12,7 @@ import {
   type Size,
 } from "@veolms/image-editor";
 
-import type { WorkerAnswer, WorkerRequest } from "./editWorker";
+import { renderInWorker, workerAvailable } from "./editWorkerClient";
 import { paintLayers } from "./layerBitmaps";
 import {
   renderEdited,
@@ -38,73 +38,6 @@ export interface EditedFormat {
   format: RenderJob["format"];
   webp?: number;
   jpeg?: number;
-}
-
-let worker: Worker | null = null;
-let workerBroken = false;
-let lastId = 0;
-const waiting = new Map<
-  number,
-  { resolve: (result: Rendered) => void; reject: (error: Error) => void }
->();
-
-function workerAvailable(): boolean {
-  return (
-    !workerBroken &&
-    typeof Worker !== "undefined" &&
-    typeof OffscreenCanvas !== "undefined" &&
-    "convertToBlob" in OffscreenCanvas.prototype &&
-    typeof createImageBitmap === "function"
-  );
-}
-
-function failWaiting() {
-  for (const { reject } of waiting.values()) {
-    reject(new Error("The worker stopped."));
-  }
-  waiting.clear();
-  worker?.terminate();
-  worker = null;
-}
-
-function startWorker(): Worker {
-  if (worker) return worker;
-  worker = new Worker(new URL("./editWorker.ts", import.meta.url), {
-    type: "module",
-  });
-  worker.onmessage = (event: MessageEvent<WorkerAnswer>) => {
-    const answer = event.data;
-    const asked = waiting.get(answer.id);
-    waiting.delete(answer.id);
-    if (!asked) return;
-    if ("error" in answer) asked.reject(new Error(answer.error));
-    else asked.resolve(answer);
-  };
-  // It could not start (an old browser, a blocked script): the page draws.
-  worker.onerror = () => {
-    workerBroken = true;
-    failWaiting();
-  };
-  return worker;
-}
-
-async function renderInWorker(
-  job: RenderJob,
-  canvases: Map<string, HTMLCanvasElement>,
-): Promise<Rendered> {
-  const bitmaps: [string, ImageBitmap][] = [];
-  for (const [id, canvas] of canvases) {
-    bitmaps.push([id, await createImageBitmap(canvas)]);
-  }
-  const id = (lastId += 1);
-  const request: WorkerRequest = { id, job, bitmaps };
-  return new Promise<Rendered>((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
-    startWorker().postMessage(
-      request,
-      bitmaps.map(([, bitmap]) => bitmap),
-    );
-  });
 }
 
 function makePageCanvas(width: number, height: number) {

@@ -67,26 +67,63 @@ export function outputMatrix(
   return viewMatrix(source, edits.frame, width / crop.width);
 }
 
-/** The picture itself: turned, cut, with its colours; no layers. */
-export function drawPicture(
+/** The picture turned and cut, its colours as they are. */
+export function drawFrame(
   context: Context,
   picture: CanvasImageSource,
-  options: DrawOptions,
+  { source, edits, width, height }: DrawOptions,
 ) {
-  const { source, edits, width, height } = options;
-  const matrix = outputMatrix(source, edits, width);
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
   context.globalCompositeOperation = "source-over";
   context.clearRect(0, 0, width, height);
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
-  context.setTransform(...matrix);
+  context.setTransform(...outputMatrix(source, edits, width));
   context.drawImage(picture, 0, 0, source.width, source.height);
   context.setTransform(1, 0, 0, 1, 0, 0);
+}
 
+/** Its filter and adjustments, on what drawFrame drew. */
+export function drawColours(context: Context, options: DrawOptions) {
+  const { edits, width, height } = options;
   const look = lookOf(edits.adjust);
   if (look) applyLookTo(context, width, height, look, options);
+  finishColours(context, options);
+}
+
+/**
+ * The same onto another canvas, from one drawFrame drew on: a slider moved
+ * changes only the look, so the picture is neither drawn nor given to the
+ * graphics card again (`same`).
+ */
+export function drawColoursFrom(
+  context: Context,
+  framed: AnyCanvas,
+  options: DrawOptions,
+  same: boolean,
+) {
+  const { edits, width, height, gl } = options;
+  const look = lookOf(edits.adjust);
+  const drawn =
+    look && gl && width <= gl.maxSize && height <= gl.maxSize
+      ? gl.draw(framed, width, height, look, sharpenRadius(width, height), same)
+      : null;
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.globalAlpha = 1;
+  context.globalCompositeOperation = "copy";
+  context.drawImage(drawn ?? framed, 0, 0);
+  context.globalCompositeOperation = "source-over";
+  if (look && !drawn) {
+    applyLookTo(context, width, height, look, { ...options, gl: null });
+  }
+  finishColours(context, options);
+}
+
+function finishColours(
+  context: Context,
+  { edits, width, height }: Pick<DrawOptions, "edits" | "width" | "height">,
+) {
   drawVignette(context, width, height, edits.adjust);
   if (edits.adjust.opacity < 100) {
     // What is there kept at a share of its strength.

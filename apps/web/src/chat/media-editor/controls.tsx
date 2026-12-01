@@ -1,12 +1,18 @@
 /** Small controls the editor's panels share. */
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { EyedropperIcon as Eyedropper } from "@phosphor-icons/react/Eyedropper";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 import { AppSlider } from "../../AppSlider";
 import { cn } from "../../lib/utils";
 import { chatIconButton } from "../ChatControls";
 import { COLOURS, SIZE_NAMES } from "./editorTools";
+
+/**
+ * How much room there is. Low: a phone on its side, or with its keyboard up
+ * (then narrow too): panels take as few rows as they can.
+ */
+export const EditorRoom = createContext({ low: false, narrow: false });
 
 /** A round tool button; `pressed` ones are on. */
 export function ToolButton({
@@ -55,12 +61,22 @@ export function Panel({
   label: string;
   children: ReactNode;
 }) {
+  const { low, narrow } = useContext(EditorRoom);
   return (
     <div
       role="group"
       aria-label={label}
-      // One height for every tool, so the picture doesn't jump between them.
-      className="flex min-h-39 shrink-0 flex-col items-center justify-center gap-2.5 border-t border-solid border-(--chat-line) px-3 py-2"
+      className={cn(
+        "flex shrink-0 items-center justify-center border-t border-solid border-(--chat-line) px-3",
+        low
+          ? "gap-x-5 gap-y-1 py-1"
+          : // One height for every tool, so the picture doesn't jump.
+            "min-h-39 gap-2.5 py-2",
+        // On its side there is room next to each other.
+        low && !narrow
+          ? "flex-row flex-wrap [&>*]:w-auto [&>label]:w-72 [&>label]:max-w-none"
+          : "flex-col",
+      )}
     >
       {children}
     </div>
