@@ -22,6 +22,8 @@ import {
 } from "./setup/flow-courses.ts";
 import { grantPlatformRole } from "@veolms/database";
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
+import { fakePaymentGateways } from "./setup/fake-payment-gateway.ts";
+import { createRefundReconciliationWorker } from "../../src/modules/commerce/fulfillment/refund-reconciliation.worker.ts";
 import { insertCertificate } from "../../src/modules/certificates/certificates.repository.ts";
 import { generateCertificateCode } from "../../src/modules/certificates/certificate-code.ts";
 
@@ -528,6 +530,58 @@ await test("a team member's refund request is approved by someone else, not by t
   const other = await review(admin);
   assert.equal(other.status, 200, JSON.stringify(other.body));
   assert.deepEqual(refundsOf(bought.gatewayPaymentId), [99_900]);
+});
+
+// ------------------------------------- refunds the gateway did not make
+
+async function reconcileRefunds() {
+  await createRefundReconciliationWorker({
+    database: flow.database,
+    paymentGateways: fakePaymentGateways(flow.gateway),
+    staleAfterMinutes: 0,
+  }).reconcileStaleRefunds();
+}
+
+/** What the server saw: every lesson of the course opened and played. */
+async function playedEverything(userId: string, course: FlowCourse) {
+  for (const lesson of course.lessons) {
+    await flow.database
+      .insertInto("lesson_playback_records")
+      .values({
+        user_id: userId,
+        lesson_id: lesson.id,
+        course_id: course.id,
+        opens: 3,
+        seconds: 600,
+      })
+      .onConflict((oc) =>
+        oc.columns(["user_id", "lesson_id"]).doUpdateSet({
+          opens: 3,
+          seconds: 600,
+          last_at: new Date(),
+        }),
+      )
+      .execute();
+  }
+}
+
+await test("asked again after the gateway failed the refund, a course played since goes to staff", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const { client, userId } = await signedUpLearner(flow, "failedplay");
+  const bought = await buy(client, [item(course)]);
+  flow.gateway.nextRefund("pending");
+  const asked = await requestRefund(client, bought.orderId);
+  assert.equal(asked.body.data?.status, "approved");
+  const [first] = flow.gateway.refundsOf(bought.gatewayPaymentId);
+  flow.gateway.failRefund(first!.gatewayRefundId);
+  await reconcileRefunds();
+  await playedEverything(userId, course);
+
+  const again = await requestRefund(client, bought.orderId);
+
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+  assert.equal(again.body.data?.status, "pending");
+  assert.equal(flow.gateway.refundsOf(bought.gatewayPaymentId).length, 1);
 });
 
 await flow.close();

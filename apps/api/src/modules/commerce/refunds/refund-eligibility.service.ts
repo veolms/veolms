@@ -167,10 +167,12 @@ export function createRefundEligibilityService({
         retryRequestId: refundFailed ? request.id : null,
         manualTransfer: manual.has(order.id),
         repeatRefund: repeats.has(order.id),
-        // A request whose refund the gateway failed was decided already.
-        playbackReview:
-          !refundFailed &&
-          [...(totals ? [totals] : []), ...lines].some(needsPlaybackReview),
+        // Asked again after a refund the gateway failed as well: the course
+        // stayed open meanwhile, and what was played since is not what the
+        // first request was decided on.
+        playbackReview: [...(totals ? [totals] : []), ...lines].some(
+          needsPlaybackReview,
+        ),
       });
     }
     return assessments;
