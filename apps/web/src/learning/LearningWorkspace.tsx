@@ -62,7 +62,6 @@ interface LearningWorkspaceProps {
   courseNavigationActionLabel?: string;
   initialLessonView?: CoursePlayerView;
   mobileBottomNavigation: boolean;
-  mobileBottomNavigationHidden?: boolean;
   onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
   onOpenCourseOverview: () => void;
   /** "Unlock the course" on a locked lesson. */
@@ -94,7 +93,6 @@ export function LearningWorkspace({
   courseNavigationActionLabel,
   initialLessonView = "video",
   mobileBottomNavigation,
-  mobileBottomNavigationHidden = false,
   onSelectLesson,
   onOpenCourseOverview,
   onUnlockCourse,
@@ -916,7 +914,6 @@ export function LearningWorkspace({
             backendLessonId={backendLessonId}
             noteDeepLinkId={noteDeepLinkId}
             mobileBottomNavigation={mobileBottomNavigation}
-            mobileBottomNavigationHidden={mobileBottomNavigationHidden}
             selectedLessonReading={selectedLessonReading}
             selectedLessonDescription={selectedLessonDescription}
             videoDurationSeconds={videoDurationSeconds}

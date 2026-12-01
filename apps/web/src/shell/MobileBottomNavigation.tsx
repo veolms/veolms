@@ -14,15 +14,17 @@ import {
   type NavigationItem,
 } from "./navigation";
 import { leavesClickToBrowser, navigationHref } from "./navigationLink";
+import {
+  setMobileBottomNavHidden,
+  useMobileBottomNavHidden,
+} from "./mobileBottomNavHidden";
 import { NavCountBadge } from "./NavCountBadge";
 import type { NavigationItemWithMetadata } from "./navigation";
 import type { SidebarPreferences } from "../settings/settingsPreferences";
 
 export interface MobileBottomNavigationProps {
   mobileBottomNavRef: RefObject<HTMLElement | null>;
-  mobileBottomNavHidden: boolean;
   effectiveRole: CourseRole;
-  setMobileBottomNavHidden: Dispatch<SetStateAction<boolean>>;
   mobileNavigation: NavigationItem[];
   isNavigationItemActive: (item: NavigationItemWithMetadata) => boolean;
   sidebarPreferences: SidebarPreferences;
@@ -41,9 +43,7 @@ export interface MobileBottomNavigationProps {
 
 export function MobileBottomNavigation({
   mobileBottomNavRef,
-  mobileBottomNavHidden,
   effectiveRole,
-  setMobileBottomNavHidden,
   mobileNavigation,
   isNavigationItemActive,
   sidebarPreferences,
@@ -58,6 +58,7 @@ export function MobileBottomNavigation({
   unreadNotificationCount,
   unreadChatCount,
 }: MobileBottomNavigationProps) {
+  const mobileBottomNavHidden = useMobileBottomNavHidden();
   // prettier-ignore
   return (
     <nav

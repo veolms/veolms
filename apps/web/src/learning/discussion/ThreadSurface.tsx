@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useMobileBottomNavHidden } from "../../shell/mobileBottomNavHidden";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import {
   Drawer,
@@ -133,7 +134,6 @@ interface ThreadSurfaceProps {
   isThreadsError?: boolean;
   onRetryThreads?: () => void;
   mobileBottomNavigation: boolean;
-  mobileBottomNavigationHidden: boolean;
   capabilities: InteractionCapabilities;
   isInteractionCapabilitiesLoading?: boolean;
   lessonContentAccess: LessonContentAccessState;
@@ -332,7 +332,6 @@ export function ThreadSurface({
   isThreadsError = false,
   onRetryThreads,
   mobileBottomNavigation,
-  mobileBottomNavigationHidden,
   capabilities,
   isInteractionCapabilitiesLoading = false,
   lessonContentAccess,
@@ -409,8 +408,8 @@ export function ThreadSurface({
   });
   // Description expansion moves the feed origin; refresh virtual scroll margin.
   const [descriptionLayoutRevision, setDescriptionLayoutRevision] = useState(0);
-  const compactComposerScrollHidden =
-    mobileBottomNavigation && mobileBottomNavigationHidden;
+  const bottomNavHidden = useMobileBottomNavHidden();
+  const compactComposerScrollHidden = mobileBottomNavigation && bottomNavHidden;
   const [composerMode, setComposerMode] = useState<ComposerMode>("collapsed");
   // Everyone sees the composer, from the first paint on, whether or not
   // they may post here: pressing it opens it for someone who may, asks a

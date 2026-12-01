@@ -1,3 +1,4 @@
+import { useMobileBottomNavHidden } from "../../shell/mobileBottomNavHidden";
 import type { Dispatch, SetStateAction } from "react";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
@@ -9,7 +10,6 @@ import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { CourseWizardStepId } from "./wizardSteps";
 
 export interface CourseEditorMobileActionBarProps {
-  bottomNavHidden: boolean;
   isPreviewModalOpen: boolean;
   isAddCategoryModalOpen: boolean;
   categoryToDelete: { id: string; name: string } | null;
@@ -31,7 +31,6 @@ export interface CourseEditorMobileActionBarProps {
 }
 
 export function CourseEditorMobileActionBar({
-  bottomNavHidden,
   isPreviewModalOpen,
   isAddCategoryModalOpen,
   categoryToDelete,
@@ -51,6 +50,7 @@ export function CourseEditorMobileActionBar({
   isCourseReadyToPublish,
   handleFinalPublishCourse,
 }: CourseEditorMobileActionBarProps) {
+  const bottomNavHidden = useMobileBottomNavHidden();
   // prettier-ignore
   return (
     <div
