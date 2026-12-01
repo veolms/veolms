@@ -288,6 +288,30 @@ export async function listActiveGrantCourseIdsByOrderId(
   return rows.map((row) => row.course_id);
 }
 
+/**
+ * Holds the live grants an order gives to these courses while a refund of
+ * them waits at the gateway (`suspended`), or gives held ones back.
+ * `courseIds` undefined: every course of the order.
+ */
+export async function setOrderGrantsHeld(
+  database: Executor,
+  input: { orderId: string; courseIds?: readonly string[]; held: boolean },
+) {
+  if (input.courseIds && input.courseIds.length === 0) return;
+  let query = database
+    .updateTable("access_grants")
+    .set({
+      status: input.held ? "suspended" : "active",
+      updated_at: new Date(),
+    })
+    .where("order_id", "=", input.orderId)
+    .where("status", "=", input.held ? "active" : "suspended");
+  if (input.courseIds) {
+    query = query.where("course_id", "in", [...input.courseIds]);
+  }
+  await query.execute();
+}
+
 /** Sets when the grant an order holds for a course ends. */
 export async function setAccessGrantValidUntil(
   database: Executor,

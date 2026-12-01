@@ -506,6 +506,29 @@ export function createRefundService({
         return current;
       }
 
+      // Accepted, not completed yet (a refund can take days): the access it
+      // will take away is held meanwhile, as it would be taken now. Given
+      // back if the gateway fails it (refund-reconciliation.worker.ts).
+      if (
+        gatewayResult.status === "pending" &&
+        !request.preserveAccess &&
+        (newTotalRefunded >= payment.amount || targetItem)
+      ) {
+        await courseAccessService.holdAccessForRefund(
+          trx,
+          order,
+          newTotalRefunded >= payment.amount || !targetItem
+            ? null
+            : {
+                id: targetItem.id,
+                item_type: targetItem.item_type,
+                course_id: targetItem.course_id,
+                bundle_id: targetItem.bundle_id,
+                quiz_pricing_id: targetItem.quiz_pricing_id,
+              },
+        );
+      }
+
       // Only update order status, issue credit note, and revoke access if gateway settled the refund immediately
       if (isProcessed) {
         await orderRepo.updateOrderStatus(trx, order.id, {

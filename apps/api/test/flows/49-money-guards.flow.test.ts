@@ -624,4 +624,42 @@ await test("refunding a renewal does not give the earlier, ended purchase a new 
   assert.equal((await play(client, course, 2)).status, 403);
 });
 
+// ------------------------------- a refund still waiting at the gateway
+
+await test("a refund the gateway has accepted takes the course at once, and a failed one gives it back", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const { client } = await signedUpLearner(flow, "pendingrefund");
+  const bought = await buy(client, [item(course)]);
+  flow.gateway.nextRefund("pending");
+
+  const asked = await requestRefund(client, bought.orderId);
+
+  assert.equal(asked.body.data?.status, "approved", JSON.stringify(asked.body));
+  assert.equal(await orderStatus(bought.orderId), "paid");
+  assert.ok(!(await myCourseIds(client)).includes(course.id));
+  assert.equal((await play(client, course, 2)).status, 403);
+
+  const [refund] = flow.gateway.refundsOf(bought.gatewayPaymentId);
+  flow.gateway.failRefund(refund!.gatewayRefundId);
+  await reconcileRefunds();
+
+  assert.ok((await myCourseIds(client)).includes(course.id));
+  assert.equal((await play(client, course, 2)).status, 200);
+});
+
+await test("staff refunding part of an order without naming a course leave it open while it waits", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const { client } = await signedUpLearner(flow, "partwaiting");
+  const bought = await buy(client, [item(course)]);
+  flow.gateway.nextRefund("pending");
+
+  const part = await admin.post("/v1/refunds", {
+    orderId: bought.orderId,
+    amount: 50_000,
+  });
+
+  assert.equal(part.status, 200, JSON.stringify(part.body));
+  assert.equal((await play(client, course, 2)).status, 200);
+});
+
 await flow.close();
