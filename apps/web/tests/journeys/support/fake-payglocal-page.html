@@ -1,0 +1,41 @@
+<!doctype html>
+<!--
+  A stand-in for the page PayGlocal takes a payment on, served in its place by
+  the tests (see test.ts). "Pay" and "Cancel" end the payment on the test
+  server's PayGlocal and send the buyer back as PayGlocal does: by a form
+  posted to the return address the payment was started with.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>PayGlocal payment page</title>
+  </head>
+  <body>
+    <h1>PayGlocal payment page</h1>
+    <button type="button" data-state="SENT_FOR_CAPTURE">Pay</button>
+    <button type="button" data-state="CUSTOMER_CANCELLED">Cancel</button>
+    <script>
+      const id = new URL(location.href).searchParams.get("x-gl-token");
+      for (const button of document.querySelectorAll("button")) {
+        button.addEventListener("click", async () => {
+          // Exposed by the test (test.ts).
+          const { callbackUrl } = await window.journeyPayGlocalFinish(
+            id,
+            button.dataset.state,
+          );
+          const form = document.createElement("form");
+          form.method = "post";
+          form.action = callbackUrl;
+          // Nothing a buyer's browser brings back is believed.
+          const token = document.createElement("input");
+          token.type = "hidden";
+          token.name = "x-gl-token";
+          token.value = "not-believed";
+          form.append(token);
+          document.body.append(form);
+          form.submit();
+        });
+      }
+    </script>
+  </body>
+</html>

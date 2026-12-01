@@ -19,6 +19,8 @@ export const JOURNEY_PORTS = {
   cdn: Number(process.env.JOURNEY_CDN_PORT ?? 4190),
   /** Test helpers only the tests call (see control-server.ts). */
   control: Number(process.env.JOURNEY_CONTROL_PORT ?? 4191),
+  /** Stands in for PayGlocal's test system (see fake-payglocal.ts). */
+  payglocal: Number(process.env.JOURNEY_PAYGLOCAL_PORT ?? 4192),
 };
 
 const webOrigin = process.env.JOURNEY_WEB_ORIGIN ?? "http://127.0.0.1:43917";
@@ -26,6 +28,7 @@ const webOrigin = process.env.JOURNEY_WEB_ORIGIN ?? "http://127.0.0.1:43917";
 Object.assign(process.env, {
   // The video links the API hands out point at the local test CDN.
   CDN_URL: `http://127.0.0.1:${JOURNEY_PORTS.cdn}`,
+  PAYGLOCAL_API_URL_TEST: `http://127.0.0.1:${JOURNEY_PORTS.payglocal}`,
   // The web app runs on its own port and calls the API across origins.
   WEB_URL: webOrigin,
   CORS_ORIGINS: webOrigin,

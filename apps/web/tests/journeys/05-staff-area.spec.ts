@@ -42,7 +42,13 @@ test("a learner has no staff menu, and staff pages send them home or say access 
     ).toHaveCount(0);
   }
 
-  for (const path of ["/students", "/analytics", "/coupons", "/platform"]) {
+  for (const path of [
+    "/students",
+    "/analytics",
+    "/coupons",
+    "/platform",
+    "/platform/payments",
+  ]) {
     await page.goto(path);
     await expect(page, `${path} sends the learner home`).toHaveURL(
       `${WEB_URL}/`,

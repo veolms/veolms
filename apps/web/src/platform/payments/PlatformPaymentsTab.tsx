@@ -27,7 +27,7 @@ import {
 const SUPPORT_EMAIL = "merchant.support@payglocal.in";
 
 const CONNECT_STEPS = [
-  "Sign in to PayGlocal. Use its test dashboard first (gcc.uat.payglocal.in); the live one is gcc.prod.payglocal.in.",
+  "Sign in to PayGlocal's test dashboard first (gcc.uat.payglocal.in). It has its own login, Merchant ID and keys: ask PayGlocal for them. Any address without “uat” in it, such as dashboard.payglocal.in, gives live ones.",
   "Merchant ID: open the profile menu, My Account, then TID Details.",
   "Public key: open Configure, Key Management System, and download “PayGlocal Common Certificate”.",
   "Private key: on the same page choose the key type RSA, press Generate RSA Key, and download it. Keep the file safe: it can be downloaded only once.",

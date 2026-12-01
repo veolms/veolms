@@ -163,8 +163,11 @@ export class FakePayGlocal {
     });
   }
 
+  /** By our transaction id, or by PayGlocal's own (gid). */
   transaction(txnId: string): FakeTransaction {
-    const transaction = this.#transactions.get(txnId);
+    const transaction =
+      this.#transactions.get(txnId) ??
+      [...this.#transactions.values()].find((one) => one.gid === txnId);
     if (!transaction) throw new Error(`No PayGlocal transaction ${txnId}`);
     return transaction;
   }

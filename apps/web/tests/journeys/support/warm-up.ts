@@ -96,6 +96,12 @@ export default async function warmUp() {
     await visit(owner, "/purchase-history", (page) =>
       page.getByRole("main", { name: "Purchase History" }),
     );
+    // Nobody's order: the page a buyer comes back to from PayGlocal.
+    await visit(
+      owner,
+      "/payment/00000000-0000-4000-8000-000000000000",
+      heading("We couldn’t find this order"),
+    );
     await visit(owner, "/team", (page) =>
       page.getByRole("complementary", { name: "Student navigation" }),
     );
@@ -110,6 +116,11 @@ export default async function warmUp() {
     for (const name of ["Analytics", "Coupons", "Platform", "Team"]) {
       await visit(staff, `/${name.toLowerCase()}`, heading(name));
     }
+    await visit(
+      staff,
+      "/platform/payments",
+      heading("Who takes which payments"),
+    );
   } finally {
     await browser.close();
   }

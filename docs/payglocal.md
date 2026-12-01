@@ -51,6 +51,11 @@ only be given to live PayGlocal keys. Keys are stored encrypted with
 
 ## Trying it with PayGlocal's test system
 
+Test credentials come from PayGlocal's test dashboard, `gcc.uat.payglocal.in`,
+which has its own login (ask PayGlocal for it), Merchant ID and keys. Those
+from `dashboard.payglocal.in` or `gcc.prod.payglocal.in` are live ones: the
+test system answers them with 401 (`GL-400-001`), as it does any wrong value.
+
 Put the test credentials in `.payglocal-sandbox/` at the repository root (git
 ignores it): the Merchant ID in `merchant-id.txt`, and the two key files under
 the names PayGlocal gave them. Then:

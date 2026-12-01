@@ -51,6 +51,7 @@ export default defineConfig({
         JOURNEY_API_PORT: String(PORTS.api),
         JOURNEY_CDN_PORT: String(PORTS.cdn),
         JOURNEY_CONTROL_PORT: String(PORTS.control),
+        JOURNEY_PAYGLOCAL_PORT: String(PORTS.payglocal),
         JOURNEY_WEB_ORIGIN: WEB_URL,
       },
       reuseExistingServer: !isCI,

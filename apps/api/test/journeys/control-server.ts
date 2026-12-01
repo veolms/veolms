@@ -16,6 +16,11 @@
  *   POST /revocations              staff take a course away from a learner
  *   POST /quizzes                  staff write a quiz, publish it and attach it to a lesson
  *   POST /payments/pay             the fake gateway takes a payment for an order
+ *   POST /dollar-prices            staff give a course a price outside India
+ *   GET  /payglocal/credentials    what an admin copies from PayGlocal's test dashboard
+ *   POST /payglocal/connect        staff connect PayGlocal and choose the payments it takes
+ *   POST /payglocal/disconnect     as a new academy has it: PayGlocal not connected
+ *   POST /payglocal/finish         the buyer's payment on PayGlocal's page ends
  *   GET  /cdn/requests?mediaId=    what the test CDN was asked for that video
  *
  * A session is handed back as a cookie, which the test puts in its browser:
@@ -32,6 +37,8 @@ import type {
 } from "@veolms/contracts";
 
 import type { CdnRequest } from "./cdn-server.ts";
+import { JOURNEY_PORTS } from "./journeys-env.ts";
+import type { FakePayGlocal } from "../flows/setup/fake-payglocal.ts";
 import {
   signedInAdmin,
   signedUpLearner,
@@ -106,6 +113,7 @@ export function startControlServer(
   port: number,
   flow: FlowApp,
   cdnRequests: CdnRequest[],
+  payglocal: FakePayGlocal,
 ): Promise<Server> {
   // Staff actions are made by the administrator, signed in once.
   let admin: FlowClient | null = null;
@@ -442,6 +450,94 @@ export function startControlServer(
     "POST /payments/pay": async (_url, request) => {
       const { gatewayOrderId } = await readJson(request);
       return flow.gateway.pay(gatewayOrderId);
+    },
+
+    "POST /dollar-prices": async (_url, request) => {
+      const { courseId, rupees, dollars } = await readJson(request);
+      const saved = await (
+        await staff()
+      ).put(`/v1/courses/${courseId}/pricing`, {
+        price: rupees,
+        salePrice: rupees,
+        currency: "INR",
+        international: {
+          currency: "USD",
+          priceMinor: dollars * 100,
+          salePriceMinor: dollars * 100,
+        },
+      });
+      if (saved.status !== 200) {
+        throw new Error(`Saving the prices answered ${saved.status}`);
+      }
+      return { ok: true };
+    },
+
+    "GET /payglocal/credentials": async () => payglocal.credentials,
+
+    "POST /payglocal/connect": async (_url, request) => {
+      const { domestic = null, international = null } = await readJson(request);
+      const client = await staff();
+      // The API takes only its own address to send buyers back to.
+      const host = `127.0.0.1:${JOURNEY_PORTS.api}`;
+      const connected = await client.request(
+        "PUT",
+        "/v1/payments/gateways/payglocal",
+        {
+          mode: "test",
+          ...payglocal.credentials,
+          apiBaseUrl: `http://${host}/v1`,
+        },
+        { host },
+      );
+      if (connected.status !== 200) {
+        throw new Error(`Connecting PayGlocal answered ${connected.status}`);
+      }
+      const routed = await client.put("/v1/payments/gateway-routing", {
+        domestic,
+        international,
+      });
+      if (routed.status !== 200) {
+        throw new Error(`Choosing the gateways answered ${routed.status}`);
+      }
+      return { ok: true };
+    },
+
+    "POST /payglocal/disconnect": async () => {
+      const client = await staff();
+      const settings = async () => {
+        const { body } = await client.get<{
+          gateways: { provider: string; connected: boolean }[];
+          routing: { domestic: string | null; international: string | null };
+        }>("/v1/payments/gateways");
+        const { gateways, routing } = body.data!;
+        return {
+          routed: Boolean(routing.domestic ?? routing.international),
+          connected: gateways.some(
+            (one) => one.provider === "payglocal" && one.connected,
+          ),
+        };
+      };
+      const before = await settings();
+      if (before.routed) {
+        await client.put("/v1/payments/gateway-routing", {
+          domestic: null,
+          international: null,
+        });
+      }
+      if (before.connected) {
+        await client.request("DELETE", "/v1/payments/gateways/payglocal");
+      }
+      const after = await settings();
+      if (after.routed || after.connected) {
+        throw new Error("PayGlocal is still connected.");
+      }
+      return { ok: true };
+    },
+
+    "POST /payglocal/finish": async (_url, request) => {
+      const { id, state } = await readJson(request);
+      payglocal.settle(id, state);
+      return { callbackUrl: payglocal.transaction(id).callbackUrl };
     },
 
     "GET /cdn/requests": async (url) => {

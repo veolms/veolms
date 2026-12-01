@@ -11,6 +11,8 @@ export const PORTS = {
   cdn: 4190,
   /** Test helpers (apps/api/test/journeys/control-server.ts). */
   control: 4191,
+  /** The stand-in for PayGlocal's test system. */
+  payglocal: 4192,
 };
 
 export const WEB_URL = `http://127.0.0.1:${PORTS.web}`;

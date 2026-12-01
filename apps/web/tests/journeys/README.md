@@ -20,6 +20,7 @@ watching the video, paying, and checking what is saved.
 | `17-lesson-card-menu.spec.ts`   | The lesson card's More menu: quiz and coding practice open from it, a resource download goes on after it closes, a locked lesson has none, keyboard use, and on a phone                                                                                                                                                            |
 | `18-lesson-notes.spec.ts`       | Lesson notes: the owner pastes a Notion page into the lesson studio, saves and publishes; a learner opens it from the More menu and reads it; a heading link opens at the heading; a locked lesson keeps its notes locked; Back to video; a saved draft stays hidden until published; the studio asks before leaving unsaved notes |
 | `19-personal-notes.spec.ts`     | Personal notes: a note pasted from Notion is written in the notes editor, posted, read with its pictures after a reload, in the lesson and the workspace; old Markdown notes keep the Markdown box; limits and refusals                                                                                                            |
+| `20-payglocal.spec.ts`          | PayGlocal: an administrator connects it with its key files and gives it the payments from outside India; a buyer abroad pays on its page, cancels and tries again, or comes back with Back; a buyer in India keeps Razorpay's window; a result page opened by someone else; wrong keys; disconnecting                              |
 
 ## Running them
 
@@ -35,7 +36,8 @@ Playwright starts everything itself and stops it afterwards:
 
 - the test server (`apps/api/test/journeys/server.ts`): the API on port
   4100 with its own database, `veolms_e2e_test`, rebuilt from the migrations
-  on every start; a stand-in CDN on 4190; test helpers on 4191;
+  on every start; a stand-in CDN on 4190; test helpers on 4191; a stand-in
+  for PayGlocal on 4192;
 - the web app in dev mode on port 43917, calling that API.
 
 Your own `pnpm dev`, its database and your `.env` are not touched. A run
@@ -68,6 +70,10 @@ Replaced, because it lives outside VeoLMS:
   with "Pay" and "Cancel" (`support/fake-razorpay-checkout.js`). "Pay"
   makes the payment on a fake gateway that signs it with the gateway's
   secret, so the API's signature check is the real one.
+- **PayGlocal**: its payment page is replaced by one with "Pay" and
+  "Cancel" (`support/fake-payglocal-page.html`), and its API by the flow
+  tests' stand-in on port 4192, which refuses any request not sealed and
+  signed right. Where a buyer is comes from the header Cloudflare sets.
 - **The CDN**: a local server serves the same 12-second video for every
   lesson (`apps/api/test/journeys/video/`, the same shape as real lessons:
   HLS, `init.mp4`, `.m4s` segments). Like the real CDN it refuses a segment

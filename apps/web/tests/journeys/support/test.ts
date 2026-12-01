@@ -5,8 +5,9 @@
  *   - `academy`: sets the stage before a test (courses, learners, staff
  *     actions) through the test server's helpers, and reads what the
  *     learner would get by email;
- *   - every page sends its own visitor address and gets the fake payment
- *     window in place of Razorpay's (see fake-razorpay-checkout.js).
+ *   - every page sends its own visitor address, gets the fake payment
+ *     window in place of Razorpay's (see fake-razorpay-checkout.js), and a
+ *     fake page in place of PayGlocal's (see fake-payglocal-page.html).
  * - small checks about the lesson video: `expectVideoToPlay`,
  *   `expectNoVideo`.
  *
@@ -181,6 +182,43 @@ export class Academy {
     });
   }
 
+  /** A paid course that has a price of its own outside India. */
+  async createDollarCourse(
+    options: CourseOptions & { price: number; dollars: number },
+  ): Promise<TestCourse> {
+    const { dollars, ...rest } = options;
+    const course = await this.createCourse(rest);
+    await callTestServer("POST", "/dollar-prices", {
+      courseId: course.id,
+      rupees: rest.price,
+      dollars,
+    });
+    return course;
+  }
+
+  /** What an admin copies from PayGlocal's test dashboard. */
+  payGlocalCredentials(): Promise<{
+    merchantId: string;
+    publicKeyId: string;
+    publicKey: string;
+    privateKeyId: string;
+    privateKey: string;
+  }> {
+    return callTestServer("GET", "/payglocal/credentials");
+  }
+
+  /** Staff connect PayGlocal and give it the payments from outside India. */
+  connectPayGlocal() {
+    return callTestServer("POST", "/payglocal/connect", {
+      international: "payglocal",
+    });
+  }
+
+  /** As a new academy has it: PayGlocal not connected. */
+  disconnectPayGlocal() {
+    return callTestServer("POST", "/payglocal/disconnect");
+  }
+
   /** The video files of lesson N the test CDN was asked for. */
   videoFilesRequested(course: TestCourse, lessonNumber: number) {
     const mediaId = course.lessons[lessonNumber - 1]?.mediaId;
@@ -197,6 +235,10 @@ const FAKE_RAZORPAY_SCRIPT = fileURLToPath(
   new URL("./fake-razorpay-checkout.js", import.meta.url),
 );
 
+const FAKE_PAYGLOCAL_PAGE = fileURLToPath(
+  new URL("./fake-payglocal-page.html", import.meta.url),
+);
+
 // One address per test, as if each test were a learner on their own
 // connection: the API limits sign-in codes per address (5 a minute), and
 // without this every test would come from 127.0.0.1.
@@ -207,8 +249,16 @@ function nextVisitorAddress(workerIndex: number): string {
   return `203.0.${(workerIndex * 4 + Math.floor(addressCounter / 250)) % 256}.${(addressCounter % 250) + 1}`;
 }
 
-async function prepareBrowser(context: BrowserContext, address: string) {
-  await context.setExtraHTTPHeaders({ "X-Forwarded-For": address });
+async function prepareBrowser(
+  context: BrowserContext,
+  address: string,
+  country?: string,
+) {
+  await context.setExtraHTTPHeaders({
+    "X-Forwarded-For": address,
+    // As Cloudflare tells the API where a visitor is.
+    ...(country ? { "CF-IPCountry": country } : {}),
+  });
 
   // Razorpay's checkout script and window are replaced; nothing reaches it.
   await context.route("https://checkout.razorpay.com/**", (route) =>
@@ -223,6 +273,15 @@ async function prepareBrowser(context: BrowserContext, address: string) {
       body: `<script>parent.postMessage({ source: "frame", event: "load" }, "*")</script>`,
     }),
   );
+  // PayGlocal's payment page is replaced; its API is the test server's.
+  await context.route("https://api.uat.payglocal.in/**", (route) =>
+    route.fulfill({ path: FAKE_PAYGLOCAL_PAGE, contentType: "text/html" }),
+  );
+  await context.exposeFunction(
+    "journeyPayGlocalFinish",
+    (id: string, state: string) =>
+      callTestServer("POST", "/payglocal/finish", { id, state }),
+  );
   // The fake window's "Pay": the fake gateway takes the payment.
   await context.exposeFunction("journeyGatewayPay", (gatewayOrderId: string) =>
     callTestServer("POST", "/payments/pay", { gatewayOrderId }),
@@ -232,13 +291,19 @@ async function prepareBrowser(context: BrowserContext, address: string) {
 /**
  * Another browser, signed in with `session`: a second person, or the same
  * learner on another device. Close it with `context.close()` when done.
+ * `country` is where they are (two letters); not known when left out.
  */
 export async function openSecondBrowser(
   browser: Browser,
   { session }: { session: TestLearner["session"] },
+  country?: string,
 ) {
   const context = await browser.newContext({ baseURL: WEB_URL });
-  await prepareBrowser(context, `203.0.255.${(addressCounter++ % 250) + 1}`);
+  await prepareBrowser(
+    context,
+    `203.0.255.${(addressCounter++ % 250) + 1}`,
+    country,
+  );
   await context.addCookies([{ ...session, domain: "127.0.0.1", path: "/" }]);
   return { context, page: await context.newPage() };
 }
