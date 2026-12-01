@@ -16,6 +16,19 @@ export function formatCertificateDate(value: string): string {
   }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
+/** When a waiting certificate opens: "on 2 Dec, 4:30 pm". */
+export function formatCertificateReadyAt(value: string): string {
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return "soon";
+  const text = new Intl.DateTimeFormat(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(at);
+  return `on ${text}`;
+}
+
 /** The certificate's page on this site. */
 export function certificatePath(code: string): string {
   return `/verify/${encodeURIComponent(code)}`;
