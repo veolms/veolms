@@ -1,5 +1,9 @@
 import { useEffect, type RefObject } from "react";
-import { DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX } from "../../store/accountBrowserState";
+import {
+  DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX,
+  DASHBOARD_SUMMARY_SESSION_KEY_PREFIX,
+  DEVICE_COPY_KEY_PREFIX,
+} from "../../store/accountBrowserState";
 import { authStore } from "../../store/auth.store";
 import { AUTH_IDENTITY_HINT_KEY } from "../../store/sessionPresence";
 
@@ -68,7 +72,8 @@ function saveDashboardSnapshot(
   const styles = [
     ...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
   ]
-    .map((link) => link.getAttribute("href") ?? "")
+    // A chunk's stylesheet is linked by its whole address.
+    .map((link) => new URL(link.href).pathname)
     .filter((href) => /^\/assets\/[^/]*dashboard[^/]*\.css$/iu.test(href));
   if (styles.length === 0) return;
   try {
@@ -144,12 +149,21 @@ export function readDashboardSnapshot(build: string): DashboardSnapshot | null {
   }
 }
 
-/** Forgotten when the account's home turns out to be another. */
-export function forgetDashboardSnapshot(userId: string) {
-  try {
-    sessionStorage.removeItem(DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX + userId);
-  } catch {
-    // Nothing kept.
+/**
+ * Forgotten, its numbers too, when the account's home turns out to be
+ * another: here and on the device.
+ */
+export function forgetKeptDashboard(userId: string) {
+  for (const prefix of [
+    DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX,
+    DASHBOARD_SUMMARY_SESSION_KEY_PREFIX,
+  ]) {
+    try {
+      sessionStorage.removeItem(prefix + userId);
+      localStorage.removeItem(DEVICE_COPY_KEY_PREFIX + prefix + userId);
+    } catch {
+      // Nothing kept.
+    }
   }
 }
 

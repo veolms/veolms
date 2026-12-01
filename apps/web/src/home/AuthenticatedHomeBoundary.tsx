@@ -3,7 +3,7 @@ import type { CourseOpenOptions } from "../courses/catalogue";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import type { NavigateTo } from "../routing/navigation";
 import { useAuthStore } from "../store/auth.store";
-import { forgetDashboardSnapshot } from "./creator/dashboardSnapshot";
+import { forgetKeptDashboard } from "./creator/dashboardSnapshot";
 import { useEnrolledCourses } from "../services/enrollments";
 import type { GuestHomeCourseCardActions } from "./guest/GuestHomeCourseSection";
 import { readHomeHint, rememberHomeHint } from "../store/homeHint";
@@ -111,7 +111,7 @@ export function AuthenticatedHomeBoundary({
   // was taken away, or another view chosen) is not shown again.
   const userId = useAuthStore((state) => state.user?.id ?? null);
   useEffect(() => {
-    if (userId && !sessionPending) forgetDashboardSnapshot(userId);
+    if (userId && !sessionPending) forgetKeptDashboard(userId);
   }, [userId, sessionPending]);
   // Which home this learner had last time, read once: it only stands in
   // until their courses answer, and must not change under the page.
