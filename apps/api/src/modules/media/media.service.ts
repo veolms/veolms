@@ -48,6 +48,13 @@ import {
   STORYBOARD_INDEX_MAX_BYTES,
   storyboardIndexKeyFor,
 } from "./storyboard-presence-cache.ts";
+import {
+  baseMimeType,
+  contradictsDeclaredType,
+  downloadContentType,
+  isAcceptableStoredType,
+  UPLOAD_SNIFF_BYTES,
+} from "./uploaded-file-type.ts";
 import type {
   MediaConvertWebhookPayload,
   MediaConvertWebhookResponse,
@@ -282,10 +289,6 @@ function resolvePublicImageExtension(
   const fromType =
     IMAGE_EXTENSION_BY_MIME_TYPE[baseMimeType(contentType)] ?? "";
   return PUBLIC_IMAGE_EXTENSIONS.has(fromType) ? fromType : "bin";
-}
-
-function baseMimeType(contentType: string): string {
-  return contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
 }
 
 /** Storage answered that the multipart upload no longer exists. */
@@ -874,6 +877,43 @@ export function createMediaService({
     return false;
   }
 
+  /**
+   * Whether the file uploaded is plainly not what was declared, by its first
+   * bytes. A file that cannot be read now is left to the checks made of its
+   * stored type.
+   */
+  async function uploadContradictsType(
+    media: { type: string; mime_type: string; storage_key: string },
+    contentLength: number | undefined,
+    logger?: FastifyBaseLogger,
+  ): Promise<boolean> {
+    if (media.type === "video" || contentLength === 0) return false;
+    try {
+      const file = await services.storage.getObject(media.storage_key, {
+        range: `bytes=0-${UPLOAD_SNIFF_BYTES - 1}`,
+      });
+      if (!file) return false;
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of file.body) {
+        chunks.push(Buffer.from(chunk));
+        bytes += chunk.length;
+        if (bytes >= UPLOAD_SNIFF_BYTES) break;
+      }
+      return contradictsDeclaredType(
+        media.type,
+        media.mime_type,
+        Buffer.concat(chunks).subarray(0, UPLOAD_SNIFF_BYTES),
+      );
+    } catch (error) {
+      logger?.warn(
+        { err: error, storageKey: media.storage_key },
+        "An uploaded file's type could not be checked by its contents",
+      );
+      return false;
+    }
+  }
+
   async function confirmUpload(
     mediaId: string,
     ownerId: string,
@@ -907,11 +947,21 @@ export function createMediaService({
 
     // A public object is served to anyone under the type it was stored
     // with. The signed upload URL already holds that to the declared type;
-    // this refuses, and removes, one that differs all the same.
+    // this refuses, and removes, one that differs all the same. A protected
+    // object may differ within its kind, and may not be a page or a script
+    // where later checks read the declared type (uploaded-file-type.ts).
+    const storedTypeAccepted =
+      !metadata.contentType ||
+      (resolveMediaVisibility(media.storage_key) === "public"
+        ? baseMimeType(metadata.contentType) === baseMimeType(media.mime_type)
+        : isAcceptableStoredType(
+            media.type,
+            media.mime_type,
+            metadata.contentType,
+          ));
     if (
-      resolveMediaVisibility(media.storage_key) === "public" &&
-      metadata.contentType &&
-      baseMimeType(metadata.contentType) !== baseMimeType(media.mime_type)
+      !storedTypeAccepted ||
+      (await uploadContradictsType(media, metadata.contentLength, logger))
     ) {
       await services.storage
         .deleteObject(media.storage_key)
@@ -1938,7 +1988,10 @@ export function createMediaService({
     const url = await services.storage.getPresignedGetUrl(
       media.storage_key,
       LESSON_RESOURCE_DOWNLOAD_TTL_SECONDS,
-      { responseContentDisposition: buildAttachmentDisposition(fileName) },
+      {
+        responseContentDisposition: buildAttachmentDisposition(fileName),
+        responseContentType: downloadContentType(media.mime_type),
+      },
     );
     return { url };
   }
