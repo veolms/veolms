@@ -20,6 +20,8 @@ import {
   myCourseIds,
   play,
 } from "./setup/flow-courses.ts";
+import { insertCertificate } from "../../src/modules/certificates/certificates.repository.ts";
+import { generateCertificateCode } from "../../src/modules/certificates/certificate-code.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -401,6 +403,93 @@ await test("two paid courses each barely watched are still refunded together", a
 
   assert.equal(asked.body.data?.status, "approved", JSON.stringify(asked.body));
   assert.deepEqual(refundsOf(bought.gatewayPaymentId), [149_800]);
+});
+
+// ------------------------------------------ certificates after a refund
+
+/** A certificate for the course, as issuing writes it. */
+async function certificateFor(userId: string, course: FlowCourse) {
+  const id = await insertCertificate(flow.database, {
+    publicCode: generateCertificateCode(),
+    userId,
+    courseId: course.id,
+    recipientName: "Flow Learner",
+    courseTitle: course.title,
+    courseSlug: course.slug,
+    academyName: "Flow Academy",
+    siteOrigin: "https://flow.test",
+    templateKey: "classic",
+    templateVersion: 1,
+    issuedOn: new Date().toISOString().slice(0, 10),
+    issuedAt: new Date(),
+    issuedBy: null,
+    designId: null,
+    ruleSnapshot: {},
+  } as Parameters<typeof insertCertificate>[1]);
+  return id!;
+}
+
+async function certificateStatus(id: string) {
+  const row = await flow.database
+    .selectFrom("certificates")
+    .select("status")
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  return row.status;
+}
+
+await test("a refunded upgrade takes the whole course's certificate, though the part is kept", async () => {
+  const course = await createCourse(flow, { price: 1_299 });
+  const part = await partOf(course, 499);
+  const { client, userId } = await signedUpLearner(flow, "certupgrade");
+  await buy(client, [item(part)]);
+  const upgrade = await buy(client, [item(course)]);
+  const certificate = await certificateFor(userId, course);
+
+  const refunded = await staffRefund(upgrade.orderId);
+
+  assert.equal(refunded.status, 200, JSON.stringify(refunded.body));
+  assert.equal(await certificateStatus(certificate), "revoked");
+  // The part still opens its section.
+  assert.equal((await play(client, course, 1)).status, 200);
+});
+
+/** `course` opens the whole of `linked` to whoever holds it. */
+async function link(course: FlowCourse, linked: FlowCourse) {
+  await flow.database
+    .insertInto("course_links")
+    .values({ course_id: course.id, linked_course_id: linked.id })
+    .execute();
+}
+
+await test("a refund takes the certificates of the courses it opened through a link", async () => {
+  const course = await createCourse(flow, { price: 999 });
+  const linked = await createCourse(flow, { price: 799 });
+  await link(course, linked);
+  const { client, userId } = await signedUpLearner(flow, "certlinked");
+  const bought = await buy(client, [item(course)]);
+  assert.ok((await myCourseIds(client)).includes(linked.id));
+  const certificate = await certificateFor(userId, linked);
+
+  const asked = await requestRefund(client, bought.orderId);
+
+  assert.equal(asked.body.data?.status, "approved", JSON.stringify(asked.body));
+  assert.equal(await certificateStatus(certificate), "revoked");
+});
+
+await test("a linked course the learner bought on its own keeps its certificate", async () => {
+  const course = await createCourse(flow, { price: 999 });
+  const linked = await createCourse(flow, { price: 799 });
+  const { client, userId } = await signedUpLearner(flow, "certown");
+  await buy(client, [item(linked)]);
+  await link(course, linked);
+  const bought = await buy(client, [item(course)]);
+  const certificate = await certificateFor(userId, linked);
+
+  const asked = await requestRefund(client, bought.orderId);
+
+  assert.equal(asked.body.data?.status, "approved", JSON.stringify(asked.body));
+  assert.equal(await certificateStatus(certificate), "active");
 });
 
 await flow.close();
