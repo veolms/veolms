@@ -17,6 +17,7 @@ import { withLocalCommit, type DatabaseExecutor } from "@veolms/database";
 import { AppError } from "../../../lib/errors.ts";
 import { isOpenFreeCourse, scopeOpensSection } from "../../access/index.ts";
 import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
+import { actsAsCourseCreator } from "../../authorization/course-creator.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
   presentState,
@@ -124,7 +125,7 @@ export function createLearnerService(options: CodingServiceOptions) {
     if (!course || course.deleted_at) throw CodingErrors.assignmentNotFound();
     const isManager =
       isAdmin(actor) ||
-      course.creator_id === actor.id ||
+      actsAsCourseCreator(course, actor) ||
       (await mayManageCourse(
         database,
         course,
@@ -221,7 +222,7 @@ export function createLearnerService(options: CodingServiceOptions) {
     if (!course || course.deleted_at) throw CodingErrors.assignmentNotFound();
     const isManager =
       isAdmin(actor) ||
-      course.creator_id === actor.id ||
+      actsAsCourseCreator(course, actor) ||
       (await mayManageCourse(
         database,
         course,
@@ -366,6 +367,11 @@ export function createLearnerService(options: CodingServiceOptions) {
     courseId: string,
     lessonId: string,
   ): Promise<LecturePracticeResponse> {
+    // The lesson must be the named course's: staff of one course read
+    // another's practice titles by naming their own course.
+    if (!(await courseService.findLessonById(courseId, lessonId))) {
+      throw CodingErrors.assignmentNotFound();
+    }
     const { isManager } = await requireLessonAccess(actor, {
       course_id: courseId,
       lesson_id: lessonId,

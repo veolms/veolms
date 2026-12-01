@@ -1,5 +1,6 @@
 import type { Permission } from "@veolms/contracts";
 import { hasAcademyPermission } from "../authorization/index.ts";
+import { actsAsCourseCreatorIn } from "../authorization/course-creator.ts";
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
@@ -851,12 +852,15 @@ export function createMediaService({
   /**
    * Admin, or a team role that reaches every course: "view" lets reviewers
    * and editors play and download any course's media; "manage" lets those
-   * who edit every course's content handle uploads that are not their own.
+   * who edit every course's content handle uploads that are not their own;
+   * "images" lets those who change every course's thumbnails pick any
+   * image. A thumbnail permission used to count as "manage": it reached
+   * every video too (its source, its transcoding, its upload).
    */
   async function reachesAllMedia(
     userId: string | null | undefined,
     userRoles: readonly string[] | undefined,
-    purpose: "view" | "manage",
+    purpose: "view" | "manage" | "images",
   ): Promise<boolean> {
     if (userRoles?.some((role) => role.toLowerCase() === ADMIN_ROLE)) {
       return true;
@@ -865,12 +869,9 @@ export function createMediaService({
     const keys: Permission[] =
       purpose === "view"
         ? ["course.preview"]
-        : [
-            "course.curriculum.update",
-            "lesson.video.update",
-            "course.thumbnail.update",
-            "lesson.thumbnail.update",
-          ];
+        : purpose === "manage"
+          ? ["course.curriculum.update", "lesson.video.update"]
+          : ["course.thumbnail.update", "lesson.thumbnail.update"];
     for (const key of keys) {
       if (await hasAcademyPermission(database, userId, key)) return true;
     }
@@ -1468,6 +1469,13 @@ export function createMediaService({
     userRoles?: readonly string[],
   ) {
     const isAdmin = await reachesAllMedia(ownerId, userRoles, "manage");
+    if (!isAdmin && (await reachesAllMedia(ownerId, userRoles, "images"))) {
+      // Any image, and their own uploads of every kind.
+      const row = await mediaRepo.findMediaAssetById(database, mediaId);
+      return row && (row.type === "image" || row.owner_id === ownerId)
+        ? row
+        : undefined;
+    }
     return await mediaRepo.findMediaAssetById(
       database,
       mediaId,
@@ -1519,6 +1527,13 @@ export function createMediaService({
     userRoles?: readonly string[],
   ) {
     const isAdmin = await reachesAllMedia(ownerId, userRoles, "manage");
+    if (!isAdmin && (await reachesAllMedia(ownerId, userRoles, "images"))) {
+      // Any image, and their own uploads of every kind.
+      const rows = await mediaRepo.findMediaAssetsByIds(database, mediaIds);
+      return rows.filter(
+        (row) => row.type === "image" || row.owner_id === ownerId,
+      );
+    }
     return await mediaRepo.findMediaAssetsByIds(
       database,
       mediaIds,
@@ -1631,7 +1646,12 @@ export function createMediaService({
     },
     user?: PlaybackUser,
   ): Promise<void> {
-    const isOwner = Boolean(user && context.course_creator_id === user.id);
+    const isOwner = await actsAsCourseCreatorIn(
+      database,
+      { creator_id: context.course_creator_id },
+      user?.id,
+      user?.roles,
+    );
     const isAdmin =
       isOwner || (await reachesAllMedia(user?.id, user?.roles, "view"));
 
@@ -1836,7 +1856,12 @@ export function createMediaService({
     },
     user?: PlaybackUser,
   ): Promise<void> {
-    const isOwner = Boolean(user && context.course_creator_id === user.id);
+    const isOwner = await actsAsCourseCreatorIn(
+      database,
+      { creator_id: context.course_creator_id },
+      user?.id,
+      user?.roles,
+    );
     const isAdmin =
       isOwner || (await reachesAllMedia(user?.id, user?.roles, "view"));
     if (isOwner || isAdmin) return;
@@ -1893,7 +1918,12 @@ export function createMediaService({
       throw new AppError(404, "COURSE_NOT_FOUND", "Course not found.");
     }
 
-    const isOwner = Boolean(user && user.id === course.creator_id);
+    const isOwner = await actsAsCourseCreatorIn(
+      database,
+      course,
+      user?.id,
+      user?.roles,
+    );
     const isAdmin =
       isOwner || (await reachesAllMedia(user?.id, user?.roles, "view"));
     const canManageCourse = isOwner || isAdmin;
