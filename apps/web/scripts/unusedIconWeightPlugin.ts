@@ -1,7 +1,7 @@
 import type { Plugin } from "vite";
 
 const ICON_FILE =
-  /[\/]@phosphor-icons[\/]react[\/]dist[\/]defs[\/][^\/]+\.es\.js$/u;
+  /[\\/]@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/][^\\/]+\.es\.js$/u;
 
 /**
  * Leaves out the icons' "thin" weight, which nothing draws. Each icon
@@ -25,7 +25,7 @@ export function unusedIconWeightPlugin(): Plugin {
 
 /** The icon's `new Map([["bold", …], ["thin", …], …])` without one entry. */
 function withoutWeight(code: string, weight: string): string | null {
-  const start = code.search(new RegExp(`\[\s*"${weight}",`, "u"));
+  const start = code.search(new RegExp(`\\[\\s*"${weight}",`, "u"));
   if (start < 0) return null;
   let end = start;
   let depth = 0;
