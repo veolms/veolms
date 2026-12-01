@@ -42,6 +42,8 @@ app does; nothing is mocked inside the API.
 | `44-request-limits.flow.test.ts`                    | Requests refused early: the agent's token before its body, HEAD counted as GET, spaces as a search, limits on reports, moderation, uploads, progress                       |
 | `45-plausible-completion.flow.test.ts`              | Certificates and refunds look at what the server saw: forged completion waits, honest, offline and earlier learners do not; blank code is no pass                          |
 | `46-instructor-boundaries.flow.test.ts`             | Instructors cannot change the academy's certificate settings, images or designs, nor list every learner's storage; their own courses stay theirs                           |
+| `47-account-and-money-guards.flow.test.ts`          | Changed or added sign-in details told and signed out, sign-in limits without the database, navigation before the second step, invitations, own transfers, draft bundles    |
+| `48-media-guards.flow.test.ts`                      | Transcode callbacks: own output only, no other video, no old events; protected uploads that are not what they were declared as; signed links' types                        |
 
 ## Running them
 
