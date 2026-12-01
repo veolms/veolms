@@ -405,6 +405,7 @@ export async function createVeoLMSApi<
       ? {
           store: createSharedRateLimitStore({
             database,
+            processes: config.RATE_LIMIT_PROCESSES,
             onFallback: (error) =>
               app.log.warn(
                 { err: error },

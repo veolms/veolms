@@ -319,6 +319,12 @@ const serverConfigSchema = z.object({
    */
   RATE_LIMIT_STORE: z.enum(["database", "memory"]).default("database"),
   /**
+   * API processes on all servers together, at most. While the database does
+   * not answer, each process allows a sign-in route only its share of the
+   * limit (at least one request), so the limit still holds across them.
+   */
+  RATE_LIMIT_PROCESSES: z.coerce.number().int().min(1).max(1_000).default(6),
+  /**
    * Tells the other API processes when cached data changes (Postgres
    * LISTEN/NOTIFY, one extra connection per process), so a write made in one
    * process is not served stale by another until its TTL runs out. Needs a
