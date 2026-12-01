@@ -42,6 +42,7 @@ export const payGlocalSecretSchema = z.strictObject({
   publicKey: z.string(),
   privateKeyId: z.string(),
   privateKey: z.string(),
+  keyMerchantId: z.string().optional(),
   apiBaseUrl: z.string(),
 });
 export type PayGlocalSecret = z.infer<typeof payGlocalSecretSchema>;
@@ -131,6 +132,7 @@ export function toPayGlocalAccount(
     publicKey: parsePayGlocalPublicKey(secret.publicKey),
     privateKeyId: secret.privateKeyId,
     privateKey: parsePayGlocalPrivateKey(secret.privateKey),
+    keyMerchantId: secret.keyMerchantId,
   };
 }
 

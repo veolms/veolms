@@ -36,6 +36,7 @@ function readAccount(): PayGlocalAccount {
     .filter((name) => name.includes("_"))
     .map((name) => ({
       keyId: name.split("_")[0]!,
+      owner: path.parse(name).name.slice(name.indexOf("_") + 1),
       pem: fs.readFileSync(path.join(DIRECTORY, name), "utf8"),
     }));
   const privateKey = keys.find((key) => key.pem.includes("PRIVATE KEY"));
@@ -54,6 +55,7 @@ function readAccount(): PayGlocalAccount {
     publicKey: parsePayGlocalPublicKey(publicKey.pem),
     privateKeyId: privateKey.keyId,
     privateKey: parsePayGlocalPrivateKey(privateKey.pem),
+    keyMerchantId: privateKey.owner,
   };
 }
 

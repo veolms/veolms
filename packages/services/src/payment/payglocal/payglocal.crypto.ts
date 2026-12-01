@@ -22,6 +22,11 @@ export interface PayGlocalKeys {
   /** Ours: what we sign with. */
   privateKey: KeyObject;
   privateKeyId: string;
+  /**
+   * The merchant our key belongs to, where it is not `merchantId`: in a
+   * portfolio account one merchant's key signs for another.
+   */
+  keyMerchantId?: string;
 }
 
 /** `exp` is how long the token is good for, in milliseconds. */
@@ -144,6 +149,9 @@ export async function signRequest(
       "issued-by": keys.merchantId,
       "is-digested": "true",
       "x-gl-enc": "true",
+      ...(keys.keyMerchantId && keys.keyMerchantId !== keys.merchantId
+        ? { "x-gl-kid-mid": keys.keyMerchantId }
+        : {}),
     })
     .sign(keys.privateKey);
 }

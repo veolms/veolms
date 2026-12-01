@@ -67,16 +67,20 @@ const pemSchema = z
   .min(1, "Paste the key.")
   .max(10_000, "This is too long for a key.");
 
+const merchantIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{3,60}$/u, "This does not look like a Merchant ID.");
+
 export const connectPayGlocalRequestSchema = z.strictObject({
   mode: paymentGatewayModeSchema,
-  merchantId: z
-    .string()
-    .trim()
-    .regex(/^[A-Za-z0-9_-]{3,60}$/u, "This does not look like a Merchant ID."),
+  merchantId: merchantIdSchema,
   publicKeyId: keyIdSchema,
   publicKey: pemSchema,
   privateKeyId: keyIdSchema,
   privateKey: pemSchema,
+  /** The merchant the private key's file names, where it is another one. */
+  privateKeyMerchantId: merchantIdSchema.optional(),
   /** The address this page reaches the API at; buyers come back through it. */
   apiBaseUrl: z.url().max(300),
 });

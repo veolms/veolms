@@ -69,7 +69,7 @@ await test("a payment is started sealed to PayGlocal and signed by the merchant"
   assert.ok(made.gatewayOrderId.startsWith("abc123"));
   assert.equal(made.amount, 4399);
   assert.equal(made.currency, "USD");
-  assert.match(made.checkoutUrl!, /^https:\/\/api\.uat\.payglocal\.in\//u);
+  assert.match(made.checkoutUrl!, /^https:\/\/api\.uat\.pygcl\.com\//u);
   // The page's address is found again from what the payment row keeps.
   assert.equal(
     gateway.checkoutUrl(made.gatewayOrderId, made.keyId),
@@ -216,6 +216,9 @@ await test("the buyer is only ever sent to a page of PayGlocal's", async () => {
     "https://evil.example/pay",
     "https://payglocal.in.evil.example/",
     "https://evilpayglocal.in/",
+    "https://pygcl.com.evil.example/",
+    "https://evilpygcl.com/",
+    "http://api.uat.pygcl.com/",
     "http://api.uat.payglocal.in/",
     "https://api.payglocal.in@evil.example/",
     "https://user@api.payglocal.in/",
@@ -266,6 +269,39 @@ await test("credentials are accepted or refused by PayGlocal, not by us", async 
   );
   payglocal.failNext(/status$/u, 503);
   assert.equal(await gateway.checkCredentials(account), "unreachable");
+  payglocal.failNext(/status$/u, 400);
+  assert.equal(await gateway.checkCredentials(account), "rejected");
+});
+
+await test("in a portfolio account, whose key it is is signed along", async () => {
+  const fake = new FakePayGlocal("childmerchant");
+  fake.keyMerchantId = "parentmerchant";
+  const url = await fake.start();
+  const portfolio = (changes: Partial<PayGlocalAccount>) => {
+    const active = accountOf(fake, changes);
+    const made = new PayGlocalPaymentGateway({
+      active,
+      baseUrls: { test: url },
+    });
+    return { active, made };
+  };
+  const { active, made } = portfolio({ keyMerchantId: "parentmerchant" });
+  assert.equal(await made.checkCredentials(active), "ok");
+  const { gatewayOrderId } = await made.createOrder(order());
+  fake.settle(gatewayOrderId);
+  assert.equal((await made.getPayment(gatewayOrderId)).status, "captured");
+  for (const keyMerchantId of [undefined, "childmerchant", "another"]) {
+    const wrong = portfolio({ keyMerchantId });
+    assert.equal(await wrong.made.checkCredentials(wrong.active), "rejected");
+  }
+  // Named, but the same: nothing is added.
+  assert.equal(
+    await gateway.checkCredentials({
+      ...account,
+      keyMerchantId: account.merchantId,
+    }),
+    "ok",
+  );
 });
 
 async function paid(amount = 4399) {
@@ -370,6 +406,21 @@ await test("asking again for a refund whose answer was lost makes no second one"
     gateway.findRefund({ gatewayPaymentId: id, idempotencyKey: "never" }),
     fails(400),
   );
+  // The same code says credentials were not accepted: no proof of no refund.
+  for (const [status, message] of [
+    [420, "Authentication failed, please contact support"],
+    [401, "Transaction not found"],
+  ] as const) {
+    payglocal.failNext(/^GET .*status$/u, status, {
+      reasonCode: "GL-400-001",
+      message,
+      data: null,
+    });
+    await assert.rejects(
+      gateway.findRefund({ gatewayPaymentId: id, idempotencyKey: "never" }),
+      fails(status),
+    );
+  }
 
   // A question refused before anything is sent is no refusal of the refund.
   payglocal.failNext(/^GET .*status$/u, 400);

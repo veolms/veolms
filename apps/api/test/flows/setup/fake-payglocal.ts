@@ -100,6 +100,8 @@ export class FakePayGlocal {
   readonly merchantId: string;
   readonly publicKeyId = "kId-flow-public";
   readonly privateKeyId = "kId-flow-private";
+  /** In a portfolio account: the merchant the key belongs to. */
+  keyMerchantId: string | undefined;
   readonly #gateway = rsaPair();
   readonly #merchant = rsaPair();
   readonly #transactions = new Map<string, FakeTransaction>();
@@ -246,6 +248,7 @@ export class FakePayGlocal {
       protectedHeader["kid"] === this.privateKeyId &&
       protectedHeader["x-gl-merchantId"] === this.merchantId &&
       protectedHeader["issued-by"] === this.merchantId &&
+      protectedHeader["x-gl-kid-mid"] === this.keyMerchantId &&
       claims["digestAlgorithm"] === "SHA-256" &&
       claims["digest"] ===
         crypto.createHash("sha256").update(content).digest("base64") &&
@@ -314,7 +317,7 @@ export class FakePayGlocal {
     ) {
       return this.#refused(400, "GL-400-002", "Invalid request");
     }
-    const gid = `gl_flow${++this.#next}x`;
+    const gid = `gl_o-flow${++this.#next}x`;
     this.#transactions.set(txnId, {
       txnId,
       gid,
@@ -332,8 +335,8 @@ export class FakePayGlocal {
         message: "Transaction Created Successfully",
         reasonCode: "200",
         data: {
-          redirectUrl: `https://api.uat.payglocal.in/gl/payflow-ui/?x-gl-token=${gid}`,
-          statusUrl: `https://api.uat.payglocal.in/gl/v1/payments/${gid}/status?x-gl-token=${gid}`,
+          redirectUrl: `https://api.uat.pygcl.com/gl/payflow-ui/?x-gl-token=${gid}`,
+          statusUrl: `https://api.uat.pygcl.com/gl/v1/payments/${gid}/status?x-gl-token=${gid}`,
           merchantTxnId: txnId,
         },
         errors: null,
@@ -361,17 +364,19 @@ export class FakePayGlocal {
       (one) => one.txnId === id || one.gid === id,
     );
     if (!transaction) {
-      return this.#refused(404, "GL-404-001", "Transaction not found");
+      // As PayGlocal's test system answers.
+      return this.#refused(420, "GL-400-001", "Transaction not found");
     }
     return {
       status: 200,
       body: {
-        gid: transaction.gid,
+        // A new one for every question, as PayGlocal's.
+        gid: `gl_question${++this.#next}`,
         status: transaction.state,
         message: `Transaction is ${transaction.state.toLowerCase()}`,
         reasonCode: "GL-201-001",
         data: {
-          gid: transaction.gid.replace("gl_", "gl_o-"),
+          gid: transaction.gid,
           "payment-method": "CARD",
           Amount: transaction.amount,
           txnCurrency: transaction.currency,

@@ -213,6 +213,7 @@ export function createPaymentGatewaySettingsService({
         publicKey,
         privateKeyId: request.privateKeyId,
         privateKey,
+        keyMerchantId: request.privateKeyMerchantId,
       };
     } catch (err) {
       if (!(err instanceof PayGlocalKeyError)) throw err;
@@ -296,6 +297,7 @@ export function createPaymentGatewaySettingsService({
       publicKey: request.publicKey,
       privateKeyId: request.privateKeyId,
       privateKey: request.privateKey,
+      keyMerchantId: request.privateKeyMerchantId,
       apiBaseUrl,
     };
     await database.transaction().execute(async (trx) => {

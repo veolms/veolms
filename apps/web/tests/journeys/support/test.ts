@@ -274,7 +274,7 @@ async function prepareBrowser(
     }),
   );
   // PayGlocal's payment page is replaced; its API is the test server's.
-  await context.route("https://api.uat.payglocal.in/**", (route) =>
+  await context.route("https://api.uat.pygcl.com/**", (route) =>
     route.fulfill({ path: FAKE_PAYGLOCAL_PAGE, contentType: "text/html" }),
   );
   await context.exposeFunction(

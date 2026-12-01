@@ -408,7 +408,7 @@ await test("a buyer who pays and comes back is enrolled; reports count it in rup
   const { client } = await signedUpLearner(flow);
   const { orderId, gateway } = await startCheckout(client, course);
   assert.equal(gateway.amount, 4399);
-  assert.match(gateway.checkoutUrl!, /^https:\/\/api\.uat\.payglocal\.in\//u);
+  assert.match(gateway.checkoutUrl!, /^https:\/\/api\.uat\.pygcl\.com\//u);
   const started = payglocal.transaction(gateway.gatewayOrderId);
   assert.equal(started.amount, "43.99");
   assert.equal(started.currency, "USD");
@@ -1085,6 +1085,34 @@ await test("on a live site, learners' payments are never given to test keys", as
       undo();
     }
     assert.equal((await connect(admin)).status, 200);
+  }
+});
+
+await test("with the key of a portfolio account, payments and refunds work from what is stored", async () => {
+  assert.equal((await connect(admin)).status, 200);
+  payglocal.keyMerchantId = "parentmerchant";
+  try {
+    const refused = await connect(admin);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.error?.code, "PAYMENT_KEYS_REJECTED");
+
+    const connected = await connect(admin, payglocal, {
+      privateKeyMerchantId: "parentmerchant",
+    });
+    assert.equal(connected.status, 200, JSON.stringify(connected.body));
+    await route(null, "payglocal");
+    const { client } = await signedUpLearner(flow);
+    const started = await startCheckout(client, await dualPricedCourse());
+    payglocal.settle(started.gateway.gatewayOrderId);
+    assert.equal(await confirm(client, started.orderId), "paid");
+    const refunded = await admin.post("/v1/refunds", {
+      orderId: started.orderId,
+    });
+    assert.ok(refunded.status < 300, JSON.stringify(refunded.body));
+    assert.equal(refundsOf(started.gateway.gatewayOrderId).length, 1);
+    await route(null, null);
+  } finally {
+    payglocal.keyMerchantId = undefined;
   }
 });
 

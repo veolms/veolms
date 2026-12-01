@@ -16,15 +16,33 @@ const MAX_KEY_FILE_BYTES = 10_000;
 interface KeyDraft {
   key: string;
   keyId: string;
+  /** The merchant the key's file names. */
+  merchantId: string | null;
   fileName: string | null;
 }
 
-const EMPTY_KEY: KeyDraft = { key: "", keyId: "", fileName: null };
+const EMPTY_KEY: KeyDraft = {
+  key: "",
+  keyId: "",
+  merchantId: null,
+  fileName: null,
+};
 
 /** PayGlocal names a key file "<key ID>_<merchant>.pem". */
 function keyIdFromFileName(name: string): string | null {
   const id = name.split("_")[0] ?? "";
   return name.includes("_") && /^[A-Za-z0-9-]{4,100}$/u.test(id) ? id : null;
+}
+
+/**
+ * In a portfolio account the key's merchant is another one than payments are
+ * made for, and PayGlocal has to be told both.
+ */
+function merchantFromFileName(name: string): string | null {
+  const merchant = name
+    .slice(name.indexOf("_") + 1)
+    .replace(/(?: ?\(\d+\))?\.\w+$/u, "");
+  return /^[A-Za-z0-9_-]{3,60}$/u.test(merchant) ? merchant : null;
 }
 
 /** One key: its file (or its text) and its key ID. */
@@ -60,6 +78,9 @@ function KeyFields({
     onChange({
       key,
       keyId: keyIdFromFileName(file.name) ?? draft.keyId,
+      merchantId: keyIdFromFileName(file.name)
+        ? merchantFromFileName(file.name)
+        : null,
       fileName: file.name,
     });
   };
@@ -84,7 +105,9 @@ function KeyFields({
           <Button
             variant="quiet"
             elevation="flat"
-            onClick={() => onChange({ ...draft, key: "", fileName: null })}
+            onClick={() =>
+              onChange({ ...draft, key: "", merchantId: null, fileName: null })
+            }
           >
             Change
           </Button>
@@ -123,7 +146,7 @@ function KeyFields({
               const key = event.target.value.trim();
               if (!key) return;
               setProblem(null);
-              onChange({ ...draft, key, fileName: null });
+              onChange({ ...draft, key, merchantId: null, fileName: null });
             }}
             className={`${FIELD_CLASS} h-auto! py-2 font-mono ${secret ? "[-webkit-text-security:disc]" : ""}`}
           />
@@ -171,6 +194,10 @@ export function PayGlocalConnectForm({
   const [merchantId, setMerchantId] = useState("");
   const [publicKey, setPublicKey] = useState<KeyDraft>(EMPTY_KEY);
   const [privateKey, setPrivateKey] = useState<KeyDraft>(EMPTY_KEY);
+  const keyMerchantId =
+    privateKey.merchantId && privateKey.merchantId !== merchantId.trim()
+      ? privateKey.merchantId
+      : undefined;
   const ready =
     merchantId.trim() !== "" &&
     [publicKey, privateKey].every((one) => one.key && one.keyId);
@@ -186,6 +213,7 @@ export function PayGlocalConnectForm({
         publicKeyId: publicKey.keyId,
         privateKey: privateKey.key,
         privateKeyId: privateKey.keyId,
+        privateKeyMerchantId: keyMerchantId,
       },
       {
         onSuccess: () => {
@@ -254,6 +282,13 @@ export function PayGlocalConnectForm({
           secret
         />
       </div>
+      {keyMerchantId && merchantId.trim() ? (
+        <PaymentNote>
+          Your private key belongs to {keyMerchantId}, not to this Merchant ID.
+          That is right for an account with several Merchant IDs; otherwise
+          check both.
+        </PaymentNote>
+      ) : null}
       <p className="m-0 flex items-start gap-1.5 text-[0.78rem] leading-5 text-(--muted)">
         <LockKey size={15} aria-hidden className="mt-0.5 shrink-0" />
         Stored encrypted. Nobody can see the keys again after saving.

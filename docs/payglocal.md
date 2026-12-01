@@ -72,16 +72,40 @@ For the whole path, run the app locally, connect the same files in Platform →
 Payments as test keys, set `PAYMENT_TEST_COUNTRY=US` for a buyer abroad, and
 buy a course. Webhooks need a public address (a tunnel).
 
+### What PayGlocal's test system has shown (1 December 2026)
+
+- The signing is accepted, and wrong keys, key ids and Merchant IDs are
+  refused: `check` reads both right.
+- In a portfolio account the private key belongs to another Merchant ID (the
+  one in its file's name) than payments are made for. Its owner has to be
+  signed along as `x-gl-kid-mid`; the screen and the tool take it from the
+  file's name.
+- A transaction it does not know is answered 420, `GL-400-001`, "Transaction
+  not found". Refused credentials have the same code, with 401 or 403.
+- The signing code is the same, field for field, as PayGlocal's JavaScript SDK
+  (`payglocal-js-client`, commit c3b52e92).
+
+- `start` is accepted in USD and INR with a name and email only, and
+  `status` finds the payment by our id with the amount and currency asked for.
+  It is found only when `merchantUniqueId` is sent along: with
+  `merchantTxnId` alone (as in PayGlocal's sample) it is "not found".
+- The payment page is on `pygcl.com`, which the documentation does not name.
+- The outer `gid` of a status answer is new each time; the transaction's own is
+  `data.gid` (`gl_o-…`).
+- The buyer is sent back by POST.
+- Every payment page ended in `SYSTEM_ERROR` as soon as it was opened, before
+  anything could be paid, with PayGlocal's own sample too. Their side has to
+  set up the test Merchant ID.
+
 ### What has to be proven there before going live
 
-Nothing has been tried with real PayGlocal credentials. The code follows
-PayGlocal's documentation and shipped plugins, which differ in places.
+Nothing has been paid there yet. The code follows PayGlocal's documentation
+and shipped plugins, which differ in places.
 
 | To prove                                                                 | If it is otherwise                                           |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| `check` says ok with right keys and rejected with wrong ones             | The check's reading of an unknown id needs changing          |
-| `start` is accepted in USD and INR with name and email only              | PayGlocal wants more buyer details, such as an address       |
-| `status` finds a payment by our transaction id, before and after paying  | It must be looked up by PayGlocal's own id instead           |
+| A wrong public key, which `check` cannot see                             | It shows as a payment that cannot be started                 |
+| `status` finds a payment by our transaction id, after paying             | It must be looked up by PayGlocal's own id instead           |
 | `status` shows the amount and currency that were asked for               | Payments are kept as "wrong amount" and nothing is unlocked  |
 | A cancelled and a declined payment end in the states listed in the code  | They stay "confirming" until the order's time runs out       |
 | A page left with Back can be opened again                                | The buyer waits for the payment lock to run out (12 minutes) |

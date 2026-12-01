@@ -52,6 +52,12 @@ const API_URLS: Record<PayGlocalMode, string> = {
   live: "https://api.prod.payglocal.in",
 };
 
+/**
+ * Where PayGlocal's payment pages are: its test system answers with a page on
+ * pygcl.com, which its documentation does not name.
+ */
+const PAGE_DOMAINS = ["payglocal.in", "pygcl.com"] as const;
+
 /** Upper bound for any single PayGlocal API call. */
 const REQUEST_TIMEOUT_MS = 15_000;
 /** Joins a payment's id to the id of a refund made of it. */
@@ -119,6 +125,22 @@ function isOk(httpStatus: number): boolean {
 
 function isAuthRefusal(httpStatus: number): boolean {
   return httpStatus === 401 || httpStatus === 403;
+}
+
+/**
+ * PayGlocal has no transaction of this id. Its test system answers 420 with
+ * GL-400-001, the code of credentials it does not accept; its documentation
+ * names GL-400-999. Only the answer's own words tell the two apart.
+ */
+function isUnknownTransaction({ httpStatus, body }: RawReply): boolean {
+  return (
+    httpStatus === 404 ||
+    (httpStatus >= 400 &&
+      httpStatus < 500 &&
+      !isAuthRefusal(httpStatus) &&
+      (body?.reasonCode === UNKNOWN_TRANSACTION ||
+        /^transaction not found\.?$/iu.test(text(body?.message) ?? "")))
+  );
 }
 
 /**
@@ -313,8 +335,10 @@ export class PayGlocalPaymentGateway implements PaymentGateway {
       url !== null &&
       url.username === "" &&
       ((url.protocol === "https:" &&
-        (url.hostname === "payglocal.in" ||
-          url.hostname.endsWith(".payglocal.in"))) ||
+        PAGE_DOMAINS.some(
+          (domain) =>
+            url.hostname === domain || url.hostname.endsWith(`.${domain}`),
+        )) ||
         url.origin === new URL(this.baseUrls[account.mode]).origin);
     if (!trusted) {
       throw gatewayError(502, "PayGlocal returned no payment page");
@@ -453,9 +477,7 @@ export class PayGlocalPaymentGateway implements PaymentGateway {
       account,
       `/gl/v1/payments/${refundTxnId}/status`,
     );
-    if (httpStatus === 404 || body?.reasonCode === UNKNOWN_TRANSACTION) {
-      return undefined;
-    }
+    if (isUnknownTransaction({ httpStatus, body })) return undefined;
     if (!isOk(httpStatus) || !body) {
       throw gatewayError(
         isOk(httpStatus) ? 502 : errorStatus(httpStatus),
@@ -508,16 +530,12 @@ export class PayGlocalPaymentGateway implements PaymentGateway {
     } catch {
       return "unreachable";
     }
-    if (
-      reply.httpStatus === 401 ||
-      reply.httpStatus === 403 ||
-      reply.body?.reasonCode === "GL-400-001"
-    ) {
-      return "rejected";
+    if (isOk(reply.httpStatus) || isUnknownTransaction(reply)) {
+      return reply.body ? "ok" : "unreachable";
     }
-    const answered =
-      reply.body !== null && reply.httpStatus < 500 && reply.httpStatus !== 429;
-    return answered ? "ok" : "unreachable";
+    return reply.body && reply.httpStatus < 500 && reply.httpStatus !== 429
+      ? "rejected"
+      : "unreachable";
   }
 
   /**
@@ -568,7 +586,9 @@ function describeRefusal(body: PayGlocalReply | null): string {
 /** A status reply, which must be about the transaction that was asked for. */
 function readStatus(reply: PayGlocalReply, txnId: string): PayGlocalStatus {
   const data = reply.data ?? {};
-  const gid = text(reply.gid);
+  // The outer `gid` is a new one for every question; the transaction's own,
+  // which a refund is made of, is in `data`.
+  const gid = text(data["gid"]) ?? text(reply.gid);
   // Older replies keep the transaction's state in `data` alone.
   const state = text(data["status"]) ?? text(reply.status);
   if (text(data["merchantTxnId"]) !== txnId || !gid || !state) {
