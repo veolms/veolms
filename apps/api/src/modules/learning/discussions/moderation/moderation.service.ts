@@ -893,6 +893,17 @@ export function createModerationService({
         );
       }
       return withWriteTransaction(db, async (trx) => {
+        // The person must be one this site can see: an id from elsewhere
+        // (the rule that ties the row to a user does not ask whose user it
+        // is) names nobody here.
+        const target = await trx
+          .selectFrom("users")
+          .select("id")
+          .where("id", "=", input.userId)
+          .executeTakeFirst();
+        if (!target) {
+          throw httpError(404, "USER_NOT_FOUND", "There is no such person.");
+        }
         const academyId = await resolveAcademyId(trx);
         const id = crypto.randomUUID();
         const expiresAt =
