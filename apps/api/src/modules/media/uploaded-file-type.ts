@@ -50,7 +50,10 @@ export function isAcceptableStoredType(
   const declaredType = baseMimeType(declared);
   const storedType = baseMimeType(stored);
   if (isActiveContentType(storedType) || isActiveContentType(declaredType)) {
-    return type === "document" && storedType === declaredType;
+    return (
+      type === "document" &&
+      (storedType === declaredType || OCTET_STREAM_TYPES.has(storedType))
+    );
   }
   return (
     storedType === declaredType ||
