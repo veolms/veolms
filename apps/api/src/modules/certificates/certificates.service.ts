@@ -29,6 +29,10 @@ import {
 import { createCourseService } from "../courses/index.ts";
 import { createCourseCompletionReader } from "../learning-progress/index.ts";
 import { calendarDateIn, generateCertificateCode } from "./certificate-code.ts";
+import {
+  certificateWatchHold,
+  type CertificateWatchHold,
+} from "./certificate-watch-check.ts";
 import { createCertificateDesignsService } from "./certificate-designs.service.ts";
 import { createCertificateSettingsService } from "./certificate-settings.service.ts";
 import * as repository from "./certificates.repository.ts";
@@ -259,6 +263,10 @@ export function createCertificatesService({
    * Where the learner stands. Records the unlock the first time they are
    * seen at or above the threshold, so that later curriculum changes (new
    * lessons, a reset lesson) cannot take an unclaimed certificate away.
+   *
+   * Progress is what the page reports, so the unlock also asks that the
+   * watching was plausible (certificate-watch-check.ts). One already
+   * unlocked or issued is never looked at again.
    */
   async function evaluate(
     executor: DatabaseExecutor,
@@ -276,6 +284,7 @@ export function createCertificatesService({
       repository.findUnlock(executor, viewer.id, course.id),
     ]);
     let unlocked = Boolean(unlock);
+    let hold: CertificateWatchHold | null = null;
     if (
       !existing &&
       !unlocked &&
@@ -284,13 +293,19 @@ export function createCertificatesService({
       progress.percent >= threshold &&
       (await learnsWholeCourse(viewer.id, course))
     ) {
-      await repository.insertUnlock(
-        executor,
-        viewer.id,
-        course.id,
-        progress.percent,
+      hold = certificateWatchHold(
+        await completion.getWatchEvidence(viewer.id, course.id),
+        new Date(),
       );
-      unlocked = true;
+      if (!hold) {
+        await repository.insertUnlock(
+          executor,
+          viewer.id,
+          course.id,
+          progress.percent,
+        );
+        unlocked = true;
+      }
     }
     const state: CourseCertificateStatus["state"] = existing
       ? "issued"
@@ -299,7 +314,7 @@ export function createCertificatesService({
         : unlocked
           ? "unlocked"
           : "locked";
-    return { state, existing, threshold, progress, unlock };
+    return { state, existing, threshold, progress, unlock, hold };
   }
 
   async function getCourseStatus(
@@ -339,6 +354,12 @@ export function createCertificatesService({
       progressPercent: result.progress.percent,
       completedLessons: result.progress.completedLessons,
       totalLessons: result.progress.totalLessons,
+      hold: result.hold
+        ? {
+            reason: result.hold.reason,
+            readyAt: result.hold.readyAt?.toISOString() ?? null,
+          }
+        : null,
       recipientName: profileName(viewer),
       nameProblem: profileNameProblem(profileName(viewer)),
       certificate: result.existing ? presentMine(result.existing) : null,
@@ -380,7 +401,11 @@ export function createCertificatesService({
           "CERTIFICATE_NOT_UNLOCKED",
           result.state === "disabled"
             ? "This course does not give a certificate."
-            : `Finish ${result.threshold}% of the lessons to unlock the certificate.`,
+            : result.hold
+              ? result.hold.reason === "too_soon"
+                ? "The lessons were finished faster than their videos can be watched. The certificate opens on its own in a while."
+                : "Open and watch the lessons' videos to unlock the certificate."
+              : `Finish ${result.threshold}% of the lessons to unlock the certificate.`,
         );
       }
       // The unlock is kept for good, but the course must still be the

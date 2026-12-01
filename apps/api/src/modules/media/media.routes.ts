@@ -23,7 +23,10 @@ import {
 } from "@veolms/contracts";
 
 import { errorResponse } from "../../lib/errors.ts";
-import { createLessonPositionReader } from "../learning-progress/index.ts";
+import {
+  createLessonPlaybackRecorder,
+  createLessonPositionReader,
+} from "../learning-progress/index.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createAuthMiddleware } from "../../middlewares/auth.middleware.ts";
@@ -70,6 +73,9 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
     database: options.database,
     services: options.services,
     lessonPositions: createLessonPositionReader({ database: options.database }),
+    lessonPlayback: createLessonPlaybackRecorder({
+      database: options.database,
+    }),
   });
   const controller = createMediaController({ service });
 

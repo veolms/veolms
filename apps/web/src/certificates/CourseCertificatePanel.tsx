@@ -17,6 +17,7 @@ import {
   certificatePath,
   downloadCertificatePdf,
   formatCertificateDate,
+  formatCertificateReadyAt,
 } from "./certificateUi";
 
 /**
@@ -98,7 +99,11 @@ export function CourseCertificatePanel({ courseKey }: { courseKey: string }) {
                 : `Issued ${formatCertificateDate(data.certificate.issuedOn)} to ${data.certificate.recipientName}`
               : data.state === "unlocked"
                 ? `It will be issued to ${data.recipientName || "the name on your profile"}. Claim it to download and share.`
-                : `Finish ${lessonsNeeded} of ${data.totalLessons} lessons (${data.thresholdPercent}%) to unlock it. ${data.completedLessons} done so far.`}
+                : data.hold?.reason === "too_soon" && data.hold.readyAt
+                  ? `You've finished enough lessons. Your certificate opens ${formatCertificateReadyAt(data.hold.readyAt)}: there is a short wait when lessons are finished faster than they can be watched.`
+                  : data.hold
+                    ? "You've finished enough lessons, but most of their videos were never opened here. Open and watch them to unlock it, or contact support if you already have."
+                    : `Finish ${lessonsNeeded} of ${data.totalLessons} lessons (${data.thresholdPercent}%) to unlock it. ${data.completedLessons} done so far.`}
           </p>
           {data.state === "locked" ? (
             <span

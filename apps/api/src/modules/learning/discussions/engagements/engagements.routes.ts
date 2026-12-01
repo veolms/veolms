@@ -155,7 +155,8 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/interactions/users/autocomplete",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: perAccount(120, "1 minute") },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "autocompleteUsersForMention",
         tags: ["Learning Engagements"],

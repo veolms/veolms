@@ -248,6 +248,8 @@ export interface WaitingRefundRequestRow {
   amount: string | number;
   currency: string;
   reason: string;
+  /** Why it waits for staff, when that was noted. */
+  review_note: string | null;
   item_titles: string | null;
   paid_by_manual_transfer: boolean;
   submitted_at: Date;
@@ -276,6 +278,7 @@ export async function listWaitingRefundRequests(
       ), 0), 0) as amount,
       o.currency,
       r.reason,
+      r.admin_notes as review_note,
       (
         select string_agg(oi.title_snapshot, ', ' order by oi.created_at, oi.id)
         from order_items oi

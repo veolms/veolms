@@ -306,9 +306,10 @@ export interface LessonVideoPlayerProps {
   onNearLessonEnd?: () => void;
   /**
    * Called on every time update once two minutes or less (or half) of the
-   * video is left; the owner decides what to do once.
+   * video is left, with the picture height now playing; the owner decides
+   * what to do once.
    */
-  onLessonEndApproaching?: () => void;
+  onLessonEndApproaching?: (playingHeight?: number) => void;
   /**
    * The course this lesson belongs to, as the progress API knows it. With
    * it, the seconds of video actually played are tallied towards the
@@ -1250,7 +1251,11 @@ export function LessonVideoPlayer({
                 event.detail.duration / 2,
               )
           ) {
-            onLessonEndApproaching?.();
+            onLessonEndApproaching?.(
+              playerRef.current
+                ?.getSnapshot()
+                .media.qualities.find((quality) => quality.active)?.height,
+            );
           }
           if (
             event.detail.duration - event.detail.currentTime <=

@@ -7,6 +7,15 @@ export interface OrderWatchTotals {
   courseSeconds: number;
   /** What the learner's progress covers of those videos. */
   watchedSeconds: number;
+  /**
+   * Each video's reported progress, or the time the server saw it played
+   * since the purchase, whichever is more.
+   */
+  playedSeconds: number;
+  /** The videos the server handed out since the purchase: their length... */
+  openedSeconds: number;
+  /** ...and how many. */
+  openedLessons: number;
 }
 
 /**
@@ -20,7 +29,8 @@ export interface OrderWatchTotals {
  * a lesson reached twice counts once.
  *
  * Watched is each video's length times the furthest the learner got into
- * it, the same estimate the analytics use: playback is not timed.
+ * it, the same estimate the analytics use. Played and opened add what the
+ * server saw itself (`lesson_playback_records`), which no page reports.
  */
 export async function getOrderWatchTotals(
   database: Executor,
@@ -32,6 +42,9 @@ export async function getOrderWatchTotals(
     order_id: string;
     course_seconds: string | number;
     watched_seconds: string | number;
+    played_seconds: string | number;
+    opened_seconds: string | number;
+    opened_lessons: string | number;
   }>`
     with granted as (
       select oic.order_id, oic.course_id
@@ -65,6 +78,16 @@ export async function getOrderWatchTotals(
       where lp.user_id = ${userId}
         and lp.lesson_id in (select lesson_id from scope)
       group by lp.lesson_id
+    ),
+    playback as (
+      -- Opened since the purchase; a row carried over from progress (no
+      -- opens) says nothing here.
+      select sc.order_id, r.lesson_id, r.seconds
+      from scope sc
+      join orders o on o.id = sc.order_id
+      join lesson_playback_records r
+        on r.user_id = ${userId} and r.lesson_id = sc.lesson_id
+      where r.opens > 0 and r.last_at >= coalesce(o.paid_at, o.created_at)
     )
     select
       sc.order_id,
@@ -72,10 +95,24 @@ export async function getOrderWatchTotals(
       coalesce(
         sum(coalesce(ma.duration_seconds, 0) * coalesce(p.percent, 0) / 100.0),
         0
-      ) as watched_seconds
+      ) as watched_seconds,
+      coalesce(
+        sum(greatest(
+          coalesce(ma.duration_seconds, 0) * coalesce(p.percent, 0) / 100.0,
+          least(coalesce(ma.duration_seconds, 0), coalesce(pb.seconds, 0))
+        )),
+        0
+      ) as played_seconds,
+      coalesce(
+        sum(ma.duration_seconds) filter (where pb.lesson_id is not null),
+        0
+      ) as opened_seconds,
+      count(*) filter (where pb.lesson_id is not null) as opened_lessons
     from scope sc
     left join media_assets ma on ma.id = sc.content_media_id
     left join progress p on p.lesson_id = sc.lesson_id
+    left join playback pb
+      on pb.order_id = sc.order_id and pb.lesson_id = sc.lesson_id
     group by sc.order_id
   `.execute(database);
 
@@ -83,6 +120,9 @@ export async function getOrderWatchTotals(
     orderId: row.order_id,
     courseSeconds: Number(row.course_seconds) || 0,
     watchedSeconds: Number(row.watched_seconds) || 0,
+    playedSeconds: Number(row.played_seconds) || 0,
+    openedSeconds: Number(row.opened_seconds) || 0,
+    openedLessons: Number(row.opened_lessons) || 0,
   }));
 }
 

@@ -58,6 +58,12 @@ export const learningNoteSchema = z.object({
 });
 export type LearningNote = z.infer<typeof learningNoteSchema>;
 
+/** A note's tags as written: a handful of words. */
+export const LEARNING_NOTE_MAX_TAGS = 20;
+const noteTagsInputSchema = z
+  .array(z.string().min(1).max(50))
+  .max(LEARNING_NOTE_MAX_TAGS);
+
 /** A new note's body: exactly one of Markdown `content` and a `doc`. */
 export function hasOneNoteBody(body: {
   content?: unknown;
@@ -94,7 +100,7 @@ export const createLearningNoteFieldsSchema = z.object({
   doc: lessonNoteDocSchema.optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.default("private").optional(),
-  tags: z.array(z.string().min(1).max(50)).optional(),
+  tags: noteTagsInputSchema.optional(),
   attachmentIds: z
     .array(z.uuid())
     .max(LEARNING_NOTE_MAX_ATTACHMENTS)
@@ -124,7 +130,7 @@ export const updateLearningNoteFieldsSchema = z.object({
   doc: lessonNoteDocSchema.optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.optional(),
-  tags: z.array(z.string().min(1).max(50)).optional(),
+  tags: noteTagsInputSchema.optional(),
   attachmentIds: z
     .array(z.uuid())
     .max(LEARNING_NOTE_MAX_ATTACHMENTS)

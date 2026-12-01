@@ -164,6 +164,20 @@ export function createRoomViews(
     return allowed;
   }
 
+  /** Of `roomIds`, the chats this person may still open (`assertCanRead`). */
+  async function filterReadableRooms(
+    db: Executor,
+    userId: string,
+    roomIds: readonly string[],
+  ): Promise<string[]> {
+    const readable: string[] = [];
+    for (const roomId of roomIds) {
+      const allowed = await filterCanRead(db, roomId, [userId]);
+      if (allowed.has(userId)) readable.push(roomId);
+    }
+    return readable;
+  }
+
   function cannotPostReason(
     room: ChatRoomRow,
     view: {
@@ -568,6 +582,7 @@ export function createRoomViews(
   return {
     assertCanRead,
     filterCanRead,
+    filterReadableRooms,
     activeRestriction,
     cannotPostReason,
     summaries,

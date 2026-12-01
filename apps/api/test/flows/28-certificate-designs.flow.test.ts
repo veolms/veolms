@@ -110,7 +110,7 @@ test.after(async () => {
   await flow.close();
 });
 
-test("only staff with certificate.issue manage designs; instructors may", async () => {
+test("only administrators manage designs; instructors may not", async () => {
   const visitor = flow.visitor();
   assert.equal((await visitor.get("/v1/certificates/designs")).status, 401);
   const { client: learner } = await signedUpLearner(flow, "designlearner");
@@ -123,8 +123,8 @@ test("only staff with certificate.issue manage designs; instructors may", async 
   });
   const instructor = flow.visitor();
   await instructor.signIn(instructorAccount.learner.email);
-  const items = await designs(instructor);
-  assert.equal(items[0]!.kind, "builtin");
+  assert.equal((await instructor.get("/v1/certificates/designs")).status, 403);
+  assert.equal((await designs(admin))[0]!.kind, "builtin");
 });
 
 test("files that cannot carry certificates are refused and removed", async () => {
@@ -202,7 +202,7 @@ test("upload, place the details, preview, finalise, and certificates follow", as
   // on it.
   const course = await createCourse(flow, {
     pricing: "free",
-    lessons: [{}, {}, {}],
+    lessons: [{ video: "none" }, { video: "none" }, { video: "none" }],
   });
   await flow.database
     .insertInto("course_settings")

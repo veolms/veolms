@@ -13,14 +13,20 @@ export {
   createLessonPositionReader,
   type LessonPositionReader,
 } from "./lesson-position.service.ts";
+export {
+  createLessonPlaybackRecorder,
+  type LessonPlaybackRecorder,
+} from "./lesson-playback.service.ts";
 // Used by coding practice: practice time and solved questions count into the day.
 export {
   createLearningActivityCredit,
   type LearningActivityCredit,
 } from "./learning-activity-credit.service.ts";
-// Used by course certificates: the share of a course's lessons finished.
+// Used by course certificates: the share of a course's lessons finished,
+// and what the server saw of them being watched.
 export {
   createCourseCompletionReader,
   type CourseCompletion,
   type CourseCompletionReader,
+  type CourseWatchEvidence,
 } from "./course-completion.service.ts";

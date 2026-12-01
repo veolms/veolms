@@ -193,6 +193,7 @@ export function createMediaController({ service }: { service: MediaService }) {
       request.params.idOrSlug,
       request.params.lessonNumber,
       user,
+      request.log,
     );
   }
 

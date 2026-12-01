@@ -1754,7 +1754,43 @@ export function createChatRepository() {
       }
     },
 
-    async listStars(db: Executor, userId: string, limit: number) {
+    /** How many other messages this person has starred. */
+    async countOtherStars(
+      db: Executor,
+      userId: string,
+      roomId: string,
+      seq: number,
+    ) {
+      const row = await db
+        .selectFrom("chat_stars")
+        .select(sql<string>`count(*)`.as("n"))
+        .where("user_id", "=", userId)
+        .where((eb) =>
+          eb.or([eb("room_id", "!=", roomId), eb("seq", "!=", String(seq))]),
+        )
+        .executeTakeFirstOrThrow();
+      return Number(row.n);
+    },
+
+    /** The chats this person has starred messages in. */
+    async listStarredRoomIds(db: Executor, userId: string) {
+      const rows = await db
+        .selectFrom("chat_stars")
+        .select("room_id")
+        .distinct()
+        .where("user_id", "=", userId)
+        .execute();
+      return rows.map((row) => row.room_id);
+    },
+
+    /** The newest stars in `roomIds` (the chats the person may read now). */
+    async listStars(
+      db: Executor,
+      userId: string,
+      roomIds: readonly string[],
+      limit: number,
+    ) {
+      if (roomIds.length === 0) return [];
       return (await messageQuery(db, userId)
         .innerJoin("chat_stars as s", (join) =>
           join
@@ -1770,6 +1806,7 @@ export function createChatRepository() {
           "sc.title as course_title",
           "sr.kind as room_kind",
         ])
+        .where("s.room_id", "in", [...roomIds])
         .orderBy("s.created_at", "desc")
         .limit(limit)
         .execute()) as Array<
@@ -2327,6 +2364,8 @@ export function createChatRepository() {
       filter: {
         status?: string | undefined;
         roomIds: readonly string[] | "all";
+        /** Leaves out reports about this person in these chats. */
+        hideAbout?: { userId: string; roomIds: readonly string[] } | undefined;
         before?: { createdAt: Date; id: string } | undefined;
         limit: number;
       },
@@ -2356,6 +2395,16 @@ export function createChatRepository() {
       }
       if (filter.roomIds !== "all") {
         query = query.where("rp.room_id", "in", filter.roomIds);
+      }
+      if (filter.hideAbout) {
+        const { userId, roomIds } = filter.hideAbout;
+        query = query.where((eb) =>
+          eb.or([
+            eb("rp.reported_user_id", "is", null),
+            eb("rp.reported_user_id", "!=", userId),
+            eb("rp.room_id", "not in", [...roomIds]),
+          ]),
+        );
       }
       if (filter.before) {
         const before = filter.before;
