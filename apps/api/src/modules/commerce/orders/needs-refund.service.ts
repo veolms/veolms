@@ -13,10 +13,12 @@ import {
   toCursorTime,
   toDuplicateBundlePurchaseEntry,
   toDuplicatePurchaseEntry,
+  toRefundRequestEntry,
   toStuckManualTransferEntry,
   toSurplusPaymentEntry,
   withoutCoursesOfDuplicateBundles,
 } from "./needs-refund.mapper.ts";
+import { listRepeatRefundOrders } from "../refunds/refund-eligibility.repository.ts";
 import * as needsRefundRepo from "./needs-refund.repository.ts";
 
 export interface NeedsRefundService {
@@ -24,7 +26,8 @@ export interface NeedsRefundService {
    * Money staff have to return by hand, newest first: surplus payments
    * still to be returned, courses and bundles paid for twice, and
    * transfers reported for an order that was then paid another way,
-   * cancelled or failed. Read-only; nothing is refunded and no access
+   * cancelled or failed. When asked (`include`), also the refunds learners
+   * asked for that wait for staff. Read-only; nothing is refunded and no access
    * changes because something is on this list.
    */
   listNeedsRefund(
@@ -40,6 +43,7 @@ export function createNeedsRefundService({
   async function listNeedsRefund({
     cursor,
     limit,
+    include,
   }: NeedsRefundListQuery): Promise<NeedsRefundListResponse> {
     // The orders list's cursor (a time and an id, validated before either
     // reaches SQL) is reused: its `createdAt` carries this list's `paidAt`.
@@ -63,17 +67,24 @@ export function createNeedsRefundService({
     // One more than a page of each kind. Whatever the mix, the newest
     // `limit` of them all together are then in hand, and anything beyond
     // them means there is another page.
-    const [surplusRows, duplicates, transferRows] = await Promise.all([
-      needsRefundRepo.listSurplusPaymentsToReturn(database, {
-        cursor: decoded,
-        limit: limit + 1,
-      }),
-      needsRefundRepo.listDuplicatePurchases(database),
-      needsRefundRepo.listStuckManualTransfers(database, {
-        cursor: decoded,
-        limit: limit + 1,
-      }),
-    ]);
+    const [surplusRows, duplicates, transferRows, requestRows] =
+      await Promise.all([
+        needsRefundRepo.listSurplusPaymentsToReturn(database, {
+          cursor: decoded,
+          limit: limit + 1,
+        }),
+        needsRefundRepo.listDuplicatePurchases(database),
+        needsRefundRepo.listStuckManualTransfers(database, {
+          cursor: decoded,
+          limit: limit + 1,
+        }),
+        include === "refund_requests"
+          ? needsRefundRepo.listWaitingRefundRequests(database, {
+              cursor: decoded,
+              limit: limit + 1,
+            })
+          : [],
+      ]);
     const after = decoded && {
       paid_at_cursor: decoded.paidAt,
       id: decoded.id,
@@ -100,6 +111,7 @@ export function createNeedsRefundService({
       ...duplicateRows.map((row) => ({ kind: "duplicate" as const, row })),
       ...duplicateBundleRows.map((row) => ({ kind: "bundle" as const, row })),
       ...transferRows.map((row) => ({ kind: "transfer" as const, row })),
+      ...requestRows.map((row) => ({ kind: "request" as const, row })),
     ].sort((a, b) => compareNewestFirst(a.row, b.row));
     const pageRows = merged.slice(0, limit);
     if (pageRows.length === 0) {
@@ -110,6 +122,12 @@ export function createNeedsRefundService({
       ...new Set(pageRows.map((entry) => entry.row.user_id)),
     ]);
     const buyersById = new Map(buyers.map((buyer) => [buyer.id, buyer]));
+    const repeats = await listRepeatRefundOrders(
+      database,
+      pageRows.flatMap((entry) =>
+        entry.kind === "request" ? [entry.row.order_id] : [],
+      ),
+    );
 
     const entries: NeedsRefundEntry[] = pageRows.map((entry) => {
       const buyer = buyersById.get(entry.row.user_id);
@@ -121,6 +139,13 @@ export function createNeedsRefundService({
       }
       if (entry.kind === "bundle") {
         return toDuplicateBundlePurchaseEntry(entry.row, buyer);
+      }
+      if (entry.kind === "request") {
+        return toRefundRequestEntry(
+          entry.row,
+          repeats.has(entry.row.order_id),
+          buyer,
+        );
       }
       return toStuckManualTransferEntry(entry.row, buyer);
     });

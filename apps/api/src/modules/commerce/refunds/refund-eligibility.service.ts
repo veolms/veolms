@@ -26,6 +26,11 @@ export interface OrderRefundAssessment {
   requestStatus: RefundRequestStatus | null;
   retryRequestId: string | null;
   manualTransfer: boolean;
+  /**
+   * The buyer has asked a refund of the same course before: an eligible
+   * request goes to staff instead of being refunded at once.
+   */
+  repeatRefund: boolean;
 }
 
 export interface RefundEligibilityService {
@@ -49,6 +54,7 @@ export function toLearnerOrderRefund(
     ),
     requestStatus: assessment.requestStatus,
     manualTransfer: assessment.manualTransfer,
+    ...(assessment.repeatRefund ? { staffReview: true as const } : {}),
   };
 }
 
@@ -84,6 +90,7 @@ export function createRefundEligibilityService({
       liveRefunds,
       transferSentAt,
       credited,
+      repeats,
     ] = await Promise.all([
       eligibilityRepo.getOrderWatchTotals(database, userId, ids),
       eligibilityRepo.getOrderQuizTotals(database, userId, ids),
@@ -92,6 +99,7 @@ export function createRefundEligibilityService({
       eligibilityRepo.listOrdersWithLiveRefund(database, ids),
       eligibilityRepo.listTransferSentAt(database, ids),
       eligibilityRepo.listOrdersCreditedToUpgrade(database, ids),
+      eligibilityRepo.listRepeatRefundOrders(database, ids),
     ]);
     const totalsByOrder = new Map(totals.map((row) => [row.orderId, row]));
     const quizzesByOrder = new Map(quizTotals.map((row) => [row.orderId, row]));
@@ -129,6 +137,7 @@ export function createRefundEligibilityService({
             : null,
         retryRequestId: refundFailed ? request.id : null,
         manualTransfer: manual.has(order.id),
+        repeatRefund: repeats.has(order.id),
       });
     }
     return assessments;

@@ -170,6 +170,7 @@ export function OrdersPage({
         hasMore={Boolean(needsRefund.data?.nextCursor)}
         onOpenOrder={openFlaggedOrder}
         canRejectTransfers={capabilities.can("payment.manual.verify")}
+        canReviewRefunds={capabilities.can("refund.review")}
         setNotice={setNotice}
       />
 

@@ -107,6 +107,12 @@ export const learnerOrderRefundSchema = z.strictObject({
    * money back by hand, instead of being refunded at once.
    */
   manualTransfer: z.boolean(),
+  /**
+   * Present (true) when the learner has asked for a refund of the same
+   * course before: one automatic refund per learner and course, so this
+   * request is decided by staff and nothing changes until they do.
+   */
+  staffReview: z.literal(true).optional(),
 });
 export type LearnerOrderRefund = z.infer<typeof learnerOrderRefundSchema>;
 
