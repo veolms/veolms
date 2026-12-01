@@ -40,6 +40,8 @@ app does; nothing is mocked inside the API.
 | `42-chat-after-access.flow.test.ts`                 | Chat after access is lost: starred messages, helpers (reports, who reported), no outsider in a group by being muted                                                        |
 | `43-mention-and-suspension-emails.flow.test.ts`     | Mention and suspension emails: once for each post and person, public posts only, an hour's allowance, once a day for a suspension; note tags and upload fields capped      |
 | `44-request-limits.flow.test.ts`                    | Requests refused early: the agent's token before its body, HEAD counted as GET, spaces as a search, limits on reports, moderation, uploads, progress                       |
+| `45-plausible-completion.flow.test.ts`              | Certificates and refunds look at what the server saw: forged completion waits, honest, offline and earlier learners do not; blank code is no pass                          |
+| `46-instructor-boundaries.flow.test.ts`             | Instructors cannot change the academy's certificate settings, images or designs, nor list every learner's storage; their own courses stay theirs                           |
 
 ## Running them
 

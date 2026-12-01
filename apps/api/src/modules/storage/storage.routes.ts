@@ -48,10 +48,9 @@ const storageRoutes: RoutePlugin = async (app, options) => {
     database: options.database,
     services: options.services,
   });
-  // Seeing is for instructors too ("platform" counts their role, which
-  // otherwise only reaches their own courses); changes stay academy-wide
-  // (admins).
-  const read = requires("storage.read", "platform");
+  // Every learner's name and email: for a role that reaches the whole
+  // academy (admins), not an instructor's, whatever permissions it holds.
+  const read = requires("storage.read");
   const manage = requires("storage.manage");
   const common = {
     401: errorResponse("Unauthorized"),

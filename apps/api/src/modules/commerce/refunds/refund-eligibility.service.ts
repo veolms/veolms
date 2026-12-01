@@ -10,6 +10,7 @@ import {
   REFUND_REASON_MESSAGES,
   evaluateRefundEligibility,
   isRefundOffered,
+  needsPlaybackReview,
   type RefundEligibility,
 } from "./refund-eligibility.ts";
 import * as eligibilityRepo from "./refund-eligibility.repository.ts";
@@ -31,6 +32,11 @@ export interface OrderRefundAssessment {
    * request goes to staff instead of being refunded at once.
    */
   repeatRefund: boolean;
+  /**
+   * The server saw much more of the purchase played or opened than the
+   * learner's progress reports: staff decide this one too.
+   */
+  playbackReview: boolean;
 }
 
 export interface RefundEligibilityService {
@@ -54,7 +60,9 @@ export function toLearnerOrderRefund(
     ),
     requestStatus: assessment.requestStatus,
     manualTransfer: assessment.manualTransfer,
-    ...(assessment.repeatRefund ? { staffReview: true as const } : {}),
+    ...(assessment.repeatRefund || assessment.playbackReview
+      ? { staffReview: true as const }
+      : {}),
   };
 }
 
@@ -138,6 +146,9 @@ export function createRefundEligibilityService({
         retryRequestId: refundFailed ? request.id : null,
         manualTransfer: manual.has(order.id),
         repeatRefund: repeats.has(order.id),
+        // A request whose refund the gateway failed was decided already.
+        playbackReview:
+          !refundFailed && totals ? needsPlaybackReview(totals) : false,
       });
     }
     return assessments;

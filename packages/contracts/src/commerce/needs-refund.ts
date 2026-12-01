@@ -236,8 +236,9 @@ export type ManualTransferForClosedOrderNeedsRefund = z.infer<
 /**
  * A refund a learner asked for that was not made automatically and waits
  * for staff: they asked for a refund of the same course before (`repeat`),
- * the order was paid by bank or UPI transfer (`paidByManualTransfer`), or
- * the gateway did not refund it. Answered with
+ * the order was paid by bank or UPI transfer (`paidByManualTransfer`), the
+ * server saw more of it played than their progress reports (`reviewNote`
+ * says so), or the gateway did not refund it. Answered with
  * `POST /refund-requests/:id/review`, which takes it off the list, as does
  * refunding its order.
  */
@@ -256,6 +257,8 @@ export const refundRequestNeedsRefundSchema = z.strictObject({
   studentReason: z.string().nullable(),
   /** The learner has asked for a refund of the same course before. */
   repeat: z.boolean(),
+  /** Why it waits, as kept with the request; null when nothing was noted. */
+  reviewNote: z.string().nullish(),
   paidByManualTransfer: z.boolean(),
   submittedAt: z.string().or(z.date()),
 });

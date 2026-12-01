@@ -26,7 +26,10 @@ import {
   isOpenFreeCourse,
   scopeOpensSection,
 } from "../access/index.ts";
-import type { LessonPositionReader } from "../learning-progress/index.ts";
+import type {
+  LessonPlaybackRecorder,
+  LessonPositionReader,
+} from "../learning-progress/index.ts";
 import { listLessonChaptersForPlayback } from "../courses/chapters/chapters.playback.service.ts";
 import { createChapterSyncService } from "../courses/chapters/chapters.service.ts";
 import { listLessonSubtitlesForPlayback } from "../courses/subtitles/subtitles.playback.service.ts";
@@ -59,6 +62,11 @@ export interface MediaServiceOptions {
    * media routes pass it; without it the bootstrap leaves the field out.
    */
   lessonPositions?: LessonPositionReader;
+  /**
+   * Notes which lessons' videos a learner was given (the learning-progress
+   * module's). Only the media routes pass it.
+   */
+  lessonPlayback?: LessonPlaybackRecorder;
 }
 
 const VIDEO_QUALITIES: VideoQualityLevel[] = ["360p", "720p", "1080p"];
@@ -363,6 +371,7 @@ export function createMediaService({
   database,
   services,
   lessonPositions,
+  lessonPlayback,
 }: MediaServiceOptions) {
   const chapterSyncService = createChapterSyncService({ database, services });
 
@@ -1887,6 +1896,28 @@ export function createMediaService({
     return { url };
   }
 
+  /**
+   * The server's own note of a video handed to a learner. Never makes a
+   * video wait, or fail.
+   */
+  function notePlayback(
+    context: { course_id: string; lesson_id: string },
+    user: PlaybackUser | undefined,
+    logger?: FastifyBaseLogger,
+  ): void {
+    if (!user || !lessonPlayback) return;
+    lessonPlayback
+      .record({
+        userId: user.id,
+        lessonId: context.lesson_id,
+        courseId: context.course_id,
+        tokenSeconds: services.storage.getCdnHlsTokenTtlSeconds(),
+      })
+      .catch((error: unknown) => {
+        logger?.warn({ err: error }, "Playback was not recorded.");
+      });
+  }
+
   function createPlaybackSegmentToken(
     manifestKey: string,
   ): VideoPlaybackToken | null {
@@ -2047,6 +2078,7 @@ export function createMediaService({
       );
     }
     const playbackToken = createPlaybackSegmentToken(manifestKey);
+    notePlayback(context, user, options.logger);
     // Read alongside the chapters; access has already been checked above.
     const playbackJob = await mediaRepo.findVideoJobStateByVideoId(
       database,
@@ -2149,6 +2181,7 @@ export function createMediaService({
     courseIdOrSlug: string,
     lessonNumber: number,
     user?: PlaybackUser,
+    logger?: FastifyBaseLogger,
   ): Promise<VideoPlaybackToken> {
     const context = await resolveAuthorizedPlaybackLesson(
       courseIdOrSlug,
@@ -2168,6 +2201,7 @@ export function createMediaService({
         "This lesson does not require a protected playback token.",
       );
     }
+    notePlayback(context, user, logger);
     return playbackToken;
   }
 
