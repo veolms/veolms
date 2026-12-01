@@ -8,6 +8,16 @@ export interface MediaStorageObject {
   deleteMode: "object" | "prefix";
 }
 
+/** Folders that hold many videos' files. */
+const SHARED_FOLDERS: ReadonlySet<string> = new Set(
+  ["", "public/", "protected/"].flatMap((root) => [
+    root,
+    `${root}transcoded/`,
+    `${root}media/`,
+    `${root}thumbnails/`,
+  ]),
+);
+
 export interface MediaRetentionServiceOptions {
   database: Kysely<Database>;
 }
@@ -55,14 +65,17 @@ export function createMediaRetentionService({
     }));
 
     for (const output of outputs) {
-      const separator = output.master_playlist_path.lastIndexOf("/");
+      const folder = output.master_playlist_path.slice(
+        0,
+        output.master_playlist_path.lastIndexOf("/") + 1,
+      );
+      // A folder every video shares ("protected/", "protected/transcoded/")
+      // is never one video's: only the manifest itself goes.
+      const isOwnFolder = !SHARED_FOLDERS.has(folder);
       objects.push({
         mediaId: output.video_id,
-        storageKey:
-          separator >= 0
-            ? output.master_playlist_path.slice(0, separator + 1)
-            : output.master_playlist_path,
-        deleteMode: separator >= 0 ? "prefix" : "object",
+        storageKey: isOwnFolder ? folder : output.master_playlist_path,
+        deleteMode: isOwnFolder ? "prefix" : "object",
       });
     }
 

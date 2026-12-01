@@ -411,6 +411,7 @@ const VIDEO_JOB_STATE_COLUMNS = [
   "video_id",
   "status",
   "output_prefix",
+  "updated_at",
 ] as const;
 
 /** Identity and state of a job, without its dispatch details. */
