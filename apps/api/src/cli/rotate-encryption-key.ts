@@ -7,11 +7,13 @@
  *   - creator_payment_configs.encrypted_key_id, encrypted_key_secret and
  *     encrypted_webhook_secret (creator gateway credentials,
  *     lib/secret-crypto.ts, "iv:tag:data");
- *   - ai_settings.api_key_encrypted (the AI provider key, same helper).
+ *   - ai_provider_keys.api_key_encrypted (one AI key per provider, same
+ *     helper) and ai_settings.api_key_encrypted (the copy of Anthropic's an
+ *     older API reads).
  *     That helper falls back to SESSION_SECRET only when
  *     MFA_ENCRYPTION_KEY is empty, which the config schema never allows, so
  *     SESSION_SECRET plays no part.
- * Both derive the AES-256-GCM key as sha256(MFA_ENCRYPTION_KEY).
+ * Both helpers derive the AES-256-GCM key as sha256(MFA_ENCRYPTION_KEY).
  *
  * Decrypts every value with the old key and re-encrypts it with the new one in
  * a single transaction. Writes nothing unless every value decrypts, and checks
@@ -98,7 +100,13 @@ const gatewayCipher: Cipher = {
 };
 
 type Column = {
-  table: "user_totp_credentials" | "creator_payment_configs" | "ai_settings";
+  table:
+    | "user_totp_credentials"
+    | "creator_payment_configs"
+    | "ai_settings"
+    | "ai_provider_keys";
+  /** The primary key the row is found by. */
+  key: string;
   column: string;
   cipher: Cipher;
 };
@@ -106,26 +114,44 @@ type Column = {
 const COLUMNS: Column[] = [
   {
     table: "user_totp_credentials",
+    key: "id",
     column: "secret_encrypted",
     cipher: totpCipher,
   },
   {
     table: "creator_payment_configs",
+    key: "id",
     column: "encrypted_key_id",
     cipher: gatewayCipher,
   },
   {
     table: "creator_payment_configs",
+    key: "id",
     column: "encrypted_key_secret",
     cipher: gatewayCipher,
   },
   {
     table: "creator_payment_configs",
+    key: "id",
     column: "encrypted_webhook_secret",
     cipher: gatewayCipher,
   },
-  { table: "ai_settings", column: "api_key_encrypted", cipher: gatewayCipher },
+  {
+    table: "ai_settings",
+    key: "id",
+    column: "api_key_encrypted",
+    cipher: gatewayCipher,
+  },
+  {
+    table: "ai_provider_keys",
+    key: "provider",
+    column: "api_key_encrypted",
+    cipher: gatewayCipher,
+  },
 ];
+
+// Every table rewritten below is locked: taken from COLUMNS so none is missed.
+const TABLES = [...new Set(COLUMNS.map((target) => target.table))];
 
 type Value = {
   target: Column;
@@ -216,7 +242,7 @@ async function main() {
       // Holds off other writers (a still-running API) until the commit, while
       // leaving reads alone. Gives up rather than queue behind a writer.
       await sql`set local lock_timeout = '10s'`.execute(trx);
-      await sql`lock table user_totp_credentials, creator_payment_configs, ai_settings in share row exclusive mode`.execute(
+      await sql`lock table ${sql.join(TABLES.map((table) => sql.table(table)))} in share row exclusive mode`.execute(
         trx,
       );
 
@@ -225,10 +251,10 @@ async function main() {
 
       for (const target of COLUMNS) {
         const rows = await sql<{ id: string; payload: string }>`
-          select id, ${sql.ref(target.column)} as payload
+          select ${sql.ref(target.key)} as id, ${sql.ref(target.column)} as payload
           from ${sql.table(target.table)}
           where ${sql.ref(target.column)} is not null
-          order by id
+          order by ${sql.ref(target.key)}
         `.execute(trx);
 
         for (const row of rows.rows) {
@@ -321,7 +347,7 @@ async function main() {
         const result = await sql`
           update ${sql.table(value.target.table)}
           set ${sql.ref(value.target.column)} = ${value.rotated}
-          where id = ${value.rowId}
+          where ${sql.ref(value.target.key)} = ${value.rowId}
         `.execute(trx);
         if (result.numAffectedRows !== 1n) {
           throw new RotationRefused(
@@ -335,7 +361,7 @@ async function main() {
         const row = await sql<{ payload: string | null }>`
           select ${sql.ref(value.target.column)} as payload
           from ${sql.table(value.target.table)}
-          where id = ${value.rowId}
+          where ${sql.ref(value.target.key)} = ${value.rowId}
         `.execute(trx);
         const payload = row.rows[0]?.payload;
         if (
