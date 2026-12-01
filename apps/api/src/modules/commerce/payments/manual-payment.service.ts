@@ -218,6 +218,14 @@ export function createManualPaymentService({
     const now = new Date();
 
     if (request.action === "verify") {
+      // Nobody says on their own word that their own money arrived.
+      if (req.user_id === adminUserId) {
+        throw new AppError(
+          403,
+          "MANUAL_PAYMENT_OWN_REQUEST",
+          "You reported this transfer yourself. Another team member has to verify it.",
+        );
+      }
       const gatewayPaymentId = manualGatewayPaymentId(
         req.transaction_reference,
       );

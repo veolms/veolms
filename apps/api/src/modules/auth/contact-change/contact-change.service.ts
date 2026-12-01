@@ -5,7 +5,7 @@ import type {
   ContactChangeResponse,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
-import { contactChangedEmail, type AppServices } from "@veolms/services";
+import type { AppServices } from "@veolms/services";
 import type { Kysely } from "kysely";
 import { z } from "zod";
 
@@ -15,12 +15,11 @@ import type { OtpRequester, OtpService } from "../otp/otp.service.ts";
 import { revokeOtherUserSessions } from "../session/session.repository.ts";
 import { normalizePhoneIdentifier } from "../shared/auth.utils.ts";
 import { evictCachedUserSessions } from "../shared/session-auth-cache.ts";
+import { createContactNotices, maskContact } from "./contact-change.notice.ts";
 import * as repo from "./contact-change.repository.ts";
 import {
   CONTACT_CHANGE_TTL_MS,
   contactChangeStep,
-  maskEmail,
-  maskPhone,
   type ContactChannel,
 } from "./contact-change.rules.ts";
 
@@ -37,10 +36,6 @@ const WHAT: Record<ContactChannel, string> = {
   email: "email address",
   phone: "mobile number",
 };
-
-function mask(channel: ContactChannel, value: string): string {
-  return channel === "email" ? maskEmail(value) : maskPhone(value);
-}
 
 /** The value as the account stores it, or a 400 when it is not one. */
 export function normalizeContactValue(
@@ -207,6 +202,7 @@ export function createContactChangeService({
   now?: () => Date;
 }): ContactChangeService {
   const codeSeconds = config.OTP_TTL_MINUTES * 60;
+  const sendNotice = createContactNotices({ services, getAcademyBrand, log });
 
   function toResponse(
     change: ChangeRow,
@@ -216,7 +212,7 @@ export function createContactChangeService({
       id: change.id,
       channel: change.channel,
       step: change.current_proven_at ? "confirm_new" : "prove_current",
-      sentTo: sent ? mask(change.channel, sent) : null,
+      sentTo: sent ? maskContact(change.channel, sent) : null,
       codeExpiresInSeconds: sent ? codeSeconds : null,
       expiresAt: change.expires_at,
     };
@@ -471,39 +467,14 @@ export function createContactChangeService({
     // Dropped after the commit as well: a request between the revocation
     // and the commit could have cached the sessions as they were.
     evictCachedUserSessions(userId);
-    await notifyChange(previous, change.channel, value);
+    await sendNotice({
+      account: previous,
+      channel: change.channel,
+      newValue: value,
+      kind: "changed",
+      signedOut: true,
+    });
     return { channel: change.channel, value };
-  }
-
-  /**
-   * Tells the account's confirmed email address (the old one, when the
-   * email changed) that the change was made. Sent only once the change has
-   * committed, and best effort: the change stands whether or not the
-   * message goes out.
-   */
-  async function notifyChange(
-    account: AccountRow,
-    channel: ContactChannel,
-    newValue: string,
-  ) {
-    if (!account.email || !account.email_verified_at) return;
-    try {
-      const brand = await getAcademyBrand();
-      await services.email.send(
-        account.email,
-        contactChangedEmail({
-          academyName: brand.name,
-          logoUrl: brand.logoUrl,
-          channel,
-          newValueMasked: mask(channel, newValue),
-        }),
-      );
-    } catch (err) {
-      log?.error(
-        { err, userId: account.id, channel },
-        "the contact change notice could not be sent",
-      );
-    }
   }
 
   return { start, proveCurrent, sendToNew, confirmNew };

@@ -62,7 +62,7 @@ export function createStudentsController({
     return await service.updateStudentContact(
       request.params.username,
       request.body,
-      requireActor(request),
+      { ...requireActor(request), sessionId: request.session?.id ?? null },
     );
   }
 

@@ -513,10 +513,11 @@ export function createPricingService({
         const bundleCourseIds = bundleCourses.map((c) => c.course_id);
 
         // A bundle is sold whole. With a course in it that is no longer
-        // sold, buying the bundle would be buying that course.
+        // sold, or not published yet, buying the bundle would be buying
+        // that course.
         if (
           bundleCourses.some(
-            (c) => courseSaleState(c.course_status) === "archived",
+            (c) => courseSaleState(c.course_status) !== "on_sale",
           )
         ) {
           throw CommerceErrors.BUNDLE_COURSE_NOT_AVAILABLE(bundle.title);

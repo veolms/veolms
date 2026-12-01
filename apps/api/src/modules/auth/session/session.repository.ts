@@ -116,17 +116,20 @@ export async function revokeUserSession(
   return Number(result.numUpdatedRows) > 0;
 }
 
+/** Every session of the user but `keepSessionId`; all of them without one. */
 export async function revokeOtherUserSessions(
   database: Executor,
   userId: string,
-  keepSessionId: string,
+  keepSessionId: string | null,
   now: Date = new Date(),
 ): Promise<void> {
   await database
     .updateTable("sessions")
     .set({ revoked_at: now })
     .where("user_id", "=", userId)
-    .where("id", "!=", keepSessionId)
+    .$if(keepSessionId !== null, (query) =>
+      query.where("id", "!=", keepSessionId!),
+    )
     .where("revoked_at", "is", null)
     .execute();
   evictCachedUserSessions(userId);

@@ -48,6 +48,13 @@ import {
   STORYBOARD_INDEX_MAX_BYTES,
   storyboardIndexKeyFor,
 } from "./storyboard-presence-cache.ts";
+import {
+  baseMimeType,
+  contradictsDeclaredType,
+  downloadContentType,
+  isAcceptableStoredType,
+  UPLOAD_SNIFF_BYTES,
+} from "./uploaded-file-type.ts";
 import type {
   MediaConvertWebhookPayload,
   MediaConvertWebhookResponse,
@@ -147,6 +154,53 @@ function splitManifestPath(path: string): {
   return { key, version: new URLSearchParams(query).get("v") };
 }
 
+function sameId(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
+/**
+ * Whether a key is part of a transcode job's own output: below its output
+ * prefix, or (a provider template may name the folders itself) in a folder
+ * named after its video.
+ */
+function isJobOutputKey(
+  key: string,
+  job: { output_prefix: string; video_id: string },
+): boolean {
+  const segments = key.split("/");
+  if (
+    key.includes("\\") ||
+    segments.some(
+      (segment) => segment === "" || segment === "." || segment === "..",
+    )
+  ) {
+    return false;
+  }
+  const prefix = normalizeOutputPrefix(job.output_prefix);
+  return (
+    (prefix !== "" && key.startsWith(`${prefix}/`)) ||
+    segments.slice(0, -1).some((segment) => sameId(segment, job.video_id))
+  );
+}
+
+/**
+ * How much older than the job's last change an event may be. An event made
+ * before that (a replay, or one of an earlier attempt of a retried job) is
+ * history; the allowance is for clocks that differ and late deliveries.
+ */
+const WEBHOOK_LATE_TOLERANCE_MS = 5 * 60_000;
+
+/** When the provider made the event, in epoch milliseconds; null unsaid. */
+function webhookEventTime(
+  timestamp: unknown,
+  time: string | undefined,
+): number | null {
+  const at = typeof timestamp === "number" ? timestamp : Date.parse(time ?? "");
+  if (!Number.isFinite(at) || at <= 0) return null;
+  // Seconds, from a provider that counts in those.
+  return at < 1e11 ? at * 1000 : at;
+}
+
 function isYoutubeImportMedia(metadata: unknown): boolean {
   return (
     typeof metadata === "object" &&
@@ -235,10 +289,6 @@ function resolvePublicImageExtension(
   const fromType =
     IMAGE_EXTENSION_BY_MIME_TYPE[baseMimeType(contentType)] ?? "";
   return PUBLIC_IMAGE_EXTENSIONS.has(fromType) ? fromType : "bin";
-}
-
-function baseMimeType(contentType: string): string {
-  return contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
 }
 
 /** Storage answered that the multipart upload no longer exists. */
@@ -827,6 +877,43 @@ export function createMediaService({
     return false;
   }
 
+  /**
+   * Whether the file uploaded is plainly not what was declared, by its first
+   * bytes. A file that cannot be read now is left to the checks made of its
+   * stored type.
+   */
+  async function uploadContradictsType(
+    media: { type: string; mime_type: string; storage_key: string },
+    contentLength: number | undefined,
+    logger?: FastifyBaseLogger,
+  ): Promise<boolean> {
+    if (media.type === "video" || contentLength === 0) return false;
+    try {
+      const file = await services.storage.getObject(media.storage_key, {
+        range: `bytes=0-${UPLOAD_SNIFF_BYTES - 1}`,
+      });
+      if (!file) return false;
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of file.body) {
+        chunks.push(Buffer.from(chunk));
+        bytes += chunk.length;
+        if (bytes >= UPLOAD_SNIFF_BYTES) break;
+      }
+      return contradictsDeclaredType(
+        media.type,
+        media.mime_type,
+        Buffer.concat(chunks).subarray(0, UPLOAD_SNIFF_BYTES),
+      );
+    } catch (error) {
+      logger?.warn(
+        { err: error, storageKey: media.storage_key },
+        "An uploaded file's type could not be checked by its contents",
+      );
+      return false;
+    }
+  }
+
   async function confirmUpload(
     mediaId: string,
     ownerId: string,
@@ -860,11 +947,21 @@ export function createMediaService({
 
     // A public object is served to anyone under the type it was stored
     // with. The signed upload URL already holds that to the declared type;
-    // this refuses, and removes, one that differs all the same.
+    // this refuses, and removes, one that differs all the same. A protected
+    // object may differ within its kind, and may not be a page or a script
+    // where later checks read the declared type (uploaded-file-type.ts).
+    const storedTypeAccepted =
+      !metadata.contentType ||
+      (resolveMediaVisibility(media.storage_key) === "public"
+        ? baseMimeType(metadata.contentType) === baseMimeType(media.mime_type)
+        : isAcceptableStoredType(
+            media.type,
+            media.mime_type,
+            metadata.contentType,
+          ));
     if (
-      resolveMediaVisibility(media.storage_key) === "public" &&
-      metadata.contentType &&
-      baseMimeType(metadata.contentType) !== baseMimeType(media.mime_type)
+      !storedTypeAccepted ||
+      (await uploadContradictsType(media, metadata.contentLength, logger))
     ) {
       await services.storage
         .deleteObject(media.storage_key)
@@ -1891,7 +1988,10 @@ export function createMediaService({
     const url = await services.storage.getPresignedGetUrl(
       media.storage_key,
       LESSON_RESOURCE_DOWNLOAD_TTL_SECONDS,
-      { responseContentDisposition: buildAttachmentDisposition(fileName) },
+      {
+        responseContentDisposition: buildAttachmentDisposition(fileName),
+        responseContentType: downloadContentType(media.mime_type),
+      },
     );
     return { url };
   }
@@ -2370,8 +2470,9 @@ export function createMediaService({
     const statusRaw = String(
       eventDetail?.status || body?.status || "",
     ).toUpperCase();
-    const jobId =
-      userMetadata.jobId || eventDetail?.jobId || body?.jobId || undefined;
+    // The id we gave the job, echoed back, or the one the provider used.
+    const ownJobId = userMetadata.jobId || undefined;
+    const jobId = ownJobId || eventDetail?.jobId || body?.jobId || undefined;
     const videoId =
       userMetadata.videoId ||
       eventDetail?.videoId ||
@@ -2419,7 +2520,9 @@ export function createMediaService({
     if (jobId && isUuid(jobId)) {
       job = await mediaRepo.findVideoJobStateById(database, jobId);
     }
-    if (!job && videoId && isUuid(videoId)) {
+    // A job of ours that is gone is not answered by the video's newer job:
+    // the event is about the old one.
+    if (!job && !isUuid(ownJobId) && videoId && isUuid(videoId)) {
       job = await mediaRepo.findVideoJobStateByVideoId(database, videoId);
     }
 
@@ -2429,6 +2532,27 @@ export function createMediaService({
         "[mediaconvert-webhook] Video job not found for webhook callback",
       );
       return { success: false, status: statusRaw.toLowerCase(), jobId };
+    }
+
+    if (videoId && isUuid(videoId) && !sameId(videoId, job.video_id)) {
+      logger?.warn(
+        { jobId: job.id, videoId, jobVideoId: job.video_id },
+        "[mediaconvert-webhook] Ignoring a callback naming another video than its job's",
+      );
+      return { success: false, status: job.status, jobId: job.id };
+    }
+
+    const eventTime = webhookEventTime(eventDetail?.timestamp, body?.time);
+    if (
+      eventTime !== null &&
+      job.updated_at &&
+      eventTime + WEBHOOK_LATE_TOLERANCE_MS < job.updated_at.getTime()
+    ) {
+      logger?.info(
+        { jobId: job.id, status: statusRaw, eventTime: new Date(eventTime) },
+        "[mediaconvert-webhook] Ignoring a callback older than the job's state",
+      );
+      return { success: true, status: job.status, jobId: job.id };
     }
 
     if (
@@ -2487,6 +2611,20 @@ export function createMediaService({
       normalizedMaster = splitManifestPath(
         normalizeOutputPrefix(normalizedMaster),
       ).key;
+
+      // The manifest decides which folder the video plays from, and which
+      // one is deleted with it: only the job's own output will do.
+      if (!isJobOutputKey(normalizedMaster, job)) {
+        logger?.warn(
+          { jobId: job.id, videoId: job.video_id, key: normalizedMaster },
+          "[mediaconvert-webhook] Rejected: the manifest is not part of this job's output",
+        );
+        throw new AppError(
+          400,
+          "INVALID_MANIFEST_PATH",
+          "The manifest path is not part of this job's output.",
+        );
+      }
 
       if (isReady && !(await services.storage.headObject(normalizedMaster))) {
         throw new AppError(

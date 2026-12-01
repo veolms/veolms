@@ -23,6 +23,8 @@ export interface AuthMiddleware {
     reply: FastifyReply,
   ) => Promise<void>;
   /** Allows anonymous requests, but blocks an authenticated session pending MFA. */
+  /** Whether the request's session still owes its second step. */
+  sessionHasPendingMfa: (request: FastifyRequest) => boolean;
   requireMfaVerifiedIfAuthenticated: (
     request: FastifyRequest,
     reply: FastifyReply,
@@ -207,6 +209,7 @@ export function createAuthMiddleware(
     authenticate: sessionGuard(authenticate),
     requireAuthenticated: sessionGuard(requireAuthenticated),
     requireMfaVerified: sessionGuard(requireMfaVerified),
+    sessionHasPendingMfa,
     requireMfaVerifiedIfAuthenticated: sessionGuard(
       requireMfaVerifiedIfAuthenticated,
     ),

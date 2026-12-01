@@ -21,7 +21,7 @@ import type { Kysely } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
 import type { AppServices } from "../../../services/index.ts";
-import { createMediaService } from "../../media/index.ts";
+import { createMediaService, inlineLinkOptions } from "../../media/index.ts";
 import type { CurriculumService } from "../curriculum/curriculum.service.ts";
 import { getCourseAndVerifyOwner } from "../shared/courses.utils.ts";
 import { importNotionImage } from "./lesson-notes.image-import.ts";
@@ -340,7 +340,7 @@ export function createLessonNotesService({
     const url = await services.storage.getPresignedGetUrl(
       media.storage_key,
       NOTE_MEDIA_LINK_SECONDS,
-      { responseContentDisposition: "inline" },
+      inlineLinkOptions(media.mime_type),
     );
     return {
       url,

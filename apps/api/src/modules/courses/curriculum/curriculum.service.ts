@@ -23,6 +23,7 @@ import * as courseRepo from "../course/course.repository.ts";
 import {
   cancelLessonYoutubeImports,
   createMediaService,
+  inlineLinkOptions,
 } from "../../media/index.ts";
 import { createLessonProgressResetService } from "../../learning-progress/index.ts";
 import { createChapterSyncService } from "../chapters/chapters.service.ts";
@@ -640,7 +641,7 @@ export function createCurriculumService({
     const url = await services.storage.getPresignedGetUrl(
       media.storage_key,
       LESSON_CONTENT_LINK_SECONDS,
-      { responseContentDisposition: "inline" },
+      inlineLinkOptions(media.mime_type),
     );
     return {
       url,
