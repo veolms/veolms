@@ -7,7 +7,7 @@ import {
   UPLOAD_CONTENT_SECURITY_POLICY,
 } from "./discussion-upload.storage.ts";
 
-test("only pictures a browser merely paints, and videos, are shown in the page", () => {
+await test("only pictures a browser merely paints, and videos, are shown in the page", () => {
   for (const type of ["image/png", "image/jpeg", "image/webp", "video/mp4"]) {
     assert.equal(isShownInline(type), true, type);
     assert.match(getDiscussionAttachmentDisposition(type, "a"), /^inline;/u);
@@ -29,7 +29,7 @@ test("only pictures a browser merely paints, and videos, are shown in the page",
   }
 });
 
-test("a stored upload opened as a page runs no script", () => {
+await test("a stored upload opened as a page runs no script", () => {
   assert.match(UPLOAD_CONTENT_SECURITY_POLICY, /default-src 'none'/u);
   assert.match(UPLOAD_CONTENT_SECURITY_POLICY, /\bsandbox\b/u);
   assert.doesNotMatch(UPLOAD_CONTENT_SECURITY_POLICY, /allow-scripts/u);

@@ -17,7 +17,7 @@ import {
 
 after(() => setBackgroundWorkHooks({}));
 
-test("with no hooks there is one scope, and a job runs once with the whole limit", async () => {
+await test("with no hooks there is one scope, and a job runs once with the whole limit", async () => {
   setBackgroundWorkHooks({});
   assert.equal(hasBackgroundScopes(), false);
   const results = await runBackgroundScopes("job", async (turn) =>
@@ -37,7 +37,7 @@ test("with no hooks there is one scope, and a job runs once with the whole limit
   );
 });
 
-test("a job runs once inside each scope, with an equal share of its limit", async () => {
+await test("a job runs once inside each scope, with an equal share of its limit", async () => {
   const current = new AsyncLocalStorage<string>();
   const scope = (key: string): BackgroundScope => ({
     key,
@@ -162,7 +162,7 @@ function sourceFiles(directory: string, found: string[] = []): string[] {
   return found;
 }
 
-test("every timer and LISTEN handler goes through the background helpers, or is known to reach no database", () => {
+await test("every timer and LISTEN handler goes through the background helpers, or is known to reach no database", () => {
   const root = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "../../../..",

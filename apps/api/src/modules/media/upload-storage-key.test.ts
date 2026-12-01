@@ -24,7 +24,7 @@ function keyFor(
   );
 }
 
-test("an upload's address never ends like a streaming manifest or a web page", () => {
+await test("an upload's address never ends like a streaming manifest or a web page", () => {
   for (const ending of ["mpd", "m3u8", "html", "HTM", "svg", "xhtml", "js"]) {
     for (const type of ["image", "video", "document"] as const) {
       const key = keyFor(`a.${ending}`, type);
@@ -45,7 +45,7 @@ test("an upload's address never ends like a streaming manifest or a web page", (
   );
 });
 
-test("ordinary uploads keep their ending", () => {
+await test("ordinary uploads keep their ending", () => {
   assert.equal(
     keyFor("lesson.mp4", "video"),
     `protected/media/${OWNER}/${MEDIA}.mp4`,

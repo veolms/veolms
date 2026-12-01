@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { csvCell } from "../commerce/orders/orders-csv.ts";
 
-test("a registrant's name that is a spreadsheet formula stays text", () => {
+await test("a registrant's name that is a spreadsheet formula stays text", () => {
   assert.equal(
     csvCell('=HYPERLINK("https://x.example")'),
     `"'=HYPERLINK(""https://x.example"")"`,
@@ -13,7 +13,7 @@ test("a registrant's name that is a spreadsheet formula stays text", () => {
   assert.equal(csvCell("@SUM(1)"), "'@SUM(1)");
 });
 
-test("the registrants file writes its cells with the shared, guarded cell", () => {
+await test("the registrants file writes its cells with the shared, guarded cell", () => {
   const source = fs.readFileSync(
     fileURLToPath(new URL("./workshops.service.ts", import.meta.url)),
     "utf8",
