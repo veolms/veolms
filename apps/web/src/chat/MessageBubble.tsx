@@ -605,9 +605,15 @@ export function MessageBubble({
           />
 
           {!deleted ? (
+            // Shown at once, never faded: a fading piece is a layer of its own
+            // for as long as it fades, and the browser lays the page out in
+            // layers again when it starts and when it ends. In a recording of
+            // 1 Dec 2026 (Chrome, a display at 125%) the chat list, the header
+            // and the message box jumped 2 pixels together as the pointer passed
+            // over messages, mostly in the frames where a fade changed.
             <div
               className={cn(
-                "absolute top-0 right-0 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100",
+                "absolute top-0 right-0 opacity-0 group-hover/message:opacity-100 focus-within:opacity-100",
                 menuOpen && "opacity-100",
               )}
             >
