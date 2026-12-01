@@ -54,6 +54,7 @@ import { getCourseCardsEarlyStateBootstrapScript } from "./courses/courseCardEar
 import { getCoursePricesEarlyBootstrapScript } from "./courses/coursePricesEarlyState";
 import { getLearnerStartedBootstrapScript } from "./home/learner/learnerCoursesSubtitle";
 import { getHomeHintBootstrapScript } from "./store/homeHint";
+import { getStartupModulesScript } from "./bootstrap/startupModules";
 import { getWorkerUpdateScript } from "./bootstrap/workerUpdate";
 import { getDashboardSnapshotBootstrapScript } from "./home/creator/dashboardSnapshot";
 import { getLearnerHomeSnapshotBootstrapScript } from "./home/learner/learnerHomeSnapshot";
@@ -325,7 +326,7 @@ export function Layout({ children }: LayoutProps) {
         <Meta />
         <script
           dangerouslySetInnerHTML={{
-            __html: `${getPlaybackBootstrapHeadStartScript(getApiBaseUrl())}${getPriceRegionBootstrapScript(getApiBaseUrl())}${getCurrentUserHeadStartScript(getApiBaseUrl())}${getWorkerUpdateScript()}`,
+            __html: `${getPlaybackBootstrapHeadStartScript(getApiBaseUrl())}${getPriceRegionBootstrapScript(getApiBaseUrl())}${getCurrentUserHeadStartScript(getApiBaseUrl())}${getWorkerUpdateScript()}${getStartupModulesScript()}`,
           }}
         />
         <script

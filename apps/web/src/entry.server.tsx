@@ -5,21 +5,15 @@ import { renderToPipeableStream } from "react-dom/server";
 import { createReadableStreamFromReadable } from "@react-router/node";
 import type { EntryContext, RouterContextProvider } from "react-router";
 import { ServerRouter } from "react-router";
+import {
+  HELD_BACK_MODULE_PRELOAD_LINK,
+  MODULE_PRELOAD_LINK,
+} from "./bootstrap/startupModules";
 
 export const streamTimeout = 90_000;
 
-const MODULE_PRELOAD_LINK = '<link rel="modulepreload" ';
-const LOW_PRIORITY_MODULE_PRELOAD_LINK =
-  '<link rel="modulepreload" fetchpriority="low" ';
-
-/**
- * The document preloads every startup chunk. At the browser's default (high)
- * priority those downloads compete with the render-blocking stylesheets and
- * the LCP image on a slow connection, although none of them is needed to
- * paint the prerendered markup. Marking the preloads low priority keeps them
- * discovered early but lets the bytes that paint the page go first.
- */
-function createLowPriorityModulePreloadTransform() {
+/** Holds the page's own code back until it has painted (startupModules.ts). */
+function createHeldBackModulePreloadTransform() {
   // Hold back a short tail so a link split across two chunks is still found.
   let carry = "";
   // Chunks can end in the middle of a multi-byte character.
@@ -28,7 +22,7 @@ function createLowPriorityModulePreloadTransform() {
     transform(chunk, _encoding, callback) {
       const text = (carry + decoder.write(chunk)).replaceAll(
         MODULE_PRELOAD_LINK,
-        LOW_PRIORITY_MODULE_PRELOAD_LINK,
+        HELD_BACK_MODULE_PRELOAD_LINK,
       );
       const keep = Math.min(MODULE_PRELOAD_LINK.length - 1, text.length);
       let cut = text.length - keep;
@@ -96,7 +90,7 @@ export default function handleRequest(
             },
           });
           const stream = createReadableStreamFromReadable(
-            body.pipe(createLowPriorityModulePreloadTransform()),
+            body.pipe(createHeldBackModulePreloadTransform()),
           );
 
           responseHeaders.set("Content-Type", "text/html; charset=utf-8");

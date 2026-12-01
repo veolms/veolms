@@ -1,4 +1,5 @@
 import type { CurrentUserResponse } from "@veolms/contracts";
+import { authStore } from "../../store/auth.store";
 import { SESSION_PRESENCE_KEY } from "../../store/sessionPresence";
 
 /**
@@ -9,14 +10,29 @@ import { SESSION_PRESENCE_KEY } from "../../store/sessionPresence";
  * document arrived. In a browser that was signed in last time the head asks
  * at once, and the app takes that answer when it gets there.
  *
- * Only the first check of a page takes it (`takeHeadStartedCurrentUser`),
- * and only a plain success: anything else is asked again the usual way,
- * which knows what each failure means.
+ * Only the first check of a page takes it (`takeHeadStarted`), and only a
+ * plain success: anything else is asked again the usual way, which knows
+ * what each failure means.
+ *
+ * A browser whose account opened on the dashboard last time also asks for
+ * what the dashboard waits for, which were asked for one after another once
+ * the app ran: what the account may do, and the dashboard's numbers. Each is
+ * answered for the session itself, so an account that may no longer see
+ * them is refused as it would be later.
  */
-const HEAD_START_GLOBAL = "__veoCurrentUser";
+const HEAD_START_GLOBAL = "__veoHeadStart";
 const LEARNER_VIEW_STORAGE_KEY = "veolms-learner-view";
 
-type HeadStart = Promise<{ data?: CurrentUserResponse } | null>;
+/** An answer older than this is asked for again. */
+const USABLE_MS = 30_000;
+
+type HeadStart = Promise<{ data?: unknown } | null>;
+
+interface HeadStartedAnswers {
+  currentUser: CurrentUserResponse;
+  capabilities: unknown;
+  dashboard: unknown;
+}
 
 function startFromHead(config: {
   apiBase: string;
@@ -33,13 +49,27 @@ function startFromHead(config: {
       /^\/(auth|login|register|logout|mfa-setup)(\/|$)/.test(location.pathname)
     )
       return;
-    (window as unknown as Record<string, unknown>)[config.global] = fetch(
-      config.apiBase.replace(/\/+$/, "") + "/auth/me",
-      { credentials: "include" },
-    ).then(
-      (response) => (response.ok ? response.json().catch(() => null) : null),
-      () => null,
-    );
+    const ask = (path: string) =>
+      fetch(config.apiBase.replace(/\/+$/, "") + path, {
+        credentials: "include",
+      }).then(
+        (response) => (response.ok ? response.json().catch(() => null) : null),
+        () => null,
+      );
+    const session = ask("/auth/me");
+    const started: Record<string, Promise<unknown>> = {
+      currentUser: session,
+      session,
+    };
+    const home = document.documentElement.getAttribute("data-home-hint");
+    if (
+      (home === "dashboard" || home === "admin-dashboard") &&
+      /^\/(home\/?)?$/.test(location.pathname)
+    ) {
+      started.capabilities = ask("/me/capabilities");
+      started.dashboard = ask("/analytics/dashboard?range=30d");
+    }
+    (window as unknown as Record<string, unknown>)[config.global] = started;
   } catch {
     // The app asks, as before.
   }
@@ -54,17 +84,34 @@ export const getCurrentUserHeadStartScript = (apiBase: string) =>
     learnerViewKey: LEARNER_VIEW_STORAGE_KEY,
   })});`;
 
-/** The head's answer, once; undefined when there is none to use. */
-export async function takeHeadStartedCurrentUser(): Promise<
-  CurrentUserResponse | undefined
-> {
+/**
+ * The head's answer, once; undefined when there is none to use. Any sign-in
+ * or sign-out since the page opened makes the session's answer old, and
+ * another account makes the rest old.
+ */
+export async function takeHeadStarted<Name extends keyof HeadStartedAnswers>(
+  name: Name,
+): Promise<HeadStartedAnswers[Name] | undefined> {
   if (typeof window === "undefined") return undefined;
-  const globals = window as unknown as Record<string, unknown>;
-  const started = globals[HEAD_START_GLOBAL] as HeadStart | undefined;
-  if (!started) return undefined;
-  delete globals[HEAD_START_GLOBAL];
+  const globals = window as unknown as Record<
+    string,
+    Partial<Record<keyof HeadStartedAnswers | "session", HeadStart>> | undefined
+  >;
+  const all = globals[HEAD_START_GLOBAL];
+  const started = all?.[name];
+  if (!all || !started) return undefined;
+  delete all[name];
+  if (name === "currentUser") {
+    if (authStore.getWriteGeneration() !== 0) return undefined;
+  } else {
+    if (performance.now() > USABLE_MS) return undefined;
+    // Answered for the account the page opened with, and only for it.
+    const owner = ((await all.session)?.data as CurrentUserResponse)?.id;
+    const current = authStore.getState().user?.id;
+    if (!owner || (current && current !== owner)) return undefined;
+  }
   const body = await started;
   return body && typeof body === "object" && "data" in body
-    ? body.data
+    ? (body.data as HeadStartedAnswers[Name])
     : undefined;
 }

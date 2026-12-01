@@ -2,6 +2,7 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { CapabilitiesResponse, Permission } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { useAuthStore } from "../../store/auth.store";
+import { takeHeadStarted } from "../auth/currentUserHeadStart";
 import { authorizationKeys } from "./authorization.keys";
 import { authorizationService } from "./authorization.service";
 
@@ -10,7 +11,11 @@ const capabilitiesQueryOptions = (params: {
   userId?: string | null;
 }) => ({
   queryKey: authorizationKeys.capabilities(params),
-  queryFn: () =>
+  queryFn: async () =>
+    (params.courseId
+      ? undefined
+      : ((await takeHeadStarted("capabilities")) as
+          CapabilitiesResponse | undefined)) ??
     authorizationService.getCapabilities({ courseId: params.courseId }),
   staleTime: 2 * 60 * 1000,
   // An admin may change this person's roles at any time; coming back to the
