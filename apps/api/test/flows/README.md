@@ -40,6 +40,7 @@ app does; nothing is mocked inside the API.
 | `42-chat-after-access.flow.test.ts`                 | Chat after access is lost: starred messages, helpers (reports, who reported), no outsider in a group by being muted                                                        |
 | `43-mention-and-suspension-emails.flow.test.ts`     | Mention and suspension emails: once for each post and person, public posts only, an hour's allowance, once a day for a suspension; note tags and upload fields capped      |
 | `44-request-limits.flow.test.ts`                    | Requests refused early: the agent's token before its body, HEAD counted as GET, spaces as a search, limits on reports, moderation, uploads, progress                       |
+| `45-encryption-key-rotation.flow.test.ts`           | Changing the encryption key: every saved secret stays readable, AI keys included; one unreadable value stops it                                                            |
 
 ## Running them
 
