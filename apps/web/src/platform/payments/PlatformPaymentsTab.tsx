@@ -131,7 +131,7 @@ function PayGlocalConnected({
           <CopyValue
             label="Email to send"
             multiline
-            value={`Hello,\nPlease set this webhook URL on our Merchant ID for all payment status updates:\n${gateway.webhookUrl}\nPlease also confirm that USD and INR payments are enabled on it.\nThank you`}
+            value={`Hello,\nPlease set this webhook URL on our Merchant ID for all payment status updates:\n${gateway.webhookUrl}\nPlease also confirm that USD and INR payments are enabled on it, and UPI and net banking for INR.\nThank you`}
           />
           <p className="m-0 text-[0.78rem] leading-5 text-(--muted)">
             The return address needs no setting up: it is sent with each

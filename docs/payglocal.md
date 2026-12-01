@@ -89,7 +89,12 @@ buy a course. Webhooks need a public address (a tunnel).
   `status` finds the payment by our id with the amount and currency asked for.
   It is found only when `merchantUniqueId` is sent along: with
   `merchantTxnId` alone (as in PayGlocal's sample) it is "not found".
-- The payment page is on `pygcl.com`, which the documentation does not name.
+- The payment page is on `pygcl.com` (live: `payglocal.com`), which the
+  documentation does not name.
+- The live API (`api.prod.payglocal.in`) accepts the same requests, and its
+  page opened for ₹1 with cards, Google Pay and Apple Pay (both by card).
+- UPI and net banking show only once PayGlocal switches them on for the
+  Merchant ID; nothing in the request asks for them.
 - The outer `gid` of a status answer is new each time; the transaction's own is
   `data.gid` (`gl_o-…`).
 - The buyer is sent back by POST.

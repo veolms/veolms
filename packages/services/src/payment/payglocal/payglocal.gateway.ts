@@ -53,10 +53,10 @@ const API_URLS: Record<PayGlocalMode, string> = {
 };
 
 /**
- * Where PayGlocal's payment pages are: its test system answers with a page on
- * pygcl.com, which its documentation does not name.
+ * Where PayGlocal's payment pages are: on payglocal.com for the live system
+ * and on pygcl.com for the test one. Its documentation names neither.
  */
-const PAGE_DOMAINS = ["payglocal.in", "pygcl.com"] as const;
+const PAGE_DOMAINS = ["payglocal.in", "payglocal.com", "pygcl.com"] as const;
 
 /** Upper bound for any single PayGlocal API call. */
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -341,7 +341,13 @@ export class PayGlocalPaymentGateway implements PaymentGateway {
         )) ||
         url.origin === new URL(this.baseUrls[account.mode]).origin);
     if (!trusted) {
-      throw gatewayError(502, "PayGlocal returned no payment page");
+      // The host alone: the address holds the buyer's token.
+      throw gatewayError(
+        502,
+        url
+          ? `PayGlocal's payment page is at an unknown address: ${url.protocol}//${url.hostname}`
+          : "PayGlocal returned no payment page",
+      );
     }
     return url.toString();
   }

@@ -218,6 +218,9 @@ await test("the buyer is only ever sent to a page of PayGlocal's", async () => {
     "https://evilpayglocal.in/",
     "https://pygcl.com.evil.example/",
     "https://evilpygcl.com/",
+    "https://payglocal.com.evil.example/",
+    "https://evilpayglocal.com/",
+    "http://api.payglocal.com/",
     "http://api.uat.pygcl.com/",
     "http://api.uat.payglocal.in/",
     "https://api.payglocal.in@evil.example/",
@@ -236,6 +239,21 @@ await test("the buyer is only ever sent to a page of PayGlocal's", async () => {
       fails(502),
       String(redirectUrl),
     );
+  }
+});
+
+await test("the live system's and the test system's own pages are opened", async () => {
+  for (const redirectUrl of [
+    "https://api.payglocal.com/gl/payflow-ui/?x-gl-token=t",
+    "https://api.uat.pygcl.com/gl/payflow-ui/?x-gl-token=t",
+    "https://api.prod.payglocal.in/gl/payflow-ui/?x-gl-token=t",
+  ]) {
+    payglocal.failNext(/paycollect$/u, 200, {
+      gid: "gl_1",
+      status: "INPROGRESS",
+      data: { redirectUrl },
+    });
+    assert.equal((await gateway.createOrder(order())).checkoutUrl, redirectUrl);
   }
 });
 
