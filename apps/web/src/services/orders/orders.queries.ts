@@ -102,7 +102,10 @@ export function useOrdersNeedingRefund(options?: { enabled?: boolean }) {
   return useQuery<NeedsRefundListResponse, ApiError>({
     queryKey: orderKeys.needsRefund(),
     queryFn: () =>
-      ordersService.listNeedsRefund({ limit: NEEDS_REFUND_PAGE_SIZE }),
+      ordersService.listNeedsRefund({
+        limit: NEEDS_REFUND_PAGE_SIZE,
+        include: "refund_requests",
+      }),
     enabled: options?.enabled ?? true,
     staleTime: 30 * 1000,
   });

@@ -47,17 +47,20 @@ const agentRoutes: RoutePlugin = async (app, options) => {
   const controller = createAgentController({
     service: createAgentService(runtime),
   });
-  const preHandler = [requireAssistantEnabled, requireAgentToken];
+  // Before the body is read: both look at the configuration and the headers
+  // only, so a caller without the token cannot make this process hold a body.
+  const onRequest = [requireAssistantEnabled, requireAgentToken];
   const common = {
     401: errorResponse("Token missing or not valid"),
     404: errorResponse("Assistant turned off, or chat or request not found"),
   };
   const limit = { rateLimit: perAgent(600, "1 minute") };
 
-  // Files from the agent arrive as raw bytes (screenshots, reports).
+  // Files from the agent arrive as raw bytes (screenshots, reports). The
+  // upload route alone takes large ones (its own bodyLimit).
   app.addContentTypeParser(
     "application/octet-stream",
-    { parseAs: "buffer", bodyLimit: ASSISTANT_LIMITS.uploadMaxBytes + 1024 },
+    { parseAs: "buffer" },
     (_request, body, done) => done(null, body),
   );
 
@@ -65,7 +68,7 @@ const agentRoutes: RoutePlugin = async (app, options) => {
     "/assistant/agent/inbox",
     {
       config: limit,
-      preHandler: [...preHandler],
+      onRequest: [...onRequest],
       schema: {
         operationId: "readAssistantInbox",
         tags,
@@ -88,7 +91,7 @@ const agentRoutes: RoutePlugin = async (app, options) => {
     "/assistant/agent/inbox/ack",
     {
       config: limit,
-      preHandler: [...preHandler],
+      onRequest: [...onRequest],
       schema: {
         operationId: "ackAssistantInbox",
         tags,
@@ -108,7 +111,7 @@ const agentRoutes: RoutePlugin = async (app, options) => {
     "/assistant/agent/heartbeat",
     {
       config: limit,
-      preHandler: [...preHandler],
+      onRequest: [...onRequest],
       schema: {
         operationId: "assistantHeartbeat",
         tags,
@@ -128,7 +131,7 @@ const agentRoutes: RoutePlugin = async (app, options) => {
     "/assistant/agent/cards",
     {
       config: limit,
-      preHandler: [...preHandler],
+      onRequest: [...onRequest],
       schema: {
         operationId: "createAssistantCard",
         tags,
@@ -148,7 +151,7 @@ const agentRoutes: RoutePlugin = async (app, options) => {
     "/assistant/agent/cards/:cardId",
     {
       config: limit,
-      preHandler: [...preHandler],
+      onRequest: [...onRequest],
       schema: {
         operationId: "updateAssistantCard",
         tags,
@@ -170,7 +173,7 @@ const agentRoutes: RoutePlugin = async (app, options) => {
     "/assistant/agent/rooms/:roomId/messages",
     {
       config: limit,
-      preHandler: [...preHandler],
+      onRequest: [...onRequest],
       schema: {
         operationId: "sendAssistantMessage",
         tags,
@@ -192,7 +195,7 @@ const agentRoutes: RoutePlugin = async (app, options) => {
     "/assistant/agent/rooms/:roomId/uploads",
     {
       config: limit,
-      preHandler: [...preHandler],
+      onRequest: [...onRequest],
       bodyLimit: ASSISTANT_LIMITS.uploadMaxBytes + 1024,
       schema: {
         operationId: "uploadAssistantFile",
@@ -216,7 +219,7 @@ const agentRoutes: RoutePlugin = async (app, options) => {
     "/assistant/agent/rooms/:roomId/uploads/:uploadId",
     {
       config: limit,
-      preHandler: [...preHandler],
+      onRequest: [...onRequest],
       schema: {
         operationId: "readAssistantFile",
         tags,

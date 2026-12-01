@@ -293,3 +293,113 @@ export async function listOrdersCreditedToUpgrade(
   `.execute(database);
   return new Set(result.rows.map((row) => row.order_id));
 }
+
+/**
+ * Serializes one buyer's refund requests for the rest of the transaction.
+ * The order's row lock covers two requests for the same order only; two
+ * orders holding the same course would each look for the other's request
+ * and find none.
+ */
+export async function lockBuyerRefunds(
+  transaction: Executor,
+  userId: string,
+): Promise<void> {
+  await sql`select pg_advisory_xact_lock(hashtext(${`veolms:refund-request:${userId}`}))`.execute(
+    transaction,
+  );
+}
+
+/**
+ * Of these orders, the ones holding something their buyer has already asked
+ * a refund of, on another order: the same course, or the same course's quiz
+ * pass. The first is refunded automatically; from then on staff decide, so
+ * a course cannot be bought, used and refunded over and over.
+ *
+ * Counted: a request still waiting (its refund may be on its way) and one
+ * that was approved. A rejected one returned nothing. Refunds nobody asked
+ * for here (a late or double payment, one staff made themselves) have no
+ * request and do not count.
+ *
+ * The same course is:
+ *  - a course both orders granted, on its own or inside a bundle;
+ *  - a course and a part of it (an unlisted course opening some of its
+ *    sections, `course_links`), in either order.
+ * Two courses that only open a third one between them are not the same
+ * course, and neither are two parts of one course.
+ *
+ * For an order that has a request of its own, only requests made before it
+ * count: of two, the first is never the repeat.
+ */
+export async function listRepeatRefundOrders(
+  database: Executor,
+  orderIds: readonly string[],
+): Promise<Set<string>> {
+  if (orderIds.length === 0) return new Set();
+  const result = await sql<{ order_id: string }>`
+    with asked as (
+      select o.id as order_id, o.user_id, own.id as request_id,
+        own.created_at as requested_at
+      from orders o
+      left join refund_requests own on own.order_id = o.id
+      where o.id = any(${[...orderIds]}::uuid[])
+    ),
+    pairs as (
+      select a.order_id, prior.order_id as prior_order_id
+      from asked a
+      join refund_requests prior
+        on prior.user_id = a.user_id and prior.order_id <> a.order_id
+      where prior.status in ('pending', 'approved')
+        and (
+          a.request_id is null
+          or (prior.created_at, prior.id) < (a.requested_at, a.request_id)
+        )
+    ),
+    involved as (
+      select order_id from pairs
+      union
+      select prior_order_id from pairs
+    ),
+    granted as (
+      select oic.order_id, oic.course_id
+      from order_item_courses oic
+      where oic.order_id in (select order_id from involved)
+      union
+      select oi.order_id, oi.course_id
+      from order_items oi
+      where oi.order_id in (select order_id from involved)
+        and oi.course_id is not null
+    ),
+    reached as (
+      select order_id, course_id from granted
+      union
+      select g.order_id, cl.linked_course_id
+      from granted g
+      join course_links cl on cl.course_id = g.course_id
+    ),
+    passes as (
+      select oi.order_id, qp.course_id
+      from order_items oi
+      join course_quiz_pricing qp on qp.id = oi.quiz_pricing_id
+      where oi.order_id in (select order_id from involved)
+    )
+    select distinct p.order_id
+    from pairs p
+    where exists (
+        select 1 from granted g
+        join reached r on r.course_id = g.course_id
+        where g.order_id = p.order_id and r.order_id = p.prior_order_id
+      )
+      or exists (
+        select 1 from reached r
+        join granted g on g.course_id = r.course_id
+        where r.order_id = p.order_id and g.order_id = p.prior_order_id
+      )
+      or exists (
+        select 1 from passes mine
+        join passes theirs on theirs.course_id = mine.course_id
+        where mine.order_id = p.order_id
+          and theirs.order_id = p.prior_order_id
+      )
+  `.execute(database);
+  return new Set(result.rows.map((row) => row.order_id));
+}

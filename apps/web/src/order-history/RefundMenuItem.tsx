@@ -22,7 +22,9 @@ export function refundMenuState(refund: LearnerOrderRefund): RefundMenuState {
         reasons: [
           refund.manualTransfer
             ? "We'll send your money back by bank transfer and let you know."
-            : "We're processing your refund.",
+            : refund.staffReview
+              ? "Our team is reviewing your request. You keep your access until they decide."
+              : "We're processing your refund.",
         ],
       };
     case "rejected":

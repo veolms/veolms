@@ -10,6 +10,7 @@ import {
 } from "@veolms/contracts";
 
 import { errorResponse } from "../../lib/errors.ts";
+import { perAccount } from "../../lib/rate-limits.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createAuthMiddleware } from "../../middlewares/auth.middleware.ts";
@@ -85,8 +86,10 @@ const learningProgressRoutes: RoutePlugin = async (app, options) => {
     "/learning-progress/:courseKey/batch",
     {
       // The page keeps the progress and sends it again (load-shedding.ts).
-      config: { shedUnderLoad: true },
-      preHandler: requireAuthenticated,
+      // A player sends about once a minute, and at a pause, a lesson's end
+      // and a change of device; a refused batch is kept and sent again.
+      config: { shedUnderLoad: true, rateLimit: perAccount(120, "1 minute") },
+      preHandler: [...requireAuthenticated],
       schema: {
         operationId: "syncLearningProgress",
         tags: ["Learning Progress"],

@@ -6,10 +6,12 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import {
   describeNeedsRefundEntry,
   isReportedTransfer,
+  isWaitingRefundRequest,
   needsRefundHeadline,
   transferRejectionNote,
 } from "./needsRefundHelpers";
 import { RejectTransferRequestAction } from "./RejectTransferRequestAction";
+import { ReviewRefundRequestAction } from "./ReviewRefundRequestAction";
 import { ElevatedCard } from "../components/ElevatedCard";
 
 export interface NeedsRefundNoticeProps {
@@ -24,6 +26,8 @@ export interface NeedsRefundNoticeProps {
    * staff see a line telling them to ask an admin instead of the button.
    */
   canRejectTransfers: boolean;
+  /** Whether the viewer may answer refund requests (`refund.review`). */
+  canReviewRefunds: boolean;
   setNotice?: (message: string) => void;
 }
 
@@ -35,15 +39,17 @@ const rowDividerClass =
  * return by hand: a gateway payment taken for an order that was already
  * paid, a course or a bundle a learner paid for twice, or a transfer a
  * learner reported for an order that was then paid another way, cancelled
- * or failed. Nothing here acts on its own; it says what happened and what
- * to do, and opens the order. The one thing it does itself is close a
- * reported transfer, when staff ask it to.
+ * or failed; or a refund a learner asked for that staff decide. Nothing
+ * here acts on its own; it says what happened and what to do, and opens the
+ * order. What it does itself, when staff ask it to, is close a reported
+ * transfer and answer a refund request.
  */
 export const NeedsRefundNotice = memo(function NeedsRefundNotice({
   entries,
   hasMore,
   onOpenOrder,
   canRejectTransfers,
+  canReviewRefunds,
   setNotice,
 }: NeedsRefundNoticeProps) {
   if (entries.length === 0) return null;
@@ -74,7 +80,7 @@ export const NeedsRefundNotice = memo(function NeedsRefundNotice({
           </h2>
           <p className="mt-0.5 text-xs leading-5 text-(--muted)">
             Nothing here is refunded automatically. Each one leaves this list
-            once its money has gone back or its request is closed.
+            once its money has gone back or its request is answered.
             {hasMore ? " The newest are shown first." : ""}
           </p>
         </div>
@@ -106,6 +112,18 @@ export const NeedsRefundNotice = memo(function NeedsRefundNotice({
                 <p className="mt-1 text-xs font-semibold leading-5 text-(--text)">
                   {lines.action}
                 </p>
+                {isWaitingRefundRequest(entry) && (
+                  <div className="mt-2">
+                    <ReviewRefundRequestAction
+                      canReview={canReviewRefunds}
+                      requestId={entry.id}
+                      orderNumber={lines.orderNumber}
+                      amount={lines.amount}
+                      paidByManualTransfer={entry.paidByManualTransfer}
+                      setNotice={setNotice}
+                    />
+                  </div>
+                )}
                 {isReportedTransfer(entry) && (
                   <div className="mt-2">
                     <RejectTransferRequestAction

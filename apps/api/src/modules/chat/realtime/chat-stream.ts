@@ -16,7 +16,9 @@ import {
  * - Stays open while the tab is visible (the client closes it 2 minutes
  *   after the tab is hidden); ends after ~6 h so connections rebalance.
  * - The session is checked again every 5 minutes: a signed-out or revoked
- *   session ends the stream.
+ *   session ends the stream. So are the chats it brings: one the person may
+ *   no longer read (refunded, access ended) leaves the stream, within 10
+ *   minutes at most.
  * - A stream whose unsent data passes 256 KB (a stalled phone) is dropped;
  *   the client reconnects and catches up.
  * - `retry:` tells the browser how long to wait before reconnecting; the
@@ -161,14 +163,24 @@ export function createChatStreamHandler({
       () => end(),
       MAX_STREAM_MS + Math.floor(Math.random() * MAX_STREAM_JITTER_MS),
     );
+    // The chats this stream brought at the last check. Only those can be
+    // taken away: one joined since may not have reached the database copy
+    // this server reads from.
+    let heldAtLastCheck = new Set(heads.keys());
+    async function checkAgain() {
+      if (!(await stillSignedIn(request))) return end();
+      const readable = new Set((await loadRooms(userId)).map((r) => r.id));
+      if (ended) return;
+      hub.leave(
+        stream,
+        [...heldAtLastCheck].filter((id) => !readable.has(id)),
+      );
+      heldAtLastCheck = new Set(stream.rooms);
+    }
     const sessionCheck = setInterval(() => {
-      void stillSignedIn(request)
-        .then((ok) => {
-          if (!ok) end();
-        })
-        .catch(() => {
-          // Can't tell right now (database busy): keep the stream.
-        });
+      void checkAgain().catch(() => {
+        // Can't tell right now (database busy): keep the stream.
+      });
     }, SESSION_CHECK_MS);
     response.on("close", end);
 

@@ -43,6 +43,8 @@ export interface RoomHead {
 export interface ChatHub {
   add(stream: ChatStreamConnection, heads: ReadonlyMap<string, RoomHead>): void;
   remove(stream: ChatStreamConnection): void;
+  /** Takes a stream out of chats its person may no longer read. */
+  leave(stream: ChatStreamConnection, roomIds: readonly string[]): void;
   /** The newest numbers this process knows for a chat a stream has open. */
   head(roomId: string): RoomHead | undefined;
   countFor(userId: string): number;
@@ -498,6 +500,13 @@ export function createChatHub({
       unindex(byUser, stream.userId, stream);
       for (const roomId of [...stream.rooms]) leaveRoom(stream, roomId);
       if (!byUser.has(stream.userId)) presence?.away(stream.userId);
+    },
+    leave(stream, roomIds) {
+      for (const roomId of roomIds) {
+        if (!stream.rooms.has(roomId)) continue;
+        leaveRoom(stream, roomId);
+        stream.write(sse("chat.removed", JSON.stringify({ roomId })));
+      }
     },
     head: (roomId) => heads.get(roomId),
     countFor: (userId) => byUser.get(userId)?.size ?? 0,

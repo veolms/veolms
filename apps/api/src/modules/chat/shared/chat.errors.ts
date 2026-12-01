@@ -170,6 +170,12 @@ export const ChatErrors = {
       "CHAT_ATTACHMENTS_OFF",
       "Files can't be sent in this group.",
     ),
+  tooManyStars: (max: number) =>
+    new AppError(
+      400,
+      "CHAT_TOO_MANY_STARS",
+      `You can star up to ${max} messages. Unstar some first.`,
+    ),
   uploadNotReady: () =>
     new AppError(
       400,

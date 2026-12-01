@@ -47,6 +47,12 @@ export const policiesDocument: LegalDocument = {
           requests within 7 business days.
         </p>
         <p>
+          Each course is refunded automatically{" "}
+          <strong>once per learner</strong>. If you have asked for a refund of
+          the same course before, your request stays pending for our team to
+          review.
+        </p>
+        <p>
           A purchase is eligible when both of these are true: it was made within
           the last <strong>30 days</strong>, and you have watched no more than{" "}
           <strong>10% of the course or 10 hours of it</strong>, whichever is

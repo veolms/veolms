@@ -11,7 +11,10 @@ import { errorResponse } from "../../../../lib/errors.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
 import { createDiscussionUploadStore } from "../../../discussion-uploads/index.ts";
-import { DISCUSSION_UPLOAD_RATE_LIMIT } from "../shared/discussion.constants.ts";
+import {
+  DISCUSSION_UPLOAD_LIMITS,
+  DISCUSSION_UPLOAD_RATE_LIMIT,
+} from "../shared/discussion.constants.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
 import { createAttachmentsController } from "./attachments.controller.ts";
 import { createAttachmentsRepository } from "./attachments.repository.ts";
@@ -19,7 +22,7 @@ import { createAttachmentsService } from "./attachments.service.ts";
 
 const attachmentsRoutes: RoutePlugin = async (app, options) => {
   await app.register(fastifyMultipart, {
-    limits: { files: 1, fileSize: 50_000_000 },
+    limits: DISCUSSION_UPLOAD_LIMITS,
   });
 
   const permissions = createDiscussionPermissions(options);
@@ -93,7 +96,8 @@ const attachmentsRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/attachments/complete",
     {
-      preHandler: permissions.requireAuthenticated,
+      config: { rateLimit: DISCUSSION_UPLOAD_RATE_LIMIT },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "completeAttachmentUpload",
         tags: ["Learning Attachments"],

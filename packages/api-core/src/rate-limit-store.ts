@@ -43,13 +43,19 @@ const DATABASE_TIMEOUT_MS = 500;
 const CLEANUP_INTERVAL_MS = 5 * 60_000;
 const MEMORY_KEYS = 5_000;
 
-/** What a route's counts are filed under: its method and address. */
+/**
+ * What a route's counts are filed under: its method and address. HEAD (which
+ * Fastify answers with the GET route) shares GET's count: with one of its
+ * own it doubled every GET limit.
+ */
 export function rateLimitNamespace(options: StoreOptions | undefined): string {
   const route = options?.routeInfo;
   const method = Array.isArray(route?.method)
     ? route.method.join(",")
     : route?.method;
-  if (method && route?.url) return `${method} ${route.url}`;
+  if (method && route?.url) {
+    return `${method === "HEAD" ? "GET" : method} ${route.url}`;
+  }
   return "global";
 }
 
@@ -82,6 +88,33 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
     );
   });
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Counts one more under `key`, for `timeWindow` milliseconds from the first,
+ * in the table every API process shares. The store counts requests with it;
+ * a service can count something else (a key no route has).
+ */
+export async function countInWindow(
+  database: QueryExecutorProvider,
+  key: string,
+  timeWindow: number,
+): Promise<{ current: number; ttl: number }> {
+  const result = await sql<{ hits: number; ttl_ms: number }>`
+    insert into rate_limit_counters as counter (key, hits, resets_at)
+    values (${key}, 1, now() + make_interval(secs => ${timeWindow / 1000}))
+    on conflict (key) do update set
+      hits = case when counter.resets_at <= now() then 1
+                  else counter.hits + 1 end,
+      resets_at = case when counter.resets_at <= now()
+                       then excluded.resets_at
+                       else counter.resets_at end
+    returning hits,
+      ceil(extract(epoch from (resets_at - now())) * 1000)::float8 as ttl_ms
+  `.execute(database);
+  const row = result.rows[0];
+  if (!row) throw new Error("rate-limit store returned no row");
+  return { current: Number(row.hits), ttl: Math.max(0, Number(row.ttl_ms)) };
 }
 
 /**
@@ -118,24 +151,11 @@ export function createSharedRateLimitStore({
 
   async function count(key: string, timeWindow: number) {
     const result = await withTimeout(
-      sql<{ hits: number; ttl_ms: number }>`
-        insert into rate_limit_counters as counter (key, hits, resets_at)
-        values (${key}, 1, now() + make_interval(secs => ${timeWindow / 1000}))
-        on conflict (key) do update set
-          hits = case when counter.resets_at <= now() then 1
-                      else counter.hits + 1 end,
-          resets_at = case when counter.resets_at <= now()
-                           then excluded.resets_at
-                           else counter.resets_at end
-        returning hits,
-          ceil(extract(epoch from (resets_at - now())) * 1000)::float8 as ttl_ms
-      `.execute(database),
+      countInWindow(database, key, timeWindow),
       timeoutMs,
     );
-    const row = result.rows[0];
-    if (!row) throw new Error("rate-limit store returned no row");
     startCleanup();
-    return { current: Number(row.hits), ttl: Math.max(0, Number(row.ttl_ms)) };
+    return result;
   }
 
   return class SharedRateLimitStore implements FastifyRateLimitStore {

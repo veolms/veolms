@@ -41,6 +41,9 @@ const EMOJI =
 /** People listed in Message info (big groups show the first ones). */
 const MESSAGE_INFO_LIMIT = 200;
 const SEARCH_PAGE = 30;
+/** Starred messages one person may keep (the list shows the newest 200). */
+const MAX_STARS = 2_000;
+const STARS_LISTED = 200;
 
 /**
  * Pages of a chat's messages as everyone sees them, keyed by the chat's
@@ -1022,12 +1025,34 @@ export function createMessagesService(runtime: ChatRuntime) {
     async star(userId: string, roomId: string, seq: number, starred: boolean) {
       await views.assertCanRead(database, userId, roomId);
       await loadMessage(roomId, seq);
+      if (
+        starred &&
+        (await repository.countOtherStars(database, userId, roomId, seq)) >=
+          MAX_STARS
+      ) {
+        throw ChatErrors.tooManyStars(MAX_STARS);
+      }
       await repository.setStar(database, userId, roomId, seq, starred);
       return { ok: true as const };
     },
 
+    /**
+     * Only from chats the person may read now: a star outlives their access
+     * (a refund, a ban, being removed), and is listed again when they are
+     * let back in.
+     */
     async listStars(userId: string) {
-      const rows = await repository.listStars(database, userId, 200);
+      const roomIds = await views.filterReadableRooms(
+        database,
+        userId,
+        await repository.listStarredRoomIds(database, userId),
+      );
+      const rows = await repository.listStars(
+        database,
+        userId,
+        roomIds,
+        STARS_LISTED,
+      );
       return {
         messages: rows.map((row) => ({
           ...presentMessage(row),

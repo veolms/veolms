@@ -482,6 +482,7 @@ export function createNotesService(
             courseId: input.courseId,
             lessonId: input.lessonId,
             plainText: written.plainText,
+            visibility,
           });
         }
 
@@ -771,12 +772,15 @@ export function createNotesService(
           throw httpError(404, "NOTE_NOT_FOUND", "Learning note not found");
         }
 
+        const becamePublic =
+          finalVisibility === "public" && note.visibility !== "public";
         if (finalVisibility === "private") {
           await discussionRepo.deleteMentionsBySource(trx, "note", noteId);
         } else if (
           updates.content !== undefined ||
           updates.doc !== undefined ||
-          note.visibility === "private"
+          note.visibility === "private" ||
+          becamePublic
         ) {
           await syncMentionsAndNotify(trx, outbox, {
             sourceType: "note",
@@ -786,6 +790,8 @@ export function createNotesService(
             courseId: note.courseId,
             lessonId: note.lessonId,
             plainText: updated.plainText,
+            visibility: finalVisibility,
+            becamePublic,
           });
         }
 

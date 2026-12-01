@@ -37,6 +37,18 @@ function ok<T>(
   return response.body.data as T;
 }
 
+/**
+ * The end date an extension gives: the same day that many months later, or
+ * the month's last day when it has no such day (31 December and six months
+ * is 30 June). A plain setUTCMonth rolls over to 1 July.
+ */
+function monthsLater(date: Date, months: number): Date {
+  const later = new Date(date);
+  later.setUTCMonth(later.getUTCMonth() + months);
+  if (later.getUTCDate() !== date.getUTCDate()) later.setUTCDate(0);
+  return later;
+}
+
 const path = (userId: string, courseId: string) =>
   `/v1/access/users/${userId}/courses/${courseId}`;
 
@@ -80,8 +92,7 @@ test("an extension is added to the end date, on the grant and the enrolment", as
       unit: "months",
     }),
   );
-  const expected = new Date(end);
-  expected.setUTCMonth(expected.getUTCMonth() + 6);
+  const expected = monthsLater(end, 6);
   assert.equal(extended.previousValidUntil, end.toISOString());
   assert.equal(extended.validUntil, expected.toISOString());
 
@@ -236,8 +247,7 @@ test("a linked course keeps its extension when its parent is synced again or end
       notify: false,
     }),
   );
-  const expected = new Date(parentEnd);
-  expected.setUTCFullYear(expected.getUTCFullYear() + 1);
+  const expected = monthsLater(parentEnd, 12);
   assert.equal(extended.validUntil, expected.toISOString());
 
   // Another sync (the parent's grant changes) keeps the longer end.

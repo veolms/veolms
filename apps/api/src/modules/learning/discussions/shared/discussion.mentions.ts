@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import type { Database, DatabaseExecutor } from "@veolms/database";
-import type { EngagementTargetType } from "@veolms/contracts";
+import { countInWindow } from "@veolms/api-core";
+import type {
+  DiscussionVisibility,
+  EngagementTargetType,
+} from "@veolms/contracts";
 import type { Kysely, Transaction } from "kysely";
 import {
   createOutboxService,
@@ -23,6 +27,7 @@ const MENTION_PATTERN = /(^|[^A-Za-z0-9_])@([A-Za-z0-9_]{3,30})/g;
 const MAX_ACTOR_NAME = 255;
 const MAX_CONTEXT = 1000;
 const MAX_TITLE = 255;
+const HOUR_MS = 60 * 60 * 1000;
 
 const discussionRepo = createDiscussionRepository();
 const discussionAccess = createDiscussionAccess();
@@ -157,6 +162,8 @@ export async function syncMentionsAndNotify(
         courseId: string;
         threadId: string;
         plainText?: string;
+        /** The thread just became public: its mentions were not told yet. */
+        becamePublic?: boolean;
         /** For a reply to a reply: the reply it answers. */
         replyToReplyId?: string | null;
       }
@@ -169,6 +176,9 @@ export async function syncMentionsAndNotify(
         courseId: string;
         lessonId: string;
         plainText?: string;
+        visibility: DiscussionVisibility;
+        /** The note just became public: its mentions were not told yet. */
+        becamePublic?: boolean;
       },
 ): Promise<void> {
   const usernames = extractMentionUsernames(input.content).slice(
@@ -186,8 +196,12 @@ export async function syncMentionsAndNotify(
     for (const userId of resolvedIds) mentionedIds.add(userId);
   }
 
+  // The author of the reply answered is told of the answer, named or not.
+  const replyTargetIds = new Set<string>();
   for (const extraId of input.extraUserIds ?? []) {
-    if (extraId) mentionedIds.add(extraId);
+    if (!extraId || mentionedIds.has(extraId)) continue;
+    mentionedIds.add(extraId);
+    replyTargetIds.add(extraId);
   }
 
   mentionedIds.delete(input.actorUserId);
@@ -240,7 +254,8 @@ export async function syncMentionsAndNotify(
   const emailContext =
     input.sourceType === "note" ? {} : emailContextOf(thread, occurredAt);
 
-  // 1. Notify newly @mentioned users
+  // 1. Record new @mentions
+  const insertedIds: string[] = [];
   for (const mentionedUserId of addedIds) {
     const inserted = await discussionRepo.insertMention(db, {
       id: crypto.randomUUID(),
@@ -248,14 +263,41 @@ export async function syncMentionsAndNotify(
       sourceId: input.sourceId,
       mentionedUserId,
     });
+    if (inserted) insertedIds.push(mentionedUserId);
+  }
 
-    if (!inserted) continue;
+  // 2. Notify them: only of a public post. An unlisted or private one is
+  // listed to nobody else, so it could carry email to classmates unnoticed.
+  // At most once for each post and person, whatever is edited, hidden or
+  // shared again later (the dedupe key), and no more than an hour's
+  // allowance for each author.
+  const visibility =
+    input.sourceType === "note" ? input.visibility : thread?.visibility;
+  const toNotify =
+    visibility !== "public"
+      ? []
+      : input.sourceType !== "reply" && input.becamePublic
+        ? [...keepIds]
+        : insertedIds;
+  const notifiedIds = new Set<string>();
+  for (const mentionedUserId of toNotify) {
     if (!(await canStillRead(db, mentionedUserId, input.courseId))) continue;
+    if (!replyTargetIds.has(mentionedUserId)) {
+      const { current } = await countInWindow(
+        db,
+        `mention notifications|${input.actorUserId}`,
+        HOUR_MS,
+      );
+      if (current > DISCUSSION_CONSTANTS.MAX_MENTION_NOTIFICATIONS_PER_HOUR) {
+        continue;
+      }
+    }
 
+    notifiedIds.add(mentionedUserId);
     await outbox.publish(db, {
       type: "user.mentioned",
       version: 1,
-      dedupeKey: `user.mentioned:${input.sourceType}:${input.sourceId}:${mentionedUserId}:${inserted.id}`,
+      dedupeKey: `user.mentioned:${input.sourceType}:${input.sourceId}:${mentionedUserId}`,
       occurredAt,
       payload: {
         recipientUserId: mentionedUserId,
@@ -268,7 +310,7 @@ export async function syncMentionsAndNotify(
     });
   }
 
-  // 2. If this is a new reply, notify thread author and followers
+  // 3. If this is a new reply, notify thread author and followers
   if (input.sourceType === "reply") {
     const [followers, repliedTo] = await Promise.all([
       discussionRepo.listThreadFollowerIds(db, input.threadId),
@@ -298,8 +340,9 @@ export async function syncMentionsAndNotify(
       }
     }
 
-    // Exclude users already notified via @mention
-    for (const mentionedId of addedIds) {
+    // Exclude users already notified via @mention: now, or when the reply
+    // was written (this is an edit of it)
+    for (const mentionedId of [...notifiedIds, ...alreadyMentioned]) {
       subscriberIds.delete(mentionedId);
     }
 

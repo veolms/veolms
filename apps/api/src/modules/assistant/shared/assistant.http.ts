@@ -39,7 +39,7 @@ export function tokenMatches(
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-/** The agent service's preHandler: a valid token or 401. */
+/** The agent service's onRequest: a valid token or 401. */
 export async function requireAgentToken(
   request: FastifyRequest,
 ): Promise<void> {

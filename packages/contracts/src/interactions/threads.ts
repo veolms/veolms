@@ -211,7 +211,7 @@ export const listLearningThreadsQuerySchema = z.object({
   tab: discussionTabSchema.optional(),
   courseId: z.uuid().optional(),
   lessonId: z.uuid().optional(),
-  search: z.string().max(200).optional(),
+  search: z.string().trim().max(200).optional(),
   status: questionFilterStatusSchema.default("all"),
   visibility: discussionVisibilitySchema.optional(),
   sort: threadSortSchema.default("latest"),

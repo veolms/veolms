@@ -120,6 +120,12 @@ export interface ModerationRepository {
     },
   ): Promise<void>;
 
+  /** Whether the person is already kept from all of `scope` in the course. */
+  hasActiveSuspension(
+    db: DatabaseExecutor,
+    input: { userId: string; courseId: string | null; scope: SuspensionScope },
+  ): Promise<boolean>;
+
   deactivateSuspension(
     db: DatabaseExecutor,
     userId: string,
@@ -372,6 +378,31 @@ export function createModerationRepository(): ModerationRepository {
           is_active: true,
         })
         .execute();
+    },
+
+    async hasActiveSuspension(db, { userId, courseId, scope }) {
+      const row = await db
+        .selectFrom("learning_suspensions")
+        .select("id")
+        .where("user_id", "=", userId)
+        .where("is_active", "=", true)
+        .where("scope", "in", scope === "all" ? ["all"] : [scope, "all"])
+        .where((eb) =>
+          courseId
+            ? eb.or([
+                eb("course_id", "is", null),
+                eb("course_id", "=", courseId),
+              ])
+            : eb("course_id", "is", null),
+        )
+        .where((eb) =>
+          eb.or([
+            eb("expires_at", "is", null),
+            eb("expires_at", ">", new Date()),
+          ]),
+        )
+        .executeTakeFirst();
+      return Boolean(row);
     },
 
     async deactivateSuspension(db, userId, courseId) {

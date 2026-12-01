@@ -42,11 +42,23 @@ export function createModerationService(runtime: ChatRuntime) {
     return (await repository.listCreatedCourseIds(database, userId)).length > 0;
   }
 
-  /** Rooms whose reports and log the person may see. */
-  async function moderatedRoomIds(userId: string): Promise<string[] | "all"> {
-    if (await access.isManager(database, userId)) return "all";
+  /**
+   * Rooms whose reports and log the person may see. `helperOnly`: those of
+   * them where they are a helper (a learner lent some of the staff's work)
+   * and not staff. A helper who may no longer open the group is not one.
+   */
+  async function moderatedRooms(
+    userId: string,
+  ): Promise<{ ids: string[] | "all"; helperOnly: Set<string> }> {
+    if (await access.isManager(database, userId)) {
+      return { ids: "all", helperOnly: new Set() };
+    }
     if (await access.isPlatformModerator(database, userId)) {
-      return repository.listRoomIdsWithKinds(database, ["course", "team"]);
+      const ids = await repository.listRoomIdsWithKinds(database, [
+        "course",
+        "team",
+      ]);
+      return { ids, helperOnly: new Set() };
     }
     const created = await repository.listCreatedCourseIds(database, userId);
     const own = await repository.listRoomIdsWithKinds(
@@ -54,8 +66,14 @@ export function createModerationService(runtime: ChatRuntime) {
       ["course"],
       created,
     );
-    const helper = await repository.listHelperRoomIds(database, userId);
-    return [...new Set([...own, ...helper])];
+    const helper = await views.filterReadableRooms(
+      database,
+      userId,
+      (await repository.listHelperRoomIds(database, userId)).filter(
+        (id) => !own.includes(id),
+      ),
+    );
+    return { ids: [...own, ...helper], helperOnly: new Set(helper) };
   }
 
   function presentRestriction(
@@ -106,9 +124,23 @@ export function createModerationService(runtime: ChatRuntime) {
     roomId: string | null,
     type: ChatRestrictionType,
   ) {
-    const roomIds = roomId
-      ? [roomId]
-      : await views.visibleRoomIds(database, targetId, []);
+    // "added" puts the target's open streams into the chat, so it is only
+    // sent for chats they may read: muting someone outside the course must
+    // not join them to its group.
+    let roomIds: string[];
+    if (type === "ban") {
+      roomIds = roomId
+        ? [roomId]
+        : await views.visibleRoomIds(database, targetId, []);
+    } else if (roomId) {
+      roomIds = await views.filterReadableRooms(database, targetId, [roomId]);
+    } else {
+      roomIds = await views.visibleRoomIds(
+        database,
+        targetId,
+        await repository.listActiveRestrictions(database, targetId),
+      );
+    }
     for (const id of roomIds) {
       await publish({
         type: type === "ban" ? "removed" : "added",
@@ -366,7 +398,7 @@ export function createModerationService(runtime: ChatRuntime) {
         limit?: number | undefined;
       },
     ) {
-      const allowed = await moderatedRoomIds(actorId);
+      const { ids: allowed, helperOnly } = await moderatedRooms(actorId);
       let roomIds: string[] | "all" = allowed;
       if (query.roomId) {
         if (allowed !== "all" && !allowed.includes(query.roomId)) {
@@ -381,6 +413,11 @@ export function createModerationService(runtime: ChatRuntime) {
       const rows = await repository.listReports(database, {
         status: query.status,
         roomIds,
+        // A helper does not read (or handle) what is reported about them.
+        hideAbout:
+          helperOnly.size > 0
+            ? { userId: actorId, roomIds: [...helperOnly] }
+            : undefined,
         before: decodeTimeCursor(query.cursor),
         limit,
       });
@@ -405,13 +442,15 @@ export function createModerationService(runtime: ChatRuntime) {
                 avatarUrl: row.reported_avatar,
               }
             : null,
-          reporter: row.reporter_id
-            ? {
-                id: row.reporter_id,
-                name: row.reporter_name ?? "Deleted user",
-                avatarUrl: row.reporter_avatar,
-              }
-            : null,
+          // Who reported is for staff: a helper is their classmate.
+          reporter:
+            row.reporter_id && !helperOnly.has(row.room_id)
+              ? {
+                  id: row.reporter_id,
+                  name: row.reporter_name ?? "Deleted user",
+                  avatarUrl: row.reporter_avatar,
+                }
+              : null,
           reportCount: Number(row.report_count),
           snapshot: {
             ...row.snapshot,
@@ -438,9 +477,15 @@ export function createModerationService(runtime: ChatRuntime) {
     ) {
       const report = await repository.findReport(database, reportId);
       if (!report) throw ChatErrors.reportNotFound();
-      const allowed = await moderatedRoomIds(actorId);
+      const { ids: allowed, helperOnly } = await moderatedRooms(actorId);
       if (allowed !== "all" && !allowed.includes(report.room_id)) {
         throw ChatErrors.notModerator();
+      }
+      if (
+        helperOnly.has(report.room_id) &&
+        report.reported_user_id === actorId
+      ) {
+        throw ChatErrors.self();
       }
       await repository.setReportStatus(
         database,
@@ -509,7 +554,7 @@ export function createModerationService(runtime: ChatRuntime) {
         limit?: number | undefined;
       },
     ) {
-      const allowed = await moderatedRoomIds(actorId);
+      const { ids: allowed } = await moderatedRooms(actorId);
       if (allowed !== "all") {
         if (!query.roomId || !allowed.includes(query.roomId)) {
           throw ChatErrors.notModerator();

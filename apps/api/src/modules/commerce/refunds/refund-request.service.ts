@@ -51,6 +51,13 @@ function requestAlreadyExists(status: string): AppError {
   );
 }
 
+/** Kept as the reason of a request the learner gave none for. */
+export const NO_REASON_GIVEN = "Requested from Purchase History";
+
+/** Kept with a request that was not refunded at once, for who reviews it. */
+const REPEAT_REFUND_NOTE =
+  "The student has asked for a refund of this course before, on another order, so this one was not refunded automatically.";
+
 /** A refund's reason is kept to 500 characters, and the gateway is sent it. */
 const REFUND_REASON_MAX = 480;
 
@@ -116,10 +123,12 @@ export function createRefundRequestService({
    *
    * Only an eligible purchase is accepted (refund-eligibility.ts: within 30
    * days, no more watched than 10% or 10 hours), and it is refunded at once
-   * with no staff review, its access ending as with any refund. The two
+   * with no staff review, its access ending as with any refund. The
    * exceptions stay with staff as a pending request: a purchase paid by
-   * bank or UPI transfer, whose money staff send back by hand, and one the
-   * gateway did not refund (staff see it in the refund requests and retry).
+   * bank or UPI transfer, whose money staff send back by hand; a course the
+   * learner has already asked a refund of, on another purchase (one
+   * automatic refund per learner and course); and one the gateway did not
+   * refund. Staff see them on the Orders screen (needs-refund.service.ts).
    */
   async function submitStudentRefundRequest(
     userId: string,
@@ -160,13 +169,16 @@ export function createRefundRequestService({
       );
     }
 
-    const reason = request.reason?.trim() || "Requested from Purchase History";
+    const reason = request.reason?.trim() || NO_REASON_GIVEN;
     const retryRequestId = assessment.retryRequestId;
     // One request per order, even for two taps at once: the order row is
     // locked while the request is looked for and written.
-    const { row, otherRefundPending } = await database
+    const { row, otherRefundPending, repeatRefund } = await database
       .transaction()
       .execute(async (trx) => {
+        // Before the order's: two orders holding the same course, asked for
+        // together, are taken one after the other.
+        await eligibilityRepo.lockBuyerRefunds(trx, userId);
         await orderRepo.findOrderByIdForUpdate(trx, orderId);
         // Asked again on current state, under the lock: an upgrade checked
         // out since the assessment above has credited this part already.
@@ -181,8 +193,14 @@ export function createRefundRequestService({
             REFUND_REASON_MESSAGES.credited_to_upgrade,
           );
         }
+        // Under the lock too, and not the assessment's answer: another of
+        // the learner's orders may have been asked for since.
+        const repeatRefund = (
+          await eligibilityRepo.listRepeatRefundOrders(trx, [orderId])
+        ).has(orderId);
         return {
-          row: await writeRequest(trx),
+          repeatRefund,
+          row: await writeRequest(trx, repeatRefund),
           // Another refund of the order still waiting on the gateway: what
           // is left to refund is not known yet, so staff decide this one.
           otherRefundPending: await eligibilityRepo.hasPendingRefund(
@@ -192,7 +210,7 @@ export function createRefundRequestService({
         };
       });
 
-    async function writeRequest(trx: Executor) {
+    async function writeRequest(trx: Executor, repeatRefund: boolean) {
       const existing = await refundRequestRepo.findRefundRequestByOrderId(
         trx,
         orderId,
@@ -226,12 +244,13 @@ export function createRefundRequestService({
         user_id: userId,
         reason,
         status: "pending",
+        ...(repeatRefund ? { admin_notes: REPEAT_REFUND_NOTE } : {}),
         created_at: now,
         updated_at: now,
       });
     }
 
-    if (assessment.manualTransfer || otherRefundPending) {
+    if (assessment.manualTransfer || otherRefundPending || repeatRefund) {
       return toLearnerRefundRequest(row);
     }
 
