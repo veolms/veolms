@@ -21,14 +21,15 @@ import {
   BACKUP_CODE_LENGTH,
   BACKUP_CODE_MAX,
   BACKUP_CODE_MIN,
-  TOTP_LOCK_DURATION_MS,
-  TOTP_MAX_FAILED_ATTEMPTS,
   WEBAUTHN_CHALLENGE_TTL_MS,
 } from "../shared/auth.constants.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import * as mfaRepository from "./mfa.repository.ts";
 import * as sessionRepository from "../session/session.repository.ts";
-import { evictCachedUserSessions } from "../shared/session-auth-cache.ts";
+import {
+  evictCachedSession,
+  evictCachedUserSessions,
+} from "../shared/session-auth-cache.ts";
 import {
   decryptSecret,
   encryptSecret,
@@ -47,68 +48,12 @@ export interface MfaServiceOptions {
   sessionService: SessionService;
 }
 
-/**
- * Wrong backup codes per account. The authenticator lock counts wrong
- * six-digit codes only and lives on the authenticator's own row, so backup
- * codes could be guessed without limit, and an account whose only factor is
- * a passkey has no such row at all. Kept in this process, like the route
- * rate limits: it bounds guessing per account on each instance and is
- * forgotten on restart.
- */
-interface BackupCodeFailureState {
-  count: number;
-  lockedUntil: number;
-  updatedAt: number;
-}
-
-const backupCodeFailures = new Map<string, BackupCodeFailureState>();
-const BACKUP_CODE_FAILURE_ENTRIES_MAX = 10_000;
-
-function assertBackupCodeAttemptAllowed(userId: string): void {
-  const state = backupCodeFailures.get(userId);
-  if (state && state.lockedUntil > Date.now()) {
-    throw new AppError(
-      429,
-      "TOTP_LOCKED",
-      "Too many failed attempts. Try again later.",
-    );
-  }
-}
-
-function recordBackupCodeFailure(userId: string): void {
-  const now = Date.now();
-
-  if (backupCodeFailures.size >= BACKUP_CODE_FAILURE_ENTRIES_MAX) {
-    for (const [key, entry] of backupCodeFailures) {
-      const idleSince = Math.max(entry.updatedAt, entry.lockedUntil);
-      if (now - idleSince > TOTP_LOCK_DURATION_MS) {
-        backupCodeFailures.delete(key);
-      }
-    }
-  }
-
-  // Still full: every entry is recent. The oldest makes room.
-  if (
-    backupCodeFailures.size >= BACKUP_CODE_FAILURE_ENTRIES_MAX &&
-    !backupCodeFailures.has(userId)
-  ) {
-    const oldest = backupCodeFailures.keys().next().value;
-    if (oldest !== undefined) backupCodeFailures.delete(oldest);
-  }
-
-  const previous = backupCodeFailures.get(userId);
-  // Failures older than one lock period no longer count.
-  const count =
-    previous && now - previous.updatedAt <= TOTP_LOCK_DURATION_MS
-      ? previous.count + 1
-      : 1;
-  const isLocked = count >= TOTP_MAX_FAILED_ATTEMPTS;
-
-  backupCodeFailures.set(userId, {
-    count: isLocked ? 0 : count,
-    lockedUntil: isLocked ? now + TOTP_LOCK_DURATION_MS : 0,
-    updatedAt: now,
-  });
+function secondStepLocked(): AppError {
+  return new AppError(
+    429,
+    "TOTP_LOCKED",
+    "Too many failed attempts. Try again later.",
+  );
 }
 
 interface AuthenticatedMfaUser {
@@ -176,7 +121,7 @@ export function createMfaService({
   }
 
   async function setupTotp(user: AuthenticatedMfaUser) {
-    await assertTwoFactorAvailable(user);
+    assertTwoFactorAvailable(user);
     const label = user.email || user.username || user.phoneNo || "user";
     return generateTotpSecret(label, config.ACADEMY_NAME);
   }
@@ -252,18 +197,20 @@ export function createMfaService({
   }
 
   async function enableTotp({
-    userId,
+    user,
     sessionId,
     mfaVerified,
     code,
     secret,
   }: {
-    userId: string;
+    user: AuthenticatedMfaUser;
     sessionId: string;
     mfaVerified: boolean;
     code: TotpEnableRequest["code"];
     secret: TotpEnableRequest["secret"];
   }): Promise<{ backupCodes: string[] }> {
+    assertTwoFactorAvailable(user);
+    const userId = user.id;
     await assertStepUpForFactorChange(userId, mfaVerified);
 
     const result = verifyTotp(secret, code, {
@@ -337,14 +284,13 @@ export function createMfaService({
     sessionId: string;
     code: string;
   }): Promise<{ message: string }> {
-    const isBackupCodeAttempt = code.length === BACKUP_CODE_LENGTH;
-    if (isBackupCodeAttempt) {
-      assertBackupCodeAttemptAllowed(userId);
-      // Counted before the code is looked up, in the same tick as the check
-      // above: counted afterwards, a burst of guesses sent together was all
-      // let through before the first of them had been recorded. A correct
-      // code clears the count below.
-      recordBackupCodeFailure(userId);
+    // Backup codes are limited per account on their own: the authenticator's
+    // lock lives on its row, which an account with only a passkey has not.
+    if (
+      code.length === BACKUP_CODE_LENGTH &&
+      !(await mfaRepository.claimBackupCodeAttempt(database, userId))
+    ) {
+      throw secondStepLocked();
     }
 
     const credential = await mfaRepository.findTotpCredential(database, userId);
@@ -359,7 +305,7 @@ export function createMfaService({
 
     if (backupCode) {
       if (await mfaRepository.redeemBackupCode(database, backupCode.id)) {
-        backupCodeFailures.delete(userId);
+        await mfaRepository.clearBackupCodeAttempts(database, userId);
         await sessionRepository.markSessionMfaVerified(database, sessionId);
         return { message: "MFA verified using backup code" };
       }
@@ -383,12 +329,9 @@ export function createMfaService({
       );
     }
 
-    if (credential.locked_until && credential.locked_until > new Date()) {
-      throw new AppError(
-        429,
-        "TOTP_LOCKED",
-        "Too many failed attempts. Try again later.",
-      );
+    // Counted, and the lock tested, before the code is checked.
+    if (!(await mfaRepository.claimTotpAttempt(database, credential.id))) {
+      throw secondStepLocked();
     }
 
     const result = verifyTotp(
@@ -398,7 +341,6 @@ export function createMfaService({
     );
 
     if (!result?.verified) {
-      await mfaRepository.recordTotpFailure(database, credential.id);
       throw new AppError(401, "INVALID_CODE", "Invalid verification code.");
     }
 
@@ -439,7 +381,7 @@ export function createMfaService({
     mfaVerified: boolean,
     requestOrigin?: string,
   ) {
-    await assertTwoFactorAvailable(user);
+    assertTwoFactorAvailable(user);
     await assertStepUpForFactorChange(user.id, mfaVerified);
 
     const rpId = resolveRpIdForOrigin(requestOrigin);
@@ -473,16 +415,26 @@ export function createMfaService({
   }
 
   async function verifyPasskeyRegistration({
-    userId,
+    user,
     sessionId,
+    mfaVerified,
     response,
     logger,
   }: {
-    userId: string;
+    user: AuthenticatedMfaUser;
     sessionId: string;
+    mfaVerified: boolean;
     response: PasskeyRegisterVerifyRequest["response"];
     logger?: AuthLogger;
   }): Promise<{ message: string; backupCodes?: string[] }> {
+    // Checked again here, not only when the options were given out: the
+    // challenge belongs to the account, so another session of it, one that
+    // has not passed the second step, could otherwise finish the
+    // registration with a passkey of its own.
+    assertTwoFactorAvailable(user);
+    const userId = user.id;
+    await assertStepUpForFactorChange(userId, mfaVerified);
+
     const record = await mfaRepository.findActiveChallenge(
       database,
       userId,
@@ -694,6 +646,8 @@ export function createMfaService({
       );
       await sessionRepository.markSessionMfaVerified(trx, sessionId);
     });
+    // Again after the commit: a request in between cached the old state.
+    evictCachedSession(sessionId);
 
     return { message: "MFA verified successfully." };
   }

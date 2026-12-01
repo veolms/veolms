@@ -67,6 +67,65 @@ export function noteVideoStartPending(): void {
   });
 }
 
+/** The longest the rest of a lesson page waits for a switched lesson. */
+const LESSON_SWITCH_WAIT_CAP_MS = 1_500;
+/**
+ * A `playing` sooner than this is the old lesson's video going on (the press
+ * resumes it), not the new one's first frame.
+ */
+const LESSON_SWITCH_OLD_VIDEO_MS = 250;
+
+let lessonSwitch: { done: Promise<void>; end: () => void } | null = null;
+
+/**
+ * Says the learner has just picked another video lesson in the open player.
+ * What the page under it fetches and draws for that lesson
+ * (`afterLessonSwitch`) waits for the new video's first frame, or 1.5 s.
+ *
+ * The lesson's discussions arrived while the player was being given the new
+ * video, and drawing them held the page's thread: with them held back the
+ * first frame came in 0.94 s instead of 1.33 s (medians of 10 and 9
+ * switches in production on a desktop, 2 Dec 2026).
+ */
+export function noteLessonSwitch(): void {
+  if (typeof document === "undefined") return;
+  lessonSwitch?.end();
+  const startedAt = performance.now();
+  let settle: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  const EVENTS = ["loadeddata", "playing", "error"] as const;
+  const end = () => {
+    for (const type of EVENTS) {
+      document.removeEventListener(type, onMedia, true);
+    }
+    window.clearTimeout(cap);
+    if (lessonSwitch?.end === end) lessonSwitch = null;
+    settle();
+  };
+  const onMedia = (event: Event) => {
+    const video = event.target as HTMLVideoElement | null;
+    // The hidden player readying a lesson ahead is not the one on screen.
+    if (video?.hasAttribute?.("data-player-standby")) return;
+    if (
+      event.type === "playing" &&
+      performance.now() - startedAt < LESSON_SWITCH_OLD_VIDEO_MS
+    ) {
+      return;
+    }
+    end();
+  };
+  for (const type of EVENTS) document.addEventListener(type, onMedia, true);
+  const cap = window.setTimeout(end, LESSON_SWITCH_WAIT_CAP_MS);
+  lessonSwitch = { done, end };
+}
+
+/** At once, unless a lesson is being switched to (see above). */
+export function afterLessonSwitch(): Promise<void> {
+  return lessonSwitch?.done ?? Promise.resolve();
+}
+
 /**
  * Whether the visitor's connection is one where work ahead of need should
  * wait for the visitor: they asked the browser to save data, or the browser

@@ -1,3 +1,4 @@
+import { countInWindow } from "@veolms/api-core";
 import { sql } from "kysely";
 
 import {
@@ -114,21 +115,64 @@ export async function advanceTotpStep(
   return Number(result.numUpdatedRows) > 0;
 }
 
-export async function recordTotpFailure(
+/**
+ * Takes one of the account's tries at its authenticator code, before the
+ * code is checked: counts it and tests the lock in one statement. Counted
+ * after the check, a burst of wrong codes sent together was all checked
+ * before the first of them was counted. False while the account is locked.
+ * A correct code clears the count (`advanceTotpStep`).
+ */
+export async function claimTotpAttempt(
   database: Executor,
   credentialId: string,
-): Promise<void> {
-  const lockedUntil = new Date(Date.now() + TOTP_LOCK_DURATION_MS);
+  now: Date = new Date(),
+): Promise<boolean> {
+  const lockedUntil = new Date(now.getTime() + TOTP_LOCK_DURATION_MS);
 
-  await sql`
+  const result = await sql`
     update user_totp_credentials
     set failed_attempts = failed_attempts + 1,
         locked_until = case
-          when failed_attempts + 1 >= ${TOTP_MAX_FAILED_ATTEMPTS} then ${lockedUntil}
+          when failed_attempts + 1 >= ${TOTP_MAX_FAILED_ATTEMPTS}
+            then ${lockedUntil}::timestamptz
           else locked_until
         end,
         updated_at = now()
     where id = ${credentialId}
+      and (locked_until is null or locked_until <= ${now})
+  `.execute(database);
+  return Number(result.numAffectedRows ?? 0) > 0;
+}
+
+function backupCodeAttemptsKey(userId: string): string {
+  return `second-step backup-code|${userId}`;
+}
+
+/**
+ * Takes one of the account's tries at a backup code, counted before the code
+ * is looked up and shared by every API process. False when the account has
+ * used its tries for now.
+ */
+export async function claimBackupCodeAttempt(
+  database: Executor,
+  userId: string,
+): Promise<boolean> {
+  const { current } = await countInWindow(
+    database,
+    backupCodeAttemptsKey(userId),
+    TOTP_LOCK_DURATION_MS,
+  );
+  return current <= TOTP_MAX_FAILED_ATTEMPTS;
+}
+
+/** A correct backup code gives the account its tries back. */
+export async function clearBackupCodeAttempts(
+  database: Executor,
+  userId: string,
+): Promise<void> {
+  await sql`
+    delete from rate_limit_counters
+    where key = ${backupCodeAttemptsKey(userId)}
   `.execute(database);
 }
 
