@@ -600,7 +600,9 @@ export function createLearnerService(options: CodingServiceOptions) {
   /**
    * Records one submit. The browser ran every test of the pinned version;
    * the API checks the report is for that suite and complete, then stores
-   * it. A pass completes the lesson (the progress gate asks this module).
+   * it. The verdict is the browser's own, so nothing outside practice rests
+   * on it: a pass opens the solution and counts in practice, and finishes
+   * no lesson and no certificate (those read `learning_progress` alone).
    */
   async function submit(
     actor: CodingActor,
@@ -637,6 +639,18 @@ export function createLearnerService(options: CodingServiceOptions) {
       .map((test) => test.id);
     // With no tests, a submit is the learner marking their practice done.
     const passed = failedTestIds.length === 0;
+    // Nothing written passes no test, whatever the report says.
+    if (
+      passed &&
+      expected.length > 0 &&
+      content.starterFiles.some((file) => !file.hidden && !file.readOnly) &&
+      files.every((file) => file.content.trim() === "")
+    )
+      throw new AppError(
+        400,
+        "CODING_EMPTY",
+        "There is no code to check yet. Write your answer, then submit.",
+      );
     const results = expected.map((test) => {
       const result = reported.get(test.id)!;
       return {
