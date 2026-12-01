@@ -20,6 +20,8 @@ import {
   myCourseIds,
   play,
 } from "./setup/flow-courses.ts";
+import { grantPlatformRole } from "@veolms/database";
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import { insertCertificate } from "../../src/modules/certificates/certificates.repository.ts";
 import { generateCertificateCode } from "../../src/modules/certificates/certificate-code.ts";
 
@@ -490,6 +492,42 @@ await test("a linked course the learner bought on its own keeps its certificate"
 
   assert.equal(asked.body.data?.status, "approved", JSON.stringify(asked.body));
   assert.equal(await certificateStatus(certificate), "active");
+});
+
+// ------------------------------------------------ own refund requests
+
+await test("a team member's refund request is approved by someone else, not by them", async () => {
+  const course = await createCourse(flow, { price: 999 });
+  const staff = await signedUpLearner(flow, "ownrefund");
+  await grantPlatformRole(flow.database, {
+    userId: staff.userId,
+    roleId: SYSTEM_ROLES.admin.id,
+  });
+  const bought = await buy(staff.client, [item(course)]);
+  const requestId = crypto.randomUUID();
+  await flow.database
+    .insertInto("refund_requests")
+    .values({
+      id: requestId,
+      order_id: bought.orderId,
+      user_id: staff.userId,
+      reason: "Changed my mind.",
+      status: "pending",
+    })
+    .execute();
+  const review = (client: FlowClient) =>
+    client.post(`/v1/refund-requests/${requestId}/review`, {
+      action: "approve",
+    });
+
+  const own = await review(staff.client);
+
+  assert.equal(own.status, 403, JSON.stringify(own.body));
+  assert.equal(own.body.error?.code, "REFUND_REQUEST_OWN");
+  assert.deepEqual(refundsOf(bought.gatewayPaymentId), []);
+  const other = await review(admin);
+  assert.equal(other.status, 200, JSON.stringify(other.body));
+  assert.deepEqual(refundsOf(bought.gatewayPaymentId), [99_900]);
 });
 
 await flow.close();

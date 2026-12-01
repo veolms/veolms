@@ -382,6 +382,15 @@ export function createRefundRequestService({
     ).has(refundReq.order_id);
 
     if (request.action === "approve") {
+      // Nobody approves their own refund: a team member who bought a
+      // course asks like any learner, and another one decides.
+      if (refundReq.user_id === adminUserId) {
+        throw new AppError(
+          403,
+          "REFUND_REQUEST_OWN",
+          "You asked for this refund yourself. Another team member has to approve it.",
+        );
+      }
       // Execute the refund. For an order paid by manual transfer staff have
       // already sent the money back, and `outsideRefund` carries the
       // reference of that transfer: the refund is recorded, not made. The
