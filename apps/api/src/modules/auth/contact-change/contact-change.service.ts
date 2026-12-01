@@ -12,6 +12,7 @@ import { z } from "zod";
 import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
 import type { OtpRequester, OtpService } from "../otp/otp.service.ts";
+import { deleteUserOauthAccounts } from "../oauth/oauth.repository.ts";
 import { revokeOtherUserSessions } from "../session/session.repository.ts";
 import { normalizePhoneIdentifier } from "../shared/auth.utils.ts";
 import { evictCachedUserSessions } from "../shared/session-auth-cache.ts";
@@ -453,6 +454,9 @@ export function createContactChangeService({
         await repo.updateContactChange(trx, locked.id, {
           completed_at: confirmedAt,
         });
+        if (locked.channel === "email") {
+          await deleteUserOauthAccounts(trx, userId);
+        }
         // Whoever else held a session (a stolen one included) signs in
         // again, now with the new value.
         await revokeOtherUserSessions(trx, userId, currentSessionId);
