@@ -7,6 +7,7 @@ export {
   type EmailServiceOptions,
   type EmailTransportConfig,
 } from "./email.service.ts";
+export type { ContactChangedKind } from "./email.templates.ts";
 export {
   contactChangedEmail,
   deactivatedAccountSignInEmail,

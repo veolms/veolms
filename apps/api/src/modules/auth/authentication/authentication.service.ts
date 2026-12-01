@@ -27,9 +27,11 @@ import {
 } from "../shared/auth.constants.ts";
 import type { IdentifierType, SessionUser } from "../shared/auth.types.ts";
 import type { CreateUserInput } from "./authentication.types.ts";
+import type { SendContactNotice } from "../contact-change/contact-change.notice.ts";
 import * as oauthRepository from "../oauth/oauth.repository.ts";
 import * as userRepository from "./authentication.repository.ts";
 import type { OtpService } from "../otp/otp.service.ts";
+import { revokeOtherUserSessions } from "../session/session.repository.ts";
 import type { SessionService } from "../session/session.service.ts";
 import {
   normalizePhoneIdentifier,
@@ -141,6 +143,9 @@ export interface AuthServiceOptions {
   /** Omitted by the read-only callers (notification worker, course lookups)
    * that never create a user or touch an avatar. */
   storage?: S3StorageService;
+  /** Tells an account's email that its contact details changed. Omitted by
+   * the callers that never change them. */
+  sendContactNotice?: SendContactNotice;
 }
 
 /**
@@ -162,6 +167,7 @@ export function createAuthService({
   otpService,
   sessionService,
   storage,
+  sendContactNotice,
 }: AuthServiceOptions) {
   const outbox = createOutboxService();
 
@@ -859,17 +865,32 @@ export function createAuthService({
       throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
     }
     forgetCachedAccount(userId);
+    // A session was enough to get here, so the owner hears of a number that
+    // can now sign in (confirming the same number again adds nothing).
+    if (!currentUser.phone_verified_at) {
+      await sendContactNotice?.({
+        account: currentUser,
+        channel: "phone",
+        newValue: normalizedPhoneNo,
+        kind: "added",
+        signedOut: false,
+      });
+    }
   }
 
   /**
    * An admin replaces a learner's email or phone number, or removes the
    * number (the email is required). Only what changed is written, and a
    * changed channel is saved unverified: the learner confirms it by code,
-   * as when they change it themselves. The caller checks the admin role.
+   * as when they change it themselves. The account's old email is told, and
+   * when something that signs in to the account changed (its email, or a
+   * confirmed number) it is signed out everywhere, `keepSessionId` aside
+   * (an admin changing their own). The caller checks the admin role.
    */
   async function updateContactAsAdmin(
     userId: string,
     input: { email: string; phoneNo: string | null },
+    keepSessionId: string | null = null,
   ): Promise<{ email: string; phoneNo: string | null }> {
     const currentUser = await userRepository.findUserById(database, userId);
     if (!currentUser || currentUser.is_deleted) {
@@ -891,6 +912,8 @@ export function createAuthService({
     const emailChanged = email !== currentUser.email;
     const phoneChanged = phoneNo !== currentUser.phone_no;
     if (!emailChanged && !phoneChanged) return { email, phoneNo };
+    const signInChanged =
+      emailChanged || (phoneChanged && currentUser.phone_verified_at !== null);
 
     // Deactivated accounts keep their email and number (both are unique
     // columns), so they count as taken too.
@@ -925,9 +948,15 @@ export function createAuthService({
 
     let updated;
     try {
-      updated = await userRepository.updateUserContact(database, userId, {
-        ...(emailChanged ? { email } : {}),
-        ...(phoneChanged ? { phoneNo } : {}),
+      updated = await database.transaction().execute(async (trx) => {
+        const row = await userRepository.updateUserContact(trx, userId, {
+          ...(emailChanged ? { email } : {}),
+          ...(phoneChanged ? { phoneNo } : {}),
+        });
+        if (row && signInChanged) {
+          await revokeOtherUserSessions(trx, userId, keepSessionId);
+        }
+        return row;
       });
     } catch (error) {
       // Another account took the email or number between the check above
@@ -952,7 +981,27 @@ export function createAuthService({
     if (!updated) {
       throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
     }
+    // After the commit: this also drops the ended sessions.
     forgetCachedAccount(userId);
+    const notice = {
+      account: currentUser,
+      kind: "changed_by_staff",
+      signedOut: signInChanged,
+    } as const;
+    if (emailChanged) {
+      await sendContactNotice?.({
+        ...notice,
+        channel: "email",
+        newValue: email,
+      });
+    }
+    if (phoneChanged) {
+      await sendContactNotice?.({
+        ...notice,
+        channel: "phone",
+        newValue: phoneNo,
+      });
+    }
     return { email: updated.email ?? email, phoneNo: updated.phone_no };
   }
 
