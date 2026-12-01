@@ -497,16 +497,25 @@ function PlayerControlSurface({
   children,
   className,
   cluster,
+  holdsAutoplay = false,
 }: {
   blurred?: boolean;
   children: ReactNode;
   className: string;
   cluster?: string;
+  /**
+   * The autoplay switch is in it, for the rules that put it away (see
+   * PersistentLearningPlayerHost). Marked, not asked for with a `:has()`:
+   * one for the switch had Chrome restyle the whole page, on every page,
+   * at every change of an `aria-label`.
+   */
+  holdsAutoplay?: boolean;
 }) {
   return (
     <div
       className={`${PLAYER_SURFACE_CLASS} box-border border border-solid border-transparent ${blurred ? "" : ""} ${className}`}
       data-player-control-cluster={cluster}
+      data-player-cluster-autoplay={holdsAutoplay ? "" : undefined}
     >
       {children}
     </div>
@@ -1788,6 +1797,7 @@ export function LessonPlayerControls({
   const renderPlayerActions = (inBottomRow: boolean) => (
     <PlayerControlSurface
       cluster="player-actions"
+      holdsAutoplay={autoplayInBar}
       className={`relative isolate flex h-8 items-center gap-1 rounded-full !bg-transparent p-0 !shadow-none before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-full before:bg-(--video-player-control-surface) before:shadow-(--video-player-control-shadow) before:content-[''] [&>*]:relative [&>*]:z-10 max-sm:before:hidden sm:h-10.5 sm:p-[3px] ${mobileInteraction ? "sm:!h-8 sm:!p-0 sm:before:hidden" : ""} ${circularSettingsControl ? "!size-9 !rounded-full !p-0 !justify-center sm:!size-9 sm:!p-0 [&>div]:!size-9 [&>div>button]:!size-9" : ""}`}
     >
       {/* First in the corner: tapped, it opens into a pill with the

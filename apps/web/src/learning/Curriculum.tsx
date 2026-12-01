@@ -1152,7 +1152,7 @@ export const Curriculum = memo(function Curriculum({
         // It scrolls, so how a finger may pan is decided here: up and down
         // only. Sideways swipes then reach the page, which resizes the panel
         // with them (a browser would otherwise claim them itself).
-        className={`learning-curriculum touch-pan-y touch-pinch-zoom [&[data-curriculum-placing]>*]:invisible ${hideHero ? "learning-curriculum--compact" : ""}`}
+        className={`learning-curriculum touch-pan-y touch-pinch-zoom [&[data-curriculum-placing]>*]:invisible ${hideHero ? "learning-curriculum--compact" : "learning-curriculum--panel"}`}
         aria-label="Course curriculum"
       >
         <ElasticScroller
