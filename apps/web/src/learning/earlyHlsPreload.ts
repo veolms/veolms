@@ -227,15 +227,18 @@ export async function startEarlyHlsPreload(
 /**
  * Has the CDN get a lesson's start ready (see cdnWarm.ts) without fetching
  * any video here: for a lesson likely to be opened, on any device. The
- * playback bootstrap is kept for the click that may follow.
+ * playback bootstrap is kept for the click that may follow. `playingHeight`:
+ * the quality on screen now, which the next lesson soon steps up to.
  */
 export async function warmLessonPlayback(
   courseSlug: string,
   lessonNumber: number,
+  playingHeight?: number,
 ): Promise<void> {
   try {
     await warmLikelyLesson(
       await getVideoPlaybackBootstrap({ courseSlug, lessonNumber }),
+      playingHeight,
     );
   } catch {
     // Opening the lesson then works as it always has.
@@ -320,10 +323,8 @@ export function scheduleLessonHoverPreload(
   const affordable = canAffordSpeculativePlayback();
   if (!affordable && prefersReducedData()) return () => undefined;
   const timer = window.setTimeout(() => {
-    void (affordable ? preloadLessonPlayback : warmLessonPlayback)(
-      courseIdOrSlug,
-      lessonNumber,
-    );
+    if (affordable) void preloadLessonPlayback(courseIdOrSlug, lessonNumber);
+    else void warmLessonPlayback(courseIdOrSlug, lessonNumber);
   }, LESSON_HOVER_PRELOAD_DELAY_MS);
   return () => window.clearTimeout(timer);
 }

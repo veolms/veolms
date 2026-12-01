@@ -98,6 +98,7 @@ async function planFiles(
   bootstrap: VideoPlaybackBootstrap,
   token: string,
   windowSeconds: number,
+  laterHeight: number | undefined,
 ): Promise<string[]> {
   const manifestUrl = toAbsoluteLearningMediaUrl(bootstrap.manifestUrl);
   // Where and at what quality the player will start: its own rules.
@@ -125,26 +126,42 @@ async function planFiles(
   if (!manifest) return [];
   const resolve = (base: string) => (file: string) =>
     new URL(file, base).toString();
+  // What it starts at, then what it steps up to when that is known.
+  const plans =
+    laterHeight && !options.height
+      ? [options, { ...options, height: laterHeight }]
+      : [options];
   if (kind === "dash") {
-    return planDashWarm(manifest, options).map(resolve(manifestUrl));
+    return plans.flatMap((plan) =>
+      planDashWarm(manifest, plan).map(resolve(manifestUrl)),
+    );
   }
-  const variant = chooseHlsVariant(manifest, options);
-  if (!variant) return [];
-  const variantUrl = new URL(variant, manifestUrl).toString();
-  const playlist = await fetchPlaylist(variantUrl, token);
-  return playlist
-    ? planHlsWarm(playlist, options).map(resolve(variantUrl))
-    : [];
+  const files: string[] = [];
+  const seen = new Set<string>();
+  for (const plan of plans) {
+    const variant = chooseHlsVariant(manifest, plan);
+    if (!variant || seen.has(variant)) continue;
+    seen.add(variant);
+    const variantUrl = new URL(variant, manifestUrl).toString();
+    const playlist = await fetchPlaylist(variantUrl, token);
+    if (playlist) {
+      files.push(...planHlsWarm(playlist, plan).map(resolve(variantUrl)));
+    }
+  }
+  return files;
 }
 
 async function warm(
   bootstrap: VideoPlaybackBootstrap,
   windowSeconds: number,
+  laterHeight?: number,
 ): Promise<void> {
   const token = bootstrap.segmentToken;
   // A public video has no token, and only a token's own files are warmed.
   if (!enabled() || !token) return;
-  const urls = takeNew(await planFiles(bootstrap, token, windowSeconds));
+  const urls = takeNew(
+    await planFiles(bootstrap, token, windowSeconds, laterHeight),
+  );
   for (let from = 0; from < urls.length; from += FILES_PER_REQUEST) {
     let base: string | null = null;
     const query = new URLSearchParams({ t: token });
@@ -173,6 +190,9 @@ export async function warmOpenedLesson(
 /** For a lesson likely to be opened next. Never rejects. */
 export async function warmLikelyLesson(
   bootstrap: VideoPlaybackBootstrap,
+  laterHeight?: number,
 ): Promise<void> {
-  await warm(bootstrap, GUESS_WINDOW_SECONDS).catch(() => undefined);
+  await warm(bootstrap, GUESS_WINDOW_SECONDS, laterHeight).catch(
+    () => undefined,
+  );
 }
