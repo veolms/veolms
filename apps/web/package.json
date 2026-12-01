@@ -70,6 +70,7 @@
     "@veolms/analytics-ui": "workspace:*",
     "@veolms/config": "workspace:*",
     "@veolms/contracts": "workspace:*",
+    "@veolms/image-editor": "workspace:*",
     "@veolms/lesson-notes": "workspace:*",
     "@veolms/react-webview-bridge": "workspace:*",
     "@veolms/video-player": "workspace:*",
