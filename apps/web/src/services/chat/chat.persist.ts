@@ -114,7 +114,14 @@ export function startChatCachePersistence(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   void chatCacheGet<string[]>(key(userId, "order")).then((saved) => {
-    order ??= saved ?? [];
+    const opened = order;
+    order = [
+      ...(opened ?? []),
+      ...(saved ?? []).filter((id) => !opened?.includes(id)),
+    ];
+    // Answers were here first: what they saved, if they did, had no more
+    // than themselves in it.
+    if (opened) schedule();
   });
 
   function touch(roomId: string) {

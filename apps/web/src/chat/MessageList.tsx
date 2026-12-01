@@ -1,7 +1,6 @@
 import { AtIcon as At } from "@phosphor-icons/react/At";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
-import { useQueryClient } from "@tanstack/react-query";
 import type { ChatMessage } from "@veolms/contracts";
 import {
   Fragment,
@@ -16,11 +15,7 @@ import { useNavigate } from "react-router";
 
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { cn } from "../lib/utils";
-import {
-  trimRoomThread,
-  type ChatThread,
-  type OutgoingMessage,
-} from "../services/chat";
+import type { ChatThread, OutgoingMessage } from "../services/chat";
 import { StorageFullNotice } from "../storage/StorageFullNotice";
 import { useHasMouse } from "./useHasMouse";
 import { dayLabel, sameDay } from "./chatFormat";
@@ -515,21 +510,6 @@ export function MessageList({
   // touch, the wheel, a key or a click on the list, momentum included). A
   // scroll the page makes is not the reader's: leaving the chat resizes
   // the list, and the scroll that caused read as "at the bottom".
-  const client = useQueryClient();
-  // Read at its bottom, a chat keeps its newest messages (they load again
-  // when scrolled to): as they arrive while it is open, and as it is left.
-  useEffect(() => {
-    if (atBottomRef.current && !held()) trimRoomThread(client, roomId);
-  }, [client, roomId, thread.messages.length]);
-  useEffect(
-    () => () => {
-      const left = leftAt.get(roomId);
-      if (left ? "atBottom" in left : atBottomRef.current) {
-        trimRoomThread(client, roomId);
-      }
-    },
-    [client, roomId],
-  );
   const placeFrameRef = useRef<number | null>(null);
   const readerScrolledAtRef = useRef(0);
   function rememberPlace() {

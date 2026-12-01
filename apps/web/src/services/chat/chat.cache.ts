@@ -72,17 +72,6 @@ export function trimThread(thread: ChatThread): ChatThread {
   };
 }
 
-/** Keeps only the newest messages of a chat nobody is reading further up. */
-export function trimRoomThread(client: QueryClient, roomId: string) {
-  const thread = client.getQueryData<ChatThread>(chatKeys.messages(roomId));
-  // Not at every message over it: a trim shortens the list by a page.
-  if (!thread || thread.messages.length < MESSAGE_CACHE_CAP + 100) return;
-  client.setQueryData<ChatThread>(
-    chatKeys.messages(roomId),
-    trimThread(thread),
-  );
-}
-
 export function applyMessages(
   client: QueryClient,
   roomId: string,

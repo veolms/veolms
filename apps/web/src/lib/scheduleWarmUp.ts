@@ -186,7 +186,16 @@ function runReady() {
     document.readyState === "complete" && now - touchedAt >= UNTOUCHED_MS;
   const due = [...ready].filter(([, latest]) => quiet || now >= latest);
   for (const [warm] of due) ready.delete(warm);
-  for (const [warm] of due) warm();
+  for (const [warm] of due) {
+    try {
+      warm();
+    } catch (error) {
+      // As from a timer of its own: reported, and nothing else is stopped.
+      window.setTimeout(() => {
+        throw error;
+      }, 0);
+    }
+  }
   if (ready.size > 0) {
     readyTimer = window.setTimeout(runReady, TOGETHER_MS);
     return;

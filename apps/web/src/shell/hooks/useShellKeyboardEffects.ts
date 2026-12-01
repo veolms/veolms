@@ -62,6 +62,9 @@ export function useShellKeyboardEffects({
   mobileBottomNavRef,
   sidebarResizeRef,
 }: UseShellKeyboardEffectsArgs) {
+  // In sight again for the next page of the app, whichever it is.
+  useEffect(() => () => setMobileBottomNavHidden(false), []);
+
   useEffect(() => {
     setMobileBottomNavHidden(false);
     if (!compactNavigation) return undefined;

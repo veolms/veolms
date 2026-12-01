@@ -26,7 +26,6 @@ import {
   applyToRoomList,
   isRoomMuted,
   type ChatThread,
-  trimRoomThread,
 } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { restoreChatCache, startChatCachePersistence } from "./chat.persist";
@@ -227,33 +226,7 @@ export function syncWithRoomList(
   open();
 }
 
-/** Chats being caught up, and whether to look once more when done. */
-const catchingUp = new Map<string, { again: boolean }>();
-
-/**
- * The stream's start, the chat list and a gap in the messages can each ask
- * for the same chat within a moment: one request, and one more after it if
- * asked meanwhile.
- */
 async function catchUp(roomId: string) {
-  const running = catchingUp.get(roomId);
-  if (running) {
-    running.again = true;
-    return;
-  }
-  const state = { again: false };
-  catchingUp.set(roomId, state);
-  try {
-    do {
-      state.again = false;
-      await catchUpOnce(roomId);
-    } while (state.again);
-  } finally {
-    catchingUp.delete(roomId);
-  }
-}
-
-async function catchUpOnce(roomId: string) {
   if (!client) return;
   const thread = client.getQueryData<ChatThread>(chatKeys.messages(roomId));
   if (!thread) return;
@@ -380,22 +353,12 @@ function reactionAlertFor(before: ChatMessage, after: ChatMessage) {
     });
 }
 
-/** The chats are open on this page. */
-const onChatPage = () => /^\/chat(\/|$)/.test(window.location.pathname);
-
 let roomListTimer: ReturnType<typeof setTimeout> | undefined;
-/** One chat list refresh for a burst of changes of a message. */
+/** One chat list refresh for a burst of changes. */
 function refreshRoomListSoon() {
   clearTimeout(roomListTimer);
   roomListTimer = setTimeout(() => {
-    // Away from the chats only the unread count is shown of the list, and
-    // a reaction or an edit does not change it: the list is asked for when
-    // the chats are opened. (Each reaction in any group had every member's
-    // browser ask for the whole list, on whatever page it was.)
-    void client?.invalidateQueries({
-      queryKey: chatKeys.rooms(),
-      refetchType: onChatPage() ? "active" : "none",
-    });
+    void client?.invalidateQueries({ queryKey: chatKeys.rooms() });
   }, 800);
 }
 
@@ -427,8 +390,6 @@ function onMessage(
     }
   }
   applyMessages(client, message.roomId, [message]);
-  // A busy group nobody has open does not grow for as long as the app runs.
-  if (!visibleRooms.has(message.roomId)) trimRoomThread(client, message.roomId);
   const open =
     visibleRooms.has(message.roomId) && document.visibilityState === "visible";
   applyToRoomList(client, message, { viewerId: viewer, isNew, open });
@@ -519,12 +480,9 @@ function attach(next: EventSource) {
           void client.invalidateQueries({
             queryKey: chatKeys.messages(head.id),
           });
-        } else if (onChatPage()) {
+        } else {
           void catchUp(head.id);
         }
-        // Elsewhere nothing shows it: the chats are caught up as they are
-        // opened (syncWithRoomList). Every page load used to send a request
-        // for each of up to 30 chats that had moved on.
       }
     }
     if (readyBefore) {

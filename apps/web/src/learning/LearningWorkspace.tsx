@@ -49,6 +49,7 @@ import { useLessonEditPath } from "./workspace/hooks/useLessonEditPath";
 import { useLessonHeader } from "./workspace/hooks/useLessonHeader";
 import { useShownAfterFirstPaint } from "./workspace/hooks/useShownAfterFirstPaint";
 import { useStageCoversPlayer } from "./workspace/hooks/useStageCoversPlayer";
+import { LEARNING_SPLIT_MIN_WIDTH } from "./learningShellPreferences";
 import type { CoursePlayerView } from "./coursePlayerNavigation";
 
 interface LearningWorkspaceProps {
@@ -782,6 +783,12 @@ export function LearningWorkspace({
   // Opened inside the app, the page draws the video first and the parts
   // below and beside it a frame later.
   const lowerPartsShown = useShownAfterFirstPaint();
+  // Not a tablet or a narrow window, which a turn or a drag makes wide: its
+  // list keeps the sections opened in it.
+  const columnNeverShown =
+    courseContentDrawerViewport &&
+    Math.max(window.screen.width, window.screen.height) <
+      LEARNING_SPLIT_MIN_WIDTH;
 
   // Coding practice: an icon on each lesson that has some, like the quiz's.
   const lessonTitleOf = useCallback(
@@ -976,10 +983,10 @@ export function LearningWorkspace({
           isCourseOverviewLoading={isCourseOverviewLoading}
           courseUnavailable={courseUnavailable}
           setChaptersPanelHost={setChaptersPanelHost}
-          // Where the lessons are in a sheet the column is not shown
-          // (learning.css): a second list in it, kept up to date, was never
-          // seen. Built with the page, it goes as the page starts.
-          listShown={lowerPartsShown && !courseContentDrawerViewport}
+          // On a phone the lessons are in a sheet and the column is never
+          // shown (learning.css): a second list in it, kept up to date, was
+          // never seen. Built with the page, it goes as the page starts.
+          listShown={lowerPartsShown && !columnNeverShown}
         />
       </main>
 
@@ -987,7 +994,7 @@ export function LearningWorkspace({
 
       <FloatingScrollbar
         // The list it scrolls comes and goes with the column.
-        key={courseContentDrawerViewport ? "no-column" : "column"}
+        key={columnNeverShown ? "no-column" : "column"}
         scrollportRef={curriculumScrollportRef}
         ariaControls="learning-course-curriculum-scrollport"
         ariaLabel="Course curriculum scroll position"

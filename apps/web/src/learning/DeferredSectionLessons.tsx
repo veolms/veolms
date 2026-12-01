@@ -133,6 +133,16 @@ function waitingSectionsOf(scrollport: HTMLElement) {
   return waiting;
 }
 
+/**
+ * Only in Chrome's own engine (Android's browsers and apps, Chrome, Edge).
+ * Safari's moved the list by up to a whole section when rows took the place
+ * of what stood for them above the screen, and before version 18 it has no
+ * `content-visibility`, by which the two are equally tall.
+ */
+const canWait = () =>
+  navigator.vendor === "Google Inc." &&
+  CSS.supports("content-visibility", "auto");
+
 /** The page's first render agrees with the one it was built with. */
 const isHydrated = () =>
   typeof document !== "undefined" &&
@@ -165,7 +175,9 @@ export function DeferredSectionLessons({
   scrollportRef,
   children,
 }: DeferredSectionLessonsProps) {
-  const [drawn, setDrawn] = useState(() => immediate || !isHydrated());
+  const [drawn, setDrawn] = useState(
+    () => immediate || !isHydrated() || !canWait(),
+  );
   const placeRef = useRef<HTMLDivElement>(null);
   if (immediate && !drawn) setDrawn(true);
 
