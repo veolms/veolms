@@ -8,7 +8,11 @@ import type {
   ChatAttachmentRef,
   DatabaseExecutor as Executor,
 } from "@veolms/database";
-import { ASSISTANT_USER_IDS } from "@veolms/database";
+import {
+  ASSISTANT_USER_IDS,
+  holdsTeamRole,
+  teamCreatorId,
+} from "@veolms/database";
 import { sql, type Selectable } from "kysely";
 
 import {
@@ -269,7 +273,9 @@ export function createChatRepository() {
         .select([
           "c.id",
           "c.title",
-          "c.creator_id",
+          // Its creator only while on the team: authorship alone opens
+          // nothing (teamCreatorId).
+          teamCreatorId("c.creator_id").as("creator_id"),
           "c.status",
           "c.deleted_at",
           "ar.access_type",
@@ -285,6 +291,7 @@ export function createChatRepository() {
         .select("id")
         .where("creator_id", "=", userId)
         .where("deleted_at", "is", null)
+        .where(holdsTeamRole(sql`${userId}::uuid`))
         .execute();
       return rows.map((row) => row.id);
     },
@@ -293,7 +300,7 @@ export function createChatRepository() {
       if (courseIds.length === 0) return [];
       return db
         .selectFrom("courses")
-        .select(["id", "creator_id", "title"])
+        .select(["id", teamCreatorId("creator_id").as("creator_id"), "title"])
         .where("id", "in", courseIds)
         .execute();
     },
@@ -915,6 +922,7 @@ export function createChatRepository() {
         .selectFrom("courses")
         .select(sql`1`.as("one"))
         .where("creator_id", "=", userId)
+        .where(holdsTeamRole(sql`${userId}::uuid`))
         .limit(1)
         .executeTakeFirst();
       return Boolean(row);
