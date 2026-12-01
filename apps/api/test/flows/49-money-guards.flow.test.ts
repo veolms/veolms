@@ -350,4 +350,57 @@ await test("abroad, a tip on part of a course is not turned into dollar credit",
   );
 });
 
+// ------------------------------------- refunds per paid course (finding 2)
+
+/** The learner's progress: `percent` of every lesson of the course. */
+async function watchedAll(userId: string, course: FlowCourse, percent: number) {
+  for (const lesson of course.lessons) {
+    await flow.database
+      .insertInto("learning_progress")
+      .values({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        course_id: course.id,
+        lesson_id: lesson.id,
+        progress_percent: percent,
+        position_seconds: null,
+        position_updated_at: null,
+      })
+      .execute();
+  }
+}
+
+await test("a paid course watched to the end is not refunded for a long free course in the same order", async () => {
+  const paid = await createCourse(flow, { price: 999, videoSeconds: 3_600 });
+  const free = await createCourse(flow, {
+    pricing: "free",
+    videoSeconds: 40_000,
+    lessons: Array.from({ length: 8 }, () => ({})),
+  });
+  const { client, userId } = await signedUpLearner(flow, "dilute");
+  const bought = await buy(client, [item(paid), item(free)]);
+  await watchedAll(userId, paid, 100);
+
+  const asked = await requestRefund(client, bought.orderId);
+
+  assert.equal(asked.status, 400, JSON.stringify(asked.body));
+  assert.equal(asked.body.error?.code, "REFUND_NOT_ELIGIBLE");
+  assert.deepEqual(refundsOf(bought.gatewayPaymentId), []);
+  assert.equal(await orderStatus(bought.orderId), "paid");
+});
+
+await test("two paid courses each barely watched are still refunded together", async () => {
+  const first = await createCourse(flow, { price: 999, videoSeconds: 3_600 });
+  const second = await createCourse(flow, { price: 499, videoSeconds: 3_600 });
+  const { client, userId } = await signedUpLearner(flow, "twopaid");
+  const bought = await buy(client, [item(first), item(second)]);
+  await watchedAll(userId, first, 5);
+  await watchedAll(userId, second, 5);
+
+  const asked = await requestRefund(client, bought.orderId);
+
+  assert.equal(asked.body.data?.status, "approved", JSON.stringify(asked.body));
+  assert.deepEqual(refundsOf(bought.gatewayPaymentId), [149_800]);
+});
+
 await flow.close();

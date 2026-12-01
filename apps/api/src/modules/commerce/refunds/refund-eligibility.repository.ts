@@ -4,6 +4,11 @@ import { LATE_PAYMENT_GRACE_MS } from "../payments/extra-payment.ts";
 
 export interface OrderWatchTotals {
   orderId: string;
+  /**
+   * The paid order line these totals are for; null for the order's paid
+   * lines together (a lesson two of them open counted once).
+   */
+  orderItemId: string | null;
   /** The length of every video the order opens. */
   courseSeconds: number;
   /** What the learner's progress covers of those videos. */
@@ -20,9 +25,15 @@ export interface OrderWatchTotals {
 }
 
 /**
- * How much of what each order opens its buyer has watched, in seconds.
+ * How much of what each order opens its buyer has watched, in seconds: for
+ * each paid line of the order, and for its paid lines together.
  *
- * What an order opens: the courses it granted (`order_item_courses`, with
+ * Only lines that cost something count. A free course added to an order
+ * used to dilute the share watched of the paid one, so a course watched to
+ * the end could be refunded next to a long free one; each paid line is now
+ * judged on its own as well.
+ *
+ * What a line opens: the courses it granted (`order_item_courses`, with
  * the course items themselves for orders paid before that table), and what
  * those courses open of other courses through `course_links`, limited to
  * the sections a link names. That covers a course, a bundle, and part of a
@@ -41,6 +52,7 @@ export async function getOrderWatchTotals(
   if (orderIds.length === 0) return [];
   const result = await sql<{
     order_id: string;
+    order_item_id: string | null;
     course_seconds: string | number;
     watched_seconds: string | number;
     played_seconds: string | number;
@@ -48,23 +60,28 @@ export async function getOrderWatchTotals(
     opened_lessons: string | number;
   }>`
     with granted as (
-      select oic.order_id, oic.course_id
+      select oic.order_id, oic.order_item_id, oic.course_id
       from order_item_courses oic
+      join order_items paid on paid.id = oic.order_item_id
       where oic.order_id = any(${[...orderIds]}::uuid[])
+        and paid.final_amount > 0
       union
-      select oi.order_id, oi.course_id
+      select oi.order_id, oi.id as order_item_id, oi.course_id
       from order_items oi
       where oi.order_id = any(${[...orderIds]}::uuid[])
         and oi.course_id is not null
+        and oi.final_amount > 0
     ),
-    scope as (
-      select g.order_id, l.id as lesson_id, l.content_media_id
+    item_scope as (
+      select g.order_id, g.order_item_id, l.id as lesson_id,
+        l.content_media_id
       from granted g
       join course_lessons l on l.course_id = g.course_id
       join course_sections s on s.id = l.section_id and s.deleted_at is null
       where l.deleted_at is null and l.is_published
       union
-      select g.order_id, l.id as lesson_id, l.content_media_id
+      select g.order_id, g.order_item_id, l.id as lesson_id,
+        l.content_media_id
       from granted g
       join course_links cl on cl.course_id = g.course_id
       join courses lc on lc.id = cl.linked_course_id and lc.deleted_at is null
@@ -72,6 +89,13 @@ export async function getOrderWatchTotals(
       join course_sections s on s.id = l.section_id and s.deleted_at is null
       where l.deleted_at is null and l.is_published
         and (cl.section_ids is null or l.section_id = any(cl.section_ids))
+    ),
+    scope as (
+      select order_id, order_item_id, lesson_id, content_media_id
+      from item_scope
+      union
+      select order_id, null::uuid, lesson_id, content_media_id
+      from item_scope
     ),
     progress as (
       select lp.lesson_id, max(lp.progress_percent) as percent
@@ -83,8 +107,8 @@ export async function getOrderWatchTotals(
     playback as (
       -- Opened since the purchase; a row carried over from progress (no
       -- opens) says nothing here.
-      select sc.order_id, r.lesson_id, r.seconds
-      from scope sc
+      select distinct sc.order_id, r.lesson_id, r.seconds
+      from item_scope sc
       join orders o on o.id = sc.order_id
       join lesson_playback_records r
         on r.user_id = ${userId} and r.lesson_id = sc.lesson_id
@@ -92,6 +116,7 @@ export async function getOrderWatchTotals(
     )
     select
       sc.order_id,
+      sc.order_item_id,
       coalesce(sum(coalesce(ma.duration_seconds, 0)), 0) as course_seconds,
       coalesce(
         sum(coalesce(ma.duration_seconds, 0) * coalesce(p.percent, 0) / 100.0),
@@ -114,11 +139,12 @@ export async function getOrderWatchTotals(
     left join progress p on p.lesson_id = sc.lesson_id
     left join playback pb
       on pb.order_id = sc.order_id and pb.lesson_id = sc.lesson_id
-    group by sc.order_id
+    group by sc.order_id, sc.order_item_id
   `.execute(database);
 
   return result.rows.map((row) => ({
     orderId: row.order_id,
+    orderItemId: row.order_item_id,
     courseSeconds: Number(row.course_seconds) || 0,
     watchedSeconds: Number(row.watched_seconds) || 0,
     playedSeconds: Number(row.played_seconds) || 0,
@@ -129,6 +155,8 @@ export async function getOrderWatchTotals(
 
 export interface OrderQuizTotals {
   orderId: string;
+  /** The quiz pass line. */
+  orderItemId: string;
   /** The live quizzes the order's quiz passes open. */
   total: number;
   /** Of those, the ones the learner has started an attempt on. */
@@ -151,18 +179,19 @@ export async function getOrderQuizTotals(
   if (orderIds.length === 0) return [];
   const result = await sql<{
     order_id: string;
+    order_item_id: string;
     total: string | number;
     attempted: string | number;
   }>`
     with passes as (
-      select oi.order_id, qp.course_id
+      select oi.order_id, oi.id as order_item_id, qp.course_id
       from order_items oi
       join course_quiz_pricing qp on qp.id = oi.quiz_pricing_id
       where oi.order_id = any(${[...orderIds]}::uuid[])
         and oi.item_type = 'quiz'
     ),
     offered as (
-      select distinct p.order_id, qa.id as assignment_id
+      select distinct p.order_id, p.order_item_id, qa.id as assignment_id
       from passes p
       join quiz_assignments qa on qa.course_id = p.course_id
       join quizzes q on q.id = qa.quiz_id and q.deleted_at is null
@@ -171,6 +200,7 @@ export async function getOrderQuizTotals(
     )
     select
       o.order_id,
+      o.order_item_id,
       count(*) as total,
       count(*) filter (
         where exists (
@@ -179,11 +209,12 @@ export async function getOrderQuizTotals(
         )
       ) as attempted
     from offered o
-    group by o.order_id
+    group by o.order_id, o.order_item_id
   `.execute(database);
 
   return result.rows.map((row) => ({
     orderId: row.order_id,
+    orderItemId: row.order_item_id,
     total: Number(row.total) || 0,
     attempted: Number(row.attempted) || 0,
   }));
