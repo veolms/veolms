@@ -93,6 +93,10 @@ buy a course. Webhooks need a public address (a tunnel).
   documentation does not name.
 - The live API (`api.prod.payglocal.in`) accepts the same requests, and its
   page opened for ₹1 with cards, Google Pay and Apple Pay (both by card).
+- A buyer who closes the live page (X) ends in `CUSTOMER_CANCELLED`, is sent
+  back, and is told nothing was bought.
+- With live keys connected, payments made with the test keys before are still
+  asked about at the test system, with those.
 - UPI and net banking show only once PayGlocal switches them on for the
   Merchant ID; nothing in the request asks for them.
 - The outer `gid` of a status answer is new each time; the transaction's own is
@@ -112,7 +116,7 @@ and shipped plugins, which differ in places.
 | A wrong public key, which `check` cannot see                             | It shows as a payment that cannot be started                 |
 | `status` finds a payment by our transaction id, after paying             | It must be looked up by PayGlocal's own id instead           |
 | `status` shows the amount and currency that were asked for               | Payments are kept as "wrong amount" and nothing is unlocked  |
-| A cancelled and a declined payment end in the states listed in the code  | They stay "confirming" until the order's time runs out       |
+| A declined payment ends in a state listed in the code                    | They stay "confirming" until the order's time runs out       |
 | A page left with Back can be opened again                                | The buyer waits for the payment lock to run out (12 minutes) |
 | A full refund, two partial ones, and the same refund asked for twice     | Refund lookup by our id needs changing                       |
 | A second `refund` after a first partial one is still accepted            | The payment's state changes after a refund                   |
