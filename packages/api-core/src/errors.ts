@@ -167,6 +167,29 @@ export function registerErrorHandler(app: FastifyInstance): void {
         .send(constraintViolation.toJSON());
     }
 
+    // The database itself refused the change (42501: a row rule or a
+    // missing right, as in a deployment that keeps some rows read-only for
+    // the API). The caller asked for something that cannot be changed
+    // here: a refusal, not a server fault.
+    if (
+      !(error instanceof AppError) &&
+      (error as { code?: unknown }).code === "42501"
+    ) {
+      request.log.warn(
+        { err: error },
+        "The database refused a change; answered as not allowed",
+      );
+      return reply
+        .code(403)
+        .send(
+          httpError(
+            403,
+            "NOT_ALLOWED",
+            "This cannot be changed here.",
+          ).toJSON(),
+        );
+    }
+
     const appError =
       error instanceof AppError
         ? error

@@ -124,7 +124,9 @@ export function createOauthService({
     const google = googleSignIn(config);
     assertAllowedRedirectUri(redirectUri, google.returnOrigins, logger);
 
-    const state = generateRandomToken();
+    const state =
+      (provider === "google" ? google.relay?.newState?.() : undefined) ??
+      generateRandomToken();
     let url: string;
     let codeVerifier: string | undefined;
 
@@ -206,6 +208,17 @@ export function createOauthService({
     // relay's, when Google was sent there.
     const relay =
       request.provider === "google" ? googleSignIn(config).relay : null;
+    if (
+      !isMock &&
+      relay?.ownsState &&
+      !(request.state && relay.ownsState(request.state))
+    ) {
+      throw new AppError(
+        400,
+        "OAUTH_STATE_MISMATCH",
+        "This sign-in did not start here. Please start again.",
+      );
+    }
     if (!isMock && relay?.codeVerifier && request.state) {
       codeVerifier = relay.codeVerifier(request.state);
     }

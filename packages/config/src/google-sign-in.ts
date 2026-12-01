@@ -34,6 +34,15 @@ export interface GoogleSignInRelay {
    * secret is random and kept in the cookie.
    */
   codeVerifier?(state: string): string;
+  /**
+   * A new state for a sign-in begun on the site running now, and whether a
+   * state that came back was made for this site. With both, a sign-in's
+   * answer is accepted only where the sign-in began, whatever cookie the
+   * caller presents. Left out, the state is random and any is accepted
+   * that matches the cookie.
+   */
+  newState?(): string;
+  ownsState?(state: string): boolean;
 }
 
 export interface GoogleSignInSettings {
