@@ -267,13 +267,14 @@ function mayReplacePreloadSession(): boolean {
  * bootstrap (kept for the click that follows) and, unless the connection is
  * asking to save data, a Shaka preload of its manifest and first segments,
  * from where the learner left off. `segments`: how many to fetch past the
- * start (one by default). Every failure is silent; opening the lesson then
- * works as it always has.
+ * start (one by default). `warmCdn: false` leaves the CDN's warm-up out (a
+ * weak guess: see scheduleLessonHoverPreload). Every failure is silent;
+ * opening the lesson then works as it always has.
  */
 export async function preloadLessonPlayback(
   courseSlug: string,
   lessonNumber: number,
-  options: { segments?: number } = {},
+  options: { segments?: number; warmCdn?: boolean } = {},
 ): Promise<void> {
   if (!courseSlug || !Number.isInteger(lessonNumber) || lessonNumber < 1) {
     return;
@@ -286,7 +287,7 @@ export async function preloadLessonPlayback(
     return;
   }
   // A few hundred bytes, whatever the connection (see cdnWarm.ts).
-  void warmLikelyLesson(playbackBootstrap);
+  if (options.warmCdn !== false) void warmLikelyLesson(playbackBootstrap);
   if (prefersReducedData() || !mayReplacePreloadSession()) return;
 
   const refreshSegmentToken = playbackBootstrap.segmentToken
@@ -312,19 +313,33 @@ export async function preloadLessonPlayback(
  * `LESSON_HOVER_PRELOAD_DELAY_MS`, so a click a moment later starts from
  * memory. Call the returned function on leave/blur; it cancels a preload
  * that has not started yet.
+ *
+ * A hover is a weak guess: a pointer crossing the list rests on most rows
+ * long enough, for lessons mostly never opened. So the CDN is not asked to
+ * warm the lesson here (12 files, each a billed cache call, per row in a
+ * test of 2 Dec 2026); a press does that (useLessonHoverPreload), a moment
+ * before the click.
  */
 export function scheduleLessonHoverPreload(
   courseIdOrSlug: string,
   lessonNumber: number,
 ): () => void {
   if (typeof window === "undefined") return () => undefined;
-  // A guess: its video only with room to spare (see
-  // canAffordSpeculativePlayback). The CDN can still get it ready.
+  // Its video only with room to spare (see canAffordSpeculativePlayback);
+  // otherwise only the start-up answer, which the click then finds.
   const affordable = canAffordSpeculativePlayback();
   if (!affordable && prefersReducedData()) return () => undefined;
   const timer = window.setTimeout(() => {
-    if (affordable) void preloadLessonPlayback(courseIdOrSlug, lessonNumber);
-    else void warmLessonPlayback(courseIdOrSlug, lessonNumber);
+    if (affordable) {
+      void preloadLessonPlayback(courseIdOrSlug, lessonNumber, {
+        warmCdn: false,
+      });
+    } else {
+      void getVideoPlaybackBootstrap({
+        courseSlug: courseIdOrSlug,
+        lessonNumber,
+      }).catch(() => undefined);
+    }
   }, LESSON_HOVER_PRELOAD_DELAY_MS);
   return () => window.clearTimeout(timer);
 }

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { FocusEvent, PointerEvent } from "react";
-import { scheduleLessonHoverPreload } from "./earlyHlsPreload";
-import { getVideoPlaybackBootstrap } from "./videoPlaybackBootstrap";
+import {
+  scheduleLessonHoverPreload,
+  warmLessonPlayback,
+} from "./earlyHlsPreload";
 
 export interface LessonHoverPreloadHandlers {
   onPointerEnter: (event: PointerEvent<HTMLElement>) => void;
@@ -18,7 +20,9 @@ export interface LessonHoverPreloadHandlers {
  * entry in the course content list (see `scheduleLessonHoverPreload`).
  * A mouse press asks for the lesson's playback answer (the request it opens
  * with) at once, before the click: a click quicker than the hover's wait
- * found nothing on its way. That answer decides when the video can start:
+ * found nothing on its way. The press also has the CDN get the lesson's
+ * start ready, which a hover no longer does (a weak guess); the click's own
+ * warm-up then leaves out the files already asked for. That answer decides when the video can start:
  * held back 0.3 s, the first frame of a switched lesson came 0.35 s later
  * (medians of 7, 2 Dec 2026). Touch is left out: a finger landing on a row
  * is as often a scroll of the list as a tap, and asking then sent a request
@@ -47,10 +51,7 @@ export function useLessonHoverPreload(
     (event: PointerEvent<HTMLElement>) => {
       if (!courseKey) return;
       if (event.pointerType !== "mouse" || event.button !== 0) return;
-      void getVideoPlaybackBootstrap({
-        courseSlug: courseKey,
-        lessonNumber,
-      }).catch(() => undefined);
+      void warmLessonPlayback(courseKey, lessonNumber);
     },
     [courseKey, lessonNumber],
   );
