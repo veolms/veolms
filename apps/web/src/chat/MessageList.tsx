@@ -900,6 +900,25 @@ function PendingStatus({
       </>
     );
   }
+  if (outgoing.status === "waiting") {
+    // No connection: kept on this device, and sent by itself when the
+    // connection is back (or the app is opened again). Not sent yet.
+    return (
+      <div
+        className="flex items-center justify-end gap-2 px-[4%] pt-0.5 text-[0.72rem] text-(--muted)"
+        aria-live="polite"
+      >
+        <span>Waiting for connection. It sends when you’re back online.</span>
+        <button
+          type="button"
+          onClick={onDiscard}
+          className="cursor-pointer border-0 bg-transparent text-(--muted) underline"
+        >
+          Discard
+        </button>
+      </div>
+    );
+  }
   if (uploading.length === 0) return null;
   // A video being made smaller (Standard) before it goes up.
   const preparing = uploading.find((f) => f.preparing !== undefined);

@@ -1,4 +1,5 @@
 import { forgetChatCache } from "../lib/chatCacheDb";
+import { forgetChatOutbox } from "../lib/chatOutboxDb";
 import { forgetChatMediaCache } from "../lib/chatMediaCacheForget";
 import { forgetChatDrafts } from "./chatDrafts.store";
 import { forgetChatMediaEdits } from "./chatMediaEdits.store";
@@ -226,6 +227,9 @@ export function forgetAccountBrowserState(): void {
   forgetChatMediaCache();
   forgetChatDrafts();
   forgetChatMediaEdits();
+  // Messages kept on this device until sent (lib/chatOutboxDb.ts): like
+  // the drafts, they go with the session.
+  forgetChatOutbox();
   try {
     removeMatchingKeys(window.sessionStorage, isAccountSessionStorageKey);
   } catch {
