@@ -156,6 +156,15 @@ ok(await enrollForFree(learner, course), "enrol learner");
 const earlier = await learnerAccount(MANUAL_ACCOUNTS.earlier, "Ravi Earlier");
 ok(await enrollForFree(earlier, course), "enrol older learner");
 await takeQuiz(earlier, GIBBERISH);
+// The page marks the passed quiz lesson as finished, as it did for him.
+ok(
+  await earlier.post(`/v1/learning-progress/${course.slug}/batch`, {
+    items: [{ lessonId: lesson.id, progressPercent: 100 }],
+    watchedSeconds: 30,
+    timeZone: "Asia/Kolkata",
+  }),
+  "older learner finished the quiz lesson",
+);
 
 async function takeQuiz(client: FlowClient, written: string) {
   const attempt = ok(

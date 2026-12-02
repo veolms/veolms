@@ -170,7 +170,6 @@ export function createWrittenGradingService(options: {
       signal?: AbortSignal;
       notify: boolean;
       rescore?: boolean;
-      keepPass?: boolean;
     },
   ) {
     const attempt = await repo.findAttempt(database, attemptId);
@@ -233,7 +232,6 @@ export function createWrittenGradingService(options: {
           now: now(),
           notify: input.notify,
           rescore: input.rescore,
-          keepPass: input.keepPass,
           findCourse: options.findCourse,
         }),
     );

@@ -91,8 +91,9 @@ export async function publishOutcome(
  *
  * Normally the attempt is `submitted` (being checked); a concurrent finish
  * that got there first leaves it `graded`, and this returns null. A
- * re-score of an old attempt (`rescore`) works on a `graded` one, and with
- * `keepPass` a pass already earned stays a pass.
+ * re-score of an old attempt (`rescore`) works on a `graded` one. Pass or
+ * not is always the total against the pass mark, so a re-score that lowers
+ * the total below it takes the pass away.
  */
 export async function finishAttempt(
   trx: Transaction<Database>,
@@ -102,7 +103,6 @@ export async function finishAttempt(
     now: Date;
     notify: boolean;
     rescore?: boolean;
-    keepPass?: boolean;
     findCourse?: FindAttemptCourse;
   },
 ) {
@@ -131,8 +131,7 @@ export async function finishAttempt(
       .map((answer) => Number(answer.points_awarded)),
     Number(assignment.pass_percentage),
   );
-  const passed =
-    input.keepPass && locked.is_passed === true ? true : totals.passed;
+  const { passed } = totals;
   const closed = await repo.updateAttempt(trx, locked.id, {
     status: "graded",
     score_obtained: totals.score,

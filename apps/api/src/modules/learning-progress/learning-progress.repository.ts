@@ -67,6 +67,20 @@ export async function deleteCourseProgressForUser(
   return Number(result.numDeletedRows ?? 0);
 }
 
+/** Removes one learner's progress on one lesson; true when there was some. */
+export async function deleteLessonProgressForUser(
+  database: LearningProgressExecutor,
+  userId: string,
+  lessonId: string,
+): Promise<boolean> {
+  const result = await database
+    .deleteFrom("learning_progress")
+    .where("user_id", "=", userId)
+    .where("lesson_id", "=", lessonId)
+    .executeTakeFirst();
+  return Number(result.numDeletedRows ?? 0) > 0;
+}
+
 export async function deleteLessonProgress(
   database: LearningProgressExecutor,
   lessonId: string,

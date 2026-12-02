@@ -9,14 +9,18 @@
  *
  * The dry run only counts: how many answers and attempts, and roughly what
  * the AI will cost. With --apply each attempt is scored and its total
- * worked out again. A pass already earned stays a pass (no learner loses
- * a lesson they unlocked), and no notice is sent. Uses the model set in
+ * worked out again. Pass or not follows the new total: an attempt that
+ * falls below the pass mark is no longer passed, and unless another of the
+ * learner's attempts passes, their quiz lesson no longer counts as
+ * finished (its progress is cleared). Certificates already issued stay.
+ * No notice is sent. Uses the model set in
  * Platform → AI → Written quiz answers. Prints counts only, never answers
  * or names.
  */
 import { createDatabase } from "@veolms/database";
 import { config } from "../config.ts";
 import { createAiService, estimateCostUsd } from "../modules/ai/index.ts";
+import { createLessonProgressResetService } from "../modules/learning-progress/index.ts";
 import { createWrittenGradingService } from "../modules/quizzes/grading/written-grading.service.ts";
 import * as repo from "../modules/quizzes/shared/quiz.repository.ts";
 
@@ -34,6 +38,7 @@ const ai = createAiService({
   authService: { listUserDisplayNamesByIds: () => Promise.resolve([]) },
 });
 const grading = createWrittenGradingService({ database, ai });
+const progressReset = createLessonProgressResetService({ database });
 
 try {
   const plan = await ai.gradingPlan();
@@ -64,17 +69,31 @@ try {
     let after: string | null = null;
     let done = 0;
     let failed = 0;
+    let passLost = 0;
     for (;;) {
       const ids = await repo.listRuleScoredAttemptIds(database, after, BATCH);
       if (ids.length === 0) break;
       for (const id of ids) {
         try {
-          await grading.scoreAttempt(id, {
+          const before = await repo.findAttempt(database, id);
+          const closed = await grading.scoreAttempt(id, {
             notify: false,
             rescore: true,
-            keepPass: true,
           });
           done += 1;
+          if (before?.is_passed === true && closed && !closed.is_passed) {
+            passLost += 1;
+            const assignment = await repo.findAssignment(
+              database,
+              before.assignment_id,
+            );
+            if (assignment?.lesson_id)
+              await progressReset.clearQuizLessonForLearner(
+                database,
+                before.user_id,
+                assignment.lesson_id,
+              );
+          }
         } catch (error) {
           failed += 1;
           console.error(
@@ -85,6 +104,7 @@ try {
       after = ids[ids.length - 1]!;
     }
     console.log(`Scored again: ${plural(done, "attempt")}. Failed: ${failed}.`);
+    console.log(`No longer passed: ${plural(passLost, "attempt")}.`);
     if (failed > 0) process.exitCode = 2;
   }
 } finally {

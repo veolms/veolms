@@ -6,8 +6,8 @@
  * model scores them. A verdict the AI is unsure of is checked once more by
  * the Balanced model. While the AI works the attempt is "being checked":
  * no score, and no new attempt. If the AI fails, a worker tries again; if
- * AI is off, the old rule scores them. Old answers can be scored again,
- * keeping any pass already earned. The AI never gets the learner's name,
+ * AI is off, the old rule scores them. Old answers can be scored again;
+ * a total that falls below the pass mark is no longer passed. The AI never gets the learner's name,
  * email or id.
  */
 import assert from "node:assert/strict";
@@ -462,7 +462,7 @@ await test("without a Jev key the Economy chat model scores the answers", async 
   await saveKey("typesafe", "ts-flow-test-key-00000000000005151");
 });
 
-await test("old answers scored by the rule are scored again; a pass already earned stays", async () => {
+await test("old answers scored by the rule are scored again; a total below the pass mark is no longer passed", async () => {
   assert.ok(ruleAttempt, "the attempt scored by the rule above");
   jevReplies = [{ score: 0, confidence: 0.97 }];
   const before = await flow.database
@@ -473,7 +473,6 @@ await test("old answers scored by the rule are scored again; a pass already earn
   const rescored = await grading().scoreAttempt(ruleAttempt.id, {
     notify: false,
     rescore: true,
-    keepPass: true,
   });
   assert.ok(rescored, "the attempt was scored again");
   const read = await ruleAttempt.client.get<Result>(
@@ -483,7 +482,7 @@ await test("old answers scored by the rule are scored again; a pass already earn
   assert.equal(written.pointsAwarded, 0);
   assert.equal(written.writtenGrade!.source, "ai");
   assert.equal(read.body.data!.score, 1);
-  assert.equal(read.body.data!.passed, true, "the pass is kept");
+  assert.equal(read.body.data!.passed, false, "1 of 10 is below the pass mark");
   const after = await flow.database
     .selectFrom("outbox_events")
     .select("dedupe_key")
