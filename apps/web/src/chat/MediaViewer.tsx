@@ -291,7 +291,13 @@ export function MediaViewer({
           className="max-h-24 shrink-0 overflow-y-auto px-4 pb-3 text-center text-[0.92rem] leading-snug break-words whitespace-pre-wrap text-white/90 [scrollbar-width:thin]"
           onClick={(e) => e.stopPropagation()}
         >
-          <MessageText text={caption} />
+          <MessageText
+            text={caption}
+            mentions={{
+              people: item.message?.mentioned ?? [],
+              everyone: item.message?.mentionAll ?? false,
+            }}
+          />
         </div>
       ) : null}
       {items.length > 1 || onNearStart ? (

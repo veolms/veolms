@@ -280,8 +280,6 @@ export function CoursesPage({
     setMobileMenuCollapsedSnapPoint,
     mobileMenuSnapPoint,
     setMobileMenuSnapPoint,
-    mobileBottomNavHidden,
-    setMobileBottomNavHidden,
     notice,
     setNotice,
     isFullscreen,
@@ -603,7 +601,6 @@ export function CoursesPage({
     setMobileMenuOpen,
     mobilePaletteMenu,
     setMobilePaletteMenu,
-    setMobileBottomNavHidden,
     mobileBottomNavRef,
     sidebarResizeRef,
   });
@@ -1026,7 +1023,6 @@ export function CoursesPage({
     wishlisted,
     courseMenu,
     setCourseMenu,
-    mobileBottomNavHidden,
     setNotice,
     isFullscreen,
     authUserFetched,
@@ -1377,7 +1373,6 @@ export function CoursesPage({
         renderPageContent={renderPageContent}
         routeContentHeld={routeContentHeld}
         compactNavigation={compactNavigation}
-        mobileBottomNavHidden={mobileBottomNavHidden}
       />
 
       <FloatingScrollbar
@@ -1387,15 +1382,14 @@ export function CoursesPage({
           renderMain ? ".learning-workspace__lesson-column" : undefined
         }
         enableHorizontalDrag={Boolean(renderMain)}
+        wideOnly
       />
 
       {compactNavigation && !mobileSidebarNavigationActive && (
         <MobileBottomNavigation
           unreadChatCount={unreadChatCount}
           mobileBottomNavRef={mobileBottomNavRef}
-          mobileBottomNavHidden={mobileBottomNavHidden}
           effectiveRole={effectiveRole}
-          setMobileBottomNavHidden={setMobileBottomNavHidden}
           mobileNavigation={mobileNavigation}
           isNavigationItemActive={isNavigationItemActive}
           sidebarPreferences={sidebarPreferences}

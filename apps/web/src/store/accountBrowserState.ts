@@ -1,6 +1,7 @@
 import { forgetChatCache } from "../lib/chatCacheDb";
 import { forgetChatMediaCache } from "../lib/chatMediaCacheForget";
 import { forgetChatDrafts } from "./chatDrafts.store";
+import { forgetChatMediaEdits } from "./chatMediaEdits.store";
 import { forgetSessionTabs } from "../routing/tabSessionState";
 
 /**
@@ -85,12 +86,6 @@ export const LESSON_DISCUSSIONS_SESSION_KEY_PREFIX =
  */
 export const LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX = "veolms-learner-home:";
 /**
- * The dashboard as it was last drawn, and its numbers as last fetched, for
- * the next load (see `home/creator/dashboardSnapshot.ts`).
- */
-export const DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX = "veolms-dashboard-page:";
-export const DASHBOARD_SUMMARY_SESSION_KEY_PREFIX = "veolms-dashboard-numbers:";
-/**
  * What the sidebar's profile button last showed under the name (the handle,
  * or the role with its icon), for the next load's first paint (see
  * `shell/profileHintEarlyState.ts`).
@@ -98,10 +93,26 @@ export const DASHBOARD_SUMMARY_SESSION_KEY_PREFIX = "veolms-dashboard-numbers:";
 export const PROFILE_CHIP_SESSION_KEY = "veolms-profile-chip";
 
 /**
- * The entries above as kept on this device between openings (local storage,
- * `<prefix><session-storage key>`, see `accountDeviceCopy.ts`).
+ * Copies of the entries above that "the app opens as it was left" kept on
+ * the device between openings (local storage, `<prefix><session-storage
+ * key>`). It put them back in a new tab before the session was checked, so
+ * on a shared browser the next person saw the last one’s account after
+ * that session had ended. Removed; copies left in a browser are deleted on
+ * the next page load (`forgetDeviceCopies`) and with the session.
  */
 export const DEVICE_COPY_KEY_PREFIX = "veolms-device:";
+
+/** Deletes the device copies a browser may still hold (see above). */
+export function forgetDeviceCopies(): void {
+  if (typeof window === "undefined") return;
+  try {
+    removeMatchingKeys(window.localStorage, (key) =>
+      key.startsWith(DEVICE_COPY_KEY_PREFIX),
+    );
+  } catch {
+    // Local storage can be unavailable in privacy-restricted contexts.
+  }
+}
 
 /**
  * Session-storage keys forgotten with the session, besides the remembered
@@ -123,8 +134,6 @@ export function isAccountSessionStorageKey(key: string): boolean {
     key.startsWith(LESSON_DISCUSSION_COUNTS_SESSION_KEY_PREFIX) ||
     key.startsWith(LESSON_DISCUSSIONS_SESSION_KEY_PREFIX) ||
     key.startsWith(LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX) ||
-    key.startsWith(DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX) ||
-    key.startsWith(DASHBOARD_SUMMARY_SESSION_KEY_PREFIX) ||
     key.startsWith(PLAYBACK_BOOTSTRAP_SESSION_KEY_PREFIX) ||
     key === PROFILE_CHIP_SESSION_KEY ||
     /^veolms-learning-.+-curriculum-search(-open)?$/.test(key)
@@ -132,8 +141,8 @@ export function isAccountSessionStorageKey(key: string): boolean {
 }
 
 /**
- * Local-storage keys forgotten with the session: what is kept of the account
- * between openings, and, also on the next page load
+ * Local-storage keys forgotten with the session: device copies left by "the
+ * app opens as it was left", and, also on the next page load
  * (`forgetLegacyLearningProgress`), the per-course progress map the player
  * used to write (`veolms-learning-<course>-progress`). Nothing writes or
  * reads it any more. It carried no account and was never lowered, and the
@@ -216,6 +225,7 @@ export function forgetAccountBrowserState(): void {
   forgetChatCache();
   forgetChatMediaCache();
   forgetChatDrafts();
+  forgetChatMediaEdits();
   try {
     removeMatchingKeys(window.sessionStorage, isAccountSessionStorageKey);
   } catch {

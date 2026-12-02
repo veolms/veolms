@@ -324,3 +324,46 @@ test("Enter with the caret outside the query keeps later text", async ({
   await expect(box).toHaveValue("Hi @smith please review");
   await expect(memberSuggestions).toHaveCount(0);
 });
+
+test("a sent message shows only a picked member as a mention; an @name typed by hand stays plain text", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { box, learners } = await openGroupChat(page, request, academy, [
+    "JohnSmith",
+  ]);
+  const john = learners[0]!;
+
+  // Nobody in the group is called ProCodrr.
+  await box.fill("Dear @ProCodrr Sir, hello ");
+  await box.pressSequentially("@smith john", { delay: 10 });
+  await expect(
+    page.getByRole("button", { name: `@${john.displayName}`, exact: true }),
+  ).toBeVisible();
+  await box.press("Enter");
+  await expect(box).toHaveValue(
+    `Dear @ProCodrr Sir, hello @${john.displayName} `,
+  );
+  await box.press("Enter");
+
+  const log = page.getByRole("log", { name: "Messages" });
+  await expect(log.getByText(/Dear @ProCodrr Sir, hello/u)).toBeVisible();
+  await expect(log.getByRole("button", { name: /ProCodrr/u })).toHaveCount(0);
+
+  const mention = log.getByRole("button", {
+    name: `@${john.displayName}`,
+    exact: true,
+  });
+  await expect(mention).toBeVisible();
+  await mention.click();
+  await expect(
+    page.getByRole("dialog", { name: john.displayName }),
+  ).toBeVisible();
+
+  // Still so once the page is opened again (the names come from the server).
+  await page.reload();
+  await expect(log.getByText(/Dear @ProCodrr Sir, hello/u)).toBeVisible();
+  await expect(log.getByRole("button", { name: /ProCodrr/u })).toHaveCount(0);
+  await expect(mention).toBeVisible();
+});

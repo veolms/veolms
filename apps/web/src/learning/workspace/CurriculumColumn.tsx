@@ -152,7 +152,7 @@ export function CurriculumColumn({
       card={false}
     >
       <div
-        className={`learning-workspace__curriculum-column ${curriculumCollapsed ? "is-collapsed" : ""}`}
+        className={`learning-workspace__curriculum-column ${curriculumCollapsed ? "is-collapsed" : "is-shown"}`}
         data-split-frame-card=""
         data-lesson-theme={lessonTheme}
       >

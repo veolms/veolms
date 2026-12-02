@@ -1,3 +1,4 @@
+import { useMobileBottomNavHidden } from "../../shell/mobileBottomNavHidden";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -6,7 +7,6 @@ import type { CourseWizardStepId } from "./wizardSteps";
 export interface CourseEditorMobileStepStatusProps {
   activeStep: CourseWizardStepId;
   basicsOverallStatus: "saving" | "failed" | "saved" | null;
-  bottomNavHidden: boolean;
   curriculumOverallStatus: "saving" | "failed" | "saved" | null;
   accessRulesOverallStatus: "saving" | "failed" | "saved" | null;
   pricingOverallStatus: "saving" | "failed" | "saved" | null;
@@ -17,13 +17,13 @@ export interface CourseEditorMobileStepStatusProps {
 export function CourseEditorMobileStepStatus({
   activeStep,
   basicsOverallStatus,
-  bottomNavHidden,
   curriculumOverallStatus,
   accessRulesOverallStatus,
   pricingOverallStatus,
   extrasOverallStatus,
   publishOverallStatus,
 }: CourseEditorMobileStepStatusProps) {
+  const bottomNavHidden = useMobileBottomNavHidden();
   // prettier-ignore
   return (
     <>

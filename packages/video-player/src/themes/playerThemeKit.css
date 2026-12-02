@@ -675,7 +675,7 @@
    buttons (Chapters, or the chapter now playing) fade out from under it
    meanwhile, in every theme, YouTube's too. */
 .video-shell:has(
-    > [data-video-player-menu-panel]:not([data-video-player-mobile-sheet])
+    > [data-video-player-menu-panel][data-video-player-menu-popover]
   )
   [data-player-fullscreen-swipe-top-zone]:has(
     [data-player-control-hit-area="chapters"]

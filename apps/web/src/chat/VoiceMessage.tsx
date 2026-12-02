@@ -2,6 +2,7 @@ import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { useEffect, useRef, useState } from "react";
 
+import { whenNear } from "../lib/whenNear";
 import { cn } from "../lib/utils";
 import { chatService } from "../services/chat";
 import {
@@ -126,8 +127,19 @@ export function VoiceMessage({
 }) {
   const [decoded, setDecoded] = useState<number[] | null>(null);
   const blank = isBlankWaveform(waveform);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  // Nothing of it is asked for until it comes near the screen: a chat's
+  // voice messages far up its list each opened their file as it opened.
+  const [near, setNear] = useState(false);
+  useEffect(
+    () =>
+      rootRef.current
+        ? whenNear(rootRef.current, () => setNear(true))
+        : undefined,
+    [],
+  );
   useEffect(() => {
-    if (!blank || !readBlob) return;
+    if (!near || !blank || !readBlob) return;
     let cancelled = false;
     void waveformFromFile(src, readBlob).then((bars) => {
       if (!cancelled && bars) setDecoded(bars);
@@ -135,7 +147,7 @@ export function VoiceMessage({
     return () => {
       cancelled = true;
     };
-  }, [blank, readBlob, src]);
+  }, [blank, near, readBlob, src]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // A CDN link that stopped working is read through the API instead.
   const [fallback, setFallback] = useState<{ for: string; url: string }>();
@@ -144,7 +156,6 @@ export function VoiceMessage({
   const [progress, setProgress] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const { voiceSpeed: speed } = useChatPrefs();
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const speedRef = useRef<VoiceSpeed>(speed);
   speedRef.current = speed;
   const [duration, setDuration] = useState((durationMs ?? 0) / 1000);
@@ -276,7 +287,7 @@ export function VoiceMessage({
       <audio
         ref={audioRef}
         src={audioSrc}
-        preload="metadata"
+        preload={near ? "metadata" : "none"}
         onError={() => {
           if (fallback?.for === src) return;
           const url = chatService.fileFallbackUrl(src);

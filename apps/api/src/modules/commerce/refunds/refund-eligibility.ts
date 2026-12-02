@@ -94,6 +94,14 @@ export interface RefundEligibilityInput {
    */
   quizzesAttempted?: number;
   quizzesTotal?: number;
+  /**
+   * Each paid line of the order on its own, judged by the same limits: a
+   * course watched past them is not refunded because the order also holds
+   * something long and unwatched. The totals above are then those of the
+   * paid lines together.
+   */
+  lines?: ReadonlyArray<{ watchedSeconds: number; courseSeconds: number }>;
+  quizPasses?: ReadonlyArray<{ attempted: number; total: number }>;
 }
 
 export interface RefundEligibility {
@@ -123,6 +131,8 @@ export function evaluateRefundEligibility({
   creditedToUpgrade = false,
   quizzesAttempted = 0,
   quizzesTotal = 0,
+  lines = [],
+  quizPasses = [],
 }: RefundEligibilityInput): RefundEligibility {
   const reasons: RefundIneligibleReason[] = [];
 
@@ -130,22 +140,32 @@ export function evaluateRefundEligibility({
   if (creditedToUpgrade)
     return { eligible: false, reasons: ["credited_to_upgrade"] };
 
-  if (courseSeconds > 0) {
-    const shareLimit = courseSeconds * REFUND_WATCH_SHARE;
+  const watchReason = (
+    watched: number,
+    total: number,
+  ): RefundIneligibleReason | null => {
+    if (total <= 0) return null;
+    const shareLimit = total * REFUND_WATCH_SHARE;
     const hoursLimit = REFUND_WATCH_HOURS * 3600;
     // The lower limit is the one that applies, and the one the learner is
     // told about. Where both are the same, the share is the simpler to read.
-    if (watchedSeconds > Math.min(shareLimit, hoursLimit)) {
-      reasons.push(
-        shareLimit <= hoursLimit ? "watched_share" : "watched_hours",
-      );
-    }
-  }
+    if (watched <= Math.min(shareLimit, hoursLimit)) return null;
+    return shareLimit <= hoursLimit ? "watched_share" : "watched_hours";
+  };
+  const watched =
+    watchReason(watchedSeconds, courseSeconds) ??
+    lines
+      .map((line) => watchReason(line.watchedSeconds, line.courseSeconds))
+      .find((reason) => reason !== null) ??
+    null;
+  if (watched) reasons.push(watched);
 
   // The same 10%, counted in quizzes: a quiz pass has no video to watch.
+  const tooManyQuizzes = (attempted: number, total: number) =>
+    total > 0 && attempted > total * REFUND_WATCH_SHARE;
   if (
-    quizzesTotal > 0 &&
-    quizzesAttempted > quizzesTotal * REFUND_WATCH_SHARE
+    tooManyQuizzes(quizzesAttempted, quizzesTotal) ||
+    quizPasses.some((pass) => tooManyQuizzes(pass.attempted, pass.total))
   ) {
     reasons.push("quizzes_attempted");
   }

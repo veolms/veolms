@@ -384,6 +384,10 @@ export function CourseActionMenu({
           aria-label={ariaLabel}
           aria-haspopup="menu"
           aria-expanded={open}
+          // For a `:has()` of what stands around it (DiscussionWorkspaceRow):
+          // with `aria-expanded` in one, every menu and section of the app
+          // that opened had the whole page restyled.
+          data-course-menu-open={open || undefined}
           onPointerDown={(event) => {
             if (event.button === 0) {
               menuPointerInteractionRef.current = true;

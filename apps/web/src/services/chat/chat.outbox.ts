@@ -15,6 +15,7 @@ import { chatKeys } from "./chat.keys";
 import { chatService } from "./chat.service";
 import { getChatPrefs } from "../../store/chatPrefs.store";
 import type { SendQuality } from "../../chat/mediaQuality";
+import type { ImageEdits, Size, VideoEdits } from "@veolms/image-editor";
 import { sentPop } from "./chat.sounds";
 
 /**
@@ -45,6 +46,12 @@ export interface OutgoingFile {
   prepared?: boolean;
   /** 0–1 while the copy to send is being made (a video takes a while). */
   preparing?: number;
+  /** What was done to a photo before sending; drawn over the original. */
+  edits?: ImageEdits;
+  /** The original's size, when `width` and `height` are the edited one's. */
+  source?: Size;
+  /** A video's trim, and whether its sound is sent. */
+  videoEdits?: VideoEdits;
 }
 
 export interface OutgoingMessage {
@@ -66,6 +73,8 @@ export interface OutgoingMessage {
     roomName?: string | null;
   } | null;
   mentions: string[];
+  /** Their names, to show the mentions while it is on its way. */
+  mentioned?: { id: string; name: string }[];
   mentionAll: boolean;
   files: OutgoingFile[];
   /** How photos, videos and audio go: smaller (Standard) or HD. */
@@ -86,7 +95,19 @@ const running = new Set<string>();
 let snapshot = new Map<string, OutgoingMessage[]>();
 
 function publish() {
-  snapshot = new Map([...outbox].map(([roomId, list]) => [roomId, [...list]]));
+  const before = snapshot;
+  snapshot = new Map(
+    [...outbox].map(([roomId, list]) => {
+      const kept = before.get(roomId);
+      return [
+        roomId,
+        kept?.length === list.length &&
+        kept.every((message, index) => message === list[index])
+          ? kept
+          : [...list],
+      ];
+    }),
+  );
   for (const listener of listeners) listener();
 }
 
@@ -132,6 +153,32 @@ function remove(roomId: string, clientId: string) {
   publish();
 }
 
+/**
+ * The edited copy of a photo or video. When it can't be made the message
+ * fails (and can be retried): the original never goes in its place, as it
+ * would show what was blurred, covered or cut away.
+ */
+async function editedCopy(
+  file: OutgoingFile,
+  quality: SendQuality,
+  onProgress: (fraction: number) => void,
+) {
+  try {
+    const { prepareEdited } = await import("../../chat/media-editor");
+    return await prepareEdited(file, quality, onProgress);
+  } catch (error) {
+    if (
+      error instanceof DOMException &&
+      (error.name === "NotReadableError" || error.name === "NotFoundError")
+    ) {
+      throw error;
+    }
+    throw new Error(
+      `Not sent: your edits to ${file.name} couldn’t be applied. Tap Retry.`,
+    );
+  }
+}
+
 async function uploadFile(
   roomId: string,
   message: OutgoingMessage,
@@ -141,17 +188,21 @@ async function uploadFile(
   if (!file.prepared) {
     // The copy to send: a smaller one in Standard (made here, in the
     // browser), or the original. Kept, so a retry doesn't make it again.
-    const { prepareForSending } = await import("../../chat/mediaQuality");
+    const quality = message.quality ?? "standard";
+    const onProgress = (fraction: number) => {
+      file.preparing = fraction;
+      update(roomId, message.clientId, { files: [...message.files] });
+    };
     file.original ??= file.file;
-    const ready = await prepareForSending(
-      file,
-      message.quality ?? "standard",
-      (fraction) => {
-        file.preparing = fraction;
-        update(roomId, message.clientId, { files: [...message.files] });
-      },
-    ).catch(() => null);
-    if (ready) Object.assign(file, ready);
+    if (file.edits || file.videoEdits) {
+      Object.assign(file, await editedCopy(file, quality, onProgress));
+    } else {
+      const { prepareForSending } = await import("../../chat/mediaQuality");
+      const ready = await prepareForSending(file, quality, onProgress).catch(
+        () => null,
+      );
+      if (ready) Object.assign(file, ready);
+    }
     file.prepared = true;
     file.preparing = undefined;
     update(roomId, message.clientId, { files: [...message.files] });
