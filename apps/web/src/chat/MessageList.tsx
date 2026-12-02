@@ -35,6 +35,15 @@ export interface MessageFocus {
 
 /** A scroll this soon after the reader's touch, wheel or key is theirs. */
 const READER_SCROLL_MS = 3_000;
+
+/**
+ * WhatsApp Web's date pill (measured 2 Dec 2026, dark): 12px semibold in
+ * sentence case, 4px by 12px, 6px corners, text at 60%, on a colour half
+ * way between the chat and an incoming bubble (white by day), with a
+ * hairline shadow. The same pill stands between days and floats at the top.
+ */
+const DAY_PILL =
+  "rounded-md bg-[color-mix(in_srgb,var(--chat-in)_50%,var(--chat-bg))] px-3 py-1 text-[0.75rem] leading-4 font-semibold text-[color-mix(in_srgb,var(--text)_60%,transparent)] shadow-[0_0_1px_1px_rgb(0_0_0/0.06),0_1px_0_rgb(0_0_0/0.05)] [:root[data-theme=light]_&]:bg-(--chat-in)";
 /**
  * Where each chat was left this visit: the message at the top of the view
  * and how far down it sat, or the bottom. Coming back to the chat (from a
@@ -231,7 +240,8 @@ export function MessageList({
   const held = () =>
     anchorRef.current !== null && anchorRef.current !== "bottom";
   const contentRef = useRef<HTMLDivElement>(null);
-  const dayChip = useFloatingDayChip(scrollRef, contentRef);
+  const floatingDayRef = useRef<HTMLDivElement>(null);
+  const dayChip = useFloatingDayChip(scrollRef, contentRef, floatingDayRef);
   const [showJump, setShowJump] = useState(false);
   /** After following a reply to its quote: the message to come back to. */
   const [returnSeq, setReturnSeq] = useState<number | null>(null);
@@ -334,10 +344,12 @@ export function MessageList({
       box.scrollTop = box.scrollHeight;
     }
     readIfInView();
+    // WhatsApp shows the date at the top as the chat opens, then hides it.
+    dayChip.show();
   }, [thread.messages.length, unreadCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The date held at the top hides until the reader scrolls (placed again
-  // when days are added, after the view is positioned, before paint).
+  // The date at the top follows the days as they are added (after the
+  // view is positioned, before paint).
   const placeDayChips = dayChip.place;
   useLayoutEffect(() => {
     placeDayChips();
@@ -576,8 +588,7 @@ export function MessageList({
   }
 
   const rows = [...thread.messages, ...pending.map((p) => p.message)];
-  // One block per day: a date label is sticky inside its own day only, so
-  // the next day's label pushes it away instead of piling on top of it.
+  // One block per day, opened by its date.
   const days: Array<{ key: string; label: string; start: number }> = [];
   rows.forEach((message, index) => {
     const previous = rows[index - 1];
@@ -604,6 +615,21 @@ export function MessageList({
         aria-relevant="additions"
         aria-label="Messages"
       >
+        {/* The date floating at the top (useFloatingDayChip writes its
+            text): held at the list's top edge (past its padding), taking no room, and
+            centred over the messages as the separators are. WhatsApp's
+            motion: in 0.5 s from 130% above, out 0.3 s the same way. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none sticky -top-3 z-20 -mt-3 h-0"
+        >
+          <div
+            ref={floatingDayRef}
+            className="flex -translate-y-[130%] justify-center pt-2 opacity-0 transition-[opacity,translate] duration-300 ease-[cubic-bezier(0.69,0,0.79,0.14)] data-shown:translate-y-0 data-shown:opacity-100 data-shown:duration-500 data-shown:ease-[cubic-bezier(0.1,0.82,0.25,1)] motion-reduce:translate-y-0 motion-reduce:transition-opacity"
+          >
+            <span className={DAY_PILL} />
+          </div>
+        </div>
         {thread.hasMoreBefore ? (
           <div className="flex justify-center py-3">
             {loadingOlder ? <LoadingSpinnerIcon /> : null}
@@ -634,13 +660,8 @@ export function MessageList({
         <div ref={contentRef}>
           {days.map((day, dayIndex) => (
             <section key={day.key} aria-label={day.label}>
-              <div
-                data-day-chip
-                className="sticky top-1 z-10 my-2 flex justify-center transition-opacity duration-300 data-hidden:pointer-events-none data-hidden:opacity-0 motion-reduce:transition-none"
-              >
-                <span className="rounded-lg bg-(--chat-in) px-3 py-1 text-[0.72rem] font-semibold tracking-wide text-(--text-secondary) uppercase shadow-sm">
-                  {day.label}
-                </span>
+              <div data-day-chip className="mt-3 mb-0.5 flex justify-center">
+                <span className={DAY_PILL}>{day.label}</span>
               </div>
               {rows
                 .slice(day.start, days[dayIndex + 1]?.start ?? rows.length)
