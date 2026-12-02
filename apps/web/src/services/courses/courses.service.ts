@@ -1,3 +1,4 @@
+import { coursePublicCurriculumSchema } from "@veolms/contracts";
 import { api } from "../../lib/api-client";
 import { staticCurriculumUrl } from "../../courses/staticCurriculum";
 import type { HeroVideoPlayback, VideoPlaybackToken } from "@veolms/contracts";
@@ -140,12 +141,7 @@ export const coursesService = {
     courseSlug: string,
     version: string | null,
   ): Promise<CoursePublicCurriculum | null> => {
-    // The schema is fetched beside the file, not with the app: imported at
-    // the top it built every course schema as any page started.
-    const [response, { coursePublicCurriculumSchema }] = await Promise.all([
-      fetch(staticCurriculumUrl(courseSlug, version)),
-      import("@veolms/contracts/course/course-access"),
-    ]);
+    const response = await fetch(staticCurriculumUrl(courseSlug, version));
     if (!response.ok) return null;
     const parsed = coursePublicCurriculumSchema.safeParse(
       await response.json().catch(() => null),

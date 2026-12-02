@@ -1,4 +1,4 @@
-import { otpSendRequestSchema } from "@veolms/contracts/auth/otp";
+import { otpSendRequestSchema } from "@veolms/contracts/auth/user";
 
 export type IdentifierMethod = "email" | "mobile";
 

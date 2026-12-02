@@ -1,4 +1,4 @@
-import { otpVerifyRequestSchema } from "@veolms/contracts/auth/otp";
+import { otpVerifyRequestSchema } from "@veolms/contracts/auth/user";
 import {
   DEFAULT_COUNTRY_ID,
   findCountry,
