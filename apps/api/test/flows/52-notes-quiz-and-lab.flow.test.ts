@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { grantPlatformRole } from "@veolms/database";
 import type {
   NoteQuiz,
   NoteQuizCheckResponse,
@@ -15,6 +16,7 @@ import type {
   QuizResult,
 } from "@veolms/contracts";
 
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import {
   signedInAdmin,
   signedUpLearner,
@@ -463,6 +465,305 @@ await test("option feedback saved by staff comes back in the authoring view and 
   assert.deepEqual(answer.pickedOptionFeedback, [
     { optionId: wrong.id, text: WRONG_REASON },
   ]);
+});
+
+// ---- Publish checks and the staff link routes ----
+
+interface LinkOptions {
+  quizzes: { quizId: string; title: string; questionCount: number }[];
+  labs: {
+    assignmentId: string;
+    title: string;
+    kind: string;
+    estimatedMinutes: number | null;
+  }[];
+}
+interface Links {
+  quizzes: {
+    quizId: string;
+    title: string | null;
+    questionCount: number | null;
+    problem: string | null;
+    canOpenInBuilder: boolean;
+  }[];
+  labs: {
+    assignmentId: string;
+    title: string | null;
+    kind: string | null;
+    problem: string | null;
+  }[];
+}
+
+const SUM_LAB = {
+  statement: "Write `sum(a, b)`.",
+  starterFiles: [{ path: "index.js", content: "function sum(a, b) {\n}\n" }],
+  solutionFiles: [
+    {
+      path: "index.js",
+      content: "function sum(a, b) {\n  return a + b;\n}\n",
+    },
+  ],
+  entry: { file: "index.js", name: "sum" },
+  tests: {
+    format: "cases",
+    cases: [
+      {
+        id: "t1",
+        name: "Adds",
+        args: [2, 3],
+        expected: 5,
+        compare: "deepEqual",
+        hidden: false,
+      },
+    ],
+  },
+};
+
+/** A lab on a lesson of the course; published unless `draft`. Returns its assignment id. */
+async function makeLab(
+  course: FlowCourse,
+  lessonIndex: number,
+  options: { draft?: boolean; title?: string } = {},
+) {
+  const lessonId = course.lessons[lessonIndex]!.id;
+  const created = ok(
+    await admin.post<{ id: string }>(
+      `/v1/courses/${course.id}/coding-exercises`,
+      {
+        lessonId,
+        title: options.title ?? "Add two numbers",
+        kind: "function",
+      },
+    ),
+    201,
+  );
+  if (!options.draft) {
+    const written = ok(
+      await admin.patch<{ editable: { suiteHash: string } }>(
+        `/v1/coding-exercises/${created.id}`,
+        SUM_LAB,
+      ),
+    );
+    ok(
+      await admin.post(`/v1/coding-exercises/${created.id}/publish`, {
+        suiteHash: written.editable.suiteHash,
+        solutionPassed: true,
+        starterFailed: true,
+      }),
+    );
+  }
+  const list = ok(
+    await admin.get<{ items: { assignmentId: string }[] }>(
+      `/v1/courses/${course.id}/lessons/${lessonId}/practice`,
+    ),
+  );
+  return list.items[list.items.length - 1]!.assignmentId;
+}
+
+function putBlocks(
+  course: FlowCourse,
+  blocks: unknown[],
+  client: FlowClient = admin,
+  index = 0,
+) {
+  return client.request("PUT", `${notesPath(course, index)}/draft`, {
+    doc: { schemaVersion: 1, blocks },
+  });
+}
+
+async function shortAnswerQuiz() {
+  const created = ok(
+    await admin.post<Quiz>("/v1/quizzes/complete", {
+      title: "Short answer quiz",
+      questions: [
+        {
+          questionType: "short_answer",
+          prompt: "Say why.",
+          points: 1,
+          options: [],
+        },
+      ],
+    }),
+    201,
+  );
+  return await publishQuiz(created.id);
+}
+
+async function gradedQuiz(course: FlowCourse) {
+  const made = await noteQuiz("Graded quiz");
+  ok(
+    await admin.post(
+      `/v1/courses/${course.id}/lessons/${course.lessons[1]!.id}/quiz-assignment`,
+      { quizVersionId: made.versionId, feedbackMode: "after_submit" },
+    ),
+    201,
+  );
+  return made.quiz;
+}
+
+type Issues = { error?: { issues?: { path: string; message: string }[] } };
+
+await test("publish refuses a graded quiz, a short-answer quiz and another lesson's lab", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }, {}] });
+  const graded = await gradedQuiz(course);
+  const shortAnswer = (await shortAnswerQuiz()).quiz;
+  const otherLab = await makeLab(course, 1);
+  ok(
+    await putBlocks(course, [
+      { type: "quiz", quizId: graded.id },
+      { type: "quiz", quizId: shortAnswer.id },
+      { type: "lab", assignmentId: otherLab },
+    ]),
+  );
+  const refused = await admin.post(`${notesPath(course)}/publish`, {});
+  failsWith(refused, 400, "NOTE_LINK_INVALID");
+  assert.deepEqual((refused.body as Issues).error?.issues, [
+    { path: "/blocks/0", message: "graded" },
+    { path: "/blocks/1", message: "short_answer" },
+    { path: "/blocks/2", message: "other_lesson" },
+  ]);
+});
+
+await test("publish refuses the same lab twice with duplicate", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const lab = await makeLab(course, 0);
+  const { quiz } = await noteQuiz("Twice quiz");
+  ok(
+    await putBlocks(course, [
+      { type: "lab", assignmentId: lab },
+      { type: "quiz", quizId: quiz.id },
+      { type: "lab", assignmentId: lab },
+      { type: "quiz", quizId: quiz.id },
+    ]),
+  );
+  const refused = await admin.post(`${notesPath(course)}/publish`, {});
+  failsWith(refused, 400, "NOTE_LINK_INVALID");
+  assert.deepEqual((refused.body as Issues).error?.issues, [
+    { path: "/blocks/2", message: "duplicate" },
+    { path: "/blocks/3", message: "duplicate" },
+  ]);
+});
+
+await test("a draft may point at an unpublished quiz; publish then refuses it as unpublished", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const draftQuiz = ok(
+    await admin.post<Quiz>("/v1/quizzes/complete", {
+      title: "Not yet",
+      questions: [
+        {
+          questionType: "true_false",
+          prompt: "Sky is blue.",
+          points: 1,
+          options: [
+            { text: "True", isCorrect: true },
+            { text: "False", isCorrect: false },
+          ],
+        },
+      ],
+    }),
+    201,
+  );
+  const draftLab = await makeLab(course, 0, { draft: true });
+  ok(
+    await putBlocks(course, [
+      { type: "quiz", quizId: draftQuiz.id },
+      { type: "lab", assignmentId: draftLab },
+    ]),
+  );
+  const refused = await admin.post(`${notesPath(course)}/publish`, {});
+  failsWith(refused, 400, "NOTE_LINK_INVALID");
+  assert.deepEqual((refused.body as Issues).error?.issues, [
+    { path: "/blocks/0", message: "unpublished" },
+    { path: "/blocks/1", message: "unpublished" },
+  ]);
+  ok(await putBlocks(course, []));
+  ok(await admin.post(`${notesPath(course)}/publish`, {}));
+});
+
+await test("a course editor who did not make the quiz sees it in link-options and links", async () => {
+  const account = await signedUpLearner(flow, "notelinkeditor");
+  await grantPlatformRole(flow.database, {
+    userId: account.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const editor = flow.visitor();
+  ok(await editor.signIn(account.learner.email));
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: account.userId })
+    .where("id", "=", course.id)
+    .execute();
+  const { quiz } = await noteQuiz("Made by admin");
+  const lab = await makeLab(course, 0);
+
+  const query = `quizIds=${quiz.id}&assignmentIds=${lab}`;
+  const options = ok(
+    await editor.get<LinkOptions>(`${notesPath(course)}/link-options`),
+  );
+  assert.deepEqual(
+    options.quizzes.find((row) => row.quizId === quiz.id),
+    { quizId: quiz.id, title: "Made by admin", questionCount: 3 },
+  );
+  const theirs = ok(
+    await editor.get<Links>(`${notesPath(course)}/links?${query}`),
+  );
+  assert.equal(theirs.quizzes[0]!.title, "Made by admin");
+  assert.equal(theirs.quizzes[0]!.questionCount, 3);
+  assert.equal(theirs.quizzes[0]!.problem, null);
+  assert.equal(theirs.quizzes[0]!.canOpenInBuilder, false);
+  assert.equal(theirs.labs[0]!.problem, null);
+  assert.equal(theirs.labs[0]!.kind, "function");
+
+  const mine = ok(
+    await admin.get<Links>(`${notesPath(course)}/links?${query}`),
+  );
+  assert.equal(mine.quizzes[0]!.canOpenInBuilder, true);
+});
+
+await test("links names a problem per id, and a repeated id is a duplicate", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }, {}] });
+  const graded = await gradedQuiz(course);
+  const { quiz } = await noteQuiz("Fine quiz");
+  const missing = crypto.randomUUID();
+  const links = ok(
+    await admin.get<Links>(
+      `${notesPath(course)}/links?quizIds=${graded.id},${quiz.id},${quiz.id},${missing}&assignmentIds=${missing}`,
+    ),
+  );
+  assert.deepEqual(
+    links.quizzes.map((row) => row.problem),
+    ["graded", null, "duplicate", "deleted"],
+  );
+  assert.equal(links.quizzes[3]!.title, null);
+  assert.deepEqual(links.labs, [
+    { assignmentId: missing, title: null, kind: null, problem: "deleted" },
+  ]);
+  const tooMany = Array.from({ length: 11 }, () => crypto.randomUUID());
+  failsWith(
+    await admin.get(`${notesPath(course)}/links?quizIds=${tooMany.join(",")}`),
+    400,
+  );
+});
+
+await test("link-options lists this lesson's published labs only", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }, {}] });
+  const here = await makeLab(course, 0, { title: "Here" });
+  await makeLab(course, 0, { title: "Unpublished here", draft: true });
+  await makeLab(course, 1, { title: "Elsewhere" });
+  const options = ok(
+    await admin.get<LinkOptions>(`${notesPath(course)}/link-options`),
+  );
+  assert.deepEqual(
+    options.labs.map((lab) => [lab.assignmentId, lab.title, lab.kind]),
+    [[here, "Here", "function"]],
+  );
+});
+
+await test("a learner gets 403 on link-options and links", async () => {
+  const { course, learner } = await courseWithLearner();
+  failsWith(await learner.get(`${notesPath(course)}/link-options`), 403);
+  failsWith(await learner.get(`${notesPath(course)}/links`), 403);
 });
 
 await flow.close();

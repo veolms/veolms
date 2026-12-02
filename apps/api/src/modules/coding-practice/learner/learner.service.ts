@@ -54,6 +54,56 @@ const publishedVersions = createCache<{
   maxBytes: 16 * 1024 * 1024,
 });
 
+/**
+ * Why a lab cannot sit in a lesson's note, or null when it can. Answers for
+ * the notes feature so it never reads coding tables itself.
+ */
+export async function noteLabProblem(
+  db: DatabaseExecutor,
+  assignmentId: string,
+  lessonId: string,
+): Promise<"other_lesson" | "unpublished" | "deleted" | null> {
+  const row = await repo.findAssignmentRow(db, assignmentId);
+  if (!row) return "deleted";
+  if (row.lesson_id !== lessonId) return "other_lesson";
+  if (row.exercise_version_id === null) return "unpublished";
+  return null;
+}
+
+/** Title and kind of each lab that exists (a deleted one is left out). */
+export async function noteLabDetails(
+  db: DatabaseExecutor,
+  assignmentIds: readonly string[],
+): Promise<Map<string, { title: string; kind: CodingExerciseKind }>> {
+  const found = new Map<string, { title: string; kind: CodingExerciseKind }>();
+  for (const id of assignmentIds) {
+    const row = await repo.findAssignmentRow(db, id);
+    const exercise = row ? await repo.findExercise(db, row.exercise_id) : null;
+    if (exercise) {
+      found.set(id, {
+        title: exercise.title,
+        kind: exercise.kind as CodingExerciseKind,
+      });
+    }
+  }
+  return found;
+}
+
+/** The lesson's published labs, for the notes editor's picker. */
+export async function listNoteLabs(
+  db: DatabaseExecutor,
+  lessonId: string,
+  userId: string,
+) {
+  const rows = await repo.listLecturePractice(db, lessonId, userId, false);
+  return rows.map((row) => ({
+    assignmentId: row.id,
+    title: row.title,
+    kind: row.kind as CodingExerciseKind,
+    estimatedMinutes: row.estimated_minutes,
+  }));
+}
+
 const SUBMISSION_HISTORY_LIMIT = 20;
 /** Coding seconds the first save of a question may count. */
 const FIRST_ACTIVITY_ALLOWANCE_SECONDS = 120;

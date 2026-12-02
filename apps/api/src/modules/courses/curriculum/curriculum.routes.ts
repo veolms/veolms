@@ -10,6 +10,8 @@ import {
   importNotionImageRequestSchema,
   importNotionImageResponseSchema,
   lessonNoteDraftResponseSchema,
+  noteLinkOptionsSchema,
+  noteLinksSchema,
   lessonResourceSchema,
   lessonContentKindSchema,
   lessonContentsResponseSchema,
@@ -172,7 +174,7 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
             lessonNoteDraftResponseSchema,
           ),
           400: errorResponse(
-            "The saved draft is no longer valid (NOTES_INVALID)",
+            "The saved draft is no longer valid (NOTES_INVALID), or a quiz or lab it links to cannot be shown (NOTE_LINK_INVALID, one issue per block)",
           ),
           403: errorResponse("Forbidden - not permitted"),
           404: errorResponse(
@@ -183,6 +185,51 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
       preHandler: ctx.authorize("lesson.content.update", "lesson"),
     },
     notes.publish,
+  );
+
+  app.get(
+    "/courses/:id/lessons/:lessonId/notes/link-options",
+    {
+      schema: {
+        operationId: "getLessonNoteLinkOptions",
+        tags: ["Course Curriculum"],
+        summary: "Quizzes and labs a lesson's notes can point at",
+        description:
+          "Published quizzes anyone on staff made that no lesson grades, have only choice questions and at most 5 questions; and this lesson's published labs. Never cached.",
+        params: notesParams,
+        response: {
+          200: jsonResponse("What the pickers offer", noteLinkOptionsSchema),
+          403: errorResponse("Forbidden - not permitted"),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.linkOptions,
+  );
+
+  app.get(
+    "/courses/:id/lessons/:lessonId/notes/links",
+    {
+      schema: {
+        operationId: "getLessonNoteLinks",
+        tags: ["Course Curriculum"],
+        summary: "The cards for the quizzes and labs a draft points at",
+        description:
+          "Title, size or kind and a problem (or null) for each id, in the order asked; a repeated id is a duplicate from its second appearance. Ids are comma-separated, at most 10 per list.",
+        params: notesParams,
+        querystring: z.object({
+          quizIds: z.string().max(400).optional(),
+          assignmentIds: z.string().max(400).optional(),
+        }),
+        response: {
+          200: jsonResponse("The cards", noteLinksSchema),
+          400: errorResponse("Too many ids, or one is not an id"),
+          403: errorResponse("Forbidden - not permitted"),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.links,
   );
 
   app.post(

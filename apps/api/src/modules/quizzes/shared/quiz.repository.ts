@@ -1130,3 +1130,15 @@ export async function listOverdueAttempts(
     .limit(limit)
     .execute();
 }
+
+/** Published, live quizzes of the instance, newest first; for the notes picker. */
+export async function listPublishedQuizTitles(database: DatabaseExecutor) {
+  return await database
+    .selectFrom("quizzes")
+    .select(["id", "title"])
+    .where("deleted_at", "is", null)
+    .where("status", "=", "published")
+    .orderBy("updated_at", "desc")
+    .limit(200)
+    .execute();
+}

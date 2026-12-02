@@ -8,6 +8,9 @@ import {
   type LessonMediaLinkResponse,
   type LessonNoteDoc,
   type LessonNoteDraftResponse,
+  type NoteLinkOptions,
+  type NoteLinkProblem,
+  type NoteLinks,
   type ValidationIssue,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
@@ -22,8 +25,18 @@ import {
 import type { Kysely } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
+import {
+  listNoteLabs,
+  noteLabDetails,
+  noteLabProblem,
+} from "../../coding-practice/learner/learner.service.ts";
 import type { AppServices } from "../../../services/index.ts";
 import { createMediaService, inlineLinkOptions } from "../../media/index.ts";
+import {
+  listNoteQuizOptions,
+  noteQuizLinks,
+  noteQuizProblem,
+} from "../../quizzes/index.ts";
 import type { CurriculumService } from "../curriculum/curriculum.service.ts";
 import { getCourseAndVerifyOwner } from "../shared/courses.utils.ts";
 import { importNotionImage } from "./lesson-notes.image-import.ts";
@@ -239,6 +252,41 @@ export function createLessonNotesService({
     });
   }
 
+  /**
+   * Every quiz and lab the note links to must be usable now, and linked
+   * once. One issue per broken block, at the block's path.
+   */
+  async function assertNoteLinks(
+    db: Kysely<Database>,
+    doc: LessonNoteDoc,
+    lessonId: string,
+  ) {
+    const seen = new Set<string>();
+    const issues: ValidationIssue[] = [];
+    for (const ref of noteLinkRefs(doc)) {
+      const key = `${ref.kind}:${ref.id}`;
+      let problem: NoteLinkProblem | null;
+      if (seen.has(key)) {
+        problem = "duplicate";
+      } else {
+        problem =
+          ref.kind === "quiz"
+            ? await noteQuizProblem(db, ref.id)
+            : await noteLabProblem(db, ref.id, lessonId);
+      }
+      seen.add(key);
+      if (problem) issues.push({ path: ref.path, message: problem });
+    }
+    if (issues.length > 0) {
+      throw new AppError(
+        400,
+        "NOTE_LINK_INVALID",
+        "Some quizzes or labs in these notes cannot be shown to learners.",
+        issues,
+      );
+    }
+  }
+
   /** Learners' copy becomes the draft. Clears the course's cached content. */
   async function publish(
     courseId: string,
@@ -260,6 +308,7 @@ export function createLessonNotesService({
       const doc = parseNoteDoc(existing.doc);
       // A picture deleted since the save must not be published as a dead id.
       await assertNoteMedia(trx, doc, existing, null);
+      await assertNoteLinks(trx, doc, lessonId);
       await notesRepo.publishNote(trx, {
         lessonId,
         doc,
@@ -269,6 +318,55 @@ export function createLessonNotesService({
     });
     invalidateCache([cacheTags.course(courseId)]);
     return presentDraft(row!);
+  }
+
+  /** What the editor's pickers offer: usable quizzes and this lesson's labs. */
+  async function linkOptions(
+    courseId: string,
+    lessonId: string,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<NoteLinkOptions> {
+    await ownedLesson(courseId, lessonId, userId, userRoles);
+    return {
+      quizzes: await listNoteQuizOptions(database),
+      labs: await listNoteLabs(database, lessonId, userId),
+    };
+  }
+
+  /** The editor's cards for the ids in the draft, each with its problem. */
+  async function links(
+    courseId: string,
+    lessonId: string,
+    ids: { quizIds: readonly string[]; assignmentIds: readonly string[] },
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<NoteLinks> {
+    await ownedLesson(courseId, lessonId, userId, userRoles);
+    const details = await noteLabDetails(database, ids.assignmentIds);
+    const seen = new Set<string>();
+    const labs: NoteLinks["labs"] = [];
+    for (const assignmentId of ids.assignmentIds) {
+      const duplicate = seen.has(assignmentId);
+      seen.add(assignmentId);
+      const found = details.get(assignmentId);
+      labs.push({
+        assignmentId,
+        title: found?.title ?? null,
+        kind: found?.kind ?? null,
+        problem: duplicate
+          ? "duplicate"
+          : await noteLabProblem(database, assignmentId, lessonId),
+      });
+    }
+    return {
+      quizzes: await noteQuizLinks(
+        database,
+        { id: userId, roles: userRoles ?? [] },
+        ids.quizIds,
+      ),
+      labs,
+    };
   }
 
   /** Removes the notes, draft and published copy. Succeeds when there are none. */
@@ -368,6 +466,8 @@ export function createLessonNotesService({
     getDraft,
     saveDraft,
     publish,
+    linkOptions,
+    links,
     deleteNotes,
     importImage,
     findPublishedNote,

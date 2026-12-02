@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { codingExerciseKindSchema } from "../coding-practice.ts";
+
 /**
  * A quiz placed inside a lesson note. Learners check one question at a time
  * and nothing is stored. The quiz a note shows never carries the answer key:
@@ -43,3 +45,48 @@ export const noteQuizCheckResponseSchema = z.object({
   missedRight: z.boolean(),
 });
 export type NoteQuizCheckResponse = z.infer<typeof noteQuizCheckResponseSchema>;
+
+/**
+ * What staff may put in a note: quizzes a note can use, and this lesson's
+ * published labs.
+ */
+export const noteLinkOptionsSchema = z.object({
+  quizzes: z.array(
+    z.object({
+      quizId: z.uuid(),
+      title: z.string(),
+      questionCount: z.number().int(),
+    }),
+  ),
+  labs: z.array(
+    z.object({
+      assignmentId: z.uuid(),
+      title: z.string(),
+      kind: codingExerciseKindSchema,
+      estimatedMinutes: z.number().int().nullable(),
+    }),
+  ),
+});
+export type NoteLinkOptions = z.infer<typeof noteLinkOptionsSchema>;
+
+/** The editor's cards: one entry per id asked for, in the order asked. */
+export const noteLinksSchema = z.object({
+  quizzes: z.array(
+    z.object({
+      quizId: z.uuid(),
+      title: z.string().nullable(),
+      questionCount: z.number().int().nullable(),
+      problem: noteLinkProblemSchema.nullable(),
+      canOpenInBuilder: z.boolean(),
+    }),
+  ),
+  labs: z.array(
+    z.object({
+      assignmentId: z.uuid(),
+      title: z.string().nullable(),
+      kind: codingExerciseKindSchema.nullable(),
+      problem: noteLinkProblemSchema.nullable(),
+    }),
+  ),
+});
+export type NoteLinks = z.infer<typeof noteLinksSchema>;
