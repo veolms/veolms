@@ -378,7 +378,6 @@ export function startAccountSessionCopies(queryClient: QueryClient) {
     enrollmentKeys.courses(),
     learningGoalKeys.summary(),
     notificationKeys.summary(),
-    dashboardKey,
     learningProgressKeys.resumeContext("").slice(0, -1),
   ]) {
     queryClient.setQueryDefaults(queryKey, { gcTime: Infinity });
