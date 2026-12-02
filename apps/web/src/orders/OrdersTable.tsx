@@ -33,7 +33,7 @@ export interface OrdersTableProps {
   onSelectOrder: (orderId: string) => void;
   exportUrl: string;
   onResetFilters: () => void;
-  loadError: "forbidden" | "failed" | null;
+  loadError: "forbidden" | "rate_limited" | "failed" | null;
   onRetry: () => void;
 }
 
@@ -82,9 +82,16 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
         <h2 className="m-0 text-base font-bold text-(--text)">
           {loadError === "forbidden"
             ? "You don't have access to orders."
-            : "Orders could not be loaded."}
+            : loadError === "rate_limited"
+              ? "Too many requests right now."
+              : "Orders could not be loaded."}
         </h2>
-        {loadError === "failed" && (
+        {loadError === "rate_limited" && (
+          <p className="m-0 mt-1 text-sm text-(--text-secondary)">
+            Please wait a few seconds, then try again.
+          </p>
+        )}
+        {loadError !== "forbidden" && (
           <button
             type="button"
             onClick={onRetry}
