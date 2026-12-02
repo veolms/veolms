@@ -1,3 +1,4 @@
+import { deviceVideoCodec } from "@veolms/video-player/codec-choice";
 import { getLesson, renditionHeight } from "./segmentCacheIndex";
 
 /**
@@ -36,24 +37,35 @@ function lessonKeyOfManifest(manifestUrl: string): string | null {
   }
 }
 
-/** The video rendition with the most segments kept, when it has enough. */
+/**
+ * The video rendition with the most segments kept, when it has enough. A
+ * lesson can hold H.264 and AV1 (`av1/e01/1080` next to `h264/e01/1080`):
+ * the codec this device plays counts first, the other only when none of
+ * the first is kept (a lesson with no AV1 on an AV1 device).
+ */
 async function lookUp(lessonKey: string): Promise<number | null> {
   const lesson = await getLesson(lessonKey);
-  let best: { height: number; count: number } | null = null;
+  const wantAv1 = deviceVideoCodec().choice === "av1";
+  const best: Record<
+    "wanted" | "other",
+    { height: number; count: number } | null
+  > = { wanted: null, other: null };
   for (const [rendition, count] of Object.entries(lesson?.renditions ?? {})) {
     const height = renditionHeight(rendition);
     if (height === null) continue;
     if (count < MIN_CACHED_SEGMENTS) continue;
+    const group = rendition.startsWith("av1/") === wantAv1 ? "wanted" : "other";
+    const known = best[group];
     // On a tie, the taller: it is the one ABR stepped up to.
     if (
-      !best ||
-      count > best.count ||
-      (count === best.count && height > best.height)
+      !known ||
+      count > known.count ||
+      (count === known.count && height > known.height)
     ) {
-      best = { height, count };
+      best[group] = { height, count };
     }
   }
-  return best?.height ?? null;
+  return (best.wanted ?? best.other)?.height ?? null;
 }
 
 /**

@@ -35,6 +35,7 @@ export class VideoEngineError extends Error {
  */
 export interface DecodeRecoveryReport {
   /**
+   * "codec-h264" (AV1 failed: the lesson plays H.264 from here on),
    * "step-down", "stay-lower", "skip", "error-screen", or "fence" (a
    * segment refused ahead of the video: it plays on, and the step down or
    * the skip happens when the video gets there).
