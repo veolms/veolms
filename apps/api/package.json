@@ -13,6 +13,7 @@
     "notifications:process": "node --env-file-if-exists=../../.env src/jobs/notification-worker.ts",
     "notifications:watch": "node --env-file-if-exists=../../.env src/jobs/notification-worker.ts --watch",
     "user:cli": "node --env-file-if-exists=../../.env src/cli/user.ts",
+    "quiz:rescore-written": "node --env-file-if-exists=../../.env src/cli/rescore-written-answers.ts",
     "web-push:keys": "node src/cli/web-push-keys.ts",
     "check:team-permissions": "node --env-file-if-exists=../../.env src/cli/check-team-permissions.ts",
     "check:deployment": "node --env-file-if-exists=../../.env src/cli/check-deployment.ts",

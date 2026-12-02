@@ -18,8 +18,36 @@ import { sql, type Kysely } from "kysely";
  * Existing answers are marked as they were scored: written answers of
  * graded attempts that got points `rule`, other scored answers `key`. The
  * command that re-scores old answers with AI looks for `rule`.
+ *
+ * TypeSafe (Jev) joins the providers a key or custom model may be for.
  */
+const PROVIDER_CHECKS = [
+  ["ai_provider_keys", "ai_provider_keys_provider_valid"],
+  ["ai_custom_models", "ai_custom_models_provider_valid"],
+] as const;
+
+async function allowProviders(
+  database: Kysely<unknown>,
+  providers: readonly string[],
+) {
+  const list = sql.join(providers.map((provider) => sql.lit(provider)));
+  for (const [table, constraint] of PROVIDER_CHECKS) {
+    await sql`
+      alter table ${sql.table(table)}
+        drop constraint if exists ${sql.ref(constraint)},
+        add constraint ${sql.ref(constraint)} check (provider in (${list}))
+    `.execute(database);
+  }
+}
+
 export async function up(database: Kysely<unknown>): Promise<void> {
+  await allowProviders(database, [
+    "anthropic",
+    "openai",
+    "gemini",
+    "xai",
+    "typesafe",
+  ]);
   await sql`
     alter table quiz_attempt_answers
       add column if not exists grade_source text
@@ -63,6 +91,14 @@ export async function up(database: Kysely<unknown>): Promise<void> {
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
+  // A Jev key or custom model would break the old check: they go first.
+  await sql`delete from ai_provider_keys where provider = 'typesafe'`.execute(
+    database,
+  );
+  await sql`delete from ai_custom_models where provider = 'typesafe'`.execute(
+    database,
+  );
+  await allowProviders(database, ["anthropic", "openai", "gemini", "xai"]);
   await sql`drop index if exists quiz_attempts_being_checked_idx`.execute(
     database,
   );
