@@ -267,7 +267,8 @@ export async function gradeLockedAttempt(
       score_percentage: null,
       is_passed: null,
       grading_tries: 0,
-      grading_next_at: null,
+      // Marks the attempt as waiting for the AI; finishing clears it.
+      grading_next_at: now,
       grading_lease_until: null,
     });
     return {

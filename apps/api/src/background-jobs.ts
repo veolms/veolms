@@ -31,6 +31,7 @@ import {
 import { createStorageService } from "./modules/storage/index.ts";
 import { startYoutubeImportWorker } from "./modules/media/youtube-import/youtube-import.worker.ts";
 import { startQuestionJobsWorker } from "./modules/question-ai/question-jobs.worker.ts";
+import { startWrittenGradingWorker } from "./modules/quizzes/grading/written-grading.worker.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
 import { getHeroVideoReadyWatch } from "./modules/home/home-hero-video-ready.ts";
 import {
@@ -152,6 +153,13 @@ export function registerBackgroundJobs(
     logger: app.log,
   });
 
+  // Written quiz answers whose AI scoring did not finish with the submit.
+  const stopWrittenGradingWorker = startWrittenGradingWorker({
+    database,
+    services,
+    logger: app.log,
+  });
+
   // The static home page is built again once the video chosen for its hero
   // has been processed; a restart picks that watch up from the settings.
   const heroVideoReadyWatch = getHeroVideoReadyWatch({
@@ -180,6 +188,7 @@ export function registerBackgroundJobs(
     await stopStorageRecount?.();
     await stopYoutubeImportWorker?.();
     await stopQuestionJobsWorker();
+    await stopWrittenGradingWorker();
     stopHeartbeat?.();
   });
 

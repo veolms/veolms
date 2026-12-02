@@ -386,6 +386,11 @@ export const quizResultSchema = z.strictObject({
   percentage: nonNegativeNumber,
   passed: z.boolean(),
   status: quizAttemptStatusSchema,
+  /**
+   * The AI is still scoring the written answers: the score and pass are
+   * not known yet. Ask for the result again in a few seconds.
+   */
+  beingChecked: z.boolean().optional(),
   feedbackMode: quizFeedbackModeSchema,
   answers: z
     .array(
@@ -550,6 +555,8 @@ export const quizSubmissionSchema = z.strictObject({
     id: uuid,
     attemptNumber: z.number().int().positive(),
     status: quizAttemptStatusSchema,
+    /** The AI is still scoring the written answers: no score yet. */
+    beingChecked: z.boolean().optional(),
     startedAt: z.string(),
     submittedAt: z.string().nullable(),
     score: nonNegativeNumber.nullable(),

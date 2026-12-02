@@ -12,6 +12,8 @@ import {
 import { cacheTags, createCache } from "@veolms/api-core";
 import { AppError } from "../../../lib/errors.ts";
 import { scopeOpensSection } from "../../access/index.ts";
+import { createAiService } from "../../ai/index.ts";
+import { createWrittenGradingService } from "../grading/written-grading.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import * as pricingRepo from "../shared/quiz-pricing.repository.ts";
 import { resolveQuizCharge } from "../../commerce/pricing/quiz-pricing.amount.ts";
@@ -29,6 +31,11 @@ import {
 } from "./attempt.closing.ts";
 import { presentAttemptResult, resultScope } from "./attempt.result.ts";
 import { answerIssues } from "./attempt.rules.ts";
+
+/** How long a submit waits for the AI before the worker takes over. */
+const INLINE_SCORING_MS = 20_000;
+/** AI is off or has no key: the old rule scores the answers at once. */
+const NO_AI = new Set(["AI_DISABLED", "AI_NOT_CONFIGURED"]);
 
 /**
  * Ids of the published free courses (every learner's quizzes include
@@ -114,7 +121,34 @@ export function createAttemptService(options: QuizServiceOptions) {
   const { database, accessService, courseService } = options;
   const findCourse = (courseId: string) =>
     courseService.findCourseById(courseId);
-  const closer = createAttemptCloser({ database, findCourse });
+  const grading = createWrittenGradingService({
+    database,
+    ai: createAiService({ database, authService: options.authService }),
+    findCourse,
+  });
+  const closer = createAttemptCloser({
+    database,
+    findCourse,
+    aiScoring: grading.available,
+  });
+
+  /**
+   * Scores the written answers of an attempt just closed as "being
+   * checked", while the learner waits. If the AI is slow or fails, the
+   * attempt stays being checked and the background worker scores it.
+   */
+  async function scoreNow(attemptId: string) {
+    try {
+      await grading.scoreAttempt(attemptId, {
+        signal: AbortSignal.timeout(INLINE_SCORING_MS),
+        notify: true,
+      });
+    } catch (error) {
+      if (error instanceof AppError && NO_AI.has(error.code))
+        await grading.fallbackToRule(attemptId);
+      // Anything else: left for the worker.
+    }
+  }
 
   async function getAssignment(assignmentId: string) {
     const assignment = await repo.findAssignment(database, assignmentId);
@@ -364,6 +398,14 @@ export function createAttemptService(options: QuizServiceOptions) {
         await closer.closeIfOverdue(existing.id, now, ANSWER_SAVE_GRACE_MS);
       }
     }
+    // The last attempt's written answers are still with the AI: its result
+    // (and whether a new attempt is needed at all) is not known yet.
+    if (await repo.findAttemptBeingChecked(database, assignmentId, userId))
+      throw new AppError(
+        409,
+        "QUIZ_ATTEMPT_BEING_CHECKED",
+        "Your last attempt is still being checked.",
+      );
     checkRateLimit(
       startAttemptTimestamps,
       `${userId}:${assignmentId}`,
@@ -720,6 +762,8 @@ export function createAttemptService(options: QuizServiceOptions) {
       "You need active course access to continue this Quiz.",
     );
     const now = new Date();
+    // Read before the transaction: it may look up the AI settings.
+    const aiScoring = await grading.available();
     const graded = await database
       .transaction()
       .execute(async (trx): Promise<GradedAttempt | null> => {
@@ -743,9 +787,14 @@ export function createAttemptService(options: QuizServiceOptions) {
           allowIncomplete: options.allowIncomplete === true,
           // Already loaded for the access check above.
           findCourse: () => Promise.resolve(placement.course),
+          aiScoring,
         });
       });
     if (!graded) return result(userId, attemptId);
+    if (graded.outcome === "submitted") {
+      await scoreNow(attemptId);
+      return result(userId, attemptId);
+    }
     // Built from what was just graded; nothing is read a second time.
     return presentAttemptResult({ ...graded, assignment });
   }

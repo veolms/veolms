@@ -836,6 +836,7 @@ export async function listSubmissionAttempts(
       "max_score",
       "score_percentage",
       "is_passed",
+      "grading_next_at",
     ])
     .where("assignment_id", "=", assignmentId)
     .where("user_id", "=", userId)
@@ -1109,6 +1110,7 @@ export async function findAttemptBeingChecked(
     .where("assignment_id", "=", assignmentId)
     .where("user_id", "=", userId)
     .where("status", "=", "submitted")
+    .where("grading_next_at", "is not", null)
     .executeTakeFirst();
 }
 
@@ -1133,7 +1135,8 @@ export async function claimAttemptsToScore(
       select id from quiz_attempts
       where status = 'submitted'
         and submitted_at < ${settledBefore}
-        and (grading_next_at is null or grading_next_at <= ${now})
+        and grading_next_at is not null
+        and grading_next_at <= ${now}
         and (grading_lease_until is null or grading_lease_until < ${now})
       order by submitted_at asc
       limit ${limit}

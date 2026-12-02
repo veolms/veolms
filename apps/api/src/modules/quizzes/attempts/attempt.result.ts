@@ -4,6 +4,11 @@ import {
   type QuizQuestionCategory,
   type QuizResponseValue,
 } from "@veolms/contracts";
+import {
+  isAwaitingScore,
+  presentWrittenGrade,
+  type StoredGrade,
+} from "../grading/written-grade.presenter.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
 import { incompleteReason } from "./attempt.rules.ts";
@@ -18,6 +23,8 @@ interface ResultAttempt {
   max_score: number | null;
   score_percentage: number | null;
   is_passed: boolean | null;
+  /** Set while the AI is to score the written answers. */
+  grading_next_at?: Date | null;
 }
 interface ResultAssignment {
   feedback_mode: FeedbackMode;
@@ -41,11 +48,16 @@ interface ResultOption {
   option_text: string;
   is_correct: boolean;
 }
-interface ResultAnswer {
+interface ResultAnswer extends StoredGrade {
   question_id: string;
   response_value: unknown;
-  is_correct: boolean | null;
-  points_awarded: number | null;
+}
+
+/** Submitted, and the AI has not scored the written answers yet. */
+export function isBeingChecked(
+  attempt: Pick<ResultAttempt, "status" | "grading_next_at">,
+) {
+  return attempt.status === "submitted" && Boolean(attempt.grading_next_at);
 }
 
 /** How much of an attempt's outcome its learner is shown. */
@@ -109,6 +121,7 @@ export function presentAttemptResult(input: {
   // the attempt has answers at all: an attempt imported with just its score
   // has none, and must not read as every question left blank.
   const listUnanswered = answers.length > 0;
+  const beingChecked = isBeingChecked(attempt);
   return {
     attemptId: attempt.id,
     attemptNumber: attempt.attempt_number,
@@ -120,6 +133,7 @@ export function presentAttemptResult(input: {
     percentage: Number(attempt.score_percentage ?? 0),
     passed: Boolean(attempt.is_passed),
     status: attempt.status,
+    ...(beingChecked ? { beingChecked: true } : {}),
     feedbackMode: assignment.feedback_mode,
     ...(scope.includeFeedback
       ? {
@@ -172,6 +186,8 @@ export function presentAttemptResult(input: {
                     )
                   : null,
             });
+            // Waiting for the AI: no mark yet, and never the old rule's.
+            const awaiting = isAwaitingScore(beingChecked, answer);
             return [
               {
                 questionId: question.id,
@@ -182,12 +198,21 @@ export function presentAttemptResult(input: {
                 correctOptionTexts: scope.revealAnswers ? correctTexts : [],
                 textResponse,
                 // Nothing saved is never right, whatever the key says.
-                isCorrect: answer
-                  ? Boolean(answer.is_correct ?? graded.isCorrect)
-                  : false,
-                pointsAwarded: answer
-                  ? Number(answer.points_awarded ?? graded.pointsAwarded)
-                  : 0,
+                isCorrect:
+                  answer && !awaiting
+                    ? Boolean(answer.is_correct ?? graded.isCorrect)
+                    : false,
+                pointsAwarded:
+                  answer && !awaiting
+                    ? Number(answer.points_awarded ?? graded.pointsAwarded)
+                    : 0,
+                // The AI's reason may hint at the answer: shown only once
+                // the correct answers are.
+                writtenGrade: presentWrittenGrade(
+                  question.question_type,
+                  answer,
+                  scope.revealAnswers,
+                ),
                 explanation: scope.revealAnswers
                   ? (question.explanation ?? null)
                   : null,
