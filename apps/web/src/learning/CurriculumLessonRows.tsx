@@ -70,6 +70,8 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
       onPointerLeave={hoverPreload?.onPointerLeave}
       onFocus={hoverPreload?.onFocus}
       onBlur={hoverPreload?.onBlur}
+      onPointerDown={hoverPreload?.onPointerDown}
+      onPointerCancel={hoverPreload?.onPointerCancel}
       onClick={() => {
         if (!isAvailable) return;
         hoverPreload?.cancel();
@@ -170,6 +172,12 @@ const CARD_GAP = 6;
  */
 const CARD_LIST_PADDING_TOP = 8;
 const CARD_LIST_PADDING_BOTTOM = 16;
+/** What a section's lessons come to, as cards, until they have been seen. */
+export const lessonListHeight = (count: number) =>
+  count * (CARD_HEIGHT + CARD_GAP) -
+  CARD_GAP +
+  CARD_LIST_PADDING_TOP +
+  CARD_LIST_PADDING_BOTTOM;
 const OFFSCREEN_CARD_CLASSES =
   "[content-visibility:auto] [contain-intrinsic-size:auto_86px]";
 const OFFSCREEN_ROW_CLASSES =
@@ -224,7 +232,7 @@ export const CurriculumLessonRows = memo(function CurriculumLessonRows(
       key={count}
       className="[content-visibility:auto]"
       style={{
-        containIntrinsicBlockSize: `auto ${count * (CARD_HEIGHT + CARD_GAP) - CARD_GAP + CARD_LIST_PADDING_TOP + CARD_LIST_PADDING_BOTTOM}px`,
+        containIntrinsicBlockSize: `auto ${lessonListHeight(count)}px`,
       }}
     >
       <div className="flex flex-col gap-1.5 px-2 pt-2 pb-4">{rows}</div>

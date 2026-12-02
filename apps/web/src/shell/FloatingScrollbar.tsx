@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   isPhoneLayoutHeld,
   watchLayoutResize,
@@ -34,7 +34,22 @@ type FloatingScrollbarProps = {
   rightEdgeRef?: RefObject<HTMLElement | null>;
   rightEdgeSelector?: string;
   enableHorizontalDrag?: boolean;
+  /**
+   * The scroller scrolls only on a wide screen (the page's own does from
+   * 641px, foundation.css; below, the document scrolls). On a narrow one
+   * nothing is watched or measured for a bar that cannot show.
+   */
+  wideOnly?: boolean;
 };
+
+const NARROW = "(max-width: 640px)";
+const subscribeNarrow = (onChange: () => void) => {
+  const media = window.matchMedia(NARROW);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+};
+const isNarrow = () => window.matchMedia(NARROW).matches;
+const isNarrowAtFirst = () => false;
 
 type ScrollbarDrag = {
   pointerId: number;
@@ -76,7 +91,14 @@ export function FloatingScrollbar({
   rightEdgeRef,
   rightEdgeSelector,
   enableHorizontalDrag = false,
+  wideOnly = false,
 }: FloatingScrollbarProps) {
+  const narrow = useSyncExternalStore(
+    subscribeNarrow,
+    isNarrow,
+    isNarrowAtFirst,
+  );
+  const unused = wideOnly && narrow;
   const scrollbarRef = useRef<HTMLSpanElement>(null);
   const dragRef = useRef<ScrollbarDrag | null>(null);
   const [scrollportReadyVersion, setScrollportReadyVersion] = useState(0);
@@ -105,6 +127,12 @@ export function FloatingScrollbar({
     const scrollport = scrollportRef.current;
     const scrollbar = scrollbarRef.current;
     if (!scrollport || !scrollbar) return;
+    if (unused) {
+      scrollbar.classList.remove("is-visible");
+      setChangedAttribute(scrollbar, "aria-hidden", "true");
+      setChangedAttribute(scrollbar, "tabindex", "-1");
+      return;
+    }
 
     let animationFrame = 0;
 
@@ -302,6 +330,7 @@ export function FloatingScrollbar({
     rightEdgeSelector,
     scrollportReadyVersion,
     scrollportRef,
+    unused,
   ]);
 
   const getTrackScrollTop = (drag: ScrollbarDrag, clientY: number) => {

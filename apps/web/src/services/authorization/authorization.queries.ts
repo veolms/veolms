@@ -63,8 +63,15 @@ export function useCapabilities(options?: {
     return academyPermissions.has(permission);
   };
 
+  // Only what is used of the query. Handed on whole, every part that asks
+  // (each course card, each comment) was drawn again as a check on coming
+  // back to the tab began and as it ended, with the same answer.
   return {
-    ...query,
+    data: query.data,
+    isFetched: query.isFetched,
+    isLoading: query.isLoading,
+    isPending: query.isPending,
+    isSuccess: query.isSuccess,
     can,
     canOnCourse,
     permissions: query.data?.permissions ?? [],

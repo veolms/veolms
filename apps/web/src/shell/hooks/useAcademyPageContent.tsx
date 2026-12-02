@@ -135,7 +135,6 @@ export interface UseAcademyPageContentArgs {
   wishlisted: ReadonlySet<string>;
   courseMenu: string | null;
   setCourseMenu: Dispatch<SetStateAction<string | null>>;
-  mobileBottomNavHidden: boolean;
   setNotice: Dispatch<SetStateAction<ToastMessage | null>>;
   isFullscreen: boolean;
   authUserFetched: boolean;
@@ -266,7 +265,6 @@ export function useAcademyPageContent({
   wishlisted,
   courseMenu,
   setCourseMenu,
-  mobileBottomNavHidden,
   setNotice,
   isFullscreen,
   authUserFetched,
@@ -562,10 +560,7 @@ export function useAcademyPageContent({
     if (surfacePage === "course-create") {
       return (
         <Suspense fallback={<CourseEditorRouteFallback />}>
-          <CourseCreatePage
-            onNavigatePage={onNavigatePage}
-            bottomNavHidden={mobileBottomNavHidden}
-          />
+          <CourseCreatePage onNavigatePage={onNavigatePage} />
         </Suspense>
       );
     }

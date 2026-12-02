@@ -179,16 +179,41 @@ export function useStuckSectionHeadings(
         ? bar.getBoundingClientRect().bottom
         : scrollportTop + gapBelowBar;
       const line = hiddenAt + gapBelowBar;
-      for (const heading of scrollport.querySelectorAll<HTMLElement>(
-        OPEN_SECTION_HEADING_SELECTOR,
-      )) {
+      // Every heading is measured before any is written to. Measured and
+      // written to in turn, the page was laid out again for each open
+      // section on every scroll event.
+      const measured = [
+        ...scrollport.querySelectorAll<HTMLElement>(
+          OPEN_SECTION_HEADING_SELECTOR,
+        ),
+      ].map((heading) => {
         const section = heading.parentElement;
         const frame = heading.nextElementSibling as HTMLElement | null;
-        if (!section) continue;
-        const sectionBounds = section.getBoundingClientRect();
+        const sectionBounds = section?.getBoundingClientRect();
+        // A section below the line, or passed behind the bar whole: its
+        // heading holds nothing, whatever its own place.
+        if (
+          !sectionBounds ||
+          sectionBounds.top >= line - 0.5 ||
+          sectionBounds.bottom <= hiddenAt
+        ) {
+          return { heading, frame, stuck: null };
+        }
         const headingBounds = heading.getBoundingClientRect();
-        const stuck =
-          sectionBounds.top < line - 0.5 && headingBounds.bottom > hiddenAt;
+        if (headingBounds.bottom <= hiddenAt) {
+          return { heading, frame, stuck: null };
+        }
+        return {
+          heading,
+          frame,
+          stuck: {
+            sectionBottom: sectionBounds.bottom,
+            headingBottom: headingBounds.bottom,
+            frameTop: frame?.getBoundingClientRect().top ?? 0,
+          },
+        };
+      });
+      for (const { heading, frame, stuck } of measured) {
         if (!stuck) {
           clear(heading, frame);
           continue;
@@ -199,7 +224,7 @@ export function useStuckSectionHeadings(
         // heading's corner radius matches, so the two outlines meet.
         const remaining = Math.min(
           footDepth,
-          Math.max(0, sectionBounds.bottom - headingBounds.bottom),
+          Math.max(0, stuck.sectionBottom - stuck.headingBottom),
         );
         const radius =
           footDepth -
@@ -207,14 +232,20 @@ export function useStuckSectionHeadings(
             Math.max(0, 2 * footDepth * remaining - remaining * remaining),
           );
         heading.style.setProperty("--section-foot-radius", `${radius}px`);
-        heading.style.setProperty(
-          "--section-foot-border-width",
-          remaining < 1 ? getComputedStyle(heading).borderTopWidth : "0px",
-        );
+        const borderWidth =
+          remaining < 1 ? getComputedStyle(heading).borderTopWidth : "0px";
+        // The edge it gains or loses moves the frame under it.
+        const frameMoves =
+          heading.style.getPropertyValue("--section-foot-border-width") !==
+          borderWidth;
+        heading.style.setProperty("--section-foot-border-width", borderWidth);
         if (frame) {
+          const frameTop = frameMoves
+            ? frame.getBoundingClientRect().top
+            : stuck.frameTop;
           frame.style.setProperty(
             "--frame-clip-top",
-            `${Math.max(0, headingBounds.bottom - frame.getBoundingClientRect().top)}px`,
+            `${Math.max(0, stuck.headingBottom - frameTop)}px`,
           );
         }
       }
