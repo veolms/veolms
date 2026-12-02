@@ -429,6 +429,7 @@ export async function listOptions(
       "question_id",
       "option_text",
       "is_correct",
+      "feedback",
       "weight",
       "position",
     ])
@@ -464,15 +465,20 @@ export async function listOptionRefs(
     .execute();
 }
 
-/** Options with the answer key, for grading and for a closed attempt's result. */
+/**
+ * Options with the answer key, for grading and for a closed attempt's
+ * result. Each option's reason is read only when the result will show it.
+ */
 export async function listKeyOptions(
   database: DatabaseExecutor,
   questionIds: readonly string[],
+  include: { feedback: boolean } = { feedback: false },
 ) {
   if (questionIds.length === 0) return [];
   return await database
     .selectFrom("quiz_question_options")
     .select(["id", "question_id", "option_text", "is_correct"])
+    .$if(include.feedback, (qb) => qb.select("feedback"))
     .where("question_id", "in", questionIds)
     .orderBy("position", "asc")
     .execute();

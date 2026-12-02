@@ -113,6 +113,7 @@ export async function gradeLockedAttempt(
   const options = await repo.listKeyOptions(
     trx,
     questions.map((question) => question.id),
+    { feedback: scope.includeFeedback && scope.revealAnswers },
   );
   const answers = await repo.listAnswers(trx, attempt.id);
   const graded = questions.map((question) => {

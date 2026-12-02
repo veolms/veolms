@@ -670,6 +670,7 @@ export function createAttemptService(options: QuizServiceOptions) {
           repo.listKeyOptions(
             database,
             questions.map((question) => question.id),
+            { feedback: scope.revealAnswers },
           ),
           repo.listAnswers(database, attempt.id),
         ])

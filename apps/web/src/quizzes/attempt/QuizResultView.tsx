@@ -345,6 +345,20 @@ export function QuizResultView({
                           />
                         </div>
                       ) : null}
+                      {answer.pickedOptionFeedback?.length ? (
+                        <div
+                          className={`mt-2.5 border-l-2 pl-3 ${QUIZ_HAIRLINE}`}
+                        >
+                          {answer.pickedOptionFeedback.map((reason) => (
+                            <QuizFormattedText
+                              key={reason.optionId}
+                              text={reason.text}
+                              label="Why"
+                              className="text-[0.8125rem]! leading-relaxed! font-normal"
+                            />
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                   </li>
                 );

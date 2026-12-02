@@ -108,7 +108,10 @@ interface EditableQuestion {
   prompt: string;
   points: number;
   explanation: string | null;
-  options: readonly OptionDraft[];
+  /** A saved option's reason is null when it has none. */
+  options: readonly (Omit<OptionDraft, "feedback"> & {
+    feedback?: string | null;
+  })[];
   importance?: number | null;
   category?: QuizQuestionCategory | null;
   answerLimits?: QuizAnswerLimits | null;
@@ -144,8 +147,8 @@ function withEditableQuestions(
 }
 
 const initialOptions = (): OptionDraft[] => [
-  { text: "Option 1", isCorrect: true },
-  { text: "Option 2", isCorrect: false },
+  { text: "Option 1", isCorrect: true, feedback: "" },
+  { text: "Option 2", isCorrect: false, feedback: "" },
 ];
 
 /** Amber that stays readable on every palette, light and dark. */
@@ -1070,12 +1073,15 @@ export function QuizAuthoringPanel({
         // Limits belong to a short answer only; the API refuses them on a
         // choice question.
         ...(qType === "short_answer" ? { answerLimits: qAnswerLimits } : {}),
-        options: qOptions.map(({ id, text, isCorrect }, position) => ({
-          ...(id && !id.startsWith("temp-opt-") ? { id } : {}),
-          text: text.trim(),
-          isCorrect,
-          position,
-        })),
+        options: qOptions.map(
+          ({ id, text, isCorrect, feedback }, position) => ({
+            ...(id && !id.startsWith("temp-opt-") ? { id } : {}),
+            text: text.trim(),
+            isCorrect,
+            feedback: feedback.trim() || null,
+            position,
+          }),
+        ),
       } as const;
       const save: QuestionSave = {
         quizId,
@@ -1156,8 +1162,8 @@ export function QuizAuthoringPanel({
     let nextOptions = options;
     if (nextType === "true_false") {
       nextOptions = [
-        { text: "True", isCorrect: true },
-        { text: "False", isCorrect: false },
+        { text: "True", isCorrect: true, feedback: "" },
+        { text: "False", isCorrect: false, feedback: "" },
       ];
       setOptions(nextOptions);
     } else if (nextType === "short_answer") {
@@ -1246,6 +1252,7 @@ export function QuizAuthoringPanel({
           id: option.id,
           text: option.text,
           isCorrect: option.isCorrect,
+          feedback: option.feedback ?? "",
         })),
       );
     },
@@ -1288,6 +1295,7 @@ export function QuizAuthoringPanel({
           options: question.options.map((option) => ({
             text: option.text,
             isCorrect: option.isCorrect,
+            feedback: "",
           })),
           // The stars and category the AI suggested; the author can change
           // them.
@@ -1337,6 +1345,7 @@ export function QuizAuthoringPanel({
       id: `temp-opt-${position}-${Date.now()}`,
       text: opt.text,
       isCorrect: opt.isCorrect,
+      feedback: null,
     }));
     const optimisticQuestion: SavedQuestion = {
       id: tempQuestionId,
@@ -2217,6 +2226,7 @@ export function QuizAuthoringPanel({
                                 (option) => ({
                                   text: option.text,
                                   isCorrect: option.isCorrect,
+                                  feedback: "",
                                 }),
                               );
                               const nextImportance = next.importance ?? null;
@@ -2515,6 +2525,7 @@ export function QuizAuthoringPanel({
                                       {
                                         text: `Option ${options.length + 1}`,
                                         isCorrect: false,
+                                        feedback: "",
                                       },
                                     ];
                                     setOptions(nextOptions);
@@ -2556,29 +2567,55 @@ export function QuizAuthoringPanel({
                                       className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
                                     />
                                   </label>
-                                  <input
-                                    value={option.text}
-                                    onChange={(event) => {
-                                      const nextOpts = options.map(
-                                        (item, itemIndex) =>
-                                          itemIndex === optIndex
-                                            ? {
-                                                ...item,
-                                                text: event.target.value,
-                                              }
-                                            : item,
-                                      );
-                                      setOptions(nextOpts);
-                                      scheduleAutoSaveQuestion(
-                                        undefined,
-                                        nextOpts,
-                                      );
-                                    }}
-                                    onBlur={() => flushQuestionSave()}
-                                    className={`${inputClass} flex-1 min-w-0 !h-9 sm:!h-10`}
-                                    aria-label={`Option ${optIndex + 1}`}
-                                    placeholder={`Option ${optIndex + 1}`}
-                                  />
+                                  <div className="flex flex-1 min-w-0 flex-col gap-1">
+                                    <input
+                                      value={option.text}
+                                      onChange={(event) => {
+                                        const nextOpts = options.map(
+                                          (item, itemIndex) =>
+                                            itemIndex === optIndex
+                                              ? {
+                                                  ...item,
+                                                  text: event.target.value,
+                                                }
+                                              : item,
+                                        );
+                                        setOptions(nextOpts);
+                                        scheduleAutoSaveQuestion(
+                                          undefined,
+                                          nextOpts,
+                                        );
+                                      }}
+                                      onBlur={() => flushQuestionSave()}
+                                      className={`${inputClass} w-full min-w-0 !h-9 sm:!h-10`}
+                                      aria-label={`Option ${optIndex + 1}`}
+                                      placeholder={`Option ${optIndex + 1}`}
+                                    />
+                                    <input
+                                      value={option.feedback}
+                                      maxLength={300}
+                                      onChange={(event) => {
+                                        const nextOpts = options.map(
+                                          (item, itemIndex) =>
+                                            itemIndex === optIndex
+                                              ? {
+                                                  ...item,
+                                                  feedback: event.target.value,
+                                                }
+                                              : item,
+                                        );
+                                        setOptions(nextOpts);
+                                        scheduleAutoSaveQuestion(
+                                          undefined,
+                                          nextOpts,
+                                        );
+                                      }}
+                                      onBlur={() => flushQuestionSave()}
+                                      className={`${inputClass} w-full min-w-0 !h-8 text-xs`}
+                                      aria-label={`Why option ${optIndex + 1} is wrong / right`}
+                                      placeholder="Why this is wrong / right"
+                                    />
+                                  </div>
                                   <button
                                     type="button"
                                     disabled={
