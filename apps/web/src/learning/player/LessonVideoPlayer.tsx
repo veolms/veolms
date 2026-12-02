@@ -154,6 +154,9 @@ const FINISHED_LESSON_RESUME_TAIL_SECONDS = 3;
 // From here on the next lesson is preloaded, whatever the video's length: a
 // percentage would start hours early in a long lesson.
 const NEAR_LESSON_END_SECONDS = 60;
+// And from here (halfway, in a lesson under four minutes) the CDN is asked
+// to get the next one's start ready.
+const LESSON_END_APPROACHING_SECONDS = 120;
 /** While playing, progress reaches the page in steps this big (percent). */
 const PLAYING_PROGRESS_STEP = 5;
 /** From here on, every report goes through: the lesson is being finished. */
@@ -301,6 +304,12 @@ export interface LessonVideoPlayerProps {
    * (see `NEAR_LESSON_END_SECONDS`); the owner decides what to do once.
    */
   onNearLessonEnd?: () => void;
+  /**
+   * Called on every time update once two minutes or less (or half) of the
+   * video is left, with the picture height now playing; the owner decides
+   * what to do once.
+   */
+  onLessonEndApproaching?: (playingHeight?: number) => void;
   /**
    * The course this lesson belongs to, as the progress API knows it. With
    * it, the seconds of video actually played are tallied towards the
@@ -543,6 +552,7 @@ export function LessonVideoPlayer({
   onProgressChange,
   onDurationChange,
   onNearLessonEnd,
+  onLessonEndApproaching,
   watchTimeCourseKey,
   onAutoplayEnabledChange = () => undefined,
   onCourseLessonsToggle,
@@ -1234,6 +1244,20 @@ export function LessonVideoPlayer({
             onProgressChange?.(percent);
           }
           if (
+            !scrubbing &&
+            event.detail.duration - event.detail.currentTime <=
+              Math.min(
+                LESSON_END_APPROACHING_SECONDS,
+                event.detail.duration / 2,
+              )
+          ) {
+            onLessonEndApproaching?.(
+              playerRef.current
+                ?.getSnapshot()
+                .media.qualities.find((quality) => quality.active)?.height,
+            );
+          }
+          if (
             event.detail.duration - event.detail.currentTime <=
               NEAR_LESSON_END_SECONDS &&
             bufferedToEnd(
@@ -1404,6 +1428,7 @@ export function LessonVideoPlayer({
       onProgressChange,
       onDurationChange,
       onNearLessonEnd,
+      onLessonEndApproaching,
       trackWatchTime,
       persistResumePosition,
       playbackSuspended,

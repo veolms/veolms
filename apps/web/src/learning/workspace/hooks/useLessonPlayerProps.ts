@@ -12,7 +12,11 @@ import {
   VideoPlaybackBootstrapError,
   getVideoPlaybackBootstrap,
 } from "../../videoPlaybackBootstrap";
-import { preloadLessonPlayback } from "../../earlyHlsPreload";
+import {
+  preloadLessonPlayback,
+  warmLessonPlayback,
+} from "../../earlyHlsPreload";
+import { warmOpenedLesson } from "../../player/cdnWarm";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
 import type { CourseLesson } from "@veolms/contracts";
 import type { LessonAudioSource } from "./useLessonStagePlan";
@@ -199,6 +203,28 @@ export function useLessonPlayerProps({
     void preloadLessonPlayback(courseSlug, nextLessonId);
   }, [courseSlug, nextLessonId, selectedLesson, showingQuiz]);
 
+  // Two minutes before the end the CDN gets the next lesson's start ready
+  // (no video comes here yet): by the last minute's preload, or a press on
+  // Next, its pieces are near the learner.
+  const warmedNextLessonRef = useRef<string | null>(null);
+  const handleLessonEndApproaching = useCallback(
+    (playingHeight?: number) => {
+      if (!courseSlug || nextLessonId === undefined || showingQuiz) return;
+      const warmKey = `${courseSlug}:${selectedLesson}:${nextLessonId}`;
+      if (warmedNextLessonRef.current === warmKey) return;
+      warmedNextLessonRef.current = warmKey;
+      void warmLessonPlayback(courseSlug, nextLessonId, playingHeight);
+    },
+    [courseSlug, nextLessonId, selectedLesson, showingQuiz],
+  );
+
+  // The open lesson's start, asked for as soon as its answer is in, however
+  // it was opened (a page load has asked already; see earlyHlsPreload.ts).
+  useEffect(() => {
+    if (!playbackBootstrap || audioSource || showingQuiz) return;
+    void warmOpenedLesson(playbackBootstrap);
+  }, [audioSource, playbackBootstrap, showingQuiz]);
+
   // The next and previous lessons' bootstraps (a few hundred bytes, no
   // video) are fetched once this lesson has had a moment to start, so
   // "Next", "Previous" and autoplay open them without a round trip to the
@@ -334,6 +360,7 @@ export function useLessonPlayerProps({
       onProgressChange: updateSelectedLessonProgress,
       onDurationChange: onLessonDurationChange,
       onNearLessonEnd: handleNearLessonEnd,
+      onLessonEndApproaching: handleLessonEndApproaching,
       onSeekToTimestampReady: registerLessonPlayerSeek,
       resumePersistenceKey: `${coursePersistenceKey}-lesson-${selectedLesson}`,
     }),
@@ -396,6 +423,7 @@ export function useLessonPlayerProps({
       updatePlayerMinimizeGesture,
       updateSelectedLessonProgress,
       handleNearLessonEnd,
+      handleLessonEndApproaching,
     ],
   );
   return {
