@@ -146,7 +146,11 @@ export function NoteLabPanel({
 
   const recorded = useCallback(
     (response: SubmitCodingResponse) => {
-      draft.markSaved(editableOnly(submitted.current));
+      draft.markSaved(
+        editableOnly(
+          submitted.current.length ? submitted.current : draft.latestFiles(),
+        ),
+      );
       if (response.passed) {
         // Solved (the server's word, also for a submit sent again later).
         pauseTimer();

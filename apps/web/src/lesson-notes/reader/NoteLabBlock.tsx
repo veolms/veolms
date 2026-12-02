@@ -68,47 +68,65 @@ const CARD =
 
 const LINK_BUTTON = `inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) hover:bg-(--accent-hover) ${FOCUS_RING}`;
 
+function ClosedLine({
+  title,
+  meta,
+  onOpen,
+}: {
+  title: string;
+  meta: string | null;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-2xl px-4 py-3.5 text-left hover:bg-(--hover) ${FOCUS_RING}`}
+    >
+      <CaretRight
+        size={14}
+        weight="bold"
+        aria-hidden="true"
+        className="shrink-0 text-(--muted)"
+      />
+      <span className="min-w-0 flex-1 text-[0.9375rem] font-semibold text-(--text)">
+        {title}
+      </span>
+      <span className="shrink-0 text-[0.8125rem] text-(--text-secondary)">
+        {meta}
+      </span>
+    </button>
+  );
+}
+
 /**
- * A practice lab in a lesson note. It starts as one closed line and asks
- * the server for nothing: the lab is fetched only when the learner opens
- * the line, and only once the block is on or near the screen. Inside a
- * closed toggle the line cannot be pressed, so nothing is fetched there.
+ * A practice lab in a lesson note. It starts as one closed line. The lab's
+ * title, kind and time are fetched once the block is on or near the screen
+ * (inside a closed toggle it never is, so nothing is fetched there). The
+ * editor and runner load only after the learner opens a lab that fits.
  */
 export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
   const { ref, near } = useNearViewport();
   const [opened, setOpened] = useState(false);
   const location = useLocation();
-  const practice = useCodingPractice(opened && near ? assignmentId : null);
+  const practice = useCodingPractice(near ? assignmentId : null);
   const lesson = practice.data;
   const fullLabState = {
     practiceFrom: `${location.pathname}${location.search}${location.hash}`,
   };
   const fullLabPath = practicePath(courseSlug, assignmentId);
 
+  const exercise = lesson?.exercise;
+  const meta = exercise
+    ? `${KIND_LABEL[exercise.kind]}${
+        exercise.estimatedMinutes
+          ? ` · about ${exercise.estimatedMinutes} min`
+          : ""
+      }`
+    : null;
+
   let body;
-  if (!opened) {
-    body = (
-      <button
-        type="button"
-        aria-expanded="false"
-        onClick={() => setOpened(true)}
-        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-2xl px-4 py-3.5 text-left hover:bg-(--hover) ${FOCUS_RING}`}
-      >
-        <CaretRight
-          size={14}
-          weight="bold"
-          aria-hidden="true"
-          className="shrink-0 text-(--muted)"
-        />
-        <span className="min-w-0 flex-1 text-[0.9375rem] font-semibold text-(--text)">
-          Coding lab
-        </span>
-        <span className="shrink-0 text-[0.8125rem] text-(--text-secondary)">
-          Try it here
-        </span>
-      </button>
-    );
-  } else if (practice.error) {
+  if (practice.error) {
     const error = getApiError(practice.error);
     body = (
       <div className="flex flex-wrap items-center gap-3 p-4">
@@ -124,28 +142,23 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
         ) : null}
       </div>
     );
-  } else if (!lesson) {
+  } else if (!lesson || !exercise) {
     body = (
-      <div
-        role="status"
-        className="flex items-center gap-2.5 px-4 py-3.5 text-sm text-(--text-secondary)"
-      >
-        <LoadingSpinnerIcon size={16} />
-        Opening the lab
-      </div>
+      <ClosedLine
+        title="Coding lab"
+        meta="Try it here"
+        onOpen={() => setOpened(true)}
+      />
     );
   } else if (!fitsInNote(lesson)) {
     body = (
       <div className="flex flex-wrap items-center gap-3 p-4">
         <div className="min-w-0 flex-1">
           <p className="text-[0.9375rem] font-semibold text-(--text)">
-            {lesson.exercise.title}
+            {exercise.title}
           </p>
           <p className="mt-0.5 text-[0.8125rem] text-(--text-secondary)">
-            {KIND_LABEL[lesson.exercise.kind]}
-            {lesson.exercise.estimatedMinutes
-              ? ` · about ${lesson.exercise.estimatedMinutes} min`
-              : ""}
+            {meta}
           </p>
         </div>
         {courseSlug ? (
@@ -154,6 +167,14 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
           </Link>
         ) : null}
       </div>
+    );
+  } else if (!opened) {
+    body = (
+      <ClosedLine
+        title={exercise.title}
+        meta={meta}
+        onOpen={() => setOpened(true)}
+      />
     );
   } else {
     body = (
