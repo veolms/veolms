@@ -36,10 +36,14 @@ export interface LessonCardMenuItem {
 }
 
 /**
- * A plugin's action on every lesson card. Give a `menuItem` to appear as a
- * row in the card's More menu (return `null` for lessons it is not for), or
- * a `component` to draw its own button beside the menu (it keeps its own
- * progress state and dialogs). At least one of the two is required.
+ * A plugin's action on every lesson card. Both forms end up as a row in the
+ * card's More menu; nothing is drawn beside it. Give a `menuItem` for a plain
+ * row (return `null` for lessons it is not for), or a `component` that draws
+ * its own button and keeps its own progress state and dialogs. That button
+ * is drawn in a row of the menu: its icon leads the row, its `aria-label`
+ * (or `title`) is the row's words, and pressing the row presses it. The menu
+ * stays in the page once opened, so the button's state outlives the menu
+ * closing. At least one of the two is required.
  *
  * `menuItem` is called while the card renders: keep it pure, with no hooks,
  * and return `null` when it does not apply to the lesson. A throw counts as
