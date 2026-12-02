@@ -14,8 +14,10 @@ import type { Database } from "@veolms/database";
 import {
   checkNoteDoc,
   LESSON_NOTE_MAX_DEPTH,
+  noteLinkRefs,
   noteMediaIds,
   notePlainText,
+  type NoteLinkRef,
 } from "@veolms/lesson-notes";
 import type { Kysely } from "kysely";
 
@@ -312,6 +314,12 @@ export function createLessonNotesService({
     };
   }
 
+  /** The quizzes and labs the published notes link to; none without notes. */
+  async function publishedLinkRefs(lessonId: string): Promise<NoteLinkRef[]> {
+    const row = await notesRepo.findPublishedNote(database, lessonId);
+    return row?.published_doc ? noteLinkRefs(row.published_doc) : [];
+  }
+
   /**
    * A short-lived address of a picture the lesson's published notes show,
    * for a viewer the caller has let open the lesson. Any other id, a
@@ -363,6 +371,7 @@ export function createLessonNotesService({
     deleteNotes,
     importImage,
     findPublishedNote,
+    publishedLinkRefs,
     publishedMediaLink,
     listLessonIdsWithPublishedNotes,
   };

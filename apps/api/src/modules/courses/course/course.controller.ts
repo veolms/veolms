@@ -5,6 +5,7 @@ import type {
   CourseListQuery,
   CourseSlugParams,
   LessonDescriptionParams,
+  NoteQuizCheckRequest,
   CourseStaticPageRefreshStatus,
 } from "@veolms/contracts";
 import { httpError } from "../../../lib/errors.ts";
@@ -254,6 +255,51 @@ export function createCourseController({
     return await service.getLessonNotes(courseId, lessonId, user);
   }
 
+  /** A quiz the lesson's published notes link to, without its answer key. */
+  async function getLessonNoteQuiz(
+    request: FastifyRequest<{
+      Params: LessonDescriptionParams & { quizId: string };
+    }>,
+    reply: FastifyReply,
+  ) {
+    const { courseId, lessonId, quizId } = request.params;
+    const user = request.user
+      ? {
+          id: request.user.id,
+          roles: request.user.roles,
+          learnerView: isLearnerViewRequest(request),
+        }
+      : undefined;
+    reply.header("Cache-Control", "private, no-store");
+    return await service.getLessonNoteQuiz(courseId, lessonId, quizId, user);
+  }
+
+  /** Checks one question of a note's quiz. Stores nothing. */
+  async function checkLessonNoteQuiz(
+    request: FastifyRequest<{
+      Params: LessonDescriptionParams & { quizId: string };
+      Body: NoteQuizCheckRequest;
+    }>,
+    reply: FastifyReply,
+  ) {
+    const { courseId, lessonId, quizId } = request.params;
+    const user = request.user
+      ? {
+          id: request.user.id,
+          roles: request.user.roles,
+          learnerView: isLearnerViewRequest(request),
+        }
+      : undefined;
+    reply.header("Cache-Control", "private, no-store");
+    return await service.checkLessonNoteQuiz(
+      courseId,
+      lessonId,
+      quizId,
+      request.body,
+      user,
+    );
+  }
+
   /** A short-lived address of a picture in a lesson's published notes. */
   async function getLessonNoteMediaLink(
     request: FastifyRequest<{
@@ -395,6 +441,8 @@ export function createCourseController({
     getLessonDocument,
     getLessonMediaLink,
     getLessonNotes,
+    getLessonNoteQuiz,
+    checkLessonNoteQuiz,
     getLessonNoteMediaLink,
     deleteCourse,
     getStaticPageRefreshStatus,
