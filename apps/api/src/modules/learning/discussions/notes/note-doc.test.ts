@@ -118,3 +118,42 @@ await test("noteDocColumns keeps the words within 50,000 characters", () => {
     columns.content.length <= 50_000 && columns.plainText.length <= 50_000,
   );
 });
+
+const LINK_ID = "3c1d6b0e-52a4-4f0e-8d7b-9a1e2f3c4d5e";
+
+const refusesWithNotesInvalid = (e: AppError) =>
+  e.statusCode === 400 && e.code === "NOTES_INVALID";
+
+await test("a personal note with a quiz block is refused", () => {
+  assert.throws(
+    () => parseLearnerNoteDoc(doc({ type: "quiz", quizId: LINK_ID })),
+    refusesWithNotesInvalid,
+  );
+});
+
+await test("a personal note with a lab block is refused", () => {
+  assert.throws(
+    () => parseLearnerNoteDoc(doc({ type: "lab", assignmentId: LINK_ID })),
+    refusesWithNotesInvalid,
+  );
+});
+
+await test("a personal note with a lab block inside a toggle is refused", () => {
+  assert.throws(
+    () =>
+      parseLearnerNoteDoc(
+        doc({
+          type: "toggle",
+          summary: [],
+          open: false,
+          children: [{ type: "lab", assignmentId: LINK_ID }],
+        }),
+      ),
+    refusesWithNotesInvalid,
+  );
+});
+
+await test("a personal note of plain blocks still parses", () => {
+  const plain = doc(heading("Steeping basics"), para("Use fresh water."));
+  assert.deepEqual(parseLearnerNoteDoc(plain), plain);
+});

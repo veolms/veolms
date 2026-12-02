@@ -7,6 +7,7 @@ import {
   checkNoteDoc,
   cutText,
   LESSON_NOTE_MAX_DEPTH,
+  noteHasLinkBlocks,
   noteMarkdownDigest,
   noteMediaIds,
   notePlainText,
@@ -20,7 +21,16 @@ import { httpError } from "../../../../lib/errors.ts";
  */
 export function parseLearnerNoteDoc(input: unknown): LessonNoteDoc {
   const check = checkNoteDoc(input, LEARNING_NOTE_DOC_MAX_BYTES);
-  if (check.ok) return check.doc;
+  if (check.ok) {
+    if (noteHasLinkBlocks(check.doc)) {
+      throw httpError(
+        400,
+        "NOTES_INVALID",
+        "Personal notes can't hold quizzes or labs.",
+      );
+    }
+    return check.doc;
+  }
   switch (check.problem) {
     case "too-deep":
       throw httpError(
