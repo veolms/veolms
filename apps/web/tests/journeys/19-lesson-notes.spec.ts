@@ -2,7 +2,7 @@
  * Lesson notes. A course's owner writes notes for a lesson in the lesson
  * studio's Notes tab, pasting a Notion page into it, and publishes them. A
  * learner who may open the lesson opens the notes from the lesson card's
- * More menu and reads them beside the player, at `?view=notes`. Learners
+ * Notes button and reads them beside the player, at `?view=notes`. Learners
  * only ever read what was published, and a lesson that is locked keeps its
  * notes locked too.
  *
@@ -94,11 +94,14 @@ async function openNotesFromMenu(
   lessonNumber: number,
   lessonTitle: string,
 ) {
+  // The card's own Notes button.
   await lessonInList(page, lessonNumber).hover();
   await page
-    .getByRole("button", { name: `More for ${lessonTitle}`, exact: true })
+    .getByRole("button", {
+      name: `Notes for lecture ${lessonNumber}: ${lessonTitle}`,
+      exact: true,
+    })
     .click();
-  await page.getByRole("menuitem", { name: "Notes" }).click();
 }
 
 // ------------------------------------------------------------ Notion's payload
@@ -310,7 +313,7 @@ test("owner pastes Notion notes and a learner reads them", async ({
   await notesButton(page, "Publish").click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 
-  // A learner opens them from the lesson's More menu.
+  // A learner opens them from the lesson card's Notes button.
   await learnerWithCourse(academy, course);
   await openLesson(page, course, 1);
   await openNotesFromMenu(page, 2, "Steeping time");

@@ -1,8 +1,9 @@
 /**
- * A lesson card in the course's lesson list has one "More" button. Its menu
- * holds what the lesson offers: the quiz, coding practice and the files to
- * download. A learner opens each from there, a lesson they cannot open has
- * no menu, and the menu works from the keyboard and on a phone.
+ * A lesson card in the course's lesson list has its own Notes and Quiz
+ * buttons and one "More" button. The More menu holds the rest the lesson
+ * offers: coding practice and the files to download. A learner opens each,
+ * a lesson they cannot open has none of them, the menu works from the
+ * keyboard and on a phone, and in a narrow list Notes and Quiz move into it.
  *
  * The course is free and given to the learner. Its lesson 2 has a quiz, one
  * practice question and two files; the paid course used for the lock has
@@ -51,34 +52,38 @@ async function courseWithMenu(academy: Academy) {
   return course;
 }
 
+function quizButton(page: Page, lessonNumber: number) {
+  return page.getByRole("button", {
+    name: new RegExp(`^Quiz for lecture ${lessonNumber}: `, "u"),
+  });
+}
+
 function moreButton(page: Page, lessonNumber: number) {
   return page.getByRole("button", {
     name: new RegExp(`^More for Lesson ${lessonNumber}$`, "u"),
   });
 }
 
-test("a learner opens a lesson's quiz from its More menu", async ({
+test("a learner opens a lesson's quiz from its own button on the card", async ({
   page,
   academy,
 }) => {
   const course = await courseWithMenu(academy);
   await openLesson(page, course, 1);
 
-  await lessonInList(page, 2).hover();
-  await moreButton(page, 2).click();
-  await page.getByRole("menuitem", { name: "Quiz" }).click();
+  await quizButton(page, 2).click();
 
   await expect(page).toHaveURL(/view=quiz/u);
   await expect(page.getByText("2 + 2 = ?")).toBeVisible({ timeout: 60_000 });
 
-  // While the quiz is open, the button is pressed and its row is the current one.
-  await lessonInList(page, 2).hover();
+  // While the quiz is open, its button is pressed, and the More menu does
+  // not list it a second time.
+  await expect(quizButton(page, 2)).toHaveAttribute("aria-pressed", "true");
   await moreButton(page, 2).click();
-  await expect(moreButton(page, 2)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("menuitem", { name: "Quiz" })).toHaveAttribute(
-    "aria-current",
-    "true",
-  );
+  await expect(
+    page.getByRole("menuitem", { name: "Coding practice" }),
+  ).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Quiz" })).toHaveCount(0);
 });
 
 test("a learner opens a lesson's coding practice from its More menu", async ({
@@ -211,18 +216,18 @@ test("a keyboard user reaches the lesson menu, opens it, moves in it and leaves 
   const more = moreButton(page, 2);
   await more.focus();
   await page.keyboard.press("Enter");
-  const quiz = page.getByRole("menuitem", { name: "Quiz" });
-  await expect(quiz).toBeVisible();
+  const practice = page.getByRole("menuitem", { name: "Coding practice" });
+  await expect(practice).toBeVisible();
 
   // Opening from the keyboard lands on the first item; the arrow moves on.
-  await expect(quiz).toBeFocused();
+  await expect(practice).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(
-    page.getByRole("menuitem", { name: "Coding practice" }),
+    page.getByRole("menuitem", { name: /^Resources \(2\)/u }),
   ).toBeFocused();
 
   await page.keyboard.press("Escape");
-  await expect(quiz).toHaveCount(0);
+  await expect(practice).toHaveCount(0);
   await expect(more).toBeFocused();
 });
 
@@ -235,9 +240,12 @@ test("a learner sees and opens the More menu of a lesson that is not playing, wi
 
   // The pointer is nowhere near the lesson list.
   await page.mouse.move(0, 0);
+  await expect(quizButton(page, 2)).toBeVisible();
   await expect(moreButton(page, 2)).toBeVisible();
   await moreButton(page, 2).click();
-  await expect(page.getByRole("menuitem", { name: "Quiz" })).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: "Coding practice" }),
+  ).toBeVisible();
 });
 
 /**
@@ -319,7 +327,7 @@ test("a plugin's own button is a row of the More menu, not a button beside it", 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("a learner opens a lesson's quiz from the More menu in the lessons sheet", async ({
+  test("a learner opens a lesson's coding practice from the More menu in the lessons sheet", async ({
     page,
     academy,
   }) => {
@@ -332,6 +340,33 @@ test.describe("on a phone", () => {
       .click();
     await moreButton(page, 2).click();
     // The menu is above the sheet: its item can be pressed.
+    await page.getByRole("menuitem", { name: "Coding practice" }).click();
+
+    await expect(page).toHaveURL(
+      new RegExp(`/practice/${course.slug}/[^/]+`, "u"),
+      { timeout: 60_000 },
+    );
+  });
+});
+
+test.describe("in a narrow lesson list", () => {
+  // A phone this narrow leaves the lessons sheet's list under 330px.
+  test.use({ viewport: { width: 320, height: 720 }, hasTouch: true });
+
+  test("a learner opens a lesson's quiz from the More menu, where it moved for lack of room", async ({
+    page,
+    academy,
+  }) => {
+    const course = await courseWithMenu(academy);
+    await openLesson(page, course, 1);
+
+    await page
+      .getByRole("button", { name: /lessons/iu })
+      .first()
+      .click();
+    await expect(moreButton(page, 2)).toBeVisible();
+    await expect(quizButton(page, 2)).toBeHidden();
+    await moreButton(page, 2).click();
     await page.getByRole("menuitem", { name: "Quiz" }).click();
 
     await expect(page).toHaveURL(/view=quiz/u);

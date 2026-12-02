@@ -19,15 +19,14 @@ import {
   videoPosition,
 } from "./support/test";
 
-/** Opens a lesson's quiz the way a learner does: More, then Quiz. */
+/** Opens a lesson's quiz the way a learner does: its Quiz button on the card. */
 async function openQuizFromMenu(page: Page, lessonNumber: number) {
   await lessonInList(page, lessonNumber).hover();
   await page
     .getByRole("button", {
-      name: new RegExp(`^More for Lesson ${lessonNumber}$`, "u"),
+      name: new RegExp(`^Quiz for lecture ${lessonNumber}: `, "u"),
     })
     .click();
-  await page.getByRole("menuitem", { name: "Quiz" }).click();
 }
 
 test("a learner answers a quiz with the keyboard", async ({
