@@ -1,5 +1,9 @@
 import { useMemo, type ComponentType, type ReactNode } from "react";
-import type { LessonNoteDoc } from "@veolms/contracts";
+import type {
+  LessonNoteDoc,
+  NoteLabBlock,
+  NoteQuizBlock,
+} from "@veolms/contracts";
 import { noteHeadings } from "@veolms/lesson-notes";
 import {
   NOTE_ROOT_CLASS,
@@ -17,6 +21,8 @@ interface NoteRendererProps {
   renderHeadingAction?: (heading: { id: string; text: string }) => ReactNode;
   /** Put before each heading's id and its contents link (`NoteBlocksEnvironment`). */
   headingIdPrefix?: string;
+  /** Draws a quiz or lab block (`NoteBlocksEnvironment`). */
+  renderLinkBlock?: (block: NoteQuizBlock | NoteLabBlock) => ReactNode;
   className?: string;
 }
 
@@ -26,12 +32,25 @@ export function NoteRenderer({
   MediaImage,
   renderHeadingAction,
   headingIdPrefix,
+  renderLinkBlock,
   className = "",
 }: NoteRendererProps) {
   const headings = useMemo(() => noteHeadings(doc), [doc]);
   const environment = useMemo<NoteBlocksEnvironment>(
-    () => ({ MediaImage, headings, renderHeadingAction, headingIdPrefix }),
-    [MediaImage, headings, renderHeadingAction, headingIdPrefix],
+    () => ({
+      MediaImage,
+      headings,
+      renderHeadingAction,
+      headingIdPrefix,
+      renderLinkBlock,
+    }),
+    [
+      MediaImage,
+      headings,
+      renderHeadingAction,
+      headingIdPrefix,
+      renderLinkBlock,
+    ],
   );
   return (
     <NoteBlocksProvider value={environment}>

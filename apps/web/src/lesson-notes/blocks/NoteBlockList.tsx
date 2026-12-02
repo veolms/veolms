@@ -1,7 +1,8 @@
 import "./lesson-notes.css";
-import type { NoteBlock } from "@veolms/contracts";
+import type { NoteBlock, NoteLabBlock, NoteQuizBlock } from "@veolms/contracts";
 import { LESSON_NOTE_MAX_DEPTH } from "@veolms/lesson-notes";
 import { createContext, useContext } from "react";
+import { useNoteBlocksEnvironment } from "./NoteBlocksContext";
 import { NoteCalloutBlock } from "./NoteCalloutBlock";
 import { NoteCodeBlock, NoteMathBlock } from "./NoteCodeBlock";
 import { NoteColumnsBlock } from "./NoteColumnsBlock";
@@ -53,11 +54,16 @@ export function NoteBlockView({ block }: { block: NoteBlock }) {
       return <NoteMathBlock block={block} />;
     case "toc":
       return <NoteTocBlock />;
-    // Task 8 draws these.
     case "quiz":
     case "lab":
-      return null;
+      return <NoteLinkBlockView block={block} />;
   }
+}
+
+/** A quiz or lab: drawn by whoever shows the note, or left out. */
+function NoteLinkBlockView({ block }: { block: NoteQuizBlock | NoteLabBlock }) {
+  const { renderLinkBlock } = useNoteBlocksEnvironment();
+  return renderLinkBlock?.(block) ?? null;
 }
 
 /** How many runs of blocks this one sits inside. */

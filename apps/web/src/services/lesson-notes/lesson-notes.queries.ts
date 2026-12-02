@@ -80,6 +80,9 @@ export function useNoteQuiz(
     queryFn: () => lessonNotesService.getNoteQuiz(courseId, lessonId, quizId),
     enabled,
     staleTime: 60_000,
+    // The reader holds the learner's place in the quiz; a refetch on focus
+    // could swap the questions under an answer.
+    refetchOnWindowFocus: false,
     retry: (failureCount, error) =>
       error.status !== 404 && error.status !== 409 && failureCount < 3,
   });
