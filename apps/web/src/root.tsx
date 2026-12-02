@@ -51,6 +51,7 @@ import { getCoursePricesEarlyBootstrapScript } from "./courses/coursePricesEarly
 import { getLearnerStartedBootstrapScript } from "./home/learner/learnerCoursesSubtitle";
 import { getHomeHintBootstrapScript } from "./store/homeHint";
 import { getStartupModulesScript } from "./bootstrap/startupModules";
+import { getBootWatchdogScript } from "./bootstrap/bootWatchdog";
 import { getWorkerUpdateScript } from "./bootstrap/workerUpdate";
 import { getLearnerHomeSnapshotBootstrapScript } from "./home/learner/learnerHomeSnapshot";
 import { getPlaybackBootstrapHeadStartScript } from "./learning/playbackBootstrapHeadStart";
@@ -290,6 +291,16 @@ export function Layout({ children }: LayoutProps) {
         <script
           dangerouslySetInnerHTML={{ __html: getLegacyBrowserSupportScript() }}
         />
+        {/* A page whose app never starts reloads once, or says so
+            (bootstrap/bootWatchdog.ts). Built pages only: the development
+            server compiles the app's files as they are first asked for. */}
+        {import.meta.env.PROD ? (
+          <script
+            dangerouslySetInnerHTML={{
+              __html: getBootWatchdogScript(getApiBaseUrl()),
+            }}
+          />
+        ) : null}
         <meta name="theme-color" content="#151718" />
         {/* Lets the app be installed and opened with no browser bars, with
             the status bar kept and the back button left to navigate. */}
