@@ -70,6 +70,8 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
       onPointerLeave={hoverPreload?.onPointerLeave}
       onFocus={hoverPreload?.onFocus}
       onBlur={hoverPreload?.onBlur}
+      onPointerDown={hoverPreload?.onPointerDown}
+      onPointerCancel={hoverPreload?.onPointerCancel}
       onClick={() => {
         if (!isAvailable) return;
         hoverPreload?.cancel();
