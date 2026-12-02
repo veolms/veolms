@@ -7,6 +7,7 @@ import type {
 import { config } from "../config.ts";
 import { httpError } from "../lib/errors.ts";
 import {
+  isStaffAccount,
   sessionNeedsMfaChallenge,
   skipsStaffMfa,
 } from "../modules/auth/shared/mfa-policy.ts";
@@ -32,6 +33,8 @@ export interface AuthMiddleware {
   requireRoles: (
     roles: string[],
   ) => (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+  /** Team members only: any role besides student (custom roles included). */
+  requireStaff: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
 }
 
 /**
@@ -205,6 +208,31 @@ export function createAuthMiddleware(
     });
   }
 
+  /**
+   * Restricts a route to the team: any account holding a role besides
+   * student. Refused before the route reads anything, so a learner gets
+   * 403 and no data, however the route's answer grows later.
+   */
+  const requireStaff = sessionGuard(async function requireStaffGuard(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<void> {
+    if (sessionHasPendingMfa(request)) {
+      return sendMfaRequired(reply);
+    }
+    if (!isStaffAccount(request.user?.roles)) {
+      return reply
+        .code(403)
+        .send(
+          httpError(
+            403,
+            "FORBIDDEN",
+            "You do not have permission to access this resource.",
+          ).toJSON(),
+        );
+    }
+  });
+
   return {
     authenticate: sessionGuard(authenticate),
     requireAuthenticated: sessionGuard(requireAuthenticated),
@@ -214,5 +242,6 @@ export function createAuthMiddleware(
       requireMfaVerifiedIfAuthenticated,
     ),
     requireRoles,
+    requireStaff,
   };
 }
