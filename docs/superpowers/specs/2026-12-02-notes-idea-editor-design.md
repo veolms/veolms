@@ -1,6 +1,6 @@
 # Writing one-idea notes in the notes editor
 
-Date: 2026-12-02. Status: draft for the owner's approval. Base: `dev` at 5fb14243, on branch `feat/notes-quiz-and-lab` next to the quiz and lab design.
+Date: 2026-12-02. Status: approved by the owner 2026-12-02, with the new tests in §12. Base: `dev` at 5fb14243, on branch `feat/notes-quiz-and-lab` next to the quiz and lab design.
 
 Design inputs:
 
