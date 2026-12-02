@@ -658,7 +658,7 @@ export const Composer = forwardRef<
     const outgoing = editor ? editor.takeEdited(files, quality) : files;
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
-      .map(([id]) => id);
+      .map(([id, name]) => ({ id, name }));
     enqueueMessage(client, viewerId, {
       roomId: room.id,
       body,
@@ -672,7 +672,8 @@ export const Composer = forwardRef<
             ...privateQuote,
           }
         : null,
-      mentions: mentioned,
+      mentions: mentioned.map((person) => person.id),
+      mentioned,
       mentionAll: room.me.canModerate && /(^|\s)@everyone\b/.test(body),
       files: outgoing,
       quality,

@@ -173,6 +173,7 @@ function asMessage(
     body: outgoing.body,
     replyTo: outgoing.replyTo ? { ...outgoing.replyTo, deleted: false } : null,
     mentions: outgoing.mentions,
+    mentioned: outgoing.mentioned ?? [],
     mentionAll: outgoing.mentionAll,
     reactions: {},
     attachments: outgoing.files.map((file) => ({
@@ -253,9 +254,7 @@ export function MessageList({
     onOpenPerson: (
       ...args: Parameters<NonNullable<BubbleContext["onOpenPerson"]>>
     ) => liveRef.current.ctx.onOpenPerson?.(...args),
-    resolveMention: (
-      ...args: Parameters<NonNullable<BubbleContext["resolveMention"]>>
-    ) => liveRef.current.ctx.resolveMention?.(...args) ?? null,
+    knownPerson: (id: string) => liveRef.current.ctx.knownPerson?.(id) ?? null,
     onAssistantError: (message: string) =>
       liveRef.current.ctx.onAssistantError?.(message),
   }));
@@ -263,7 +262,7 @@ export function MessageList({
     ...ctx,
     onToggleSelect: ctx.onToggleSelect && calls.onToggleSelect,
     onOpenPerson: ctx.onOpenPerson && calls.onOpenPerson,
-    resolveMention: ctx.resolveMention && calls.resolveMention,
+    knownPerson: ctx.knownPerson && calls.knownPerson,
     onAssistantError: ctx.onAssistantError && calls.onAssistantError,
   };
   const scrollRef = useRef<HTMLDivElement>(null);
