@@ -4,8 +4,9 @@ import { HighlightedCodeBlock } from "../components/code/HighlightedCodeBlock";
 import { cn } from "../lib/utils";
 
 /**
- * Message text as WhatsApp shows it: links become links, @names are
- * highlighted, and *bold*, _italic_, ~strike~ and `code` are formatted;
+ * Message text as WhatsApp shows it: links become links, the people
+ * really mentioned are highlighted (any other "@word" is plain text),
+ * and *bold*, _italic_, ~strike~ and `code` are formatted;
  * a ```fenced block``` shows as code with a Copy button (for a class
  * of programmers, the thing most often sent).
  *
@@ -16,24 +17,75 @@ import { cn } from "../lib/utils";
  */
 
 const TOKEN =
-  /(\[[^\]\n]+\]\([^\s()]+\))|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[\p{L}\p{N}_.-]+(?:\s[\p{Lu}][\p{L}]+)?)|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|(~[^~\n]+~)/gu;
+  /(\[[^\]\n]+\]\([^\s()]+\))|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@(?=[\p{L}\p{N}_]))|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|(~[^~\n]+~)/gu;
 const MARKDOWN_LINK = /^\[([^\]\n]+)\]\(([^\s()]+)\)$/;
 
 // A language name only counts on the fence's own line ("```js" + newline);
 // "```const x = 1```" on one line is all code.
 const FENCE = /```(?:([\w+#.-]+)?[ \t]*\n)?([\s\S]*?)```/g;
 
-type OnMention = (name: string, anchor: HTMLElement) => void;
+/** A word character: an @name must not run on into one, or follow one. */
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+/** What an "@" starts when it is not a mention: shown as it was typed. */
+const AT_WORD = /^@[\p{L}\p{N}_.-]+/u;
+
+export interface MentionedPerson {
+  id: string;
+  name: string;
+}
+
+/** Who a message really mentions: only they are shown as mentions. */
+export interface MessageMentions {
+  people: readonly MentionedPerson[];
+  /** @everyone (or @all) was a real mention, sent by staff. */
+  everyone: boolean;
+  /** A mentioned person was clicked: show their card. */
+  onOpen?: (person: MentionedPerson, anchor: HTMLElement) => void;
+}
+
+/**
+ * The mention an "@" at `index` starts: the longest name of someone
+ * mentioned that follows it whole, case aside. None after a letter
+ * ("name@mail.com") or for a name typed by hand.
+ */
+function mentionAt(
+  text: string,
+  index: number,
+  mentions: MessageMentions | undefined,
+): { label: string; person: MentionedPerson | null } | null {
+  if (!mentions) return null;
+  if (index > 0 && WORD_CHAR.test(text[index - 1] ?? "")) return null;
+  const names: { name: string; person: MentionedPerson | null }[] = [];
+  for (const person of mentions.people) {
+    const name = person.name.trim();
+    if (name) names.push({ name, person });
+  }
+  if (mentions.everyone) {
+    names.push({ name: "everyone", person: null });
+    names.push({ name: "all", person: null });
+  }
+  names.sort((a, b) => b.name.length - a.name.length);
+  for (const { name, person } of names) {
+    const end = index + 1 + name.length;
+    if (
+      text.slice(index + 1, end).toLowerCase() === name.toLowerCase() &&
+      !WORD_CHAR.test(text[end] ?? "")
+    ) {
+      return { label: text.slice(index, end), person };
+    }
+  }
+  return null;
+}
 
 export function MessageText({
   text,
   mentionsMe = false,
-  onMention,
+  mentions,
 }: {
   text: string;
   mentionsMe?: boolean;
-  /** An @name was clicked (shows that person's card). */
-  onMention?: OnMention;
+  /** Who it really mentions; without it, no "@word" is a mention. */
+  mentions?: MessageMentions;
 }) {
   const blocks: ReactNode[] = [];
   let at = 0;
@@ -42,7 +94,7 @@ export function MessageText({
     // The line breaks around a block belong to the block, not the text.
     const before = text.slice(at, index).replace(/\n$/, "");
     if (before)
-      blocks.push(<Lines key={`t${at}`} text={before} onMention={onMention} />);
+      blocks.push(<Lines key={`t${at}`} text={before} mentions={mentions} />);
     blocks.push(
       <HighlightedCodeBlock
         key={`c${index}`}
@@ -56,7 +108,7 @@ export function MessageText({
   }
   if (at < text.length)
     blocks.push(
-      <Lines key={`t${at}`} text={text.slice(at)} onMention={onMention} />,
+      <Lines key={`t${at}`} text={text.slice(at)} mentions={mentions} />,
     );
   return (
     <span
@@ -101,7 +153,13 @@ function startsTable(lines: string[], index: number): boolean {
  */
 const NEWLINE = "\n";
 
-function Lines({ text, onMention }: { text: string; onMention?: OnMention }) {
+function Lines({
+  text,
+  mentions,
+}: {
+  text: string;
+  mentions?: MessageMentions;
+}) {
   const lines = text.split(NEWLINE);
   if (
     !lines.some(
@@ -112,7 +170,7 @@ function Lines({ text, onMention }: { text: string; onMention?: OnMention }) {
         startsTable(lines, index),
     )
   ) {
-    return <Inline text={text} onMention={onMention} />;
+    return <Inline text={text} mentions={mentions} />;
   }
   const out: ReactNode[] = [];
   let plain: string[] = [];
@@ -123,7 +181,7 @@ function Lines({ text, onMention }: { text: string; onMention?: OnMention }) {
       <Inline
         key={out.length}
         text={plain.join(NEWLINE)}
-        onMention={onMention}
+        mentions={mentions}
       />,
     );
     plain = [];
@@ -135,7 +193,7 @@ function Lines({ text, onMention }: { text: string; onMention?: OnMention }) {
         key={out.length}
         className="my-0.5 block border-0 border-l-[3px] border-solid border-(--chat-line-strong) pl-2 text-(--text-secondary)"
       >
-        <Inline text={quote.join(NEWLINE)} onMention={onMention} />
+        <Inline text={quote.join(NEWLINE)} mentions={mentions} />
       </span>,
     );
     quote = [];
@@ -158,7 +216,7 @@ function Lines({ text, onMention }: { text: string; onMention?: OnMention }) {
           key={out.length}
           header={header}
           rows={rows}
-          onMention={onMention}
+          mentions={mentions}
         />,
       );
       continue;
@@ -175,7 +233,7 @@ function Lines({ text, onMention }: { text: string; onMention?: OnMention }) {
             heading[1] === "#" ? "text-[1.08em] font-bold" : "font-semibold",
           )}
         >
-          <Inline text={heading[2] ?? ""} onMention={onMention} />
+          <Inline text={heading[2] ?? ""} mentions={mentions} />
         </span>,
       );
       continue;
@@ -199,7 +257,7 @@ function Lines({ text, onMention }: { text: string; onMention?: OnMention }) {
           >
             {bullet ? "•" : listed[1]}
           </span>
-          <Inline text={listed[2] ?? ""} onMention={onMention} />
+          <Inline text={listed[2] ?? ""} mentions={mentions} />
         </span>,
       );
       continue;
@@ -218,11 +276,11 @@ function Lines({ text, onMention }: { text: string; onMention?: OnMention }) {
 function MessageTable({
   header,
   rows,
-  onMention,
+  mentions,
 }: {
   header: string[];
   rows: string[][];
-  onMention?: OnMention;
+  mentions?: MessageMentions;
 }) {
   return (
     <span className="my-1.5 block max-w-full overflow-x-auto whitespace-normal [scrollbar-width:thin]">
@@ -234,7 +292,7 @@ function MessageTable({
                 key={column}
                 className="border-0 border-b border-solid border-(--chat-line-strong) px-2 py-1 font-semibold"
               >
-                <Inline text={cell} onMention={onMention} />
+                <Inline text={cell} mentions={mentions} />
               </th>
             ))}
           </tr>
@@ -247,7 +305,7 @@ function MessageTable({
                   key={column}
                   className="border-0 border-b border-solid border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-1 align-top"
                 >
-                  <Inline text={row[column] ?? ""} onMention={onMention} />
+                  <Inline text={row[column] ?? ""} mentions={mentions} />
                 </td>
               ))}
             </tr>
@@ -258,12 +316,19 @@ function MessageTable({
   );
 }
 
-function Inline({ text, onMention }: { text: string; onMention?: OnMention }) {
+function Inline({
+  text,
+  mentions,
+}: {
+  text: string;
+  mentions?: MessageMentions;
+}) {
   const parts: ReactNode[] = [];
   let last = 0;
   let key = 0;
-  for (const match of text.matchAll(TOKEN)) {
-    const index = match.index ?? 0;
+  const token = new RegExp(TOKEN.source, TOKEN.flags);
+  for (let match = token.exec(text); match !== null; match = token.exec(text)) {
+    const index = match.index;
     if (index > last) parts.push(text.slice(last, index));
     const [
       whole,
@@ -312,25 +377,39 @@ function Inline({ text, onMention }: { text: string; onMention?: OnMention }) {
         </a>,
       );
     } else if (mention) {
+      const found = mentionAt(text, index, mentions);
+      const open = mentions?.onOpen;
+      const person = found?.person;
+      if (!found) {
+        // Not someone mentioned: the "@word" is plain text.
+        const typed = AT_WORD.exec(text.slice(index))?.[0] ?? mention;
+        parts.push(typed);
+        last = index + typed.length;
+        token.lastIndex = last;
+        continue;
+      }
       parts.push(
-        onMention && mention !== "@all" && mention !== "@everyone" ? (
+        open && person ? (
           <button
             key={key++}
             type="button"
             onClick={(event) => {
               event.stopPropagation();
-              onMention(mention.slice(1), event.currentTarget);
+              open(person, event.currentTarget);
             }}
             className="inline cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink) hover:underline"
           >
-            {mention}
+            {found.label}
           </button>
         ) : (
           <span key={key++} className="font-semibold text-(--accent-ink)">
-            {mention}
+            {found.label}
           </span>
         ),
       );
+      last = index + found.label.length;
+      token.lastIndex = last;
+      continue;
     } else if (code) {
       parts.push(
         <code

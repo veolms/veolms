@@ -74,6 +74,19 @@ await test("a deleted message never carries its text, mentions or reactions", ()
   });
 });
 
+await test("a message names who it really mentions; a deleted one names nobody", () => {
+  const mentioned = [
+    { id: "22222222-2222-4222-8222-222222222222", name: "Neha Sharma" },
+  ];
+  assert.deepEqual(presentMessage(row({ mentioned })).mentioned, mentioned);
+  // Nobody with an account: nothing to highlight.
+  assert.deepEqual(presentMessage(row()).mentioned, []);
+  assert.deepEqual(
+    presentMessage(row({ mentioned, deleted_at: new Date() })).mentioned,
+    [],
+  );
+});
+
 await test("an admin deletion stops being restorable after 7 days or once purged", () => {
   const old = presentMessage(
     row({

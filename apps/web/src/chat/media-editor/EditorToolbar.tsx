@@ -1,5 +1,6 @@
 import { ArrowUUpLeftIcon as ArrowUUpLeft } from "@phosphor-icons/react/ArrowUUpLeft";
 import { ArrowUUpRightIcon as ArrowUUpRight } from "@phosphor-icons/react/ArrowUUpRight";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CheckerboardIcon as Checkerboard } from "@phosphor-icons/react/Checkerboard";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import { CropIcon as Crop } from "@phosphor-icons/react/Crop";
@@ -16,7 +17,7 @@ import type { ComponentType, KeyboardEvent } from "react";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { cn } from "../../lib/utils";
 import type { SendQuality } from "../mediaQuality";
-import { ToolButton } from "./controls";
+import { hideScrollbar, ToolButton } from "./controls";
 import type { Tool } from "./editorTools";
 
 const TOOLS: readonly {
@@ -52,6 +53,8 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 export interface EditorToolbarProps {
   /** Too narrow for one row: tools get a row of their own. */
   narrow: boolean;
+  /** A small phone: Done is a round tick, so the top row fits. */
+  compact: boolean;
   /** Too low for a second row with a tool open: everything in one. */
   oneRow: boolean;
   tool: Tool | null;
@@ -186,10 +189,15 @@ export function EditorToolbar(props: EditorToolbarProps) {
   const done = tool ? (
     <button
       type="button"
+      aria-label="Done"
+      title="Done"
       onClick={() => onTool(null)}
-      className="mx-1 inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border-0 bg-(--accent) px-4.5 text-[0.86rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+      className={cn(
+        "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-[0.86rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)",
+        props.compact ? "ml-0.5 w-9" : "mx-1 px-4.5",
+      )}
     >
-      Done
+      {props.compact ? <Check size={18} weight="bold" /> : "Done"}
     </button>
   ) : null;
 
@@ -206,7 +214,10 @@ export function EditorToolbar(props: EditorToolbarProps) {
         aria-label="Editing tools"
         onKeyDown={moveFocus}
         onPointerEnter={props.onNear}
-        className="flex h-11 shrink-0 items-center overflow-x-auto px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className={cn(
+          "flex h-11 shrink-0 items-center overflow-x-auto px-1.5",
+          hideScrollbar,
+        )}
       >
         {close}
         {history}
@@ -238,7 +249,12 @@ export function EditorToolbar(props: EditorToolbarProps) {
           {done}
         </div>
         {tools ? (
-          <div className="flex h-11 items-center justify-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div
+            className={cn(
+              "flex h-11 items-center justify-center overflow-x-auto",
+              hideScrollbar,
+            )}
+          >
             {tools}
           </div>
         ) : null}

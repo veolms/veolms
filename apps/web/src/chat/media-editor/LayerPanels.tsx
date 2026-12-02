@@ -44,7 +44,9 @@ import {
   ColourRow,
   EditorRoom,
   Panel,
+  useButtonSize,
   PanelDivider,
+  PanelGroup,
   PanelRow,
   PanelSlider,
   SizeButtons,
@@ -133,32 +135,36 @@ export function DrawPanel({ settings, onSettings }: PanelProps) {
   return (
     <Panel label="Draw">
       <PanelRow>
-        <ToolButton
-          label="Pen"
-          pressed={settings.drawTool === "pen"}
-          onClick={() => onSettings({ drawTool: "pen" })}
-        >
-          <PencilSimple size={20} />
-        </ToolButton>
-        <ToolButton
-          label="Highlighter"
-          pressed={settings.drawTool === "marker"}
-          onClick={() => onSettings({ drawTool: "marker" })}
-        >
-          <Highlighter size={20} />
-        </ToolButton>
-        <ToolButton
-          label="Eraser"
-          pressed={erasing}
-          onClick={() => onSettings({ drawTool: "eraser" })}
-        >
-          <Eraser size={20} />
-        </ToolButton>
+        <PanelGroup>
+          <ToolButton
+            label="Pen"
+            pressed={settings.drawTool === "pen"}
+            onClick={() => onSettings({ drawTool: "pen" })}
+          >
+            <PencilSimple size={20} />
+          </ToolButton>
+          <ToolButton
+            label="Highlighter"
+            pressed={settings.drawTool === "marker"}
+            onClick={() => onSettings({ drawTool: "marker" })}
+          >
+            <Highlighter size={20} />
+          </ToolButton>
+          <ToolButton
+            label="Eraser"
+            pressed={erasing}
+            onClick={() => onSettings({ drawTool: "eraser" })}
+          >
+            <Eraser size={20} />
+          </ToolButton>
+        </PanelGroup>
         <PanelDivider />
-        <SizeButtons
-          value={settings.size}
-          onChange={(size) => onSettings({ size })}
-        />
+        <PanelGroup>
+          <SizeButtons
+            value={settings.size}
+            onChange={(size) => onSettings({ size })}
+          />
+        </PanelGroup>
       </PanelRow>
       {erasing ? (
         <p className="m-0 text-[0.82rem] text-(--muted)">
@@ -215,75 +221,81 @@ export function TextPanel({
     onAdd: () => void;
   }) {
   const now = layer ?? settings;
+  const size = useButtonSize();
   return (
     <Panel label="Text">
       <PanelRow>
-        {TEXT_FONTS.map((font) => (
-          <button
-            key={font}
-            type="button"
-            aria-label={`${FONT_NAMES[font]} font`}
-            title={FONT_NAMES[font]}
-            aria-pressed={now.font === font}
-            // The text being typed keeps the caret.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onLayer({ font })}
-            style={{
-              fontFamily: FONT_FAMILIES[font],
-              fontWeight: FONT_WEIGHTS[font],
-            }}
-            className={cn(
-              "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[1.05rem] text-(--muted) hover:bg-(--chat-hover) hover:text-(--text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)",
-              now.font === font &&
-                "bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-(--accent-ink)",
-            )}
-          >
-            Aa
-          </button>
-        ))}
-        <PanelDivider />
-        {ALIGNS.map(({ id, label, Icon }) => (
-          <ToolButton
-            key={id}
-            label={label}
-            pressed={now.align === id}
-            onClick={() => onLayer({ align: id })}
-          >
-            <Icon size={20} />
-          </ToolButton>
-        ))}
-        <PanelDivider />
-        {BACKGROUNDS.map(({ id, label }) => (
-          <ToolButton
-            key={id}
-            label={label}
-            pressed={now.background === id}
-            onClick={() => onLayer({ background: id })}
-          >
-            <span
-              aria-hidden="true"
+        <PanelGroup>
+          {TEXT_FONTS.map((font) => (
+            <button
+              key={font}
+              type="button"
+              aria-label={`${FONT_NAMES[font]} font`}
+              title={FONT_NAMES[font]}
+              aria-pressed={now.font === font}
+              // The text being typed keeps the caret.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => onLayer({ font })}
+              style={{
+                fontFamily: FONT_FAMILIES[font],
+                fontWeight: FONT_WEIGHTS[font],
+              }}
               className={cn(
-                "inline-flex h-5 items-center rounded-[5px] border-[1.5px] border-solid px-1 text-[0.72rem] leading-none font-bold",
-                id === "none" && "border-dashed border-current",
-                id === "solid" && "border-transparent bg-current",
-                id === "soft" &&
-                  "border-transparent bg-[color-mix(in_srgb,currentColor_30%,transparent)]",
+                "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[1.05rem]",
+                size || "size-10",
+                " text-(--muted) hover:bg-(--chat-hover) hover:text-(--text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)",
+                now.font === font &&
+                  "bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-(--accent-ink)",
               )}
             >
-              <span className={id === "solid" ? "text-(--chat-bg)" : ""}>
-                A
+              Aa
+            </button>
+          ))}
+        </PanelGroup>
+        <PanelDivider />
+        <PanelGroup>
+          {ALIGNS.map(({ id, label, Icon }) => (
+            <ToolButton
+              key={id}
+              label={label}
+              pressed={now.align === id}
+              onClick={() => onLayer({ align: id })}
+            >
+              <Icon size={20} />
+            </ToolButton>
+          ))}
+        </PanelGroup>
+        <PanelDivider />
+        <PanelGroup>
+          {BACKGROUNDS.map(({ id, label }) => (
+            <ToolButton
+              key={id}
+              label={label}
+              pressed={now.background === id}
+              onClick={() => onLayer({ background: id })}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "inline-flex h-5 items-center rounded-[5px] border-[1.5px] border-solid px-1 text-[0.72rem] leading-none font-bold",
+                  id === "none" && "border-dashed border-current",
+                  id === "solid" && "border-transparent bg-current",
+                  id === "soft" &&
+                    "border-transparent bg-[color-mix(in_srgb,currentColor_30%,transparent)]",
+                )}
+              >
+                <span className={id === "solid" ? "text-(--chat-bg)" : ""}>
+                  A
+                </span>
               </span>
-            </span>
-          </ToolButton>
-        ))}
-        {layer ? null : (
-          <>
-            <PanelDivider />
+            </ToolButton>
+          ))}
+          {layer ? null : (
             <ToolButton label="Add text" onClick={onAdd}>
               <Plus size={20} />
             </ToolButton>
-          </>
-        )}
+          )}
+        </PanelGroup>
       </PanelRow>
       <ColourRow
         value={now.color}
@@ -331,40 +343,46 @@ export function ShapePanel({
   return (
     <Panel label="Shapes">
       <PanelRow>
-        {SHAPE_KINDS.map((shape) => {
-          const { Icon } = SHAPE_ICONS[shape];
-          return (
-            <ToolButton
-              key={shape}
-              label={shapeName(shape)}
-              pressed={layer ? layer.shape === shape : settings.shape === shape}
-              onClick={() => onAdd(shape)}
-            >
-              <Icon size={20} />
-            </ToolButton>
-          );
-        })}
+        <PanelGroup>
+          {SHAPE_KINDS.map((shape) => {
+            const { Icon } = SHAPE_ICONS[shape];
+            return (
+              <ToolButton
+                key={shape}
+                label={shapeName(shape)}
+                pressed={
+                  layer ? layer.shape === shape : settings.shape === shape
+                }
+                onClick={() => onAdd(shape)}
+              >
+                <Icon size={20} />
+              </ToolButton>
+            );
+          })}
+        </PanelGroup>
         <PanelDivider />
-        <ToolButton
-          label="Filled"
-          pressed={now.filled && !line}
-          disabled={line}
-          onClick={() => onLayer({ filled: !now.filled })}
-        >
-          <PaintBucket size={20} />
-        </ToolButton>
-        <PanelDivider />
-        <SizeButtons
-          value={layer ? sizeIndex(source, layer.size) : settings.size}
-          onChange={(size) =>
-            onLayer({
-              size: lineSize(source, size),
-              ...(layer && isLineShape(layer.shape)
-                ? { height: lineSize(source, size) * 3 }
-                : {}),
-            })
-          }
-        />
+        <PanelGroup>
+          <ToolButton
+            label="Filled"
+            pressed={now.filled && !line}
+            disabled={line}
+            onClick={() => onLayer({ filled: !now.filled })}
+          >
+            <PaintBucket size={20} />
+          </ToolButton>
+          <PanelDivider />
+          <SizeButtons
+            value={layer ? sizeIndex(source, layer.size) : settings.size}
+            onChange={(size) =>
+              onLayer({
+                size: lineSize(source, size),
+                ...(layer && isLineShape(layer.shape)
+                  ? { height: lineSize(source, size) * 3 }
+                  : {}),
+              })
+            }
+          />
+        </PanelGroup>
       </PanelRow>
       <ColourRow
         value={now.color}
@@ -409,39 +427,45 @@ export function BlurPanel({
   return (
     <Panel label="Blur">
       <PanelRow>
-        {(Object.keys(BLUR_NAMES) as BlurEffect[]).map((id) => {
-          const { label, Icon } = BLUR_NAMES[id];
-          return (
-            <ToolButton
-              key={id}
-              label={label}
-              pressed={effect === id}
-              onClick={() => onLayer({ effect: id })}
-            >
-              <Icon size={20} />
-            </ToolButton>
-          );
-        })}
+        <PanelGroup>
+          {(Object.keys(BLUR_NAMES) as BlurEffect[]).map((id) => {
+            const { label, Icon } = BLUR_NAMES[id];
+            return (
+              <ToolButton
+                key={id}
+                label={label}
+                pressed={effect === id}
+                onClick={() => onLayer({ effect: id })}
+              >
+                <Icon size={20} />
+              </ToolButton>
+            );
+          })}
+        </PanelGroup>
         <PanelDivider />
-        <ToolButton
-          label="Rectangle"
-          pressed={region === "rectangle"}
-          onClick={() => onLayer({ region: "rectangle" })}
-        >
-          <Rectangle size={20} />
-        </ToolButton>
-        <ToolButton
-          label="Circle"
-          pressed={region === "ellipse"}
-          onClick={() => onLayer({ region: "ellipse" })}
-        >
-          <Circle size={20} />
-        </ToolButton>
+        <PanelGroup>
+          <ToolButton
+            label="Rectangle"
+            pressed={region === "rectangle"}
+            onClick={() => onLayer({ region: "rectangle" })}
+          >
+            <Rectangle size={20} />
+          </ToolButton>
+          <ToolButton
+            label="Circle"
+            pressed={region === "ellipse"}
+            onClick={() => onLayer({ region: "ellipse" })}
+          >
+            <Circle size={20} />
+          </ToolButton>
+        </PanelGroup>
         <PanelDivider />
-        <ToolButton label="Add another area" onClick={onAdd}>
-          <Plus size={20} />
-        </ToolButton>
-        {actions ? <LayerButtons {...actions} /> : null}
+        <PanelGroup>
+          <ToolButton label="Add another area" onClick={onAdd}>
+            <Plus size={20} />
+          </ToolButton>
+          {actions ? <LayerButtons {...actions} /> : null}
+        </PanelGroup>
       </PanelRow>
       {effect === "cover" ? (
         <p className="m-0 text-[0.82rem] text-(--muted)">

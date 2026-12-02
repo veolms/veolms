@@ -233,6 +233,14 @@ export interface VideoStreamingConfiguration {
   abrBandwidthUpgradeTarget?: number;
   abrBandwidthDowngradeTarget?: number;
   transmuxWorkerUrl?: string;
+  /**
+   * Video codecs to play, best first, as the start of a `codecs` value
+   * ("av01", "avc1"): the first one the manifest has is the only one kept.
+   * Left out, the device decides (codec-choice.ts).
+   */
+  videoCodecs?: readonly string[];
+  /** Sound codecs, best first ("opus", "mp4a"). Left out: Opus, then AAC. */
+  audioCodecs?: readonly string[];
 }
 
 export interface VideoSource {

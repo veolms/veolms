@@ -135,7 +135,7 @@ export function AdjustPanel({
       />
       {tab === "filters" ? (
         <>
-          <PanelRow className="gap-2 px-1 py-1">
+          <PanelRow scroll className="gap-2 px-1 py-1">
             {FILTER_IDS.map((filter) => (
               <button
                 key={filter}

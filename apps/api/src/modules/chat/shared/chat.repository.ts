@@ -62,6 +62,8 @@ export interface MessageRow {
   body: string;
   reply_to_seq: string | null;
   mentions: string[];
+  /** The people in `mentions` who have an account, with their names. */
+  mentioned?: { id: string; name: string }[];
   mention_all: boolean;
   reaction_counts: Record<string, number>;
   attachments: ChatAttachmentRef[];
@@ -180,6 +182,13 @@ export function createChatRepository() {
         sql<string | null>`coalesce(rr.title, rc.title)`.as("reply_room_name"),
         // node-postgres does not parse uuid[]; text[] arrives as an array.
         sql<string[]>`m.mentions::text[]`.as("mentions"),
+        // Their names, so a message highlights only who was really
+        // mentioned: "@Someone" typed by hand stays plain text.
+        sql<{ id: string; name: string }[]>`coalesce((
+          select json_agg(json_build_object('id', mu.id, 'name', mu.display_name))
+          from users mu
+          where mu.id = any (m.mentions) and not mu.is_deleted
+        ), '[]'::json)`.as("mentioned"),
         "m.mention_all",
         "m.reaction_counts",
         "m.attachments",

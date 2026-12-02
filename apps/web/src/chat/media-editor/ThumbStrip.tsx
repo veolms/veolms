@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import type { OutgoingFile } from "../../services/chat";
 import { useMediaEdits } from "../../store/chatMediaEdits.store";
+import { hideScrollbar } from "./controls";
 import { useEditedPreview } from "./useImageEdits";
 
 /** What a thumbnail shows: the photo as edited, or the kind of file. */
@@ -136,7 +137,10 @@ export function ThumbStrip({
     <div
       ref={stripRef}
       // Centred, yet the first stays reachable when they overflow.
-      className="relative flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-x-contain px-1 py-2 [scrollbar-width:thin]"
+      className={cn(
+        "relative flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-x-contain px-1 py-2",
+        hideScrollbar,
+      )}
     >
       <span aria-hidden="true" className="m-auto" />
       {files.map((file, index) => (

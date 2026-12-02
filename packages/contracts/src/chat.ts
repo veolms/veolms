@@ -289,6 +289,12 @@ export const chatMessageSchema = z.object({
     })
     .nullable(),
   mentions: z.array(z.uuid()),
+  /**
+   * The people mentioned, with their names: only these @names (and
+   * @everyone with mentionAll) are shown as mentions; any other "@word"
+   * is plain text. Missing from an older API.
+   */
+  mentioned: z.array(z.object({ id: z.uuid(), name: z.string() })).optional(),
   mentionAll: z.boolean(),
   /** Emoji → count. */
   reactions: z.record(z.string(), z.number().int()),

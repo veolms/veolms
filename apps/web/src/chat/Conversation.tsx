@@ -377,42 +377,20 @@ export function Conversation({
     [stars.data],
   );
 
-  /** Who an @name in a message is, from the people this chat has seen. */
-  function resolveMention(
-    name: string,
-    ids: readonly string[],
-  ): CardPerson | null {
-    const known = new Map<string, CardPerson>();
+  /** A person this chat has seen (for their picture on their card). */
+  function knownPerson(id: string): CardPerson | null {
+    if (room.peer?.id === id) return room.peer;
     for (const message of thread.data?.messages ?? []) {
-      if (message.sender) known.set(message.sender.id, message.sender);
+      if (message.sender?.id === id) return message.sender;
     }
     for (const [, page] of client.getQueriesData<{
       pages: Array<{ members: CardPerson[] }>;
     }>({ queryKey: ["chat", "members", room.id] })) {
       for (const p of page?.pages ?? []) {
-        for (const member of p.members) {
-          if (!known.has(member.id)) known.set(member.id, member);
-        }
+        const member = p.members.find((m) => m.id === id);
+        if (member) return member;
       }
     }
-    if (room.peer) known.set(room.peer.id, room.peer);
-    const wanted = name.toLowerCase().trim();
-    const fits = (p: CardPerson) => {
-      const full = p.name.toLowerCase();
-      return (
-        full === wanted ||
-        full.startsWith(`${wanted} `) ||
-        wanted.startsWith(`${full} `)
-      );
-    };
-    for (const id of ids) {
-      const p = known.get(id);
-      if (p && fits(p)) return p;
-    }
-    if (ids.length === 1) {
-      return known.get(ids[0]!) ?? { id: ids[0]!, name, avatarUrl: null };
-    }
-    for (const p of known.values()) if (fits(p)) return p;
     return null;
   }
 
@@ -436,7 +414,7 @@ export function Conversation({
         else next.add(seq);
         return next.size > 0 ? next : null;
       }),
-    resolveMention,
+    knownPerson,
     ...(isAssistantRoom
       ? { assistantCards: assistantCards.bySeq, onAssistantError: onToast }
       : {}),
