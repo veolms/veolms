@@ -95,7 +95,51 @@ test("a double tap on the microphone records one voice message that plays, and l
   ).toHaveCount(1);
 });
 
-test("when a voice message ends, the next one plays by itself", async ({
+/**
+ * A voice message whose file no browser can open, sent as the app sends
+ * any file: like those forwarded on 2 Dec 2026, two recordings shuffled
+ * together (here: a WebM header and nothing a decoder can use).
+ */
+async function sendBrokenVoiceMessage(page: Page, roomId: string) {
+  await page.evaluate(
+    async ({ api, roomId }) => {
+      const bytes = new Uint8Array(4_000);
+      bytes.set([0x1a, 0x1a, 0x45, 0xdf, 0xa3]);
+      for (let i = 5; i < bytes.length; i += 1) bytes[i] = (i * 37) % 251;
+      const call = async (path: string, body: unknown) => {
+        const answer = await fetch(`${api}${path}`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!answer.ok) throw new Error(await answer.text());
+        return ((await answer.json()) as { data: Record<string, string> }).data;
+      };
+      const started = await call(`/chat/rooms/${roomId}/uploads`, {
+        kind: "audio",
+        name: "Voice message broken.weba",
+        mimeType: "audio/webm",
+        size: bytes.length,
+        durationMs: 2_000,
+      });
+      await fetch(started.uploadUrl!, {
+        method: "PUT",
+        headers: { "Content-Type": "audio/webm" },
+        body: bytes,
+      });
+      await call(`/chat/uploads/${started.uploadId}/complete`, {});
+      await call(`/chat/rooms/${roomId}/messages`, {
+        clientId: crypto.randomUUID(),
+        body: "",
+        attachmentIds: [started.uploadId],
+      });
+    },
+    { api: API, roomId },
+  );
+}
+
+test("when a voice message ends, the next one plays by itself, past one that can't be played", async ({
   page,
   context,
   academy,
@@ -108,26 +152,32 @@ test("when a voice message ends, the next one plays by itself", async ({
       timeout: 30_000,
     })
     .toBe(1);
+  await sendBrokenVoiceMessage(page, roomId);
   await recordAndSend(page, 1.5);
   await expect
     .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
       timeout: 30_000,
     })
-    .toBe(2);
+    .toBe(3);
 
   await page.reload();
   const voiceButtons = page.getByRole("button", {
-    name: /^(Play|Pause) voice message$/u,
+    name: /^(Play voice message|Pause voice message|Voice message can.t be played)$/u,
   });
-  await expect(voiceButtons).toHaveCount(2);
+  await expect(voiceButtons).toHaveCount(3);
   await voiceButtons.first().click();
   await expect(voiceButtons.first()).toHaveAccessibleName(
     "Pause voice message",
   );
-  // The first ends; the second starts without a tap.
-  await expect(voiceButtons.nth(1)).toHaveAccessibleName(
+  // The first ends; the broken one says so and is passed over; the third
+  // starts without a tap.
+  await expect(voiceButtons.nth(2)).toHaveAccessibleName(
     "Pause voice message",
-    { timeout: 10_000 },
+    { timeout: 15_000 },
   );
+  await expect(voiceButtons.nth(1)).toHaveAccessibleName(
+    "Voice message can't be played",
+  );
+  await expect(page.getByText("Can’t be played")).toBeVisible();
   await expect(voiceButtons.first()).toHaveAccessibleName("Play voice message");
 });
