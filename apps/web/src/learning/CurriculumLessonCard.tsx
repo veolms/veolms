@@ -327,7 +327,6 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
         onBlur={hoverPreload?.onBlur}
         onPointerDownCapture={notePress}
         onPointerDown={hoverPreload?.onPointerDown}
-        onPointerCancel={hoverPreload?.onPointerCancel}
         onClick={(event) => {
           // The card's text can be selected like any text; a drag, or a
           // click that only lets go of a selection, does not open the lesson.
