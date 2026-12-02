@@ -21,6 +21,8 @@ import { createWrittenGradingService } from "../modules/quizzes/grading/written-
 import * as repo from "../modules/quizzes/shared/quiz.repository.ts";
 
 const apply = process.argv.includes("--apply");
+const plural = (count: number, word: string) =>
+  `${count} ${word}${count === 1 ? "" : "s"}`;
 /** The question, rules and reference sent with each answer, in tokens. */
 const TOKENS_PER_ANSWER_OVERHEAD = 450;
 const BATCH = 50;
@@ -41,7 +43,7 @@ try {
     Math.ceil(Number(counts.characters) / 4) +
     answers * TOKENS_PER_ANSWER_OVERHEAD;
   console.log(
-    `${answers} written answers in ${Number(counts.attempts)} attempts were scored without AI.`,
+    `Scored without AI: ${plural(answers, "written answer")} in ${plural(Number(counts.attempts), "attempt")}.`,
   );
   if (!plan) {
     console.log("AI is off or has no key (Platform → AI): nothing to do.");
@@ -82,7 +84,7 @@ try {
       }
       after = ids[ids.length - 1]!;
     }
-    console.log(`Scored again: ${done} attempts. Failed: ${failed}.`);
+    console.log(`Scored again: ${plural(done, "attempt")}. Failed: ${failed}.`);
     if (failed > 0) process.exitCode = 2;
   }
 } finally {

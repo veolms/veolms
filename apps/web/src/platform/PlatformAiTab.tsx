@@ -155,9 +155,10 @@ export function PlatformAiTab({
         <div>
           <h2>AI</h2>
           <p>
-            AI that helps your team write course content: quizzes and coding
+            AI that helps your team write course content (quizzes and coding
             questions written from a lecture, checked by you before learners see
-            them. Connect one provider or several.
+            them) and scores learners&rsquo; written quiz answers. Connect one
+            provider or several.
           </p>
         </div>
       </header>
@@ -170,7 +171,9 @@ export function PlatformAiTab({
             <p>
               When on, the titles and text of a course are sent to the AI
               provider of the model in use when someone on your team asks AI to
-              write for it. Learners&rsquo; data is never sent.
+              write for it. When a learner submits a quiz, each written answer
+              is sent with its question to be scored. Learners&rsquo; names,
+              emails and other details are never sent.
             </p>
           </div>
         </header>
