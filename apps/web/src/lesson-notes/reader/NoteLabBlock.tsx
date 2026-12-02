@@ -1,0 +1,192 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router";
+import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
+import type { CodingExerciseKind, CodingLesson } from "@veolms/contracts";
+import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import { practicePath } from "../../coding-practice/lab/practicePaths";
+import { CODE_TONES, FOCUS_RING } from "../../coding-practice/shared/ui";
+import { getApiError } from "../../lib/api-error";
+import { useCodingPractice } from "../../services/coding-practice";
+import { STAGE_TONES } from "../../quizzes/attempt/QuizStage";
+
+// The editor, runner and result views load only when a lab opens inline.
+const NoteLabPanel = lazy(() =>
+  import("./NoteLabPanel").then((module) => ({ default: module.NoteLabPanel })),
+);
+
+interface NoteLabBlockProps {
+  courseId: string;
+  courseSlug: string | undefined;
+  lessonId: string;
+  assignmentId: string;
+}
+
+const KIND_LABEL: Record<CodingExerciseKind, string> = {
+  function: "Function",
+  node: "Node.js",
+  web: "Web page",
+  react: "React",
+};
+
+/** True once the block is within about a screen of the viewport. */
+function useNearViewport() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || near) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "600px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near]);
+  return { ref, near };
+}
+
+/** Only a one-file function or Node lab fits inside a note. */
+function fitsInNote(lesson: CodingLesson) {
+  const { kind, starterFiles } = lesson.exercise;
+  return (
+    (kind === "function" || kind === "node") &&
+    starterFiles.filter((file) => !file.readOnly).length === 1
+  );
+}
+
+const CARD =
+  "my-3 rounded-2xl bg-(--card-surface-raised,var(--surface-strong)) ring-1 ring-[color-mix(in_srgb,var(--text)_8%,transparent)] ring-inset";
+
+const LINK_BUTTON = `inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) hover:bg-(--accent-hover) ${FOCUS_RING}`;
+
+/**
+ * A practice lab in a lesson note. It starts as one closed line and asks
+ * the server for nothing: the lab is fetched only when the learner opens
+ * the line, and only once the block is on or near the screen. Inside a
+ * closed toggle the line cannot be pressed, so nothing is fetched there.
+ */
+export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
+  const { ref, near } = useNearViewport();
+  const [opened, setOpened] = useState(false);
+  const location = useLocation();
+  const practice = useCodingPractice(opened && near ? assignmentId : null);
+  const lesson = practice.data;
+  const fullLabState = {
+    practiceFrom: `${location.pathname}${location.search}${location.hash}`,
+  };
+  const fullLabPath = practicePath(courseSlug, assignmentId);
+
+  let body;
+  if (!opened) {
+    body = (
+      <button
+        type="button"
+        aria-expanded="false"
+        onClick={() => setOpened(true)}
+        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-2xl px-4 py-3.5 text-left hover:bg-(--hover) ${FOCUS_RING}`}
+      >
+        <CaretRight
+          size={14}
+          weight="bold"
+          aria-hidden="true"
+          className="shrink-0 text-(--muted)"
+        />
+        <span className="min-w-0 flex-1 text-[0.9375rem] font-semibold text-(--text)">
+          Coding lab
+        </span>
+        <span className="shrink-0 text-[0.8125rem] text-(--text-secondary)">
+          Try it here
+        </span>
+      </button>
+    );
+  } else if (practice.error) {
+    const error = getApiError(practice.error);
+    body = (
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <p className="min-w-0 flex-1 text-sm text-(--text-secondary)">
+          {error.status === 404
+            ? "This lab is not available any more."
+            : "This lab could not be opened here."}
+        </p>
+        {courseSlug ? (
+          <Link to={fullLabPath} state={fullLabState} className={LINK_BUTTON}>
+            Open lab
+          </Link>
+        ) : null}
+      </div>
+    );
+  } else if (!lesson) {
+    body = (
+      <div
+        role="status"
+        className="flex items-center gap-2.5 px-4 py-3.5 text-sm text-(--text-secondary)"
+      >
+        <LoadingSpinnerIcon size={16} />
+        Opening the lab
+      </div>
+    );
+  } else if (!fitsInNote(lesson)) {
+    body = (
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-[0.9375rem] font-semibold text-(--text)">
+            {lesson.exercise.title}
+          </p>
+          <p className="mt-0.5 text-[0.8125rem] text-(--text-secondary)">
+            {KIND_LABEL[lesson.exercise.kind]}
+            {lesson.exercise.estimatedMinutes
+              ? ` · about ${lesson.exercise.estimatedMinutes} min`
+              : ""}
+          </p>
+        </div>
+        {courseSlug ? (
+          <Link to={fullLabPath} state={fullLabState} className={LINK_BUTTON}>
+            Open lab
+          </Link>
+        ) : null}
+      </div>
+    );
+  } else {
+    body = (
+      <Suspense
+        fallback={
+          <div
+            role="status"
+            className="flex items-center gap-2.5 px-4 py-3.5 text-sm text-(--text-secondary)"
+          >
+            <LoadingSpinnerIcon size={16} />
+            Opening the editor
+          </div>
+        }
+      >
+        <NoteLabPanel
+          // A new version of the exercise starts a fresh panel.
+          key={`${lesson.assignment.id}:${lesson.exercise.versionId}`}
+          lesson={lesson}
+          fullLabPath={courseSlug ? fullLabPath : undefined}
+          fullLabState={fullLabState}
+        />
+      </Suspense>
+    );
+  }
+
+  return (
+    <div ref={ref}>
+      <section
+        aria-label={lesson ? `Lab: ${lesson.exercise.title}` : "Coding lab"}
+        className={`${CARD} ${STAGE_TONES} ${CODE_TONES}`}
+      >
+        {body}
+      </section>
+    </div>
+  );
+}

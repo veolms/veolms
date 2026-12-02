@@ -33,6 +33,8 @@ const GUTTER = "px-3.5 sm:px-6 lg:px-8";
 export interface NotesStageProps {
   /** The course's id (uuid). */
   courseId: string | undefined;
+  /** The course's address name, for links to the full lab. */
+  courseSlug?: string;
   /** The lesson's id (uuid). */
   lessonId: string | undefined;
   lessonTitle: string;
@@ -139,6 +141,7 @@ function NotesStageMessage({
  */
 export default function NotesStage({
   courseId,
+  courseSlug,
   lessonId,
   lessonTitle,
   onBackToVideo,
@@ -204,10 +207,11 @@ export default function NotesStage({
         <LearnerLinkBlock
           block={block}
           courseId={courseId}
+          courseSlug={courseSlug}
           lessonId={lessonId}
         />
       ) : null,
-    [courseId, lessonId],
+    [courseId, courseSlug, lessonId],
   );
 
   if (refused) return null;

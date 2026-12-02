@@ -886,6 +886,7 @@ export function LearningWorkspace({
             currentLessonUuid={currentLessonUuid}
             selectedLesson={selectedLesson}
             courseId={courseId}
+            courseSlug={courseSlug}
             resumeLessonVideoPlayback={resumeLessonVideoPlayback}
             updateSelectedLessonProgress={updateSelectedLessonProgress}
             nextLessonId={nextLessonId}
