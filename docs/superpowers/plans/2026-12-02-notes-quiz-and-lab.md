@@ -148,7 +148,7 @@ git commit -m "feat(notes): quiz and lab blocks in the note format"
 **Files:**
 
 - Modify: `apps/api/src/modules/learning/discussions/notes/note-doc.ts` (`parseLearnerNoteDoc`)
-- Test: create `apps/api/src/modules/learning/discussions/notes/note-doc.test.ts`
+- Test: `apps/api/src/modules/learning/discussions/notes/note-doc.test.ts` (it exists: add new cases with its `await test(...)` style and `doc(...)` helper; leave the existing cases untouched)
 
 **Interfaces:**
 
@@ -691,7 +691,7 @@ Check light and dark modes and a 375 px width.
 - Modify: `apps/web/src/lesson-notes/editor/extensions/index.ts` (register them, 104-108)
 - Create: `apps/web/src/lesson-notes/editor/NoteLinkContext.tsx`. This context carries `courseId`, `lessonId` and the `useNoteLinks` result for the atom cards.
 - Create: `apps/web/src/lesson-notes/editor/NoteLinkCards.tsx` (the editor cards) and `NoteLinkPicker.tsx` (the dialog, built on the app's existing dialog component)
-- Modify: `apps/web/src/lesson-notes/editor/NotesToolbar.tsx`. Add "Check yourself" and "Lab" buttons next to "Table of contents" (332).
+- Modify: `apps/web/src/lesson-notes/editor/NotesToolbar.tsx`. Add "Check yourself" and "Lab" buttons next to "Table of contents" (332). Show them only when the new optional prop `lessonTools` is given: `NotesEditorSession` passes it, and the personal note editor (`apps/web/src/learning/note-doc/NoteDocEditor.tsx`, which shares this toolbar) does not, because personal notes refuse these blocks (Task 2).
 - Modify: `apps/web/src/lesson-notes/editor/NotesEditorSession.tsx`. Provide `NoteLinkContext`, and give `renderLinkBlock` in its environment (92) the same cards.
 - Modify: `apps/web/src/lesson-notes/editor/noteSaveErrors.ts`. Map `NOTE_LINK_INVALID` issues to plain lines, one per problem.
 - Modify: `apps/api/test/journeys/control-server.ts`. Add `POST /note-quizzes`, which creates and publishes a quiz with **no** assignment, the way `POST /quizzes` creates one (381) but without the assign step.
