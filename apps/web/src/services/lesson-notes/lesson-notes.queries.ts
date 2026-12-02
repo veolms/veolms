@@ -3,6 +3,9 @@ import type {
   LearnerLessonNote,
   LessonMediaLinkResponse,
   LessonNoteDraftResponse,
+  NoteLinkOptions,
+  NoteLinks,
+  NoteQuiz,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { lessonNotesKeys } from "./lesson-notes.keys";
@@ -60,6 +63,57 @@ export function useLessonNoteDraft(courseId: string, lessonId: string) {
         throw error;
       }
     },
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** One quiz inside the published notes. Not retried on 404 or 409. */
+export function useNoteQuiz(
+  courseId: string,
+  lessonId: string,
+  quizId: string,
+  enabled: boolean,
+) {
+  return useQuery<NoteQuiz, ApiError>({
+    queryKey: lessonNotesKeys.noteQuiz(courseId, lessonId, quizId),
+    queryFn: () => lessonNotesService.getNoteQuiz(courseId, lessonId, quizId),
+    enabled,
+    staleTime: 60_000,
+    retry: (failureCount, error) =>
+      error.status !== 404 && error.status !== 409 && failureCount < 3,
+  });
+}
+
+/** The quizzes and labs staff may link from this lesson's notes. */
+export function useNoteLinkOptions(
+  courseId: string,
+  lessonId: string,
+  enabled: boolean,
+) {
+  return useQuery<NoteLinkOptions, ApiError>({
+    queryKey: lessonNotesKeys.linkOptions(courseId, lessonId),
+    queryFn: () => lessonNotesService.getLinkOptions(courseId, lessonId),
+    enabled,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/**
+ * What blocks each quiz and lab the draft links to. Ids go in document
+ * order, repeats included, so the server can flag a repeat as `duplicate`.
+ */
+export function useNoteLinks(
+  courseId: string,
+  lessonId: string,
+  refs: { quizIds: string[]; assignmentIds: string[] },
+) {
+  const ids = `q:${refs.quizIds.join(",")}|a:${refs.assignmentIds.join(",")}`;
+  return useQuery<NoteLinks, ApiError>({
+    queryKey: lessonNotesKeys.links(courseId, lessonId, ids),
+    queryFn: () => lessonNotesService.getLinks(courseId, lessonId, refs),
+    enabled: refs.quizIds.length > 0 || refs.assignmentIds.length > 0,
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
