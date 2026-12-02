@@ -1,18 +1,27 @@
+import {
+  answerLimitStatus,
+  LEGACY_ANSWER_LIMITS,
+  type QuizResponseValue,
+} from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import type { AiService } from "../../ai/index.ts";
 import * as repo from "../shared/quiz.repository.ts";
+import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import type { FindAttemptCourse } from "../attempts/attempt.closing.ts";
 import { finishAttempt } from "../attempts/attempt.finish.ts";
 import {
   CHAT_SCHEMA,
   CHAT_SYSTEM,
   JEV_CRITERIA,
+  JEV_GAP_INSTRUCTIONS,
+  JEV_GAPS,
   JEV_INSTRUCTIONS,
   LOW_CONFIDENCE,
   chatUser,
   convertChatGrades,
+  jevFeedback,
   jevScoreToLevel,
   jevState,
   writtenIsCorrect,
@@ -103,13 +112,15 @@ export function createWrittenGradingService(options: {
           state: jevState(item),
           instructions: JEV_INSTRUCTIONS,
           criteria: [...JEV_CRITERIA],
+          choice: { instructions: JEV_GAP_INSTRUCTIONS, options: JEV_GAPS },
           signal: call.signal,
         });
+        const level = jevScoreToLevel(result.score);
         return {
           questionId: item.questionId,
-          level: jevScoreToLevel(result.score),
+          level,
           confidence: result.confidence,
-          feedback: null,
+          feedback: jevFeedback(level, result.choice),
         };
       }),
     );
@@ -231,7 +242,9 @@ export function createWrittenGradingService(options: {
   /**
    * AI could not score the attempt (off, no key, or a day of failures):
    * its waiting written answers get the old rule (full points within the
-   * limits), marked `rule`, so the learner is not left waiting.
+   * limits), marked `rule`, so the learner is not left waiting. One under
+   * its minimum, sent to the AI only because AI was on, scores zero as it
+   * did before.
    */
   async function fallbackToRule(attemptId: string) {
     const rows = await repo.listWrittenAnswersToScore(
@@ -243,16 +256,19 @@ export function createWrittenGradingService(options: {
       async (trx) =>
         await finishAttempt(trx, {
           attemptId,
-          grades: rows.map((row) => ({
-            questionId: row.question_id,
-            is_correct: true,
-            points_awarded: Number(row.points),
-            grade_source: "rule",
-            ai_score: null,
-            ai_confidence: null,
-            ai_feedback: null,
-            ai_unsure: false,
-          })),
+          grades: rows.map((row) => {
+            const within = withinLimits(row);
+            return {
+              questionId: row.question_id,
+              is_correct: within,
+              points_awarded: within ? Number(row.points) : 0,
+              grade_source: within ? ("rule" as const) : ("key" as const),
+              ai_score: null,
+              ai_confidence: null,
+              ai_feedback: null,
+              ai_unsure: false,
+            };
+          }),
           now: now(),
           notify: true,
           findCourse: options.findCourse,
@@ -261,6 +277,18 @@ export function createWrittenGradingService(options: {
   }
 
   return { available, scoreAttempt, fallbackToRule };
+}
+
+/** The old rule's test: a written answer that is not under its minimum. */
+function withinLimits(row: {
+  response_value: unknown;
+  answer_limits: unknown;
+}): boolean {
+  const text = (row.response_value as QuizResponseValue).textResponse ?? "";
+  const limits =
+    shownAnswerLimits("short_answer", row.answer_limits) ??
+    LEGACY_ANSWER_LIMITS;
+  return answerLimitStatus(text, limits) === "ok";
 }
 
 export type WrittenGradingService = ReturnType<

@@ -568,7 +568,11 @@ export function QuizAttemptPanel({
   const selected = autosync.value.answers[question.id]?.selectedOptionIds ?? [];
   const complete = hasAnsweredEveryQuestion(attempt, autosync.value);
   const answered = attempt.questions.map((item) =>
-    isQuestionAnswered(item, autosync.value),
+    isQuestionAnswered(
+      item,
+      autosync.value,
+      attempt.writtenScoredByAi === true,
+    ),
   );
   const incomplete = incompleteQuestions(attempt, autosync.value);
   const setSelected = (optionId: string) =>
@@ -756,6 +760,7 @@ export function QuizAttemptPanel({
                   autosync.value.answers[question.id]?.textResponse ?? ""
                 }
                 disabled={timeExpired}
+                aiScoresWritten={attempt.writtenScoredByAi === true}
                 onToggleOption={setSelected}
                 onTextChange={setTextResponse}
                 headingRef={takeHeadingFocus}

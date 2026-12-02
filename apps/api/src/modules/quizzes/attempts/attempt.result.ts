@@ -175,8 +175,9 @@ export function presentAttemptResult(input: {
               answerLimits,
             });
             // Why it scored zero without being wrong: nothing written or
-            // chosen, or a written answer under its minimum.
-            const reason = incompleteReason({
+            // chosen, or a written answer under its minimum. One the AI
+            // scored was judged on what it says, not on its length.
+            const measuredReason = incompleteReason({
               answered: hasQuizAnswer(response),
               limitStatus:
                 question.question_type === "short_answer"
@@ -188,6 +189,11 @@ export function presentAttemptResult(input: {
             });
             // Waiting for the AI: no mark yet, and never the old rule's.
             const awaiting = isAwaitingScore(beingChecked, answer);
+            const reason =
+              measuredReason === "too_short" &&
+              (answer?.grade_source === "ai" || awaiting)
+                ? null
+                : measuredReason;
             return [
               {
                 questionId: question.id,
@@ -206,6 +212,7 @@ export function presentAttemptResult(input: {
                   answer && !awaiting
                     ? Number(answer.points_awarded ?? graded.pointsAwarded)
                     : 0,
+                pointsPossible: Number(question.points),
                 // The AI's reason may hint at the answer: shown only once
                 // the correct answers are.
                 writtenGrade: presentWrittenGrade(

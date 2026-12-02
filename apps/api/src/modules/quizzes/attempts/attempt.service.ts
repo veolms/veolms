@@ -291,6 +291,12 @@ export function createAttemptService(options: QuizServiceOptions) {
     const presentedQuestions = assignment.shuffle_questions
       ? stableShuffle(questions, attempt.id)
       : questions;
+    // Asked only when there is a written answer for the AI to score.
+    const writtenScoredByAi = questions.some(
+      (question) => question.question_type === "short_answer",
+    )
+      ? await grading.available()
+      : false;
     return {
       id: attempt.id,
       attemptNumber: attempt.attempt_number,
@@ -299,6 +305,7 @@ export function createAttemptService(options: QuizServiceOptions) {
       expiresAt: toIso(attemptDeadline(attempt, assignment)),
       // The countdown is measured against this, not the device clock.
       serverNow: new Date().toISOString(),
+      writtenScoredByAi,
       questions: presentedQuestions.map((question) => {
         const questionOptions = options.filter(
           (option) => option.question_id === question.id,

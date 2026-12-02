@@ -346,8 +346,17 @@ export function QuizResultView({
                                     ,{" "}
                                   </span>
                                 )}
-                                {answer.pointsAwarded} pt
-                                {answer.pointsAwarded === 1 ? "" : "s"}
+                                {/* Out of the total, so full marks never
+                                    read as a point lost: "4 / 4 pts". */}
+                                {answer.pointsAwarded}
+                                {answer.pointsPossible !== undefined
+                                  ? ` / ${answer.pointsPossible}`
+                                  : ""}{" "}
+                                pt
+                                {(answer.pointsPossible ??
+                                  answer.pointsAwarded) === 1
+                                  ? ""
+                                  : "s"}
                               </>
                             )}
                           </p>

@@ -331,6 +331,12 @@ export const learnerQuizAttemptSchema = z.strictObject({
   /** Server clock when this was sent; count down against it, not the device. */
   serverNow: z.string(),
   questions: z.array(learnerQuizQuestionSchema),
+  /**
+   * AI scores the written answers when this attempt is submitted. A short
+   * answer is then not held back by the minimum: the AI gives it partial
+   * credit. The minimum stays as a guide to how much to write.
+   */
+  writtenScoredByAi: z.boolean().optional(),
   answers: z.record(
     z.string(),
     z.object({
@@ -402,6 +408,8 @@ export const quizResultSchema = z.strictObject({
         textResponse: z.string().nullable().optional(),
         isCorrect: z.boolean(),
         pointsAwarded: nonNegativeNumber,
+        /** What the question is worth, for "4 / 5 pts". */
+        pointsPossible: nonNegativeNumber.optional(),
         explanation: z.string().nullable(),
         importance: quizImportanceSchema,
         category: questionCategoryField,

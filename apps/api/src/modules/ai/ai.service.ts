@@ -40,6 +40,7 @@ import {
   type AiCredentials,
   type AiJsonRequest,
   type AiProvider,
+  type AiScoreChoice,
   type AiUsageCounts,
 } from "./providers/provider.ts";
 
@@ -99,6 +100,8 @@ export interface AiScoreRunRequest {
   state: string;
   instructions: string;
   criteria: string[];
+  /** A choice question asked in the same call (see `AiScoreRequest`). */
+  choice?: AiScoreChoice;
   signal?: AbortSignal;
 }
 
@@ -916,6 +919,7 @@ export function createAiService(options: AiServiceOptions) {
         state: request.state,
         instructions: request.instructions,
         criteria: request.criteria,
+        choice: request.choice,
         signal: request.signal,
       });
       const priced =
@@ -924,6 +928,7 @@ export function createAiService(options: AiServiceOptions) {
       return {
         score: result.score,
         confidence: result.confidence,
+        choice: result.choice ?? null,
         model: result.model,
       };
     } catch (error) {

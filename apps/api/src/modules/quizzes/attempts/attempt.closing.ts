@@ -80,7 +80,9 @@ export function isPastDeadline(deadline: Date | null, now: Date, graceMs = 0) {
  * with nothing saved at all is marked "expired" instead of a zero-score fail.
  *
  * With `aiScoring`, a written answer within its limits is left unscored
- * for the AI, and an attempt with any such answer is closed as `submitted`
+ * for the AI, and so is one under its minimum (not blank): the AI gives a
+ * short answer that is right partial credit, where the minimum would have
+ * scored it zero. An attempt with any such answer is closed as `submitted`
  * (being checked) with no score yet and no notice: `finishAttempt` records
  * the scores and sends the notice. Without it, written answers keep the old
  * rule (any answer within the limits earns the points).
@@ -144,14 +146,16 @@ export async function gradeLockedAttempt(
       textResponse,
       answerLimits,
     });
-    const limitStatus =
-      question.question_type === "short_answer"
-        ? answerLimitStatus(
-            textResponse ?? "",
-            answerLimits ?? LEGACY_ANSWER_LIMITS,
-          )
-        : null;
     const written = question.question_type === "short_answer";
+    const measured = written
+      ? answerLimitStatus(
+          textResponse ?? "",
+          answerLimits ?? LEGACY_ANSWER_LIMITS,
+        )
+      : null;
+    // The AI judges a short answer itself: the minimum is not applied.
+    const limitStatus =
+      input.aiScoring === true && measured === "too_short" ? "ok" : measured;
     return {
       question,
       answer,

@@ -10,12 +10,17 @@ import {
 const ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 /** One scoring call is short (Jev answers in well under a second). */
 const TIMEOUT_MS = 30_000;
-/** The id of the one question each request asks. */
+/** The id of the score question each request asks. */
 const QUESTION_ID = "answer";
+/** The id of the optional choice question asked with it. */
+const CHOICE_ID = "choice";
 
 interface ScoreReply {
   model?: unknown;
-  answers?: Record<string, { score?: unknown; confidence?: unknown }>;
+  answers?: Record<
+    string,
+    { score?: unknown; confidence?: unknown; choice?: unknown }
+  >;
   usage?: { input_tokens?: unknown; output_tokens?: unknown };
 }
 
@@ -88,6 +93,15 @@ export function createTypesafeProvider(
                 instructions: request.instructions,
                 criteria: request.criteria,
               },
+              ...(request.choice
+                ? {
+                    [CHOICE_ID]: {
+                      type: "choice",
+                      instructions: request.choice.instructions,
+                      criteria: request.choice.options,
+                    },
+                  }
+                : {}),
             },
           }),
           signal,
@@ -123,9 +137,19 @@ export function createTypesafeProvider(
         !Number.isFinite(confidence)
       )
         throw new AiProviderError("unknown", "TypeSafe sent no usable score.");
+      // The choice only adds to the score: a missing or unknown one is
+      // dropped, never a failed call.
+      const picked = reply.answers?.[CHOICE_ID]?.choice;
+      const choice =
+        request.choice &&
+        typeof picked === "string" &&
+        Object.hasOwn(request.choice.options, picked)
+          ? picked
+          : null;
       return {
         score,
         confidence: Math.min(1, Math.max(0, confidence)),
+        choice,
         model: typeof reply.model === "string" ? reply.model : request.model,
         usage: {
           inputTokens: count(reply.usage?.input_tokens),

@@ -1015,7 +1015,8 @@ export interface AnswerGradeRow {
   questionId: string;
   is_correct: boolean;
   points_awarded: number;
-  grade_source: "rule" | "ai";
+  /** "key": scored by the quiz's own rules, here an answer under its minimum. */
+  grade_source: "rule" | "ai" | "key";
   ai_score: number | null;
   ai_confidence: number | null;
   ai_feedback: string | null;
@@ -1079,6 +1080,7 @@ export async function listWrittenAnswersToScore(
       "question.prompt",
       "question.points",
       "question.explanation",
+      sql<unknown>`question.configuration->'answerLimits'`.as("answer_limits"),
       "quiz.title as quiz_title",
       "lesson.title as lesson_title",
     ])
