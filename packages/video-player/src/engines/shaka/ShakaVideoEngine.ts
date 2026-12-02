@@ -4798,6 +4798,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     });
     // A segment in again: the streams are healthy.
     listen("segmentappended", () => {
+      this.syncRanges();
       this.#networkTrouble = null;
       const attempts = this.#streamingRetries;
       this.#streamingRetries = 0;

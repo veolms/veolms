@@ -31,6 +31,19 @@ function readTimeRanges(ranges: TimeRanges | undefined): TimeRange[] {
   return result;
 }
 
+function sameRanges(
+  left: readonly TimeRange[],
+  right: readonly TimeRange[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every(
+      (range, index) =>
+        range.start === right[index]?.start && range.end === right[index]?.end,
+    )
+  );
+}
+
 function finiteOrZero(value: number): number {
   return Number.isFinite(value) && value >= 0 ? value : 0;
 }
@@ -938,18 +951,36 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     this.updateSnapshot({
       currentTime: finiteOrZero(media.currentTime),
       duration: finiteOrZero(media.duration),
+      ...this.changedRanges(media),
     });
   }
 
-  private syncRanges(): void {
+  /**
+   * Reads again what is buffered and can be sought. Not on `progress` alone:
+   * Safari (WebKit 624 on) sends none for a streamed (MSE) video, as the spec
+   * allows, and the timeline drew no buffered part there (1 Dec 2026). The
+   * playhead moving and a seek read it too, and the streaming engine after
+   * each segment, which is what a paused video still loading ahead has.
+   */
+  protected syncRanges(): void {
     const media = this.#media;
     if (!media) {
       return;
     }
-    this.updateSnapshot({
-      buffered: readTimeRanges(media.buffered),
-      seekable: readTimeRanges(media.seekable),
-    });
+    const changed = this.changedRanges(media);
+    if (changed) this.updateSnapshot(changed);
+  }
+
+  /** The element's ranges, or null when they are as last read. */
+  private changedRanges(
+    media: HTMLMediaElement,
+  ): Pick<VideoEngineSnapshot, "buffered" | "seekable"> | null {
+    const buffered = readTimeRanges(media.buffered);
+    const seekable = readTimeRanges(media.seekable);
+    return sameRanges(buffered, this.#snapshot.buffered) &&
+      sameRanges(seekable, this.#snapshot.seekable)
+      ? null
+      : { buffered, seekable };
   }
 
   private syncVolume(): void {

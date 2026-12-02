@@ -75,6 +75,10 @@ export function createLifecycleService({
       userRoles,
       "manage",
     );
+    // Thumbnails: also whoever changes every course's thumbnails.
+    const reachesImages =
+      isAdmin ||
+      (await mediaService.reachesAllMedia(creatorId, userRoles, "images"));
     const errors: CourseValidationIssue[] = [];
     // Records one problem under its wizard step and in the overall list, in
     // the order found (the editor shows the first as the headline).
@@ -144,7 +148,7 @@ export function createLifecycleService({
       const thumb = mediaMap.get(course.thumbnail_media_id);
       if (
         !thumb ||
-        (!isAdmin && thumb.owner_id !== course.creator_id) ||
+        (!reachesImages && thumb.owner_id !== course.creator_id) ||
         (thumb.status !== "uploaded" && thumb.status !== "ready")
       ) {
         report(basicsErrors, "Thumbnail media must be fully uploaded.");
