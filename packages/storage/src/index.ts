@@ -692,16 +692,22 @@ export class S3StorageService {
    * Generates a pre-signed GET URL for reading/streaming an object (e.g. for probing metadata).
    * With `responseContentDisposition`, storage answers with that header, so a
    * browser saves the file under the given name instead of displaying it.
+   * With `responseContentType`, it answers with that type whatever type the
+   * object was stored with.
    */
   async getPresignedGetUrl(
     key: string,
     expiresIn = 900,
-    options?: { responseContentDisposition?: string },
+    options?: {
+      responseContentDisposition?: string;
+      responseContentType?: string;
+    },
   ): Promise<string> {
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: key,
       ResponseContentDisposition: options?.responseContentDisposition,
+      ResponseContentType: options?.responseContentType,
     });
     return getSignedUrl(this.client, command, { expiresIn });
   }

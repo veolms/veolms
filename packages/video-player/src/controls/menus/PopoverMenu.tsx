@@ -580,6 +580,7 @@ export function PopoverMenu({
         isMobileSheet && mobileSheetExpanded ? "" : undefined
       }
       data-video-player-menu-panel=""
+      data-video-player-menu-popover={isMobileSheet ? undefined : ""}
       data-video-player-menu-placement={
         !isMobileSheet && placement === "side" ? "side" : undefined
       }

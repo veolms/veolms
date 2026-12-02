@@ -175,7 +175,9 @@ export function useVoiceRecorder() {
         let peak = 0;
         for (const value of data) peak = Math.max(peak, Math.abs(value - 128));
         const now = Date.now();
-        setElapsedMs(now - startedAtRef.current);
+        // As shown, whole seconds: set at every frame, it had the whole
+        // message box drawn 60 times a second.
+        setElapsedMs(Math.round((now - startedAtRef.current) / 1000) * 1000);
         if (now - lastSample > 80) {
           lastSample = now;
           const level = Math.min(100, (peak / 128) * 160);

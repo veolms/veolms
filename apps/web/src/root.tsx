@@ -36,6 +36,8 @@ import {
   reloadOnceForNewBuild,
 } from "./lib/chunk-reload";
 import { QueryProvider } from "./providers/query-provider";
+import { forgetDeviceCopies } from "./store/accountBrowserState";
+import { getCurrentUserHeadStartScript } from "./services/auth/currentUserHeadStart";
 import { ReadingModeEffects } from "./reading-mode/ReadingModeEffects";
 import { getSessionPresenceBootstrapScript } from "./store/sessionPresence";
 import { getProfileHintBootstrapScript } from "./shell/profileHintEarlyState";
@@ -48,6 +50,8 @@ import { getCourseCardsEarlyStateBootstrapScript } from "./courses/courseCardEar
 import { getCoursePricesEarlyBootstrapScript } from "./courses/coursePricesEarlyState";
 import { getLearnerStartedBootstrapScript } from "./home/learner/learnerCoursesSubtitle";
 import { getHomeHintBootstrapScript } from "./store/homeHint";
+import { getStartupModulesScript } from "./bootstrap/startupModules";
+import { getWorkerUpdateScript } from "./bootstrap/workerUpdate";
 import { getLearnerHomeSnapshotBootstrapScript } from "./home/learner/learnerHomeSnapshot";
 import { getPlaybackBootstrapHeadStartScript } from "./learning/playbackBootstrapHeadStart";
 import { getPriceRegionBootstrapScript } from "./courses/priceRegion";
@@ -317,7 +321,7 @@ export function Layout({ children }: LayoutProps) {
         <Meta />
         <script
           dangerouslySetInnerHTML={{
-            __html: `${getPlaybackBootstrapHeadStartScript(getApiBaseUrl())}${getPriceRegionBootstrapScript(getApiBaseUrl())}`,
+            __html: `${getPlaybackBootstrapHeadStartScript(getApiBaseUrl())}${getPriceRegionBootstrapScript(getApiBaseUrl())}${getCurrentUserHeadStartScript(getApiBaseUrl())}${getWorkerUpdateScript()}${getStartupModulesScript()}`,
           }}
         />
         <script
@@ -484,6 +488,8 @@ function HydrationMarker() {
     registerSegmentCacheReclaimer();
     const cancelRenderingCheck = markSoftwareRendering(root);
     const stopMarkingLessonPlaying = markLessonPlaying(root);
+    // What "the app opens as it was left" kept on this device: no more.
+    forgetDeviceCopies();
 
     return () => {
       stopMarkingLessonPlaying();

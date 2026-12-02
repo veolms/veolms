@@ -17,6 +17,13 @@ import { sql } from "kysely";
  * While the database does not answer (or takes longer than
  * DATABASE_TIMEOUT_MS), the process counts in its own memory instead, so a
  * database hiccup neither blocks sign-in nor lifts every limit.
+ *
+ * A flood can cause that delay, and then each process's own count would let
+ * a client through once per process. On the sign-in routes
+ * (`isStrictRoute`) each process therefore allows only its share of the
+ * limit meanwhile, and never less than what the database last said was
+ * used. The first request of a window always passes: refusing everyone
+ * would let the same flood stop all sign-ins.
  */
 
 type IncrCallback = Parameters<FastifyRateLimitStore["incr"]>[1];
@@ -37,19 +44,35 @@ export interface SharedRateLimitStoreOptions {
   timeoutMs?: number;
   /** How often expired rows are deleted. */
   cleanupIntervalMs?: number;
+  /** API processes sharing the limits, all servers together. */
+  processes?: number;
+  /** Which routes keep a strict limit while the database does not answer. */
+  isStrictRoute?: (namespace: string) => boolean;
 }
 
 const DATABASE_TIMEOUT_MS = 500;
 const CLEANUP_INTERVAL_MS = 5 * 60_000;
 const MEMORY_KEYS = 5_000;
+const STRICT_KEYS = 20_000;
 
-/** What a route's counts are filed under: its method and address. */
+/** Codes, sign-in, sign-up and the second step: every write under /auth. */
+function isAuthWrite(namespace: string): boolean {
+  return /^(?:POST|PUT|PATCH|DELETE) \/v\d+\/auth\//u.test(namespace);
+}
+
+/**
+ * What a route's counts are filed under: its method and address. HEAD (which
+ * Fastify answers with the GET route) shares GET's count: with one of its
+ * own it doubled every GET limit.
+ */
 export function rateLimitNamespace(options: StoreOptions | undefined): string {
   const route = options?.routeInfo;
   const method = Array.isArray(route?.method)
     ? route.method.join(",")
     : route?.method;
-  if (method && route?.url) return `${method} ${route.url}`;
+  if (method && route?.url) {
+    return `${method === "HEAD" ? "GET" : method} ${route.url}`;
+  }
   return "global";
 }
 
@@ -73,6 +96,60 @@ export class MemoryCounter {
   }
 }
 
+interface StrictEntry {
+  /** What the database last said this window holds. */
+  shared: number;
+  /** Requests this process counted since, on its own. */
+  hits: number;
+  endsAt: number;
+}
+
+/** Counts on the strict routes while the database does not answer. */
+export class StrictCounter {
+  private readonly entries = new Map<string, StrictEntry>();
+  private readonly processes: number;
+
+  constructor(processes: number) {
+    this.processes = processes;
+  }
+
+  private entry(key: string, timeWindow: number, now: number): StrictEntry {
+    const known = this.entries.get(key);
+    if (known && known.endsAt > now) return known;
+    const fresh = { shared: 0, hits: 0, endsAt: now + timeWindow };
+    this.entries.delete(key);
+    if (this.entries.size >= STRICT_KEYS) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest !== undefined) this.entries.delete(oldest);
+    }
+    this.entries.set(key, fresh);
+    return fresh;
+  }
+
+  /** The database answered: what the window holds across all processes. */
+  note(
+    key: string,
+    answer: { current: number; ttl: number },
+    now = Date.now(),
+  ) {
+    const entry = this.entry(key, answer.ttl, now);
+    entry.shared = answer.current;
+    entry.hits = 0;
+    entry.endsAt = now + answer.ttl;
+  }
+
+  incr(key: string, timeWindow: number, now = Date.now()) {
+    const entry = this.entry(key, timeWindow, now);
+    entry.hits += 1;
+    // Each request counts for every process, but the first for itself.
+    const share = entry.hits === 1 ? 1 : entry.hits * this.processes;
+    return {
+      current: Math.max(entry.shared + entry.hits, share),
+      ttl: entry.endsAt - now,
+    };
+  }
+}
+
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -85,6 +162,33 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
+ * Counts one more under `key`, for `timeWindow` milliseconds from the first,
+ * in the table every API process shares. The store counts requests with it;
+ * a service can count something else (a key no route has).
+ */
+export async function countInWindow(
+  database: QueryExecutorProvider,
+  key: string,
+  timeWindow: number,
+): Promise<{ current: number; ttl: number }> {
+  const result = await sql<{ hits: number; ttl_ms: number }>`
+    insert into rate_limit_counters as counter (key, hits, resets_at)
+    values (${key}, 1, now() + make_interval(secs => ${timeWindow / 1000}))
+    on conflict (key) do update set
+      hits = case when counter.resets_at <= now() then 1
+                  else counter.hits + 1 end,
+      resets_at = case when counter.resets_at <= now()
+                       then excluded.resets_at
+                       else counter.resets_at end
+    returning hits,
+      ceil(extract(epoch from (resets_at - now())) * 1000)::float8 as ttl_ms
+  `.execute(database);
+  const row = result.rows[0];
+  if (!row) throw new Error("rate-limit store returned no row");
+  return { current: Number(row.hits), ttl: Math.max(0, Number(row.ttl_ms)) };
+}
+
+/**
  * The store class to hand to @fastify/rate-limit (`store:`). The plugin
  * makes one per route (`child`); all of them share the table, the memory
  * fallback and the cleanup timer.
@@ -94,8 +198,11 @@ export function createSharedRateLimitStore({
   onFallback,
   timeoutMs = DATABASE_TIMEOUT_MS,
   cleanupIntervalMs = CLEANUP_INTERVAL_MS,
+  processes = 1,
+  isStrictRoute = isAuthWrite,
 }: SharedRateLimitStoreOptions): FastifyRateLimitStoreCtor {
   const memory = new MemoryCounter();
+  const strict = new StrictCounter(processes);
   let lastFallbackReport = 0;
   let cleanupTimer: NodeJS.Timeout | null = null;
 
@@ -118,40 +225,33 @@ export function createSharedRateLimitStore({
 
   async function count(key: string, timeWindow: number) {
     const result = await withTimeout(
-      sql<{ hits: number; ttl_ms: number }>`
-        insert into rate_limit_counters as counter (key, hits, resets_at)
-        values (${key}, 1, now() + make_interval(secs => ${timeWindow / 1000}))
-        on conflict (key) do update set
-          hits = case when counter.resets_at <= now() then 1
-                      else counter.hits + 1 end,
-          resets_at = case when counter.resets_at <= now()
-                           then excluded.resets_at
-                           else counter.resets_at end
-        returning hits,
-          ceil(extract(epoch from (resets_at - now())) * 1000)::float8 as ttl_ms
-      `.execute(database),
+      countInWindow(database, key, timeWindow),
       timeoutMs,
     );
-    const row = result.rows[0];
-    if (!row) throw new Error("rate-limit store returned no row");
     startCleanup();
-    return { current: Number(row.hits), ttl: Math.max(0, Number(row.ttl_ms)) };
+    return result;
   }
 
   return class SharedRateLimitStore implements FastifyRateLimitStore {
     private readonly namespace: string;
+    private readonly isStrict: boolean;
 
     constructor(options?: unknown) {
       this.namespace = rateLimitNamespace(options as StoreOptions | undefined);
+      this.isStrict = isStrictRoute(this.namespace);
     }
 
     incr(key: string, callback: IncrCallback, timeWindow: number) {
       const fullKey = `${this.namespace}|${key}`;
       count(fullKey, timeWindow).then(
-        (result) => callback(null, result),
+        (result) => {
+          if (this.isStrict) strict.note(fullKey, result);
+          callback(null, result);
+        },
         (error: unknown) => {
           reportFallback(error);
-          callback(null, memory.incr(fullKey, timeWindow));
+          const counter = this.isStrict ? strict : memory;
+          callback(null, counter.incr(fullKey, timeWindow));
         },
       );
     }

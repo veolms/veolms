@@ -238,6 +238,73 @@ export async function listStuckManualTransfers(
   return result.rows;
 }
 
+export interface WaitingRefundRequestRow {
+  /** The refund request. */
+  id: string;
+  order_id: string;
+  order_number: string;
+  user_id: string;
+  /** Minor units: the order's total less its refunds. */
+  amount: string | number;
+  currency: string;
+  reason: string;
+  /** Why it waits for staff, when that was noted. */
+  review_note: string | null;
+  item_titles: string | null;
+  paid_by_manual_transfer: boolean;
+  submitted_at: Date;
+  /** This row's place in the list: when the request was made. */
+  paid_at_cursor: string;
+}
+
+/**
+ * Refund requests waiting for staff, newest first. One whose order has been
+ * refunded another way (from the Orders screen, say) has nothing left to
+ * answer and is not listed.
+ */
+export async function listWaitingRefundRequests(
+  database: Executor,
+  { cursor, limit }: NeedsRefundPage,
+): Promise<WaitingRefundRequestRow[]> {
+  const result = await sql<WaitingRefundRequestRow>`
+    select
+      r.id,
+      r.order_id,
+      o.order_number,
+      r.user_id,
+      greatest(o.total_amount - coalesce((
+        select sum(f.amount) from refunds f
+        where f.order_id = o.id and f.status = 'processed'
+      ), 0), 0) as amount,
+      o.currency,
+      r.reason,
+      r.admin_notes as review_note,
+      (
+        select string_agg(oi.title_snapshot, ', ' order by oi.created_at, oi.id)
+        from order_items oi
+        where oi.order_id = o.id
+      ) as item_titles,
+      exists (
+        select 1 from payments p
+        where p.order_id = o.id and p.gateway_provider = 'manual'
+      ) as paid_by_manual_transfer,
+      r.created_at as submitted_at,
+      ${cursorText("r.created_at")} as paid_at_cursor
+    from refund_requests r
+    join orders o on o.id = r.order_id
+    where r.status = 'pending'
+      and o.status in ('paid', 'partially_refunded')
+      and ${
+        cursor
+          ? sql`(r.created_at, r.id) < (${cursor.paidAt}::timestamptz, ${cursor.id}::uuid)`
+          : sql`true`
+      }
+    order by r.created_at desc, r.id desc
+    limit ${limit}
+  `.execute(database);
+  return result.rows;
+}
+
 /** What the two kinds of duplicate have in common: the two orders. */
 interface DuplicateOrdersRow {
   user_id: string;

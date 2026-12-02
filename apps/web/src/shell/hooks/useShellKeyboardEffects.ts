@@ -4,6 +4,7 @@ import {
   type SetStateAction,
   type RefObject,
 } from "react";
+import { setMobileBottomNavHidden } from "../mobileBottomNavHidden";
 import { ensureAcademyPaletteCatalogStylesheet } from "../academyPaletteStyles";
 import {
   MOBILE_NAV_HIDE_SCROLL_THRESHOLD,
@@ -35,7 +36,6 @@ export interface UseShellKeyboardEffectsArgs {
   setMobileMenuOpen: Dispatch<SetStateAction<boolean>>;
   mobilePaletteMenu: boolean;
   setMobilePaletteMenu: Dispatch<SetStateAction<boolean>>;
-  setMobileBottomNavHidden: Dispatch<SetStateAction<boolean>>;
   mobileBottomNavRef: RefObject<HTMLElement | null>;
   sidebarResizeRef: RefObject<SidebarResize | null>;
 }
@@ -59,10 +59,12 @@ export function useShellKeyboardEffects({
   setMobileMenuOpen,
   mobilePaletteMenu,
   setMobilePaletteMenu,
-  setMobileBottomNavHidden,
   mobileBottomNavRef,
   sidebarResizeRef,
 }: UseShellKeyboardEffectsArgs) {
+  // In sight again for the next page of the app, whichever it is.
+  useEffect(() => () => setMobileBottomNavHidden(false), []);
+
   useEffect(() => {
     setMobileBottomNavHidden(false);
     if (!compactNavigation) return undefined;
@@ -255,13 +257,7 @@ export function useShellKeyboardEffects({
       window.removeEventListener("scroll", handleScroll);
       window.removeEventListener("keydown", handleKeyboardNavigation);
     };
-  }, [
-    compactNavigation,
-    mobileMenuOpen,
-    page,
-    mobileBottomNavRef,
-    setMobileBottomNavHidden,
-  ]);
+  }, [compactNavigation, mobileMenuOpen, page, mobileBottomNavRef]);
 
   useEffect(() => {
     if (!compactNavigation) {
@@ -303,7 +299,6 @@ export function useShellKeyboardEffects({
     compactNavigation,
     mobileSidebarNavigationActive,
     setEdgeSidebarOpen,
-    setMobileBottomNavHidden,
     setMobileMenuOpen,
     setMobilePaletteMenu,
     setReadingModeMenu,

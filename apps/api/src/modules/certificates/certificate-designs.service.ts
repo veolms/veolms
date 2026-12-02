@@ -146,7 +146,12 @@ export function createCertificateDesignsService({
   }
 
   async function requireDesign(id: string) {
-    const row = await repository.findDesign(database, id);
+    // The built-in design is no row (and no id the table can look up): it
+    // has no uploaded file, so asking for its file is "not found", not 500.
+    const row =
+      id === BUILTIN_CERTIFICATE_DESIGN_ID
+        ? undefined
+        : await repository.findDesign(database, id);
     if (!row) {
       throw new AppError(
         404,

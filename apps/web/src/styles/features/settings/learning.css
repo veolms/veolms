@@ -188,7 +188,7 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.settings-learning-toggle-row:has(.settings-toggle:not(:disabled)) {
+.settings-learning-toggle-row:has(.settings-toggle:enabled) {
   cursor: pointer;
 }
 .settings-learning-reminder-fields {

@@ -34,6 +34,7 @@ export function perAccount(max: number, timeWindow: string) {
 /**
  * Like `perAccount`, but only requests that search are counted: listing
  * without a search term (the catalogue, page builds) is never held back.
+ * Spaces alone count as a search, as they do where one is not trimmed.
  */
 export function perAccountWhenSearching(
   max: number,
@@ -45,9 +46,7 @@ export function perAccountWhenSearching(
     allowList: (request: FastifyRequest) => {
       const query = (request.query ?? {}) as Record<string, unknown>;
       return !searchParams.some(
-        (name) =>
-          typeof query[name] === "string" &&
-          (query[name] as string).trim() !== "",
+        (name) => typeof query[name] === "string" && query[name] !== "",
       );
     },
   } as const;

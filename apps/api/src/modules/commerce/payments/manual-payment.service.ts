@@ -13,6 +13,10 @@ import { AppError } from "../../../lib/errors.ts";
 import { CommerceErrors } from "../shared/commerce.errors.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import { listHeldItemTitles } from "../shared/order-holdings.ts";
+import {
+  findWithdrawnUpgradeCredit,
+  listCreditedLines,
+} from "../pricing/upgrade-credit.ts";
 import { recordCouponRedemptionForPaidOrder } from "../coupons/coupon-redemption.service.ts";
 import * as orderRepo from "../orders/order.repository.ts";
 import * as paymentRepo from "./payment.repository.ts";
@@ -218,6 +222,14 @@ export function createManualPaymentService({
     const now = new Date();
 
     if (request.action === "verify") {
+      // Nobody says on their own word that their own money arrived.
+      if (req.user_id === adminUserId) {
+        throw new AppError(
+          403,
+          "MANUAL_PAYMENT_OWN_REQUEST",
+          "You reported this transfer yourself. Another team member has to verify it.",
+        );
+      }
       const gatewayPaymentId = manualGatewayPaymentId(
         req.transaction_reference,
       );
@@ -292,6 +304,20 @@ export function createManualPaymentService({
           const heldTitles = await listHeldItemTitles(trx, order, now);
           if (heldTitles.length > 0) {
             throw CommerceErrors.MANUAL_PAYMENT_ALREADY_COVERED(heldTitles);
+          }
+          // An upgrade priced with credit for part of the course, whose
+          // purchase was refunded since: the transfer would sell the course
+          // below its price. Asked with the parts' orders locked, as a
+          // gateway payment asks it.
+          const withdrawn = await findWithdrawnUpgradeCredit(trx, {
+            userId: order.user_id,
+            orderId: order.id,
+            pricedAt: new Date(order.created_at),
+            lines: await listCreditedLines(trx, order),
+            lock: true,
+          });
+          if (withdrawn.length > 0) {
+            throw CommerceErrors.MANUAL_PAYMENT_CREDIT_WITHDRAWN(withdrawn);
           }
 
           // 2. Mark order as paid

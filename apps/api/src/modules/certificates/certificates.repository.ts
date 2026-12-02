@@ -412,6 +412,31 @@ export async function findLearner(
 }
 
 /**
+ * Whether the learner is, or was, on the course: an enrolment or an access
+ * grant of any status. The people staff may issue its certificate to, as
+ * `listCourseLearners` offers them.
+ */
+export async function isOrWasOnCourse(
+  database: DatabaseExecutor,
+  userId: string,
+  courseId: string,
+): Promise<boolean> {
+  const result = await sql<{ on_course: boolean }>`
+    select (
+      exists (
+        select 1 from enrollments
+        where user_id = ${userId} and course_id = ${courseId}
+      )
+      or exists (
+        select 1 from access_grants
+        where user_id = ${userId} and course_id = ${courseId}
+      )
+    ) as on_course
+  `.execute(database);
+  return Boolean(result.rows[0]?.on_course);
+}
+
+/**
  * Learners enrolled in a course (any enrolment status), for staff issuing
  * certificates by hand: the 30 that best match `query` (name, username or
  * email), by name.

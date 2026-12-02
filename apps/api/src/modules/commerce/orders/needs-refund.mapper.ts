@@ -4,9 +4,11 @@ import type {
   ManualTransferForClosedOrderNeedsRefund,
   ManualTransferForPaidOrderNeedsRefund,
   NeedsRefundBuyer,
+  RefundRequestNeedsRefund,
   SurplusPaymentNeedsRefund,
 } from "@veolms/contracts";
 import { refundedSoFar } from "../payments/surplus-payment.ts";
+import { NO_REASON_GIVEN } from "../refunds/refund-request.service.ts";
 import {
   CLOSED_UNPAID_ORDER_STATUSES,
   type ClosedUnpaidOrderStatus,
@@ -14,6 +16,7 @@ import {
   type DuplicatePurchaseRow,
   type StuckManualTransferRow,
   type SurplusPaymentToReturnRow,
+  type WaitingRefundRequestRow,
 } from "./needs-refund.repository.ts";
 
 /**
@@ -150,6 +153,28 @@ export function toStuckManualTransferEntry(
     };
   }
   return { kind: "manual_transfer_for_paid_order", ...shared };
+}
+
+/** A refund request waiting for staff; `repeat` is why most of them do. */
+export function toRefundRequestEntry(
+  row: WaitingRefundRequestRow,
+  repeat: boolean,
+  user?: BuyerRowLike,
+): RefundRequestNeedsRefund {
+  return {
+    kind: "refund_request",
+    id: row.id,
+    buyer: toNeedsRefundBuyer(user),
+    courseTitle: row.item_titles ?? "",
+    order: { id: row.order_id, orderNumber: row.order_number },
+    amount: Number(row.amount),
+    currency: row.currency,
+    studentReason: row.reason === NO_REASON_GIVEN ? null : row.reason,
+    repeat,
+    reviewNote: row.review_note,
+    paidByManualTransfer: row.paid_by_manual_transfer,
+    submittedAt: row.submitted_at,
+  };
 }
 
 /**

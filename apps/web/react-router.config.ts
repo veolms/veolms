@@ -20,6 +20,16 @@ const staticApplicationPages = [
   "/auth/callback",
   "/courses",
   "/home",
+  // The pages a learner opens from a notification, a bookmark or a reload.
+  // Without a page of their own they answered with the application shell,
+  // which shows nothing until the whole app has loaded and started: here the
+  // page's frame and placeholders are in the document.
+  "/chat",
+  "/dashboard",
+  "/discussions",
+  "/notifications",
+  "/progress",
+  "/wishlist",
   "/settings",
   "/settings/profile",
   "/settings/appearance",

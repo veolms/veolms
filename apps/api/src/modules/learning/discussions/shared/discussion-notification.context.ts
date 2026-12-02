@@ -1,3 +1,4 @@
+import type { DiscussionVisibility } from "@veolms/contracts";
 import type { DatabaseExecutor } from "@veolms/database";
 
 /**
@@ -7,6 +8,7 @@ import type { DatabaseExecutor } from "@veolms/database";
 export interface ThreadNotificationContext {
   title: string | null;
   authorId: string;
+  visibility: DiscussionVisibility;
   plainText: string;
   lessonId: string | null;
   lessonTitle: string | null;
@@ -25,6 +27,7 @@ export async function findThreadNotificationContext(
     .select([
       "t.title",
       "t.user_id",
+      "t.visibility",
       "t.plain_text",
       "t.lesson_id",
       "l.title as lesson_title",
@@ -37,6 +40,7 @@ export async function findThreadNotificationContext(
   return {
     title: row.title,
     authorId: row.user_id,
+    visibility: row.visibility,
     plainText: row.plain_text,
     lessonId: row.lesson_id,
     lessonTitle: row.lesson_title,

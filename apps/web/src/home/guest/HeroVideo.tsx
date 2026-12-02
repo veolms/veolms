@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type Ref,
 } from "react";
-import { prefersReducedData } from "../../lib/reduced-data";
+import { isSlowOrMeteredConnection } from "../../lib/scheduleWarmUp";
 import { homeService } from "../../services/home";
 import { heroLaptopDrawnSizeClasses } from "./HeroLaptopScreen";
 import {
@@ -71,14 +71,15 @@ function preloadHeroVideoAhead(): Promise<HeroVideoPlayback> {
  * Calls `onReady` once the page has loaded and is idle and `element` is on
  * screen (the hero holds the video twice, for the laptop and for the card,
  * and shows one of them: the other is never on screen). Not for a visitor
- * whose connection asks to fetch only what they ask for.
+ * on a 2G or 3G line or saving data: what is fetched ahead is 4.5 MB, and
+ * there it took the line from the page. A press still plays the video.
  */
 function useWhenIdleAndShown(
   element: HTMLElement | null,
   onReady: () => void,
 ): void {
   useEffect(() => {
-    if (!element || prefersReducedData()) return undefined;
+    if (!element || isSlowOrMeteredConnection()) return undefined;
     let observer: IntersectionObserver | undefined;
     let cancelWait: (() => void) | undefined;
     const watch = () => {

@@ -8,6 +8,7 @@ import {
   createAuthService,
   type AuthService,
 } from "../authentication/authentication.service.ts";
+import { createContactNotices } from "../contact-change/contact-change.notice.ts";
 import { createMfaService, type MfaService } from "../mfa/mfa.service.ts";
 import {
   createOauthService,
@@ -68,6 +69,10 @@ export function createAuthContext({
     otpService,
     sessionService,
     storage: services.storage,
+    sendContactNotice: createContactNotices({
+      services,
+      getAcademyBrand: academyBrandService.getBrand,
+    }),
   });
   const oauthService = createOauthService({
     database,

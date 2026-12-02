@@ -54,6 +54,7 @@ export async function insertRefundRequest(
     user_id: string;
     reason: string;
     status?: RefundRequestStatus;
+    admin_notes?: string | null;
     created_at?: Date;
     updated_at?: Date;
   },

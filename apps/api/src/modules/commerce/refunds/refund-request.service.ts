@@ -51,6 +51,17 @@ function requestAlreadyExists(status: string): AppError {
   );
 }
 
+/** Kept as the reason of a request the learner gave none for. */
+export const NO_REASON_GIVEN = "Requested from Purchase History";
+
+/** Kept with a request that was not refunded at once, for who reviews it. */
+const REPEAT_REFUND_NOTE =
+  "The student has asked for a refund of this course before, on another order, so this one was not refunded automatically.";
+
+/** Kept likewise, for a request decided on what the server saw played. */
+const PLAYBACK_REVIEW_NOTE =
+  "The student's reported progress is within the refund limits, but the server saw more of the course's videos played or opened than that, so this one was not refunded automatically.";
+
 /** A refund's reason is kept to 500 characters, and the gateway is sent it. */
 const REFUND_REASON_MAX = 480;
 
@@ -116,10 +127,13 @@ export function createRefundRequestService({
    *
    * Only an eligible purchase is accepted (refund-eligibility.ts: within 30
    * days, no more watched than 10% or 10 hours), and it is refunded at once
-   * with no staff review, its access ending as with any refund. The two
+   * with no staff review, its access ending as with any refund. The
    * exceptions stay with staff as a pending request: a purchase paid by
-   * bank or UPI transfer, whose money staff send back by hand, and one the
-   * gateway did not refund (staff see it in the refund requests and retry).
+   * bank or UPI transfer, whose money staff send back by hand; a course the
+   * learner has already asked a refund of, on another purchase (one
+   * automatic refund per learner and course); one the server saw much more
+   * of played or opened than its progress reports; and one the gateway did
+   * not refund. Staff see them on the Orders screen (needs-refund.service.ts).
    */
   async function submitStudentRefundRequest(
     userId: string,
@@ -160,13 +174,16 @@ export function createRefundRequestService({
       );
     }
 
-    const reason = request.reason?.trim() || "Requested from Purchase History";
-    const retryRequestId = assessment.retryRequestId;
+    const reason = request.reason?.trim() || NO_REASON_GIVEN;
+    const { retryRequestId, playbackReview } = assessment;
     // One request per order, even for two taps at once: the order row is
     // locked while the request is looked for and written.
-    const { row, otherRefundPending } = await database
+    const { row, otherRefundPending, repeatRefund } = await database
       .transaction()
       .execute(async (trx) => {
+        // Before the order's: two orders holding the same course, asked for
+        // together, are taken one after the other.
+        await eligibilityRepo.lockBuyerRefunds(trx, userId);
         await orderRepo.findOrderByIdForUpdate(trx, orderId);
         // Asked again on current state, under the lock: an upgrade checked
         // out since the assessment above has credited this part already.
@@ -181,8 +198,14 @@ export function createRefundRequestService({
             REFUND_REASON_MESSAGES.credited_to_upgrade,
           );
         }
+        // Under the lock too, and not the assessment's answer: another of
+        // the learner's orders may have been asked for since.
+        const repeatRefund = (
+          await eligibilityRepo.listRepeatRefundOrders(trx, [orderId])
+        ).has(orderId);
         return {
-          row: await writeRequest(trx),
+          repeatRefund,
+          row: await writeRequest(trx, repeatRefund),
           // Another refund of the order still waiting on the gateway: what
           // is left to refund is not known yet, so staff decide this one.
           otherRefundPending: await eligibilityRepo.hasPendingRefund(
@@ -192,7 +215,7 @@ export function createRefundRequestService({
         };
       });
 
-    async function writeRequest(trx: Executor) {
+    async function writeRequest(trx: Executor, repeatRefund: boolean) {
       const existing = await refundRequestRepo.findRefundRequestByOrderId(
         trx,
         orderId,
@@ -220,18 +243,29 @@ export function createRefundRequestService({
         ))!;
       }
       const now = new Date();
+      const note = repeatRefund
+        ? REPEAT_REFUND_NOTE
+        : playbackReview
+          ? PLAYBACK_REVIEW_NOTE
+          : null;
       return refundRequestRepo.insertRefundRequest(trx, {
         id: crypto.randomUUID(),
         order_id: orderId,
         user_id: userId,
         reason,
         status: "pending",
+        ...(note ? { admin_notes: note } : {}),
         created_at: now,
         updated_at: now,
       });
     }
 
-    if (assessment.manualTransfer || otherRefundPending) {
+    if (
+      assessment.manualTransfer ||
+      otherRefundPending ||
+      repeatRefund ||
+      playbackReview
+    ) {
       return toLearnerRefundRequest(row);
     }
 
@@ -248,7 +282,7 @@ export function createRefundRequestService({
           preserveAccess: false,
           idempotencyKey: await refundKeyFor(row.id, orderId),
         },
-        { initiatedBy: "student" },
+        { initiatedBy: "student", refuseIfCreditedToUpgrade: true },
       );
     } catch (err) {
       // The gateway did not refund it, or did not say. The request stays
@@ -348,6 +382,15 @@ export function createRefundRequestService({
     ).has(refundReq.order_id);
 
     if (request.action === "approve") {
+      // Nobody approves their own refund: a team member who bought a
+      // course asks like any learner, and another one decides.
+      if (refundReq.user_id === adminUserId) {
+        throw new AppError(
+          403,
+          "REFUND_REQUEST_OWN",
+          "You asked for this refund yourself. Another team member has to approve it.",
+        );
+      }
       // Execute the refund. For an order paid by manual transfer staff have
       // already sent the money back, and `outsideRefund` carries the
       // reference of that transfer: the refund is recorded, not made. The
@@ -358,15 +401,22 @@ export function createRefundRequestService({
       // touched, which leaves it pending.
       // The request's key: approving one whose automatic refund was lost
       // (a gateway timeout) resumes that refund instead of making another.
-      refund = await refundService.processRefund(adminUserId, {
-        orderId: refundReq.order_id,
-        reason: refundReason(`Approved student request: ${refundReq.reason}`),
-        preserveAccess: request.preserveAccess ?? false,
-        idempotencyKey: await refundKeyFor(refundReq.id, refundReq.order_id),
-        ...(request.outsideRefund
-          ? { outsideRefund: request.outsideRefund }
-          : {}),
-      });
+      refund = await refundService.processRefund(
+        adminUserId,
+        {
+          orderId: refundReq.order_id,
+          reason: refundReason(`Approved student request: ${refundReq.reason}`),
+          preserveAccess: request.preserveAccess ?? false,
+          idempotencyKey: await refundKeyFor(refundReq.id, refundReq.order_id),
+          ...(request.outsideRefund
+            ? { outsideRefund: request.outsideRefund }
+            : {}),
+        },
+        // The learner may have upgraded with this purchase's price since
+        // asking. Approving would return money already spent on the
+        // upgrade; staff can still refund the order from the Orders screen.
+        { refuseIfCreditedToUpgrade: true },
+      );
 
       const updated = await refundRequestRepo.updateRefundRequestStatus(
         database,

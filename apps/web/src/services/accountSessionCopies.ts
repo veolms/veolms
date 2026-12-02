@@ -371,6 +371,17 @@ function courseInAddress(): string | null {
  * unsubscriber.
  */
 export function startAccountSessionCopies(queryClient: QueryClient) {
+  // Ten minutes in a lesson, where nothing reads them, dropped these answers
+  // from memory and with them the copies: the next opening of the app
+  // started from placeholders. There are a handful, and they are small.
+  for (const queryKey of [
+    enrollmentKeys.courses(),
+    learningGoalKeys.summary(),
+    notificationKeys.summary(),
+    learningProgressKeys.resumeContext("").slice(0, -1),
+  ]) {
+    queryClient.setQueryDefaults(queryKey, { gcTime: Infinity });
+  }
   const userId = currentUserId();
   // What was restored, until the session check confirms whose it is.
   let restored: {

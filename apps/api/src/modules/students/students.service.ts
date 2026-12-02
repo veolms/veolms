@@ -619,7 +619,7 @@ export function createStudentsService({
   async function updateStudentContact(
     username: string,
     input: StudentContactUpdateRequest,
-    actor: StudentsActor,
+    actor: StudentsActor & { sessionId: string | null },
   ): Promise<StudentContactUpdateResponse> {
     if (
       !(await hasAcademyPermission(
@@ -668,7 +668,11 @@ export function createStudentsService({
     // Built on first use: the other modules that make a students service
     // never change contact details.
     authService ??= createAuthService({ database });
-    return authService.updateContactAsAdmin(user.id, input);
+    return authService.updateContactAsAdmin(
+      user.id,
+      input,
+      user.id === actor.id ? actor.sessionId : null,
+    );
   }
 
   return {

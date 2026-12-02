@@ -15,7 +15,9 @@ import {
 } from "./certificate-meta.js";
 import { handleShortLink } from "./short-links.js";
 
-const SPA_SHELL_PATH = "/__spa-fallback.html";
+// Without ".html": the asset server redirects the .html path to this one,
+// which cost a second fetch on every such page.
+const SPA_SHELL_PATH = "/__spa-fallback";
 const HOME_DOCUMENT_PATH = "/index.html";
 
 export default {

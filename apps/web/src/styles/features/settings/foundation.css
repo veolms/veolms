@@ -828,11 +828,11 @@
   gap: 10px;
   padding: 10px 12px;
 }
-.settings-row:has(.settings-toggle:not(:disabled)) {
+.settings-row:has(.settings-toggle:enabled) {
   cursor: pointer;
   transition: background-color 150ms ease;
 }
-.settings-row:has(.settings-toggle:not(:disabled)):hover {
+.settings-row:has(.settings-toggle:enabled):hover {
   background: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 .settings-row + .settings-row {

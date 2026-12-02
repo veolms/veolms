@@ -736,7 +736,7 @@ export async function findOtherPaidOrderCoveringCourse(
   return await database
     .selectFrom("orders as o")
     .innerJoin("order_items as oi", "oi.order_id", "o.id")
-    .select(["o.id as order_id", "oi.item_type"])
+    .select(["o.id as order_id", "oi.item_type", "o.paid_at"])
     .where("o.user_id", "=", input.userId)
     .where("o.id", "!=", input.excludeOrderId)
     .where("o.status", "in", ["paid", "partially_refunded"])
@@ -953,6 +953,8 @@ export async function insertOrderItems(
     discount_amount?: number;
     tax_amount?: number;
     final_amount: number;
+    voluntary_amount?: number | null;
+    credited_order_item_ids?: string[] | null;
     created_at?: Date;
   }>,
 ) {

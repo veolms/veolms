@@ -2,6 +2,7 @@ import type {
   ManualTransferForClosedOrderNeedsRefund,
   ManualTransferForPaidOrderNeedsRefund,
   NeedsRefundEntry,
+  RefundRequestNeedsRefund,
 } from "@veolms/contracts";
 import { formatCurrency, formatOrderDate } from "./orderHelpers";
 
@@ -75,6 +76,29 @@ export function isReportedTransfer(
   );
 }
 
+/** Whether an entry is a refund a learner asked for, waiting for staff. */
+export function isWaitingRefundRequest(
+  entry: NeedsRefundEntry,
+): entry is RefundRequestNeedsRefund {
+  return entry.kind === "refund_request";
+}
+
+/** Shown in place of the buttons to staff without `refund.review`. */
+export const ASK_ADMIN_TO_REVIEW_REFUND =
+  "Ask an admin to decide this request.";
+
+/** Why a refund request was not refunded automatically. */
+function waitingRefundReason(entry: RefundRequestNeedsRefund): string {
+  if (entry.repeat) {
+    return "The learner asked for a refund of this course before, on another order, so this one was not refunded automatically.";
+  }
+  if (entry.paidByManualTransfer) {
+    return "The learner asked for a refund, and paid by bank or UPI transfer.";
+  }
+  if (entry.reviewNote) return entry.reviewNote;
+  return "The learner asked for a refund and the payment provider did not make it.";
+}
+
 /**
  * Shown in place of the Reject button to staff who cannot use it: the notice
  * is read with billing access, but rejecting a transfer request takes
@@ -139,6 +163,27 @@ export function describeNeedsRefundEntry(
       reason: `The learner reported ${transferName(entry.paymentMethod)} for order ${orderNumber}, and the order was then paid another way. Nothing was granted for the transfer.`,
       action:
         "Check your bank account for this transfer. If it arrived, return it to the learner outside the platform. Then reject this request.",
+    };
+  }
+
+  // Nothing has gone back and the learner still has the course: staff
+  // answer it here, or on the order when the money was a transfer.
+  if (isWaitingRefundRequest(entry)) {
+    return {
+      ...buyerAndCourse,
+      amountLabel: "To refund",
+      refundedNote: null,
+      reason: entry.studentReason
+        ? `${waitingRefundReason(entry)} They wrote: "${entry.studentReason}"`
+        : waitingRefundReason(entry),
+      action: entry.paidByManualTransfer
+        ? "Send the money back yourself, then record the refund on the order. Or decline the request."
+        : "Refund it or decline it. The learner keeps access until you do.",
+      orderNumber: withHash(entry.order.orderNumber),
+      orderLabel: "Order",
+      reference: null,
+      referenceLabel: "Reference",
+      when: onDate("Requested", entry.submittedAt),
     };
   }
 
@@ -239,8 +284,8 @@ export function describeNeedsRefundEntry(
 
 /** The notice's heading: how many there are, in plain words. */
 export function needsRefundHeadline(count: number, hasMore: boolean): string {
-  if (hasMore) return `More than ${count} payments need a manual refund`;
+  if (hasMore) return `More than ${count} refunds need your attention`;
   return count === 1
-    ? "1 payment needs a manual refund"
-    : `${count} payments need a manual refund`;
+    ? "1 refund needs your attention"
+    : `${count} refunds need your attention`;
 }

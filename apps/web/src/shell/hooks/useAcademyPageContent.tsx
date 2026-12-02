@@ -135,7 +135,6 @@ export interface UseAcademyPageContentArgs {
   wishlisted: ReadonlySet<string>;
   courseMenu: string | null;
   setCourseMenu: Dispatch<SetStateAction<string | null>>;
-  mobileBottomNavHidden: boolean;
   setNotice: Dispatch<SetStateAction<ToastMessage | null>>;
   isFullscreen: boolean;
   authUserFetched: boolean;
@@ -266,7 +265,6 @@ export function useAcademyPageContent({
   wishlisted,
   courseMenu,
   setCourseMenu,
-  mobileBottomNavHidden,
   setNotice,
   isFullscreen,
   authUserFetched,
@@ -320,7 +318,6 @@ export function useAcademyPageContent({
     "platform.settings.update",
     "platform.branding.update",
     "platform.homepage.update",
-    "certificate.issue",
   );
   // The academy-wide analytics view, rather than "all my courses". It opens
   // every tab, so it is for whoever holds every tab's key: a role with only
@@ -563,10 +560,7 @@ export function useAcademyPageContent({
     if (surfacePage === "course-create") {
       return (
         <Suspense fallback={<CourseEditorRouteFallback />}>
-          <CourseCreatePage
-            onNavigatePage={onNavigatePage}
-            bottomNavHidden={mobileBottomNavHidden}
-          />
+          <CourseCreatePage onNavigatePage={onNavigatePage} />
         </Suspense>
       );
     }

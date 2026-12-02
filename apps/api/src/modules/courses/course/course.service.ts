@@ -82,7 +82,11 @@ import {
   type CourseAccessScope,
 } from "../../access/index.ts";
 import { resolveCoursePricing } from "../../commerce/index.ts";
-import { createMediaService, type MediaService } from "../../media/index.ts";
+import {
+  createMediaService,
+  inlineLinkOptions,
+  type MediaService,
+} from "../../media/index.ts";
 
 /** How long an audio or image lesson's file address works. */
 const LESSON_MEDIA_LINK_SECONDS = 15 * 60;
@@ -1940,7 +1944,7 @@ export function createCourseService({
     const url = await services.storage.getPresignedGetUrl(
       media.storage_key,
       linkSeconds,
-      { responseContentDisposition: "inline" },
+      inlineLinkOptions(media.mime_type),
     );
     return {
       url,

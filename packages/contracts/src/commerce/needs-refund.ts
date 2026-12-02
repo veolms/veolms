@@ -233,18 +233,58 @@ export type ManualTransferForClosedOrderNeedsRefund = z.infer<
   typeof manualTransferForClosedOrderNeedsRefundSchema
 >;
 
+/**
+ * A refund a learner asked for that was not made automatically and waits
+ * for staff: they asked for a refund of the same course before (`repeat`),
+ * the order was paid by bank or UPI transfer (`paidByManualTransfer`), the
+ * server saw more of it played than their progress reports (`reviewNote`
+ * says so), or the gateway did not refund it. Answered with
+ * `POST /refund-requests/:id/review`, which takes it off the list, as does
+ * refunding its order.
+ */
+export const refundRequestNeedsRefundSchema = z.strictObject({
+  kind: z.literal("refund_request"),
+  /** The refund request's id: the one to review. */
+  id: z.uuid(),
+  buyer: needsRefundBuyerSchema,
+  /** What the order was for: its item titles, joined. */
+  courseTitle: z.string(),
+  order: needsRefundOrderRefSchema,
+  /** What the order cost, less what has been refunded, in minor units. */
+  amount: z.number().int().nonnegative(),
+  currency: z.string().length(3),
+  /** Why, in the learner's words; null when they gave no reason. */
+  studentReason: z.string().nullable(),
+  /** The learner has asked for a refund of the same course before. */
+  repeat: z.boolean(),
+  /** Why it waits, as kept with the request; null when nothing was noted. */
+  reviewNote: z.string().nullish(),
+  paidByManualTransfer: z.boolean(),
+  submittedAt: z.string().or(z.date()),
+});
+export type RefundRequestNeedsRefund = z.infer<
+  typeof refundRequestNeedsRefundSchema
+>;
+
 export const needsRefundEntrySchema = z.discriminatedUnion("kind", [
   surplusPaymentNeedsRefundSchema,
   duplicatePurchaseNeedsRefundSchema,
   duplicateBundlePurchaseNeedsRefundSchema,
   manualTransferForPaidOrderNeedsRefundSchema,
   manualTransferForClosedOrderNeedsRefundSchema,
+  refundRequestNeedsRefundSchema,
 ]);
 export type NeedsRefundEntry = z.infer<typeof needsRefundEntrySchema>;
 
 export const needsRefundListQuerySchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  /**
+   * `refund_requests` also lists refund requests waiting for staff. Asked
+   * for, so a page loaded before they existed is not sent a kind of entry
+   * it cannot show.
+   */
+  include: z.literal("refund_requests").optional(),
 });
 export type NeedsRefundListQueryInput = z.input<
   typeof needsRefundListQuerySchema
@@ -253,7 +293,7 @@ export type NeedsRefundListQuery = z.output<typeof needsRefundListQuerySchema>;
 
 /**
  * Newest first by `paidAt` (`submittedAt` for a reported transfer of
- * either kind).
+ * either kind, and for a refund request).
  * `nextCursor` is null on the last page.
  */
 export const needsRefundListResponseSchema = z.strictObject({

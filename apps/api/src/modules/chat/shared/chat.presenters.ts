@@ -143,6 +143,7 @@ export function presentMessage(row: MessageRow): ChatMessage {
               : {}),
           },
     mentions: deleted ? [] : row.mentions,
+    mentioned: deleted ? [] : (row.mentioned ?? []),
     mentionAll: deleted ? false : row.mention_all,
     reactions: deleted ? {} : (row.reaction_counts ?? {}),
     ...removedFiles(deleted ? [] : (row.attachments ?? [])),

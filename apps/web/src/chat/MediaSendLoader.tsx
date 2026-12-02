@@ -1,0 +1,94 @@
+import { useEffect, useState, type ComponentProps } from "react";
+
+import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+
+/**
+ * The send-media screen with its editor, downloaded when a file is picked
+ * (or about to be), so opening a chat costs nothing more.
+ */
+type Screen = typeof import("./media-editor");
+
+let loaded: Screen | null = null;
+let loading: Promise<Screen> | null = null;
+
+export function preloadMediaScreen(): Promise<Screen> {
+  loading ??= import("./media-editor").then(
+    (screen) => {
+      loaded = screen;
+      return screen;
+    },
+    (error: unknown) => {
+      // Offline: asked for again the next time.
+      loading = null;
+      throw error;
+    },
+  );
+  return loading;
+}
+
+/** The screen's code, when it has been used (edits exist only then). */
+export function loadedMediaScreen(): Screen | null {
+  return loaded;
+}
+
+type Props = ComponentProps<Screen["MediaSendScreen"]>;
+
+export function MediaSendLoader(props: Props) {
+  const [screen, setScreen] = useState<Screen | null>(loaded);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (screen) return;
+    let live = true;
+    setFailed(false);
+    preloadMediaScreen()
+      .then((ready) => {
+        if (live) setScreen(() => ready);
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [screen, attempt]);
+
+  if (screen) return <screen.MediaSendScreen {...props} />;
+  const button =
+    "h-10 cursor-pointer rounded-full border border-solid border-(--chat-line-strong) bg-transparent px-5 text-[0.88rem] font-semibold text-(--accent-ink) hover:bg-(--chat-hover)";
+  return (
+    <div
+      className="pointer-events-auto absolute inset-0 flex flex-col bg-(--chat-panel)"
+      role="region"
+      aria-label="Files to send"
+    >
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-(--text)">
+        {failed ? (
+          <>
+            <p className="m-0 text-[0.95rem]">
+              The preview couldn’t be opened. Check your connection.
+            </p>
+            <div className="flex gap-2">
+              <button type="button" className={button} onClick={props.onClear}>
+                Discard
+              </button>
+              <button
+                type="button"
+                className={button}
+                onClick={() => setAttempt((n) => n + 1)}
+              >
+                Try again
+              </button>
+            </div>
+          </>
+        ) : (
+          <CenteredLoadingSpinner label="Opening the preview" />
+        )}
+      </div>
+      <div className="flex shrink-0 items-end gap-2 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="min-w-0 flex-1">{props.caption}</div>
+        {props.sendButton}
+      </div>
+    </div>
+  );
+}

@@ -2,6 +2,7 @@
   "name": "@veolms/contracts",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./username-rules": "./src/auth/username-rules.ts",

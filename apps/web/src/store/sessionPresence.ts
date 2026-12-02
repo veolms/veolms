@@ -8,7 +8,7 @@
 import { forgetHomeHints } from "./homeHint";
 
 export const SESSION_PRESENCE_KEY = "veolms-session-present";
-const AUTH_IDENTITY_HINT_KEY = "veolms-auth-identity";
+export const AUTH_IDENTITY_HINT_KEY = "veolms-auth-identity";
 
 export function readSessionPresence(): boolean {
   if (typeof window === "undefined") return false;

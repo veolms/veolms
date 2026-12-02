@@ -4,6 +4,7 @@ import {
   listLessonDiscussionsQuerySchema,
 } from "@veolms/contracts";
 import { errorResponse } from "../../../../lib/errors.ts";
+import { perAccountWhenSearching } from "../../../../lib/rate-limits.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
 import {
@@ -35,7 +36,11 @@ export function createDiscussionsFeedRoutes(
     app.get(
       "/courses/:courseId/lessons/:lessonId/discussions",
       {
-        preHandler: permissions.optionalAuthenticated,
+        // Reading the feed is never held back; its search runs a fuzzy match.
+        config: {
+          rateLimit: perAccountWhenSearching(60, "1 minute", ["search"]),
+        },
+        preHandler: [...permissions.optionalAuthenticated],
         schema: {
           operationId: "listLessonDiscussions",
           tags: ["Learning Discussions"],

@@ -12,7 +12,7 @@ import {
 import type { AuthUser } from "../../store/auth.store";
 import type { Icon } from "@phosphor-icons/react";
 import { rememberProfileChip } from "../profileHintEarlyState";
-import { useChatRooms, useChatStream } from "../../services/chat";
+import { useChatStream, useUnreadChatCount } from "../../services/chat";
 import { scheduleWarmUp } from "../../lib/scheduleWarmUp";
 
 export interface UseShellProfileSummaryArgs {
@@ -90,8 +90,9 @@ export function useShellProfileSummary({
   const unreadNotificationCount = notificationSummary?.unreadCount ?? 0;
   // The chat list, shared with the Chats page: the stream above writes new
   // messages and reads into it, so the count moves the moment one arrives.
-  const { data: chatRooms } = useChatRooms(isAuthenticated);
-  const unreadChatCount = chatRooms?.unreadTotal ?? 0;
+  // Only the count: the list changes with every message, receipt and
+  // typing sign in any chat, and all of it redrew the whole shell.
+  const unreadChatCount = useUnreadChatCount(isAuthenticated);
   // What the button shows under the name, kept for the next load's first
   // paint (see profileHintEarlyState.ts).
   const activeUserId = activeUser?.id;

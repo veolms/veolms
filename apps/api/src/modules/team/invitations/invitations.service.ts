@@ -167,6 +167,17 @@ export function createTeamInvitationsService({
       }
 
       const open = await repository.findOpenByEmail(trx, email);
+      if (open && invitationStatus(open) === "pending") {
+        // It is replaced below, so whoever may not change it (PATCH, DELETE)
+        // may not replace it either. An expired one is over.
+        assertCanHandleRoles(
+          await teamRepository.loadActor(trx, actorUserId),
+          await teamRepository.findRolesByIds(
+            trx,
+            await repository.listInvitationRoleIds(trx, open.id),
+          ),
+        );
+      }
       const reusable =
         open &&
         open.kind === input.kind &&

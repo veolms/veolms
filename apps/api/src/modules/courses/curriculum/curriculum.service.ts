@@ -23,13 +23,37 @@ import * as courseRepo from "../course/course.repository.ts";
 import {
   cancelLessonYoutubeImports,
   createMediaService,
+  inlineLinkOptions,
 } from "../../media/index.ts";
 import { createLessonProgressResetService } from "../../learning-progress/index.ts";
 import { createChapterSyncService } from "../chapters/chapters.service.ts";
 import {
   assertOptimisticUpdate,
+  mayManageCourse,
   getCourseAndVerifyOwner as verifyCourseOwner,
 } from "../shared/courses.utils.ts";
+
+/**
+ * A lesson's PATCH changes up to three things, each its own permission:
+ * its details, its content, and whether learners see it.
+ */
+export function lessonUpdatePermissions(
+  body: UpdateCourseLessonRequest,
+): Permission[] {
+  const keys: Permission[] = [];
+  if (
+    body.title !== undefined ||
+    body.description !== undefined ||
+    body.isPreview !== undefined
+  ) {
+    keys.push("lesson.details.update");
+  }
+  if (body.contentType !== undefined || body.contentMediaId !== undefined) {
+    keys.push("lesson.content.update");
+  }
+  if (body.isPublished !== undefined) keys.push("lesson.publish");
+  return keys.length > 0 ? keys : ["lesson.details.update"];
+}
 import { givesLessonItsFirstMedia } from "./lesson-first-media.ts";
 import {
   findLessonContent,
@@ -441,12 +465,30 @@ export function createCurriculumService({
     logger: FastifyBaseLogger,
     userRoles?: readonly string[],
   ) {
-    await getCourseAndVerifyOwner(
+    // Each change the request makes, on this course: the course was checked
+    // for the details permission alone, so a role reaching every course
+    // with it also published or replaced the content of courses its other
+    // permissions reach only when they are the holder's own.
+    const [first, ...others] = lessonUpdatePermissions(payload);
+    const course = await getCourseAndVerifyOwner(
       courseId,
       creatorId,
       userRoles,
-      "lesson.details.update",
+      first!,
     );
+    for (const permission of others) {
+      if (
+        !(await mayManageCourse(
+          database,
+          course,
+          creatorId,
+          userRoles,
+          permission,
+        ))
+      ) {
+        throw new AppError(403, "FORBIDDEN", "Unauthorized course access.");
+      }
+    }
 
     const lesson = await curriculumRepo.findLessonById(
       database,
@@ -640,7 +682,7 @@ export function createCurriculumService({
     const url = await services.storage.getPresignedGetUrl(
       media.storage_key,
       LESSON_CONTENT_LINK_SECONDS,
-      { responseContentDisposition: "inline" },
+      inlineLinkOptions(media.mime_type),
     );
     return {
       url,

@@ -1,4 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { setMobileBottomNavHidden } from "../mobileBottomNavHidden";
 import type { ToastMessage } from "../../ToastNotification";
 import { MOBILE_NAVIGATION_REVEAL_EVENT } from "../../learning/player/mobileNavigationFollow";
 import type { ShortcutPlatform } from "../../keyboardShortcuts";
@@ -49,8 +50,6 @@ export interface UseShellMenusStateResult {
   setMobileMenuCollapsedSnapPoint: Dispatch<SetStateAction<number>>;
   mobileMenuSnapPoint: string | number | null;
   setMobileMenuSnapPoint: Dispatch<SetStateAction<string | number | null>>;
-  mobileBottomNavHidden: boolean;
-  setMobileBottomNavHidden: Dispatch<SetStateAction<boolean>>;
   notice: ToastMessage | null;
   setNotice: Dispatch<SetStateAction<ToastMessage | null>>;
   isFullscreen: boolean;
@@ -98,7 +97,6 @@ export function useShellMenusState(): UseShellMenusStateResult {
   const [mobileMenuSnapPoint, setMobileMenuSnapPoint] = useState<
     number | string | null
   >(MOBILE_DRAWER_INITIAL_SNAP_POINT);
-  const [mobileBottomNavHidden, setMobileBottomNavHidden] = useState(false);
   // The lesson player asks for the bottom menu when it is minimized: its
   // mini window rests on the menu.
   useEffect(() => {
@@ -154,8 +152,6 @@ export function useShellMenusState(): UseShellMenusStateResult {
     setMobileMenuCollapsedSnapPoint,
     mobileMenuSnapPoint,
     setMobileMenuSnapPoint,
-    mobileBottomNavHidden,
-    setMobileBottomNavHidden,
     notice,
     setNotice,
     isFullscreen,
