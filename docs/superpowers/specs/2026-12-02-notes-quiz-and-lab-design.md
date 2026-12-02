@@ -1,6 +1,6 @@
 # A real quiz and a mini lab inside lesson notes
 
-Date: 2026-12-02. Status: draft for owner review. Base: `dev` at 5fb14243.
+Date: 2026-12-02. Status: approved by the owner 2026-12-02, with the new tests in §14. Base: `dev` at 5fb14243.
 
 Design inputs:
 
@@ -140,10 +140,11 @@ export interface NoteLabBlock {
 
 **Draft save** checks only the shape. Staff may save a draft that points at a quiz they have not published yet.
 
-**Publish** (`lesson-notes.service.ts`) also checks each reference and refuses with `400 NOTE_LINK_INVALID` and `details: [{blockIndex, reason}]` when:
+**Publish** (`lesson-notes.service.ts`) also checks each reference and refuses with `400 NOTE_LINK_INVALID` and the error's `issues` list, one `{path: "/blocks/<i>[/children/<j>]", message: <problem>}` per broken block (problems as in §10's `links` route), when:
 
 - quiz: not found or deleted, `status` is not `published`, no published version, has any assignment, has a short-answer question, or has more than 5 questions (the academy is instance-wide, so there is no course-academy check);
 - lab: the assignment's `lesson_id` is not this lesson, or its exercise has no published version.
+- either: the same quiz or the same lab is linked twice in one note (`duplicate`). Two editors on one lab draft would overwrite each other.
 
 **Read time.** A reference can break after publish (quiz deleted, archived or set back to draft, assigned, exercise unpublished). The learner reader then hides that one block. The staff editor shows the block as a warning card: "This quiz can't be shown: it is now a graded quiz." The rest of the note is unaffected.
 
@@ -174,10 +175,10 @@ New learner routes in `course.routes.ts`, next to the notes route, with the same
 
 Staff side: two new routes in `curriculum.routes.ts`, under `lesson.content.update` like the other note routes. They are needed because the quiz list (`GET /quizzes/mine`) and `GET /quizzes/:id` only show a quiz to its creator or to staff with academy-wide `quiz.read`, while any course editor may edit notes.
 
-| Route                                                                      | Does                                                                                                                                                                                                                                                                                      |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /courses/:id/lessons/:lessonId/notes/link-options`                    | Quizzes any staff member made that a note can use (published status, a published version, no assignment, only choice questions, at most 5), with title and question count; and this lesson's published labs with title and kind.                                                          |
-| `GET /courses/:id/lessons/:lessonId/notes/links?quizIds=…&assignmentIds=…` | For the editor's cards: title, question count or kind, and a `problem` (`null`, `graded`, `unpublished`, `deleted`, `too_many_questions`, `short_answer`, `other_lesson`) for each id in the draft. Also `canOpenInBuilder`, true when the caller may open that quiz in the quiz builder. |
+| Route                                                                      | Does                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /courses/:id/lessons/:lessonId/notes/link-options`                    | Quizzes any staff member made that a note can use (published status, a published version, no assignment, only choice questions, at most 5), with title and question count; and this lesson's published labs with title and kind.                                                                       |
+| `GET /courses/:id/lessons/:lessonId/notes/links?quizIds=…&assignmentIds=…` | For the editor's cards: title, question count or kind, and a `problem` (`null`, `graded`, `unpublished`, `deleted`, `too_many_questions`, `short_answer`, `other_lesson`, `duplicate`) for each id in the draft. Also `canOpenInBuilder`, true when the caller may open that quiz in the quiz builder. |
 
 All quizzes in the academy are offered, not only the editor's own, so co-authors can share note quizzes.
 
