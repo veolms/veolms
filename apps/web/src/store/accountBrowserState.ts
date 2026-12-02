@@ -1,6 +1,7 @@
 import { forgetChatCache } from "../lib/chatCacheDb";
 import { forgetChatMediaCache } from "../lib/chatMediaCacheForget";
 import { forgetChatDrafts } from "./chatDrafts.store";
+import { forgetChatMediaEdits } from "./chatMediaEdits.store";
 import { forgetSessionTabs } from "../routing/tabSessionState";
 
 /**
@@ -216,6 +217,7 @@ export function forgetAccountBrowserState(): void {
   forgetChatCache();
   forgetChatMediaCache();
   forgetChatDrafts();
+  forgetChatMediaEdits();
   try {
     removeMatchingKeys(window.sessionStorage, isAccountSessionStorageKey);
   } catch {

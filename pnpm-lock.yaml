@@ -349,6 +349,9 @@ importers:
       '@veolms/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@veolms/image-editor':
+        specifier: workspace:*
+        version: link:../../packages/image-editor
       '@veolms/lesson-notes':
         specifier: workspace:*
         version: link:../../packages/lesson-notes
@@ -621,6 +624,15 @@ importers:
       '@types/pg':
         specifier: 8.15.5
         version: 8.15.5
+
+  packages/image-editor:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.0
+        version: 24.19.0
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
 
   packages/lesson-notes:
     dependencies:
