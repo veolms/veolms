@@ -51,10 +51,9 @@ export interface BubbleContext {
     person: { id: string; name: string; avatarUrl: string | null },
     anchor: HTMLElement,
   ) => void;
-  /** Who an @name in a message is (from the people the chat knows). */
-  resolveMention?: (
-    name: string,
-    mentionIds: readonly string[],
+  /** A person the chat has seen, with their picture. */
+  knownPerson?: (
+    id: string,
   ) => { id: string; name: string; avatarUrl: string | null } | null;
   /** In an assistant chat: status cards by the number of their message. */
   assistantCards?: ReadonlyMap<number, AssistantCardData>;
@@ -554,17 +553,22 @@ export function MessageBubble({
                   <MessageText
                     text={shownBody}
                     mentionsMe={mentionsMe}
-                    onMention={
-                      ctx.onOpenPerson && ctx.resolveMention
-                        ? (name, anchor) => {
-                            const person = ctx.resolveMention!(
-                              name,
-                              message.mentions,
-                            );
-                            if (person) ctx.onOpenPerson!(person, anchor);
+                    mentions={{
+                      people: message.mentioned ?? [],
+                      everyone: message.mentionAll,
+                      ...(ctx.onOpenPerson
+                        ? {
+                            onOpen: (person, anchor) =>
+                              ctx.onOpenPerson!(
+                                ctx.knownPerson?.(person.id) ?? {
+                                  ...person,
+                                  avatarUrl: null,
+                                },
+                                anchor,
+                              ),
                           }
-                        : undefined
-                    }
+                        : {}),
+                    }}
                   />
                   {collapsed ? (
                     <>

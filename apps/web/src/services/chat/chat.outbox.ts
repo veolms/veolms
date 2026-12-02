@@ -73,6 +73,8 @@ export interface OutgoingMessage {
     roomName?: string | null;
   } | null;
   mentions: string[];
+  /** Their names, to show the mentions while it is on its way. */
+  mentioned?: { id: string; name: string }[];
   mentionAll: boolean;
   files: OutgoingFile[];
   /** How photos, videos and audio go: smaller (Standard) or HD. */

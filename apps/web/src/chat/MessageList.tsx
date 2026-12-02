@@ -161,6 +161,7 @@ function asMessage(
     body: outgoing.body,
     replyTo: outgoing.replyTo ? { ...outgoing.replyTo, deleted: false } : null,
     mentions: outgoing.mentions,
+    mentioned: outgoing.mentioned ?? [],
     mentionAll: outgoing.mentionAll,
     reactions: {},
     attachments: outgoing.files.map((file) => ({
