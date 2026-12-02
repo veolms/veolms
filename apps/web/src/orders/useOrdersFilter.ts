@@ -51,7 +51,7 @@ export interface UseOrdersFilterReturn {
   setPage: (page: number) => void;
   isLoading: boolean;
   isFetching: boolean;
-  loadError: "forbidden" | "failed" | null;
+  loadError: "forbidden" | "rate_limited" | "failed" | null;
   refetch: () => void;
   stats: OrderStatsResponse | undefined;
   isLoadingStats: boolean;
@@ -147,7 +147,9 @@ export function useOrdersFilter(options?: {
     list.isError && !list.data
       ? list.error?.status === 403
         ? "forbidden"
-        : "failed"
+        : list.error?.status === 429
+          ? "rate_limited"
+          : "failed"
       : null;
 
   const setPage = useCallback(
