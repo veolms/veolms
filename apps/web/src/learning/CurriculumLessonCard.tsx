@@ -13,6 +13,7 @@ import {
   LessonCardActionsMenu,
   type LessonCardMenuAction,
 } from "./LessonCardActionsMenu";
+import { LessonCardQuickActions } from "./LessonCardQuickActions";
 import {
   LESSON_CARD_ACTION_CLASS,
   LESSON_CARD_PLUGIN_ROW_ICON_CLASS,
@@ -166,14 +167,18 @@ const CARD_FACTS_NARROW_CLASS =
 // foot, so the corner button sits square in the corner.
 const CARD_ACTIONS_NARROW_CLASS =
   "@max-[330px]/lessons:right-1.5 @max-[330px]/lessons:bottom-1.5";
+// Notes and quiz leave the card for the More menu in a narrow list; a More
+// button that would hold only them shows only then.
+const QUICK_ACTIONS_NARROW_CLASS = "@max-[330px]/lessons:hidden";
+const MORE_ONLY_WHEN_NARROW_CLASS = "@min-[330px]/lessons:hidden";
 
 /**
  * One lesson in the course content list. Watch progress is the percentage
  * beside the duration; a finished lesson shows a green check instead. The open lesson has an accent wash
  * and an animated equalizer instead of any outline.
  *
- * The lesson itself is one button; the quiz and resources actions sit beside
- * it rather than inside it, because a button cannot contain other buttons.
+ * The lesson itself is one button; its notes, quiz and More buttons sit
+ * beside it rather than inside it, because a button cannot contain others.
  *
  * Everything on the card that depends on who is looking (whether they may
  * play it, its lock, its tick, its progress) is in the markup whatever the
@@ -267,13 +272,17 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
           component && !menuItem ? [{ id, component }] : [],
         )
       : [];
-  const showMenu =
-    hasQuizAction ||
+  // Notes and quiz have buttons of their own; the rest is only in the menu.
+  const quiz = hasQuizAction
+    ? { active: quizActive, onOpen: () => onOpenQuiz?.(number) }
+    : null;
+  const hasQuickActions = Boolean(notes) || hasQuizAction;
+  const hasMenuOnlyItems =
     hasPracticeAction ||
     hasResources ||
-    Boolean(notes) ||
     pluginItems.length > 0 ||
     pluginButtons.length > 0;
+  const showMenu = hasQuickActions || hasMenuOnlyItems;
   // The whole corner is in the markup whenever there is a course to act on,
   // and put away by the card's attributes when nothing in it may show. It
   // is anchored to the card's right edge, so the More button that arrives
@@ -421,20 +430,30 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
           >
             <LockSimple size={16} weight="fill" />
           </span>
-          {/* One More button for everything the lesson offers: the quiz,
-              practice, resources, notes and all that plugins add (their
-              own buttons included, such as a download). It shows on every
-              card the learner can open, hovered or not. */}
+          {/* Notes and quiz have buttons of their own. In a narrow list
+              there is no room for them: they are put away and the More
+              menu lists them instead. */}
+          <LessonCardQuickActions
+            notes={notes}
+            quiz={quiz}
+            displayNumber={displayNumber}
+            lessonTitle={title}
+            className={`${QUICK_ACTIONS_NARROW_CLASS} ${UNLESS_LOCKED}`}
+          />
+          {/* The More button holds the rest the lesson offers: practice,
+              resources and all that plugins add (their own buttons
+              included, such as a download). It shows on every card the
+              learner can open, hovered or not; with nothing but notes and
+              quiz to hold, only while they are put away. */}
           {showMenu ? (
-            <span className={`flex ${UNLESS_LOCKED}`}>
+            <span
+              className={`flex ${UNLESS_LOCKED} ${hasMenuOnlyItems ? "" : MORE_ONLY_WHEN_NARROW_CLASS}`}
+            >
               <LessonCardActionsMenu
                 lessonTitle={title}
                 notes={notes}
-                quiz={
-                  hasQuizAction
-                    ? { active: quizActive, onOpen: () => onOpenQuiz?.(number) }
-                    : null
-                }
+                quiz={quiz}
+                notesAndQuizOutside
                 practice={
                   hasPracticeAction
                     ? {

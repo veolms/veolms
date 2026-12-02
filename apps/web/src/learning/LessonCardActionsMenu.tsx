@@ -5,7 +5,7 @@ import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/Down
 import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactNode, RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import type {
@@ -23,6 +23,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { LESSON_CARD_ACTION_CLASS } from "./lessonCardAction";
 import { LessonCardPluginButtonItem } from "./LessonCardPluginButtonItem";
+import { lessonCardQuickActionsShown } from "./LessonCardQuickActions";
 import { ResourceRow, toLessonResourceRowItems } from "./LessonResourcesMenu";
 import { useLessonResourceDownloads } from "./useLessonResourceDownloads";
 
@@ -57,6 +58,12 @@ export interface LessonCardActionsMenuProps {
     }[];
     props: LessonCardActionProps;
   } | null;
+  /**
+   * Notes and quiz have buttons of their own on the card
+   * (LessonCardQuickActions). Their rows are then listed only while those
+   * buttons are put away, which is checked as the menu opens.
+   */
+  notesAndQuizOutside?: boolean;
   /** Where the menu is rendered; the lessons sheet on a phone needs it inside. */
   portalContainer?: RefObject<HTMLElement | null>;
 }
@@ -136,8 +143,9 @@ function OpenerItem({
 }
 
 /**
- * The one "More" button of a lesson card (three vertical dots) and the menu
- * it opens: Notes, Quiz, Coding practice, Resources, then what plugins add.
+ * The "More" button of a lesson card (three vertical dots) and the menu it
+ * opens: Notes, Quiz, Coding practice, Resources, then what plugins add.
+ * Notes and quiz may sit outside it (see `notesAndQuizOutside`).
  * A row is there only when it applies to the lesson; with none, the button
  * is not drawn.
  *
@@ -158,9 +166,14 @@ export function LessonCardActionsMenu({
   resources,
   pluginItems = [],
   pluginButtons,
+  notesAndQuizOutside = false,
   portalContainer,
 }: LessonCardActionsMenuProps) {
   const [openedOnce, setOpenedOnce] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // Whether the card shows notes and quiz itself, as of the menu's opening.
+  const [quickActionsShown, setQuickActionsShown] =
+    useState(notesAndQuizOutside);
   const { statuses, downloadingAll, download, downloadAll } =
     useLessonResourceDownloads({
       courseKey: resources?.courseKey ?? "",
@@ -184,7 +197,11 @@ export function LessonCardActionsMenu({
     return null;
   }
 
-  const anyActive = Boolean(notes?.active || quiz?.active || practice?.active);
+  const notesRow = notesAndQuizOutside && quickActionsShown ? null : notes;
+  const quizRow = notesAndQuizOutside && quickActionsShown ? null : quiz;
+  const anyActive = Boolean(
+    notesRow?.active || quizRow?.active || practice?.active,
+  );
   const downloading =
     downloadingAll || Object.values(statuses).includes("downloading");
   const failedCount = rows.filter(
@@ -205,10 +222,17 @@ export function LessonCardActionsMenu({
       </span>
       <DropdownMenu
         onOpenChange={(open) => {
-          if (open && !openedOnce) setOpenedOnce(true);
+          if (!open) return;
+          if (!openedOnce) setOpenedOnce(true);
+          if (notesAndQuizOutside) {
+            setQuickActionsShown(
+              lessonCardQuickActionsShown(triggerRef.current),
+            );
+          }
         }}
       >
         <DropdownMenuTrigger
+          ref={triggerRef}
           className={TRIGGER_CLASS}
           aria-label={`More for ${lessonTitle}`}
           aria-pressed={anyActive ? true : undefined}
@@ -230,20 +254,20 @@ export function LessonCardActionsMenu({
           portalContainer={portalContainer}
           keepMounted={openedOnce && buttonRows.length > 0}
         >
-          {notes ? (
+          {notesRow ? (
             <OpenerItem
-              onOpen={notes.onOpen}
-              active={notes.active}
+              onOpen={notesRow.onOpen}
+              active={notesRow.active}
               Icon={Notepad}
               iconClassName={NOTES_ICON_CLASS}
             >
               Notes
             </OpenerItem>
           ) : null}
-          {quiz ? (
+          {quizRow ? (
             <OpenerItem
-              onOpen={quiz.onOpen}
-              active={quiz.active}
+              onOpen={quizRow.onOpen}
+              active={quizRow.active}
               Icon={ListChecks}
               iconClassName={QUIZ_ICON_CLASS}
             >
