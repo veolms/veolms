@@ -1,6 +1,16 @@
-import type { CurrentUserResponse } from "@veolms/contracts";
+import type {
+  CurrentUserResponse,
+  LearnerHomeResponse,
+} from "@veolms/contracts";
 import { authStore } from "../../store/auth.store";
-import { SESSION_PRESENCE_KEY } from "../../store/sessionPresence";
+import {
+  ENROLLED_COURSES_SESSION_KEY_PREFIX,
+  LEARNING_SUMMARY_SESSION_KEY_PREFIX,
+} from "../../store/accountBrowserState";
+import {
+  AUTH_IDENTITY_HINT_KEY,
+  SESSION_PRESENCE_KEY,
+} from "../../store/sessionPresence";
 
 /**
  * The session check, asked for by the document's head.
@@ -18,10 +28,14 @@ import { SESSION_PRESENCE_KEY } from "../../store/sessionPresence";
  * what the dashboard waits for, which were asked for one after another once
  * the app ran: what the account may do, and the dashboard's numbers. Each is
  * answered for the session itself, so an account that may no longer see
- * them is refused as it would be later.
+ * them is refused as it would be later. Any other account opening the home
+ * asks for a learner's (their courses, goal and place), unless this tab has
+ * one from a moment ago, which the app would use as it is.
  */
 const HEAD_START_GLOBAL = "__veoHeadStart";
 const LEARNER_VIEW_STORAGE_KEY = "veolms-learner-view";
+/** As `home/learner/pinnedHomeCourse.ts` writes it, one per account. */
+const PINNED_HOME_COURSE_KEY = "veolms-home-course";
 
 /** An answer older than this is asked for again. */
 const USABLE_MS = 30_000;
@@ -32,13 +46,21 @@ interface HeadStartedAnswers {
   currentUser: CurrentUserResponse;
   capabilities: unknown;
   dashboard: unknown;
+  learnerHome: LearnerHomeResponse;
 }
+
+/** The answer's own query takes it as fresh this long (`prefetchLearnerHome`). */
+const LEARNER_HOME_FRESH_MS = 60_000;
 
 function startFromHead(config: {
   apiBase: string;
   global: string;
   presenceKey: string;
   learnerViewKey: string;
+  identityKey: string;
+  pinnedCourseKey: string;
+  learnerCopies: string[];
+  learnerFreshMs: number;
 }) {
   try {
     if (localStorage.getItem(config.presenceKey) !== "1") return;
@@ -68,6 +90,31 @@ function startFromHead(config: {
     ) {
       started.capabilities = ask("/me/capabilities");
       started.dashboard = ask("/analytics/dashboard?range=30d");
+    } else if (/^\/(home\/?)?$/.test(location.pathname)) {
+      try {
+        const { userId } = JSON.parse(
+          sessionStorage.getItem(config.identityKey) || "{}",
+        ) as { userId?: string };
+        const isFresh = (prefix: string) => {
+          const copy = JSON.parse(
+            sessionStorage.getItem(prefix + userId) || "null",
+          ) as { savedAt?: number } | null;
+          const age = Date.now() - (copy?.savedAt ?? 0);
+          return age >= 0 && age < config.learnerFreshMs;
+        };
+        if (userId && !config.learnerCopies.every(isFresh)) {
+          const pinned = localStorage.getItem(
+            config.pinnedCourseKey + "-" + userId,
+          );
+          started.learnerHome = ask(
+            "/home/learner" +
+              (pinned ? "?pinnedCourseId=" + encodeURIComponent(pinned) : ""),
+          );
+          (started as Record<string, unknown>).learnerHomePinned = pinned;
+        }
+      } catch {
+        // The app asks, as before.
+      }
     }
     (window as unknown as Record<string, unknown>)[config.global] = started;
   } catch {
@@ -82,6 +129,13 @@ export const getCurrentUserHeadStartScript = (apiBase: string) =>
     global: HEAD_START_GLOBAL,
     presenceKey: SESSION_PRESENCE_KEY,
     learnerViewKey: LEARNER_VIEW_STORAGE_KEY,
+    identityKey: AUTH_IDENTITY_HINT_KEY,
+    pinnedCourseKey: PINNED_HOME_COURSE_KEY,
+    learnerCopies: [
+      ENROLLED_COURSES_SESSION_KEY_PREFIX,
+      LEARNING_SUMMARY_SESSION_KEY_PREFIX,
+    ],
+    learnerFreshMs: LEARNER_HOME_FRESH_MS,
   })});`;
 
 /**
@@ -114,4 +168,18 @@ export async function takeHeadStarted<Name extends keyof HeadStartedAnswers>(
   return body && typeof body === "object" && "data" in body
     ? (body.data as HeadStartedAnswers[Name])
     : undefined;
+}
+
+/** The head's learner home, if it asked with the same pinned course. */
+export async function takeHeadStartedLearnerHome(
+  pinnedCourseId: string | null,
+): Promise<LearnerHomeResponse | undefined> {
+  if (typeof window === "undefined") return undefined;
+  const all = (window as unknown as Record<string, unknown>)[
+    HEAD_START_GLOBAL
+  ] as { learnerHomePinned?: string | null } | undefined;
+  if (!all || (all.learnerHomePinned ?? null) !== pinnedCourseId) {
+    return undefined;
+  }
+  return takeHeadStarted("learnerHome");
 }

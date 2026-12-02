@@ -54,7 +54,8 @@ html[data-app-hydrated="false"] .learning-workspace__main {
    every frame. */
 @media (min-width: 1081px) {
   .learning-workspace__main:has(
-    > * > .learning-workspace__curriculum-column:not(.is-collapsed)
+    > :where(.learning-workspace__curriculum-clip)
+      > .learning-workspace__curriculum-column.is-shown
   ) {
     --learning-scrollbar-separator-width: 12px;
     --learning-scrollbar-edge-bleed: 1px;
@@ -66,7 +67,8 @@ html[data-app-hydrated="false"] .learning-workspace__main {
     .courses-main-frame:has(+ .floating-scrollbar--learning-page.is-visible)
     > .courses-main--learning
     .learning-workspace__main:has(
-      > * > .learning-workspace__curriculum-column:not(.is-collapsed)
+      > :where(.learning-workspace__curriculum-clip)
+        > .learning-workspace__curriculum-column.is-shown
     ) {
     --learning-lesson-edge-extension: calc(
       var(--learning-scrollbar-separator-width) +
@@ -75,7 +77,8 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   }
 
   .learning-workspace__main:has(
-      > * > .learning-workspace__curriculum-column:not(.is-collapsed)
+      > :where(.learning-workspace__curriculum-clip)
+        > .learning-workspace__curriculum-column.is-shown
     )
     > .learning-workspace__lesson-column {
     width: calc(100% + var(--learning-lesson-edge-extension));
@@ -830,7 +833,7 @@ html[data-app-hydrated="false"] .learning-workspace__main {
    lighter things: the heading of an open section is the surface's shade. */
 :root:not([data-theme="light"])
   .learning-workspace__curriculum-column:has(
-    > .learning-curriculum:not(.learning-curriculum--compact)
+    > .learning-curriculum.learning-curriculum--panel
   ),
 :root:not([data-theme="light"])
   .learning-curriculum:not(.learning-curriculum--compact) {
@@ -855,6 +858,31 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   color: var(--text-secondary);
   font-size: 0.82rem;
   font-weight: 700;
+}
+
+/*
+ * Written on an open section's heading and on the frame around its lessons
+ * at every scroll event (useStuckSectionHeadings), and read by those two
+ * alone. Left to inherit, as a custom property does unless registered, each
+ * write had every lesson of the section styled again: some 650 elements a
+ * step, most of what scrolling a long course cost on a phone.
+ */
+@property --frame-clip-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --section-foot-radius {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --section-foot-border-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
 }
 
 .learning-curriculum__section-lessons {

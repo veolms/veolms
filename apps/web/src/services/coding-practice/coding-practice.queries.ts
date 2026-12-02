@@ -32,11 +32,14 @@ export function useCodingExercise(exerciseId: string | null | undefined) {
 }
 
 /** The course's practice list in the lessons playlist. */
-export function useCoursePractice(courseId: string | null | undefined) {
+export function useCoursePractice(
+  courseId: string | null | undefined,
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: codingKeys.coursePractice(courseId ?? "none"),
     queryFn: () => codingPracticeService.listCoursePractice(courseId!),
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
     staleTime: 60_000,
     retry: retryUnlessRefused,
   });

@@ -11,10 +11,13 @@ import {
   useState,
 } from "react";
 
+import { useNavigate } from "react-router";
+
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { cn } from "../lib/utils";
 import type { ChatThread, OutgoingMessage } from "../services/chat";
 import { StorageFullNotice } from "../storage/StorageFullNotice";
+import { useHasMouse } from "./useHasMouse";
 import { dayLabel, sameDay } from "./chatFormat";
 import { useFloatingDayChip } from "./useFloatingDayChip";
 import { FailedMark, MessageBubble, type BubbleContext } from "./MessageBubble";
@@ -57,10 +60,19 @@ const leftAt = new Map<
 
 /** The first message row showing at the top of the list, and its offset. */
 function topRow(box: HTMLElement): { seq: number; offset: number } | null {
-  for (const row of box.querySelectorAll<HTMLElement>(
-    '[id^="chat-message-"]',
-  )) {
-    if (row.offsetTop + row.offsetHeight <= box.scrollTop) continue;
+  const rows = box.querySelectorAll<HTMLElement>('[id^="chat-message-"]');
+  // The first row reaching below the top of the view, looked for by halves:
+  // a long chat's rows were measured one by one each time it was scrolled.
+  let first = 0;
+  let last = rows.length;
+  while (first < last) {
+    const middle = (first + last) >> 1;
+    const row = rows[middle]!;
+    if (row.offsetTop + row.offsetHeight <= box.scrollTop) first = middle + 1;
+    else last = middle;
+  }
+  for (let index = first; index < rows.length; index += 1) {
+    const row = rows[index]!;
     const seq = Number(row.id.slice("chat-message-".length));
     if (!Number.isInteger(seq) || seq <= 0) continue;
     return { seq, offset: row.offsetTop - box.scrollTop };
@@ -222,6 +234,38 @@ export function MessageList({
   onRetry: (clientId: string) => void;
   onDiscard: (clientId: string) => void;
 }) {
+  // What the messages call: the same functions at every render, reading the
+  // newest, so that a message is drawn again only for a change of its own
+  // (see `sameBubble`).
+  const navigate = useNavigate();
+  const rightClickMenu = useHasMouse();
+  const liveRef = useRef({ ctx, onAction, onOpenMedia, onJumpTo, navigate });
+  liveRef.current = { ctx, onAction, onOpenMedia, onJumpTo, navigate };
+  const [calls] = useState(() => ({
+    onAction: (action: MessageAction, message: ChatMessage) =>
+      liveRef.current.onAction(action, message),
+    onOpenMedia: (items: ViewableMedia[], index: number) =>
+      liveRef.current.onOpenMedia(items, index),
+    onJumpTo: (seq: number, from?: number) =>
+      liveRef.current.onJumpTo(seq, from),
+    onFollow: (path: string) => void liveRef.current.navigate(path),
+    onToggleSelect: (seq: number) => liveRef.current.ctx.onToggleSelect?.(seq),
+    onOpenPerson: (
+      ...args: Parameters<NonNullable<BubbleContext["onOpenPerson"]>>
+    ) => liveRef.current.ctx.onOpenPerson?.(...args),
+    resolveMention: (
+      ...args: Parameters<NonNullable<BubbleContext["resolveMention"]>>
+    ) => liveRef.current.ctx.resolveMention?.(...args) ?? null,
+    onAssistantError: (message: string) =>
+      liveRef.current.ctx.onAssistantError?.(message),
+  }));
+  const bubbleCtx: BubbleContext = {
+    ...ctx,
+    onToggleSelect: ctx.onToggleSelect && calls.onToggleSelect,
+    onOpenPerson: ctx.onOpenPerson && calls.onOpenPerson,
+    resolveMention: ctx.resolveMention && calls.resolveMention,
+    onAssistantError: ctx.onAssistantError && calls.onAssistantError,
+  };
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const firstSeqRef = useRef<number | null>(null);
@@ -709,11 +753,13 @@ export function MessageList({
                       ) : null}
                       <MessageBubble
                         message={message}
-                        ctx={ctx}
+                        ctx={bubbleCtx}
                         firstOfRun={firstOfRun}
-                        onAction={onAction}
-                        onOpenMedia={onOpenMedia}
-                        onJumpTo={onJumpTo}
+                        rightClickMenu={rightClickMenu}
+                        onAction={calls.onAction}
+                        onOpenMedia={calls.onOpenMedia}
+                        onJumpTo={calls.onJumpTo}
+                        onFollow={calls.onFollow}
                       />
                       {pendingInfo ? (
                         <PendingStatus

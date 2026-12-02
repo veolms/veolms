@@ -99,14 +99,12 @@ export interface CourseCreatePageProps {
   courseId?: string;
   editCourseId?: string;
   onNavigatePage?: NavigateTo;
-  bottomNavHidden?: boolean;
 }
 
 export function CourseCreatePage({
   courseId: propCourseId,
   editCourseId: propEditCourseId,
   onNavigatePage,
-  bottomNavHidden = false,
 }: CourseCreatePageProps) {
   const {
     navigate,
@@ -1844,7 +1842,6 @@ export function CourseCreatePage({
       <CourseEditorMobileStepStatus
         activeStep={activeStep}
         basicsOverallStatus={basicsOverallStatus}
-        bottomNavHidden={bottomNavHidden}
         curriculumOverallStatus={curriculumOverallStatus}
         accessRulesOverallStatus={accessRulesOverallStatus}
         pricingOverallStatus={pricingOverallStatus}
@@ -1854,7 +1851,6 @@ export function CourseCreatePage({
 
       {/* Mobile Sticky / Fixed Bottom Action Bar */}
       <CourseEditorMobileActionBar
-        bottomNavHidden={bottomNavHidden}
         isPreviewModalOpen={isPreviewModalOpen}
         isAddCategoryModalOpen={isAddCategoryModalOpen}
         categoryToDelete={categoryToDelete}

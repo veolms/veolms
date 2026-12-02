@@ -149,9 +149,69 @@ export function isSlowOrMeteredConnection(): boolean {
   );
 }
 
+/** Nothing touched for this long: the visitor is looking, not doing. */
+const UNTOUCHED_MS = 800;
+/** How often it is looked whether the visitor is doing something. */
+const LOOK_AGAIN_MS = 300;
+/** From one warm-up to the next: room for a frame, and for a touch. */
+const BETWEEN_MS = 40;
+/** Never put off longer than this past when it could have run. */
+const PUT_OFF_CAP_MS = 8_000;
+const TOUCHES = [
+  "pointerdown",
+  "touchmove",
+  "wheel",
+  "scroll",
+  "keydown",
+] as const;
+
+const ready = new Map<() => void, number>();
+let touchedAt = -Infinity;
+let readyTimer = 0;
+
+function touched() {
+  touchedAt = performance.now();
+}
+
 /**
- * Runs `warm` once the browser is idle (or after `timeoutMs`) and no
- * lesson video is waiting to start. Returns a function that cancels it.
+ * What is warmed brings its stylesheets with it, and each one added has the
+ * whole page styled again (20 to 55 ms on a laptop, a tenth of a second and
+ * more on a budget phone, some ten of them). In the first idle moments, that
+ * fell on the visitor's first scroll. So they wait until the page has loaded
+ * and nothing is being touched, and go one at a time, stopping when something
+ * is: all of them in one go held the page for as long as ten of them.
+ */
+function runReady() {
+  readyTimer = 0;
+  const now = performance.now();
+  const quiet =
+    document.readyState === "complete" && now - touchedAt >= UNTOUCHED_MS;
+  const due = [...ready].find(([, latest]) => quiet || now >= latest);
+  if (due) ready.delete(due[0]);
+  if (ready.size > 0) {
+    readyTimer = window.setTimeout(runReady, due ? BETWEEN_MS : LOOK_AGAIN_MS);
+  } else {
+    for (const type of TOUCHES) {
+      window.removeEventListener(type, touched, true);
+    }
+  }
+  // Last, so that one failing stops none of the others.
+  due?.[0]();
+}
+
+function runWhenUntouched(warm: () => void) {
+  ready.set(warm, performance.now() + PUT_OFF_CAP_MS);
+  if (readyTimer) return;
+  for (const type of TOUCHES) {
+    window.addEventListener(type, touched, { capture: true, passive: true });
+  }
+  readyTimer = window.setTimeout(runReady, LOOK_AGAIN_MS);
+}
+
+/**
+ * Runs `warm` once the browser is idle (or after `timeoutMs`), no lesson
+ * video is waiting to start and nothing is being touched (see
+ * `runReady`). Returns a function that cancels it.
  *
  * Never runs on a slow or data-saving connection: there each page's code is
  * fetched when the visitor heads for it (pointer or focus on its link).
@@ -164,20 +224,18 @@ export function scheduleWarmUp(
   let cancelled = false;
   let idleHandle = 0;
   let timerHandle = 0;
+  const run = () => {
+    if (!cancelled) warm();
+  };
   const whenIdle = () => {
     if (cancelled) return;
     if (typeof window.requestIdleCallback === "function") {
-      idleHandle = window.requestIdleCallback(
-        () => {
-          if (!cancelled) warm();
-        },
-        { timeout: timeoutMs },
-      );
+      idleHandle = window.requestIdleCallback(() => runWhenUntouched(run), {
+        timeout: timeoutMs,
+      });
     } else {
       timerHandle = window.setTimeout(
-        () => {
-          if (!cancelled) warm();
-        },
+        () => runWhenUntouched(run),
         Math.round(timeoutMs / 2),
       );
     }

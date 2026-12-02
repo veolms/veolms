@@ -98,7 +98,7 @@ export function SettingsQuickMenu({
     <div
       id={id}
       ref={menuRef}
-      className={`profile-menu settings-quick-menu ${className}`.trim()}
+      className={`profile-menu settings-quick-menu ${isOpen ? "settings-quick-menu--open" : ""} ${className}`.trim()}
       role="menu"
       aria-label="Settings pages"
       aria-hidden={!isOpen ? true : undefined}

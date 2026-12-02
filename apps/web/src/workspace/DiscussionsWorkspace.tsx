@@ -2876,6 +2876,7 @@ export function DiscussionsWorkspace({
       <div className="flex min-w-0 items-start">
         <div
           className={`discussion-hub min-w-0 flex-1 ${elevatedCardTokenScopeClasses}`}
+          data-discussion-hub-page=""
           style={
             {
               "--discussion-sticky-height": `${stickyRegionHeight}px`,

@@ -89,7 +89,7 @@
    surfaces used by the student home cards. Accent color is reserved for
    selection, actions, and status-not the message-card fill. */
 :root[data-theme="dark"][data-palette="graphite"]
-  .courses-app:has(.discussion-hub:not([data-dashboard-discussion-preview])) {
+  .courses-app:has(.discussion-hub[data-discussion-hub-page]) {
   --muted: #b5bbb7;
 }
 
