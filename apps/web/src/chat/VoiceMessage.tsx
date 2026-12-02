@@ -1,6 +1,6 @@
 import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { whenNear } from "../lib/whenNear";
 import { cn } from "../lib/utils";
@@ -13,6 +13,15 @@ import {
 } from "../store/chatPrefs.store";
 import { formatDuration } from "./chatFormat";
 import { resolveMediaLength } from "./chatMedia";
+import {
+  pauseVoice,
+  playVoice,
+  releaseVoice,
+  seekVoice,
+  setVoiceRate,
+  subscribeVoicePlayer,
+  voicePlayerState,
+} from "./voicePlayer";
 
 /** Bars drawn: the stored waveform is averaged down to fit the bubble. */
 const BAR_COUNT = 36;
@@ -86,9 +95,6 @@ function fitBars(waveform: readonly number[] | null): number[] {
   });
 }
 
-/** Only one voice message plays at a time, as in WhatsApp. */
-let playing: HTMLAudioElement | null = null;
-
 /** How to start each voice message on the page, by its outer element. */
 const starters = new WeakMap<Element, () => void>();
 
@@ -110,6 +116,8 @@ function playNextVoiceMessage(from: Element) {
 /**
  * A voice message: play/pause, a waveform that fills as it plays (tap or
  * drag to seek), the time, and WhatsApp's 1× / 1.5× / 2× speed button.
+ * It plays through the chat's one voice player (voicePlayer.ts), so the
+ * next voice message can start by itself on an iPhone too.
  */
 export function VoiceMessage({
   src,
@@ -125,6 +133,7 @@ export function VoiceMessage({
   /** The file's bytes, to work out a waveform when none was stored. */
   readBlob?: () => Promise<Blob>;
 }) {
+  const key = useId();
   const [decoded, setDecoded] = useState<number[] | null>(null);
   const blank = isBlankWaveform(waveform);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -148,10 +157,6 @@ export function VoiceMessage({
       cancelled = true;
     };
   }, [blank, near, readBlob, src]);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  // A CDN link that stopped working is read through the API instead.
-  const [fallback, setFallback] = useState<{ for: string; url: string }>();
-  const audioSrc = fallback?.for === src ? fallback.url : src;
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [elapsed, setElapsed] = useState(0);
@@ -161,83 +166,71 @@ export function VoiceMessage({
   const [duration, setDuration] = useState((durationMs ?? 0) / 1000);
   const durationRef = useRef(duration);
   durationRef.current = duration;
+  /** Where to start (seconds) after a seek while another one was playing. */
+  const startAtRef = useRef(0);
+  /** The CDN link failed once: the API's address is tried, once. */
+  const fallbackTriedRef = useRef(false);
+  /** This message is the one in the player. */
+  const mineRef = useRef(false);
   const bars = fitBars(blank ? decoded : waveform);
 
-  /**
-   * The length to measure against. Recorded voice files (WebM) often tell
-   * the browser their length is "Infinity" until played through, which
-   * made the time read 0:00 while playing; the length saved at sending
-   * time is used then.
-   */
-  function lengthOf(audio: HTMLAudioElement): number {
-    return Number.isFinite(audio.duration) && audio.duration > 0
-      ? audio.duration
-      : durationRef.current;
-  }
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const onTime = () => {
-      const length = lengthOf(audio);
-      setElapsed(audio.currentTime);
-      setProgress(length ? Math.min(1, audio.currentTime / length) : 0);
-    };
-    const onEnd = () => {
-      setIsPlaying(false);
-      setProgress(0);
-      setElapsed(0);
-      if (playing === audio) playing = null;
-      if (rootRef.current) playNextVoiceMessage(rootRef.current);
-    };
-    let probed = false;
-    const onMeta = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        setDuration(audio.duration);
-      } else if (!probed && !durationRef.current && audio.paused) {
-        // Sent without a length (an older upload) and a WebM that does
-        // not say: find it, so the time reads right before playing.
-        probed = true;
-        void resolveMediaLength(audio).then((seconds) => {
-          if (seconds > 0) setDuration(seconds);
-        });
-      }
-    };
-    const onPause = () => setIsPlaying(false);
-    const onPlay = () => setIsPlaying(true);
-    audio.addEventListener("timeupdate", onTime);
-    audio.addEventListener("ended", onEnd);
-    audio.addEventListener("loadedmetadata", onMeta);
-    audio.addEventListener("durationchange", onMeta);
-    audio.addEventListener("pause", onPause);
-    audio.addEventListener("play", onPlay);
-    return () => {
-      audio.removeEventListener("timeupdate", onTime);
-      audio.removeEventListener("ended", onEnd);
-      audio.removeEventListener("loadedmetadata", onMeta);
-      audio.removeEventListener("durationchange", onMeta);
-      audio.removeEventListener("pause", onPause);
-      audio.removeEventListener("play", onPlay);
-      if (playing === audio) playing = null;
-    };
-  }, []);
+  // The player's state, for this message only.
+  useEffect(
+    () =>
+      subscribeVoicePlayer(() => {
+        const player = voicePlayerState();
+        if (player.owner !== key) {
+          if (mineRef.current) {
+            mineRef.current = false;
+            setIsPlaying(false);
+          }
+          return;
+        }
+        mineRef.current = true;
+        // Recorded voice files (WebM) often say their length is
+        // "Infinity" until played through; the length saved at sending
+        // time is used then.
+        if (player.duration > 0) setDuration(player.duration);
+        const length =
+          player.duration > 0 ? player.duration : durationRef.current;
+        setIsPlaying(!player.paused);
+        setElapsed(player.time);
+        setProgress(length ? Math.min(1, player.time / length) : 0);
+      }),
+    [key],
+  );
+  // Leaves the page (another chat opened): it stops if it was playing.
+  useEffect(() => () => releaseVoice(key), [key]);
 
   function start() {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (playing && playing !== audio) playing.pause();
-    playing = audio;
-    // Both: some browsers reset playbackRate when the file loads.
-    audio.defaultPlaybackRate = speedRef.current;
-    audio.playbackRate = speedRef.current;
-    void audio.play().catch(() => setIsPlaying(false));
+    const from = startAtRef.current;
+    startAtRef.current = 0;
+    fallbackTriedRef.current = false;
+    void playVoice(
+      {
+        key,
+        src,
+        onEnded: () => {
+          setIsPlaying(false);
+          setProgress(0);
+          setElapsed(0);
+          if (rootRef.current) playNextVoiceMessage(rootRef.current);
+        },
+        // A CDN link that stopped working is read through the API instead.
+        onError: () => {
+          if (fallbackTriedRef.current) return null;
+          fallbackTriedRef.current = true;
+          return chatService.fileFallbackUrl(src);
+        },
+      },
+      { rate: speedRef.current, ...(from > 0 ? { from } : {}) },
+    );
   }
 
   function toggle() {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) start();
-    else audio.pause();
+    const player = voicePlayerState();
+    if (player.owner === key && !player.paused) pauseVoice(key);
+    else start();
   }
 
   // Lets the voice message above start this one when it ends.
@@ -250,18 +243,26 @@ export function VoiceMessage({
     };
   });
 
+  /** Moves to `seconds`: in the player, or for when it is played. */
+  function moveTo(seconds: number) {
+    const length = durationRef.current;
+    if (!length) return;
+    const at = Math.min(length, Math.max(0, seconds));
+    if (voicePlayerState().owner === key) seekVoice(key, at);
+    else startAtRef.current = at;
+    setProgress(at / length);
+    setElapsed(at);
+  }
+
   function seek(event: React.PointerEvent<HTMLDivElement>) {
-    const audio = audioRef.current;
-    const length = audio ? lengthOf(audio) : 0;
-    if (!audio || !length) return;
+    const length = durationRef.current;
+    if (!length) return;
     const box = event.currentTarget.getBoundingClientRect();
     const fraction = Math.min(
       1,
       Math.max(0, (event.clientX - box.left) / box.width),
     );
-    audio.currentTime = fraction * length;
-    setProgress(fraction);
-    setElapsed(fraction * length);
+    moveTo(fraction * length);
   }
 
   function nextSpeed() {
@@ -269,10 +270,7 @@ export function VoiceMessage({
       VOICE_SPEEDS[(VOICE_SPEEDS.indexOf(speed) + 1) % VOICE_SPEEDS.length]!;
     // Kept on this device: every voice message plays at it from now on.
     setChatPrefs({ voiceSpeed: next });
-    if (audioRef.current) {
-      audioRef.current.defaultPlaybackRate = next;
-      audioRef.current.playbackRate = next;
-    }
+    if (voicePlayerState().owner === key) setVoiceRate(next);
   }
 
   // WhatsApp: the length until played, then the time played so far.
@@ -284,16 +282,23 @@ export function VoiceMessage({
       data-voice-message=""
       className="flex w-64 max-w-full min-w-0 items-center gap-2.5 py-1"
     >
-      <audio
-        ref={audioRef}
-        src={audioSrc}
-        preload={near ? "metadata" : "none"}
-        onError={() => {
-          if (fallback?.for === src) return;
-          const url = chatService.fileFallbackUrl(src);
-          if (url) setFallback({ for: src, url });
-        }}
-      />
+      {/* Sent without a length (an older upload): found from the file. */}
+      {!durationMs && near ? (
+        <audio
+          src={src}
+          preload="metadata"
+          onLoadedMetadata={(event) => {
+            const audio = event.currentTarget;
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
+              setDuration(audio.duration);
+              return;
+            }
+            void resolveMediaLength(audio).then((seconds) => {
+              if (seconds > 0) setDuration(seconds);
+            });
+          }}
+        />
+      ) : null}
       <button
         type="button"
         onClick={toggle}
@@ -322,13 +327,8 @@ export function VoiceMessage({
             if (event.buttons === 1) seek(event);
           }}
           onKeyDown={(event) => {
-            const audio = audioRef.current;
-            const length = audio ? lengthOf(audio) : 0;
-            if (!audio || !length) return;
-            if (event.key === "ArrowRight")
-              audio.currentTime = Math.min(length, audio.currentTime + 5);
-            if (event.key === "ArrowLeft")
-              audio.currentTime = Math.max(0, audio.currentTime - 5);
+            if (event.key === "ArrowRight") moveTo(elapsed + 5);
+            if (event.key === "ArrowLeft") moveTo(elapsed - 5);
           }}
           className="flex h-7 cursor-pointer touch-none items-center justify-between gap-[2px] overflow-hidden"
         >

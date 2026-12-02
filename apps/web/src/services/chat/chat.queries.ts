@@ -18,6 +18,7 @@ import { upsertMessages, type ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import {
   getOutboxSnapshot,
+  resumeOutbox,
   subscribeOutbox,
   type OutgoingMessage,
 } from "./chat.outbox";
@@ -203,6 +204,20 @@ export function useOutgoingMessages(roomId: string | null) {
   const messages = () =>
     (roomId ? getOutboxSnapshot().get(roomId) : undefined) ?? NOTHING;
   return useSyncExternalStore(subscribeOutbox, messages, messages);
+}
+
+/**
+ * Sends what this account left on its way on this device (a tab closed
+ * mid-send, a laptop that slept), on whatever page the app opens: kept
+ * there since Send was pressed (chat.outbox.ts). Mounted with the chat
+ * stream, in the shell.
+ */
+export function useResumeChatOutbox(viewerId: string | null, enabled: boolean) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!enabled || !viewerId) return;
+    void resumeOutbox(client, viewerId);
+  }, [client, enabled, viewerId]);
 }
 
 export function useChatMembers(roomId: string | null, search: string) {

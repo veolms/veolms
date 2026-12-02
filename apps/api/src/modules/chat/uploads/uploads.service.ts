@@ -471,21 +471,21 @@ export function createUploadsService(
         limit,
       );
       if (rows.length === 0) return 0;
+      // The rows go first; a stored object goes only when no row (a
+      // forwarded copy) uses it any more, decided in the same transaction.
+      const unused = await database.transaction().execute((trx) =>
+        repository.deleteUploadsKeepingShared(
+          trx,
+          rows.map((row) => row.id),
+        ),
+      );
       if (hasObjectStorage()) {
-        // A forwarded copy may still use the stored object.
-        await storage.deleteObjects(
-          rows.filter((row) => !row.shared).map((row) => row.storage_key),
-        );
+        await storage.deleteObjects(unused);
       } else {
-        for (const row of rows.filter((r) => !r.shared)) {
-          const upload = await repository.findUpload(database, row.id);
-          if (upload) await diskStore.remove(diskName(upload));
+        for (const key of unused) {
+          await diskStore.remove(key.split("/").pop()!);
         }
       }
-      await repository.deleteUploads(
-        database,
-        rows.map((row) => row.id),
-      );
       return rows.length;
     },
   };

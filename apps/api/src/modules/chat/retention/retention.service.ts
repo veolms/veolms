@@ -1,6 +1,7 @@
 import { CHAT_RESTORE_DAYS } from "@veolms/contracts";
-import type { DatabaseExecutor as Executor } from "@veolms/database";
+import type { Database } from "@veolms/database";
 import type { S3StorageService } from "@veolms/storage";
+import type { Kysely } from "kysely";
 
 import { config } from "../../../config.ts";
 
@@ -24,7 +25,7 @@ export function createChatRetention(storage?: S3StorageService) {
   const repository = createChatRepository();
 
   return {
-    async run(database: Executor) {
+    async run(database: Kysely<Database>) {
       const settings = await repository.getSettings(database);
       const cutoff = new Date();
       cutoff.setMonth(cutoff.getMonth() - settings.course_retention_months);
@@ -77,13 +78,15 @@ export function createChatRetention(storage?: S3StorageService) {
             500,
           );
           if (rows.length === 0) break;
-          await storage.deleteObjects(
-            rows.filter((row) => !row.shared).map((row) => row.storage_key),
+          // Rows first; an object only once no row (a forwarded copy)
+          // uses it, decided in the same transaction as the delete.
+          const unused = await database.transaction().execute((trx) =>
+            repository.deleteUploadsKeepingShared(
+              trx,
+              rows.map((row) => row.id),
+            ),
           );
-          await repository.deleteUploads(
-            database,
-            rows.map((row) => row.id),
-          );
+          await storage.deleteObjects(unused);
           removedFiles += rows.length;
           if (rows.length < 500) break;
         }

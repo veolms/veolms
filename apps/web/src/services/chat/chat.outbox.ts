@@ -9,6 +9,14 @@ import {
 } from "@veolms/contracts";
 
 import { getApiError } from "../../lib/api-error";
+import {
+  dropOutgoing,
+  isOutgoingKept,
+  keepOutgoing,
+  listOutgoing,
+  updateOutgoing,
+  type StoredOutgoing,
+} from "../../lib/chatOutboxDb";
 import { storageKeys } from "../storage";
 import { applyMessages, applyToRoomList, markRoomRead } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
@@ -24,6 +32,15 @@ import { sentPop } from "./chat.sounds";
  * retry after a network failure is never stored twice. Messages of one
  * chat go out in order. This is local UI state for things the server does
  * not have yet; once sent, the message lives in the query cache.
+ *
+ * Kept on the device from the moment Send is pressed (IndexedDB, files
+ * included: lib/chatOutboxDb.ts) until the server has the message. With no
+ * connection a message waits ("waiting") and goes by itself when the
+ * connection is back; a tab closed, a reload or a laptop that slept sends
+ * it when the app is open again (`resumeOutbox`). It is shown as sent only
+ * once the server answers with it, never before. One tab sends a message
+ * at a time (a Web Lock per message), and the client id makes a second
+ * try the same message, never a second one.
  */
 
 export interface OutgoingFile {
@@ -52,6 +69,12 @@ export interface OutgoingFile {
   source?: Size;
   /** A video's trim, and whether its sound is sent. */
   videoEdits?: VideoEdits;
+  /**
+   * The upload under way: after a tab closed mid-upload, asking the server
+   * to finish it first may spare sending the file again.
+   */
+  uploadId?: string;
+  storageUploadId?: string;
 }
 
 export interface OutgoingMessage {
@@ -79,7 +102,11 @@ export interface OutgoingMessage {
   files: OutgoingFile[];
   /** How photos, videos and audio go: smaller (Standard) or HD. */
   quality?: SendQuality;
-  status: "sending" | "failed";
+  /**
+   * `sending`: going now. `waiting`: no connection; it goes by itself when
+   * the connection is back. `failed`: needs the sender (Retry / Discard).
+   */
+  status: "sending" | "waiting" | "failed";
   error: string | null;
   /**
    * Why it failed, when it was the sender's storage space (full, or uploads
@@ -93,6 +120,16 @@ const outbox = new Map<string, OutgoingMessage[]>();
 const listeners = new Set<() => void>();
 const running = new Set<string>();
 let snapshot = new Map<string, OutgoingMessage[]>();
+
+/** Who sends, for messages resumed without a screen asking (see `wake`). */
+let lastClient: QueryClient | null = null;
+let lastViewer: string | null = null;
+
+/**
+ * Each message as kept on the device: what was picked (the bytes kept are
+ * the originals), by client id. Absent when it could not be kept.
+ */
+const kept = new Map<string, StoredOutgoing>();
 
 function publish() {
   const before = snapshot;
@@ -120,6 +157,10 @@ export function getOutboxSnapshot() {
   return snapshot;
 }
 
+function find(roomId: string, clientId: string) {
+  return outbox.get(roomId)?.find((m) => m.clientId === clientId);
+}
+
 function update(
   roomId: string,
   clientId: string,
@@ -130,6 +171,57 @@ function update(
   if (!list || index < 0) return;
   list[index] = { ...list[index]!, ...change };
   publish();
+}
+
+/** The fields kept for a file, besides its bytes. */
+function storedFile(file: OutgoingFile) {
+  return {
+    localId: file.localId,
+    kind: file.kind,
+    name: file.name,
+    mimeType: file.mimeType,
+    width: file.width,
+    height: file.height,
+    durationMs: file.durationMs,
+    waveform: file.waveform,
+    edits: file.edits,
+    source: file.source,
+    videoEdits: file.videoEdits,
+    attachment: file.attachment,
+    uploadId: file.uploadId,
+    storageUploadId: file.storageUploadId,
+  };
+}
+type StoredFile = ReturnType<typeof storedFile>;
+
+/**
+ * Writes the message's state (status, uploads done) over what is kept.
+ * The files' picked names and types stay those of the bytes kept.
+ */
+function save(message: OutgoingMessage | undefined) {
+  if (!message) return;
+  const stored = kept.get(message.clientId);
+  if (!stored) return;
+  const files = (stored.files as StoredFile[]).map((file) => {
+    const now = message.files.find((f) => f.localId === file.localId);
+    return now
+      ? {
+          ...file,
+          attachment: now.attachment,
+          uploadId: now.uploadId,
+          storageUploadId: now.storageUploadId,
+        }
+      : file;
+  });
+  const next: StoredOutgoing = {
+    ...stored,
+    files,
+    status: message.status,
+    error: message.error,
+    errorCode: message.errorCode ?? null,
+  };
+  kept.set(message.clientId, next);
+  void updateOutgoing(next);
 }
 
 function remove(roomId: string, clientId: string) {
@@ -149,6 +241,11 @@ function remove(roomId: string, clientId: string) {
   outbox.set(
     roomId,
     list.filter((m) => m.clientId !== clientId),
+  );
+  kept.delete(clientId);
+  void dropOutgoing(
+    clientId,
+    (message?.files ?? []).map((file) => file.localId),
   );
   publish();
 }
@@ -179,12 +276,39 @@ async function editedCopy(
   }
 }
 
+/**
+ * An upload a closed tab left half done: if the file did arrive, the
+ * server finishes it; otherwise it starts again from the beginning.
+ */
+async function finishEarlierUpload(file: OutgoingFile) {
+  if (!file.uploadId) return null;
+  try {
+    const { attachment } = await chatService.completeUpload(
+      file.uploadId,
+      file.storageUploadId,
+    );
+    return attachment;
+  } catch (error) {
+    if (isConnectionError(error)) throw error;
+    file.uploadId = undefined;
+    file.storageUploadId = undefined;
+    return null;
+  }
+}
+
 async function uploadFile(
   roomId: string,
   message: OutgoingMessage,
   file: OutgoingFile,
 ): Promise<ChatAttachment> {
   if (file.attachment) return file.attachment;
+  const earlier = await finishEarlierUpload(file);
+  if (earlier) {
+    file.attachment = earlier;
+    file.progress = 1;
+    save(find(roomId, message.clientId));
+    return earlier;
+  }
   if (!file.prepared) {
     // The copy to send: a smaller one in Standard (made here, in the
     // browser), or the original. Kept, so a retry doesn't make it again.
@@ -217,6 +341,9 @@ async function uploadFile(
     ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
     ...(file.waveform ? { waveform: file.waveform } : {}),
   });
+  file.uploadId = start.uploadId;
+  file.storageUploadId = start.multipart?.storageUploadId;
+  save(find(roomId, message.clientId));
   await chatService.putFile(start, file.file, (fraction) => {
     file.progress = fraction;
     update(roomId, message.clientId, { files: [...message.files] });
@@ -227,6 +354,7 @@ async function uploadFile(
   );
   file.attachment = attachment;
   file.progress = 1;
+  save(find(roomId, message.clientId));
   return attachment;
 }
 
@@ -278,6 +406,27 @@ function replySeq(
 }
 
 /**
+ * No answer at all (offline, the line dropped, the laptop slept): the
+ * message waits and goes by itself, rather than asking for Retry. An answer
+ * that refuses it (full storage, a file too big) still fails.
+ */
+function isConnectionError(error: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return true;
+  }
+  // The upload's own request got no answer (see putBlob).
+  if (error instanceof Error && error.message === "Upload failed") return true;
+  if (
+    error instanceof TypeError &&
+    /fetch|network|load failed/iu.test(error.message)
+  ) {
+    return true;
+  }
+  const { code } = getApiError(error);
+  return code === "ERR_NETWORK" || code === "ECONNABORTED";
+}
+
+/**
  * What a learner reads under a message that did not go: never a code or a
  * server's own words ("Upload failed (403)", a schema error).
  */
@@ -295,6 +444,97 @@ function sendErrorText(error: unknown): string {
     return error.message;
   }
   return getApiError(error).message;
+}
+
+/**
+ * Runs `work` while this tab holds the message's lock; false (and nothing
+ * run) when another tab is sending it. Without Web Locks, just runs it.
+ */
+async function whileSending(
+  clientId: string,
+  work: () => Promise<void>,
+): Promise<boolean> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!locks) {
+    await work();
+    return true;
+  }
+  return locks.request(
+    `veolms-chat-send:${clientId}`,
+    { ifAvailable: true },
+    async (lock) => {
+      if (!lock) return false;
+      await work();
+      return true;
+    },
+  );
+}
+
+/** Sends one message: files first, then the message with their ids. */
+async function sendOne(
+  client: QueryClient,
+  viewerId: string | null,
+  roomId: string,
+  next: OutgoingMessage,
+  quoted: number | null,
+) {
+  // Sent from another tab meanwhile (it is no longer kept): it arrives
+  // through the chat; nothing to send here.
+  if (kept.has(next.clientId) && !(await isOutgoingKept(next.clientId))) {
+    remove(roomId, next.clientId);
+    return;
+  }
+  for (let attempt = 1; ; attempt += 1) {
+    const attachments: ChatAttachment[] = [];
+    for (const file of next.files) {
+      attachments.push(await uploadFile(roomId, next, file));
+    }
+    // Deleted (discarded) while its files went up: not sent after all.
+    if (!outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
+      return;
+    }
+    try {
+      const { message } = await chatService.send(roomId, {
+        clientId: next.clientId,
+        body: next.body,
+        ...(quoted ? { replyToSeq: quoted } : {}),
+        ...(quoted && next.replyTo?.roomId
+          ? { replyToRoomId: next.replyTo.roomId }
+          : {}),
+        ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
+        ...(next.mentionAll ? { mentionAll: true } : {}),
+        ...(attachments.length > 0
+          ? { attachmentIds: attachments.map((a) => a.id) }
+          : {}),
+      });
+      sentSeqs.set(next.clientId, message.seq);
+      markRequestPending(client, roomId, viewerId);
+      applyMessages(client, roomId, [message]);
+      applyToRoomList(client, message, { viewerId, isNew: true, open: true });
+      markRoomRead(client, roomId, message.seq);
+      remove(roomId, next.clientId);
+      if (getChatPrefs().sentSound) sentPop();
+      return;
+    } catch (error) {
+      // An upload finished long ago (a message that waited more than a
+      // day) is gone from the server: its files go up again, once.
+      const code = getApiError(error).code;
+      if (
+        attempt === 1 &&
+        attachments.length > 0 &&
+        (code === "CHAT_UPLOAD_NOT_READY" || code === "CHAT_UPLOAD_NOT_FOUND")
+      ) {
+        for (const file of next.files) {
+          file.attachment = null;
+          file.uploadId = undefined;
+          file.storageUploadId = undefined;
+          file.progress = 0;
+        }
+        continue;
+      }
+      throw error;
+    }
+  }
 }
 
 async function deliver(
@@ -329,35 +569,26 @@ async function deliver(
             "Not sent: the message you replied to didn’t send. Tap Retry.",
           );
         }
-        const attachments: ChatAttachment[] = [];
-        for (const file of next.files) {
-          attachments.push(await uploadFile(roomId, next, file));
+        const sentHere = await whileSending(next.clientId, () =>
+          sendOne(client, viewerId, roomId, next, quoted),
+        );
+        if (!sentHere) {
+          // Another tab of this browser is sending it: this one waits and
+          // looks again later (it shows up in the chat once sent).
+          update(roomId, next.clientId, { status: "waiting", error: null });
+          wakeLater();
         }
-        // Deleted (discarded) while its files went up: not sent after all.
-        if (!outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
+      } catch (error) {
+        if (isConnectionError(error)) {
+          update(roomId, next.clientId, {
+            status: "waiting",
+            error: null,
+            errorCode: null,
+          });
+          save(find(roomId, next.clientId));
+          wakeLater();
           continue;
         }
-        const { message } = await chatService.send(roomId, {
-          clientId: next.clientId,
-          body: next.body,
-          ...(quoted ? { replyToSeq: quoted } : {}),
-          ...(quoted && next.replyTo?.roomId
-            ? { replyToRoomId: next.replyTo.roomId }
-            : {}),
-          ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
-          ...(next.mentionAll ? { mentionAll: true } : {}),
-          ...(attachments.length > 0
-            ? { attachmentIds: attachments.map((a) => a.id) }
-            : {}),
-        });
-        sentSeqs.set(next.clientId, message.seq);
-        markRequestPending(client, roomId, viewerId);
-        applyMessages(client, roomId, [message]);
-        applyToRoomList(client, message, { viewerId, isNew: true, open: true });
-        markRoomRead(client, roomId, message.seq);
-        remove(roomId, next.clientId);
-        if (getChatPrefs().sentSound) sentPop();
-      } catch (error) {
         const code = getApiError(error).code;
         const storageCode = isStorageErrorCode(code) ? code : null;
         // Fresh numbers (and any request already sent) for its notice.
@@ -369,6 +600,7 @@ async function deliver(
           error: sendErrorText(error),
           errorCode: storageCode,
         });
+        save(find(roomId, next.clientId));
       }
     }
   } finally {
@@ -376,11 +608,60 @@ async function deliver(
   }
 }
 
-export function enqueueMessage(
+// ------------------------------------------------- waiting for a connection
+
+let wakeTimer: ReturnType<typeof setTimeout> | null = null;
+let wakeDelay = 5_000;
+let wakeListening = false;
+
+/** Sends every waiting message again (the connection may be back). */
+function wake() {
+  if (wakeTimer) clearTimeout(wakeTimer);
+  wakeTimer = null;
+  const client = lastClient;
+  if (!client) return;
+  for (const [roomId, list] of outbox) {
+    let any = false;
+    for (const message of list) {
+      if (message.status !== "waiting") continue;
+      any = true;
+      update(roomId, message.clientId, { status: "sending" });
+    }
+    if (any) void deliver(client, lastViewer, roomId);
+  }
+}
+
+/**
+ * Tries again later: when the browser says it is online, when the app is
+ * looked at again, and every so often in between (a browser can say
+ * "online" behind a dead connection).
+ */
+function wakeLater() {
+  if (typeof window === "undefined") return;
+  if (!wakeListening) {
+    wakeListening = true;
+    window.addEventListener("online", () => {
+      wakeDelay = 5_000;
+      wake();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") wake();
+    });
+  }
+  if (wakeTimer) return;
+  wakeTimer = setTimeout(wake, wakeDelay);
+  wakeDelay = Math.min(wakeDelay * 2, 60_000);
+}
+
+// ------------------------------------------------------------ public calls
+
+export async function enqueueMessage(
   client: QueryClient,
   viewerId: string | null,
   draft: Omit<OutgoingMessage, "clientId" | "status" | "error" | "createdAt">,
 ) {
+  lastClient = client;
+  lastViewer = viewerId;
   const message: OutgoingMessage = {
     ...draft,
     clientId: crypto.randomUUID(),
@@ -390,6 +671,47 @@ export function enqueueMessage(
   };
   outbox.set(draft.roomId, [...(outbox.get(draft.roomId) ?? []), message]);
   publish();
+  // On the device first, then on its way: a tab closed from here on
+  // sends it next time.
+  if (viewerId) {
+    const stored: StoredOutgoing = {
+      clientId: message.clientId,
+      account: viewerId,
+      roomId: message.roomId,
+      createdAt: message.createdAt,
+      body: message.body,
+      replyTo: message.replyTo,
+      mentions: message.mentions,
+      mentioned: message.mentioned ?? [],
+      mentionAll: message.mentionAll,
+      quality: message.quality ?? null,
+      status: message.status,
+      error: null,
+      errorCode: null,
+      files: message.files.map(storedFile),
+    };
+    const keeping = keepOutgoing(
+      stored,
+      message.files.map((file) => ({
+        localId: file.localId,
+        blob: file.original ?? file.file,
+      })),
+    ).catch(() => false);
+    // A slow or refused database never holds the message back.
+    const done = await Promise.race([
+      keeping,
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), 2_000)),
+    ]);
+    if (done) kept.set(message.clientId, stored);
+    else
+      void keeping.then((late) => {
+        // Kept after all, but later than the wait above; still useful.
+        if (late) {
+          kept.set(message.clientId, stored);
+          save(find(message.roomId, message.clientId));
+        }
+      });
+  }
   void deliver(client, viewerId, draft.roomId);
   return message.clientId;
 }
@@ -401,10 +723,81 @@ export function retryMessage(
   roomId: string,
   clientId: string,
 ) {
+  lastClient = client;
+  lastViewer = viewerId;
   update(roomId, clientId, { status: "sending", error: null, errorCode: null });
+  save(find(roomId, clientId));
   void deliver(client, viewerId, roomId);
 }
 
 export function discardMessage(roomId: string, clientId: string) {
   remove(roomId, clientId);
+}
+
+let resuming: Promise<void> | null = null;
+
+/**
+ * The account's messages kept on this device that are not on their way in
+ * this tab: brought back on screen and sent (a closed tab, a reload, a
+ * laptop that slept). Failed ones come back failed, with Retry.
+ */
+export function resumeOutbox(client: QueryClient, viewerId: string) {
+  lastClient = client;
+  lastViewer = viewerId;
+  resuming ??= (async () => {
+    const rooms = new Set<string>();
+    for (const { message: stored, files } of await listOutgoing(viewerId)) {
+      if (find(stored.roomId, stored.clientId)) continue;
+      const storedFiles = (stored.files as StoredFile[] | undefined) ?? [];
+      let unreadable = false;
+      const outgoingFiles: OutgoingFile[] = storedFiles.map((meta) => {
+        const blob = files.get(meta.localId) ?? null;
+        if (!blob && !meta.attachment) unreadable = true;
+        const bytes = blob ?? new Blob([], { type: meta.mimeType });
+        return {
+          ...meta,
+          width: meta.width,
+          height: meta.height,
+          file: bytes,
+          previewUrl:
+            blob && (meta.kind === "image" || meta.kind === "video")
+              ? URL.createObjectURL(blob)
+              : null,
+          progress: meta.attachment ? 1 : 0,
+          attachment: meta.attachment ?? null,
+        };
+      });
+      const wasFailed = stored.status === "failed";
+      const message: OutgoingMessage = {
+        clientId: stored.clientId,
+        roomId: stored.roomId,
+        body: String(stored.body ?? ""),
+        replyTo: (stored.replyTo as OutgoingMessage["replyTo"]) ?? null,
+        mentions: (stored.mentions as string[]) ?? [],
+        mentioned: (stored.mentioned as OutgoingMessage["mentioned"]) ?? [],
+        mentionAll: Boolean(stored.mentionAll),
+        files: outgoingFiles,
+        ...(stored.quality ? { quality: stored.quality as SendQuality } : {}),
+        status: unreadable || wasFailed ? "failed" : "sending",
+        error: unreadable
+          ? "This file can’t be read any more. Discard it and pick it again."
+          : wasFailed
+            ? ((stored.error as string | null) ?? "Not sent.")
+            : null,
+        errorCode: (stored.errorCode as StorageErrorCode | null) ?? null,
+        createdAt: stored.createdAt,
+      };
+      kept.set(stored.clientId, stored);
+      const list = [...(outbox.get(stored.roomId) ?? []), message].sort(
+        (a, b) => a.createdAt.localeCompare(b.createdAt),
+      );
+      outbox.set(stored.roomId, list);
+      if (message.status === "sending") rooms.add(stored.roomId);
+    }
+    publish();
+    for (const roomId of rooms) void deliver(client, viewerId, roomId);
+  })().finally(() => {
+    resuming = null;
+  });
+  return resuming;
 }
