@@ -77,8 +77,8 @@
   gap: 18px;
 }
 
-.settings-reading-mode__heading:has(.settings-toggle:not(:disabled)),
-.reading-mode-quick-menu__header:has(.settings-toggle:not(:disabled)) {
+.settings-reading-mode__heading:has(.settings-toggle:enabled),
+.reading-mode-quick-menu__header:has(.settings-toggle:enabled) {
   cursor: pointer;
 }
 

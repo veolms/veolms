@@ -93,7 +93,19 @@ const running = new Set<string>();
 let snapshot = new Map<string, OutgoingMessage[]>();
 
 function publish() {
-  snapshot = new Map([...outbox].map(([roomId, list]) => [roomId, [...list]]));
+  const before = snapshot;
+  snapshot = new Map(
+    [...outbox].map(([roomId, list]) => {
+      const kept = before.get(roomId);
+      return [
+        roomId,
+        kept?.length === list.length &&
+        kept.every((message, index) => message === list[index])
+          ? kept
+          : [...list],
+      ];
+    }),
+  );
   for (const listener of listeners) listener();
 }
 

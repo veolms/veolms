@@ -23,7 +23,6 @@ export interface LessonContentPanelProps {
   backendLessonId: string | undefined;
   noteDeepLinkId: string | null;
   mobileBottomNavigation: boolean;
-  mobileBottomNavigationHidden: boolean;
   selectedLessonReading: string | null;
   selectedLessonDescription: string | null;
   videoDurationSeconds: number | null;
@@ -58,7 +57,6 @@ export function LessonContentPanel({
   backendLessonId,
   noteDeepLinkId,
   mobileBottomNavigation,
-  mobileBottomNavigationHidden,
   selectedLessonReading,
   selectedLessonDescription,
   videoDurationSeconds,
@@ -114,7 +112,6 @@ export function LessonContentPanel({
               noteDeepLinkId={noteDeepLinkId}
               isThreadDeepLinkReady={isLearningDeepLinkReady}
               mobileBottomNavigation={mobileBottomNavigation}
-              mobileBottomNavigationHidden={mobileBottomNavigationHidden}
               mobileLessonHeader={lessonHeader(
                 true,
                 isLearningBootstrapLoading,

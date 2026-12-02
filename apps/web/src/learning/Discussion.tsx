@@ -204,7 +204,6 @@ function DiscussionInner({
   lessonId,
   mobileLessonHeader,
   mobileBottomNavigation = false,
-  mobileBottomNavigationHidden = false,
   lessonDescription,
   isLessonDescriptionLoading = false,
   interactionCapabilities,
@@ -2800,7 +2799,6 @@ function DiscussionInner({
             isThreadsError={isThreadsError}
             onRetryThreads={() => refetchThreads()}
             mobileBottomNavigation={mobileBottomNavigation}
-            mobileBottomNavigationHidden={mobileBottomNavigationHidden}
             capabilities={capabilities}
             isInteractionCapabilitiesLoading={isInteractionCapabilitiesLoading}
             isAllDisabled={isAllDisabled}

@@ -282,6 +282,13 @@ export function applyPresence(
 
 /** Marks a chat read up to `seq` in the list, right away (the server follows). */
 export function markRoomRead(client: QueryClient, roomId: string, seq: number) {
+  // Asked for at every scroll near the bottom. A list written back with
+  // nothing new in it still had every part of the chat that reads it look
+  // again, and the copy kept on the device written.
+  const known = client
+    .getQueryData<ChatRoomList>(chatKeys.rooms())
+    ?.rooms.find((room) => room.id === roomId);
+  if (!known || seq <= known.me.lastReadSeq) return;
   client.setQueryData<ChatRoomList>(chatKeys.rooms(), (list) => {
     if (!list) return list;
     const rooms = list.rooms.map((room) =>

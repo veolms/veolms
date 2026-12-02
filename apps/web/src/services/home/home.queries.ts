@@ -13,6 +13,7 @@ import {
   getEnrolledCourseKey,
   planLearnerHome,
 } from "@veolms/contracts/learner-home-plan";
+import { takeHeadStartedLearnerHome } from "../auth/currentUserHeadStart";
 import type { ApiError } from "../../lib/api-error";
 import { isLearnerView } from "../../lib/learner-view";
 import {
@@ -185,23 +186,27 @@ export function prefetchLearnerHome(
   const askedInLearnerView = isLearnerView();
   // Started only if a query below actually needs fetching.
   const loadHome = () =>
-    (home ??= homeService.getLearnerHome(pinnedCourseId).then((answer) => {
-      const heroCourse = planLearnerHome(
-        answer.courses,
-        pinnedCourseId,
-      )?.heroCourse;
-      if (
-        heroCourse &&
-        answer.resume?.courseId === heroCourse.courseId &&
-        isLearnerView() === askedInLearnerView
-      ) {
-        queryClient.setQueryData(
-          learningProgressKeys.resumeContext(getEnrolledCourseKey(heroCourse)),
-          answer.resume,
-        );
-      }
-      return answer;
-    }));
+    (home ??= takeHeadStartedLearnerHome(pinnedCourseId ?? null)
+      .then((early) => early ?? homeService.getLearnerHome(pinnedCourseId))
+      .then((answer) => {
+        const heroCourse = planLearnerHome(
+          answer.courses,
+          pinnedCourseId,
+        )?.heroCourse;
+        if (
+          heroCourse &&
+          answer.resume?.courseId === heroCourse.courseId &&
+          isLearnerView() === askedInLearnerView
+        ) {
+          queryClient.setQueryData(
+            learningProgressKeys.resumeContext(
+              getEnrolledCourseKey(heroCourse),
+            ),
+            answer.resume,
+          );
+        }
+        return answer;
+      }));
 
   const orFromItsOwnEndpoint =
     <Result>(ask: () => Promise<Result>) =>

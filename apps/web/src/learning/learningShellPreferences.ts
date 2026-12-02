@@ -10,7 +10,8 @@ export const CURRICULUM_MIN_WIDTH = SPLIT_FRAME_MIN_WIDTH;
 export const CURRICULUM_DEFAULT_WIDTH = SPLIT_FRAME_DEFAULT_WIDTH;
 export const CURRICULUM_MAX_WIDTH = SPLIT_FRAME_MAX_WIDTH;
 /** Where the course content is a card beside the lesson (SplitFramePane). */
-export const LEARNING_SPLIT_MEDIA = "(min-width: 1081px)";
+export const LEARNING_SPLIT_MIN_WIDTH = 1081;
+export const LEARNING_SPLIT_MEDIA = `(min-width: ${LEARNING_SPLIT_MIN_WIDTH}px)`;
 export const CURRICULUM_WIDTH_STORAGE_KEY = "veolms-curriculum-width";
 export const CURRICULUM_COLLAPSED_STORAGE_KEY = "veolms-curriculum-collapsed";
 

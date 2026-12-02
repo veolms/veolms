@@ -249,9 +249,10 @@
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane])
     ):has(
-      [data-learning-player-motion]:not(
-        [data-learning-player-motion="restoring"]
-      ),
+      [data-learning-player-motion][data-learning-player-motion="idle"],
+      [data-learning-player-motion][data-learning-player-motion="dragging"],
+      [data-learning-player-motion][data-learning-player-motion="settling-back"],
+      [data-learning-player-motion][data-learning-player-motion="settling-mini"],
       [data-learning-player-motion-phase],
       [data-learning-player-window-motion]
     ) {

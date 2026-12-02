@@ -479,7 +479,11 @@ export const Composer = forwardRef<
 
   useEffect(() => {
     if (slowUntil <= Date.now()) return;
-    const timer = setInterval(() => setNow(Date.now()), 500);
+    const timer = setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (time >= slowUntil) clearInterval(timer);
+    }, 500);
     return () => clearInterval(timer);
   }, [slowUntil]);
 
