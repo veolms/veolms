@@ -234,7 +234,10 @@ export function NoteQuizBlock({
                 onTextChange={() => {}}
                 headingRef={headingRef}
                 verdict={
-                  result
+                  // A wrong multiple-choice answer does not say which pick
+                  // was wrong, so no option is marked; the status line speaks.
+                  result &&
+                  (result.correct || question.type !== "multiple_choice")
                     ? { optionIds: checkedIds, correct: result.correct }
                     : null
                 }

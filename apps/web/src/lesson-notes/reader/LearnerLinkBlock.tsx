@@ -23,6 +23,7 @@ export function LearnerLinkBlock({
     return (
       <Suspense fallback={null}>
         <NoteQuizBlockView
+          key={`${lessonId}:${block.quizId}`}
           courseId={courseId}
           lessonId={lessonId}
           quizId={block.quizId}
