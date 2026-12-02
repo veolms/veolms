@@ -344,10 +344,20 @@ async function uploadFile(
   file.uploadId = start.uploadId;
   file.storageUploadId = start.multipart?.storageUploadId;
   save(find(roomId, message.clientId));
-  await chatService.putFile(start, file.file, (fraction) => {
-    file.progress = fraction;
-    update(roomId, message.clientId, { files: [...message.files] });
-  });
+  try {
+    await chatService.putFile(start, file.file, (fraction) => {
+      file.progress = fraction;
+      update(roomId, message.clientId, { files: [...message.files] });
+    });
+  } catch (error) {
+    // Known not to have arrived: a retry here starts a new upload. Only
+    // an upload a closed tab left behind (outcome unknown) is offered to
+    // the server to finish first.
+    file.uploadId = undefined;
+    file.storageUploadId = undefined;
+    save(find(roomId, message.clientId));
+    throw error;
+  }
   const { attachment } = await chatService.completeUpload(
     start.uploadId,
     start.multipart?.storageUploadId,
@@ -573,21 +583,34 @@ async function deliver(
           sendOne(client, viewerId, roomId, next, quoted),
         );
         if (!sentHere) {
-          // Another tab of this browser is sending it: this one waits and
-          // looks again later (it shows up in the chat once sent).
-          update(roomId, next.clientId, { status: "waiting", error: null });
+          // Another tab of this browser is sending it: this tab waits, with
+          // the chat's later ones (kept in order), and looks again later.
+          for (const message of outbox.get(roomId) ?? []) {
+            if (message.status === "sending") {
+              update(roomId, message.clientId, {
+                status: "waiting",
+                error: null,
+              });
+            }
+          }
           wakeLater();
+          break;
         }
       } catch (error) {
         if (isConnectionError(error)) {
-          update(roomId, next.clientId, {
-            status: "waiting",
-            error: null,
-            errorCode: null,
-          });
-          save(find(roomId, next.clientId));
+          // This one and every later one of the chat wait together, so
+          // they still arrive in the order they were sent.
+          for (const message of outbox.get(roomId) ?? []) {
+            if (message.status !== "sending") continue;
+            update(roomId, message.clientId, {
+              status: "waiting",
+              error: null,
+              errorCode: null,
+            });
+            save(find(roomId, message.clientId));
+          }
           wakeLater();
-          continue;
+          break;
         }
         const code = getApiError(error).code;
         const storageCode = isStorageErrorCode(code) ? code : null;

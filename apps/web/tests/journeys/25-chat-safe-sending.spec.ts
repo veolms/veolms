@@ -62,6 +62,21 @@ async function expectOneVoiceMessage(page: Page, roomId: string) {
   );
 }
 
+/**
+ * The line to the server goes dead (no answer at all), as when the
+ * connection drops, though the browser still says it is online. (Taking
+ * the whole browser offline also breaks the test web server's own page
+ * loading.) Answers the call that brings it back.
+ */
+async function cutTheLine(context: BrowserContext) {
+  const cut = new RegExp(
+    String.raw`^http://127\.0\.0\.1:(9|${PORTS.api})/`,
+    "u",
+  );
+  await context.route(cut, (route) => route.abort("internetdisconnected"));
+  return () => context.unroute(cut);
+}
+
 /** The app opened again, on its home page: what was on its way goes. */
 async function openAppAgain(context: BrowserContext) {
   const page = await context.newPage();
@@ -77,7 +92,7 @@ test("a voice message sent with no connection waits, survives closing the tab, a
   await keepChatFiles(context);
   const { roomId, title } = await openGroupChat(page, academy);
   await startRecording(page);
-  await context.setOffline(true);
+  const reconnect = await cutTheLine(context);
   await page.getByRole("button", { name: "Send voice message" }).click();
 
   await expect(waiting(page)).toBeVisible({ timeout: 30_000 });
@@ -85,9 +100,9 @@ test("a voice message sent with no connection waits, survives closing the tab, a
   await expect(tick(page, title, "Sent")).toHaveCount(0);
   expect(await serverVoiceMessages(page, roomId)).toEqual([]);
 
-  // The tab is closed while offline; the connection comes back later.
+  // The tab is closed with no connection; the connection comes back later.
   await page.close();
-  await context.setOffline(false);
+  await reconnect();
   const again = await openAppAgain(context);
   await expectOneVoiceMessage(again, roomId);
 
@@ -179,8 +194,7 @@ test("a photo sent with no connection waits and goes by itself when the connecti
     return canvas.toDataURL("image/png").split(",")[1]!;
   });
   // The line to the server is dead, though the browser says it is online.
-  const cut = new RegExp(`^http://127\.0\.0\.1:(9|${PORTS.api})/`, "u");
-  await context.route(cut, (route) => route.abort("internetdisconnected"));
+  const reconnect = await cutTheLine(context);
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Attach" }).click();
   await page.getByRole("menuitem", { name: "Photos & videos" }).click();
@@ -195,8 +209,7 @@ test("a photo sent with no connection waits and goes by itself when the connecti
   await expect(waiting(page)).toBeVisible({ timeout: 30_000 });
   expect(await serverMessages(page, roomId)).toEqual([]);
 
-  await context.unroute(cut);
-  await keepChatFiles(context);
+  await reconnect();
   await expect
     .poll(
       async () =>
