@@ -5,41 +5,10 @@ import {
   PUBLIC_PROFILE_USERNAME_MIN_LENGTH,
   PUBLIC_PROFILE_USERNAME_PATTERN,
 } from "./username-rules.ts";
+import { otpSendRequestSchema, otpVerifyRequestSchema } from "./otp.ts";
 
-export const otpSendRequestSchema = z
-  .object({
-    email: emailInput("Invalid email address")
-      .meta({ example: "ada@example.com" })
-      .optional(),
-    phoneNo: z
-      .string()
-      .min(8, "Phone number is too short")
-      .meta({ example: "+15551234567" })
-      .optional(),
-    // "sign_in": the code is only for getting into an existing account, so
-    // a number that is not an account's confirmed number is refused instead
-    // of being sent a sign-up code.
-    intent: z.enum(["sign_in"]).optional(),
-  })
-  .refine((data) => data.email || data.phoneNo, {
-    message: "Either email or phone number must be provided",
-    path: ["email"],
-  });
-
-export const otpVerifyRequestSchema = z
-  .object({
-    email: emailInput().meta({ example: "ada@example.com" }).optional(),
-    phoneNo: z.string().meta({ example: "+15551234567" }).optional(),
-    code: z
-      .string()
-      .length(6, "Code must be exactly 6 digits")
-      .regex(/^\d+$/, "Code must contain only digits")
-      .meta({ example: "123456" }),
-  })
-  .refine((data) => data.email || data.phoneNo, {
-    message: "Either email or phone number must be provided",
-    path: ["email"],
-  });
+// Kept in otp.ts (see there) and passed on from here as before.
+export { otpSendRequestSchema, otpVerifyRequestSchema };
 
 // An international number is at most "+" and 15 digits: 16 characters. That
 // is what first-admin setup and the code service accept, and what the
