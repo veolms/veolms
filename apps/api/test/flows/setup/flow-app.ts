@@ -123,6 +123,10 @@ export async function startFlowApp(
   // Each test file starts with none, as it did when each file's API counted
   // in its own memory: files reuse visitor addresses and the one admin.
   await sql`delete from rate_limit_counters`.execute(database);
+  // AI is settings in the database too. Each file starts with it off, so
+  // a file that turned it on (with fake keys) does not send the next
+  // file's written quiz answers to an AI. A file that needs AI turns it on.
+  await sql`update ai_settings set enabled = false`.execute(database);
   const email = new CapturingEmailService();
   const gateway = new FakePaymentGateway();
   const storage = new FakeObjectStorage();

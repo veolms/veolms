@@ -220,6 +220,8 @@ await test("every provider is listed; keys are saved per provider and never sent
       ["openai", false],
       ["gemini", false],
       ["xai", false],
+      // Jev (TypeSafe): it only scores written quiz answers.
+      ["typesafe", false],
     ],
   );
   for (const provider of ["openai", "gemini", "xai"])
