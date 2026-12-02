@@ -46,8 +46,6 @@ export function DiscussionsPanel({
       <div
         className="creator-discussion-list discussion-hub"
         data-dashboard-discussion-preview
-        // Other people's: not kept on the device (dashboardSnapshot.ts).
-        data-dashboard-private=""
         aria-busy={showInitialLoading || isFetching}
       >
         {showInitialLoading ? (

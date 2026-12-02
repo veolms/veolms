@@ -16,7 +16,6 @@ import {
 } from "../lib/session-cache";
 import {
   COURSE_ACCESS_SESSION_KEY_PREFIX,
-  DASHBOARD_SUMMARY_SESSION_KEY_PREFIX,
   ENROLLED_COURSES_SESSION_KEY_PREFIX,
   LEARNING_SUMMARY_SESSION_KEY_PREFIX,
   LESSON_DISCUSSION_COUNTS_SESSION_KEY_PREFIX,
@@ -30,7 +29,6 @@ import {
   clearLessonEarlyState,
   readEarlySessionCopy,
 } from "../store/lessonEarlyState";
-import { analyticsKeys } from "./analytics/analytics.keys";
 import { authKeys } from "./auth/auth.keys";
 import { courseKeys } from "./courses/courses.keys";
 import { enrollmentKeys } from "./enrollments/enrollments.keys";
@@ -108,9 +106,6 @@ const hasCourseIds = (list: unknown) =>
 const enrolledCoursesHash = hashKey(enrollmentKeys.courses());
 const notificationSummaryHash = hashKey(notificationKeys.summary());
 const learningSummaryHash = hashKey(learningGoalKeys.summary());
-/** The dashboard's numbers for the range it opens with. */
-const dashboardKey = analyticsKeys.dashboard("30d");
-const dashboardHash = hashKey(dashboardKey);
 
 /** The course a resume-context query is for, or null: not one of those. */
 const resumeContextCourse = (queryKey: QueryKey): string | null => {
@@ -216,14 +211,6 @@ const COPIES: AccountCopy[] = [
         : null,
     isValid: (value) =>
       isObject(value) && typeof value.todaySeconds === "number",
-  },
-  {
-    // The dashboard's numbers, so that it opens with the last ones.
-    storageKeyOf: (queryKey, userId) =>
-      hashKey(queryKey) === dashboardHash
-        ? `${DASHBOARD_SUMMARY_SESSION_KEY_PREFIX}${userId}`
-        : null,
-    isValid: (value) => isObject(value),
   },
   {
     // A lesson's discussion counts ("22 Discussions" under the video).
@@ -391,7 +378,6 @@ export function startAccountSessionCopies(queryClient: QueryClient) {
     enrollmentKeys.courses(),
     learningGoalKeys.summary(),
     notificationKeys.summary(),
-    dashboardKey,
     learningProgressKeys.resumeContext("").slice(0, -1),
   ]) {
     queryClient.setQueryDefaults(queryKey, { gcTime: Infinity });
@@ -409,7 +395,6 @@ export function startAccountSessionCopies(queryClient: QueryClient) {
       wishlistKeys.items(userId),
       notificationKeys.summary(),
       learningGoalKeys.summary(),
-      dashboardKey,
       ...(slug ? [courseKeys.access(slug)] : []),
       ...savedResumeContextCourses(userId).map((courseKey) =>
         learningProgressKeys.resumeContext(courseKey),

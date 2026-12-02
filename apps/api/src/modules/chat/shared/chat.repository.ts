@@ -183,11 +183,17 @@ export function createChatRepository() {
         // node-postgres does not parse uuid[]; text[] arrives as an array.
         sql<string[]>`m.mentions::text[]`.as("mentions"),
         // Their names, so a message highlights only who was really
-        // mentioned: "@Someone" typed by hand stays plain text.
+        // mentioned: "@Someone" typed by hand stays plain text. Only people
+        // of this chat (its member list shows them anyway): a mention list
+        // is the sender's to write, and must not tell them who any id is.
         sql<{ id: string; name: string }[]>`coalesce((
           select json_agg(json_build_object('id', mu.id, 'name', mu.display_name))
           from users mu
           where mu.id = any (m.mentions) and not mu.is_deleted
+            and exists (
+              select 1 from chat_members mcm
+              where mcm.room_id = m.room_id and mcm.user_id = mu.id
+            )
         ), '[]'::json)`.as("mentioned"),
         "m.mention_all",
         "m.reaction_counts",

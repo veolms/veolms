@@ -26,7 +26,7 @@ import type {
   CourseStatusFilter,
 } from "../../courses/catalogue";
 import { AcademyRouteSkeleton } from "../../routing/AcademyRouteSkeleton";
-import { KeptDashboard } from "../../home/creator/KeptDashboard";
+import { CreatorDashboardSkeleton } from "../../home/creator/CreatorDashboardSkeleton";
 import { LearnerHomeContent } from "../LearnerHomeContent";
 import { COURSE_OVERVIEW_CHUNK_URL_PLACEHOLDER } from "../../routing/routeChunkPreloads";
 import { ChunkStylesheets } from "../../routing/ChunkStylesheets";
@@ -365,7 +365,7 @@ export function useAcademyPageContent({
         // Keyed, so that it is not taken for the boundary of the home it
         // replaces: React would keep that home in the page, hidden, behind
         // the placeholder, and the frame is laid out by what is in it.
-        <Suspense key="dashboard" fallback={<KeptDashboard />}>
+        <Suspense key="dashboard" fallback={<CreatorDashboardSkeleton />}>
           {dashboardReady ? (
             <CreatorDashboard
               onNavigatePage={onNavigatePage}
@@ -426,7 +426,7 @@ export function useAcademyPageContent({
     }
     if (surfacePage === "home" && effectiveRole === "creator") {
       return (
-        <Suspense fallback={<KeptDashboard />}>
+        <Suspense fallback={<CreatorDashboardSkeleton />}>
           <CreatorDashboard
             onNavigatePage={onNavigatePage}
             academyTheme={appliedAcademyTheme}
