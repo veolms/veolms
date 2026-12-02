@@ -19,6 +19,7 @@ import {
   resolveInlinedMasterManifest,
 } from "./hls-inline-manifest";
 import { repairDuplicateCompositionTimes } from "./fmp4-composition-repair";
+import { PREFERRED_AUDIO_CODECS, preferredVideoCodecs } from "./codec-choice";
 import { notifyShakaRuntimeLoaded } from "./shaka-runtime-hooks";
 
 export interface ShakaEventLike {
@@ -809,6 +810,31 @@ function decodeFairPlaySkdUri(data: Uint8Array): string {
   return new TextDecoder(encoding).decode(data).replace(/\0+$/u, "").trim();
 }
 
+/**
+ * What a lesson is remembered by on this device (the decode ladder, an AV1
+ * failure): its id, else its address without the query.
+ */
+export function shakaLessonKey(
+  source: Pick<VideoSource, "id" | "src">,
+): string {
+  return source.id ?? source.src?.split("?")[0] ?? "";
+}
+
+/**
+ * The video codecs a player was configured to prefer, as a comparable
+ * string (undefined when this Shaka build cannot say). A preload keeps the
+ * choice it was made with (see `shakaDrmServers`).
+ */
+export function shakaVideoCodecs(player: ShakaPlayerLike): string | undefined {
+  const preferred = (
+    player.getConfiguration?.() as
+      { preferredVideo?: readonly { codec?: string }[] } | undefined
+  )?.preferredVideo;
+  return preferred
+    ? preferred.map((entry) => entry.codec ?? "").join(",")
+    : undefined;
+}
+
 export function createShakaConfiguration(
   source: VideoSource,
   runtime: ShakaRuntimeLike,
@@ -876,6 +902,29 @@ export function createShakaConfiguration(
   };
   const abrFactory = speedBlindAbrFactory(runtime);
   if (abrFactory) result.abrFactory = abrFactory;
+
+  // One video codec and one sound codec for the whole lesson, chosen per
+  // device (codec-choice.ts): Shaka keeps only the first of these the
+  // manifest has, so AV1 never mixes with H.264 across heights.
+  result.preferredVideo = (
+    streaming?.videoCodecs ?? preferredVideoCodecs(shakaLessonKey(source))
+  ).map((codec) => ({
+    label: "",
+    role: "",
+    language: "",
+    codec,
+    hdrLevel: "AUTO",
+    layout: "",
+  }));
+  result.preferredAudio = (
+    streaming?.audioCodecs ?? PREFERRED_AUDIO_CODECS
+  ).map((codec) => ({
+    language: "",
+    role: "",
+    label: "",
+    channelCount: 2,
+    codec,
+  }));
 
   result.manifest = {
     // See `VideoStreamingConfiguration.detectEmbeddedCaptions`.

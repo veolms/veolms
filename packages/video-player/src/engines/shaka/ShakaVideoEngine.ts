@@ -20,6 +20,11 @@ import {
 } from "../../core/playbackStall";
 import { MediaElementEngineBase } from "../base/MediaElementEngineBase";
 import {
+  AV1_CODEC_PREFIX,
+  noteAv1Failure,
+  preferredVideoCodecs,
+} from "./codec-choice";
+import {
   backgroundTestAllowed,
   browserDecodeText,
   bufferedEndAt,
@@ -76,6 +81,8 @@ import {
   resolveShakaLoadMimeType,
   resolveShakaRuntime,
   shakaDrmServers,
+  shakaLessonKey,
+  shakaVideoCodecs,
   shakaHeldVideoHeight,
   shakaPreferredVideoHeight,
   shakaStartVideoHeight,
@@ -737,7 +744,7 @@ function initBeside(segmentUri: string): string | null {
 
 /** What the decode ladder remembers a lesson by on this device. */
 function lessonKeyOf(source: VideoSource): string {
-  return source.id ?? source.src.split("?")[0] ?? source.src;
+  return shakaLessonKey(source);
 }
 
 /**
@@ -762,7 +769,8 @@ const INIT_WARM_MAX = 400;
 /**
  * Every distinct init segment of a DASH video's playing quality (the video
  * representations `height` tall, or all when unknown) and its audio, in
- * period order, from the manifest's text. A lesson is packaged as one
+ * period order, from the manifest's text. Only the codecs playing (a lesson
+ * can hold H.264 and AV1, Opus and AAC), when known. A lesson is packaged as one
  * period per key (about a minute each), each with its own init segment.
  * Read from the text, not from Shaka's manifest objects: its compiled
  * build renames the field that holds a segment's init segment.
@@ -771,8 +779,13 @@ export function dashInitSegmentUris(
   mpd: string,
   manifestUrl: string,
   height: number | null,
+  codecs: { video?: string | null; audio?: string | null } = {},
 ): string[] {
   const uris: string[] = [];
+  // Compared by codec family ("av01", "avc1", "opus", "mp4a").
+  const family = (codec: string | null | undefined) =>
+    codec ? (codec.split(".")[0] ?? "") : null;
+  const playing = { video: family(codecs.video), audio: family(codecs.audio) };
   if (typeof DOMParser === "undefined" || !/<MPD[\s>]/.test(mpd)) return uris;
   try {
     const doc = new DOMParser().parseFromString(mpd, "application/xml");
@@ -803,6 +816,11 @@ export function dashInitSegmentUris(
           ) {
             continue;
           }
+          const wanted = isVideo ? playing.video : playing.audio;
+          const codec = family(
+            rep.getAttribute("codecs") ?? set.getAttribute("codecs"),
+          );
+          if (wanted && codec && codec !== wanted) continue;
           const template =
             rep.querySelector(":scope > SegmentTemplate") ?? setTemplate;
           const init = template?.getAttribute("initialization");
@@ -1672,6 +1690,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         mpd,
         manifestUrl,
         active?.height ?? null,
+        { video: active?.videoCodec, audio: active?.audioCodec },
       );
       markPlayback("init-warm", {
         count: uris.length,
@@ -1725,6 +1744,12 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const networkDown = browserOffline() || this.#networkTrouble !== null;
     if (stuck && networkDown) {
       this.showNetworkTrouble(error, place.time);
+      return true;
+    }
+    // AV1 that fails here (a decode error, or a picture that stopped while
+    // the sound and the network went on): before any step down, skip or
+    // error screen, the same place in H.264.
+    if (!networkDown && this.playH264Instead(error, source, place)) {
       return true;
     }
     // The browser could not decode this part: never the same spot again in
@@ -1835,6 +1860,68 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         this.#mediaRecoveryInFlight = false;
       }
     })();
+    return true;
+  }
+
+  /**
+   * A lesson playing AV1 that failed in a way that is not the network's:
+   * it plays H.264 from here on, from the same place (codec-choice.ts).
+   * Hardware decoders often fail silently, the picture stopping where the
+   * AV1 is damaged (measured 2 Dec 2026: Chrome on Windows, no decode
+   * error, the stall watchdog's TRACKS_APART), so any such failure counts
+   * for the lesson; only a decode error counts towards turning AV1 off on
+   * the device. False when the lesson was not playing AV1 by the device's
+   * choice (an AV1-only lesson, or the test override): the usual recovery.
+   */
+  private playH264Instead(
+    error: VideoEngineError,
+    source: VideoSource,
+    place: { time: number; playing: boolean; rate: number },
+  ): boolean {
+    if (this.#stuckShown) return false;
+    const playing = this.#player
+      ?.getVariantTracks()
+      .find((track) => track.active);
+    if (!playing?.videoCodec?.startsWith(AV1_CODEC_PREFIX)) return false;
+    if (
+      !noteAv1Failure(lessonKeyOf(source), {
+        countForDevice: isDecodeError(error),
+      })
+    ) {
+      return false;
+    }
+    const report: DecodeRecoveryReport = {
+      step: "codec-h264",
+      segmentStart: Number(place.time.toFixed(2)),
+      segmentEnd: Number(place.time.toFixed(2)),
+      height: playing.height ?? null,
+      codec: playing.videoCodec ?? null,
+      browserError: browserDecodeText(error),
+      manualQuality: this.#qualityChoice === "manual",
+      recentErrors: this.#decodeErrorTimes.length,
+    };
+    markPlayback("decode-recovery", { code: error.code, ...report });
+    // The bad spots and limits so far were AV1's.
+    this.#decodeSpots = [];
+    this.#mediaRecoveries = [];
+    this.emit("error", {
+      error: new VideoEngineError({
+        category: error.category,
+        code: error.code,
+        message: error.message,
+        fatal: false,
+        recoverable: true,
+        cause: error.cause,
+        details: [{ decodeRecovery: report }, ...error.details],
+      }),
+    });
+    const reload = {
+      startTime: place.time,
+      playing: place.playing,
+      rate: place.rate,
+    };
+    this.#decodeLastReload = reload;
+    this.reloadAfterDecodeFailure(source, reload);
     return true;
   }
 
@@ -2823,6 +2910,20 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         markPlayback("preload-drm-mismatch");
         await discardEarlyShakaPreloadManager(preloadSession);
       }
+      // A preload chose its codec when it was made: one made in AV1 for a
+      // lesson that has since failed in AV1 (or on a device that has since
+      // turned AV1 off) would play AV1 again.
+      if (
+        preloadSession?.preloadPromise &&
+        preloadSession.videoCodecs !== undefined &&
+        preloadSession.videoCodecs !== shakaVideoCodecs(player)
+      ) {
+        markPlayback("preload-codec-mismatch", {
+          preloaded: preloadSession.videoCodecs,
+          wanted: shakaVideoCodecs(player) ?? "",
+        });
+        await discardEarlyShakaPreloadManager(preloadSession);
+      }
       const mimeType = resolveShakaLoadMimeType(source, options);
       const asset =
         preloadSession?.preloadPromise != null
@@ -3470,7 +3571,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#stopStartNeed?.();
     this.#startNeedMaxHeight = null;
     const media = this.mediaElement;
-    const needs = readDashStartNeeds(source.inlinedManifest);
+    const needs = readDashStartNeeds(
+      source.inlinedManifest,
+      source.streaming?.videoCodecs ??
+        preferredVideoCodecs(lessonKeyOf(source)),
+    );
     if (!media || !needs.length) return;
     const end = startNeedEnd(needs);
     // A chosen quality, a size kept on the device, or a start past the opening.
