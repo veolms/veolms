@@ -2,7 +2,6 @@ import { useEffect, type RefObject } from "react";
 import {
   DASHBOARD_SNAPSHOT_SESSION_KEY_PREFIX,
   DASHBOARD_SUMMARY_SESSION_KEY_PREFIX,
-  DEVICE_COPY_KEY_PREFIX,
 } from "../../store/accountBrowserState";
 import { authStore } from "../../store/auth.store";
 import { AUTH_IDENTITY_HINT_KEY } from "../../store/sessionPresence";
@@ -24,8 +23,8 @@ import { AUTH_IDENTITY_HINT_KEY } from "../../store/sessionPresence";
  * It cannot be used (`inert`): its buttons belong to nothing. What it says
  * is replaced by the dashboard's own answer a moment later.
  *
- * Kept on the device with the account's other copies
- * (`store/accountDeviceCopy.ts`) and gone with the session. The academy's
+ * Kept in the tab with the account's other copies (session storage) and
+ * gone with the session. The academy's
  * numbers are kept; the two lists of other people's doings (new learners,
  * discussions) are not: their panels are kept empty.
  *
@@ -151,7 +150,7 @@ export function readDashboardSnapshot(build: string): DashboardSnapshot | null {
 
 /**
  * Forgotten, its numbers too, when the account's home turns out to be
- * another: here and on the device.
+ * another.
  */
 export function forgetKeptDashboard(userId: string) {
   for (const prefix of [
@@ -160,7 +159,6 @@ export function forgetKeptDashboard(userId: string) {
   ]) {
     try {
       sessionStorage.removeItem(prefix + userId);
-      localStorage.removeItem(DEVICE_COPY_KEY_PREFIX + prefix + userId);
     } catch {
       // Nothing kept.
     }

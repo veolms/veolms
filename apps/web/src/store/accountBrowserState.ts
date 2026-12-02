@@ -99,10 +99,26 @@ export const DASHBOARD_SUMMARY_SESSION_KEY_PREFIX = "veolms-dashboard-numbers:";
 export const PROFILE_CHIP_SESSION_KEY = "veolms-profile-chip";
 
 /**
- * The entries above as kept on this device between openings (local storage,
- * `<prefix><session-storage key>`, see `accountDeviceCopy.ts`).
+ * Copies of the entries above that "the app opens as it was left" kept on
+ * the device between openings (local storage, `<prefix><session-storage
+ * key>`). It put them back in a new tab before the session was checked, so
+ * on a shared browser the next person saw the last one’s account after
+ * that session had ended. Removed; copies left in a browser are deleted on
+ * the next page load (`forgetDeviceCopies`) and with the session.
  */
 export const DEVICE_COPY_KEY_PREFIX = "veolms-device:";
+
+/** Deletes the device copies a browser may still hold (see above). */
+export function forgetDeviceCopies(): void {
+  if (typeof window === "undefined") return;
+  try {
+    removeMatchingKeys(window.localStorage, (key) =>
+      key.startsWith(DEVICE_COPY_KEY_PREFIX),
+    );
+  } catch {
+    // Local storage can be unavailable in privacy-restricted contexts.
+  }
+}
 
 /**
  * Session-storage keys forgotten with the session, besides the remembered
@@ -133,8 +149,8 @@ export function isAccountSessionStorageKey(key: string): boolean {
 }
 
 /**
- * Local-storage keys forgotten with the session: what is kept of the account
- * between openings, and, also on the next page load
+ * Local-storage keys forgotten with the session: device copies left by "the
+ * app opens as it was left", and, also on the next page load
  * (`forgetLegacyLearningProgress`), the per-course progress map the player
  * used to write (`veolms-learning-<course>-progress`). Nothing writes or
  * reads it any more. It carried no account and was never lowered, and the
