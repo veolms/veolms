@@ -282,7 +282,7 @@ export function createRefundRequestService({
           preserveAccess: false,
           idempotencyKey: await refundKeyFor(row.id, orderId),
         },
-        { initiatedBy: "student" },
+        { initiatedBy: "student", refuseIfCreditedToUpgrade: true },
       );
     } catch (err) {
       // The gateway did not refund it, or did not say. The request stays
@@ -382,6 +382,15 @@ export function createRefundRequestService({
     ).has(refundReq.order_id);
 
     if (request.action === "approve") {
+      // Nobody approves their own refund: a team member who bought a
+      // course asks like any learner, and another one decides.
+      if (refundReq.user_id === adminUserId) {
+        throw new AppError(
+          403,
+          "REFUND_REQUEST_OWN",
+          "You asked for this refund yourself. Another team member has to approve it.",
+        );
+      }
       // Execute the refund. For an order paid by manual transfer staff have
       // already sent the money back, and `outsideRefund` carries the
       // reference of that transfer: the refund is recorded, not made. The
@@ -392,15 +401,22 @@ export function createRefundRequestService({
       // touched, which leaves it pending.
       // The request's key: approving one whose automatic refund was lost
       // (a gateway timeout) resumes that refund instead of making another.
-      refund = await refundService.processRefund(adminUserId, {
-        orderId: refundReq.order_id,
-        reason: refundReason(`Approved student request: ${refundReq.reason}`),
-        preserveAccess: request.preserveAccess ?? false,
-        idempotencyKey: await refundKeyFor(refundReq.id, refundReq.order_id),
-        ...(request.outsideRefund
-          ? { outsideRefund: request.outsideRefund }
-          : {}),
-      });
+      refund = await refundService.processRefund(
+        adminUserId,
+        {
+          orderId: refundReq.order_id,
+          reason: refundReason(`Approved student request: ${refundReq.reason}`),
+          preserveAccess: request.preserveAccess ?? false,
+          idempotencyKey: await refundKeyFor(refundReq.id, refundReq.order_id),
+          ...(request.outsideRefund
+            ? { outsideRefund: request.outsideRefund }
+            : {}),
+        },
+        // The learner may have upgraded with this purchase's price since
+        // asking. Approving would return money already spent on the
+        // upgrade; staff can still refund the order from the Orders screen.
+        { refuseIfCreditedToUpgrade: true },
+      );
 
       const updated = await refundRequestRepo.updateRefundRequestStatus(
         database,

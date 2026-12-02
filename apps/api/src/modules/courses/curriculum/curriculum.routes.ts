@@ -27,7 +27,17 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 
 import { createCoursesContext } from "../shared/courses.context.ts";
 import { createCurriculumController } from "./curriculum.controller.ts";
-import { createCurriculumService } from "./curriculum.service.ts";
+import {
+  createCurriculumService,
+  lessonUpdatePermissions as lessonUpdatePermissionsFor,
+} from "./curriculum.service.ts";
+
+/** The permissions a lesson PATCH needs (`lessonUpdatePermissions`). */
+function lessonUpdatePermissions(request: FastifyRequest): Permission[] {
+  return lessonUpdatePermissionsFor(
+    (request.body ?? {}) as UpdateCourseLessonRequest,
+  );
+}
 import { createLessonNotesController } from "../notes/lesson-notes.controller.ts";
 import { createLessonNotesService } from "../notes/lesson-notes.service.ts";
 
@@ -55,27 +65,6 @@ const IMPORT_IMAGE_RATE_LIMIT = {
   keyGenerator: (request: FastifyRequest) =>
     request.user?.id ?? normalizeIP(request.ip),
 } as const;
-
-/**
- * A lesson's PATCH changes up to three things, each its own permission:
- * its details, its content, and whether learners see it.
- */
-function lessonUpdatePermissions(request: FastifyRequest): Permission[] {
-  const body = (request.body ?? {}) as UpdateCourseLessonRequest;
-  const keys: Permission[] = [];
-  if (
-    body.title !== undefined ||
-    body.description !== undefined ||
-    body.isPreview !== undefined
-  ) {
-    keys.push("lesson.details.update");
-  }
-  if (body.contentType !== undefined || body.contentMediaId !== undefined) {
-    keys.push("lesson.content.update");
-  }
-  if (body.isPublished !== undefined) keys.push("lesson.publish");
-  return keys.length > 0 ? keys : ["lesson.details.update"];
-}
 
 const curriculumRoutes: RoutePlugin = async (app, options) => {
   const ctx = createCoursesContext(options);

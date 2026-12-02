@@ -15,6 +15,7 @@ import { AppError, registerErrorHandler } from "./errors.ts";
 import { withReadCopy } from "@veolms/database";
 import { capacityThresholds, registerCapacityMonitor } from "./capacity.ts";
 import { registerLoadShedding } from "./load-shedding.ts";
+import { registerNullCharacterGuard } from "./null-characters.ts";
 import { registerOpenApi } from "./openapi.ts";
 import { createSharedRateLimitStore } from "./rate-limit-store.ts";
 import {
@@ -314,6 +315,8 @@ export async function createVeoLMSApi<
   // everything registered below depends on.
   await registerOpenApi(app, config);
   registerErrorHandler(app);
+  // Every route: a null character in the parameters, query or body is a 400.
+  registerNullCharacterGuard(app);
   // Before any route: an overloaded process answers what can wait at once.
   registerLoadShedding(app);
   // Short-circuit requests where the client already disconnected before the

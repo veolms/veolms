@@ -34,6 +34,7 @@ import {
 } from "../shared/auth.utils.ts";
 import {
   clearSessionAuthCache,
+  evictCachedSession,
   getAuthContext,
 } from "../shared/session-auth-cache.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
@@ -309,7 +310,11 @@ export function createSessionService({
     const token = generateRandomToken();
     const tokenHash = hashToken(token);
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-    const mfaVerified = !mfa.mfaRequired;
+    // Stored as done only for a session that owes no second step as staff.
+    // A student has none and is never asked for one (loadAuthContext), but
+    // stored as done, the session would have kept counting as verified after
+    // its owner joined the team.
+    const mfaVerified = !mfa.mfaRequired && isStaffAccount(roles);
 
     // Check if the client supplied an active, unexpired session belonging to this same user
     if (
@@ -558,13 +563,13 @@ export function createSessionService({
     currentSessionId: string,
   ): Promise<void> {
     await assertActiveSessionsVerified(userId, currentSessionId);
-    await database.transaction().execute(async (trx) => {
+    const ended = await database.transaction().execute(async (trx) => {
       const revoked = await sessionRepository.revokeUserSession(
         trx,
         userId,
         sessionId,
       );
-      if (!revoked) return;
+      if (!revoked) return false;
       await outbox.publish(trx, {
         type: "auth.session_revoked",
         version: 1,
@@ -572,7 +577,12 @@ export function createSessionService({
         occurredAt: new Date(),
         payload: { recipientUserId: userId, sessionId },
       });
+      return true;
     });
+    // Dropped after the commit as well: a request of that session between
+    // the write and the commit cached it as still signed in, and it stayed
+    // signed in until the entry expired.
+    if (ended) evictCachedSession(sessionId);
   }
 
   async function revokeOtherSessions(

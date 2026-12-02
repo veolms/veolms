@@ -31,6 +31,7 @@ import type { SendContactNotice } from "../contact-change/contact-change.notice.
 import * as oauthRepository from "../oauth/oauth.repository.ts";
 import * as userRepository from "./authentication.repository.ts";
 import type { OtpService } from "../otp/otp.service.ts";
+import { deleteUserOauthAccounts } from "../oauth/oauth.repository.ts";
 import { revokeOtherUserSessions } from "../session/session.repository.ts";
 import type { SessionService } from "../session/session.service.ts";
 import {
@@ -160,6 +161,15 @@ export function usernamesToLookUp(names: readonly string[]): string[] {
         .filter((name) => isValidPublicProfileUsername(name)),
     ),
   ].slice(0, EXISTING_USERNAMES_MAX);
+}
+
+/** The address a code was sent to was replaced before the code was used. */
+function emailChangedMeanwhile(): AppError {
+  return new AppError(
+    409,
+    "EMAIL_CHANGED",
+    "The email on this account has changed. Ask for a new code.",
+  );
 }
 
 export function createAuthService({
@@ -774,11 +784,10 @@ export function createAuthService({
     const updatedUser = await userRepository.markUserEmailVerified(
       database,
       userId,
+      currentUser.email,
       new Date(),
     );
-    if (!updatedUser) {
-      throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
-    }
+    if (!updatedUser) throw emailChangedMeanwhile();
     forgetCachedAccount(userId);
   }
 
@@ -953,6 +962,7 @@ export function createAuthService({
           ...(emailChanged ? { email } : {}),
           ...(phoneChanged ? { phoneNo } : {}),
         });
+        if (row && emailChanged) await deleteUserOauthAccounts(trx, userId);
         if (row && signInChanged) {
           await revokeOtherUserSessions(trx, userId, keepSessionId);
         }
@@ -1102,16 +1112,18 @@ export function createAuthService({
     let signedInUser = user;
     if (input.identifierType === "email" && !user.email_verified_at) {
       const verifiedAt = new Date();
-      if (
-        await userRepository.markUserEmailVerified(
+      const marked =
+        user.email !== null &&
+        (await userRepository.markUserEmailVerified(
           database,
           user.id,
+          user.email,
           verifiedAt,
-        )
-      ) {
-        signedInUser = { ...user, email_verified_at: verifiedAt };
-        forgetCachedAccount(user.id);
-      }
+        ));
+      // Not this account's address any more: the code proves nothing here.
+      if (!marked) throw emailChangedMeanwhile();
+      signedInUser = { ...user, email_verified_at: verifiedAt };
+      forgetCachedAccount(user.id);
     }
 
     const session = await sessionService.establishSession(

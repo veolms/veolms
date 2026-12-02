@@ -109,8 +109,27 @@ export function createRefundEligibilityService({
       eligibilityRepo.listOrdersCreditedToUpgrade(database, ids),
       eligibilityRepo.listRepeatRefundOrders(database, ids),
     ]);
-    const totalsByOrder = new Map(totals.map((row) => [row.orderId, row]));
-    const quizzesByOrder = new Map(quizTotals.map((row) => [row.orderId, row]));
+    // The paid lines together, and each paid line on its own.
+    const totalsByOrder = new Map(
+      totals
+        .filter((row) => row.orderItemId === null)
+        .map((row) => [row.orderId, row]),
+    );
+    const linesByOrder = new Map<string, typeof totals>();
+    for (const row of totals) {
+      if (row.orderItemId === null) continue;
+      linesByOrder.set(row.orderId, [
+        ...(linesByOrder.get(row.orderId) ?? []),
+        row,
+      ]);
+    }
+    const quizzesByOrder = new Map<string, typeof quizTotals>();
+    for (const row of quizTotals) {
+      quizzesByOrder.set(row.orderId, [
+        ...(quizzesByOrder.get(row.orderId) ?? []),
+        row,
+      ]);
+    }
     const requestByOrder = new Map(requests.map((row) => [row.order_id, row]));
     const manual = new Set(
       payments
@@ -121,6 +140,8 @@ export function createRefundEligibilityService({
     const at = now();
     for (const order of orders) {
       const totals = totalsByOrder.get(order.id);
+      const lines = linesByOrder.get(order.id) ?? [];
+      const passes = quizzesByOrder.get(order.id) ?? [];
       const request = requestByOrder.get(order.id);
       // Only offered orders get here, so the order is still paid.
       const refundFailed =
@@ -136,8 +157,8 @@ export function createRefundEligibilityService({
           watchedSeconds: totals?.watchedSeconds ?? 0,
           courseSeconds: totals?.courseSeconds ?? 0,
           creditedToUpgrade: credited.has(order.id),
-          quizzesAttempted: quizzesByOrder.get(order.id)?.attempted ?? 0,
-          quizzesTotal: quizzesByOrder.get(order.id)?.total ?? 0,
+          lines,
+          quizPasses: passes,
         }),
         requestStatus:
           request && !refundFailed
@@ -146,9 +167,12 @@ export function createRefundEligibilityService({
         retryRequestId: refundFailed ? request.id : null,
         manualTransfer: manual.has(order.id),
         repeatRefund: repeats.has(order.id),
-        // A request whose refund the gateway failed was decided already.
-        playbackReview:
-          !refundFailed && totals ? needsPlaybackReview(totals) : false,
+        // Asked again after a refund the gateway failed as well: the course
+        // stayed open meanwhile, and what was played since is not what the
+        // first request was decided on.
+        playbackReview: [...(totals ? [totals] : []), ...lines].some(
+          needsPlaybackReview,
+        ),
       });
     }
     return assessments;

@@ -477,6 +477,39 @@ export async function listActiveEnrollmentCourseIdsByOrderId(
   return rows.map((row) => row.course_id);
 }
 
+/** Mirrors access.repository.ts's setOrderGrantsHeld. */
+export async function setOrderEnrollmentsHeld(
+  database: Executor,
+  input: { orderId: string; courseIds?: readonly string[]; held: boolean },
+) {
+  if (input.courseIds && input.courseIds.length === 0) return;
+  let query = database
+    .updateTable("enrollments")
+    .set({
+      status: input.held ? "suspended" : "active",
+      updated_at: new Date(),
+    })
+    .where("order_id", "=", input.orderId)
+    .where("status", "=", input.held ? "active" : "suspended");
+  if (input.courseIds) {
+    query = query.where("course_id", "in", [...input.courseIds]);
+  }
+  await query.execute();
+}
+
+/** Mirrors access.repository.ts's setAccessGrantValidUntil. */
+export async function setEnrollmentAccessEnd(
+  database: Executor,
+  input: { orderId: string; courseId: string; accessExpiresAt: Date | null },
+) {
+  await database
+    .updateTable("enrollments")
+    .set({ access_expires_at: input.accessExpiresAt, updated_at: new Date() })
+    .where("order_id", "=", input.orderId)
+    .where("course_id", "=", input.courseId)
+    .execute();
+}
+
 /** Mirrors access.repository.ts's reassignAccessGrantOrder. */
 export async function reassignEnrollmentOrder(
   database: Executor,

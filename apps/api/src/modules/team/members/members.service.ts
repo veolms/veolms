@@ -237,15 +237,17 @@ export function createTeamMembersService({
         );
       }
 
-      for (const roleId of removed) {
-        await revokePlatformRole(trx, { userId, roleId });
-      }
+      // Given before taken: swapping one role for another is not joining the
+      // team again (see grantPlatformRole).
       for (const roleId of added) {
         await grantPlatformRole(trx, {
           userId,
           roleId,
           createdBy: actorUserId,
         });
+      }
+      for (const roleId of removed) {
+        await revokePlatformRole(trx, { userId, roleId });
       }
 
       // Off the team: their team title goes with it.
