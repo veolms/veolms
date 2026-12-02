@@ -116,9 +116,15 @@ export interface QuizAttemptTable {
   max_score: number | null;
   score_percentage: number | null;
   is_passed: boolean | null;
+  /** Written-answer scoring: tries so far, when to try next, who holds it. */
+  grading_tries: Generated<number>;
+  grading_next_at: Date | null;
+  grading_lease_until: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
+/** How an answer got its score: answer key, the old written rule, or AI. */
+export type QuizGradeSource = "key" | "rule" | "ai";
 export interface QuizAttemptAnswerTable {
   id: string;
   attempt_id: string;
@@ -126,6 +132,14 @@ export interface QuizAttemptAnswerTable {
   response_value: unknown;
   is_correct: boolean | null;
   points_awarded: number | null;
+  grade_source: QuizGradeSource | null;
+  /** A written answer's AI score: 0, 25, 50, 75 or 100. */
+  ai_score: number | null;
+  ai_confidence: number | null;
+  ai_feedback: string | null;
+  /** The AI stayed unsure after its re-check. */
+  ai_unsure: Generated<boolean>;
+  graded_at: Date | null;
   time_spent_seconds: number | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;

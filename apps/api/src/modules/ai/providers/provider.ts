@@ -74,6 +74,31 @@ export class AiProviderError extends Error {
   }
 }
 
+/**
+ * Score a text against levels, lowest first (Jev). `score` is a position
+ * on `criteria`, from 0 to its last index, and may fall between two levels.
+ */
+export interface AiScoreRequest {
+  model: string;
+  /** The text to judge. */
+  state: string;
+  /** What to judge it on. */
+  instructions: string;
+  /** The levels, lowest first. */
+  criteria: string[];
+  signal?: AbortSignal;
+}
+
+export interface AiScoreResult {
+  score: number;
+  /** 0 to 1: how sure the model is of that score. */
+  confidence: number;
+  model: string;
+  usage: AiUsageCounts;
+}
+
 export interface AiProvider {
   generateJson(request: AiJsonRequest): Promise<AiJsonResult>;
+  /** Only scoring providers (TypeSafe's Jev) have it. */
+  score?(request: AiScoreRequest): Promise<AiScoreResult>;
 }

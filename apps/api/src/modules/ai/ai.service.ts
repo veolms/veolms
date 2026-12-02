@@ -2,6 +2,7 @@ import {
   AI_MODELS,
   AI_PROVIDERS,
   DEFAULT_AI_MODEL,
+  DEFAULT_GRADING_MODEL,
   DEFAULT_AI_TIER_MODELS,
   aiEffortSettingSchema,
   aiTierSchema,
@@ -29,6 +30,7 @@ import type { AuthService } from "../auth/index.ts";
 import * as repo from "./ai.repository.ts";
 import { createAnthropicProvider } from "./providers/anthropic.provider.ts";
 import { createGeminiProvider } from "./providers/gemini.provider.ts";
+import { createTypesafeProvider } from "./providers/typesafe.provider.ts";
 import {
   createOpenAiProvider,
   createXaiProvider,
@@ -83,6 +85,21 @@ export interface AiRunRequest extends Omit<
   model?: string;
   /** Or one of the tiers (economy / balanced / best) set in Platform → AI. */
   tier?: AiTier;
+}
+
+/** One scoring call (Jev): a text judged against levels, lowest first. */
+export interface AiScoreRunRequest {
+  feature: AiFeature;
+  userId: string;
+  subjectId?: string | null;
+  /** Skips the per-person burst limit (see `AiRunRequest.background`). */
+  background?: boolean;
+  /** A scoring model of the catalogue (Jev). */
+  model: string;
+  state: string;
+  instructions: string;
+  criteria: string[];
+  signal?: AbortSignal;
 }
 
 type SettingsRow = Awaited<ReturnType<typeof repo.findSettings>>;
@@ -145,6 +162,8 @@ function environmentKey(provider: string): string | null {
       return config.GEMINI_API_KEY ?? null;
     case "xai":
       return config.XAI_API_KEY ?? null;
+    case "typesafe":
+      return config.TYPESAFE_API_KEY ?? null;
     default:
       return null;
   }
@@ -164,6 +183,8 @@ function realProvider(
       return createGeminiProvider(credentials);
     case "xai":
       return createXaiProvider(credentials);
+    case "typesafe":
+      return createTypesafeProvider(credentials);
     default:
       throw new AppError(
         503,
@@ -184,6 +205,8 @@ function catalogueOf(custom: CustomRow[]): AiModelInfo[] {
     outputUsdPerMillion: Number(row.output_usd_per_million),
     cacheReadUsdPerMillion: Number(row.cache_read_usd_per_million),
     effort: row.effort,
+    // An added model writes text; scoring models are built in.
+    kind: "text" as const,
   }));
   const ids = new Set(added.map((entry) => entry.id));
   return [...AI_MODELS.filter((entry) => !ids.has(entry.id)), ...added];
@@ -216,6 +239,9 @@ export function costOf(model: AiModelInfo, usage: AiUsageCounts): number {
     usage.outputTokens * perToken(model.outputUsdPerMillion)
   );
 }
+
+/** Text (JSON) or scoring only (Jev). Added models write text. */
+const kindOf = (model: AiModelInfo) => model.kind ?? "text";
 
 /** Estimated cost of a call of a built-in model, in US dollars. */
 export function estimateCostUsd(model: string, usage: AiUsageCounts): number {
@@ -300,6 +326,15 @@ export function createAiService(options: AiServiceOptions) {
     );
   }
 
+  /** The Written answers slot's model as chosen (Jev unless changed). */
+  function gradingSlotModel(state: AiState, catalogue: AiModelInfo[]) {
+    const chosen = state.row?.tier_models?.grading;
+    return (
+      (chosen && catalogue.find((entry) => entry.id === chosen)) ||
+      findModel(catalogue, DEFAULT_GRADING_MODEL)!
+    );
+  }
+
   function effortSetting(state: AiState): AiEffortSetting {
     const parsed = aiEffortSettingSchema.safeParse(state.row?.effort);
     return parsed.success ? parsed.data : "auto";
@@ -312,6 +347,7 @@ export function createAiService(options: AiServiceOptions) {
     const customIds = new Set(state.custom.map((row) => row.id));
     const models: AiModel[] = catalogue.map((entry) => ({
       ...entry,
+      kind: kindOf(entry),
       custom: customIds.has(entry.id),
       available: connected(state, entry.provider),
     }));
@@ -324,6 +360,7 @@ export function createAiService(options: AiServiceOptions) {
         balanced: tierModel(state, catalogue, "balanced").id,
         best: tierModel(state, catalogue, "best").id,
       },
+      gradingModel: gradingSlotModel(state, catalogue).id,
       effort: effortSetting(state),
       hasApiKey: Boolean(anthropic),
       apiKeyLast4: anthropic?.api_key_last4 ?? null,
@@ -427,7 +464,7 @@ export function createAiService(options: AiServiceOptions) {
     };
     if (request.enabled !== undefined) values.enabled = request.enabled;
     if (request.model !== undefined) {
-      const model = requireModel(catalogue, request.model);
+      const model = requireTextModel(requireModel(catalogue, request.model));
       values.model = model.id;
       values.provider = model.provider;
     }
@@ -435,7 +472,8 @@ export function createAiService(options: AiServiceOptions) {
       const tiers = { ...(state.row?.tier_models ?? {}) };
       for (const tier of aiTierSchema.options) {
         const id = request.tierModels[tier];
-        if (id !== undefined) tiers[tier] = requireModel(catalogue, id).id;
+        if (id !== undefined)
+          tiers[tier] = requireTextModel(requireModel(catalogue, id)).id;
       }
       // The whole-course model changed and no Economy model was named:
       // the quick checks of a run (does this lecture teach code?) use the
@@ -444,11 +482,21 @@ export function createAiService(options: AiServiceOptions) {
       if (course !== undefined && request.tierModels.economy === undefined) {
         const provider = requireModel(catalogue, course).provider;
         const cheapest = catalogue
-          .filter((entry) => entry.provider === provider)
+          .filter(
+            (entry) => entry.provider === provider && kindOf(entry) === "text",
+          )
           .sort((a, b) => a.outputUsdPerMillion - b.outputUsdPerMillion)[0];
         if (cheapest) tiers.economy = cheapest.id;
       }
       values.tier_models = tiers;
+    }
+    if (request.gradingModel !== undefined) {
+      // Any model may score: Jev, or a text model that also writes a reason.
+      const model = requireModel(catalogue, request.gradingModel);
+      values.tier_models = {
+        ...(values.tier_models ?? state.row?.tier_models ?? {}),
+        grading: model.id,
+      };
     }
     if (request.effort !== undefined) values.effort = request.effort;
     if (request.monthlyBudgetUsd !== undefined)
@@ -525,8 +573,12 @@ export function createAiService(options: AiServiceOptions) {
   async function adoptProvider(actorId: string, provider: AiProviderId) {
     const state = await readState(true);
     const catalogue = catalogueOf(state.custom);
+    // A scoring-only provider (Jev) fills no slot: it can only score, and
+    // the Written answers slot already starts on it.
     const own = catalogue
-      .filter((entry) => entry.provider === provider)
+      .filter(
+        (entry) => entry.provider === provider && kindOf(entry) === "text",
+      )
       .sort((a, b) => a.outputUsdPerMillion - b.outputUsdPerMillion);
     if (!own.length) return;
     const picks: Record<AiTier, AiModelInfo> = {
@@ -602,6 +654,17 @@ export function createAiService(options: AiServiceOptions) {
       );
     cached = null;
     return await getSettings();
+  }
+
+  /** A tier or the one-lecture model must write text: Jev can't. */
+  function requireTextModel(model: AiModelInfo) {
+    if (kindOf(model) !== "text")
+      throw new AppError(
+        400,
+        "AI_MODEL_CANNOT_WRITE",
+        `${model.label} only scores answers. Pick it under Written answers.`,
+      );
+    return model;
   }
 
   /** Why AI cannot be used with this model now, or null when it can. */
@@ -737,33 +800,8 @@ export function createAiService(options: AiServiceOptions) {
    */
   async function runJson(request: AiRunRequest) {
     const state = await readState();
-    const model = modelOf(state, request);
-    const problem = blocker(state, model);
-    if (problem) throw problem;
-
-    const recent = request.background
-      ? 0
-      : await repo.countCallsSince(
-          database,
-          request.userId,
-          new Date(Date.now() - WINDOW_MS),
-        );
-    if (recent >= CALLS_PER_WINDOW)
-      throw new AppError(
-        429,
-        "AI_RATE_LIMITED",
-        "You have used AI a lot in the last few minutes. Try again in about ten minutes.",
-      );
-    const budget = present(state).monthlyBudgetUsd;
-    if (budget !== null) {
-      const spent = await repo.spendSince(database, monthStart());
-      if (spent >= budget)
-        throw new AppError(
-          429,
-          "AI_BUDGET_REACHED",
-          "This month's AI budget is used up. An admin can raise it in Platform → AI.",
-        );
-    }
+    const model = requireTextModel(modelOf(state, request));
+    await admit(state, model, request);
 
     const provider = makeProvider(
       model.provider,
@@ -820,28 +858,141 @@ export function createAiService(options: AiServiceOptions) {
       await record(request, priced, result.model, "ok", started, result.usage);
       return { text: result.text, model: result.model };
     } catch (error) {
-      if (error instanceof AppError) throw error;
-      const providerError =
-        error instanceof AiProviderError
-          ? error
-          : new AiProviderError("unknown", "AI call failed.");
-      await record(
-        request,
-        model,
-        model.id,
-        providerError.code === "cancelled" ? "cancelled" : "error",
-        started,
-        null,
-        providerError.code,
-      );
-      throw new AppError(
-        providerError.code === "rate_limited" ? 429 : 502,
-        providerError.code === "cancelled"
-          ? "AI_CANCELLED"
-          : `AI_${providerError.code.toUpperCase()}`,
-        providerError.message,
-      );
+      throw await failed(request, model, started, error);
     }
+  }
+
+  /**
+   * Which model scores written quiz answers now: the Written answers slot
+   * (Jev unless changed) when its provider has a key, else the Economy
+   * model. Null when AI is off or neither has a key: answers are then
+   * scored without AI.
+   */
+  async function gradingPlan(): Promise<{
+    kind: "score" | "text";
+    model: string;
+  } | null> {
+    const state = await readState();
+    if (!state.row?.enabled) return null;
+    const catalogue = catalogueOf(state.custom);
+    for (const model of [
+      gradingSlotModel(state, catalogue),
+      tierModel(state, catalogue, "economy"),
+    ]) {
+      if (connected(state, model.provider))
+        return { kind: kindOf(model), model: model.id };
+    }
+    return null;
+  }
+
+  /**
+   * One scoring call (Jev): the same checks and ledger as `runJson`, for a
+   * model that scores a text against levels instead of writing JSON.
+   */
+  async function runScore(request: AiScoreRunRequest) {
+    const state = await readState();
+    const model = modelOf(state, { model: request.model });
+    if (kindOf(model) !== "score")
+      throw new AppError(
+        400,
+        "AI_MODEL_CANNOT_SCORE",
+        `${model.label} does not score answers. Pick a Jev model.`,
+      );
+    await admit(state, model, request);
+    const provider = makeProvider(
+      model.provider,
+      credentialsFor(state, model.provider)!,
+    );
+    if (!provider.score)
+      throw new AppError(
+        400,
+        "AI_MODEL_CANNOT_SCORE",
+        `${model.label} does not score answers. Pick a Jev model.`,
+      );
+    const started = Date.now();
+    try {
+      const result = await provider.score({
+        model: model.id,
+        state: request.state,
+        instructions: request.instructions,
+        criteria: request.criteria,
+        signal: request.signal,
+      });
+      const priced =
+        findModel(catalogueOf(state.custom), result.model) ?? model;
+      await record(request, priced, result.model, "ok", started, result.usage);
+      return {
+        score: result.score,
+        confidence: result.confidence,
+        model: result.model,
+      };
+    } catch (error) {
+      throw await failed(request, model, started, error);
+    }
+  }
+
+  /** AI on, the model's key, the person's burst limit and the budget. */
+  async function admit(
+    state: AiState,
+    model: AiModelInfo,
+    request: Pick<AiRunRequest, "background" | "userId">,
+  ) {
+    const problem = blocker(state, model);
+    if (problem) throw problem;
+
+    const recent = request.background
+      ? 0
+      : await repo.countCallsSince(
+          database,
+          request.userId,
+          new Date(Date.now() - WINDOW_MS),
+        );
+    if (recent >= CALLS_PER_WINDOW)
+      throw new AppError(
+        429,
+        "AI_RATE_LIMITED",
+        "You have used AI a lot in the last few minutes. Try again in about ten minutes.",
+      );
+    const budget = present(state).monthlyBudgetUsd;
+    if (budget !== null) {
+      const spent = await repo.spendSince(database, monthStart());
+      if (spent >= budget)
+        throw new AppError(
+          429,
+          "AI_BUDGET_REACHED",
+          "This month's AI budget is used up. An admin can raise it in Platform → AI.",
+        );
+    }
+  }
+
+  /** Writes the failed call to the ledger and explains it to the person. */
+  async function failed(
+    request: Pick<AiRunRequest, "feature" | "userId" | "subjectId">,
+    model: AiModelInfo,
+    started: number,
+    error: unknown,
+  ): Promise<Error> {
+    if (error instanceof AppError) return error;
+    const providerError =
+      error instanceof AiProviderError
+        ? error
+        : new AiProviderError("unknown", "AI call failed.");
+    await record(
+      request,
+      model,
+      model.id,
+      providerError.code === "cancelled" ? "cancelled" : "error",
+      started,
+      null,
+      providerError.code,
+    );
+    return new AppError(
+      providerError.code === "rate_limited" ? 429 : 502,
+      providerError.code === "cancelled"
+        ? "AI_CANCELLED"
+        : `AI_${providerError.code.toUpperCase()}`,
+      providerError.message,
+    );
   }
 
   /**
@@ -877,10 +1028,22 @@ export function createAiService(options: AiServiceOptions) {
       };
     const started = Date.now();
     try {
-      const result = await makeProvider(
-        model.provider,
-        credentials,
-      ).generateJson({
+      const provider = makeProvider(model.provider, credentials);
+      if (kindOf(model) === "score" && provider.score) {
+        const scored = await provider.score({
+          model: model.id,
+          state: "The answer is: 4.",
+          instructions: "Is the answer to 2 + 2 right?",
+          criteria: ["Wrong", "Right"],
+        });
+        return {
+          ok: true,
+          model: scored.model,
+          message: "Connected.",
+          ms: Date.now() - started,
+        };
+      }
+      const result = await provider.generateJson({
         model: model.id,
         system: "Answer with the JSON asked for.",
         user: 'Reply with {"ok": true}.',
@@ -920,6 +1083,8 @@ export function createAiService(options: AiServiceOptions) {
     tierInfo,
     testConnection,
     runJson,
+    runScore,
+    gradingPlan,
   };
 }
 

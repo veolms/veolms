@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BrainIcon as Brain } from "@phosphor-icons/react/Brain";
 import { BuildingsIcon as Buildings } from "@phosphor-icons/react/Buildings";
 import { CoinsIcon as Coins } from "@phosphor-icons/react/Coins";
+import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import { GaugeIcon as Gauge } from "@phosphor-icons/react/Gauge";
 import { KeyIcon as Key } from "@phosphor-icons/react/Key";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
@@ -121,7 +122,12 @@ export function PlatformAiTab({
   const models = settings.models;
   const model = models.find((entry) => entry.id === settings.model);
   const anyKey = settings.providers.some((provider) => provider.connected);
-  const options = modelOptions(models);
+  // Jev only scores: it is offered only for written quiz answers.
+  const options = modelOptions(models.filter((entry) => entry.kind === "text"));
+  const gradingOptions = modelOptions(models);
+  const gradingModel = models.find(
+    (entry) => entry.id === settings.gradingModel,
+  );
 
   const save = (payload: UpdateAiSettingsRequest, message: string) =>
     update.mutate(payload, {
@@ -274,6 +280,32 @@ export function PlatformAiTab({
                 save(
                   { tierModels: { balanced: value } },
                   `Whole-course AI now uses ${models.find((entry) => entry.id === value)?.label ?? value}.`,
+                )
+              }
+            />
+          </SettingRow>
+          <SettingRow
+            className={ROW_CLASS}
+            icon={Exam}
+            label="Written quiz answers"
+            note={
+              gradingModel && !gradingModel.available
+                ? `${modelNote(gradingModel)} Until then the Economy model scores them.`
+                : gradingModel?.kind === "score"
+                  ? "Scores learners' written answers, with a confidence. Jev only scores; a chat model also writes a short reason."
+                  : "Scores learners' written answers and writes a short reason."
+            }
+          >
+            <ThemedSelect
+              triggerClassName={SETTINGS_SELECT_TRIGGER}
+              id="platform-ai-grading-model"
+              ariaLabel="Model for written quiz answers"
+              value={settings.gradingModel}
+              options={gradingOptions}
+              onValueChange={(value) =>
+                save(
+                  { gradingModel: value },
+                  `Written answers are now scored by ${models.find((entry) => entry.id === value)?.label ?? value}.`,
                 )
               }
             />

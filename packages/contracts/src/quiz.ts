@@ -352,6 +352,28 @@ export const submitQuizAttemptRequestSchema = z
 export type SubmitQuizAttemptRequest = z.infer<
   typeof submitQuizAttemptRequestSchema
 >;
+/** The five steps a written answer is scored in, as a percentage. */
+export const QUIZ_WRITTEN_LEVELS = [0, 25, 50, 75, 100] as const;
+export const quizWrittenLabelSchema = z.enum([
+  "correct",
+  "mostly_correct",
+  "partly_correct",
+  "incorrect",
+]);
+export type QuizWrittenLabel = z.infer<typeof quizWrittenLabelSchema>;
+/**
+ * How a written answer was scored. `ai`: by the AI (Platform → AI, Written
+ * answers). `rule`: without AI, any answer within the limits earned the
+ * points. `feedback` is the AI's reason, when there is one and the quiz
+ * shows it.
+ */
+export const quizWrittenGradeSchema = z.strictObject({
+  score: z.number().int().min(0).max(100),
+  label: quizWrittenLabelSchema,
+  feedback: z.string().nullable(),
+  source: z.enum(["ai", "rule"]),
+});
+export type QuizWrittenGrade = z.infer<typeof quizWrittenGradeSchema>;
 export const quizResultSchema = z.strictObject({
   attemptId: uuid,
   attemptNumber: z.number().int().positive(),
@@ -383,6 +405,8 @@ export const quizResultSchema = z.strictObject({
          * or a written answer under its minimum. Null otherwise.
          */
         incompleteReason: quizIncompleteReasonSchema.nullable().optional(),
+        /** A written answer's score; null while it is being checked. */
+        writtenGrade: quizWrittenGradeSchema.nullable().optional(),
       }),
     )
     .optional(),
@@ -502,6 +526,11 @@ export const quizSubmissionQuestionSchema = z.strictObject({
     }),
   ),
   importance: quizImportanceSchema,
+  /** A written answer's score; `unsure`: the AI stayed unsure. */
+  writtenGrade: quizWrittenGradeSchema
+    .extend({ unsure: z.boolean() })
+    .nullable()
+    .optional(),
 });
 
 /**

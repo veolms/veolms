@@ -7,11 +7,11 @@ import {
 import type { Database } from "@veolms/database";
 import type { Kysely, Transaction } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
-import { createOutboxService } from "../../../events/outbox.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
+import { publishOutcome, totalsFor } from "./attempt.finish.ts";
 import { resultScope } from "./attempt.result.ts";
 import {
   answerIssues,
@@ -79,6 +79,12 @@ export function isPastDeadline(deadline: Date | null, now: Date, graceMs = 0) {
  * the student saved is graded — unanswered questions score zero. An attempt
  * with nothing saved at all is marked "expired" instead of a zero-score fail.
  *
+ * With `aiScoring`, a written answer within its limits is left unscored
+ * for the AI, and an attempt with any such answer is closed as `submitted`
+ * (being checked) with no score yet and no notice: `finishAttempt` records
+ * the scores and sends the notice. Without it, written answers keep the old
+ * rule (any answer within the limits earns the points).
+ *
  * The caller must hold the row lock (`findAttemptForUpdate`) and have
  * checked that the attempt is still in progress.
  */
@@ -92,6 +98,8 @@ export async function gradeLockedAttempt(
     requireComplete: boolean;
     allowIncomplete?: boolean;
     findCourse?: FindAttemptCourse;
+    /** Written answers wait for the AI (Platform → AI is set up). */
+    aiScoring?: boolean;
   },
 ) {
   const { attempt, assignment, now, requireComplete } = input;
@@ -143,11 +151,16 @@ export async function gradeLockedAttempt(
             answerLimits ?? LEGACY_ANSWER_LIMITS,
           )
         : null;
+    const written = question.question_type === "short_answer";
     return {
       question,
       answer,
       answered: hasQuizAnswer(response),
       limitStatus,
+      // Left for the AI: a written answer within its limits.
+      pending: written && input.aiScoring === true && limitStatus === "ok",
+      source: (written && limitStatus === "ok" ? "rule" : "key") as
+        "rule" | "key",
       ...score,
     };
   });
@@ -213,20 +226,65 @@ export async function gradeLockedAttempt(
       response_value: { selectedOptionIds: [] },
       is_correct: false,
       points_awarded: 0,
+      grade_source: "key",
+      ai_score: null,
+      ai_feedback: null,
+      ai_unsure: false,
       time_spent_seconds: null,
       created_at: now,
     };
     item.isCorrect = false;
     item.pointsAwarded = 0;
+    item.pending = false;
+    item.source = "key";
   }
 
-  const maxScore = graded.reduce(
-    (sum, item) => sum + Number(item.question.points),
-    0,
+  // Written answers the AI will score: the attempt is being checked.
+  if (graded.some((item) => item.pending)) {
+    await repo.upsertAnswers(
+      trx,
+      graded
+        .filter((item) => item.answer)
+        .map((item) => ({
+          id: item.answer!.id,
+          attempt_id: attempt.id,
+          question_id: item.question.id,
+          response_value: item.answer!.response_value,
+          is_correct: item.pending ? null : item.isCorrect,
+          points_awarded: item.pending ? null : item.pointsAwarded,
+          grade_source: item.pending ? null : item.source,
+          graded_at: item.pending ? null : now,
+          time_spent_seconds: item.answer!.time_spent_seconds,
+          created_at: item.answer!.created_at,
+          updated_at: now,
+        })),
+    );
+    const closed = await repo.updateAttempt(trx, attempt.id, {
+      status: "submitted",
+      submitted_at: input.submittedAt,
+      score_obtained: null,
+      max_score: null,
+      score_percentage: null,
+      is_passed: null,
+      grading_tries: 0,
+      grading_next_at: null,
+      grading_lease_until: null,
+    });
+    return {
+      outcome: "submitted" as const,
+      attempt: closed,
+      scope,
+      questions,
+      options,
+      answers: await repo.listAnswers(trx, attempt.id),
+    };
+  }
+
+  const { score, maxScore, percentage, passed } = totalsFor(
+    graded.map((item) => Number(item.question.points)),
+    graded.map((item) => item.pointsAwarded),
+    Number(assignment.pass_percentage),
   );
-  const score = graded.reduce((sum, item) => sum + item.pointsAwarded, 0);
-  const percentage = maxScore === 0 ? 0 : (score / maxScore) * 100;
-  const passed = percentage >= Number(assignment.pass_percentage);
   await repo.upsertAnswers(
     trx,
     graded
@@ -238,6 +296,8 @@ export async function gradeLockedAttempt(
         response_value: item.answer!.response_value,
         is_correct: item.isCorrect,
         points_awarded: item.pointsAwarded,
+        grade_source: item.source,
+        graded_at: now,
         time_spent_seconds: item.answer!.time_spent_seconds,
         created_at: item.answer!.created_at,
         updated_at: now,
@@ -252,51 +312,16 @@ export async function gradeLockedAttempt(
     is_passed: passed,
   });
 
-  const course = await input.findCourse?.(assignment.course_id);
-  // The quiz is only named in the notice, and no course means no notice.
-  const quiz = course ? await repo.findQuiz(trx, assignment.quiz_id) : null;
-  if (course && quiz) {
-    const outbox = createOutboxService();
-    const deepLink = `/learn/${course.slug}?lessonId=${assignment.lesson_id}&view=quiz`;
-    if (passed) {
-      await outbox.publish(trx, {
-        type: "quiz.attempt.passed",
-        version: 1,
-        dedupeKey: `quiz:passed:${attempt.id}`,
-        occurredAt: now,
-        payload: {
-          recipientUserId: attempt.user_id,
-          courseId: course.id,
-          courseTitle: course.title,
-          courseSlug: course.slug,
-          quizId: quiz.id,
-          quizTitle: quiz.title,
-          score,
-          maxScore,
-          scorePercentage: percentage,
-          deepLink,
-        },
-      });
-    } else if (attempt.attempt_number >= assignment.max_attempts) {
-      await outbox.publish(trx, {
-        type: "quiz.attempt.failed_final",
-        version: 1,
-        dedupeKey: `quiz:failed_final:${attempt.id}`,
-        occurredAt: now,
-        payload: {
-          recipientUserId: attempt.user_id,
-          courseId: course.id,
-          courseTitle: course.title,
-          courseSlug: course.slug,
-          quizId: quiz.id,
-          quizTitle: quiz.title,
-          maxAttempts: assignment.max_attempts,
-          scorePercentage: percentage,
-          deepLink,
-        },
-      });
-    }
-  }
+  await publishOutcome(trx, {
+    attempt,
+    assignment,
+    findCourse: input.findCourse,
+    now,
+    score,
+    maxScore,
+    percentage,
+    passed,
+  });
   return {
     outcome: "graded" as const,
     attempt: closed,
@@ -311,6 +336,7 @@ export async function gradeLockedAttempt(
               ...item.answer,
               is_correct: item.isCorrect,
               points_awarded: item.pointsAwarded,
+              grade_source: item.source,
             },
           ]
         : [],
@@ -329,6 +355,8 @@ export function createAttemptCloser(options: {
   database: Kysely<Database>;
   /** Omitted by the offline reaper, which then sends no result notice. */
   findCourse?: FindAttemptCourse;
+  /** True when written answers should wait for the AI's score. */
+  aiScoring?: () => Promise<boolean>;
 }) {
   const { database, findCourse } = options;
 
@@ -338,6 +366,8 @@ export function createAttemptCloser(options: {
    * a concurrent submit has just graded. Returns the attempt as it now is.
    */
   async function closeIfOverdue(attemptId: string, now: Date, graceMs = 0) {
+    // Read before the transaction: it may look up settings.
+    const aiScoring = (await options.aiScoring?.()) ?? false;
     return await database.transaction().execute(async (trx) => {
       const locked = await repo.findAttemptForUpdate(trx, attemptId);
       if (!locked || locked.status !== "in_progress") return locked;
@@ -352,6 +382,7 @@ export function createAttemptCloser(options: {
         submittedAt: deadline,
         requireComplete: false,
         findCourse,
+        aiScoring,
       });
       return await repo.findAttempt(trx, attemptId);
     });
