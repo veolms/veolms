@@ -293,6 +293,19 @@ export interface NoteMathBlock {
 export interface NoteTocBlock {
   type: "toc";
 }
+/** A practice quiz of the lesson, shown in the note. */
+export interface NoteQuizBlock {
+  type: "quiz";
+  quizId: string;
+}
+/** A practice lab (assignment) of the lesson, shown in the note. */
+export interface NoteLabBlock {
+  type: "lab";
+  assignmentId: string;
+}
+
+/** Most quiz blocks, and most lab blocks, one note may hold. */
+export const NOTE_LINK_BLOCK_LIMIT = 3;
 
 export type NoteBlock =
   | NoteParagraphBlock
@@ -309,7 +322,9 @@ export type NoteBlock =
   | NoteEmbedBlock
   | NoteBookmarkBlock
   | NoteMathBlock
-  | NoteTocBlock;
+  | NoteTocBlock
+  | NoteQuizBlock
+  | NoteLabBlock;
 
 export interface LessonNoteDoc {
   schemaVersion: 1;
@@ -468,6 +483,8 @@ const blockSchemas = [
     latex: z.string().min(1).max(10_000),
   }),
   z.strictObject({ type: z.literal("toc") }),
+  z.strictObject({ type: z.literal("quiz"), quizId: z.uuid() }),
+  z.strictObject({ type: z.literal("lab"), assignmentId: z.uuid() }),
 ] as const;
 
 export const noteBlockSchema: z.ZodType<NoteBlock> = z.lazy(() =>
@@ -497,6 +514,73 @@ function collectHeadingIds(blocks: NoteBlock[], into: string[]): void {
   }
 }
 
+/**
+ * Quiz and lab blocks sit at the top of the note, in a toggle or in a toggle
+ * heading, and a note holds at most NOTE_LINK_BLOCK_LIMIT of each kind.
+ * Walks the same child lists as `childBlockLists` in @veolms/lesson-notes.
+ */
+function checkLinkBlocks(
+  blocks: readonly NoteBlock[],
+  path: (string | number)[],
+  roomy: boolean,
+  counts: { quiz: number; lab: number },
+  ctx: z.RefinementCtx,
+): void {
+  blocks.forEach((block, index) => {
+    const here = [...path, index];
+    if (block.type === "quiz" || block.type === "lab") {
+      if (!roomy) {
+        ctx.addIssue({
+          code: "custom",
+          message: `A ${block.type} block sits at the top of the note, in a toggle or in a toggle heading only`,
+          path: here,
+        });
+      }
+      counts[block.type] += 1;
+      if (counts[block.type] === NOTE_LINK_BLOCK_LIMIT + 1) {
+        ctx.addIssue({
+          code: "custom",
+          message: `A note holds at most ${NOTE_LINK_BLOCK_LIMIT} ${block.type} blocks`,
+          path: here,
+        });
+      }
+      return;
+    }
+    const inside = (children: readonly NoteBlock[], key: (string | number)[]) =>
+      checkLinkBlocks(
+        children,
+        [...here, ...key],
+        block.type === "toggle" || block.type === "heading",
+        counts,
+        ctx,
+      );
+    switch (block.type) {
+      case "heading":
+      case "quote":
+        if (block.children) inside(block.children, ["children"]);
+        break;
+      case "toggle":
+      case "callout":
+        inside(block.children, ["children"]);
+        break;
+      case "columns":
+        block.columns.forEach((column, i) =>
+          inside(column.children, ["columns", i, "children"]),
+        );
+        break;
+      case "bulletList":
+      case "orderedList":
+      case "todoList":
+        block.items.forEach((item, i) => {
+          if (item.children) inside(item.children, ["items", i, "children"]);
+        });
+        break;
+      default:
+        break;
+    }
+  });
+}
+
 export const lessonNoteDocSchema: z.ZodType<LessonNoteDoc> = z
   .strictObject({
     schemaVersion: z.literal(LESSON_NOTE_SCHEMA_VERSION),
@@ -516,6 +600,7 @@ export const lessonNoteDocSchema: z.ZodType<LessonNoteDoc> = z
       }
       seen.add(id);
     }
+    checkLinkBlocks(doc.blocks, ["blocks"], true, { quiz: 0, lab: 0 }, ctx);
   });
 
 // ---------------------------------------------------------------------------

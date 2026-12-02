@@ -52,6 +52,8 @@ export const TIPTAP_NODE = {
   bookmark: "noteBookmark",
   math: "noteMath",
   toc: "noteToc",
+  quiz: "noteQuiz",
+  lab: "noteLab",
   hardBreak: "hardBreak",
   text: "text",
 } as const;

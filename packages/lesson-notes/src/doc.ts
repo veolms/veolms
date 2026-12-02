@@ -105,6 +105,76 @@ export function noteMediaIds(doc: LessonNoteDoc): string[] {
   return [...ids];
 }
 
+export interface NoteLinkRef {
+  kind: "quiz" | "lab";
+  id: string;
+  /** Where the block sits, like "/blocks/4/children/1". */
+  path: string;
+}
+
+function collectLinkRefs(
+  blocks: readonly NoteBlock[],
+  path: string,
+  into: NoteLinkRef[],
+): void {
+  blocks.forEach((block, index) => {
+    const here = `${path}/${index}`;
+    if (block.type === "quiz") {
+      into.push({ kind: "quiz", id: block.quizId, path: here });
+    } else if (block.type === "lab") {
+      into.push({ kind: "lab", id: block.assignmentId, path: here });
+    }
+    switch (block.type) {
+      case "heading":
+      case "quote":
+        if (block.children)
+          collectLinkRefs(block.children, `${here}/children`, into);
+        break;
+      case "toggle":
+      case "callout":
+        collectLinkRefs(block.children, `${here}/children`, into);
+        break;
+      case "columns":
+        block.columns.forEach((column, i) =>
+          collectLinkRefs(
+            column.children,
+            `${here}/columns/${i}/children`,
+            into,
+          ),
+        );
+        break;
+      case "bulletList":
+      case "orderedList":
+      case "todoList":
+        block.items.forEach((item, i) =>
+          collectLinkRefs(
+            item.children ?? [],
+            `${here}/items/${i}/children`,
+            into,
+          ),
+        );
+        break;
+      default:
+        break;
+    }
+  });
+}
+
+/** The quiz and lab blocks, in document order, each with its place in the note. */
+export function noteLinkRefs(doc: LessonNoteDoc): NoteLinkRef[] {
+  const refs: NoteLinkRef[] = [];
+  collectLinkRefs(doc.blocks, "/blocks", refs);
+  return refs;
+}
+
+export function noteHasLinkBlocks(doc: LessonNoteDoc): boolean {
+  let found = false;
+  walkNoteBlocks(doc.blocks, (block) => {
+    if (block.type === "quiz" || block.type === "lab") found = true;
+  });
+  return found;
+}
+
 export interface NoteHeading {
   id: string;
   level: 1 | 2 | 3;

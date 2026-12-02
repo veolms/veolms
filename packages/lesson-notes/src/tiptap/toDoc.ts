@@ -611,6 +611,12 @@ class Converter {
         return [{ type: "math", latex: stringAttr(node, "latex") }];
       case N.toc:
         return [{ type: "toc" }];
+      case N.quiz:
+        return [{ type: "quiz", quizId: stringAttr(node, "quizId") }];
+      case N.lab:
+        return [
+          { type: "lab", assignmentId: stringAttr(node, "assignmentId") },
+        ];
       default: {
         // Something the note has no block for (from a paste the editor let
         // through): its own line of text becomes a paragraph; blocks nested

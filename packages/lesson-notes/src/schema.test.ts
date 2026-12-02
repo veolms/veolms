@@ -340,3 +340,106 @@ test("import-image request takes exactly the three source forms, spaceId optiona
     false,
   );
 });
+
+const UUID_A = "6f1c2a0e-3b4d-4c5e-9f60-718293a4b5c6";
+const UUID_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const quizBlock = (quizId = UUID_A) => ({ type: "quiz", quizId });
+const labBlock = (assignmentId = UUID_B) => ({ type: "lab", assignmentId });
+
+test("a quiz and a lab block pass at the top level and inside a toggle and a toggle heading", () => {
+  const quiz = quizBlock(),
+    lab = labBlock();
+  assert.ok(lessonNoteDocSchema.safeParse(docWith(quiz, lab)).success);
+  assert.ok(
+    lessonNoteDocSchema.safeParse(
+      docWith({ type: "toggle", summary: [], open: false, children: [lab] }),
+    ).success,
+  );
+  assert.ok(
+    lessonNoteDocSchema.safeParse(
+      docWith({
+        type: "heading",
+        level: 2,
+        id: "practice",
+        toggle: true,
+        content: [{ type: "text", text: "Practice" }],
+        children: [lab],
+      }),
+    ).success,
+  );
+});
+
+test("quiz and lab blocks are refused inside columns, lists, quotes and callouts", () => {
+  const parents = (child: unknown): Record<string, unknown> => ({
+    columns: {
+      type: "columns",
+      widths: [0.5, 0.5],
+      gap: 8,
+      stackOrder: "normal",
+      columns: [
+        { type: "column", children: [child] },
+        { type: "column", children: [] },
+      ],
+    },
+    bulletList: {
+      type: "bulletList",
+      items: [{ type: "listItem", content: [], children: [child] }],
+    },
+    quote: { type: "quote", content: [], children: [child] },
+    callout: {
+      type: "callout",
+      icon: null,
+      color: "gray_background",
+      gap: 8,
+      content: [],
+      children: [child],
+    },
+  });
+  for (const child of [quizBlock(), labBlock()]) {
+    for (const [name, parent] of Object.entries(parents(child))) {
+      assert.equal(
+        lessonNoteDocSchema.safeParse(docWith(parent)).success,
+        false,
+        `${child.type} inside ${name}`,
+      );
+    }
+  }
+});
+
+test("a quiz block with any other key is refused", () => {
+  assert.equal(
+    lessonNoteDocSchema.safeParse(
+      docWith({ type: "quiz", quizId: UUID_A, title: "x" }),
+    ).success,
+    false,
+  );
+  assert.equal(
+    lessonNoteDocSchema.safeParse(docWith({ type: "quiz", quizId: "nope" }))
+      .success,
+    false,
+  );
+});
+
+test("a fourth quiz block or a fourth lab block is refused", () => {
+  for (const make of [quizBlock, labBlock]) {
+    const blocks = (n: number) => Array.from({ length: n }, () => make());
+    assert.ok(lessonNoteDocSchema.safeParse(docWith(...blocks(3))).success);
+    assert.equal(
+      lessonNoteDocSchema.safeParse(docWith(...blocks(4))).success,
+      false,
+    );
+  }
+  // The two kinds count apart.
+  assert.ok(
+    lessonNoteDocSchema.safeParse(
+      docWith(
+        quizBlock(),
+        quizBlock(),
+        quizBlock(),
+        labBlock(),
+        labBlock(),
+        labBlock(),
+      ),
+    ).success,
+  );
+});

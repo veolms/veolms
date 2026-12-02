@@ -8,6 +8,8 @@ import {
   newHeadingId,
   noteByteSize,
   noteHeadings,
+  noteHasLinkBlocks,
+  noteLinkRefs,
   noteMediaIds,
   notePlainText,
   withFreshHeadingIds,
@@ -219,4 +221,40 @@ test("withFreshHeadingIds renames headings whose ids the page already has", () =
     noteHeadings(doc).map((heading) => heading.id),
     ["intro", "setup"],
   );
+});
+
+test("noteLinkRefs lists quiz and lab blocks in document order with their paths", () => {
+  const quizId = "6f1c2a0e-3b4d-4c5e-9f60-718293a4b5c6";
+  const assignmentId = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const doc: LessonNoteDoc = {
+    schemaVersion: 1,
+    blocks: [
+      { type: "quiz", quizId },
+      { type: "divider" },
+      {
+        type: "toggle",
+        summary: [],
+        open: false,
+        children: [{ type: "lab", assignmentId }],
+      },
+    ],
+  };
+  assert.deepEqual(noteLinkRefs(doc), [
+    { kind: "quiz", id: quizId, path: "/blocks/0" },
+    { kind: "lab", id: assignmentId, path: "/blocks/2/children/0" },
+  ]);
+  assert.equal(noteHasLinkBlocks(doc), true);
+  assert.equal(
+    noteHasLinkBlocks({ schemaVersion: 1, blocks: [{ type: "quiz", quizId }] }),
+    true,
+  );
+  assert.equal(
+    noteHasLinkBlocks({
+      schemaVersion: 1,
+      blocks: [{ type: "lab", assignmentId }],
+    }),
+    true,
+  );
+  assert.equal(noteHasLinkBlocks(allBlocks), false);
+  assert.deepEqual(noteLinkRefs(allBlocks), []);
 });

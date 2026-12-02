@@ -53,6 +53,10 @@ export function NoteBlockView({ block }: { block: NoteBlock }) {
       return <NoteMathBlock block={block} />;
     case "toc":
       return <NoteTocBlock />;
+    // Task 8 draws these.
+    case "quiz":
+    case "lab":
+      return null;
   }
 }
 

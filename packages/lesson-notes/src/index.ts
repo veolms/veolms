@@ -5,12 +5,15 @@ export {
   newHeadingId,
   noteByteSize,
   noteDocDepth,
+  noteHasLinkBlocks,
   noteHeadings,
+  noteLinkRefs,
   noteMediaIds,
   notePlainText,
   walkNoteBlocks,
   withFreshHeadingIds,
   type NoteHeading,
+  type NoteLinkRef,
 } from "./doc.ts";
 export {
   checkNoteDoc,

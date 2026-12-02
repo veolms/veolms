@@ -149,6 +149,8 @@ function blockMarkdown(block: NoteBlock): string[] {
     case "math":
       return [`$$\n${block.latex}\n$$`];
     case "toc":
+    case "quiz":
+    case "lab":
       return [];
   }
 }

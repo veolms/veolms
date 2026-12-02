@@ -199,6 +199,10 @@ function blockNode(block: NoteBlock): TiptapNode {
       return { type: N.math, attrs: { latex: block.latex } };
     case "toc":
       return { type: N.toc };
+    case "quiz":
+      return { type: N.quiz, attrs: { quizId: block.quizId } };
+    case "lab":
+      return { type: N.lab, attrs: { assignmentId: block.assignmentId } };
   }
 }
 

@@ -252,3 +252,23 @@ test("a Notion paste survives the editor unchanged", () => {
   );
   assert.deepEqual(toDoc(fromDoc(doc)), doc);
 });
+
+test("tiptap round trip keeps quiz and lab blocks", () => {
+  const doc: LessonNoteDoc = {
+    schemaVersion: 1,
+    blocks: [
+      { type: "quiz", quizId: "6f1c2a0e-3b4d-4c5e-9f60-718293a4b5c6" },
+      {
+        type: "toggle",
+        summary: [],
+        open: false,
+        children: [
+          { type: "lab", assignmentId: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" },
+        ],
+      },
+    ],
+  };
+  const back = toDoc(JSON.parse(JSON.stringify(fromDoc(doc))) as TiptapNode);
+  assert.deepEqual(back, doc);
+  assert.equal(lessonNoteDocSchema.safeParse(back).success, true);
+});
