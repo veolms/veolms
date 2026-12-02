@@ -132,11 +132,16 @@ export function CourseCardThumbnail({
       {/* Gone once the image is in: a pulsing layer under it would stay a
           compositor layer for nothing. */}
       {loaded || failed ? null : (
-        <div
-          className={`absolute inset-0 ${courseCardShimmerClass}`}
-          aria-hidden="true"
-          data-course-card-thumbnail-shimmer
-        />
+        // Off screen it does not pulse either: an image far down the page is
+        // not asked for until it comes near, and its shimmer would go on
+        // meanwhile, a layer for each card of the page.
+        <div className="absolute inset-0 [content-visibility:auto]">
+          <div
+            className={`absolute inset-0 ${courseCardShimmerClass}`}
+            aria-hidden="true"
+            data-course-card-thumbnail-shimmer
+          />
+        </div>
       )}
       {/* A waiting image has no source yet, only the attributes the inline
           script reads (see courseThumbnailMemory), and stays hidden: Chrome

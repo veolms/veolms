@@ -181,57 +181,55 @@ export function presentCurriculum({
   const contentsByLesson = contents
     ? Map.groupBy(contents, (row) => row.lesson_id)
     : null;
+  const lessonsBySection = Map.groupBy(lessons, (row) => row.section_id);
+  const resourcesByLesson = Map.groupBy(resources, (row) => row.lesson_id);
   return sections.map((section) => ({
     id: section.id,
     title: section.title,
     position: section.position,
-    lessons: lessons
-      .filter((lesson) => lesson.section_id === section.id)
-      .map((lesson) => ({
-        id: lesson.id,
-        title: lesson.title,
-        description:
-          omitLessonDescriptions || withheldDescriptionLessonIds?.has(lesson.id)
-            ? null
-            : lesson.description,
-        contentType: lesson.content_type,
-        contentMediaId: lesson.content_media_id,
-        durationSeconds: getLessonDurationSeconds(lesson, mediaById),
-        position: lesson.position,
-        isPreview: lesson.is_preview,
-        isPublished: lesson.is_published,
-        hasNotes: lessonIdsWithNotes?.has(lesson.id) ?? false,
-        resources: resources
-          .filter((resource) => resource.lesson_id === lesson.id)
-          .map((resource) => {
-            const media =
-              omitResourceMedia || withheldResourceIds?.has(resource.id)
-                ? undefined
-                : mediaById.get(resource.media_asset_id);
-            return {
-              id: resource.id,
-              mediaAssetId: resource.media_asset_id,
-              title: resource.title,
-              mediaAsset: media
-                ? {
-                    originalFilename: media.original_filename,
-                    mimeType: media.mime_type,
-                    sizeBytes: Number(media.size_bytes),
-                    status: media.status,
-                  }
-                : undefined,
-            };
-          }),
-        ...(contentsByLesson
-          ? {
-              contents: presentLessonContents(
-                lesson,
-                contentsByLesson.get(lesson.id) ?? [],
-                mediaById,
-              ),
-            }
-          : {}),
-      })),
+    lessons: (lessonsBySection.get(section.id) ?? []).map((lesson) => ({
+      id: lesson.id,
+      title: lesson.title,
+      description:
+        omitLessonDescriptions || withheldDescriptionLessonIds?.has(lesson.id)
+          ? null
+          : lesson.description,
+      contentType: lesson.content_type,
+      contentMediaId: lesson.content_media_id,
+      durationSeconds: getLessonDurationSeconds(lesson, mediaById),
+      position: lesson.position,
+      isPreview: lesson.is_preview,
+      isPublished: lesson.is_published,
+      hasNotes: lessonIdsWithNotes?.has(lesson.id) ?? false,
+      resources: (resourcesByLesson.get(lesson.id) ?? []).map((resource) => {
+        const media =
+          omitResourceMedia || withheldResourceIds?.has(resource.id)
+            ? undefined
+            : mediaById.get(resource.media_asset_id);
+        return {
+          id: resource.id,
+          mediaAssetId: resource.media_asset_id,
+          title: resource.title,
+          mediaAsset: media
+            ? {
+                originalFilename: media.original_filename,
+                mimeType: media.mime_type,
+                sizeBytes: Number(media.size_bytes),
+                status: media.status,
+              }
+            : undefined,
+        };
+      }),
+      ...(contentsByLesson
+        ? {
+            contents: presentLessonContents(
+              lesson,
+              contentsByLesson.get(lesson.id) ?? [],
+              mediaById,
+            ),
+          }
+        : {}),
+    })),
   }));
 }
 

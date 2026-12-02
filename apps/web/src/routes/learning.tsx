@@ -168,7 +168,6 @@ export default function LearningRoute() {
   const outletContext = useOutletContext<AcademyOutletContext>() ?? {};
   const {
     mobileBottomNavigation = false,
-    mobileBottomNavigationHidden = false,
     navigateTo = (dest: any) =>
       navigate(typeof dest === "string" ? dest : dest.path),
     onLearningPlayerMinimizeGestureChange,
@@ -500,7 +499,6 @@ export default function LearningRoute() {
         lessonId={lessonId}
         initialLessonView={requestedLessonView ?? "video"}
         mobileBottomNavigation={mobileBottomNavigation}
-        mobileBottomNavigationHidden={mobileBottomNavigationHidden}
         onSelectLesson={selectLesson}
         onOpenCourseOverview={openCourseOverview}
         onOpenEditor={navigateTo}

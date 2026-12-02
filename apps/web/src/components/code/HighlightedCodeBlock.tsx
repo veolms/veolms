@@ -4,9 +4,10 @@ import type {
   DynamicImportLanguageRegistration,
   HighlighterCore,
 } from "@shikijs/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { whenNear } from "../../lib/whenNear";
 import { detectLanguage, languageLabel } from "./detectLanguage";
 
 /**
@@ -49,6 +50,7 @@ export function HighlightedCodeBlock({
   const theme = useResolvedCodeTheme();
   const [tokens, setTokens] = useState<HighlightedToken[][] | null>(null);
   const [copied, setCopied] = useState(false);
+  const frameRef = useRef<HTMLDivElement>(null);
   // A block without a language name is coloured by what it looks like.
   const detected = useMemo(
     () => (language ? undefined : detectLanguage(code)),
@@ -66,11 +68,24 @@ export function HighlightedCodeBlock({
       return undefined;
     }
 
-    void highlightCode(code, resolvedLanguage, theme).then((nextTokens) => {
-      if (active) setTokens(nextTokens);
-    });
+    const colour = () =>
+      void highlightCode(code, resolvedLanguage, theme).then((nextTokens) => {
+        if (active) setTokens(nextTokens);
+      });
+    const known = tokenCache.get(tokenKey(code, resolvedLanguage, theme));
+    if (known) {
+      setTokens(known);
+      return undefined;
+    }
+    // As it comes near the screen: colouring every block of a long chat at
+    // once held the page for seconds on a phone. Uncoloured it is as tall
+    // and as wide.
+    const stopWaiting = frameRef.current
+      ? whenNear(frameRef.current, colour)
+      : (colour(), undefined);
     return () => {
       active = false;
+      stopWaiting?.();
     };
   }, [code, resolvedLanguage, theme]);
 
@@ -81,7 +96,7 @@ export function HighlightedCodeBlock({
   };
 
   return (
-    <div className={cn(CODE_BLOCK_FRAME_CLASS, className)}>
+    <div ref={frameRef} className={cn(CODE_BLOCK_FRAME_CLASS, className)}>
       <div className={CODE_BLOCK_HEADER_CLASS}>
         <span className={CODE_BLOCK_LABEL_CLASS}>{label}</span>
         <button
@@ -199,6 +214,11 @@ function resolveLanguage(language?: string) {
 }
 
 const tokenCache = new Map<string, HighlightedToken[][]>();
+const tokenKey = (
+  code: string,
+  language: DiscussionShikiLanguage,
+  theme: string,
+) => `${theme}\0${language}\0${code}`;
 const languageLoads = new Map<DiscussionShikiLanguage, Promise<void>>();
 let highlighterPromise: Promise<HighlighterCore> | null = null;
 
@@ -207,7 +227,7 @@ async function highlightCode(
   language: DiscussionShikiLanguage,
   theme: string,
 ) {
-  const key = `${theme}\0${language}\0${code}`;
+  const key = tokenKey(code, language, theme);
   const cached = tokenCache.get(key);
   if (cached) return cached;
   try {

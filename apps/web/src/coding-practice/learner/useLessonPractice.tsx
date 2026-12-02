@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
 import { XIcon as X } from "@phosphor-icons/react/X";
+import { scheduleWarmUp } from "../../lib/scheduleWarmUp";
+import { useAuthStore } from "../../store/auth.store";
 import {
   prefetchCodingPractice,
   useCoursePractice,
@@ -19,15 +21,12 @@ function practiceInAddress(): string | null {
   return new URLSearchParams(window.location.search).get("practice");
 }
 
-/** Runs `work` once the page is idle (soon, where idle callbacks are missing). */
-function whenIdle(work: () => void): () => void {
-  if (typeof window.requestIdleCallback === "function") {
-    const handle = window.requestIdleCallback(work, { timeout: 3_000 });
-    return () => window.cancelIdleCallback(handle);
-  }
-  const timer = window.setTimeout(work, 1_500);
-  return () => window.clearTimeout(timer);
-}
+/**
+ * Runs `work` once the page is idle and the lesson's video has started; not
+ * on a slow or data-saving connection (the code editor alone is some
+ * 170 KB, and most learners open no question).
+ */
+const whenIdle = (work: () => void) => scheduleWarmUp(work, 3_000);
 
 /** The current lecture's questions fetched ahead, at most this many. */
 const PREFETCH_PER_LECTURE = 3;
@@ -131,7 +130,9 @@ export function useLessonPractice({
   lessonUuidOf: (lessonNumber: number) => string | undefined;
   lessonTitleOf: (lessonNumber: number) => string;
 }) {
-  const practice = useCoursePractice(courseId);
+  // A visitor has no practice; asked for it, the server refuses them.
+  const signedIn = useAuthStore((state) => Boolean(state.user));
+  const practice = useCoursePractice(courseId, { enabled: signedIn });
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();

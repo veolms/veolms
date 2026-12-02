@@ -23,10 +23,48 @@ const POPUP_LOCAL_PROPERTIES = [
   "--stack-peek-offset",
   "--stack-height",
 ];
+/**
+ * Base UI's own, as its DrawerPopup registers them when the first drawer
+ * opens. Registering a property has the whole page restyled, in the middle
+ * of that opening (a fifth of it, measured on a lesson page); done here, it
+ * goes with the restyle of the app's start. Once registered, Base UI's own
+ * registration does nothing.
+ */
+const BASE_UI_PROPERTIES: PropertyDefinition[] = [
+  "--drawer-swipe-movement-x",
+  "--drawer-swipe-movement-y",
+  "--drawer-snap-point-offset",
+].map((name) => ({
+  name,
+  syntax: "<length>",
+  inherits: false,
+  initialValue: "0px",
+}));
+BASE_UI_PROPERTIES.push(
+  {
+    name: "--drawer-swipe-progress",
+    syntax: "<number>",
+    inherits: false,
+    initialValue: "0",
+  },
+  {
+    name: "--drawer-swipe-strength",
+    syntax: "<number>",
+    inherits: false,
+    initialValue: "1",
+  },
+);
 if (typeof CSS !== "undefined" && "registerProperty" in CSS) {
-  for (const name of POPUP_LOCAL_PROPERTIES) {
+  for (const property of [
+    ...POPUP_LOCAL_PROPERTIES.map((name) => ({
+      name,
+      syntax: "*",
+      inherits: false,
+    })),
+    ...BASE_UI_PROPERTIES,
+  ]) {
     try {
-      CSS.registerProperty({ name, syntax: "*", inherits: false });
+      CSS.registerProperty(property);
     } catch {
       // Already registered (a hot reload re-runs this module).
     }
