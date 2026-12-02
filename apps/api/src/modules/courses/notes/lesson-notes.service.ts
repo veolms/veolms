@@ -25,6 +25,7 @@ import {
 import type { Kysely } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
+import { getAcademyId } from "../../auth/index.ts";
 import {
   listNoteLabs,
   noteLabDetails,
@@ -252,6 +253,18 @@ export function createLessonNotesService({
     });
   }
 
+  async function requireAcademyId() {
+    const id = await getAcademyId(database);
+    if (!id) {
+      throw new AppError(
+        503,
+        "ACADEMY_NOT_CONFIGURED",
+        "The academy is not configured.",
+      );
+    }
+    return id;
+  }
+
   /**
    * Every quiz and lab the note links to must be usable now, and linked
    * once. One issue per broken block, at the block's path.
@@ -329,7 +342,7 @@ export function createLessonNotesService({
   ): Promise<NoteLinkOptions> {
     await ownedLesson(courseId, lessonId, userId, userRoles);
     return {
-      quizzes: await listNoteQuizOptions(database),
+      quizzes: await listNoteQuizOptions(database, await requireAcademyId()),
       labs: await listNoteLabs(database, lessonId, userId),
     };
   }
@@ -363,6 +376,7 @@ export function createLessonNotesService({
       quizzes: await noteQuizLinks(
         database,
         { id: userId, roles: userRoles ?? [] },
+        await requireAcademyId(),
         ids.quizIds,
       ),
       labs,

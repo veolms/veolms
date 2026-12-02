@@ -766,4 +766,176 @@ await test("a learner gets 403 on link-options and links", async () => {
   failsWith(await learner.get(`${notesPath(course)}/links`), 403);
 });
 
+// ---- Fix round 1: builder access and the usable-quiz query ----
+
+/** A team member whose custom role holds just `permissionKeys`, on a course they created. */
+async function teamEditorWith(permissionKeys: string[], label: string) {
+  const account = await signedUpLearner(flow, label);
+  const roleId = crypto.randomUUID();
+  await flow.database
+    .insertInto("roles")
+    .values({ id: roleId, name: `${label}_${Date.now()}` })
+    .execute();
+  for (const key of permissionKeys) {
+    const permission = await flow.database
+      .selectFrom("permissions")
+      .select("id")
+      .where("permission_key", "=", key)
+      .executeTakeFirstOrThrow();
+    await flow.database
+      .insertInto("role_permissions")
+      .values({
+        role_id: roleId,
+        permission_id: permission.id,
+        effect: "allow",
+      })
+      .execute();
+  }
+  await flow.database
+    .insertInto("user_roles")
+    .values({ user_id: account.userId, role_id: roleId })
+    .execute();
+  const client = flow.visitor();
+  ok(await client.signIn(account.learner.email));
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: account.userId })
+    .where("id", "=", course.id)
+    .execute();
+  return { client, course };
+}
+
+await test("a read-only quiz role cannot open another's quiz in the builder; a quiz manager can", async () => {
+  const { quiz } = await noteQuiz("Someone else's quiz");
+  const readOnly = await teamEditorWith(
+    ["lesson.content.update", "quiz.read"],
+    "quizreadonly",
+  );
+  const manager = await teamEditorWith(
+    ["lesson.content.update", "quiz.read", "quiz.questions.manage"],
+    "quizmanager",
+  );
+  const query = `quizIds=${quiz.id}`;
+  const asReadOnly = ok(
+    await readOnly.client.get<Links>(
+      `${notesPath(readOnly.course)}/links?${query}`,
+    ),
+  );
+  assert.equal(asReadOnly.quizzes[0]!.title, "Someone else's quiz");
+  assert.equal(asReadOnly.quizzes[0]!.canOpenInBuilder, false);
+  const asManager = ok(
+    await manager.client.get<Links>(
+      `${notesPath(manager.course)}/links?${query}`,
+    ),
+  );
+  assert.equal(asManager.quizzes[0]!.canOpenInBuilder, true);
+});
+
+await test("link-options lists exactly the usable quizzes of this academy", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }, {}] });
+  const usable = (await noteQuiz("Usable first")).quiz;
+  // All newer than the usable one.
+  const graded = await gradedQuiz(course);
+  const shortAnswer = (await shortAnswerQuiz()).quiz;
+  const sixQuestions = ok(
+    await admin.post<Quiz>("/v1/quizzes/complete", {
+      title: "Six questions",
+      questions: Array.from({ length: 6 }, (_, index) => ({
+        questionType: "true_false",
+        prompt: `Statement ${index}`,
+        points: 1,
+        options: [
+          { text: "True", isCorrect: true },
+          { text: "False", isCorrect: false },
+        ],
+      })),
+    }),
+    201,
+  );
+  await publishQuiz(sixQuestions.id);
+  const unpublished = ok(
+    await admin.post<Quiz>("/v1/quizzes/complete", {
+      title: "Still a draft",
+      questions: [
+        {
+          questionType: "true_false",
+          prompt: "Draft?",
+          points: 1,
+          options: [
+            { text: "True", isCorrect: true },
+            { text: "False", isCorrect: false },
+          ],
+        },
+      ],
+    }),
+    201,
+  );
+  const foreign = (await noteQuiz("Another academy's quiz")).quiz;
+  const otherAcademyId = crypto.randomUUID();
+  await flow.database
+    .insertInto("academy")
+    .values({
+      id: otherAcademyId,
+      name: "Another Academy",
+      logo_url: null,
+      custom_domain: null,
+      setup_completed: true,
+    })
+    .execute();
+  const originalAcademy = (
+    await flow.database
+      .selectFrom("quizzes")
+      .select("academy_id")
+      .where("id", "=", foreign.id)
+      .executeTakeFirstOrThrow()
+  ).academy_id;
+  await flow.database
+    .updateTable("quizzes")
+    .set({ academy_id: otherAcademyId })
+    .where("id", "=", foreign.id)
+    .execute();
+  try {
+    const options = ok(
+      await admin.get<LinkOptions>(`${notesPath(course)}/link-options`),
+    );
+    const ids = options.quizzes.map((row) => row.quizId);
+    assert.ok(ids.includes(usable.id), "the usable quiz is offered");
+    for (const hidden of [
+      graded.id,
+      shortAnswer.id,
+      sixQuestions.id,
+      unpublished.id,
+      foreign.id,
+    ]) {
+      assert.ok(!ids.includes(hidden), `${hidden} is not offered`);
+    }
+    // What is offered agrees with what links calls a problem.
+    const links = ok(
+      await admin.get<Links>(
+        `${notesPath(course)}/links?quizIds=${[...ids.slice(0, 10), foreign.id]
+          .slice(0, 10)
+          .join(",")}`,
+      ),
+    );
+    for (const link of links.quizzes) {
+      if (link.quizId === foreign.id) {
+        assert.equal(link.problem, "deleted", "a foreign quiz is missing");
+      } else {
+        assert.equal(link.problem, null);
+      }
+    }
+  } finally {
+    await flow.database
+      .updateTable("quizzes")
+      .set({ academy_id: originalAcademy })
+      .where("id", "=", foreign.id)
+      .execute();
+    await flow.database
+      .deleteFrom("academy")
+      .where("id", "=", otherAcademyId)
+      .execute();
+  }
+});
+
 await flow.close();

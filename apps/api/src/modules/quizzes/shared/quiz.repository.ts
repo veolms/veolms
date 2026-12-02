@@ -1131,14 +1131,74 @@ export async function listOverdueAttempts(
     .execute();
 }
 
-/** Published, live quizzes of the instance, newest first; for the notes picker. */
-export async function listPublishedQuizTitles(database: DatabaseExecutor) {
+/**
+ * The quizzes a note can use, in one query: the academy's live, published
+ * quizzes with a published version, no assignment, no short-answer question
+ * and at most `maxQuestions` questions in that version. Newest first. Must
+ * agree with `noteQuizProblem`.
+ */
+export async function listNoteUsableQuizzes(
+  database: DatabaseExecutor,
+  academyId: string,
+  maxQuestions: number,
+  limit: number,
+) {
   return await database
-    .selectFrom("quizzes")
-    .select(["id", "title"])
-    .where("deleted_at", "is", null)
-    .where("status", "=", "published")
-    .orderBy("updated_at", "desc")
-    .limit(200)
+    .selectFrom("quizzes as q")
+    .innerJoin("quiz_versions as v", (join) =>
+      join.onRef("v.quiz_id", "=", "q.id").on("v.published_at", "is not", null),
+    )
+    .where((eb) =>
+      eb(
+        "v.version_number",
+        "=",
+        eb
+          .selectFrom("quiz_versions as pv")
+          .select((inner) => inner.fn.max("pv.version_number").as("latest"))
+          .whereRef("pv.quiz_id", "=", "q.id")
+          .where("pv.published_at", "is not", null),
+      ),
+    )
+    .select((eb) => [
+      "q.id",
+      "q.title",
+      "q.creator_id",
+      eb
+        .selectFrom("quiz_questions as qq")
+        .select(({ fn }) => fn.countAll<string>().as("count"))
+        .whereRef("qq.quiz_version_id", "=", "v.id")
+        .where("qq.deleted_at", "is", null)
+        .as("question_count"),
+    ])
+    .where("q.academy_id", "=", academyId)
+    .where("q.deleted_at", "is", null)
+    .where("q.status", "=", "published")
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("quiz_assignments as qa")
+            .select("qa.id")
+            .whereRef("qa.quiz_id", "=", "q.id"),
+        ),
+      ),
+    )
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("quiz_questions as sq")
+            .select("sq.id")
+            .whereRef("sq.quiz_version_id", "=", "v.id")
+            .where("sq.deleted_at", "is", null)
+            .where("sq.question_type", "=", "short_answer"),
+        ),
+      ),
+    )
+    .where(
+      sql<boolean>`(select count(*) from quiz_questions cq where cq.quiz_version_id = v.id and cq.deleted_at is null) <= ${maxQuestions}`,
+    )
+    .orderBy("q.updated_at", "desc")
+    .limit(limit)
     .execute();
 }

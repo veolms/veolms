@@ -9,7 +9,7 @@ import { httpError } from "../../../lib/errors.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import { noteQuestionVerdict } from "./note-quiz.verdict.ts";
 
-const MAX_NOTE_QUIZ_QUESTIONS = 5;
+export const MAX_NOTE_QUIZ_QUESTIONS = 5;
 
 /** Why a quiz cannot sit in a note, or null when it can. */
 export async function noteQuizProblem(
