@@ -201,13 +201,24 @@ export function QuizAttemptPanel({
     (attemptErrorCode === "ATTEMPT_EXPIRED" ||
       attemptErrorCode === "ATTEMPT_NOT_ACTIVE" ||
       (attempt !== undefined && attempt.status !== "in_progress"));
-  const closedResultQuery = useQuizResult(attemptClosed ? attemptId : null);
-  const shownResult =
-    result ?? (attemptClosed ? (closedResultQuery.data ?? null) : null);
+  // A submit whose written answers the AI is still scoring: its result is
+  // read again until it has a score.
+  const checkingId = result?.beingChecked ? result.attemptId : null;
+  const closedResultQuery = useQuizResult(
+    attemptClosed ? attemptId : checkingId,
+  );
+  const polledResult =
+    checkingId && closedResultQuery.data?.attemptId !== checkingId
+      ? undefined
+      : closedResultQuery.data;
+  const shownResult = checkingId
+    ? (polledResult ?? result)
+    : (result ?? (attemptClosed ? (polledResult ?? null) : null));
 
   // An attempt the server graded by itself (time ran out with a passing
-  // score) never went through the submit below, so report the pass here.
-  const closedResult = attemptClosed ? closedResultQuery.data : undefined;
+  // score, or the AI finished scoring after the submit) never went through
+  // the submit below, so report the pass here.
+  const closedResult = attemptClosed || checkingId ? polledResult : undefined;
   const reportedPassRef = useRef<string | null>(null);
   useEffect(() => {
     if (!closedResult?.passed) return;
@@ -417,7 +428,11 @@ export function QuizAttemptPanel({
         lessonBadge={lessonBadge}
         onBackToVideo={onBackToVideo}
         onContinueCourse={onContinueCourse}
-        onRetry={shownResult.attemptNumber < maxAttempts ? retry : undefined}
+        onRetry={
+          shownResult.attemptNumber < maxAttempts && !shownResult.beingChecked
+            ? retry
+            : undefined
+        }
       />
     );
   }

@@ -8,6 +8,7 @@ import {
   type QuizResult,
 } from "@veolms/contracts";
 import { Button } from "../../components/Button";
+import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { ImportanceStars } from "../ImportancePicker";
 import {
   CategoryChip,
@@ -15,6 +16,7 @@ import {
   categoryRank,
 } from "../QuestionCategory";
 import { formatMarksOutOf } from "../quizMarks";
+import { WRITTEN_BY_AI_NOTE, WRITTEN_GRADE_LABEL } from "../writtenGrade";
 import { QuizFormattedText } from "./QuizFormattedText";
 import { QuizScoreRing } from "./QuizScoreRing";
 import {
@@ -83,19 +85,25 @@ export function QuizResultView({
   onRetry,
 }: QuizResultViewProps) {
   const expired = result.status === "expired";
-  const tone = result.passed ? "positive" : "negative";
-  const headline = result.passed
-    ? "You passed"
-    : onRetry
-      ? "Not passed yet"
-      : "Not passed";
-  const summary = expired
-    ? "The time limit was reached before any answers were saved."
+  // The AI is still scoring the written answers: no score yet.
+  const checking = result.beingChecked === true;
+  const tone = checking ? "neutral" : result.passed ? "positive" : "negative";
+  const headline = checking
+    ? "Checking your answers"
     : result.passed
-      ? "Nicely done. This lesson's quiz is complete."
+      ? "You passed"
       : onRetry
-        ? "You can go over the lesson and take another attempt."
-        : "You have used every attempt for this quiz.";
+        ? "Not passed yet"
+        : "Not passed";
+  const summary = checking
+    ? "Your written answers are being scored. This page updates by itself in a few seconds."
+    : expired
+      ? "The time limit was reached before any answers were saved."
+      : result.passed
+        ? "Nicely done. This lesson's quiz is complete."
+        : onRetry
+          ? "You can go over the lesson and take another attempt."
+          : "You have used every attempt for this quiz.";
   const answers =
     result.feedbackMode !== "never" && result.answers?.length
       ? result.answers
@@ -126,6 +134,11 @@ export function QuizResultView({
   // The step that moves the learner forward gets the filled button: on to
   // the next lesson once passed, another attempt while one is left.
   const continueIsPrimary = result.passed || !onRetry;
+  const scoredByAi = Boolean(
+    answers?.some((answer) => answer.writtenGrade?.source === "ai") ||
+    (checking &&
+      answers?.some((answer) => typeof answer.textResponse === "string")),
+  );
 
   return (
     <QuizStage label="Quiz result">
@@ -137,6 +150,11 @@ export function QuizResultView({
             <p className={QUIZ_EYEBROW}>
               {expired ? "Time ran out" : "Quiz completed"}
             </p>
+            {checking ? (
+              <span className="mt-2 inline-flex text-(--muted)" aria-hidden>
+                <LoadingSpinnerIcon size={18} />
+              </span>
+            ) : null}
             <h1
               className={`mt-1.5 text-2xl font-bold tracking-tight sm:text-[1.75rem] ${quizToneText(tone)}`}
             >
@@ -148,7 +166,11 @@ export function QuizResultView({
             <dl className="mt-4 grid grid-cols-2 gap-2.5 text-left sm:max-w-sm">
               <QuizStat
                 label="Marks"
-                value={formatMarksOutOf(result.score, result.maxScore)}
+                value={
+                  checking
+                    ? "Being checked"
+                    : formatMarksOutOf(result.score, result.maxScore)
+                }
               />
               <QuizStat
                 label="Attempt"
@@ -241,6 +263,11 @@ export function QuizResultView({
             </div>
             {/* Always there, and only its words change, so a screen reader
                 announces it. The filters above stay, to widen the list. */}
+            {scoredByAi ? (
+              <p className="mt-2 text-xs text-(--muted)">
+                {WRITTEN_BY_AI_NOTE}
+              </p>
+            ) : null}
             <p
               role="status"
               className="mt-3.5 text-sm text-(--text-secondary) empty:sr-only"
@@ -253,9 +280,20 @@ export function QuizResultView({
               {shownRows.map(({ answer, number }) => {
                 const answerTone = answer.isCorrect ? "positive" : "negative";
                 // Blank or too short: said in words, in a quiet colour, so it
-                // does not read as a wrong answer.
+                // does not read as a wrong answer. A written answer the AI
+                // is still scoring is said the same quiet way.
+                const awaiting =
+                  checking &&
+                  typeof answer.textResponse === "string" &&
+                  !answer.writtenGrade &&
+                  !answer.incompleteReason;
                 const incompleteLabel = answer.incompleteReason
                   ? INCOMPLETE_LABEL[answer.incompleteReason]
+                  : awaiting
+                    ? "Being checked"
+                    : null;
+                const gradeLabel = answer.writtenGrade
+                  ? WRITTEN_GRADE_LABEL[answer.writtenGrade.label]
                   : null;
                 const given =
                   answer.textResponse !== undefined &&
@@ -294,16 +332,24 @@ export function QuizResultView({
                           <p
                             className={`text-xs font-bold tabular-nums ${incompleteLabel ? "text-(--muted)" : quizToneText(answerTone)}`}
                           >
-                            {incompleteLabel ? (
-                              <>{incompleteLabel} · </>
+                            {awaiting ? (
+                              incompleteLabel
                             ) : (
-                              <span className="sr-only">
-                                {answer.isCorrect ? "Correct" : "Incorrect"}
-                                ,{" "}
-                              </span>
+                              <>
+                                {incompleteLabel ? (
+                                  <>{incompleteLabel} · </>
+                                ) : gradeLabel ? (
+                                  <>{gradeLabel} · </>
+                                ) : (
+                                  <span className="sr-only">
+                                    {answer.isCorrect ? "Correct" : "Incorrect"}
+                                    ,{" "}
+                                  </span>
+                                )}
+                                {answer.pointsAwarded} pt
+                                {answer.pointsAwarded === 1 ? "" : "s"}
+                              </>
                             )}
-                            {answer.pointsAwarded} pt
-                            {answer.pointsAwarded === 1 ? "" : "s"}
                           </p>
                           <ImportanceStars value={answer.importance} />
                           <CategoryChip category={answer.category} />
@@ -330,6 +376,16 @@ export function QuizResultView({
                             </dt>
                             <dd className="min-w-0 wrap-break-word text-(--text-secondary)">
                               {answer.correctOptionTexts.join(" or ")}
+                            </dd>
+                          </div>
+                        ) : null}
+                        {answer.writtenGrade?.feedback ? (
+                          <div className="flex gap-1.5">
+                            <dt className="shrink-0 font-semibold text-(--muted)">
+                              Feedback
+                            </dt>
+                            <dd className="min-w-0 wrap-break-word text-(--text-secondary)">
+                              {answer.writtenGrade.feedback}
                             </dd>
                           </div>
                         ) : null}
