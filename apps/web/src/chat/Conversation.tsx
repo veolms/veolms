@@ -1022,10 +1022,6 @@ export function Conversation({
         className="relative flex min-h-0 flex-1 flex-col [background:var(--chat-wall,var(--chat-bg))]"
       >
         <div className="chat-wallpaper" aria-hidden="true" />
-        <div
-          ref={setMediaSlot}
-          className="pointer-events-none absolute inset-0 z-10"
-        />
         {isAssistantRoom &&
         thread.data &&
         thread.data.messages.length === 0 &&
@@ -1132,6 +1128,13 @@ export function Conversation({
           mediaSlot={mediaSlot}
         />
       )}
+
+      {/* The send-media screen covers the whole chat, header and message
+          box included; files dropped on it still land above it. */}
+      <div
+        ref={setMediaSlot}
+        className="pointer-events-none absolute inset-0 z-35"
+      />
 
       {dialog?.kind === "mute" ? (
         <MuteChatDialog
