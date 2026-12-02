@@ -24,6 +24,7 @@ import { cn } from "../../lib/utils";
 import {
   Panel,
   PanelDivider,
+  PanelGroup,
   PanelRow,
   PanelSlider,
   ToolButton,
@@ -78,25 +79,27 @@ export function CropPanel({
   return (
     <Panel label="Crop and rotate">
       <PanelRow>
-        <ToolButton
-          label="Rotate left"
-          onClick={() => setFrame(rotateFrame(source, frame, -1))}
-        >
-          <ArrowCounterClockwise size={20} />
-        </ToolButton>
-        <ToolButton
-          label="Rotate right"
-          onClick={() => setFrame(rotateFrame(source, frame, 1))}
-        >
-          <ArrowClockwise size={20} />
-        </ToolButton>
-        <ToolButton
-          label="Flip"
-          pressed={frame.flip}
-          onClick={() => setFrame(flipFrame(source, frame))}
-        >
-          <FlipHorizontal size={20} />
-        </ToolButton>
+        <PanelGroup>
+          <ToolButton
+            label="Rotate left"
+            onClick={() => setFrame(rotateFrame(source, frame, -1))}
+          >
+            <ArrowCounterClockwise size={20} />
+          </ToolButton>
+          <ToolButton
+            label="Rotate right"
+            onClick={() => setFrame(rotateFrame(source, frame, 1))}
+          >
+            <ArrowClockwise size={20} />
+          </ToolButton>
+          <ToolButton
+            label="Flip"
+            pressed={frame.flip}
+            onClick={() => setFrame(flipFrame(source, frame))}
+          >
+            <FlipHorizontal size={20} />
+          </ToolButton>
+        </PanelGroup>
         <PanelDivider />
         <button
           type="button"

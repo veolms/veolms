@@ -11,9 +11,29 @@ import { COLOURS, SIZE_NAMES } from "./editorTools";
 
 /**
  * How much room there is. Low: a phone on its side, or with its keyboard up
- * (then narrow too): panels take as few rows as they can.
+ * (then narrow too): panels take as few rows as they can. Narrow: a phone;
+ * tight: a small one (under 350 px), where buttons are a size smaller still.
  */
-export const EditorRoom = createContext({ low: false, narrow: false });
+export const EditorRoom = createContext({
+  low: false,
+  narrow: false,
+  tight: false,
+});
+
+/** A tool button's size for the room there is. */
+export function useButtonSize(): string | false {
+  const { narrow, tight } = useContext(EditorRoom);
+  return tight ? "size-8" : narrow && "size-9";
+}
+
+/**
+ * No scrollbar on a row that scrolls sideways. Important (`!`), because the
+ * app's own scrollbar style (styles/global/scrollbars.css) is outside
+ * Tailwind's layers and so beats any class that is not: without it, phones
+ * drew a bar under every row of the editor.
+ */
+export const hideScrollbar =
+  "[scrollbar-width:none]! [&::-webkit-scrollbar]:hidden!";
 
 /** A round tool button; `pressed` ones are on. */
 export function ToolButton({
@@ -33,6 +53,7 @@ export function ToolButton({
   children: ReactNode;
 }) {
   const mac = useShortcutPlatform() === "mac";
+  const size = useButtonSize();
   return (
     <button
       type="button"
@@ -49,6 +70,8 @@ export function ToolButton({
       onClick={onClick}
       className={cn(
         chatIconButton,
+        // A little smaller on a phone, so a panel's row fits its width.
+        size,
         "disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-(--muted)",
         pressed &&
           "bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-(--accent-ink) hover:bg-[color-mix(in_srgb,var(--accent)_26%,transparent)] hover:text-(--accent-ink)",
@@ -59,7 +82,7 @@ export function ToolButton({
   );
 }
 
-/** A panel under the picture: rows in the middle, scrolling when narrow. */
+/** A panel under the picture: rows in the middle, as many as it needs. */
 export function Panel({
   label,
   children,
@@ -89,29 +112,69 @@ export function Panel({
   );
 }
 
-/** One row of a panel; too wide for the screen, it scrolls sideways. */
+/**
+ * One row of a panel, made of groups (PanelGroup). Too wide for the screen,
+ * its groups go onto a second line, whole: nothing scrolls out of sight.
+ * `scroll`: a strip of pictures (the filters) that slides sideways instead.
+ */
 export function PanelRow({
   children,
   className,
+  scroll = false,
 }: {
   children: ReactNode;
   className?: string;
+  scroll?: boolean;
 }) {
-  return (
-    <div className="flex w-full max-w-full justify-center">
-      <div
-        className={cn(
-          "flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-          className,
-        )}
-      >
-        {children}
+  const { narrow } = useContext(EditorRoom);
+  if (scroll) {
+    return (
+      <div className="flex w-full max-w-full justify-center">
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain",
+            hideScrollbar,
+            className,
+          )}
+        >
+          {children}
+        </div>
       </div>
+    );
+  }
+  return (
+    <div
+      className={cn(
+        "flex w-full max-w-full flex-wrap items-center justify-center gap-y-1",
+        narrow ? "gap-x-3" : "gap-x-0",
+        className,
+      )}
+    >
+      {children}
     </div>
   );
 }
 
+/** Buttons that belong together: kept on one line where they fit. */
+export function PanelGroup({ children }: { children: ReactNode }) {
+  const { narrow } = useContext(EditorRoom);
+  return (
+    <div
+      className={cn(
+        "flex max-w-full flex-wrap items-center justify-center",
+        // Nine shapes in a row on a 360 px phone: their circles touch.
+        narrow ? "gap-0" : "gap-0.5",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** A line between groups; on a phone the room between them is enough. */
 export function PanelDivider() {
+  const { narrow } = useContext(EditorRoom);
+  if (narrow) return null;
   return (
     <span
       aria-hidden="true"
@@ -186,8 +249,9 @@ export function ColourRow({
   onEnd?: () => void;
 }) {
   const own = !COLOURS.some((colour) => colour.value === value);
+  // Eleven circles share the width: smaller on a narrow phone, never cut off.
   return (
-    <PanelRow className="gap-2 px-1 py-1">
+    <div className="flex w-full max-w-sm items-center justify-center gap-1.5 px-0.5 py-1 sm:gap-2">
       {COLOURS.map((colour) => (
         <button
           key={colour.value}
@@ -199,7 +263,7 @@ export function ColourRow({
             onEnd?.();
           }}
           className={cn(
-            "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-solid border-(--chat-line-strong) p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)",
+            "flex aspect-square max-w-7 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-full border border-solid border-(--chat-line-strong) p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)",
             value === colour.value &&
               "outline-2 outline-offset-2 outline-(--accent) outline-solid",
           )}
@@ -223,7 +287,7 @@ export function ColourRow({
       <label
         title="Your own colour"
         className={cn(
-          "relative flex size-7 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-solid border-(--chat-line-strong) text-white focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--accent)",
+          "relative flex aspect-square max-w-7 min-w-0 flex-1 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-solid border-(--chat-line-strong) text-white focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--accent)",
           own && "outline-2 outline-offset-2 outline-(--accent) outline-solid",
         )}
         style={{
@@ -247,7 +311,7 @@ export function ColourRow({
           className="absolute inset-0 size-full cursor-pointer opacity-0"
         />
       </label>
-    </PanelRow>
+    </div>
   );
 }
 

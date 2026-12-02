@@ -31,6 +31,8 @@ const ONE_ROW_WIDTH = 700;
 const LOW_HEIGHT = 620;
 /** A phone on its side or with its keyboard up: the strip makes room. */
 const KEYBOARD_HEIGHT = 420;
+/** A small phone: every button a size smaller. */
+const TIGHT_WIDTH = 350;
 /** Every button in one row when it is that low. */
 const LOW_ROW_WIDTH = 600;
 
@@ -287,9 +289,15 @@ export function MediaSendScreen({
   // A phone on its side, or with its keyboard up.
   const veryLow = root.height > 0 && root.height < KEYBOARD_HEIGHT;
   const slim = root.width < LOW_ROW_WIDTH;
+  const tight = root.width > 0 && root.width < TIGHT_WIDTH;
   const roomValue = useMemo(
-    () => ({ low: veryLow, narrow: slim }),
-    [veryLow, slim],
+    () => ({ low: veryLow, narrow: slim, tight }),
+    [veryLow, slim, tight],
+  );
+  // The top bar's buttons a size smaller on a small phone, so all fit.
+  const barRoom = useMemo(
+    () => ({ low: false, narrow: tight, tight: false }),
+    [tight],
   );
   const panelOpen = tool !== null && tool !== "emoji" && tool !== "sticker";
   const hideFoot = panelOpen && (narrow || low);
@@ -317,34 +325,39 @@ export function MediaSendScreen({
       role="region"
       aria-label="Files to send"
     >
-      <EditorToolbar
-        narrow={narrow && !(veryLow && root.width >= LOW_ROW_WIDTH)}
-        oneRow={veryLow && root.width >= LOW_ROW_WIDTH}
-        tool={tool}
-        editable={editable}
-        stickers={stickers !== null}
-        hasHistory={editable || isVideo}
-        canUndo={history.canUndo}
-        canRedo={history.canRedo}
-        quality={qualityApplies ? quality : null}
-        canCopy={editable && canCopyImages()}
-        busy={busy}
-        title={title}
-        onClose={() => setConfirmDiscard(true)}
-        onUndo={undo}
-        onRedo={redo}
-        onTool={openTool}
-        onQuality={() => onQualityChange(quality === "hd" ? "standard" : "hd")}
-        onCopy={() => void copy()}
-        onDownload={() => void download()}
-        onNear={() => {
-          if (editable) {
-            void loadPreview(active.localId, active.file, source).catch(
-              () => {},
-            );
+      <EditorRoom.Provider value={barRoom}>
+        <EditorToolbar
+          compact={tight}
+          narrow={narrow && !(veryLow && root.width >= LOW_ROW_WIDTH)}
+          oneRow={veryLow && root.width >= LOW_ROW_WIDTH}
+          tool={tool}
+          editable={editable}
+          stickers={stickers !== null}
+          hasHistory={editable || isVideo}
+          canUndo={history.canUndo}
+          canRedo={history.canRedo}
+          quality={qualityApplies ? quality : null}
+          canCopy={editable && canCopyImages()}
+          busy={busy}
+          title={title}
+          onClose={() => setConfirmDiscard(true)}
+          onUndo={undo}
+          onRedo={redo}
+          onTool={openTool}
+          onQuality={() =>
+            onQualityChange(quality === "hd" ? "standard" : "hd")
           }
-        }}
-      />
+          onCopy={() => void copy()}
+          onDownload={() => void download()}
+          onNear={() => {
+            if (editable) {
+              void loadPreview(active.localId, active.file, source).catch(
+                () => {},
+              );
+            }
+          }}
+        />
+      </EditorRoom.Provider>
 
       {editable ? (
         <EditorRoom.Provider value={roomValue}>
