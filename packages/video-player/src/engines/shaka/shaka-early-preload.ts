@@ -8,6 +8,7 @@ import {
   resolveShakaLoadMimeType,
   resolveShakaRuntime,
   shakaDrmServers,
+  shakaVideoCodecs,
   unregisterShakaNetworkingFilters,
   type ShakaNetworkingFilters,
   type ShakaPlayerLike,
@@ -44,6 +45,8 @@ export interface EarlyShakaPreloadSession {
   preloadedFor?: { src: string; id?: string };
   /** The licence servers the preload was made with (`shakaDrmServers`). */
   drmServers?: string;
+  /** The video codecs the preload was made to prefer (`shakaVideoCodecs`). */
+  videoCodecs?: string;
   /** Stops following late extensions (see `followLateExtensions`). */
   unfollowExtensions?: () => void;
   /**
@@ -507,6 +510,7 @@ export async function startEarlyShakaPreload(
     session.startTime = source.startTime ?? 0;
     // Read just before the preload copies the configuration it will keep.
     session.drmServers = shakaDrmServers(player);
+    session.videoCodecs = shakaVideoCodecs(player);
     session.preloadPromise = startPreload(player, source).catch(() => null);
     session.unfollowExtensions?.();
     session.unfollowExtensions = followLateExtensions(

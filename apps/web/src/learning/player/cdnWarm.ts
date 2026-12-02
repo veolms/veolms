@@ -1,4 +1,8 @@
 import { getShakaStartupBandwidthEstimate } from "@veolms/video-player/shaka-preload";
+import {
+  PREFERRED_AUDIO_CODECS,
+  preferredVideoCodecs,
+} from "@veolms/video-player/codec-choice";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts/video-playback";
 import {
   chooseHlsVariant,
@@ -102,10 +106,11 @@ async function planFiles(
 ): Promise<string[]> {
   const manifestUrl = toAbsoluteLearningMediaUrl(bootstrap.manifestUrl);
   // Where and at what quality the player will start: its own rules.
-  const { startTime, streaming, kind } = createLearningHlsPreloadSource({
-    manifestUrl: bootstrap.manifestUrl,
-    mediaKey: bootstrap.mediaKey,
-  });
+  const { id, src, startTime, streaming, kind } =
+    createLearningHlsPreloadSource({
+      manifestUrl: bootstrap.manifestUrl,
+      mediaKey: bootstrap.mediaKey,
+    });
   const settings = streaming as {
     preferredVideoHeight?: number;
     holdVideoHeight?: number;
@@ -118,6 +123,9 @@ async function planFiles(
     bandwidthEstimate: getShakaStartupBandwidthEstimate(),
     maxHeight: settings.abrRestrictions?.maxHeight,
     canPlayAudio,
+    // The codecs the player will choose (codec-choice.ts), by the same key.
+    videoCodecs: preferredVideoCodecs(id ?? src.split("?")[0]),
+    audioCodecs: PREFERRED_AUDIO_CODECS,
   };
   // Not inlined for every lesson (a large manifest, a video just encoded).
   const manifest =

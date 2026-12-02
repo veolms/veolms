@@ -36,6 +36,26 @@ export interface WarmPlanOptions {
   /** The tallest quality the player picks by itself. */
   maxHeight?: number;
   canPlayAudio?: (codecs: string) => boolean;
+  /**
+   * The player's video codecs, best first ("av01", "avc1"): as the player
+   * does, only the first one the manifest has is considered. Left out:
+   * every video track.
+   */
+  videoCodecs?: readonly string[];
+  /** The player's sound codecs, best first ("opus", "mp4a"). */
+  audioCodecs?: readonly string[];
+}
+
+/** The tracks of the first codec in `codecs` that some track has (as Shaka). */
+function ofPreferredCodec<Track extends { codecs: string }>(
+  tracks: readonly Track[],
+  codecs: readonly string[] | undefined,
+): Track[] {
+  for (const codec of codecs ?? []) {
+    const matching = tracks.filter((track) => track.codecs.startsWith(codec));
+    if (matching.length > 0) return matching;
+  }
+  return [...tracks];
 }
 
 /** Shaka's choice: the stream may use 95% of the estimate. */
@@ -276,8 +296,15 @@ function filesFrom(track: TrackFiles, options: WarmPlanOptions): string[] {
 export function planDashWarm(mpd: string, options: WarmPlanOptions): string[] {
   const { video, audio } = readDashTracks(mpd);
   const sound =
-    audio.find((track) => options.canPlayAudio?.(track.codecs) ?? true) ?? null;
-  const picture = chooseVideo(video, options, sound?.bandwidth ?? 0);
+    ofPreferredCodec(
+      audio.filter((track) => options.canPlayAudio?.(track.codecs) ?? true),
+      options.audioCodecs,
+    )[0] ?? null;
+  const picture = chooseVideo(
+    ofPreferredCodec(video, options.videoCodecs),
+    options,
+    sound?.bandwidth ?? 0,
+  );
   const lists = [picture, sound].map((track) =>
     track ? filesFrom(track, options) : [],
   );
