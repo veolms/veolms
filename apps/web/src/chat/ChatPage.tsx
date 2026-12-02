@@ -42,6 +42,7 @@ import { useChatPrefs } from "../store/chatPrefs.store";
 import { CHAT_TEXT_SIZES, CHAT_WALLPAPERS } from "./chatWallpapers";
 import { useChatShortcuts } from "./useChatShortcuts";
 import { MOBILE_NAV_KEEP_ATTRIBUTE } from "../shell/academyShellConstants";
+import { isSlowOrMeteredConnection } from "../lib/scheduleWarmUp";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { usePhoneLayout } from "./usePhoneLayout";
 
@@ -192,12 +193,19 @@ export function ChatPage() {
     if (rooms.data) syncWithRoomList(rooms.data.rooms);
   }, [rooms.data]);
 
+  // A chat opened by its address (a notification, a link): its messages are
+  // asked for beside its details, not once those are in.
+  useEffect(() => {
+    if (roomId) prefetchChat(queryClient, roomId);
+  }, [queryClient, roomId]);
+
   // While the browser is idle: the first chats of the list (the ones most
   // likely opened next) and the emoji panel, so opening either is instant.
   const warmedRef = useRef(false);
   useEffect(() => {
     if (warmedRef.current || !rooms.data) return;
     warmedRef.current = true;
+    if (isSlowOrMeteredConnection()) return undefined;
     const ids = rooms.data.rooms
       .filter((room) => !room.me.archived)
       .slice(0, WARM_CHATS)

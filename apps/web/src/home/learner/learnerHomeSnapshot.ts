@@ -115,9 +115,13 @@ export function useLearnerHomeSnapshot(
     const saveWhenHidden = () => {
       if (document.visibilityState === "hidden") save();
     };
+    // Soon after it is whole as well: left for a lesson and closed there,
+    // the home would otherwise not have been kept.
+    const timer = window.setTimeout(save, 2500);
     window.addEventListener("pagehide", save);
     document.addEventListener("visibilitychange", saveWhenHidden);
     return () => {
+      window.clearTimeout(timer);
       window.removeEventListener("pagehide", save);
       document.removeEventListener("visibilitychange", saveWhenHidden);
     };

@@ -15,7 +15,6 @@ export interface DiscussionProps {
   lessonId?: string;
   mobileLessonHeader?: React.ReactNode;
   mobileBottomNavigation?: boolean;
-  mobileBottomNavigationHidden?: boolean;
   lessonDescription?: string | null;
   isLessonDescriptionLoading?: boolean;
   interactionCapabilities?: InteractionCapabilities;

@@ -403,7 +403,7 @@ await test("blocking a learner turns down their open request for more space", as
   );
 });
 
-await test("an instructor sees every student's space but changes nothing", async () => {
+await test("an instructor neither sees nor changes students' space", async () => {
   const account = await signedUpLearner(flow, "filesteacher");
   await grantPlatformRole(flow.database, {
     userId: account.userId,
@@ -412,14 +412,10 @@ await test("an instructor sees every student's space but changes nothing", async
   const teacher = flow.visitor();
   await teacher.signIn(account.learner.email);
 
-  const learners = ok<{ learners: Array<{ userId: string }> }>(
-    await teacher.get("/v1/storage/learners"),
-  );
-  assert.ok(learners.learners.some((l) => l.userId === ben.userId));
-  ok(await teacher.get(`/v1/storage/learners/${ben.userId}`));
-  ok(await teacher.get("/v1/storage/settings"));
-
   for (const refused of [
+    await teacher.get("/v1/storage/learners"),
+    await teacher.get(`/v1/storage/learners/${ben.userId}`),
+    await teacher.get("/v1/storage/settings"),
     await teacher.post(`/v1/storage/learners/${ben.userId}/unblock`),
     await teacher.put(`/v1/storage/learners/${ben.userId}/limit`, {
       limitBytes: 5_000_000_000,

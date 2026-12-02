@@ -29,7 +29,7 @@ import {
 } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { restoreChatCache, startChatCachePersistence } from "./chat.persist";
-import { queueReceipt } from "./chat.receipts";
+import { forgetSentReceipts, queueReceipt } from "./chat.receipts";
 import { chatService } from "./chat.service";
 import { chime } from "./chat.sounds";
 
@@ -128,7 +128,15 @@ function publishTyping() {
     const names = [...people.values()]
       .filter((p) => p.until > now)
       .map((p) => p.name);
-    if (names.length > 0) next.set(roomId, names);
+    if (names.length === 0) continue;
+    const before = typingSnapshot.get(roomId);
+    next.set(
+      roomId,
+      before?.length === names.length &&
+        before.every((name, index) => name === names[index])
+        ? before
+        : names,
+    );
   }
   typingSnapshot = next;
   for (const listener of typingListeners) listener();
@@ -626,6 +634,7 @@ export function startChatStream(
   viewer = viewerId;
   users += 1;
   if (users === 1) {
+    forgetSentReceipts();
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("online", onOnline);
     watchTimer = setInterval(watchStream, STREAM_WATCH_MS);

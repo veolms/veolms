@@ -2,6 +2,8 @@ import type { LearningCourse } from "../StudentPages";
 import type { CourseOpenOptions } from "../courses/catalogue";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import type { NavigateTo } from "../routing/navigation";
+import { useAuthStore } from "../store/auth.store";
+import { forgetKeptDashboard } from "./creator/dashboardSnapshot";
 import { useEnrolledCourses } from "../services/enrollments";
 import type { GuestHomeCourseCardActions } from "./guest/GuestHomeCourseSection";
 import { readHomeHint, rememberHomeHint } from "../store/homeHint";
@@ -105,6 +107,12 @@ export function AuthenticatedHomeBoundary({
   // this tab kept for the account (see services/accountSessionCopies.ts)
   // are shown meanwhile: a reload draws the home as it was.
   const enrollmentData = enrollmentQuery.data;
+  // This account's home is a learner's: a dashboard kept for it (its role
+  // was taken away, or another view chosen) is not shown again.
+  const userId = useAuthStore((state) => state.user?.id ?? null);
+  useEffect(() => {
+    if (userId && !sessionPending) forgetKeptDashboard(userId);
+  }, [userId, sessionPending]);
   // Which home this learner had last time, read once: it only stands in
   // until their courses answer, and must not change under the page.
   const [wasNotEnrolled] = useState(() => readHomeHint() === "new-learner");

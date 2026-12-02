@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { alignRouteStylesheets } from "./align-route-stylesheets.mjs";
 import { inlineCriticalCss } from "./inline-critical-css.mjs";
+import { markStartScripts } from "./mark-start-scripts.mjs";
 import { writeLegacyStylesheets } from "./legacy-stylesheets.mjs";
 import { writeAppPaths } from "./write-app-paths.mjs";
 import { writeStaticCurricula } from "./write-static-curricula.mjs";
@@ -131,6 +133,9 @@ export const runPerformanceBuild = async (
       // for the app's large stylesheets. A page that cannot be processed
       // fails the build rather than shipping half-rewritten.
       inlineCriticalCss(clientBuildDirectory)
+        // A route stylesheet the browser knows by another name (see the
+        // script): the page would be drawn twice.
+        .then(() => alignRouteStylesheets(clientBuildDirectory))
         // A copy of each stylesheet for browsers without CSS layers.
         .then(() => writeLegacyStylesheets(clientBuildDirectory))
         // Each course page's whole curriculum, beside the page.
@@ -144,6 +149,8 @@ export const runPerformanceBuild = async (
         )
         // The app's own path segments, which short links may not take.
         .then(() => writeAppPaths(clientBuildDirectory))
+        // The start compiled off the page thread in Chrome (see the script).
+        .then(() => markStartScripts(clientBuildDirectory))
         // No script syntax that Safari before iOS 16.4 rejects (it would
         // fail every page that loads the file).
         .then(() => runOldSafariCheck(clientBuildDirectory))

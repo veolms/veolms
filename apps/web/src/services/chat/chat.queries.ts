@@ -16,7 +16,11 @@ import { useNavigate } from "react-router";
 
 import { upsertMessages, type ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
-import { getOutboxSnapshot, subscribeOutbox } from "./chat.outbox";
+import {
+  getOutboxSnapshot,
+  subscribeOutbox,
+  type OutgoingMessage,
+} from "./chat.outbox";
 import {
   getTypingSnapshot,
   isChatStreamLive,
@@ -27,7 +31,10 @@ import {
 } from "./chat.realtime";
 import { chatService, type ChatRoomList } from "./chat.service";
 
-export function useChatRooms(enabled = true) {
+function useChatRoomsQuery<T>(
+  enabled: boolean,
+  select?: (rooms: ChatRoomList) => T,
+) {
   const live = useSyncExternalStore(
     subscribeChatStreamLive,
     isChatStreamLive,
@@ -41,7 +48,19 @@ export function useChatRooms(enabled = true) {
     // The stream keeps it current; without it, ask again now and then.
     refetchInterval: live ? false : 60_000,
     refetchOnWindowFocus: true,
+    select,
   });
+}
+
+export function useChatRooms(enabled = true) {
+  return useChatRoomsQuery<ChatRoomList>(enabled);
+}
+
+const unreadTotalOf = (rooms: ChatRoomList) => rooms.unreadTotal;
+
+/** How many chats' messages are unread; changes only when the count does. */
+export function useUnreadChatCount(enabled = true): number {
+  return useChatRoomsQuery(enabled, unreadTotalOf).data ?? 0;
 }
 
 /**
@@ -168,22 +187,22 @@ export function useChatStream(viewerId: string | null, enabled = true) {
   }, [navigate, enabled]);
 }
 
+// One chat's own, and the same list while nothing about it changes: someone
+// typing, or a file being sent, in one chat is nothing to the others.
+const NOBODY: string[] = [];
+
 export function useTypingNames(roomId: string | null): string[] {
-  const snapshot = useSyncExternalStore(
-    subscribeTyping,
-    getTypingSnapshot,
-    getTypingSnapshot,
-  );
-  return roomId ? (snapshot.get(roomId) ?? []) : [];
+  const names = () =>
+    (roomId ? getTypingSnapshot().get(roomId) : undefined) ?? NOBODY;
+  return useSyncExternalStore(subscribeTyping, names, names);
 }
 
+const NOTHING: OutgoingMessage[] = [];
+
 export function useOutgoingMessages(roomId: string | null) {
-  const snapshot = useSyncExternalStore(
-    subscribeOutbox,
-    getOutboxSnapshot,
-    getOutboxSnapshot,
-  );
-  return roomId ? (snapshot.get(roomId) ?? []) : [];
+  const messages = () =>
+    (roomId ? getOutboxSnapshot().get(roomId) : undefined) ?? NOTHING;
+  return useSyncExternalStore(subscribeOutbox, messages, messages);
 }
 
 export function useChatMembers(roomId: string | null, search: string) {

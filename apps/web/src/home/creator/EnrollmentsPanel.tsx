@@ -139,6 +139,8 @@ export function EnrollmentsPanel({
     >
       <div
         className="creator-table creator-enrollment-table"
+        // Other people's: not kept on the device (dashboardSnapshot.ts).
+        data-dashboard-private=""
         aria-busy={showInitialLoading || isFetching}
       >
         <div className="creator-table-head">

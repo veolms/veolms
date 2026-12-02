@@ -3,6 +3,11 @@ import * as quizPricingRepo from "../../quizzes/shared/quiz-pricing.repository.t
 import type { AccessService } from "../../access/access.service.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import { syncLinkedCourseAccess } from "../../access/linked-course-access.ts";
+import {
+  findAccessGrant,
+  setAccessGrantValidUntil,
+  setOrderGrantsHeld,
+} from "../../access/access.repository.ts";
 import { revokeCertificatesForRefundedCourses } from "../../certificates/certificate-refund-revocation.ts";
 import type { Executor } from "./repository.types.ts";
 import * as courseConfigRepo from "../../courses/configuration/configuration.repository.ts";
@@ -95,6 +100,25 @@ export interface CourseAccessService {
   ): Promise<void>;
 
   /**
+   * While a refund the gateway accepted has not been completed, the access
+   * it will take away is held (`suspended`): the learner cannot go on
+   * using what they are being paid back for. `item` null: the whole
+   * order. A course the buyer also holds through another paid order is
+   * handed to that order, as a refund would.
+   */
+  holdAccessForRefund(
+    database: Executor,
+    order: OrderRefLike,
+    item: OrderItemRefLike | null,
+  ): Promise<void>;
+
+  /**
+   * Gives back what holdAccessForRefund held, when the refund failed. The
+   * refund completing takes it away instead (both revoke calls do this).
+   */
+  releaseRefundHold(database: Executor, order: OrderRefLike): Promise<void>;
+
+  /**
    * Ends the access an order gives to one course without looking for
    * another order to take it over: the learner is leaving the course, not
    * being refunded.
@@ -138,21 +162,87 @@ export function createCourseAccessService({
   }
 
   /**
+   * When the access another paid order gives to a course ends, now that
+   * the order holding the grant is refunded. The grant took the refunded
+   * order's period, which may be later than the other order's own: that
+   * one is worked out from when it was paid, under the course's access
+   * rule, and the grant never ends later than it already did. An extension
+   * staff gave still holds. Undefined: lifetime.
+   *
+   * When a lifetime grant meets a fixed-length rule (the rule changed
+   * between the two purchases), the lifetime is kept.
+   */
+  async function successorAccessEnd(
+    database: Executor,
+    grant: {
+      valid_until: Date | null;
+      extended_until: Date | null;
+      extended_lifetime: boolean;
+    },
+    courseId: string,
+    successorPaidAt: Date | null,
+  ): Promise<Date | null> {
+    if (grant.extended_lifetime) return null;
+    let end = grant.valid_until ? new Date(grant.valid_until) : null;
+    if (end && successorPaidAt) {
+      const ownEnd = await resolveAccessExpiry(
+        database,
+        courseId,
+        new Date(successorPaidAt),
+      );
+      if (ownEnd && ownEnd < end) end = ownEnd;
+    }
+    if (end && grant.extended_until && new Date(grant.extended_until) > end) {
+      end = new Date(grant.extended_until);
+    }
+    return end;
+  }
+
+  /**
    * Stops an order from providing a course. If the buyer still holds the
    * course through another paid order, the grant and enrollment are handed
-   * to that order and access continues; otherwise they are revoked.
+   * to that order and access continues until that order's own period ends
+   * ("handed_over"). If that period has ended already, they are revoked,
+   * though the course was the learner's ("ended"). Otherwise they are
+   * revoked ("revoked").
    */
   async function releaseCourseFromOrder(
     database: Executor,
     order: OrderRefLike,
     courseId: string,
-  ): Promise<void> {
+  ): Promise<"handed_over" | "ended" | "revoked"> {
     const successor = await orderRepo.findOtherPaidOrderCoveringCourse(
       database,
       { userId: order.user_id, courseId, excludeOrderId: order.id },
     );
 
+    let ended = false;
     if (successor) {
+      const grant = await findAccessGrant(database, order.user_id, courseId);
+      if (grant?.order_id === order.id) {
+        const end = await successorAccessEnd(
+          database,
+          grant,
+          courseId,
+          successor.paid_at,
+        );
+        ended = end !== null && end.getTime() <= Date.now();
+        if (!ended) {
+          await setAccessGrantValidUntil(database, {
+            orderId: order.id,
+            courseId,
+            validUntil: end,
+          });
+          await enrollmentRepo.setEnrollmentAccessEnd(database, {
+            orderId: order.id,
+            courseId,
+            accessExpiresAt: end,
+          });
+        }
+      }
+    }
+
+    if (successor && !ended) {
       const viaBundle = successor.item_type === "bundle";
       await accessService.reassignGrantToOrder(database, {
         fromOrderId: order.id,
@@ -166,7 +256,7 @@ export function createCourseAccessService({
         toOrderId: successor.order_id,
         source: viaBundle ? "bundle_purchase" : "direct_purchase",
       });
-      return;
+      return "handed_over";
     }
 
     await accessService.revokeAccessForOrderCourse(
@@ -179,6 +269,7 @@ export function createCourseAccessService({
       order.id,
       courseId,
     );
+    return ended ? "ended" : "revoked";
   }
 
   async function grantAccessForOrder(
@@ -295,10 +386,101 @@ export function createCourseAccessService({
     return enrolledCourseIds;
   }
 
+  /** The courses a refunded item takes: see revokeAccessForOrderItem. */
+  async function courseIdsOfItem(
+    database: Executor,
+    item: OrderItemRefLike,
+  ): Promise<string[]> {
+    if (item.item_type === "course" && item.course_id) return [item.course_id];
+    if (item.item_type !== "bundle" || !item.bundle_id) return [];
+    const grantedCourseIds = item.id
+      ? await orderItemCoursesRepo.listCourseIdsGrantedByOrderItem(
+          database,
+          item.id,
+        )
+      : [];
+    return grantedCourseIds.length > 0
+      ? grantedCourseIds
+      : (await bundleRepo.listBundleCourses(database, item.bundle_id)).map(
+          (bc) => bc.course_id,
+        );
+  }
+
+  async function holdAccessForRefund(
+    database: Executor,
+    order: OrderRefLike,
+    item: OrderItemRefLike | null,
+  ): Promise<void> {
+    const courseIds = item
+      ? await courseIdsOfItem(database, item)
+      : [
+          ...new Set([
+            ...(await accessService.listActiveCourseIdsForOrder(
+              database,
+              order.id,
+            )),
+            ...(await enrollmentRepo.listActiveEnrollmentCourseIdsByOrderId(
+              database,
+              order.id,
+            )),
+          ]),
+        ];
+    for (const courseId of courseIds) {
+      const successor = await orderRepo.findOtherPaidOrderCoveringCourse(
+        database,
+        { userId: order.user_id, courseId, excludeOrderId: order.id },
+      );
+      // Handed over now, as the refund will: kept by the learner.
+      if (successor) {
+        await releaseCourseFromOrder(database, order, courseId);
+      }
+    }
+    await setOrderGrantsHeld(database, {
+      orderId: order.id,
+      courseIds,
+      held: true,
+    });
+    await enrollmentRepo.setOrderEnrollmentsHeld(database, {
+      orderId: order.id,
+      courseIds,
+      held: true,
+    });
+    await syncLinkedCourseAccess(database, [order.user_id]);
+  }
+
+  /** Makes held rows live again; `courseIds` undefined: all of the order's. */
+  async function unhold(
+    database: Executor,
+    order: OrderRefLike,
+    courseIds?: readonly string[],
+  ): Promise<void> {
+    await setOrderGrantsHeld(database, {
+      orderId: order.id,
+      ...(courseIds ? { courseIds } : {}),
+      held: false,
+    });
+    await enrollmentRepo.setOrderEnrollmentsHeld(database, {
+      orderId: order.id,
+      ...(courseIds ? { courseIds } : {}),
+      held: false,
+    });
+  }
+
+  async function releaseRefundHold(
+    database: Executor,
+    order: OrderRefLike,
+  ): Promise<void> {
+    await unhold(database, order);
+    await syncLinkedCourseAccess(database, [order.user_id]);
+  }
+
   async function revokeAccessForOrder(
     database: Executor,
     order: OrderRefLike,
   ): Promise<void> {
+    // Held while the refund waited at the gateway: live again for a moment,
+    // so it is handed over or revoked like any other row below.
+    await unhold(database, order);
     // Course by course, so a course the buyer also holds through another
     // paid order is handed to that order instead of being taken away.
     const courseIds = new Set([
@@ -308,8 +490,12 @@ export function createCourseAccessService({
         order.id,
       )),
     ]);
+    // Courses the learner keeps a paid order for whose access ended: a
+    // certificate earned under it stays.
+    const ended = new Set<string>();
     for (const courseId of courseIds) {
-      await releaseCourseFromOrder(database, order, courseId);
+      if ((await releaseCourseFromOrder(database, order, courseId)) === "ended")
+        ended.add(courseId);
     }
 
     // Anything still tied to the order (rows that were not active).
@@ -321,6 +507,7 @@ export function createCourseAccessService({
     await revokeCertificatesForRefundedCourses(database, {
       userId: order.user_id,
       courseIds,
+      keepCourseIds: ended,
     });
   }
 
@@ -330,8 +517,15 @@ export function createCourseAccessService({
     item: OrderItemRefLike,
   ): Promise<void> {
     const releasedCourseIds: string[] = [];
+    const ended = new Set<string>();
+    await unhold(database, order, await courseIdsOfItem(database, item));
     if (item.item_type === "course" && item.course_id) {
-      await releaseCourseFromOrder(database, order, item.course_id);
+      if (
+        (await releaseCourseFromOrder(database, order, item.course_id)) ===
+        "ended"
+      ) {
+        ended.add(item.course_id);
+      }
       releasedCourseIds.push(item.course_id);
     } else if (item.item_type === "bundle" && item.bundle_id) {
       const grantedCourseIds = item.id
@@ -347,7 +541,11 @@ export function createCourseAccessService({
               (bc) => bc.course_id,
             );
       for (const courseId of courseIds) {
-        await releaseCourseFromOrder(database, order, courseId);
+        if (
+          (await releaseCourseFromOrder(database, order, courseId)) === "ended"
+        ) {
+          ended.add(courseId);
+        }
       }
       releasedCourseIds.push(...courseIds);
     } else if (item.item_type === "quiz" && item.quiz_pricing_id) {
@@ -366,6 +564,7 @@ export function createCourseAccessService({
     await revokeCertificatesForRefundedCourses(database, {
       userId: order.user_id,
       courseIds: releasedCourseIds,
+      keepCourseIds: ended,
     });
   }
 
@@ -391,6 +590,8 @@ export function createCourseAccessService({
     grantAccessForOrder,
     revokeAccessForOrder,
     revokeAccessForOrderItem,
+    holdAccessForRefund,
+    releaseRefundHold,
     withdrawCourseFromOrder,
   };
 }

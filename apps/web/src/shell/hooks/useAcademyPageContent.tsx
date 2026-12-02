@@ -26,7 +26,7 @@ import type {
   CourseStatusFilter,
 } from "../../courses/catalogue";
 import { AcademyRouteSkeleton } from "../../routing/AcademyRouteSkeleton";
-import { CreatorDashboardSkeleton } from "../../home/creator/CreatorDashboardSkeleton";
+import { KeptDashboard } from "../../home/creator/KeptDashboard";
 import { LearnerHomeContent } from "../LearnerHomeContent";
 import { COURSE_OVERVIEW_CHUNK_URL_PLACEHOLDER } from "../../routing/routeChunkPreloads";
 import { ChunkStylesheets } from "../../routing/ChunkStylesheets";
@@ -135,7 +135,6 @@ export interface UseAcademyPageContentArgs {
   wishlisted: ReadonlySet<string>;
   courseMenu: string | null;
   setCourseMenu: Dispatch<SetStateAction<string | null>>;
-  mobileBottomNavHidden: boolean;
   setNotice: Dispatch<SetStateAction<ToastMessage | null>>;
   isFullscreen: boolean;
   authUserFetched: boolean;
@@ -266,7 +265,6 @@ export function useAcademyPageContent({
   wishlisted,
   courseMenu,
   setCourseMenu,
-  mobileBottomNavHidden,
   setNotice,
   isFullscreen,
   authUserFetched,
@@ -320,7 +318,6 @@ export function useAcademyPageContent({
     "platform.settings.update",
     "platform.branding.update",
     "platform.homepage.update",
-    "certificate.issue",
   );
   // The academy-wide analytics view, rather than "all my courses". It opens
   // every tab, so it is for whoever holds every tab's key: a role with only
@@ -368,7 +365,7 @@ export function useAcademyPageContent({
         // Keyed, so that it is not taken for the boundary of the home it
         // replaces: React would keep that home in the page, hidden, behind
         // the placeholder, and the frame is laid out by what is in it.
-        <Suspense key="dashboard" fallback={<CreatorDashboardSkeleton />}>
+        <Suspense key="dashboard" fallback={<KeptDashboard />}>
           {dashboardReady ? (
             <CreatorDashboard
               onNavigatePage={onNavigatePage}
@@ -429,7 +426,7 @@ export function useAcademyPageContent({
     }
     if (surfacePage === "home" && effectiveRole === "creator") {
       return (
-        <Suspense fallback={<CreatorDashboardSkeleton />}>
+        <Suspense fallback={<KeptDashboard />}>
           <CreatorDashboard
             onNavigatePage={onNavigatePage}
             academyTheme={appliedAcademyTheme}
@@ -563,10 +560,7 @@ export function useAcademyPageContent({
     if (surfacePage === "course-create") {
       return (
         <Suspense fallback={<CourseEditorRouteFallback />}>
-          <CourseCreatePage
-            onNavigatePage={onNavigatePage}
-            bottomNavHidden={mobileBottomNavHidden}
-          />
+          <CourseCreatePage onNavigatePage={onNavigatePage} />
         </Suspense>
       );
     }

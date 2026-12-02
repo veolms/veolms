@@ -207,13 +207,16 @@ export function useLessonPlayerProps({
   // (no video comes here yet): by the last minute's preload, or a press on
   // Next, its pieces are near the learner.
   const warmedNextLessonRef = useRef<string | null>(null);
-  const handleLessonEndApproaching = useCallback(() => {
-    if (!courseSlug || nextLessonId === undefined || showingQuiz) return;
-    const warmKey = `${courseSlug}:${selectedLesson}:${nextLessonId}`;
-    if (warmedNextLessonRef.current === warmKey) return;
-    warmedNextLessonRef.current = warmKey;
-    void warmLessonPlayback(courseSlug, nextLessonId);
-  }, [courseSlug, nextLessonId, selectedLesson, showingQuiz]);
+  const handleLessonEndApproaching = useCallback(
+    (playingHeight?: number) => {
+      if (!courseSlug || nextLessonId === undefined || showingQuiz) return;
+      const warmKey = `${courseSlug}:${selectedLesson}:${nextLessonId}`;
+      if (warmedNextLessonRef.current === warmKey) return;
+      warmedNextLessonRef.current = warmKey;
+      void warmLessonPlayback(courseSlug, nextLessonId, playingHeight);
+    },
+    [courseSlug, nextLessonId, selectedLesson, showingQuiz],
+  );
 
   // The open lesson's start, asked for as soon as its answer is in, however
   // it was opened (a page load has asked already; see earlyHlsPreload.ts).

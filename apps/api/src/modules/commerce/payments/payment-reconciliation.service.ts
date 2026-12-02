@@ -15,6 +15,11 @@ import { createOutboxService } from "../../../events/outbox.service.ts";
 import { config } from "../../../config.ts";
 import * as refundRepo from "../refunds/refund.repository.ts";
 import { listHeldItemTitles } from "../shared/order-holdings.ts";
+import { CommerceErrors } from "../shared/commerce.errors.ts";
+import {
+  findWithdrawnUpgradeCredit,
+  listCreditedLines,
+} from "../pricing/upgrade-credit.ts";
 import {
   AUTO_REFUND_REASON,
   autoRefundKey,
@@ -23,6 +28,7 @@ import {
   describeExtraCaptureForHeldItems,
   describeExtraCaptureForLateOrder,
   describeExtraCaptureForUnusableCoupon,
+  describeExtraCaptureForWithdrawnCredit,
   describeExtraCaptureForWrongAmount,
   isGatewayMoney,
   isPastPaymentDeadline,
@@ -367,6 +373,42 @@ export function createPaymentReconciliationService({
         await orderRepo.expirePendingOrders(trx, [order.id], now);
         recordedAsExtra = true;
         return;
+      }
+
+      // 1b'. An upgrade from part of a course took what was paid for the
+      //     part off its price. If that purchase has been refunded since
+      //     (or is being refunded, or its price went toward another
+      //     upgrade), the credit no longer stands and the order is not sold
+      //     at that price: nothing is granted, the money goes back as for a
+      //     late payment, and the order is closed unpaid. Asked with the
+      //     parts' orders locked, so a refund of one cannot be reserved
+      //     while this payment is decided (refund.service.ts asks the other
+      //     way round under the same row lock). A no-cost upgrade took no
+      //     money that could go back: it is refused instead.
+      if (decision.kind === "fulfil") {
+        const withdrawn = await findWithdrawnUpgradeCredit(trx, {
+          userId: order.user_id,
+          orderId: order.id,
+          pricedAt: new Date(order.created_at),
+          lines: await listCreditedLines(trx, order),
+          lock: true,
+        });
+        if (withdrawn.length > 0) {
+          if (claimed.amount <= 0) {
+            throw CommerceErrors.UPGRADE_CREDIT_WITHDRAWN(withdrawn);
+          }
+          await recordExtraPayment(
+            claimed,
+            describeExtraCaptureForWithdrawnCredit(
+              order.order_number,
+              withdrawn,
+            ),
+            autoRefund && isGatewayMoney(claimed),
+          );
+          await orderRepo.expirePendingOrders(trx, [order.id], now);
+          recordedAsExtra = true;
+          return;
+        }
       }
 
       // 1c. The coupon, for money taken through the gateway: recorded

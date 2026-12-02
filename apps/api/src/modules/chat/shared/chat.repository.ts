@@ -62,6 +62,8 @@ export interface MessageRow {
   body: string;
   reply_to_seq: string | null;
   mentions: string[];
+  /** The people in `mentions` who have an account, with their names. */
+  mentioned?: { id: string; name: string }[];
   mention_all: boolean;
   reaction_counts: Record<string, number>;
   attachments: ChatAttachmentRef[];
@@ -180,6 +182,13 @@ export function createChatRepository() {
         sql<string | null>`coalesce(rr.title, rc.title)`.as("reply_room_name"),
         // node-postgres does not parse uuid[]; text[] arrives as an array.
         sql<string[]>`m.mentions::text[]`.as("mentions"),
+        // Their names, so a message highlights only who was really
+        // mentioned: "@Someone" typed by hand stays plain text.
+        sql<{ id: string; name: string }[]>`coalesce((
+          select json_agg(json_build_object('id', mu.id, 'name', mu.display_name))
+          from users mu
+          where mu.id = any (m.mentions) and not mu.is_deleted
+        ), '[]'::json)`.as("mentioned"),
         "m.mention_all",
         "m.reaction_counts",
         "m.attachments",
@@ -1754,7 +1763,43 @@ export function createChatRepository() {
       }
     },
 
-    async listStars(db: Executor, userId: string, limit: number) {
+    /** How many other messages this person has starred. */
+    async countOtherStars(
+      db: Executor,
+      userId: string,
+      roomId: string,
+      seq: number,
+    ) {
+      const row = await db
+        .selectFrom("chat_stars")
+        .select(sql<string>`count(*)`.as("n"))
+        .where("user_id", "=", userId)
+        .where((eb) =>
+          eb.or([eb("room_id", "!=", roomId), eb("seq", "!=", String(seq))]),
+        )
+        .executeTakeFirstOrThrow();
+      return Number(row.n);
+    },
+
+    /** The chats this person has starred messages in. */
+    async listStarredRoomIds(db: Executor, userId: string) {
+      const rows = await db
+        .selectFrom("chat_stars")
+        .select("room_id")
+        .distinct()
+        .where("user_id", "=", userId)
+        .execute();
+      return rows.map((row) => row.room_id);
+    },
+
+    /** The newest stars in `roomIds` (the chats the person may read now). */
+    async listStars(
+      db: Executor,
+      userId: string,
+      roomIds: readonly string[],
+      limit: number,
+    ) {
+      if (roomIds.length === 0) return [];
       return (await messageQuery(db, userId)
         .innerJoin("chat_stars as s", (join) =>
           join
@@ -1770,6 +1815,7 @@ export function createChatRepository() {
           "sc.title as course_title",
           "sr.kind as room_kind",
         ])
+        .where("s.room_id", "in", [...roomIds])
         .orderBy("s.created_at", "desc")
         .limit(limit)
         .execute()) as Array<
@@ -2327,6 +2373,8 @@ export function createChatRepository() {
       filter: {
         status?: string | undefined;
         roomIds: readonly string[] | "all";
+        /** Leaves out reports about this person in these chats. */
+        hideAbout?: { userId: string; roomIds: readonly string[] } | undefined;
         before?: { createdAt: Date; id: string } | undefined;
         limit: number;
       },
@@ -2356,6 +2404,16 @@ export function createChatRepository() {
       }
       if (filter.roomIds !== "all") {
         query = query.where("rp.room_id", "in", filter.roomIds);
+      }
+      if (filter.hideAbout) {
+        const { userId, roomIds } = filter.hideAbout;
+        query = query.where((eb) =>
+          eb.or([
+            eb("rp.reported_user_id", "is", null),
+            eb("rp.reported_user_id", "!=", userId),
+            eb("rp.room_id", "not in", [...roomIds]),
+          ]),
+        );
       }
       if (filter.before) {
         const before = filter.before;

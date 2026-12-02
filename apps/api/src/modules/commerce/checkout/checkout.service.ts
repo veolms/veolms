@@ -53,6 +53,10 @@ import { createGatewayPaymentCheck } from "../payments/gateway-payment-check.ts"
 import { recordSettlement } from "../payments/settlement.ts";
 import { createExtraPaymentRefundService } from "../payments/extra-payment-refund.service.ts";
 import { courseSaleState } from "../pricing/purchasable.ts";
+import {
+  findWithdrawnUpgradeCredit,
+  listCreditedLines,
+} from "../pricing/upgrade-credit.ts";
 import { pricingAmountToMinorUnits } from "../shared/currency.ts";
 import { pricingRegionForCountry } from "../shared/pricing-region.ts";
 import { toPaymentProvider } from "../payments/payment.mapper.ts";
@@ -262,6 +266,19 @@ export function createCheckoutService({
       courseRows.map((course) => [course.id, course.status]),
     );
     const now = new Date();
+
+    // An upgrade whose credit was refunded since cannot be continued at its
+    // price: a payment for it would only be sent back.
+    const withdrawn = await findWithdrawnUpgradeCredit(executor, {
+      userId: order.user_id,
+      orderId: order.id,
+      pricedAt: new Date(order.created_at),
+      lines: await listCreditedLines(executor, order),
+      lock: false,
+    });
+    if (withdrawn.length > 0) {
+      throw CommerceErrors.UPGRADE_CREDIT_WITHDRAWN(withdrawn);
+    }
 
     for (const item of items) {
       if (item.item_type === "course" && item.course_id) {
@@ -863,6 +880,33 @@ export function createCheckoutService({
           };
         }
 
+        // An upgrade's credit, priced before this lock was taken: the part
+        // it counted may have been refunded in between. Asked again with
+        // the parts' orders locked, as the payment will ask it.
+        const withdrawn = await findWithdrawnUpgradeCredit(trx, {
+          userId: user.id,
+          pricedAt: now,
+          lines: pricing.items.flatMap((it) =>
+            it.creditedOrderItemIds && it.itemType === "course"
+              ? [
+                  {
+                    courseId: it.itemId,
+                    discountMinor: pricingAmountToMinorUnits(
+                      it.discountAmount,
+                      pricing.currency,
+                      pricing.amountUnit,
+                    ),
+                    creditedOrderItemIds: it.creditedOrderItemIds,
+                  },
+                ]
+              : [],
+          ),
+          lock: true,
+        });
+        if (withdrawn.length > 0) {
+          throw CommerceErrors.UPGRADE_CREDIT_WITHDRAWN(withdrawn);
+        }
+
         // Reserve the coupon use. The limits used to be checked only against
         // redemptions, which are written when an order is PAID — so any
         // number of unpaid orders could be created under a single-use coupon
@@ -971,6 +1015,12 @@ export function createCheckoutService({
             pricing.currency,
             pricing.amountUnit,
           ),
+          voluntary_amount: pricingAmountToMinorUnits(
+            it.voluntaryAmount,
+            pricing.currency,
+            pricing.amountUnit,
+          ),
+          credited_order_item_ids: it.creditedOrderItemIds,
           created_at: now,
         }));
 

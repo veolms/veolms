@@ -168,6 +168,17 @@ export interface OrderItemTable {
   discount_amount: Generated<number>;
   tax_amount: Generated<number>;
   final_amount: number;
+  /**
+   * What of `unit_price` the buyer added of their own will, in minor units.
+   * Null on lines written before it was kept.
+   */
+  voluntary_amount: Generated<number | null>;
+  /**
+   * On an upgrade from part of a course, the order lines whose price was
+   * taken off. Null on any other line, and on upgrades written before it
+   * was kept.
+   */
+  credited_order_item_ids: Generated<string[] | null>;
   hsn_sac_code: string | null;
   tax_rate_percent: Generated<number>;
   cgst_amount: Generated<number>;

@@ -900,6 +900,12 @@ export function createModerationService({
             ? null
             : new Date(Date.now() + input.duration.durationHours * 3600 * 1000);
 
+        const alreadySuspended = await moderationRepo.hasActiveSuspension(trx, {
+          userId: input.userId,
+          courseId: input.courseId || null,
+          scope: input.scope || "all",
+        });
+
         await moderationRepo.createSuspension(trx, {
           id,
           academyId,
@@ -928,19 +934,26 @@ export function createModerationService({
           ipAddress,
         });
 
-        // Notify suspended user
-        await outbox.publish(trx, {
-          type: "moderation.user_suspended",
-          version: 1,
-          dedupeKey: `moderation.user_suspended:${input.userId}:${id}`,
-          occurredAt: new Date(),
-          payload: {
-            recipientUserId: input.userId,
-            scope: input.scope || "all",
-            reason: input.reason,
-            expiresAt: expiresAt ? expiresAt.toISOString() : null,
-          },
-        });
+        // Notify suspended user. The email cannot be switched off and
+        // carries the moderator's words, so it goes out when someone becomes
+        // suspended (not each time it is repeated) and once a day for each
+        // person and course at most.
+        if (!alreadySuspended) {
+          const occurredAt = new Date();
+          const day = occurredAt.toISOString().slice(0, 10);
+          await outbox.publish(trx, {
+            type: "moderation.user_suspended",
+            version: 1,
+            dedupeKey: `moderation.user_suspended:${input.userId}:${input.courseId || "platform"}:${day}`,
+            occurredAt,
+            payload: {
+              recipientUserId: input.userId,
+              scope: input.scope || "all",
+              reason: input.reason,
+              expiresAt: expiresAt ? expiresAt.toISOString() : null,
+            },
+          });
+        }
 
         return {
           id,

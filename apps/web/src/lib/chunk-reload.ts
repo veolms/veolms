@@ -31,6 +31,11 @@ export function reloadOnceForNewBuild(): boolean {
     // unremembered reload could loop. Leave the error screen up instead.
     return false;
   }
+  // A service worker that opens pages from the device (an extension's, as
+  // cloud's offline-sw.js) must ask the network for the reload.
+  navigator.serviceWorker?.controller?.postMessage({
+    type: "veolms:build-gone",
+  });
   window.location.reload();
   return true;
 }

@@ -57,7 +57,6 @@ export interface ShellMainFrameProps {
   }) => ReactNode;
   routeContentHeld: boolean;
   compactNavigation: boolean;
-  mobileBottomNavHidden: boolean;
 }
 
 export function ShellMainFrame({
@@ -78,7 +77,6 @@ export function ShellMainFrame({
   renderPageContent,
   routeContentHeld,
   compactNavigation,
-  mobileBottomNavHidden,
 }: ShellMainFrameProps) {
   // On a phone the document scrolls, not the main box (see
   // `usePageScrollportRef`); the control is set up again when that changes.
@@ -239,7 +237,6 @@ export function ShellMainFrame({
               {renderMain({
                 mobileBottomNavigation:
                   compactNavigation && !mobileSidebarNavigationActive,
-                mobileBottomNavigationHidden: mobileBottomNavHidden,
               })}
             </div>
           ) : null}

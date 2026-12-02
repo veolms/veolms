@@ -1,13 +1,22 @@
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
+import { lazy, Suspense } from "react";
 import { useDashboardRecentDiscussions } from "../../services/learning-interactions";
-import { adaptDiscussionWorkspaceItem } from "../../workspace/discussions-workspace.adapter";
 import {
   DashboardDiscussionCardSkeletons,
   DashboardDiscussionRetryContent,
 } from "../../workspace/DashboardDiscussionPreview";
-import { DiscussionWorkspaceCard } from "../../workspace/DiscussionsWorkspace";
 import { DashboardPanel } from "./DashboardPanel";
 import type { NavigateProps } from "./dashboardTypes";
+
+// Asked for with the dashboard, and not waited for by it.
+const previewCards =
+  typeof window === "undefined"
+    ? null
+    : import("./DiscussionPreviewCards").catch(() => null);
+const DiscussionPreviewCards = lazy(async () => ({
+  default: ((await previewCards) ?? (await import("./DiscussionPreviewCards")))
+    .DiscussionPreviewCards,
+}));
 
 export function DiscussionsPanel({
   onNavigatePage,
@@ -24,10 +33,7 @@ export function DiscussionsPanel({
   const showInitialLoading =
     isManualRefresh || (isLoading && !hasDiscussionData);
   const showInitialError = isError && !hasDiscussionData;
-  const discussionCards =
-    discussionsResponse?.items.map((item) =>
-      adaptDiscussionWorkspaceItem(item),
-    ) ?? [];
+  const discussions = discussionsResponse?.items ?? [];
 
   return (
     <DashboardPanel
@@ -40,6 +46,8 @@ export function DiscussionsPanel({
       <div
         className="creator-discussion-list discussion-hub"
         data-dashboard-discussion-preview
+        // Other people's: not kept on the device (dashboardSnapshot.ts).
+        data-dashboard-private=""
         aria-busy={showInitialLoading || isFetching}
       >
         {showInitialLoading ? (
@@ -53,21 +61,18 @@ export function DiscussionsPanel({
               onRetry={() => void refetch()}
             />
           </div>
-        ) : discussionCards.length === 0 ? (
+        ) : discussions.length === 0 ? (
           <div className="creator-discussion-state" role="status">
             <strong>No discussions yet</strong>
             <small>Learner questions and comments will appear here.</small>
           </div>
         ) : (
-          discussionCards.map((item) => (
-            <DiscussionWorkspaceCard
-              key={`${item.itemType}:${item.id}`}
-              card={item}
+          <Suspense fallback={<DashboardDiscussionCardSkeletons />}>
+            <DiscussionPreviewCards
+              items={discussions}
               onNavigatePage={onNavigatePage}
-              variant="compact"
-              expandable={false}
             />
-          ))
+          </Suspense>
         )}
       </div>
     </DashboardPanel>

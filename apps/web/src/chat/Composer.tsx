@@ -21,7 +21,9 @@ import {
 } from "@veolms/contracts";
 import {
   forwardRef,
+  useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -49,6 +51,7 @@ import {
   chatDraftFiles,
   chatDrafts as drafts,
 } from "../store/chatDrafts.store";
+import { chatMediaEdits } from "../store/chatMediaEdits.store";
 import { isTouchOnlyDevice, useChatPrefs } from "../store/chatPrefs.store";
 import { ChatFileError, prepareFile } from "./chatMedia";
 import {
@@ -58,6 +61,18 @@ import {
 } from "./mediaQuality";
 import { formatDuration } from "./chatFormat";
 import { EmojiPanel } from "./EmojiPanel";
+import { EmojiSuggestions } from "./EmojiSuggestions";
+import {
+  findEmojiShortcode,
+  getEmojiSuggestions,
+  type EmojiShortcodeSpan,
+  type EmojiSuggestion,
+} from "./emojiShortcodeData";
+import {
+  findEmoticon,
+  getEmoticonSuggestions,
+  type EmoticonSpan,
+} from "./emoticonData";
 import {
   continueList,
   shortcutFor,
@@ -67,7 +82,11 @@ import {
   type LineMark,
 } from "./composerFormat";
 import { FormatBar } from "./FormatBar";
-import { MediaStage } from "./MediaStage";
+import {
+  loadedMediaScreen,
+  MediaSendLoader,
+  preloadMediaScreen,
+} from "./MediaSendLoader";
 import { tidyDictation, useDictation } from "./useDictation";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
 import { useVoiceRecorder } from "./useVoiceRecorder";
@@ -94,6 +113,30 @@ const MENTION_QUERY_CHARS = /^[\p{L}\p{M}\p{N}_.\- \t]*$/u;
 const MENTION_QUERY_END = /[\p{L}\p{M}\p{N}_.-]$/u;
 const NEW_MENTION = /(^|\s)@([\p{L}\p{M}\p{N}_.-]{0,30})$/u;
 
+type EmojiTrigger =
+  | (EmojiShortcodeSpan & { readonly kind: "shortcode" })
+  | (EmoticonSpan & { readonly kind: "emoticon" });
+
+function sameEmojiTrigger(
+  current: EmojiTrigger | null,
+  next: EmojiTrigger,
+): boolean {
+  if (
+    !current ||
+    current.kind !== next.kind ||
+    current.start !== next.start ||
+    current.end !== next.end
+  ) {
+    return false;
+  }
+  if (current.kind === "shortcode" && next.kind === "shortcode") {
+    return current.query === next.query;
+  }
+  return current.kind === "emoticon" && next.kind === "emoticon"
+    ? current.emoticon === next.emoticon
+    : false;
+}
+
 const CANNOT_POST_TEXT: Record<string, string> = {
   staff_only: "Only admins can send messages",
   locked: "This group is locked. Nobody can send messages.",
@@ -107,6 +150,12 @@ const CANNOT_POST_TEXT: Record<string, string> = {
   staff_first:
     "Your instructor messages you first. Until then, ask in your course group.",
 };
+
+/** A picked file is left out: what was kept for it goes. */
+function letGo(file: OutgoingFile) {
+  if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
+  chatMediaEdits.forget(file.localId);
+}
 
 export const Composer = forwardRef<
   ComposerHandle,
@@ -166,6 +215,16 @@ export const Composer = forwardRef<
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const mentionStartRef = useRef<number | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiQuery, setEmojiQuery] = useState<EmojiTrigger | null>(null);
+  const emojiSpanRef = useRef<EmojiTrigger | null>(null);
+  const emojiRequestRef = useRef(0);
+  const [emojiSuggestions, setEmojiSuggestions] = useState<
+    readonly EmojiSuggestion[]
+  >([]);
+  const [emojiSuggestionIndex, setEmojiSuggestionIndex] = useState(0);
+  const [emojiKeyboardSelected, setEmojiKeyboardSelected] = useState(false);
+  const [emojiLoading, setEmojiLoading] = useState(false);
+  const emojiListboxId = useId();
   const [slowUntil, setSlowUntil] = useState(0);
   const [now, setNow] = useState(Date.now());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -176,6 +235,8 @@ export const Composer = forwardRef<
   const lastTypingRef = useRef(0);
   const recorder = useVoiceRecorder();
   const isGroup = room.kind !== "direct";
+  /** Files are picked: the box is the send screen's caption. */
+  const staged = files.length > 0 && mediaSlot !== null;
 
   function clearMentionQuery() {
     mentionStartRef.current = null;
@@ -197,14 +258,58 @@ export const Composer = forwardRef<
     return { start, end: caret };
   }
 
+  const clearEmojiQuery = useCallback(() => {
+    emojiRequestRef.current += 1;
+    emojiSpanRef.current = null;
+    setEmojiQuery(null);
+    setEmojiSuggestions((current) => (current.length === 0 ? current : []));
+    setEmojiSuggestionIndex(0);
+    setEmojiKeyboardSelected(false);
+    setEmojiLoading(false);
+  }, []);
+
+  function startEmoji(value: string, caret: number) {
+    let found: EmojiTrigger | null = null;
+    const emoticon = findEmoticon(value, caret);
+    if (emoticon) {
+      found = { kind: "emoticon", ...emoticon };
+    } else {
+      const shortcode = findEmojiShortcode(value, caret);
+      if (shortcode) found = { kind: "shortcode", ...shortcode };
+    }
+    if (!found) {
+      clearEmojiQuery();
+      return;
+    }
+    const next = found;
+    if (!sameEmojiTrigger(emojiSpanRef.current, next)) {
+      setEmojiKeyboardSelected(false);
+    }
+    emojiSpanRef.current = next;
+    setEmojiQuery((current) =>
+      sameEmojiTrigger(current, next) ? current : next,
+    );
+  }
+
+  function activeEmojiAt(value: string, caret: number) {
+    const trigger = emojiSpanRef.current;
+    if (!trigger || emojiOpen || mentionQuery !== null) return null;
+    if (caret !== trigger.end) return null;
+    const typed = value.slice(trigger.start, trigger.end);
+    if (trigger.kind === "shortcode") {
+      return typed === `:${trigger.query}` ? trigger : null;
+    }
+    return typed === trigger.emoticon ? trigger : null;
+  }
+
   function updateText(value: string, fromTyping = false) {
     setText(value);
     if (!editing) drafts.set(room.id, value);
+    const caret = textareaRef.current?.selectionStart ?? value.length;
 
     if (!fromTyping || !isGroup) {
       clearMentionQuery();
     } else {
-      const caret = textareaRef.current?.selectionStart ?? value.length;
       const start = mentionStartRef.current;
       if (start !== null && start < caret && value[start] === "@") {
         const rest = value.slice(start + 1, caret);
@@ -225,6 +330,11 @@ export const Composer = forwardRef<
         clearMentionQuery();
         startMention(value, caret);
       }
+    }
+    if (!fromTyping || emojiOpen || NEW_MENTION.test(value.slice(0, caret))) {
+      clearEmojiQuery();
+    } else {
+      startEmoji(value, caret);
     }
     if (
       room.kind !== "course" &&
@@ -292,16 +402,47 @@ export const Composer = forwardRef<
     setMentions(new Map());
     mentionStartRef.current = null;
     setMentionQuery(null);
+    clearEmojiQuery();
     if (window.matchMedia("(pointer: fine)").matches) {
       textareaRef.current?.focus({ preventScroll: true });
     }
-  }, [room.id]);
+  }, [room.id, clearEmojiQuery]);
+
+  useEffect(() => {
+    if (!emojiQuery || emojiOpen || mentionQuery !== null) return;
+    const request = ++emojiRequestRef.current;
+    let live = true;
+    setEmojiSuggestions((current) => (current.length === 0 ? current : []));
+    setEmojiSuggestionIndex(0);
+    setEmojiKeyboardSelected(false);
+    setEmojiLoading(true);
+    if (emojiQuery.kind === "emoticon") {
+      setEmojiSuggestions(getEmoticonSuggestions(emojiQuery.emoticon));
+      setEmojiLoading(false);
+      return;
+    }
+    void getEmojiSuggestions(emojiQuery.query)
+      .then((results) => {
+        if (!live || request !== emojiRequestRef.current) return;
+        setEmojiSuggestions(results);
+        setEmojiLoading(false);
+      })
+      .catch(() => {
+        if (!live || request !== emojiRequestRef.current) return;
+        setEmojiSuggestions([]);
+        setEmojiLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [emojiQuery, emojiOpen, mentionQuery]);
 
   useEffect(() => {
     if (editing) {
       draftBeforeEditRef.current = drafts.get(room.id) ?? "";
       mentionStartRef.current = null;
       setMentionQuery(null);
+      clearEmojiQuery();
       setText(editing.body);
       requestAnimationFrame(() => {
         const area = textareaRef.current;
@@ -322,11 +463,27 @@ export const Composer = forwardRef<
     if (!area) return;
     area.style.height = "auto";
     area.style.height = `${Math.min(area.scrollHeight, 152)}px`;
-  }, [text]);
+  }, [text, staged]);
+
+  // The box moved to the send screen or back: on a computer it is ready to
+  // type in again.
+  const wasStaged = useRef(staged);
+  useEffect(() => {
+    if (wasStaged.current === staged) return;
+    wasStaged.current = staged;
+    setEmojiOpen(false);
+    if (window.matchMedia("(pointer: fine)").matches) {
+      textareaRef.current?.focus({ preventScroll: true });
+    }
+  }, [staged]);
 
   useEffect(() => {
     if (slowUntil <= Date.now()) return;
-    const timer = setInterval(() => setNow(Date.now()), 500);
+    const timer = setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (time >= slowUntil) clearInterval(timer);
+    }, 500);
     return () => clearInterval(timer);
   }, [slowUntil]);
 
@@ -335,6 +492,8 @@ export const Composer = forwardRef<
       onError("Files can't be sent in this group.");
       return;
     }
+    // The send screen is fetched while the files are read.
+    void preloadMediaScreen().catch(() => {});
     const room_left = CHAT_MAX_ATTACHMENTS_PER_MESSAGE - files.length;
     for (const file of picked.slice(0, room_left)) {
       try {
@@ -411,10 +570,39 @@ export const Composer = forwardRef<
     });
   }
 
+  function insertEmoji(suggestion: EmojiSuggestion) {
+    const area = textareaRef.current;
+    const value = area?.value ?? text;
+    const caret = area?.selectionStart ?? value.length;
+    const active =
+      area && area.selectionStart !== area.selectionEnd
+        ? null
+        : activeEmojiAt(value, caret);
+    if (!active) {
+      clearEmojiQuery();
+      return;
+    }
+    const next =
+      value.slice(0, active.start) + suggestion.emoji + value.slice(active.end);
+    if (next.length > CHAT_BODY_MAX_CHARS) {
+      clearEmojiQuery();
+      onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
+      return;
+    }
+    const afterEmoji = active.start + suggestion.emoji.length;
+    clearEmojiQuery();
+    updateText(next);
+    requestAnimationFrame(() => {
+      area?.focus({ preventScroll: true });
+      area?.setSelectionRange(afterEmoji, afterEmoji);
+    });
+  }
+
   /** Applies a WhatsApp format to the selection (or at the caret). */
   function applyFormat(mark: InlineMark | LineMark) {
     const area = textareaRef.current;
     if (!area) return;
+    clearEmojiQuery();
     const start = area.selectionStart;
     const end = area.selectionEnd;
     const edited =
@@ -428,8 +616,14 @@ export const Composer = forwardRef<
     });
   }
 
-  function send() {
+  // The latest send, for one that waits a moment for an edited photo.
+  const finishingRef = useRef(false);
+  const sendRef = useRef<(finished?: boolean) => void>(() => {});
+  sendRef.current = send;
+
+  function send(finished = false) {
     if (listening) dictation.stop();
+    clearEmojiQuery();
     const body = text.trim();
     if (editing) {
       if (!body || body === editing.body) {
@@ -450,9 +644,21 @@ export const Composer = forwardRef<
       onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
       return;
     }
+    // Edited photos: the bubble shows them as edited from the start.
+    const editor = files.length > 0 ? loadedMediaScreen() : null;
+    if (editor && !finished && !editor.previewsReady(files)) {
+      if (finishingRef.current) return;
+      finishingRef.current = true;
+      void editor.finishPreviews(files).finally(() => {
+        finishingRef.current = false;
+        sendRef.current(true);
+      });
+      return;
+    }
+    const outgoing = editor ? editor.takeEdited(files, quality) : files;
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
-      .map(([id]) => id);
+      .map(([id, name]) => ({ id, name }));
     enqueueMessage(client, viewerId, {
       roomId: room.id,
       body,
@@ -466,9 +672,10 @@ export const Composer = forwardRef<
             ...privateQuote,
           }
         : null,
-      mentions: mentioned,
+      mentions: mentioned.map((person) => person.id),
+      mentioned,
       mentionAll: room.me.canModerate && /(^|\s)@everyone\b/.test(body),
-      files,
+      files: outgoing,
       quality,
     });
     setText("");
@@ -552,91 +759,72 @@ export const Composer = forwardRef<
     fuzzyMatches(mentionQueryText, "everyone");
   const showMentionPicker =
     mentionQuery !== null &&
+    !emojiOpen &&
     (!members.isLoading || showMentionEveryone || mentionOptions.length > 0);
   const showMentionEmpty =
     showMentionPicker &&
     !members.isLoading &&
     !showMentionEveryone &&
     mentionOptions.length === 0;
+  const showEmojiSuggestions =
+    emojiQuery !== null &&
+    emojiOpen === false &&
+    mentionQuery === null &&
+    (emojiSuggestions.length > 0 || emojiLoading);
+  const activeEmojiSuggestion = emojiSuggestions[emojiSuggestionIndex] ?? null;
+  const emojiOptionIds = emojiSuggestions.map(
+    (_, index) => `${emojiListboxId}-option-${index}`,
+  );
+  const activeEmojiOptionId =
+    showEmojiSuggestions && emojiKeyboardSelected && activeEmojiSuggestion
+      ? (emojiOptionIds[emojiSuggestionIndex] ?? null)
+      : null;
 
-  return (
-    <div className="relative z-30 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-      {replyTo || editing ? (
-        <div className="mb-2 flex items-center gap-2 rounded-lg border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_6%,transparent)] px-3 py-2">
-          {editing ? (
-            <PencilSimple
-              size={16}
-              className="text-(--accent-ink)"
-              aria-hidden="true"
-            />
-          ) : null}
-          <div className="min-w-0 flex-1">
-            <ReplyQuoteBody
-              title={
-                editing
-                  ? "Edit message"
-                  : quoteTitle(
-                      replyTo?.sender?.id === viewerId
-                        ? "You"
-                        : (replyTo?.sender?.name ?? "Message"),
-                      privateQuote?.roomName,
-                    )
-              }
-              text={(editing ?? replyTo)?.body ?? ""}
-              media={quoteMediaOf((editing ?? replyTo)?.attachments ?? [])}
-            />
-          </div>
-          <button
-            type="button"
-            className={iconButton}
-            aria-label={editing ? "Cancel editing" : "Cancel reply"}
-            onClick={() => {
-              if (editing) {
-                onDoneEditing();
-                setText(draftBeforeEditRef.current);
-              } else onCancelReply();
-            }}
-          >
-            <X size={18} />
-          </button>
+  const replyBar =
+    replyTo || editing ? (
+      <div className="mb-2 flex items-center gap-2 rounded-lg border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_6%,transparent)] px-3 py-2">
+        {editing ? (
+          <PencilSimple
+            size={16}
+            className="text-(--accent-ink)"
+            aria-hidden="true"
+          />
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <ReplyQuoteBody
+            title={
+              editing
+                ? "Edit message"
+                : quoteTitle(
+                    replyTo?.sender?.id === viewerId
+                      ? "You"
+                      : (replyTo?.sender?.name ?? "Message"),
+                    privateQuote?.roomName,
+                  )
+            }
+            text={(editing ?? replyTo)?.body ?? ""}
+            media={quoteMediaOf((editing ?? replyTo)?.attachments ?? [])}
+          />
         </div>
-      ) : null}
+        <button
+          type="button"
+          className={iconButton}
+          aria-label={editing ? "Cancel editing" : "Cancel reply"}
+          onClick={() => {
+            if (editing) {
+              onDoneEditing();
+              setText(draftBeforeEditRef.current);
+            } else onCancelReply();
+          }}
+        >
+          <X size={18} />
+        </button>
+      </div>
+    ) : null;
 
-      {files.length > 0 && mediaSlot
-        ? createPortal(
-            <MediaStage
-              files={files}
-              quality={quality}
-              onQualityChange={changeQuality}
-              onAddMore={() => mediaInputRef.current?.click()}
-              onClear={() =>
-                setFiles((current) => {
-                  for (const file of current) {
-                    if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
-                  }
-                  return [];
-                })
-              }
-              onReorder={(from, to) =>
-                setFiles((current) => {
-                  const next = [...current];
-                  const [moved] = next.splice(from, 1);
-                  if (moved) next.splice(to, 0, moved);
-                  return next;
-                })
-              }
-              onRemove={(localId) =>
-                setFiles((current) => {
-                  const gone = current.find((f) => f.localId === localId);
-                  if (gone?.previewUrl) URL.revokeObjectURL(gone.previewUrl);
-                  return current.filter((f) => f.localId !== localId);
-                })
-              }
-            />,
-            mediaSlot,
-          )
-        : null}
-
+  // What opens over the box: mentions, emoji, formatting.
+  const pickers = (
+    <>
       {showMentionPicker ? (
         <div className="absolute right-3 bottom-full left-3 z-40 mb-1 max-h-60 overflow-y-auto rounded-xl border border-(--chat-line) bg-(--chat-in) p-1 shadow-[0_18px_48px_rgb(0_0_0/0.3)]">
           {showMentionEveryone ? (
@@ -662,7 +850,21 @@ export const Composer = forwardRef<
         </div>
       ) : null}
 
-      {hasSelection && !emojiOpen ? <FormatBar onFormat={applyFormat} /> : null}
+      {showEmojiSuggestions ? (
+        <EmojiSuggestions
+          listboxId={emojiListboxId}
+          optionIds={emojiOptionIds}
+          suggestions={emojiSuggestions}
+          activeIndex={emojiSuggestionIndex}
+          loading={emojiLoading}
+          onPick={insertEmoji}
+          onActiveChange={setEmojiSuggestionIndex}
+        />
+      ) : null}
+
+      {hasSelection && !emojiOpen && !showEmojiSuggestions ? (
+        <FormatBar onFormat={applyFormat} />
+      ) : null}
 
       {emojiOpen ? (
         <EmojiPanel
@@ -683,6 +885,314 @@ export const Composer = forwardRef<
           }}
         />
       ) : null}
+    </>
+  );
+  const emojiButton = (
+    <button
+      type="button"
+      className={cn(iconButton, emojiOpen && "text-(--accent-ink)")}
+      aria-label="Emoji"
+      aria-expanded={emojiOpen}
+      onClick={() => {
+        clearEmojiQuery();
+        setEmojiOpen((open) => !open);
+      }}
+    >
+      <Smiley size={22} />
+    </button>
+  );
+  const messageBox = (
+    <label className="flex min-h-10 min-w-0 flex-1 items-center rounded-2xl bg-(--chat-input) px-3.5">
+      <span className="sr-only">Type a message</span>
+      <textarea
+        id="chat-composer"
+        ref={textareaRef}
+        rows={1}
+        value={text}
+        maxLength={CHAT_BODY_MAX_CHARS}
+        aria-controls={showEmojiSuggestions ? emojiListboxId : undefined}
+        aria-activedescendant={activeEmojiOptionId ?? undefined}
+        placeholder={
+          listening
+            ? "Listening… speak now"
+            : files.length > 0
+              ? "Add a caption"
+              : "Type a message"
+        }
+        onChange={(event) => updateText(event.target.value, true)}
+        onPaste={(event) => {
+          const pasted = [...event.clipboardData.files];
+          if (pasted.length > 0) {
+            event.preventDefault();
+            void addFiles(pasted);
+          }
+        }}
+        onDrop={(event) => {
+          if (event.dataTransfer.files.length === 0) return;
+          event.preventDefault();
+          void addFiles([...event.dataTransfer.files]);
+        }}
+        onSelect={(event) => {
+          const area = event.currentTarget;
+          setHasSelection(area.selectionStart !== area.selectionEnd);
+          if (
+            emojiSpanRef.current &&
+            (area.selectionStart !== area.selectionEnd ||
+              !activeEmojiAt(area.value, area.selectionStart))
+          ) {
+            clearEmojiQuery();
+          }
+        }}
+        onBlur={() => {
+          setHasSelection(false);
+          clearMentionQuery();
+          clearEmojiQuery();
+        }}
+        onKeyDown={(event) => {
+          // WhatsApp's formatting keys: Ctrl/⌘+B, I, Shift+X, Shift+M…
+          const format = shortcutFor(event);
+          if (format) {
+            event.preventDefault();
+            applyFormat(format);
+            return;
+          }
+          const area = event.currentTarget;
+          const emojiActive =
+            showEmojiSuggestions &&
+            activeEmojiAt(area.value, area.selectionStart);
+          if (!event.nativeEvent.isComposing && emojiActive) {
+            const plainKey =
+              !event.shiftKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey;
+            if (
+              plainKey &&
+              (event.key === "ArrowDown" || event.key === "ArrowUp")
+            ) {
+              event.preventDefault();
+              if (emojiSuggestions.length > 0) {
+                const direction = event.key === "ArrowDown" ? 1 : -1;
+                setEmojiSuggestionIndex(
+                  (current) =>
+                    (current + direction + emojiSuggestions.length) %
+                    emojiSuggestions.length,
+                );
+                setEmojiKeyboardSelected(true);
+              }
+              return;
+            }
+            if (
+              event.key === "Tab" &&
+              !event.shiftKey &&
+              activeEmojiSuggestion
+            ) {
+              event.preventDefault();
+              insertEmoji(activeEmojiSuggestion);
+              return;
+            }
+            if (
+              event.key === "Enter" &&
+              plainKey &&
+              emojiKeyboardSelected &&
+              activeEmojiSuggestion
+            ) {
+              event.preventDefault();
+              insertEmoji(activeEmojiSuggestion);
+              return;
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              clearEmojiQuery();
+              return;
+            }
+          }
+          const sending =
+            event.key === "Enter" &&
+            (enterToSend ? !event.shiftKey : event.ctrlKey || event.metaKey);
+          // A new line in a list or quote carries it on.
+          if (
+            event.key === "Enter" &&
+            !sending &&
+            !event.nativeEvent.isComposing &&
+            mentionQuery === null
+          ) {
+            const area = event.currentTarget;
+            if (area.selectionStart === area.selectionEnd) {
+              const next = continueList(text, area.selectionStart);
+              if (next) {
+                event.preventDefault();
+                updateText(next.text);
+                requestAnimationFrame(() =>
+                  area.setSelectionRange(next.caret, next.caret),
+                );
+                return;
+              }
+            }
+          }
+          const firstMentionOption = mentionOptions[0];
+          if (
+            event.key === "Enter" &&
+            !event.shiftKey &&
+            !event.nativeEvent.isComposing &&
+            mentionQuery !== null &&
+            firstMentionOption
+          ) {
+            event.preventDefault();
+            insertMention(firstMentionOption);
+          } else if (
+            event.key === "Enter" &&
+            !event.nativeEvent.isComposing &&
+            (enterToSend ? !event.shiftKey : event.ctrlKey || event.metaKey)
+          ) {
+            event.preventDefault();
+            send();
+          } else if (event.key === "Escape") {
+            if (mentionQuery !== null) clearMentionQuery();
+            else if (emojiOpen) setEmojiOpen(false);
+            else if (editing) {
+              onDoneEditing();
+              setText(draftBeforeEditRef.current);
+            } else if (replyTo) onCancelReply();
+            else return;
+            event.stopPropagation();
+          } else if (
+            event.key === "ArrowUp" &&
+            text === "" &&
+            files.length === 0
+          ) {
+            event.preventDefault();
+            onEditLast();
+          }
+        }}
+        className="max-h-38 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted)"
+      />
+      {dictation.supported ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.preventDefault();
+            toggleDictation();
+          }}
+          aria-pressed={listening}
+          aria-label={listening ? "Stop voice typing" : "Voice typing"}
+          title={
+            listening
+              ? "Stop voice typing"
+              : "Voice typing: speak, and your words are typed here"
+          }
+          className={cn(
+            "relative -mr-1.5 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)",
+            "mb-1",
+            listening && "bg-red-500 text-white hover:text-white",
+          )}
+        >
+          {listening ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 animate-ping rounded-full bg-red-500/40 motion-reduce:animate-none"
+              />
+              <Stop size={14} weight="fill" className="relative" />
+            </>
+          ) : (
+            <Waveform size={19} />
+          )}
+        </button>
+      ) : null}
+    </label>
+  );
+  const sendButton = (
+    <button
+      type="button"
+      onClick={() => send()}
+      disabled={!canSend && !editing}
+      aria-label={
+        editing
+          ? "Save"
+          : slowLeft > 0
+            ? `Slow mode: wait ${slowLeft} seconds`
+            : "Send"
+      }
+      className={cn(
+        staged ? "size-12" : "size-10",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50",
+      )}
+    >
+      {slowLeft > 0 ? (
+        <span className="text-[0.75rem] font-bold tabular-nums">
+          {slowLeft}
+        </span>
+      ) : (
+        <PaperPlaneRight size={staged ? 22 : 19} weight="fill" />
+      )}
+    </button>
+  );
+
+  const slowNote =
+    room.slowModeSeconds > 0 && !room.me.canModerate ? (
+      <p className="m-0 px-2 pt-1 text-[0.7rem] text-(--muted)">
+        Slow mode: one message every {room.slowModeSeconds} s
+      </p>
+    ) : null;
+
+  return (
+    <div
+      data-chat-composer=""
+      className="relative z-30 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+    >
+      {staged ? null : replyBar}
+
+      {staged
+        ? createPortal(
+            <MediaSendLoader
+              files={files}
+              quality={quality}
+              captionBusy={
+                emojiOpen ||
+                showEmojiSuggestions ||
+                mentionQuery !== null ||
+                editing !== null
+              }
+              caption={
+                <div className="relative">
+                  {replyBar}
+                  {pickers}
+                  <div className="flex items-end gap-1">
+                    {emojiButton}
+                    {messageBox}
+                  </div>
+                  {slowNote}
+                </div>
+              }
+              sendButton={sendButton}
+              onNotice={onError}
+              onQualityChange={changeQuality}
+              onAddMore={() => mediaInputRef.current?.click()}
+              onClear={() => {
+                for (const file of files) letGo(file);
+                setFiles([]);
+              }}
+              onReorder={(from, to) =>
+                setFiles((current) => {
+                  const next = [...current];
+                  const [moved] = next.splice(from, 1);
+                  if (moved) next.splice(to, 0, moved);
+                  return next;
+                })
+              }
+              onRemove={(localId) => {
+                const gone = files.find((f) => f.localId === localId);
+                if (gone) letGo(gone);
+                setFiles((current) =>
+                  current.filter((f) => f.localId !== localId),
+                );
+              }}
+            />,
+            mediaSlot,
+          )
+        : pickers}
 
       {recorder.state === "recording" ? (
         <div className="flex items-center gap-3 py-1">
@@ -725,9 +1235,16 @@ export const Composer = forwardRef<
             <PaperPlaneRight size={20} weight="fill" />
           </button>
         </div>
+      ) : staged ? (
+        // Its place is kept, so the messages don't move under the screen.
+        <div className="h-10" aria-hidden="true" />
       ) : (
         <div className="flex items-end gap-1">
-          <DropdownMenu>
+          <DropdownMenu
+            onOpenChange={(open) => {
+              if (open) void preloadMediaScreen().catch(() => {});
+            }}
+          >
             <DropdownMenuTrigger className={iconButton} aria-label="Attach">
               <Plus size={22} />
             </DropdownMenuTrigger>
@@ -763,179 +1280,10 @@ export const Composer = forwardRef<
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <button
-            type="button"
-            className={cn(iconButton, emojiOpen && "text-(--accent-ink)")}
-            aria-label="Emoji"
-            aria-expanded={emojiOpen}
-            onClick={() => setEmojiOpen((open) => !open)}
-          >
-            <Smiley size={22} />
-          </button>
-          <label className="flex min-h-10 min-w-0 flex-1 items-center rounded-2xl bg-(--chat-input) px-3.5">
-            <span className="sr-only">Type a message</span>
-            <textarea
-              id="chat-composer"
-              ref={textareaRef}
-              rows={1}
-              value={text}
-              maxLength={CHAT_BODY_MAX_CHARS}
-              placeholder={
-                listening
-                  ? "Listening… speak now"
-                  : files.length > 0
-                    ? "Add a caption"
-                    : "Type a message"
-              }
-              onChange={(event) => updateText(event.target.value, true)}
-              onPaste={(event) => {
-                const pasted = [...event.clipboardData.files];
-                if (pasted.length > 0) {
-                  event.preventDefault();
-                  void addFiles(pasted);
-                }
-              }}
-              onDrop={(event) => {
-                if (event.dataTransfer.files.length === 0) return;
-                event.preventDefault();
-                void addFiles([...event.dataTransfer.files]);
-              }}
-              onSelect={(event) => {
-                const area = event.currentTarget;
-                setHasSelection(area.selectionStart !== area.selectionEnd);
-              }}
-              onBlur={() => {
-                setHasSelection(false);
-                clearMentionQuery();
-              }}
-              onKeyDown={(event) => {
-                // WhatsApp's formatting keys: Ctrl/⌘+B, I, Shift+X, Shift+M…
-                const format = shortcutFor(event);
-                if (format) {
-                  event.preventDefault();
-                  applyFormat(format);
-                  return;
-                }
-                const sending =
-                  event.key === "Enter" &&
-                  (enterToSend
-                    ? !event.shiftKey
-                    : event.ctrlKey || event.metaKey);
-                // A new line in a list or quote carries it on.
-                if (
-                  event.key === "Enter" &&
-                  !sending &&
-                  !event.nativeEvent.isComposing &&
-                  mentionQuery === null
-                ) {
-                  const area = event.currentTarget;
-                  if (area.selectionStart === area.selectionEnd) {
-                    const next = continueList(text, area.selectionStart);
-                    if (next) {
-                      event.preventDefault();
-                      updateText(next.text);
-                      requestAnimationFrame(() =>
-                        area.setSelectionRange(next.caret, next.caret),
-                      );
-                      return;
-                    }
-                  }
-                }
-                const firstMentionOption = mentionOptions[0];
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing &&
-                  mentionQuery !== null &&
-                  firstMentionOption
-                ) {
-                  event.preventDefault();
-                  insertMention(firstMentionOption);
-                } else if (
-                  event.key === "Enter" &&
-                  !event.nativeEvent.isComposing &&
-                  (enterToSend
-                    ? !event.shiftKey
-                    : event.ctrlKey || event.metaKey)
-                ) {
-                  event.preventDefault();
-                  send();
-                } else if (event.key === "Escape") {
-                  if (mentionQuery !== null) clearMentionQuery();
-                  else if (emojiOpen) setEmojiOpen(false);
-                  else if (editing) {
-                    onDoneEditing();
-                    setText(draftBeforeEditRef.current);
-                  } else if (replyTo) onCancelReply();
-                  else return;
-                  event.stopPropagation();
-                } else if (
-                  event.key === "ArrowUp" &&
-                  text === "" &&
-                  files.length === 0
-                ) {
-                  event.preventDefault();
-                  onEditLast();
-                }
-              }}
-              className="max-h-38 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted)"
-            />
-            {dictation.supported ? (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.preventDefault();
-                  toggleDictation();
-                }}
-                aria-pressed={listening}
-                aria-label={listening ? "Stop voice typing" : "Voice typing"}
-                title={
-                  listening
-                    ? "Stop voice typing"
-                    : "Voice typing: speak, and your words are typed here"
-                }
-                className={cn(
-                  "relative -mr-1.5 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)",
-                  "mb-1",
-                  listening && "bg-red-500 text-white hover:text-white",
-                )}
-              >
-                {listening ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-0 animate-ping rounded-full bg-red-500/40 motion-reduce:animate-none"
-                    />
-                    <Stop size={14} weight="fill" className="relative" />
-                  </>
-                ) : (
-                  <Waveform size={19} />
-                )}
-              </button>
-            ) : null}
-          </label>
+          {emojiButton}
+          {messageBox}
           {canSend || editing || slowLeft > 0 || files.length > 0 ? (
-            <button
-              type="button"
-              onClick={send}
-              disabled={!canSend && !editing}
-              aria-label={
-                editing
-                  ? "Save"
-                  : slowLeft > 0
-                    ? `Slow mode: wait ${slowLeft} seconds`
-                    : "Send"
-              }
-              className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {slowLeft > 0 ? (
-                <span className="text-[0.75rem] font-bold tabular-nums">
-                  {slowLeft}
-                </span>
-              ) : (
-                <PaperPlaneRight size={19} weight="fill" />
-              )}
-            </button>
+            sendButton
           ) : (
             <button
               type="button"
@@ -953,11 +1301,7 @@ export const Composer = forwardRef<
         </div>
       )}
 
-      {room.slowModeSeconds > 0 && !room.me.canModerate ? (
-        <p className="m-0 px-2 pt-1 text-[0.7rem] text-(--muted)">
-          Slow mode: one message every {room.slowModeSeconds} s
-        </p>
-      ) : null}
+      {staged ? null : slowNote}
 
       <input
         ref={mediaInputRef}

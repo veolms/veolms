@@ -213,6 +213,20 @@ export function describeExtraCaptureForLateOrder(orderNumber: string): string {
   );
 }
 
+/**
+ * For money captured for an upgrade whose credit no longer stands: the part
+ * it counted was refunded since.
+ */
+export function describeExtraCaptureForWithdrawnCredit(
+  orderNumber: string,
+  partTitles: readonly string[],
+): string {
+  return (
+    `Captured by the gateway for order ${orderNumber}, an upgrade priced with credit for ${partTitles.map((title) => `"${titleForDescription(title)}"`).join(", ")}, which had been refunded since. ` +
+    "Nothing was granted for it. Return this money from the gateway dashboard."
+  );
+}
+
 /** For money captured for an order whose coupon could no longer be used. */
 export function describeExtraCaptureForUnusableCoupon(
   orderNumber: string,

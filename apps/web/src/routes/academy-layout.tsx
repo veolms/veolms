@@ -166,7 +166,6 @@ export const links: Route.LinksFunction = () => [
 
 export interface AcademyOutletContext {
   mobileBottomNavigation: boolean;
-  mobileBottomNavigationHidden: boolean;
   navigateTo: NavigateTo;
   onLearningPlayerMinimizeGestureChange: (
     state: LessonPlayerMinimizeGestureState,
@@ -2107,12 +2106,11 @@ export default function AcademyLayout() {
           onOpenCourse={openCourse}
           renderMain={
             route.kind === "learning"
-              ? ({ mobileBottomNavigation, mobileBottomNavigationHidden }) => (
+              ? ({ mobileBottomNavigation }) => (
                   <Outlet
                     context={
                       {
                         mobileBottomNavigation,
-                        mobileBottomNavigationHidden,
                         navigateTo,
                         onLearningPlayerMinimizeGestureChange:
                           handleLearningPlayerMinimizeGestureChange,

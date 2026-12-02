@@ -314,9 +314,56 @@ export function createRefundReconciliationWorker({
           );
           resolved++;
         } else if (gatewayRefund.status === "failed") {
-          await refundRepo.updateRefundStatus(database, refund.id, {
-            status: "failed",
-            updated_at: new Date(),
+          await database.transaction().execute(async (trx) => {
+            const order = await orderRepo.findOrderByIdForUpdate(
+              trx,
+              refund.order_id,
+            );
+            await refundRepo.updateRefundStatus(trx, refund.id, {
+              status: "failed",
+              updated_at: new Date(),
+            });
+            if (!order) return;
+            // The access this refund held comes back, unless another
+            // refund still waiting at the gateway holds it too.
+            await courseAccessService.releaseRefundHold(trx, order);
+            const payment = await paymentRepo.findPaymentById(
+              trx,
+              refund.payment_id,
+            );
+            const waiting = (
+              await refundRepo.listRefundsByOrderId(trx, order.id)
+            ).filter(
+              (other) =>
+                other.status === "pending" &&
+                other.gateway_refund_id &&
+                !other.preserve_access,
+            );
+            if (waiting.length === 0 || !payment) return;
+            const counted = await refundRepo.sumOtherCountedRefunds(
+              trx,
+              order.id,
+            );
+            if (counted >= payment.amount) {
+              await courseAccessService.holdAccessForRefund(trx, order, null);
+              return;
+            }
+            for (const other of waiting) {
+              if (!other.order_item_id) continue;
+              const item = await orderRepo.findOrderItemById(
+                trx,
+                other.order_item_id,
+              );
+              if (item) {
+                await courseAccessService.holdAccessForRefund(trx, order, {
+                  id: item.id,
+                  item_type: item.item_type,
+                  course_id: item.course_id,
+                  bundle_id: item.bundle_id,
+                  quiz_pricing_id: item.quiz_pricing_id,
+                });
+              }
+            }
           });
           log?.warn(
             { refundId: refund.id },

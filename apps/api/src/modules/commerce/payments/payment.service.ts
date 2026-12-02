@@ -504,13 +504,21 @@ export function createPaymentService({
       throw CommerceErrors.PAYMENT_NOT_CAPTURED();
     }
 
+    // The payment is recorded under the id the gateway gives it, not as
+    // the page spelled it. A gateway that does not sign what its page
+    // reports (Cashfree, Dodo) may find a payment by an id written another
+    // way; stored like that, the gateway's later events and refunds for
+    // the payment would not find it.
+    const confirmedPaymentId =
+      paymentDetails.gatewayPaymentId || gatewayPaymentId;
+
     // 3. Concurrency-safe fulfillment — delegates to the PaymentReconciliationService.
     //    Both this path and the webhook worker converge here.
     //    The reconciliation service uses a conditional UPDATE as its concurrency gate
     //    so payment capture + order paid + coupon + access + enrollments happen exactly once.
     const result = await reconciliation.finalizeSuccessfulPayment({
       paymentId: payment.id,
-      gatewayPaymentId,
+      gatewayPaymentId: confirmedPaymentId,
       paymentMethod: paymentDetails.method
         ? {
             method: paymentDetails.method,
@@ -567,7 +575,7 @@ export function createPaymentService({
         order: { id: order.id, userId: order.user_id },
         payment: {
           id: payment.id,
-          gatewayPaymentId,
+          gatewayPaymentId: confirmedPaymentId,
           amount: payment.amount,
           currency: payment.currency,
         },

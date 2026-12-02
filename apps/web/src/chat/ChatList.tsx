@@ -750,7 +750,7 @@ function ChatRow({
                 the muted and pinned icons. */}
             <span
               className={cn(
-                "flex shrink-0 items-center gap-1 transition-[margin] duration-150 group-hover/row:mr-7 group-focus-within/row:mr-7",
+                "flex shrink-0 items-center gap-1 group-hover/row:mr-7 group-focus-within/row:mr-7",
                 menuOpen && "mr-7",
               )}
             >
@@ -782,10 +782,12 @@ function ChatRow({
           </span>
         </span>
       </button>
+      {/* Shown at once, not slid in: the message's chevron (MessageBubble)
+          says what a moving piece does to the rest of the page. */}
       <div
         className={cn(
-          "absolute right-2 bottom-3 translate-x-1 opacity-0 transition-[opacity,translate] duration-150 group-hover/row:translate-x-0 group-hover/row:opacity-100 group-focus-within/row:translate-x-0 group-focus-within/row:opacity-100",
-          menuOpen && "translate-x-0 opacity-100",
+          "absolute right-2 bottom-3 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100",
+          menuOpen && "opacity-100",
         )}
       >
         {menuMounted ? (

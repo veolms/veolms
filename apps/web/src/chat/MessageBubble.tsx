@@ -10,8 +10,14 @@ import type {
   AssistantCard as AssistantCardData,
   ChatMessage,
 } from "@veolms/contracts";
-import { useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
+import {
+  memo,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { cn } from "../lib/utils";
 import { ContextMenu, ContextMenuTrigger } from "../components/ui/context-menu";
@@ -51,10 +57,9 @@ export interface BubbleContext {
     person: { id: string; name: string; avatarUrl: string | null },
     anchor: HTMLElement,
   ) => void;
-  /** Who an @name in a message is (from the people the chat knows). */
-  resolveMention?: (
-    name: string,
-    mentionIds: readonly string[],
+  /** A person the chat has seen, with their picture. */
+  knownPerson?: (
+    id: string,
   ) => { id: string; name: string; avatarUrl: string | null } | null;
   /** In an assistant chat: status cards by the number of their message. */
   assistantCards?: ReadonlyMap<number, AssistantCardData>;
@@ -83,6 +88,75 @@ function emojiOnlyCount(body: string): number {
   ].length;
 }
 
+interface MessageBubbleProps {
+  message: ChatMessage;
+  ctx: BubbleContext;
+  firstOfRun: boolean;
+  /**
+   * The right-click menu is for a mouse. Without one it only made every
+   * message cost several times what it needs.
+   */
+  rightClickMenu: boolean;
+  onAction: (action: MessageAction, message: ChatMessage) => void;
+  onOpenMedia: (items: ViewableMedia[], index: number) => void;
+  onJumpTo: (seq: number, from?: number) => void;
+  /** Opens another page (the chat a quote is from). */
+  onFollow: (path: string) => void;
+}
+
+/** What a message of the viewer's shows of how far it has got. */
+const tickState = (seq: number, ctx: BubbleContext) =>
+  ctx.peerReadSeq !== null && ctx.peerReadSeq >= seq
+    ? "read"
+    : ctx.peerDeliveredSeq !== null && ctx.peerDeliveredSeq >= seq
+      ? "delivered"
+      : "sent";
+
+/**
+ * Whether a message is drawn the same as before. Its chat's context changes
+ * all the time (someone reads a message, types, a star is set somewhere),
+ * and each change drew every message of the chat again. What is compared is
+ * what this message shows or does of it; what it calls is the same function
+ * throughout and reads the newest (see MessageList).
+ */
+function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
+  if (
+    before.message !== after.message ||
+    before.firstOfRun !== after.firstOfRun ||
+    before.rightClickMenu !== after.rightClickMenu ||
+    before.onAction !== after.onAction ||
+    before.onOpenMedia !== after.onOpenMedia ||
+    before.onJumpTo !== after.onJumpTo ||
+    before.onFollow !== after.onFollow
+  ) {
+    return false;
+  }
+  const a = before.ctx;
+  const b = after.ctx;
+  if (a === b) return true;
+  const { id, seq, sender } = after.message;
+  return (
+    a.viewerId === b.viewerId &&
+    a.isGroup === b.isGroup &&
+    a.isDirect === b.isDirect &&
+    a.canModerate === b.canModerate &&
+    a.isHelper === b.isHelper &&
+    (!after.rightClickMenu || a.menuBoundary === b.menuBoundary) &&
+    a.myReactions === b.myReactions &&
+    a.onToggleSelect === b.onToggleSelect &&
+    a.onOpenPerson === b.onOpenPerson &&
+    a.knownPerson === b.knownPerson &&
+    a.onAssistantError === b.onAssistantError &&
+    a.assistantCards?.get(seq) === b.assistantCards?.get(seq) &&
+    a.starred.has(id) === b.starred.has(id) &&
+    Boolean(a.selected) === Boolean(b.selected) &&
+    Boolean(a.selected?.has(seq)) === Boolean(b.selected?.has(seq)) &&
+    (!b.selected?.has(seq) ||
+      (a.selected?.size === 1) === (b.selected.size === 1)) &&
+    (sender?.id !== b.viewerId || tickState(seq, a) === tickState(seq, b))
+  );
+}
+
 /**
  * One message, WhatsApp-style: a bubble with a tail on the first of a run,
  * the sender's name (groups), reply quote, files, text, then time, "Edited"
@@ -90,23 +164,17 @@ function emojiOnlyCount(body: string): number {
  * opens it; a long press selects the message, as on WhatsApp's phone app
  * (the selection bar then has its actions); swipe right replies (touch).
  */
-export function MessageBubble({
+export const MessageBubble = memo(function MessageBubble({
   message,
   ctx,
   firstOfRun,
+  rightClickMenu,
   onAction,
   onOpenMedia,
   onJumpTo,
-}: {
-  message: ChatMessage;
-  ctx: BubbleContext;
-  firstOfRun: boolean;
-  onAction: (action: MessageAction, message: ChatMessage) => void;
-  onOpenMedia: (items: ViewableMedia[], index: number) => void;
-  onJumpTo: (seq: number, from?: number) => void;
-}) {
+  onFollow,
+}: MessageBubbleProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const navigate = useNavigate();
   // WhatsApp folds a very long message: the start, then "Read more".
   const [expanded, setExpanded] = useState(false);
   const collapsed =
@@ -119,6 +187,8 @@ export function MessageBubble({
   const card = ctx.assistantCards?.get(message.seq) ?? null;
   const [menuMounted, setMenuMounted] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  // Its rows mount with it the first time it opens, and stay for its close.
+  const [contextMenuMounted, setContextMenuMounted] = useState(false);
   const [menuOffset, setMenuOffset] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -212,6 +282,445 @@ export function MessageBubble({
         }
       : undefined;
 
+  const row: HTMLAttributes<HTMLDivElement> & { ref: Ref<HTMLDivElement> } = {
+    ref: menuTriggerRef,
+    id: `chat-message-${message.seq}`,
+    className: cn(
+      // No colour fade: selecting tints the row at once, as on WhatsApp.
+      "group/message relative flex px-[4%]",
+      // Off-screen messages skip layout and paint (sizes are remembered),
+      // so a chat with thousands of messages scrolls as lightly as a short one.
+      // The row with the reaction bar paints outside itself (the bar
+      // floats over the message above), which `auto` would clip.
+      showReactionBar
+        ? "z-30 [content-visibility:visible]"
+        : "[contain-intrinsic-size:auto_56px] [content-visibility:auto]",
+      // A long press selects the message (WhatsApp), not the phone's own
+      // text selection and callout; Copy is in the selection bar.
+      "[-webkit-touch-callout:none] [@media(hover:none)]:select-none",
+      // A sideways drag is the swipe to reply, never a sideways scroll;
+      // up and down (and a pinch) stay the browser's.
+      "touch-pan-y touch-pinch-zoom",
+      outgoing ? "justify-end" : "justify-start",
+      // Even gaps: 4px within one person's run, 10px between people.
+      // Padding, not margin: a selected or highlighted row is tinted
+      // edge to edge with no gaps between rows (WhatsApp).
+      firstOfRun ? "pt-2.5" : "pt-1",
+      reactions.length > 0 && "pb-3.5",
+      selecting &&
+        isSelected &&
+        "bg-[color-mix(in_srgb,var(--accent)_20%,transparent)]",
+    ),
+    onContextMenu: (event) => {
+      if (window.getSelection()?.toString()) return;
+      if (touch.current) event.preventDefault();
+    },
+    onTouchStart: (event) => {
+      const t = event.touches[0]!;
+      // A second finger (a pinch): neither a long press nor a swipe.
+      if (event.touches.length > 1) {
+        if (touch.current?.timer) clearTimeout(touch.current.timer);
+        touch.current = null;
+        swipe.end(true);
+        return;
+      }
+      const start = {
+        x: t.clientX,
+        y: t.clientY,
+        timer: null as ReturnType<typeof setTimeout> | null,
+        long: false,
+      };
+      start.timer = setTimeout(() => {
+        start.long = true;
+        navigator.vibrate?.(12);
+      }, 450);
+      touch.current = start;
+      swipe.begin(t, event.target);
+    },
+    onTouchMove: (event) => {
+      const start = touch.current;
+      const t = event.touches[0]!;
+      if (!start) return;
+      if (
+        Math.abs(t.clientY - start.y) > 10 ||
+        Math.abs(t.clientX - start.x) > 10
+      ) {
+        if (start.timer) clearTimeout(start.timer);
+        start.timer = null;
+        start.long = false;
+      }
+      swipe.move(t);
+    },
+    onTouchEnd: (event) => {
+      const start = touch.current;
+      if (start?.timer) clearTimeout(start.timer);
+      touch.current = null;
+      const swiped = swipe.end();
+      if (swiped) onAction(swiped, message);
+      else if (start?.long && !deleted && message.seq > 0) {
+        // WhatsApp: a long press selects the message (or adds it to the
+        // selection). No click follows the lift, so the row's selection
+        // button under the finger does not toggle it straight back.
+        event.preventDefault();
+        if (!ctx.selected?.has(message.seq)) ctx.onToggleSelect?.(message.seq);
+      }
+    },
+    onTouchCancel: () => {
+      if (touch.current?.timer) clearTimeout(touch.current.timer);
+      touch.current = null;
+      swipe.end(true);
+    },
+  };
+  const content = (
+    <>
+      {selectable ? (
+        // WhatsApp shows no tick boxes: the whole row is the checkbox, and
+        // a chosen row is tinted edge to edge.
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={isSelected}
+          aria-label={`Select message: ${message.body.slice(0, 60) || "media"}`}
+          onClick={() => ctx.onToggleSelect?.(message.seq)}
+          className="absolute inset-0 z-10 cursor-pointer border-0 bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
+        />
+      ) : null}
+      {showReactionBar ? (
+        <SelectionReactionBar
+          outgoing={outgoing}
+          inset={ctx.isGroup && !outgoing}
+          mine={ctx.myReactions.get(message.id) ?? null}
+          onPick={(emoji) => {
+            onAction(`react:${emoji}`, message);
+            // Reacting ends the selection (WhatsApp).
+            ctx.onToggleSelect?.(message.seq);
+          }}
+          onMore={() => {
+            onAction("react-more", message);
+            ctx.onToggleSelect?.(message.seq);
+          }}
+        />
+      ) : null}
+      {swipe.icon ? (
+        // In the gap the swiped bubble leaves (moved by useSwipeToReply).
+        <span
+          ref={swipe.iconRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute flex size-8 items-center justify-center rounded-full bg-(--chat-panel) text-(--text-secondary) opacity-0 shadow-[0_1px_2px_rgb(0_0_0/0.18)]"
+          style={{ left: swipe.icon.left, top: swipe.icon.top }}
+        >
+          {swipe.icon.action === "reply" ? (
+            <ArrowBendUpLeft size={17} weight="bold" />
+          ) : (
+            <Info size={17} weight="bold" />
+          )}
+        </span>
+      ) : null}
+      {ctx.isGroup && !outgoing ? (
+        // Groups: the sender's picture beside the first of their run
+        // (WhatsApp, Telegram); tapping it shows their card.
+        <span className="mr-1.5 w-8 shrink-0">
+          {firstOfRun && message.sender ? (
+            <button
+              type="button"
+              aria-label={`${message.sender.name}’s profile`}
+              onClick={(event) =>
+                ctx.onOpenPerson?.(message.sender!, event.currentTarget)
+              }
+              className="cursor-pointer rounded-full border-0 bg-transparent p-0"
+            >
+              <ChatAvatar
+                name={message.sender.name}
+                url={message.sender.avatarUrl}
+                size="sm"
+              />
+            </button>
+          ) : null}
+        </span>
+      ) : null}
+      <div
+        className={cn(
+          "relative max-w-[min(65%,560px)] min-w-24 rounded-lg px-2 pt-1.5 pb-1 text-(length:--chat-text,0.92rem) leading-[1.38] text-(--text) shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] max-[640px]:max-w-[85%]",
+          outgoing ? "bg-(--chat-out)" : "bg-(--chat-in)",
+          firstOfRun && (outgoing ? "rounded-tr-none" : "rounded-tl-none"),
+          onlyMedia && "p-1",
+          // A photo or video with a caption: the caption wraps at the
+          // photo's width instead of widening the bubble (WhatsApp).
+          hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
+          reactions.length > 0 && "pb-3.5",
+        )}
+        data-bubble
+        ref={swipe.bubbleRef}
+      >
+        {firstOfRun ? <Tail outgoing={outgoing} /> : null}
+
+        {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
+          <div className="mb-0.5 flex items-baseline gap-1.5 px-0.5 text-[0.8rem] font-semibold">
+            {ctx.onOpenPerson ? (
+              <button
+                type="button"
+                onClick={(event) =>
+                  ctx.onOpenPerson!(message.sender!, event.currentTarget)
+                }
+                className={cn(
+                  "cursor-pointer border-0 bg-transparent p-0 text-left font-semibold hover:underline",
+                  nameTone(message.sender.id),
+                )}
+              >
+                {message.sender.name}
+              </button>
+            ) : (
+              <span className={nameTone(message.sender.id)}>
+                {message.sender.name}
+              </span>
+            )}
+            {roleLabel ? (
+              <span className="text-[0.7rem] font-medium text-(--muted)">
+                {roleLabel}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {message.forwarded && !deleted ? (
+          // WhatsApp: a small "Forwarded" over the message.
+          <div className="mb-0.5 flex items-center gap-1 px-0.5 text-[0.74rem] text-(--muted) italic">
+            <ShareFat size={12} aria-hidden="true" />
+            Forwarded
+          </div>
+        ) : null}
+
+        {message.replyTo && !deleted ? (
+          <button
+            type="button"
+            onClick={() =>
+              message.replyTo!.roomId
+                ? // "Reply privately": the quote is in the group (opened at
+                  // it, as "Copy link" does).
+                  onFollow(
+                    `/chat/${message.replyTo!.roomId}?seq=${message.replyTo!.seq}`,
+                  )
+                : onJumpTo(message.replyTo!.seq, message.seq)
+            }
+            className="mb-1 block w-full cursor-pointer overflow-hidden rounded-md border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left"
+          >
+            <ReplyQuoteBody
+              title={quoteTitle(
+                message.replyTo.senderName ?? "Message",
+                message.replyTo.roomName,
+              )}
+              text={message.replyTo.preview}
+              media={message.replyTo.media}
+              deleted={message.replyTo.deleted}
+            />
+          </button>
+        ) : null}
+
+        {deleted ? (
+          <div className="flex items-center gap-1.5 pr-14 text-[0.88rem] text-(--muted) italic">
+            <Prohibit size={15} aria-hidden="true" />
+            {message.deleted!.by === "admin"
+              ? `This message was deleted by admin${message.deleted!.byName ? ` ${message.deleted!.byName}` : ""}`
+              : outgoing
+                ? "You deleted this message"
+                : "This message was deleted"}
+          </div>
+        ) : (
+          <>
+            {message.attachments.length > 0 ? (
+              <MessageAttachments
+                attachments={message.attachments}
+                outgoing={outgoing}
+                onOpenMedia={onOpenMedia}
+              />
+            ) : null}
+            {message.removedFiles?.length ? (
+              // WhatsApp: the message stays; its file is gone for everyone
+              // (the sender deleted it to free their storage).
+              <div className="px-0.5 text-[0.88rem] break-words text-(--muted) italic">
+                <Prohibit
+                  size={15}
+                  aria-hidden="true"
+                  className="mr-1.5 inline-block align-[-0.15em]"
+                />
+                {message.removedFiles.length === 1
+                  ? "This file was deleted"
+                  : `${message.removedFiles.length} files were deleted`}
+                {/* The last line: room for the time and ticks, exactly as
+                     wide as they are (as text has), so they never run into
+                     the words on a narrow phone. */}
+                {!message.body && !card ? (
+                  <Meta
+                    spacer
+                    overlay={false}
+                    edited={message.editedAt !== null}
+                    pinned={message.pinned}
+                    starred={ctx.starred.has(message.id)}
+                    time={messageTime(message.createdAt)}
+                    ticks={ticks}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            {card ? (
+              <div className="px-0.5">
+                <AssistantCard
+                  card={card}
+                  onError={ctx.onAssistantError ?? (() => {})}
+                />
+                <Meta
+                  spacer
+                  overlay={false}
+                  edited={false}
+                  pinned={message.pinned}
+                  starred={ctx.starred.has(message.id)}
+                  time={messageTime(message.createdAt)}
+                  ticks={ticks}
+                />
+              </div>
+            ) : message.body ? (
+              <div
+                className={cn(
+                  "px-0.5 whitespace-pre-wrap break-words",
+                  // WhatsApp: a message of only 1-3 emoji is shown large.
+                  bigEmoji === 1 && "text-[2.6rem] leading-[1.15]",
+                  bigEmoji > 1 && "text-[2rem] leading-[1.2]",
+                )}
+              >
+                <MessageText
+                  text={shownBody}
+                  mentionsMe={mentionsMe}
+                  mentions={{
+                    people: message.mentioned ?? [],
+                    everyone: message.mentionAll,
+                    ...(ctx.onOpenPerson
+                      ? {
+                          onOpen: (person, anchor) =>
+                            ctx.onOpenPerson!(
+                              ctx.knownPerson?.(person.id) ?? {
+                                ...person,
+                                avatarUrl: null,
+                              },
+                              anchor,
+                            ),
+                        }
+                      : {}),
+                  }}
+                />
+                {collapsed ? (
+                  <>
+                    {"… "}
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(true)}
+                      className="cursor-pointer border-0 bg-transparent p-0 text-[0.88em] font-semibold text-(--accent-ink) hover:underline"
+                    >
+                      Read more
+                    </button>
+                  </>
+                ) : null}
+                {/* Room for "Edited", the time and ticks, exactly as wide as
+                    they are, so the last line never runs under them. */}
+                <Meta
+                  spacer
+                  overlay={false}
+                  edited={message.editedAt !== null}
+                  pinned={message.pinned}
+                  starred={ctx.starred.has(message.id)}
+                  time={messageTime(message.createdAt)}
+                  ticks={ticks}
+                />
+              </div>
+            ) : null}
+          </>
+        )}
+
+        <Meta
+          overlay={onlyMedia}
+          // A status card changes as the work goes on: not an "edit".
+          edited={!deleted && !card && message.editedAt !== null}
+          pinned={message.pinned}
+          starred={ctx.starred.has(message.id)}
+          time={messageTime(message.createdAt)}
+          ticks={ticks}
+        />
+
+        {!deleted ? (
+          // Shown at once, never faded: a fading piece is a layer of its own
+          // for as long as it fades, and the browser lays the page out in
+          // layers again when it starts and when it ends. In a recording of
+          // 1 Dec 2026 (Chrome, a display at 125%) the chat list, the header
+          // and the message box jumped 2 pixels together as the pointer passed
+          // over messages, mostly in the frames where a fade changed.
+          <div
+            className={cn(
+              "absolute top-0 right-0 opacity-0 group-hover/message:opacity-100 focus-within:opacity-100",
+              menuOpen && "opacity-100",
+            )}
+          >
+            {menuMounted ? (
+              <MessageMenu
+                message={message}
+                ctx={ctx}
+                outgoing={outgoing}
+                open={menuOpen}
+                onOpenChange={setMenuOpen}
+                onAction={(action) => onAction(action, message)}
+                trigger={chevron}
+              />
+            ) : (
+              // The menu itself mounts on first use: a chat of hundreds of
+              // messages then draws without hundreds of menus.
+              <button
+                type="button"
+                aria-label="Message options"
+                aria-haspopup="menu"
+                onClick={openMenu}
+                className="cursor-pointer border-0 bg-transparent p-0"
+              >
+                {chevron}
+              </button>
+            )}
+          </div>
+        ) : null}
+
+        {reactions.length > 0 ? (
+          <ReactionDetails
+            message={message}
+            reactions={reactions}
+            viewerId={ctx.viewerId}
+            outgoing={outgoing}
+            onAction={onAction}
+          />
+        ) : null}
+      </div>
+    </>
+  );
+
+  if (!rightClickMenu) {
+    return (
+      <div
+        data-slot="context-menu-trigger"
+        {...row}
+        // As the menu's own trigger has it: a finger on a message is the
+        // message's (nothing around it sees the touch begin), and the
+        // browser's own menu never opens on it.
+        onTouchStart={(event) => {
+          row.onTouchStart?.(event);
+          if (!deleted && event.touches.length === 1) event.stopPropagation();
+        }}
+        onContextMenu={(event) => {
+          row.onContextMenu?.(event);
+          if (deleted) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
+        {content}
+      </div>
+    );
+  }
+
   return (
     <ContextMenu
       disabled={deleted}
@@ -239,416 +748,15 @@ export function MessageBubble({
                 }
               : { x: eventRect?.width ?? 0, y: eventRect?.height ?? 0 },
           );
+          setContextMenuMounted(true);
         }
         setContextMenuOpen(nextOpen);
       }}
     >
-      <ContextMenuTrigger
-        render={
-          <div
-            ref={menuTriggerRef}
-            id={`chat-message-${message.seq}`}
-            className={cn(
-              // No colour fade: selecting tints the row at once, as on WhatsApp.
-              "group/message relative flex px-[4%]",
-              // Off-screen messages skip layout and paint (sizes are remembered),
-              // so a chat with thousands of messages scrolls as lightly as a short one.
-              // The row with the reaction bar paints outside itself (the bar
-              // floats over the message above), which `auto` would clip.
-              showReactionBar
-                ? "z-30 [content-visibility:visible]"
-                : "[contain-intrinsic-size:auto_56px] [content-visibility:auto]",
-              // A long press selects the message (WhatsApp), not the phone's own
-              // text selection and callout; Copy is in the selection bar.
-              "[-webkit-touch-callout:none] [@media(hover:none)]:select-none",
-              // A sideways drag is the swipe to reply, never a sideways scroll;
-              // up and down (and a pinch) stay the browser's.
-              "touch-pan-y touch-pinch-zoom",
-              outgoing ? "justify-end" : "justify-start",
-              // Even gaps: 4px within one person's run, 10px between people.
-              // Padding, not margin: a selected or highlighted row is tinted
-              // edge to edge with no gaps between rows (WhatsApp).
-              firstOfRun ? "pt-2.5" : "pt-1",
-              reactions.length > 0 && "pb-3.5",
-              selecting &&
-                isSelected &&
-                "bg-[color-mix(in_srgb,var(--accent)_20%,transparent)]",
-            )}
-            onContextMenu={(event) => {
-              if (window.getSelection()?.toString()) return;
-              if (touch.current) event.preventDefault();
-            }}
-            onTouchStart={(event) => {
-              const t = event.touches[0]!;
-              // A second finger (a pinch): neither a long press nor a swipe.
-              if (event.touches.length > 1) {
-                if (touch.current?.timer) clearTimeout(touch.current.timer);
-                touch.current = null;
-                swipe.end(true);
-                return;
-              }
-              const start = {
-                x: t.clientX,
-                y: t.clientY,
-                timer: null as ReturnType<typeof setTimeout> | null,
-                long: false,
-              };
-              start.timer = setTimeout(() => {
-                start.long = true;
-                navigator.vibrate?.(12);
-              }, 450);
-              touch.current = start;
-              swipe.begin(t, event.target);
-            }}
-            onTouchMove={(event) => {
-              const start = touch.current;
-              const t = event.touches[0]!;
-              if (!start) return;
-              if (
-                Math.abs(t.clientY - start.y) > 10 ||
-                Math.abs(t.clientX - start.x) > 10
-              ) {
-                if (start.timer) clearTimeout(start.timer);
-                start.timer = null;
-                start.long = false;
-              }
-              swipe.move(t);
-            }}
-            onTouchEnd={(event) => {
-              const start = touch.current;
-              if (start?.timer) clearTimeout(start.timer);
-              touch.current = null;
-              const swiped = swipe.end();
-              if (swiped) onAction(swiped, message);
-              else if (start?.long && !deleted && message.seq > 0) {
-                // WhatsApp: a long press selects the message (or adds it to the
-                // selection). No click follows the lift, so the row's selection
-                // button under the finger does not toggle it straight back.
-                event.preventDefault();
-                if (!ctx.selected?.has(message.seq))
-                  ctx.onToggleSelect?.(message.seq);
-              }
-            }}
-            onTouchCancel={() => {
-              if (touch.current?.timer) clearTimeout(touch.current.timer);
-              touch.current = null;
-              swipe.end(true);
-            }}
-          />
-        }
-      >
-        {selectable ? (
-          // WhatsApp shows no tick boxes: the whole row is the checkbox, and
-          // a chosen row is tinted edge to edge.
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={isSelected}
-            aria-label={`Select message: ${message.body.slice(0, 60) || "media"}`}
-            onClick={() => ctx.onToggleSelect?.(message.seq)}
-            className="absolute inset-0 z-10 cursor-pointer border-0 bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
-          />
-        ) : null}
-        {showReactionBar ? (
-          <SelectionReactionBar
-            outgoing={outgoing}
-            inset={ctx.isGroup && !outgoing}
-            mine={ctx.myReactions.get(message.id) ?? null}
-            onPick={(emoji) => {
-              onAction(`react:${emoji}`, message);
-              // Reacting ends the selection (WhatsApp).
-              ctx.onToggleSelect?.(message.seq);
-            }}
-            onMore={() => {
-              onAction("react-more", message);
-              ctx.onToggleSelect?.(message.seq);
-            }}
-          />
-        ) : null}
-        {swipe.icon ? (
-          // In the gap the swiped bubble leaves (moved by useSwipeToReply).
-          <span
-            ref={swipe.iconRef}
-            aria-hidden="true"
-            className="pointer-events-none absolute flex size-8 items-center justify-center rounded-full bg-(--chat-panel) text-(--text-secondary) opacity-0 shadow-[0_1px_2px_rgb(0_0_0/0.18)]"
-            style={{ left: swipe.icon.left, top: swipe.icon.top }}
-          >
-            {swipe.icon.action === "reply" ? (
-              <ArrowBendUpLeft size={17} weight="bold" />
-            ) : (
-              <Info size={17} weight="bold" />
-            )}
-          </span>
-        ) : null}
-        {ctx.isGroup && !outgoing ? (
-          // Groups: the sender's picture beside the first of their run
-          // (WhatsApp, Telegram); tapping it shows their card.
-          <span className="mr-1.5 w-8 shrink-0">
-            {firstOfRun && message.sender ? (
-              <button
-                type="button"
-                aria-label={`${message.sender.name}’s profile`}
-                onClick={(event) =>
-                  ctx.onOpenPerson?.(message.sender!, event.currentTarget)
-                }
-                className="cursor-pointer rounded-full border-0 bg-transparent p-0"
-              >
-                <ChatAvatar
-                  name={message.sender.name}
-                  url={message.sender.avatarUrl}
-                  size="sm"
-                />
-              </button>
-            ) : null}
-          </span>
-        ) : null}
-        <div
-          className={cn(
-            "relative max-w-[min(65%,560px)] min-w-24 rounded-lg px-2 pt-1.5 pb-1 text-(length:--chat-text,0.92rem) leading-[1.38] text-(--text) shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] max-[640px]:max-w-[85%]",
-            outgoing ? "bg-(--chat-out)" : "bg-(--chat-in)",
-            firstOfRun && (outgoing ? "rounded-tr-none" : "rounded-tl-none"),
-            onlyMedia && "p-1",
-            // A photo or video with a caption: the caption wraps at the
-            // photo's width instead of widening the bubble (WhatsApp).
-            hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
-            reactions.length > 0 && "pb-3.5",
-          )}
-          data-bubble
-          ref={swipe.bubbleRef}
-        >
-          {firstOfRun ? <Tail outgoing={outgoing} /> : null}
-
-          {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
-            <div className="mb-0.5 flex items-baseline gap-1.5 px-0.5 text-[0.8rem] font-semibold">
-              {ctx.onOpenPerson ? (
-                <button
-                  type="button"
-                  onClick={(event) =>
-                    ctx.onOpenPerson!(message.sender!, event.currentTarget)
-                  }
-                  className={cn(
-                    "cursor-pointer border-0 bg-transparent p-0 text-left font-semibold hover:underline",
-                    nameTone(message.sender.id),
-                  )}
-                >
-                  {message.sender.name}
-                </button>
-              ) : (
-                <span className={nameTone(message.sender.id)}>
-                  {message.sender.name}
-                </span>
-              )}
-              {roleLabel ? (
-                <span className="text-[0.7rem] font-medium text-(--muted)">
-                  {roleLabel}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
-          {message.forwarded && !deleted ? (
-            // WhatsApp: a small "Forwarded" over the message.
-            <div className="mb-0.5 flex items-center gap-1 px-0.5 text-[0.74rem] text-(--muted) italic">
-              <ShareFat size={12} aria-hidden="true" />
-              Forwarded
-            </div>
-          ) : null}
-
-          {message.replyTo && !deleted ? (
-            <button
-              type="button"
-              onClick={() =>
-                message.replyTo!.roomId
-                  ? // "Reply privately": the quote is in the group (opened at
-                    // it, as "Copy link" does).
-                    void navigate(
-                      `/chat/${message.replyTo!.roomId}?seq=${message.replyTo!.seq}`,
-                    )
-                  : onJumpTo(message.replyTo!.seq, message.seq)
-              }
-              className="mb-1 block w-full cursor-pointer overflow-hidden rounded-md border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left"
-            >
-              <ReplyQuoteBody
-                title={quoteTitle(
-                  message.replyTo.senderName ?? "Message",
-                  message.replyTo.roomName,
-                )}
-                text={message.replyTo.preview}
-                media={message.replyTo.media}
-                deleted={message.replyTo.deleted}
-              />
-            </button>
-          ) : null}
-
-          {deleted ? (
-            <div className="flex items-center gap-1.5 pr-14 text-[0.88rem] text-(--muted) italic">
-              <Prohibit size={15} aria-hidden="true" />
-              {message.deleted!.by === "admin"
-                ? `This message was deleted by admin${message.deleted!.byName ? ` ${message.deleted!.byName}` : ""}`
-                : outgoing
-                  ? "You deleted this message"
-                  : "This message was deleted"}
-            </div>
-          ) : (
-            <>
-              {message.attachments.length > 0 ? (
-                <MessageAttachments
-                  attachments={message.attachments}
-                  outgoing={outgoing}
-                  onOpenMedia={onOpenMedia}
-                />
-              ) : null}
-              {message.removedFiles?.length ? (
-                // WhatsApp: the message stays; its file is gone for everyone
-                // (the sender deleted it to free their storage).
-                <div className="px-0.5 text-[0.88rem] break-words text-(--muted) italic">
-                  <Prohibit
-                    size={15}
-                    aria-hidden="true"
-                    className="mr-1.5 inline-block align-[-0.15em]"
-                  />
-                  {message.removedFiles.length === 1
-                    ? "This file was deleted"
-                    : `${message.removedFiles.length} files were deleted`}
-                  {/* The last line: room for the time and ticks, exactly as
-                     wide as they are (as text has), so they never run into
-                     the words on a narrow phone. */}
-                  {!message.body && !card ? (
-                    <Meta
-                      spacer
-                      overlay={false}
-                      edited={message.editedAt !== null}
-                      pinned={message.pinned}
-                      starred={ctx.starred.has(message.id)}
-                      time={messageTime(message.createdAt)}
-                      ticks={ticks}
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-              {card ? (
-                <div className="px-0.5">
-                  <AssistantCard
-                    card={card}
-                    onError={ctx.onAssistantError ?? (() => {})}
-                  />
-                  <Meta
-                    spacer
-                    overlay={false}
-                    edited={false}
-                    pinned={message.pinned}
-                    starred={ctx.starred.has(message.id)}
-                    time={messageTime(message.createdAt)}
-                    ticks={ticks}
-                  />
-                </div>
-              ) : message.body ? (
-                <div
-                  className={cn(
-                    "px-0.5 whitespace-pre-wrap break-words",
-                    // WhatsApp: a message of only 1-3 emoji is shown large.
-                    bigEmoji === 1 && "text-[2.6rem] leading-[1.15]",
-                    bigEmoji > 1 && "text-[2rem] leading-[1.2]",
-                  )}
-                >
-                  <MessageText
-                    text={shownBody}
-                    mentionsMe={mentionsMe}
-                    onMention={
-                      ctx.onOpenPerson && ctx.resolveMention
-                        ? (name, anchor) => {
-                            const person = ctx.resolveMention!(
-                              name,
-                              message.mentions,
-                            );
-                            if (person) ctx.onOpenPerson!(person, anchor);
-                          }
-                        : undefined
-                    }
-                  />
-                  {collapsed ? (
-                    <>
-                      {"… "}
-                      <button
-                        type="button"
-                        onClick={() => setExpanded(true)}
-                        className="cursor-pointer border-0 bg-transparent p-0 text-[0.88em] font-semibold text-(--accent-ink) hover:underline"
-                      >
-                        Read more
-                      </button>
-                    </>
-                  ) : null}
-                  {/* Room for "Edited", the time and ticks, exactly as wide as
-                    they are, so the last line never runs under them. */}
-                  <Meta
-                    spacer
-                    overlay={false}
-                    edited={message.editedAt !== null}
-                    pinned={message.pinned}
-                    starred={ctx.starred.has(message.id)}
-                    time={messageTime(message.createdAt)}
-                    ticks={ticks}
-                  />
-                </div>
-              ) : null}
-            </>
-          )}
-
-          <Meta
-            overlay={onlyMedia}
-            // A status card changes as the work goes on: not an "edit".
-            edited={!deleted && !card && message.editedAt !== null}
-            pinned={message.pinned}
-            starred={ctx.starred.has(message.id)}
-            time={messageTime(message.createdAt)}
-            ticks={ticks}
-          />
-
-          {!deleted ? (
-            <div
-              className={cn(
-                "absolute top-0 right-0 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100",
-                menuOpen && "opacity-100",
-              )}
-            >
-              {menuMounted ? (
-                <MessageMenu
-                  message={message}
-                  ctx={ctx}
-                  outgoing={outgoing}
-                  open={menuOpen}
-                  onOpenChange={setMenuOpen}
-                  onAction={(action) => onAction(action, message)}
-                  trigger={chevron}
-                />
-              ) : (
-                // The menu itself mounts on first use: a chat of hundreds of
-                // messages then draws without hundreds of menus.
-                <button
-                  type="button"
-                  aria-label="Message options"
-                  aria-haspopup="menu"
-                  onClick={openMenu}
-                  className="cursor-pointer border-0 bg-transparent p-0"
-                >
-                  {chevron}
-                </button>
-              )}
-            </div>
-          ) : null}
-
-          {reactions.length > 0 ? (
-            <ReactionDetails
-              message={message}
-              reactions={reactions}
-              viewerId={ctx.viewerId}
-              outgoing={outgoing}
-              onAction={onAction}
-            />
-          ) : null}
-        </div>
+      <ContextMenuTrigger render={<div {...row} />}>
+        {content}
       </ContextMenuTrigger>
-      {!deleted ? (
+      {!deleted && contextMenuMounted ? (
         <MessageContextMenu
           message={message}
           ctx={ctx}
@@ -660,7 +768,7 @@ export function MessageBubble({
       ) : null}
     </ContextMenu>
   );
-}
+}, sameBubble);
 
 function Tail({ outgoing }: { outgoing: boolean }) {
   return (

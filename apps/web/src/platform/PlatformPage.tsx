@@ -147,7 +147,7 @@ function PlatformSettings({
     const tabs = PLATFORM_TABS.filter((id) =>
       held.has(PLATFORM_TAB_PERMISSIONS[id]),
     );
-    // Someone here for one tab (an instructor: Certificates) sees only it.
+    // Someone here for one tab (a custom role) sees only it.
     return tabs.length ? tabs : PLATFORM_TABS;
   }, [capabilities?.permissions]);
   const requestedTab = normalizePlatformTab(tab ?? readPlatformTab());

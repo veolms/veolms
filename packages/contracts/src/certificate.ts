@@ -141,6 +141,18 @@ export const courseCertificateStatusSchema = z.object({
   completedLessons: z.number().int(),
   totalLessons: z.number().int(),
   /**
+   * While `locked` with enough lessons finished: why the certificate waits.
+   * `too_soon`: finished faster than the videos can be watched; it opens by
+   * itself at `readyAt`. `not_watched`: the videos of too many of those
+   * lessons were never opened.
+   */
+  hold: z
+    .object({
+      reason: z.enum(["too_soon", "not_watched"]),
+      readyAt: z.iso.datetime().nullable(),
+    })
+    .nullish(),
+  /**
    * The name the certificate will carry: the learner's profile name, never
    * typed at claim time. To change it, the learner edits their profile.
    */
@@ -304,8 +316,8 @@ export const CERTIFICATE_IMAGE_RULES: Record<
 };
 
 /**
- * The academy's certificate settings (Platform > Certificates), for staff
- * with `certificate.issue`.
+ * The academy's certificate settings (Platform > Certificates), for
+ * administrators.
  */
 export const certificateAcademySettingsSchema = z.object({
   /** The share of lessons a course asks for unless it sets its own. */

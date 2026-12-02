@@ -41,7 +41,7 @@ export function listTime(iso: string | null): string {
   return dateFormat.format(date);
 }
 
-/** The date chip between days: "TODAY", "YESTERDAY", weekday or date. */
+/** The date between days: "Today", "Yesterday", a weekday or a date. */
 export function dayLabel(iso: string): string {
   const date = new Date(iso);
   const days = Math.round(

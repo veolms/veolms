@@ -17,6 +17,7 @@ import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
 import { authStore } from "../../store/auth.store";
 import { authKeys } from "./auth.keys";
 import { authService } from "./auth.service";
+import { takeHeadStarted } from "./currentUserHeadStart";
 import { sendPendingSignInFailures } from "./sign-in-failures";
 import { resetRegisteredInteractionState } from "../learning-interactions/interaction-reset-registry";
 
@@ -28,7 +29,9 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
       // Offline, a plugin that keeps downloads may know who was signed in.
       const profile = await withOfflineFallback(
         async () => {
-          const me = await authService.getMe();
+          // Any auth write since the page opened makes the head's answer old.
+          const early = await takeHeadStarted("currentUser");
+          const me = early === undefined ? await authService.getMe() : early;
           // The server answered: sign-in failures this browser kept from
           // when it could not reach it can be reported now.
           void sendPendingSignInFailures();

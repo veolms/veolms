@@ -23,3 +23,8 @@
 /sw.js
   Cache-Control: public, max-age=0, must-revalidate
   Service-Worker-Allowed: /
+
+# React Router page data for in-app navigation. Without a content type
+# Cloudflare sends these files uncompressed (120 KB for a course page).
+/*.data
+  Content-Type: text/x-script; charset=utf-8

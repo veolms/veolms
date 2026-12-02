@@ -81,6 +81,24 @@ export const CommerceErrors = {
       "MANUAL_PAYMENT_ALREADY_COVERED",
       `The buyer already has access to ${heldTitles.map((title) => `"${title}"`).join(", ")}, so this transfer cannot be verified: it would be a second payment. If the transfer arrived, return it outside the platform, then reject this request.`,
     ),
+  /**
+   * An upgrade's price took off what was paid for part of the course, and
+   * that purchase has been refunded since (or its price went toward another
+   * upgrade). The order cannot be paid at that price.
+   */
+  UPGRADE_CREDIT_WITHDRAWN: (partTitles: readonly string[]) =>
+    new AppError(
+      409,
+      "UPGRADE_CREDIT_WITHDRAWN",
+      `The price of this upgrade counted what you paid for ${partTitles.map((title) => `"${title}"`).join(", ")}, which no longer counts toward it (it was refunded). Start the checkout again to see the price now.`,
+    ),
+  /** For staff: the same, met when verifying a transfer. */
+  MANUAL_PAYMENT_CREDIT_WITHDRAWN: (partTitles: readonly string[]) =>
+    new AppError(
+      409,
+      "MANUAL_PAYMENT_CREDIT_WITHDRAWN",
+      `This order's price counted what the buyer paid for ${partTitles.map((title) => `"${title}"`).join(", ")}, which has been refunded since, so this transfer cannot be verified: it would sell the course below its price. If the transfer arrived, return it outside the platform, then reject this request.`,
+    ),
   COURSE_NOT_AVAILABLE: () =>
     new AppError(
       409,

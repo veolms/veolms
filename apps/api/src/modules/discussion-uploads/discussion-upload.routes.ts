@@ -6,7 +6,11 @@ import { discussionUploadResponseSchema } from "@veolms/contracts";
 import { AppError, errorResponse, httpError } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
-import { DISCUSSION_UPLOAD_RATE_LIMIT } from "../learning/discussions/shared/discussion.constants.ts";
+import { perAccount } from "../../lib/rate-limits.ts";
+import {
+  DISCUSSION_UPLOAD_LIMITS,
+  DISCUSSION_UPLOAD_RATE_LIMIT,
+} from "../learning/discussions/shared/discussion.constants.ts";
 import { createDiscussionPermissions } from "../learning/discussions/shared/discussion.permissions.ts";
 import {
   createDiscussionAccess,
@@ -31,7 +35,7 @@ const fileNameSchema = z.string().regex(/^[0-9a-f-]{36}\.[A-Za-z0-9]{1,16}$/i);
 
 const discussionUploadRoutes: RoutePlugin = async (app, options) => {
   await app.register(fastifyMultipart, {
-    limits: { files: 1, fileSize: 50_000_000 },
+    limits: DISCUSSION_UPLOAD_LIMITS,
   });
 
   const permissions = createDiscussionPermissions(options);
@@ -188,7 +192,10 @@ const discussionUploadRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/discussion-uploads/:fileName",
     {
-      preHandler: permissions.requireAuthenticated,
+      // A page of comments loads each of its pictures and videos (a video
+      // in parts) from here.
+      config: { rateLimit: perAccount(240, "1 minute") },
+      preHandler: [...permissions.requireAuthenticated],
       schema: {
         operationId: "getDiscussionAttachment",
         tags: ["Learning Attachments"],

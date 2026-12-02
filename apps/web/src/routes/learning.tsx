@@ -145,7 +145,9 @@ function curriculumPreload(matches: Route.MetaArgs["matches"]) {
 export function links() {
   const apiOrigin = getVideoPlaybackApiOrigin();
   return apiOrigin
-    ? [{ rel: "preconnect", href: apiOrigin, crossOrigin: "anonymous" }]
+    ? // No crossOrigin: the API is called with the session cookie, and a
+      // connection opened as anonymous is not reused for those calls.
+      [{ rel: "preconnect", href: apiOrigin }]
     : [];
 }
 
@@ -166,7 +168,6 @@ export default function LearningRoute() {
   const outletContext = useOutletContext<AcademyOutletContext>() ?? {};
   const {
     mobileBottomNavigation = false,
-    mobileBottomNavigationHidden = false,
     navigateTo = (dest: any) =>
       navigate(typeof dest === "string" ? dest : dest.path),
     onLearningPlayerMinimizeGestureChange,
@@ -498,7 +499,6 @@ export default function LearningRoute() {
         lessonId={lessonId}
         initialLessonView={requestedLessonView ?? "video"}
         mobileBottomNavigation={mobileBottomNavigation}
-        mobileBottomNavigationHidden={mobileBottomNavigationHidden}
         onSelectLesson={selectLesson}
         onOpenCourseOverview={openCourseOverview}
         onOpenEditor={navigateTo}

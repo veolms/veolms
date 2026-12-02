@@ -37,7 +37,8 @@
     "test:flows": "pnpm --filter @veolms/api test:flows",
     "test:browser": "pnpm --filter @veolms/web test:browser",
     "test:notes": "pnpm --filter @veolms/lesson-notes test",
-    "test:all": "pnpm test:api && pnpm test:notes && pnpm test:flows && pnpm test:browser",
+    "test:image-editor": "pnpm --filter @veolms/image-editor test",
+    "test:all": "pnpm test:api && pnpm test:notes && pnpm test:image-editor && pnpm test:flows && pnpm test:browser",
     "migration:create": "pnpm --filter @veolms/database migration:create",
     "prepare": "husky"
   },

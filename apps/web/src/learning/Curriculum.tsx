@@ -37,7 +37,8 @@ import {
   useSessionStorageState,
 } from "./useSessionStorageState";
 import type { LessonDrawerHeroControlProps } from "./useLessonDrawerHeroControl";
-import { CurriculumLessonRows } from "./CurriculumLessonRows";
+import { CurriculumLessonRows, lessonListHeight } from "./CurriculumLessonRows";
+import { DeferredSectionLessons } from "./DeferredSectionLessons";
 import { useContinuousLessonNumbering } from "./useContinuousLessonNumbering";
 import { useLearningPreferenceValue } from "./useLearningPreferenceValue";
 import { useStuckSectionHeadings } from "./useStuckSectionHeadings";
@@ -1152,7 +1153,7 @@ export const Curriculum = memo(function Curriculum({
         // It scrolls, so how a finger may pan is decided here: up and down
         // only. Sideways swipes then reach the page, which resizes the panel
         // with them (a browser would otherwise claim them itself).
-        className={`learning-curriculum touch-pan-y touch-pinch-zoom [&[data-curriculum-placing]>*]:invisible ${hideHero ? "learning-curriculum--compact" : ""}`}
+        className={`learning-curriculum touch-pan-y touch-pinch-zoom [&[data-curriculum-placing]>*]:invisible ${hideHero ? "learning-curriculum--compact" : "learning-curriculum--panel"}`}
         aria-label="Course curriculum"
       >
         <ElasticScroller
@@ -1679,36 +1680,45 @@ export const Curriculum = memo(function Curriculum({
                     >
                       <div className="learning-curriculum__section-lessons-inner">
                         <ClosingSectionLessons open={isOpen}>
-                          <CurriculumLessonRows
-                            sectionId={section.id}
-                            sectionTitle={section.title}
-                            // The section's own list when nothing is being
-                            // searched for: the filtered one is a new list
-                            // each time, and would have every section's
-                            // lessons render again with the panel.
-                            lessons={
-                              activeLessonSearch
-                                ? matchingLessons
-                                : section.lessons
+                          <DeferredSectionLessons
+                            // The mini player's rows are few and small.
+                            immediate={
+                              hideHero || section.id === currentSection.id
                             }
-                            lessonNumberBase={getLessonNumberBase(section)}
-                            selectedLesson={selectedLesson}
-                            lessonProgress={lessonProgress}
-                            onSelectLesson={onSelectLesson}
-                            isLessonAvailable={isLessonAvailable}
-                            lockedLessonNumbers={lockedLessonNumbers}
-                            onClose={onClose}
-                            activeLessonRef={activeLessonRef}
-                            compact={hideHero}
-                            lessonResources={lessonResources}
-                            resourceCourseKey={resourceCourseKey}
-                            quizLessonNumbers={quizLessonNumbers}
-                            activeQuizLesson={activeQuizLesson}
-                            onOpenLessonQuiz={onOpenLessonQuiz}
-                            lessonPractice={lessonPractice}
-                            lessonNotes={lessonNotes}
-                            portalContainer={contextMenuPortalHostRef}
-                          />
+                            height={lessonListHeight(matchingLessons.length)}
+                            scrollportRef={curriculumRef}
+                          >
+                            <CurriculumLessonRows
+                              sectionId={section.id}
+                              sectionTitle={section.title}
+                              // The section's own list when nothing is being
+                              // searched for: the filtered one is a new list
+                              // each time, and would have every section's
+                              // lessons render again with the panel.
+                              lessons={
+                                activeLessonSearch
+                                  ? matchingLessons
+                                  : section.lessons
+                              }
+                              lessonNumberBase={getLessonNumberBase(section)}
+                              selectedLesson={selectedLesson}
+                              lessonProgress={lessonProgress}
+                              onSelectLesson={onSelectLesson}
+                              isLessonAvailable={isLessonAvailable}
+                              lockedLessonNumbers={lockedLessonNumbers}
+                              onClose={onClose}
+                              activeLessonRef={activeLessonRef}
+                              compact={hideHero}
+                              lessonResources={lessonResources}
+                              resourceCourseKey={resourceCourseKey}
+                              quizLessonNumbers={quizLessonNumbers}
+                              activeQuizLesson={activeQuizLesson}
+                              onOpenLessonQuiz={onOpenLessonQuiz}
+                              lessonPractice={lessonPractice}
+                              lessonNotes={lessonNotes}
+                              portalContainer={contextMenuPortalHostRef}
+                            />
+                          </DeferredSectionLessons>
                         </ClosingSectionLessons>
                       </div>
                     </div>

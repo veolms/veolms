@@ -66,26 +66,60 @@ ${recovery}
   };
 }
 
+/** Who changed an account's email or number, or that a number was added. */
+export type ContactChangedKind = "changed" | "changed_by_staff" | "added";
+
 /**
  * Sent to the account's previous email address (and for a new number, to
- * its email) once the learner changed it, so the real owner hears of a
- * change they did not make. Neither value is spelled out in full.
+ * its email) once it was changed, by the learner or by staff, or a number
+ * was added, so the real owner hears of a change they did not make. Neither
+ * value is spelled out in full.
  */
 export function contactChangedEmail({
   academyName,
   logoUrl = null,
   channel,
   newValueMasked,
+  kind = "changed",
+  signedOut = true,
 }: {
   academyName: string;
   logoUrl?: string | null;
   channel: "email" | "phone";
-  /** The new value, partly hidden ("n*****@getgtm.ai", "+91 •••••• 3210"). */
-  newValueMasked: string;
+  /**
+   * The new value, partly hidden ("n*****@getgtm.ai", "+91 •••••• 3210");
+   * null when the number was removed.
+   */
+  newValueMasked: string | null;
+  kind?: ContactChangedKind;
+  /** Whether the account's other devices were signed out with it. */
+  signedOut?: boolean;
 }): EmailContent {
   const what = channel === "email" ? "email address" : "mobile number";
-  const title = `Your ${academyName} ${what} was changed`;
-  const intro = `The ${what} on your ${academyName} account was changed to ${newValueMasked}. Other devices were signed out.`;
+  const done =
+    kind === "added"
+      ? "added"
+      : newValueMasked === null
+        ? "removed"
+        : "changed";
+  const title =
+    kind === "added"
+      ? `A ${what} was added to your ${academyName} account`
+      : `Your ${academyName} ${what} was ${done}`;
+  const to = newValueMasked === null ? "" : ` to ${newValueMasked}`;
+  const by = kind === "changed_by_staff" ? ` by the ${academyName} team` : "";
+  const intro = [
+    kind === "added"
+      ? `The ${what} ${newValueMasked} was added to your ${academyName} account and can now be used to sign in.`
+      : `The ${what} on your ${academyName} account was ${done}${to}${by}.`,
+    ...(signedOut
+      ? [
+          kind === "changed_by_staff"
+            ? "All devices were signed out."
+            : "Other devices were signed out.",
+        ]
+      : []),
+  ].join(" ");
   const notYou = `If you did not make this change, contact the ${academyName} team straight away.`;
 
   return {
@@ -103,7 +137,7 @@ export function contactChangedEmail({
         divider(),
         smallPrint("If this was you, no action is needed."),
       ].join(""),
-      footer: `Sent by ${escapeHtml(academyName)} because your account's ${what} was changed.`,
+      footer: `Sent by ${escapeHtml(academyName)} because your account's ${what} was ${done}.`,
     }),
   };
 }

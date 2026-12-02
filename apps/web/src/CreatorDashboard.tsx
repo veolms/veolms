@@ -22,6 +22,11 @@ import {
   formatDashboardCurrency,
   formatDashboardNumber,
 } from "./home/creator/dashboardFormat";
+import { appBaseStylesheet } from "./appStylesheet";
+import {
+  DASHBOARD_RESTORED_ATTRIBUTE,
+  useDashboardSnapshot,
+} from "./home/creator/dashboardSnapshot";
 import { useDashboard } from "./services/analytics";
 import { useAuthStore } from "./store/auth.store";
 import { useCapabilities } from "./services/authorization/authorization.queries";
@@ -98,6 +103,18 @@ export const CreatorDashboard = memo(function CreatorDashboard({
     // The heading's face arrives after the first paint and changes both.
     void document.fonts.ready.then(remember);
   }, [dashboardDisplayName, dashboardGreeting, greetingNameKnown]);
+  // Kept for the next opening (see dashboardSnapshot.ts), in the range it
+  // opens with; and what stood in for it until now is done.
+  const dashboardRef = useRef<HTMLDivElement>(null);
+  useDashboardSnapshot(
+    dashboardRef,
+    currentUser?.id ?? null,
+    appBaseStylesheet,
+    range === "30d" && !dashboardUnavailable && capabilities.isFetched,
+  );
+  useLayoutEffect(() => {
+    document.documentElement.removeAttribute(DASHBOARD_RESTORED_ATTRIBUTE);
+  }, []);
   const chartThemeKey = `${academyTheme}:${resolvedTheme}`;
   const handleDashboardRefresh = async () => {
     if (refreshInFlightRef.current) return;
@@ -178,7 +195,7 @@ export const CreatorDashboard = memo(function CreatorDashboard({
   ].filter((card) => card.shown);
 
   return (
-    <div className="creator-dashboard">
+    <div ref={dashboardRef} className="creator-dashboard">
       <header className="creator-dashboard-heading">
         <div>
           <h1>

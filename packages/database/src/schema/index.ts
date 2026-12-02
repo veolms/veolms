@@ -179,7 +179,10 @@ import type {
   CertificateUnlockTable,
   CourseCertificateSettingsTable,
 } from "./certificates.schema.ts";
-import type { LearningProgressTable } from "./learning-progress.schema.ts";
+import type {
+  LearningProgressTable,
+  LessonPlaybackRecordTable,
+} from "./learning-progress.schema.ts";
 import type {
   SupportAttachmentTable,
   SupportEventTable,
@@ -333,6 +336,7 @@ export interface Database {
   learning_daily_activity: LearningDailyActivityTable;
   learning_daily_course_activity: LearningDailyCourseActivityTable;
   learning_progress: LearningProgressTable;
+  lesson_playback_records: LessonPlaybackRecordTable;
   user_learning_settings: UserLearningSettingsTable;
   home_page_settings: HomePageSettingsTable;
   platform_settings: PlatformSettingsTable;
