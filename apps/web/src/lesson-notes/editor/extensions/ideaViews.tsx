@@ -95,10 +95,15 @@ export function IdeaView({ node, editor, getPos }: ReactNodeViewProps) {
   const showAddPicture =
     choosePicture !== null && !(first && VISUAL_FIRST.has(first.type.name));
 
-  const addPicture = () =>
+  // Nothing while the editor is read-only (a Notion paste is brought in):
+  // a change then would move where the paste lands.
+  const addPicture = () => {
+    if (!editor.isEditable) return;
     choosePicture?.((picture) => {
       const pos = getPos();
-      if (pos === undefined || editor.isDestroyed) return;
+      if (pos === undefined || editor.isDestroyed || !editor.isEditable) {
+        return;
+      }
       const idea = editor.state.doc.nodeAt(pos);
       if (idea?.type.name !== N.idea || !idea.firstChild) return;
       // First in the idea: right after the question.
@@ -110,6 +115,7 @@ export function IdeaView({ node, editor, getPos }: ReactNodeViewProps) {
         )
         .run();
     });
+  };
 
   return (
     <NodeViewWrapper className="my-2 rounded-xl border border-(--border) px-4 py-3">
@@ -144,10 +150,11 @@ export function IdeaView({ node, editor, getPos }: ReactNodeViewProps) {
 }
 
 export function IdeaDeeperView({ node, editor, getPos }: ReactNodeViewProps) {
-  // One step: undo brings the fold back with its blocks.
+  // One step: undo brings the fold back with its blocks. Nothing while the
+  // editor is read-only (a Notion paste is brought in).
   const remove = () => {
     const pos = getPos();
-    if (pos === undefined) return;
+    if (!editor.isEditable || pos === undefined) return;
     editor
       .chain()
       .command(({ tr }) => {

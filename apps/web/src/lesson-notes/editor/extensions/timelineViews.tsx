@@ -94,6 +94,9 @@ export function TimelineEventView({
     icon: TimelineIcon;
     picture: NoteTimelinePicture | null;
   };
+  // Drawn from the value at render time; node views are not drawn again
+  // when the editor turns read-only (a Notion paste), so the buttons ask
+  // `editor.isEditable` again when pressed.
   const editable = editor.isEditable;
   const { Icon, label } = TIMELINE_ICON[attrs.icon] ?? TIMELINE_ICON.milestone;
   const empty = attrs.when.trim().length === 0;
@@ -112,17 +115,19 @@ export function TimelineEventView({
 
   const pickIcon = (icon: TimelineIcon) => {
     setMenuOpen(false);
-    if (editable) updateAttributes({ icon });
+    if (editor.isEditable) updateAttributes({ icon });
   };
-  const pick = () =>
+  const pick = () => {
+    if (!editor.isEditable) return;
     choosePicture?.((picture) => {
       if (!editor.isDestroyed && editor.isEditable) {
         updateAttributes({ picture });
       }
     });
+  };
   const remove = () => {
     const pos = getPos();
-    if (!editable || pos === undefined || !canRemove) return;
+    if (!editor.isEditable || pos === undefined || !canRemove) return;
     editor
       .chain()
       .deleteRange({ from: pos, to: pos + node.nodeSize })
@@ -209,7 +214,9 @@ export function TimelineEventView({
               <button
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => editable && updateAttributes({ picture: null })}
+                onClick={() =>
+                  editor.isEditable && updateAttributes({ picture: null })
+                }
                 disabled={!editable}
                 className={SMALL_BUTTON_CLASS}
               >
