@@ -10,17 +10,8 @@ import {
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ReactNodeViewRenderer } from "@tiptap/react";
-import { noteHeadingIdSchema, type NoteBlock } from "@veolms/contracts";
-import {
-  fromDoc,
-  ideaFromHeading,
-  inlineText,
-  newHeadingId,
-  noteHeadings,
-  TIPTAP_NODE as N,
-  toDoc,
-  type TiptapNode,
-} from "@veolms/lesson-notes";
+import { noteHeadingIdSchema } from "@veolms/contracts";
+import { newHeadingId, TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { NOTE_HEADING_CLASS } from "../../blocks";
 import {
   checkedAttributes,
@@ -28,6 +19,7 @@ import {
   writeNoteAttrs,
 } from "./clipboardAttributes";
 import { IdeaDeeperView, IdeaView } from "./ideaViews";
+import { planTurnIntoIdea } from "./turnIntoIdea";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -270,56 +262,14 @@ export const NoteIdea = Node.create({
         ({ state, tr, dispatch }) => {
           if (ideaToolSpot(state) !== "turn") return false;
           if (!dispatch) return true;
-          const { $from } = state.selection;
-          const index = $from.index(0);
-          const heading = $from.parent;
-          // Mark the heading so it is found among the note's blocks.
-          const marker = newHeadingId("turn-into-idea", anchorIds(state.doc));
-          const json = state.doc.toJSON() as TiptapNode;
-          const content = [...(json.content ?? [])];
-          content[index] = {
-            ...content[index]!,
-            attrs: { ...content[index]!.attrs, id: marker },
-          };
-          const blocks = toDoc({ ...json, content }).blocks;
-          const at = blocks.findIndex(
-            (block) => block.type === "heading" && block.id === marker,
-          );
-          const turned = at === -1 ? null : ideaFromHeading(blocks, at);
-          const idea = turned?.[at];
-          if (!turned || idea?.type !== "idea") return false;
-          // Links to the heading keep working: the idea takes its id.
-          const others = new Set(
-            noteHeadings({ schemaVersion: 1, blocks: turned }).map(
-              (entry) => entry.id,
-            ),
-          );
-          others.delete(marker);
-          const id = heading.attrs.id as string | null;
-          const ideaBlock: NoteBlock = {
-            ...idea,
-            id:
-              id && !others.has(id)
-                ? id
-                : newHeadingId(inlineText(idea.question), others),
-          };
-          turned[at] = ideaBlock;
-          let doc: PmNode;
-          try {
-            doc = state.schema.nodeFromJSON(
-              fromDoc({ schemaVersion: 1, blocks: turned }),
-            );
-            doc.check();
-          } catch {
-            return false;
-          }
+          const plan = planTurnIntoIdea(state);
+          if (!plan || "problem" in plan) return false;
+          // One step, and only the section changes.
           closeHistory(tr);
-          tr.replaceWith(0, tr.doc.content.size, doc.content);
-          let pos = 0;
-          for (let i = 0; i < at; i += 1) pos += tr.doc.child(i).nodeSize;
-          const question = tr.doc.child(at).firstChild!;
+          tr.replaceWith(plan.from, plan.to, plan.idea);
+          const question = plan.idea.firstChild!;
           tr.setSelection(
-            TextSelection.create(tr.doc, pos + 2 + question.content.size),
+            TextSelection.create(tr.doc, plan.from + 2 + question.content.size),
           );
           tr.scrollIntoView();
           return true;

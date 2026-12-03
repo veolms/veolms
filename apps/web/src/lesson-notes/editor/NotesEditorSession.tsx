@@ -294,7 +294,7 @@ export function NotesEditorSession({
               <NotesToolbar
                 editor={editor}
                 onChooseSvg={() => svgInputRef.current?.click()}
-                lessonTools={{ courseId, lessonId }}
+                lessonTools={{ courseId, lessonId, onMessage: setMessage }}
               />
             </div>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">

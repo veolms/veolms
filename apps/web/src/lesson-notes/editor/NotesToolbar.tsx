@@ -39,6 +39,7 @@ import {
   IDEAS_AT_TOP_MESSAGE,
   ideaToolSpot,
 } from "./extensions/idea";
+import { planTurnIntoIdea } from "./extensions/turnIntoIdea";
 import { NotesAddressTool } from "./NotesAddressTool";
 import { NoteLinkTools } from "./NoteLinkPicker";
 import { NotesColorPicker } from "./NotesColorPicker";
@@ -106,11 +107,13 @@ function ColumnsTool({ editor }: { editor: Editor }) {
 function OneIdeaTools({
   editor,
   onChoosePicture,
+  onMessage,
   courseId,
   lessonId,
 }: {
   editor: Editor;
   onChoosePicture: () => void;
+  onMessage?: (text: string) => void;
   courseId: string;
   lessonId: string;
 }) {
@@ -132,11 +135,19 @@ function OneIdeaTools({
         label={state.spot === "turn" ? "Turn into idea" : "Idea"}
         tooltip={state.spot === "blocked" ? IDEAS_AT_TOP_MESSAGE : undefined}
         disabled={state.spot === "blocked"}
-        onClick={() =>
-          state.spot === "turn"
-            ? chain().turnIntoIdea().run()
-            : chain().insertIdea().run()
-        }
+        onClick={() => {
+          if (state.spot !== "turn") {
+            chain().insertIdea().run();
+            return;
+          }
+          // A section that saving would change is left alone, with words why.
+          const plan = planTurnIntoIdea(editor.state);
+          if (plan && "problem" in plan) {
+            onMessage?.(plan.problem);
+            return;
+          }
+          chain().turnIntoIdea().run();
+        }}
       >
         <NumberCircleOne size={17} />
       </NotesToolButton>
@@ -169,8 +180,13 @@ export function NotesToolbar({
   /**
    * Given only for a lesson's own notes: adds the "One idea" group (ideas,
    * pictures, quizzes and labs). A learner's personal note has none of it.
+   * `onMessage` puts a line in the editor's status (why a tool did nothing).
    */
-  lessonTools?: { courseId: string; lessonId: string };
+  lessonTools?: {
+    courseId: string;
+    lessonId: string;
+    onMessage?: (text: string) => void;
+  };
 }) {
   const state = useEditorState({
     editor,
@@ -414,6 +430,7 @@ export function NotesToolbar({
           <OneIdeaTools
             editor={editor}
             onChoosePicture={onChooseSvg}
+            onMessage={lessonTools.onMessage}
             courseId={lessonTools.courseId}
             lessonId={lessonTools.lessonId}
           />
