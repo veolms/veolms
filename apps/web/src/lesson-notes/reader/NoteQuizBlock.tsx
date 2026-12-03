@@ -4,6 +4,7 @@ import { Button } from "../../components/Button";
 import { QuizQuestionView } from "../../quizzes/attempt/QuizQuestionView";
 import { STAGE_TONES } from "../../quizzes/attempt/QuizStage";
 import { useCheckNoteQuestion, useNoteQuiz } from "../../services/lesson-notes";
+import { useNearViewport } from "./useNearViewport";
 
 type NoteQuizQuestion = NoteQuiz["questions"][number];
 
@@ -11,32 +12,6 @@ interface NoteQuizBlockProps {
   courseId: string;
   lessonId: string;
   quizId: string;
-}
-
-/** True once the block is within about a screen of the viewport. */
-function useNearViewport() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || near) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setNear(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setNear(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "600px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [near]);
-  return { ref, near };
 }
 
 /** The question in the shape the quiz screens' view draws. */
@@ -54,9 +29,17 @@ function asViewQuestion(question: NoteQuizQuestion) {
 }
 
 /** The line that says how a check went. Always on the page for readers. */
-function Verdict({ result }: { result: NoteQuizCheckResponse | null }) {
+function Verdict({
+  result,
+  failed,
+}: {
+  result: NoteQuizCheckResponse | null;
+  failed: boolean;
+}) {
   let content = null;
-  if (result?.correct) {
+  if (failed) {
+    content = "Couldn't check. Try again.";
+  } else if (result?.correct) {
     content = (
       <>
         <span className="font-bold text-(--quiz-positive)">Right</span>
@@ -131,6 +114,14 @@ export function NoteQuizBlock({
   const question =
     total > 0 && !gone ? questions[Math.min(index, total - 1)] : undefined;
 
+  // A check that failed for a reason the learner can retry (offline, busy).
+  // A changed, graded or gone quiz is handled by asking for the quiz again.
+  const checkFailed =
+    check.isError &&
+    check.error.code !== "NOTE_QUIZ_CHANGED" &&
+    check.error.code !== "NOTE_QUIZ_GRADED" &&
+    check.error.status !== 404;
+
   function restart() {
     setIndex(0);
     setPicked([]);
@@ -143,6 +134,7 @@ export function NoteQuizBlock({
 
   function toggle(optionId: string) {
     if (!question || result?.correct) return;
+    check.reset();
     setResult(null);
     setPicked((current) => {
       if (question.type === "multiple_choice") {
@@ -243,7 +235,7 @@ export function NoteQuizBlock({
                 }
                 practice
               />
-              <Verdict result={result} />
+              <Verdict result={result} failed={checkFailed && !result} />
               <div className="mt-4 flex flex-wrap gap-2">
                 {result?.correct ? (
                   <Button type="button" onClick={next}>

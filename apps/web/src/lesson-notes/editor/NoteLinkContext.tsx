@@ -4,9 +4,6 @@ import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useNoteLinks } from "../../services/lesson-notes";
 
-/** The most quiz blocks, and the most lab blocks, one note may hold. */
-export const NOTE_LINK_LIMIT = 3;
-
 export interface NoteLinkRefs {
   quizIds: string[];
   assignmentIds: string[];

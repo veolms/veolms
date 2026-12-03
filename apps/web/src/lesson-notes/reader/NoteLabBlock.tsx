@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import type { CodingExerciseKind, CodingLesson } from "@veolms/contracts";
@@ -8,6 +8,7 @@ import { CODE_TONES, FOCUS_RING } from "../../coding-practice/shared/ui";
 import { getApiError } from "../../lib/api-error";
 import { useCodingPractice } from "../../services/coding-practice";
 import { STAGE_TONES } from "../../quizzes/attempt/QuizStage";
+import { useNearViewport } from "./useNearViewport";
 
 // The editor, runner and result views load only when a lab opens inline.
 const NoteLabPanel = lazy(() =>
@@ -28,36 +29,14 @@ const KIND_LABEL: Record<CodingExerciseKind, string> = {
   react: "React",
 };
 
-/** True once the block is within about a screen of the viewport. */
-function useNearViewport() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || near) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setNear(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setNear(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "600px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [near]);
-  return { ref, near };
-}
-
-/** Only a one-file function or Node lab fits inside a note. */
+/**
+ * Only a one-file function or Node lab fits inside a note. A timed lab runs
+ * a countdown that has no time-up state here, so it opens on its own page.
+ */
 function fitsInNote(lesson: CodingLesson) {
-  const { kind, starterFiles } = lesson.exercise;
+  const { kind, starterFiles, settings } = lesson.exercise;
   return (
+    settings.mode !== "machine_coding" &&
     (kind === "function" || kind === "node") &&
     starterFiles.filter((file) => !file.readOnly).length === 1
   );
@@ -125,22 +104,17 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
       }`
     : null;
 
+  // The lab is gone or no longer on this lesson: the reader hides the block.
+  if (practice.error && getApiError(practice.error).status === 404) {
+    return null;
+  }
+
   let body;
   if (practice.error) {
-    const error = getApiError(practice.error);
     body = (
-      <div className="flex flex-wrap items-center gap-3 p-4">
-        <p className="min-w-0 flex-1 text-sm text-(--text-secondary)">
-          {error.status === 404
-            ? "This lab is not available any more."
-            : "This lab could not be opened here."}
-        </p>
-        {courseSlug ? (
-          <Link to={fullLabPath} state={fullLabState} className={LINK_BUTTON}>
-            Open lab
-          </Link>
-        ) : null}
-      </div>
+      <p className="p-4 text-sm text-(--text-secondary)">
+        This lab could not be opened here.
+      </p>
     );
   } else if (!lesson || !exercise) {
     body = (

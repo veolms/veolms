@@ -3,12 +3,13 @@ import { FlaskIcon as Flask } from "@phosphor-icons/react/Flask";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { Dialog } from "@base-ui/react/dialog";
 import type { Editor } from "@tiptap/react";
+import { NOTE_LINK_BLOCK_LIMIT } from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { useEffect, useState } from "react";
 import { Button } from "../../components/Button";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
 import { useNoteLinkOptions } from "../../services/lesson-notes";
-import { NOTE_LINK_LIMIT, useNoteLinkRefs } from "./NoteLinkContext";
+import { useNoteLinkContext } from "./NoteLinkContext";
 import { NOTE_LAB_KIND_WORDS } from "./noteLinkProblems";
 import { useOpenPractice } from "./OpenPracticeContext";
 import { NotesToolButton } from "./NotesToolButton";
@@ -30,7 +31,11 @@ function linkBlockSpot(editor: Editor): { at: number | null } | null {
   const { $from } = selection;
   if ("node" in selection && selection.node) {
     const holder = $from.parent.type.name;
-    return holder === N.doc || holder === N.toggle ? { at: null } : null;
+    // A selected block (a picture, a quiz card) must not be replaced: the
+    // new block goes right after it.
+    return holder === N.doc || holder === N.toggle
+      ? { at: selection.to }
+      : null;
   }
   const container = $from.node(Math.max($from.depth - 1, 0));
   const kind = container.type.name;
@@ -232,7 +237,7 @@ function PickerDialog({
             ) : null}
             {atLimit ? (
               <p className="m-0 text-sm text-(--text-secondary)">
-                A note can hold at most {NOTE_LINK_LIMIT}{" "}
+                A note can hold at most {NOTE_LINK_BLOCK_LIMIT}{" "}
                 {kind === "quiz" ? "quizzes" : "labs"}. Take one out to add
                 another.
               </p>
@@ -274,7 +279,8 @@ export function NoteLinkTools({
   lessonId: string;
 }) {
   const [open, setOpen] = useState<"quiz" | "lab" | null>(null);
-  const refs = useNoteLinkRefs(editor);
+  // The provider above the toolbar already follows the document's blocks.
+  const refs = useNoteLinkContext()?.refs ?? { quizIds: [], assignmentIds: [] };
   const linked = open === "quiz" ? refs.quizIds : refs.assignmentIds;
   return (
     <>
@@ -291,7 +297,7 @@ export function NoteLinkTools({
           courseId={courseId}
           lessonId={lessonId}
           linkedIds={linked}
-          atLimit={linked.length >= NOTE_LINK_LIMIT}
+          atLimit={linked.length >= NOTE_LINK_BLOCK_LIMIT}
           onClose={() => setOpen(null)}
         />
       ) : null}

@@ -760,6 +760,24 @@ await test("link-options lists this lesson's published labs only", async () => {
   );
 });
 
+await test("links does not show the title of another lesson's lab", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }, {}] });
+  const elsewhere = await makeLab(course, 1, { title: "Elsewhere secret" });
+  const links = ok(
+    await admin.get<Links>(
+      `${notesPath(course)}/links?assignmentIds=${elsewhere}`,
+    ),
+  );
+  assert.deepEqual(links.labs, [
+    {
+      assignmentId: elsewhere,
+      title: null,
+      kind: null,
+      problem: "other_lesson",
+    },
+  ]);
+});
+
 await test("a learner gets 403 on link-options and links", async () => {
   const { course, learner } = await courseWithLearner();
   failsWith(await learner.get(`${notesPath(course)}/link-options`), 403);

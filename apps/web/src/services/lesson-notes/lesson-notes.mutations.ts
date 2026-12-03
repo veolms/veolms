@@ -68,7 +68,9 @@ export function useDeleteLessonNote(courseId: string, lessonId: string) {
 
 /**
  * Checks one answer of a note quiz. When the question changed under the
- * learner (409 `NOTE_QUIZ_CHANGED`), the quiz is asked for again.
+ * learner (409 `NOTE_QUIZ_CHANGED`), or is no longer a fit for a note (409
+ * `NOTE_QUIZ_GRADED`) or gone (404), the quiz is asked for again: it then
+ * errors and the block hides itself.
  */
 export function useCheckNoteQuestion(
   courseId: string,
@@ -80,7 +82,11 @@ export function useCheckNoteQuestion(
     mutationFn: (body) =>
       lessonNotesService.checkNoteQuestion(courseId, lessonId, quizId, body),
     onError: (error) => {
-      if (error.code === "NOTE_QUIZ_CHANGED") {
+      if (
+        error.code === "NOTE_QUIZ_CHANGED" ||
+        error.code === "NOTE_QUIZ_GRADED" ||
+        error.status === 404
+      ) {
         void queryClient.invalidateQueries({
           queryKey: lessonNotesKeys.noteQuiz(courseId, lessonId, quizId),
         });

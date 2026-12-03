@@ -70,15 +70,21 @@ export async function noteLabProblem(
   return null;
 }
 
-/** Title and kind of each lab that exists (a deleted one is left out). */
+/**
+ * Title and kind of each lab of this lesson. A deleted lab and a lab of
+ * another lesson are left out: its problem says why, and its title is not
+ * shown to someone who may not see that lesson's labs.
+ */
 export async function noteLabDetails(
   db: DatabaseExecutor,
+  lessonId: string,
   assignmentIds: readonly string[],
 ): Promise<Map<string, { title: string; kind: CodingExerciseKind }>> {
   const found = new Map<string, { title: string; kind: CodingExerciseKind }>();
   for (const id of assignmentIds) {
     const row = await repo.findAssignmentRow(db, id);
-    const exercise = row ? await repo.findExercise(db, row.exercise_id) : null;
+    if (!row || row.lesson_id !== lessonId) continue;
+    const exercise = await repo.findExercise(db, row.exercise_id);
     if (exercise) {
       found.set(id, {
         title: exercise.title,

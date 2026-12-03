@@ -356,7 +356,7 @@ export function createLessonNotesService({
     userRoles?: readonly string[],
   ): Promise<NoteLinks> {
     await ownedLesson(courseId, lessonId, userId, userRoles);
-    const details = await noteLabDetails(database, ids.assignmentIds);
+    const details = await noteLabDetails(database, lessonId, ids.assignmentIds);
     const seen = new Set<string>();
     const labs: NoteLinks["labs"] = [];
     for (const assignmentId of ids.assignmentIds) {
