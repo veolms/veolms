@@ -7,6 +7,7 @@ import { NoteCalloutBlock } from "./NoteCalloutBlock";
 import { NoteCodeBlock, NoteMathBlock } from "./NoteCodeBlock";
 import { NoteColumnsBlock } from "./NoteColumnsBlock";
 import { NoteHeadingBlock } from "./NoteHeadingBlock";
+import { NoteIdeaBlock } from "./NoteIdeaBlock";
 import { NoteImageBlock } from "./NoteImageBlock";
 import { NoteBookmarkBlock, NoteEmbedBlock } from "./NoteLinkBlocks";
 import { NoteListBlock } from "./NoteListBlock";
@@ -16,6 +17,7 @@ import {
   NoteParagraphBlock,
   NoteQuoteBlock,
 } from "./NoteTextBlocks";
+import { NoteTimelineBlock } from "./NoteTimelineBlock";
 import { NoteTocBlock } from "./NoteTocBlock";
 import { NoteToggleBlock } from "./NoteToggleBlock";
 
@@ -58,9 +60,9 @@ export function NoteBlockView({ block }: { block: NoteBlock }) {
     case "lab":
       return <NoteLinkBlockView block={block} />;
     case "idea":
+      return <NoteIdeaBlock block={block} />;
     case "timeline":
-      // Drawn by the ideas look; Task 4 replaces this.
-      return null;
+      return <NoteTimelineBlock block={block} />;
   }
 }
 
@@ -82,12 +84,15 @@ export function NoteBlockList({
   className?: string;
 }) {
   const depth = useContext(NoteDepthContext);
+  const { ideas } = useNoteBlocksEnvironment();
   // A saved note is never this deep (the server refuses it), but a note
   // nested thousands deep would overflow the stack while it is drawn.
   if (depth >= LESSON_NOTE_MAX_DEPTH) return null;
   return (
     <NoteDepthContext.Provider value={depth + 1}>
-      <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
+      <div
+        className={`flex min-w-0 flex-col gap-1.5 ${depth === 0 && ideas ? "lesson-note-ideas-list" : ""} ${className}`}
+      >
         {blocks.map((block, index) => (
           <NoteBlockView
             key={block.type === "heading" ? block.id : index}

@@ -4,8 +4,13 @@ import type {
   NoteLabBlock,
   NoteQuizBlock,
 } from "@veolms/contracts";
-import { noteHeadings } from "@veolms/lesson-notes";
 import {
+  noteHasIdeas,
+  noteHeadings,
+  noteIdeaNumbers,
+} from "@veolms/lesson-notes";
+import {
+  NOTE_IDEAS_ROOT_CLASS,
   NOTE_ROOT_CLASS,
   NoteBlockList,
   NoteBlocksProvider,
@@ -36,6 +41,10 @@ export function NoteRenderer({
   className = "",
 }: NoteRendererProps) {
   const headings = useMemo(() => noteHeadings(doc), [doc]);
+  const ideas = useMemo(
+    () => (noteHasIdeas(doc) ? noteIdeaNumbers(doc) : undefined),
+    [doc],
+  );
   const environment = useMemo<NoteBlocksEnvironment>(
     () => ({
       MediaImage,
@@ -43,6 +52,7 @@ export function NoteRenderer({
       renderHeadingAction,
       headingIdPrefix,
       renderLinkBlock,
+      ideas,
     }),
     [
       MediaImage,
@@ -50,11 +60,14 @@ export function NoteRenderer({
       renderHeadingAction,
       headingIdPrefix,
       renderLinkBlock,
+      ideas,
     ],
   );
   return (
     <NoteBlocksProvider value={environment}>
-      <div className={`${NOTE_ROOT_CLASS} ${className}`}>
+      <div
+        className={`${ideas ? NOTE_IDEAS_ROOT_CLASS : NOTE_ROOT_CLASS} ${className}`}
+      >
         <NoteBlockList blocks={doc.blocks} />
       </div>
     </NoteBlocksProvider>
