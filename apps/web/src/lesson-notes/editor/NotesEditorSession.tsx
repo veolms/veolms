@@ -10,6 +10,7 @@ import { useBlocker } from "react-router";
 import { Button } from "../../components/Button";
 import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
+import { uploadNotePicture, PICTURE_FILE_ACCEPT } from "./notePictureUpload";
 import { useImportNotionImage } from "../../services/lesson-notes";
 import {
   LEAVE_UNSAVED_NOTES,
@@ -86,13 +87,14 @@ export function NotesEditorSession({
   const svgInputRef = useRef<HTMLInputElement | null>(null);
   const importImage = useImportNotionImage(courseId, lessonId);
 
-  const { editor, importing, message, setMessage, headings, addSvgFiles } =
+  const { editor, importing, message, setMessage, headings, addPictureFiles } =
     useNoteEditor({
       placeholder: PLACEHOLDER,
       ariaLabel: "Lesson notes",
       initialDoc: initial ? initial.doc : null,
       className: EDITOR_CLASS,
       linkBlocks: true,
+      uploadPicture: uploadNotePicture,
       importImage: (image, signal) =>
         importImage.mutateAsync({
           body: {
@@ -318,13 +320,13 @@ export function NotesEditorSession({
         <input
           ref={svgInputRef}
           type="file"
-          accept=".svg,image/svg+xml"
+          accept={PICTURE_FILE_ACCEPT}
           multiple
           hidden
           onChange={(event) => {
             const files = Array.from(event.target.files ?? []);
             event.target.value = "";
-            addSvgFiles(files, null);
+            addPictureFiles(files, null);
           }}
         />
 

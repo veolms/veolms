@@ -3,6 +3,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import type {
   ImportNotionImageResponse,
   LessonNoteDoc,
+  NoteTimelinePicture,
 } from "@veolms/contracts";
 import {
   fromDoc,
@@ -10,6 +11,7 @@ import {
   withFreshHeadingIds,
   type NoteHeading,
   type NotionImage,
+  type TiptapNode,
   type NotionImportResult,
 } from "@veolms/lesson-notes";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +23,14 @@ import {
   NOTION_UNREADABLE_MESSAGE,
   readNotionPaste,
 } from "./pasteFromNotion";
+import {
+  isRasterPicture,
+  notePictureFromFile,
+  PICTURE_FILE_ACCEPT,
+  pictureAltOf,
+  UPLOADING_PICTURE_MESSAGE,
+  type uploadNotePicture,
+} from "./notePictureUpload";
 import {
   isSvgFile,
   RASTER_BY_HAND_MESSAGE,
@@ -70,6 +80,11 @@ export interface UseNoteEditorOptions {
   className?: string;
   /** Quiz and lab blocks: a lesson's own notes only, never personal notes. */
   linkBlocks?: boolean;
+  /**
+   * Given only for a lesson's own notes: PNG, JPEG, GIF and WebP pictures
+   * are uploaded. Without it only SVG pictures are added by hand.
+   */
+  uploadPicture?: typeof uploadNotePicture;
   /** Ctrl/Cmd + Enter in the editor. */
   onModEnter?: () => void;
 }
@@ -81,6 +96,13 @@ export interface NoteEditorState {
   setMessage: (text: string | null) => void;
   headings: NoteHeading[];
   addSvgFiles: (files: File[], at: number | null) => void;
+  /** Adds SVG and, with `uploadPicture`, raster pictures. */
+  addPictureFiles: (files: File[], at: number | null) => void;
+  /**
+   * Opens the file picker for one picture and hands it over once it is
+   * read or uploaded. Does nothing without `uploadPicture`.
+   */
+  choosePicture: (onPicked: (picture: NoteTimelinePicture) => void) => void;
 }
 
 /**
@@ -98,11 +120,14 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
   const [headings, setHeadings] = useState<NoteHeading[]>([]);
   // The running Notion paste, stopped when the editor closes.
   const pasteRun = useRef<AbortController | null>(null);
+  // The picture uploads running, stopped when the editor closes.
+  const uploads = useRef(new Set<AbortController>());
 
   // The editor's callbacks are made once; they reach these through refs.
   const handlers = useRef({
     notionPaste: (_result: NotionImportResult, _view: EditorView) => {},
     svgFiles: (_files: File[], _at: number | null) => {},
+    pictureFiles: (_files: File[], _at: number | null) => {},
     say: (_text: string) => {},
     modEnter: undefined as (() => void) | undefined,
   });
@@ -149,7 +174,13 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
       },
       handlePaste: (view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []);
-        if (files.length && files.every(isSvgFile)) {
+        if (options.uploadPicture && files.length) {
+          if (files.every((file) => isSvgFile(file) || isRasterPicture(file))) {
+            event.preventDefault();
+            handlers.current.pictureFiles(files, null);
+            return true;
+          }
+        } else if (files.length && files.every(isSvgFile)) {
           handlers.current.svgFiles(files, null);
           return true;
         }
@@ -172,12 +203,16 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
         const files = Array.from(event.dataTransfer?.files ?? []);
         if (moved || !files.length) return false;
         event.preventDefault();
-        const svgs = files.filter(isSvgFile);
-        if (svgs.length < files.length)
-          handlers.current.say(RASTER_BY_HAND_MESSAGE);
         const at =
           view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ??
           null;
+        if (options.uploadPicture) {
+          handlers.current.pictureFiles(files, at);
+          return true;
+        }
+        const svgs = files.filter(isSvgFile);
+        if (svgs.length < files.length)
+          handlers.current.say(RASTER_BY_HAND_MESSAGE);
         if (svgs.length) handlers.current.svgFiles(svgs, at);
         return true;
       },
@@ -217,6 +252,65 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
             nodes,
           )
       ).run();
+    })();
+  };
+  handlers.current.pictureFiles = (files, at) => {
+    const upload = options.uploadPicture;
+    if (!editor || !upload) return;
+    if (pasteRunning()) {
+      setMessage(PASTE_RUNNING_MESSAGE);
+      return;
+    }
+    const run = new AbortController();
+    uploads.current.add(run);
+    setMessage(UPLOADING_PICTURE_MESSAGE);
+    void (async () => {
+      try {
+        // Read or upload them all first, then put them in at once, in order.
+        const pictures = await Promise.all(
+          files.map(async (file) => {
+            const picture = await notePictureFromFile(file, upload, run.signal);
+            return { file, picture };
+          }),
+        );
+        if (run.signal.aborted || editor.isDestroyed) return;
+        const problems: string[] = [];
+        const nodes: TiptapNode[] = [];
+        for (const { file, picture } of pictures) {
+          if ("problem" in picture) {
+            problems.push(picture.problem);
+            continue;
+          }
+          nodes.push({
+            type: N.image,
+            attrs: {
+              mediaId: "mediaId" in picture ? picture.mediaId : null,
+              svg: "svg" in picture ? picture.svg : null,
+              alt: pictureAltOf(file),
+              caption: null,
+              width: 1,
+              align: "center",
+            },
+          });
+        }
+        // Say what went wrong, or clear the uploading line.
+        setMessage(problems.length ? problems.join(" ") : null);
+        if (!nodes.length) return;
+        if (pasteRunning()) {
+          setMessage(PASTE_RUNNING_MESSAGE);
+          return;
+        }
+        const chain = editor.chain().focus();
+        (at === null
+          ? chain.insertContent(nodes)
+          : chain.insertContentAt(
+              Math.min(at, editor.state.doc.content.size),
+              nodes,
+            )
+        ).run();
+      } finally {
+        uploads.current.delete(run);
+      }
     })();
   };
   handlers.current.notionPaste = (result) => {
@@ -269,9 +363,38 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
     () => () => {
       pasteRun.current?.abort();
       pasteRun.current = null;
+      for (const run of uploads.current) run.abort();
+      uploads.current.clear();
     },
     [],
   );
+
+  const choosePicture = (onPicked: (picture: NoteTimelinePicture) => void) => {
+    const upload = options.uploadPicture;
+    if (!upload) return;
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = PICTURE_FILE_ACCEPT;
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const run = new AbortController();
+      uploads.current.add(run);
+      setMessage(UPLOADING_PICTURE_MESSAGE);
+      void notePictureFromFile(file, upload, run.signal)
+        .then((picture) => {
+          if (run.signal.aborted) return;
+          if ("problem" in picture) {
+            setMessage(picture.problem);
+            return;
+          }
+          setMessage(null);
+          onPicked(picture);
+        })
+        .finally(() => uploads.current.delete(run));
+    });
+    input.click();
+  };
 
   // A table of contents lists the headings as they are now.
   useEffect(() => {
@@ -296,5 +419,7 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
     setMessage,
     headings,
     addSvgFiles: (files, at) => handlers.current.svgFiles(files, at),
+    addPictureFiles: (files, at) => handlers.current.pictureFiles(files, at),
+    choosePicture,
   };
 }

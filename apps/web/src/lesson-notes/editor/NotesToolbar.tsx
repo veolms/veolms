@@ -317,7 +317,10 @@ export function NotesToolbar({
         <Minus size={17} />
       </NotesToolButton>
       <NotesToolDivider />
-      <NotesToolButton label="SVG picture" onClick={onChooseSvg}>
+      <NotesToolButton
+        label={lessonTools ? "Picture" : "SVG picture"}
+        onClick={onChooseSvg}
+      >
         <ImageSquare size={17} />
       </NotesToolButton>
       <NotesAddressTool
