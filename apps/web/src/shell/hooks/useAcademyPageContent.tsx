@@ -10,7 +10,7 @@ import type {
   UseQueryResult,
 } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Outlet } from "react-router";
+import { Outlet, useLocation } from "react-router";
 import type { GuestHomePageResponse, CourseSummary } from "@veolms/contracts";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
@@ -26,6 +26,7 @@ import type {
   CourseStatusFilter,
 } from "../../courses/catalogue";
 import { AcademyRouteSkeleton } from "../../routing/AcademyRouteSkeleton";
+import { isDashboardAddress } from "./useDashboardAddress";
 import { CreatorDashboardSkeleton } from "../../home/creator/CreatorDashboardSkeleton";
 import { LearnerHomeContent } from "../LearnerHomeContent";
 import { COURSE_OVERVIEW_CHUNK_URL_PLACEHOLDER } from "../../routing/routeChunkPreloads";
@@ -311,6 +312,10 @@ export function useAcademyPageContent({
 }: UseAcademyPageContentArgs): UseAcademyPageContentResult {
   // What the account may do, for pages that used to ask "is admin".
   const { permissions } = useAcademyRouteGuardState();
+  // The dashboard is drawn only at its own address. "/" shows its
+  // placeholder for the moment before a team member is moved there (see
+  // useDashboardAddress), so the cached, public home never holds it.
+  const onDashboardAddress = isDashboardAddress(useLocation().pathname);
   const holds = (...keys: string[]) =>
     isAdmin || keys.some((key) => permissions?.includes(key) ?? false);
   const canManagePlatform = holds(
@@ -358,6 +363,7 @@ export function useAcademyPageContent({
       // one placeholder, and the same element from the first to the last
       // of it: a new one for each step would start its pulse again.
       const dashboardReady =
+        onDashboardAddress &&
         effectiveRole === "creator" &&
         !dashboardHomeExpected &&
         !routeContentBlocked;
