@@ -61,7 +61,7 @@ await test("the administrator opens every page of the admin area", async () => {
   }
 });
 
-await test("Home's dashboard opens for a learner with no revenue or academy-wide numbers in it", async () => {
+await test("the dashboard refuses a learner, with none of its numbers in the answer, and opens for the admin", async () => {
   const { client } = await signedUpLearner(flow);
   const academyWide = [
     "revenue",
@@ -75,10 +75,8 @@ await test("Home's dashboard opens for a learner with no revenue or academy-wide
   const learnerHome = await client.get<Record<string, unknown>>(
     "/v1/analytics/dashboard",
   );
-  assert.equal(learnerHome.status, 200);
-  for (const key of academyWide) {
-    assert.equal(learnerHome.body.data?.[key], null, `${key} is hidden`);
-  }
+  assert.equal(learnerHome.status, 403);
+  assert.equal(learnerHome.body.data, undefined, "no data for a learner");
 
   const adminHome = await admin.get<Record<string, unknown>>(
     "/v1/analytics/dashboard",

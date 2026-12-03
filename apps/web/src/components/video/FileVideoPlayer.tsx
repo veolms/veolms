@@ -6,7 +6,13 @@ import {
   VideoPlayer,
   type VideoSource,
 } from "@veolms/video-player";
-import { useMemo } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 
 import { cn } from "../../lib/utils";
 import {
@@ -56,6 +62,32 @@ const noop = () => undefined;
 const createEngine = () => new ShakaVideoEngine();
 
 /**
+ * Narrower than this, the desktop bar cannot hold play, volume, the time,
+ * settings and fullscreen in one row: settings jumped to the top corner and
+ * fullscreen ran into the time (an upright phone video in a chat on a
+ * laptop). Such a player takes the phone's controls, made for a narrow
+ * frame, whatever the screen, as the home page's hero video does.
+ */
+const NARROW_PLAYER_WIDTH = 384;
+
+/** Whether the player is narrower than NARROW_PLAYER_WIDTH. */
+function useNarrowPlayer(box: RefObject<HTMLDivElement | null>) {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    // The player's own box, which in full screen becomes the screen.
+    const shell = box.current?.firstElementChild;
+    if (!shell || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setNarrow(shell.getBoundingClientRect().width < NARROW_PLAYER_WIDTH);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [box]);
+  return narrow;
+}
+
+/**
  * A single video file (a chat or support attachment, a video in a post)
  * played by the lesson page's player, with its controls, theme, keys and
  * gestures. What belongs to a course is left out (previous and next,
@@ -90,55 +122,68 @@ export default function FileVideoPlayer({
     [src, mimeType, streamSource],
   );
 
+  const boxRef = useRef<HTMLDivElement>(null);
+  const narrow = useNarrowPlayer(boxRef);
+
   return (
-    <VideoPlayer
-      source={source}
-      poster={poster}
-      theme={theme}
-      engine="shaka"
-      engineFactory={createEngine}
-      autoPlay={autoPlay}
-      keyboardEnabled={keyboardEnabled}
-      onPlayerError={onError}
-      shortcuts={SHORTCUTS}
-      emptyTapBehavior="responsive"
-      keepControlsVisibleUntilFirstPlay={!autoPlay}
-      ariaLabel={`Video: ${title}`}
-      className={cn("size-full", className)}
-      playerClassName={cn("!shadow-none", fillFrame && "!aspect-auto h-full")}
-      centralControl={
-        <LessonCentralControls
-          showLessonNavigation={false}
-          canGoNext={false}
-          canGoPrevious={false}
-          onGoNext={noop}
-          onGoPrevious={noop}
-        />
-      }
-      controls={
-        <LessonPlayerControls
-          showAutoplayControl={false}
-          showLessonNavigation={false}
-          showAmbientControl={false}
-          settingsPresentation="popover"
-          ambientEnabled={false}
-          autoplayEnabled={false}
-          canGoNext={false}
-          canGoPrevious={false}
-          lessonTitle={title}
-          onAmbientEnabledChange={noop}
-          onAutoplayEnabledChange={noop}
-          onGoNext={noop}
-          onGoPrevious={noop}
-        />
-      }
-      overlays={
-        downloadUrl ? (
-          <PlayerDownloadButton url={downloadUrl} name={title} />
-        ) : null
-      }
-      bufferingIndicator={<LearningMiniPlayerBufferingIndicator />}
-    />
+    // Its sound is its own, not the lesson player's saved "muted" (see
+    // playerThemes.css).
+    <div ref={boxRef} data-player-own-mute="" className="contents">
+      <VideoPlayer
+        source={source}
+        poster={poster}
+        theme={theme}
+        engine="shaka"
+        engineFactory={createEngine}
+        autoPlay={autoPlay}
+        keyboardEnabled={keyboardEnabled}
+        onPlayerError={onError}
+        shortcuts={SHORTCUTS}
+        emptyTapBehavior="responsive"
+        interactionMode={narrow ? "mobile" : "responsive"}
+        keepControlsVisibleUntilFirstPlay={!autoPlay}
+        ariaLabel={`Video: ${title}`}
+        // A menu never wider than the player (18rem in a narrow one ran
+        // past its left edge), its rows narrowing with it.
+        className={cn(
+          "size-full [&_[data-video-player-menu-panel]]:max-w-[calc(100%-1rem)] [&_[role=menu]>div]:min-w-0!",
+          className,
+        )}
+        playerClassName={cn("!shadow-none", fillFrame && "!aspect-auto h-full")}
+        centralControl={
+          <LessonCentralControls
+            showLessonNavigation={false}
+            canGoNext={false}
+            canGoPrevious={false}
+            onGoNext={noop}
+            onGoPrevious={noop}
+          />
+        }
+        controls={
+          <LessonPlayerControls
+            showAutoplayControl={false}
+            showLessonNavigation={false}
+            showAmbientControl={false}
+            settingsPresentation="popover"
+            ambientEnabled={false}
+            autoplayEnabled={false}
+            canGoNext={false}
+            canGoPrevious={false}
+            lessonTitle={title}
+            onAmbientEnabledChange={noop}
+            onAutoplayEnabledChange={noop}
+            onGoNext={noop}
+            onGoPrevious={noop}
+          />
+        }
+        overlays={
+          downloadUrl ? (
+            <PlayerDownloadButton url={downloadUrl} name={title} />
+          ) : null
+        }
+        bufferingIndicator={<LearningMiniPlayerBufferingIndicator />}
+      />
+    </div>
   );
 }
 

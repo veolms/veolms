@@ -289,15 +289,27 @@ export const CommerceErrors = {
  * The gateway adapter raises `PAYMENT_GATEWAY_ERROR` with the provider's own
  * HTTP status and error text (a rejected merchant key arrives as a 401 with
  * the provider's wording), and a sub-500 `AppError` reaches the client
- * verbatim. This swaps a 4xx one for a fixed 502; the original rides along as
- * `cause`, so the error handler's log of the 5xx still shows what the provider
+ * verbatim. This swaps a 4xx one for a fixed 422 with our own wording; the
+ * original rides along as `cause`, so the log still shows what the provider
  * said. Anything else — including gateway 5xx/timeouts, which the error
  * handler already masks — is returned unchanged.
+ *
+ * Not a 502: Cloudflare replaces an origin's 502 with its own HTML page, so
+ * the browser never saw our answer and staff got only "Something went wrong
+ * on our end" (3 Dec 2026, Razorpay refusing refunds from the new server's
+ * IP). A provider's refusal is final, not a passing outage, so a 4xx fits.
+ *
+ * `showProviderText` adds the provider's own words, for staff only (a staff
+ * refund): they need them to fix the account, and a learner must not see
+ * wording like a rejected merchant key.
  *
  * Call it where the error leaves the service, after any logic that needs the
  * provider's status (see `isDefinitiveGatewayRejection` in refund.service.ts).
  */
-export function toClientGatewayError(err: unknown): unknown {
+export function toClientGatewayError(
+  err: unknown,
+  { showProviderText = false }: { showProviderText?: boolean } = {},
+): unknown {
   if (
     !(err instanceof AppError) ||
     err.code !== "PAYMENT_GATEWAY_ERROR" ||
@@ -306,10 +318,13 @@ export function toClientGatewayError(err: unknown): unknown {
     return err;
   }
 
+  const providerText = err.message.trim().replace(/\.$/, "");
   const clientError = new AppError(
-    502,
+    422,
     "PAYMENT_GATEWAY_ERROR",
-    "The payment provider could not process this request.",
+    showProviderText && providerText
+      ? `The payment provider refused this request: "${providerText}".`
+      : "The payment provider could not process this request.",
   );
   clientError.cause = err;
   return clientError;
