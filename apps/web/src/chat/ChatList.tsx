@@ -1,4 +1,5 @@
 import { ArchiveIcon as Archive } from "@phosphor-icons/react/Archive";
+import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { BellSlashIcon as BellSlash } from "@phosphor-icons/react/BellSlash";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
@@ -28,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { FilterChips } from "../components/FilterChips";
+import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { useDebounce } from "../hooks/useDebounce";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
@@ -40,6 +42,7 @@ import {
   useChatCandidates,
   useClearChat,
   useLeaveChat,
+  useRefreshChatRooms,
   useStarredMessages,
   useTypingNames,
   useUpdateMyChatState,
@@ -58,6 +61,7 @@ import { listTime, messageTime } from "./chatFormat";
 import { ChatListSkeleton } from "./ChatSkeletons";
 import { NotificationsPrompt } from "./NotificationsPrompt";
 import { useHideOnScrollDown } from "./useHideOnScrollDown";
+import { usePullToRefresh } from "./usePullToRefresh";
 import { ProfilePhotoPreview } from "./ProfilePhotoPreview";
 import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
@@ -175,6 +179,14 @@ export function ChatList({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const filterBar = useHideOnScrollDown();
+  const refreshRooms = useRefreshChatRooms();
+  const pull = usePullToRefresh(
+    async () => {
+      if (!(await refreshRooms()))
+        onToast("Couldn't refresh your chats. Check your connection.");
+    },
+    panel === "chats" || panel === "archived",
+  );
   // WhatsApp's search also finds people to start a chat with: by name,
   // @username, mobile number or e-mail (see the server for what matches).
   const peopleTerm = useDebounce(search.trim(), 300);
@@ -315,164 +327,190 @@ export function ChatList({
         </p>
       ) : null}
 
-      <div
-        className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]"
-        onScroll={archivedView ? undefined : filterBar.onScroll}
-      >
-        {!archivedView ? (
-          // WhatsApp's filters: they ride on top of the list, slide away
-          // while you scroll down and come back when you scroll up.
-          <div
-            className={cn(
-              "sticky top-0 z-10 -mx-2 bg-(--chat-panel) transition-transform duration-200 ease-out motion-reduce:transition-none",
-              filterBar.hidden && "-translate-y-full",
-            )}
-            onFocus={filterBar.show}
-          >
-            <FilterChips
-              ariaLabel="Filter chats"
-              value={filter}
-              onChange={setFilter}
-              // The chosen chip's glow is kept short here: the bar sits
-              // right on the first row (Archived), and the usual glow ran
-              // over it and was cut at the row's edge (24 Nov 2026).
-              className="px-3 pt-2 pb-3 [&>[aria-selected=true]]:shadow-[0_1px_3px_rgb(0_0_0/28%),0_3px_8px_color-mix(in_srgb,var(--accent)_22%,transparent)]!"
-              items={FILTERS.filter(
-                (item) => item.id !== "requests" || requestsCount > 0,
-              ).map((item) => ({
-                id: item.id,
-                // How many asked to chat stays in sight (as it always was).
-                label:
-                  item.id === "requests"
-                    ? `${item.label} ${requestsCount}`
-                    : item.label,
-                count: item.id === "unread" ? unreadChats : undefined,
-              }))}
-            />
-          </div>
-        ) : null}
-        {!archivedView && filter === "all" && !term ? (
-          <AssistantStartRow
-            listedRoomIds={listedRoomIds}
-            onOpen={onSelect}
-            onError={onToast}
-          />
-        ) : null}
-        {!archivedView && archivedCount > 0 && filter === "all" && !term ? (
-          <button
-            type="button"
-            onClick={() => onPanel("archived")}
-            className="flex h-13 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
-          >
-            <span className="flex size-12 shrink-0 items-center justify-center">
-              <Archive
-                size={21}
-                className="text-(--accent-ink)"
-                aria-hidden="true"
-              />
-            </span>
-            <span className="flex-1 text-[0.98rem]">Archived</span>
-            <span className="pr-1 text-[0.8rem] font-semibold text-(--accent-ink)">
-              {archivedCount}
-            </span>
-          </button>
-        ) : null}
-        {loading && !rooms ? <ChatListSkeleton /> : null}
-        <ul
-          className="m-0 flex list-none flex-col gap-0.5 p-0"
-          aria-label="Chats"
+      {/* Pull down to refresh (phones): the disc comes down over the top of
+          the list, as the browser's own does on other pages. */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          ref={pull.discRef}
+          aria-hidden={!pull.refreshing}
+          role={pull.refreshing ? "status" : undefined}
+          aria-label={pull.refreshing ? "Refreshing chats" : undefined}
+          // Starts hidden above the edge; usePullToRefresh moves it from here.
+          className="pointer-events-none absolute top-2 left-1/2 z-20 -ml-5 flex size-10 items-center justify-center rounded-full bg-(--chat-in) text-(--accent-ink) opacity-0 shadow-[0_2px_8px_rgb(0_0_0/0.25)] [transform:translateY(-40px)]"
         >
-          {visible.map((room) => (
-            <ChatRow
-              key={room.id}
-              room={room}
-              selected={room.id === selectedId}
-              viewerId={viewerId}
-              onSelect={onSelect}
-              onOpenInfo={onOpenInfo}
+          {pull.refreshing ? (
+            <LoadingSpinnerIcon size={22} className="text-(--accent-ink)" />
+          ) : (
+            <span ref={pull.iconRef} className="flex">
+              <ArrowClockwise size={22} weight="bold" />
+            </span>
+          )}
+        </div>
+        <div
+          ref={pull.scrollerRef}
+          className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]"
+          onScroll={archivedView ? undefined : filterBar.onScroll}
+        >
+          {!archivedView ? (
+            // WhatsApp's filters: they ride on top of the list, slide away
+            // while you scroll down and come back when you scroll up.
+            <div
+              className={cn(
+                "sticky top-0 z-10 -mx-2 bg-(--chat-panel) transition-transform duration-200 ease-out motion-reduce:transition-none",
+                filterBar.hidden && "-translate-y-full",
+              )}
+              onFocus={filterBar.show}
+            >
+              <FilterChips
+                ariaLabel="Filter chats"
+                value={filter}
+                onChange={setFilter}
+                // The chosen chip's glow is kept short here: the bar sits
+                // right on the first row (Archived), and the usual glow ran
+                // over it and was cut at the row's edge (24 Nov 2026).
+                className="px-3 pt-2 pb-3 [&>[aria-selected=true]]:shadow-[0_1px_3px_rgb(0_0_0/28%),0_3px_8px_color-mix(in_srgb,var(--accent)_22%,transparent)]!"
+                items={FILTERS.filter(
+                  (item) => item.id !== "requests" || requestsCount > 0,
+                ).map((item) => ({
+                  id: item.id,
+                  // How many asked to chat stays in sight (as it always was).
+                  label:
+                    item.id === "requests"
+                      ? `${item.label} ${requestsCount}`
+                      : item.label,
+                  count: item.id === "unread" ? unreadChats : undefined,
+                }))}
+              />
+            </div>
+          ) : null}
+          {!archivedView && filter === "all" && !term ? (
+            <AssistantStartRow
+              listedRoomIds={listedRoomIds}
+              onOpen={onSelect}
+              onError={onToast}
             />
-          ))}
-        </ul>
-        {!archivedView &&
-        peopleTerm.length >= 2 &&
-        (people.data?.results.length ?? 0) > 0 ? (
-          <section aria-label="People">
-            <h3 className="m-0 px-3 pt-4 pb-1.5 text-[0.82rem] font-semibold text-(--accent-ink)">
-              People
-            </h3>
-            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-              {people.data!.results.map((person) => {
-                const roleLabel =
-                  teamBadge(person.role, person.title) ?? "Learner";
-                const identityLabel = formatPersonSubline(
-                  person.username,
-                  roleLabel,
-                );
-                return (
-                  <li key={person.id}>
+          ) : null}
+          {!archivedView && archivedCount > 0 && filter === "all" && !term ? (
+            <button
+              type="button"
+              onClick={() => onPanel("archived")}
+              className="flex h-13 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
+            >
+              <span className="flex size-12 shrink-0 items-center justify-center">
+                <Archive
+                  size={21}
+                  className="text-(--accent-ink)"
+                  aria-hidden="true"
+                />
+              </span>
+              <span className="flex-1 text-[0.98rem]">Archived</span>
+              <span className="pr-1 text-[0.8rem] font-semibold text-(--accent-ink)">
+                {archivedCount}
+              </span>
+            </button>
+          ) : null}
+          {loading && !rooms ? <ChatListSkeleton /> : null}
+          <ul
+            className="m-0 flex list-none flex-col gap-0.5 p-0"
+            aria-label="Chats"
+          >
+            {visible.map((room) => (
+              <ChatRow
+                key={room.id}
+                room={room}
+                selected={room.id === selectedId}
+                viewerId={viewerId}
+                onSelect={onSelect}
+                onOpenInfo={onOpenInfo}
+              />
+            ))}
+          </ul>
+          {!archivedView &&
+          peopleTerm.length >= 2 &&
+          (people.data?.results.length ?? 0) > 0 ? (
+            <section aria-label="People">
+              <h3 className="m-0 px-3 pt-4 pb-1.5 text-[0.82rem] font-semibold text-(--accent-ink)">
+                People
+              </h3>
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                {people.data!.results.map((person) => {
+                  const roleLabel =
+                    teamBadge(person.role, person.title) ?? "Learner";
+                  const identityLabel = formatPersonSubline(
+                    person.username,
+                    roleLabel,
+                  );
+                  return (
+                    <li key={person.id}>
+                      <button
+                        type="button"
+                        onClick={() => onStartDirect(person.id)}
+                        title={formatPersonTooltip(
+                          person.name,
+                          person.username,
+                        )}
+                        className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
+                      >
+                        <ChatAvatar name={person.name} url={person.avatarUrl} />
+                        <span className="min-w-0">
+                          <span className="block truncate text-[0.98rem]">
+                            {person.name}
+                          </span>
+                          <span className="block truncate text-[0.8rem] text-(--muted)">
+                            {identityLabel}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+          {rooms &&
+          visible.length === 0 &&
+          !(
+            peopleTerm.length >= 2 && (people.data?.results.length ?? 0) > 0
+          ) ? (
+            <div className="px-8 py-12 text-center">
+              <p className="m-0 text-[0.9rem] text-(--muted)">
+                {term
+                  ? `No chats match “${search.trim()}”.`
+                  : archivedView
+                    ? "No archived chats."
+                    : filter === "unread"
+                      ? "No unread chats. You’re all caught up."
+                      : filter === "requests"
+                        ? "No message requests."
+                        : filter !== "all"
+                          ? "Nothing here yet."
+                          : isStaff
+                            ? "No chats yet. Turn on a course group or start a chat."
+                            : "No chats yet. Your course groups appear here once their instructor turns chat on."}
+              </p>
+              {!term && !archivedView && filter === "all" ? (
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {isStaff ? (
                     <button
                       type="button"
-                      onClick={() => onStartDirect(person.id)}
-                      title={formatPersonTooltip(person.name, person.username)}
-                      className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
+                      onClick={() => onPanel("groups")}
+                      className="h-9 cursor-pointer rounded-full border-0 bg-(--accent) px-4 text-[0.85rem] font-semibold text-(--on-accent)"
                     >
-                      <ChatAvatar name={person.name} url={person.avatarUrl} />
-                      <span className="min-w-0">
-                        <span className="block truncate text-[0.98rem]">
-                          {person.name}
-                        </span>
-                        <span className="block truncate text-[0.8rem] text-(--muted)">
-                          {identityLabel}
-                        </span>
-                      </span>
+                      Course groups
                     </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ) : null}
-        {rooms &&
-        visible.length === 0 &&
-        !(peopleTerm.length >= 2 && (people.data?.results.length ?? 0) > 0) ? (
-          <div className="px-8 py-12 text-center">
-            <p className="m-0 text-[0.9rem] text-(--muted)">
-              {term
-                ? `No chats match “${search.trim()}”.`
-                : archivedView
-                  ? "No archived chats."
-                  : filter === "unread"
-                    ? "No unread chats. You’re all caught up."
-                    : filter === "requests"
-                      ? "No message requests."
-                      : filter !== "all"
-                        ? "Nothing here yet."
-                        : isStaff
-                          ? "No chats yet. Turn on a course group or start a chat."
-                          : "No chats yet. Your course groups appear here once their instructor turns chat on."}
-            </p>
-            {!term && !archivedView && filter === "all" ? (
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {isStaff ? (
+                  ) : null}
                   <button
                     type="button"
-                    onClick={() => onPanel("groups")}
-                    className="h-9 cursor-pointer rounded-full border-0 bg-(--accent) px-4 text-[0.85rem] font-semibold text-(--on-accent)"
+                    onClick={() => onPanel("new")}
+                    className="h-9 cursor-pointer rounded-full border border-solid border-(--chat-line-strong) bg-transparent px-4 text-[0.85rem] font-semibold text-(--text)"
                   >
-                    Course groups
+                    New chat
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => onPanel("new")}
-                  className="h-9 cursor-pointer rounded-full border border-solid border-(--chat-line-strong) bg-transparent px-4 text-[0.85rem] font-semibold text-(--text)"
-                >
-                  New chat
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );
