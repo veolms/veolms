@@ -181,3 +181,24 @@ test("when a voice message ends, the next one plays by itself, past one that can
   await expect(page.getByText("Can’t be played")).toBeVisible();
   await expect(voiceButtons.first()).toHaveAccessibleName("Play voice message");
 });
+
+test("a voice message plays from the device while it is still on its way", async ({
+  page,
+  context,
+  academy,
+}) => {
+  // Its upload never finishes: the message stays on its way.
+  const store = await keepChatFiles(context);
+  store.holdUploads = true;
+  await openGroupChat(page, academy);
+  await recordAndSend(page, 1.5);
+
+  // It said “Can’t be played” until it was sent (procodrr.com, 3 Dec 2026).
+  const play = page.getByRole("button", { name: "Play voice message" });
+  await expect(play).toHaveCount(1);
+  await play.click();
+  await expect(
+    page.getByRole("button", { name: "Pause voice message" }),
+  ).toHaveCount(1);
+  await expect(page.getByText("Can’t be played")).toHaveCount(0);
+});

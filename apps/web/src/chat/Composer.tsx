@@ -845,7 +845,9 @@ export const Composer = forwardRef<
           mimeType: recording.mimeType,
           durationMs: recording.durationMs,
           waveform: recording.waveform,
-          previewUrl: null,
+          // Plays from this device’s copy while it is on its way: with no
+          // address it read “Can’t be played” until it was sent (3 Dec 2026).
+          previewUrl: URL.createObjectURL(recording.blob),
           progress: 0,
           attachment: null,
         },
