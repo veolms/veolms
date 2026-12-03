@@ -42,11 +42,15 @@ export function useDashboardAddress({
   useLayoutEffect(() => {
     if (page !== "home") return;
     // Signing in from the login pop-up over "/" returns to `returnTo`
-    // afterwards; moved first, the account lost its way there.
-    const params = new URLSearchParams(location.search);
-    if (params.has(LOGIN_DIALOG_PARAM) || params.has("returnTo")) return;
+    // afterwards; moved first, the account lost its way there. Only while
+    // the pop-up is open: a `returnTo` left alone in the address kept a
+    // signed-in creator on the dashboard's placeholder at "/".
+    if (new URLSearchParams(location.search).has(LOGIN_DIALOG_PARAM)) return;
     const target =
-      pathname === "/" && creatorView
+      // Only once the session is confirmed: a remembered dashboard home
+      // with a session that has since expired belongs on the guest home,
+      // not on /dashboard's sign-in prompt.
+      pathname === "/" && isAuthenticated && creatorView
         ? DASHBOARD_PATH
         : pathname === DASHBOARD_PATH &&
             isAuthenticated &&

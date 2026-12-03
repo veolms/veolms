@@ -7,6 +7,15 @@ import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
  * browser can, MP4/AAC on Safari) and samples the level for a waveform of
  * up to 64 bars, as WhatsApp draws it. Recording stops by itself at the
  * length limit.
+ *
+ * One recording at a time. A second tap on the microphone while the first
+ * was still asking for it used to start a second recorder: both wrote into
+ * one list of pieces, so the file sent was two recordings shuffled
+ * together, which no browser can play, and the first recorder was never
+ * stopped: it kept the microphone on and poured into the next voice
+ * message as well (procodrr.com, 1–2 Dec 2026). Now a tap while a
+ * recording starts or runs is ignored, and each recorder keeps its own
+ * pieces and lets go of its own microphone.
  */
 
 const BARS = 64;
@@ -48,6 +57,24 @@ function createAudioContext(): AudioContext | null {
 }
 
 /**
+ * Whether a recording starts the way its kind of file must (WebM's EBML
+ * header, MP4's `ftyp` box, Ogg's `OggS`). A file that does not is never
+ * sent: nobody could play it.
+ */
+export async function looksLikeAudioFile(
+  blob: Blob,
+  mimeType: string,
+): Promise<boolean> {
+  const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const at = (offset: number, bytes: number[]) =>
+    bytes.every((byte, index) => head[offset + index] === byte);
+  if (mimeType.includes("webm")) return at(0, [0x1a, 0x45, 0xdf, 0xa3]);
+  if (mimeType.includes("mp4")) return at(4, [0x66, 0x74, 0x79, 0x70]);
+  if (mimeType.includes("ogg")) return at(0, [0x4f, 0x67, 0x67, 0x53]);
+  return blob.size > 0;
+}
+
+/**
  * Squeezes level samples into `BARS` bars of 0–100. A recording measured
  * as silence throughout is stored with no waveform (the bubble works one
  * out from the file) rather than as a flat line.
@@ -75,7 +102,10 @@ export function useVoiceRecorder() {
   const [error, setError] = useState<string | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  /** A recording is starting (asking for the microphone) or running. */
+  const busyRef = useRef(false);
+  /** Gone from the page: a microphone granted after that is let go at once. */
+  const unmountedRef = useRef(false);
   const samplesRef = useRef<number[]>([]);
   const startedAtRef = useRef(0);
   const frameRef = useRef<number | null>(null);
@@ -95,15 +125,31 @@ export function useVoiceRecorder() {
     recorderRef.current = null;
   }, []);
 
-  useEffect(() => cleanup, [cleanup]);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      // Never left recording when the box goes away: stopped, not sent.
+      cancelledRef.current = true;
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+      cleanup();
+      busyRef.current = false;
+    };
+  }, [cleanup]);
 
   /** Starts recording; answers why not, or null when it started. */
   const start = useCallback(async (): Promise<string | null> => {
+    // Already starting or recording (a double click, a second tap while
+    // the browser asks for the microphone): the one recording goes on.
+    if (busyRef.current) return null;
+    busyRef.current = true;
     setError(null);
     if (
       typeof MediaRecorder === "undefined" ||
       !navigator.mediaDevices?.getUserMedia
     ) {
+      busyRef.current = false;
       const message = "This browser can't record voice messages.";
       setError(message);
       setState("error");
@@ -117,6 +163,11 @@ export function useVoiceRecorder() {
     contextRef.current = context;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (unmountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        void context?.close().catch(() => {});
+        return null;
+      }
       streamRef.current = stream;
       const mimeType = pickMimeType();
       const recorder = new MediaRecorder(
@@ -124,18 +175,21 @@ export function useVoiceRecorder() {
         mimeType ? { mimeType } : undefined,
       );
       recorderRef.current = recorder;
-      chunksRef.current = [];
+      // This recorder's own pieces: nothing else ever writes into them.
+      const chunks: Blob[] = [];
       samplesRef.current = [];
       cancelledRef.current = false;
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunksRef.current.push(event.data);
+        if (event.data.size > 0) chunks.push(event.data);
       };
       recorder.onstop = () => {
+        // Its own microphone, whatever the refs hold by now.
+        stream.getTracks().forEach((track) => track.stop());
         const durationMs = Date.now() - startedAtRef.current;
         const type = (recorder.mimeType || mimeType || "audio/webm").split(
           ";",
         )[0]!;
-        const blob = new Blob(chunksRef.current, { type });
+        const blob = new Blob(chunks, { type });
         const result =
           cancelledRef.current || durationMs < 600
             ? null
@@ -145,10 +199,15 @@ export function useVoiceRecorder() {
                 durationMs,
                 waveform: toWaveform(samplesRef.current),
               };
-        cleanup();
-        setState("idle");
-        setElapsedMs(0);
-        setLevels([]);
+        if (recorderRef.current === recorder || recorderRef.current === null) {
+          cleanup();
+        }
+        busyRef.current = false;
+        if (!unmountedRef.current) {
+          setState("idle");
+          setElapsedMs(0);
+          setLevels([]);
+        }
         resolveRef.current?.(result);
         resolveRef.current = null;
       };
@@ -197,6 +256,7 @@ export function useVoiceRecorder() {
       return null;
     } catch {
       cleanup();
+      busyRef.current = false;
       const message = "Allow the microphone to record a voice message.";
       setError(message);
       setState("error");
@@ -223,7 +283,10 @@ export function useVoiceRecorder() {
     cancelledRef.current = true;
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") recorder.stop();
-    else cleanup();
+    else {
+      cleanup();
+      busyRef.current = false;
+    }
   }, [cleanup]);
 
   return { state, elapsedMs, levels, error, start, stop, cancel };

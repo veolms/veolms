@@ -89,7 +89,7 @@ import {
 } from "./MediaSendLoader";
 import { tidyDictation, useDictation } from "./useDictation";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
-import { useVoiceRecorder } from "./useVoiceRecorder";
+import { looksLikeAudioFile, useVoiceRecorder } from "./useVoiceRecorder";
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void;
@@ -659,7 +659,7 @@ export const Composer = forwardRef<
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
       .map(([id, name]) => ({ id, name }));
-    enqueueMessage(client, viewerId, {
+    void enqueueMessage(client, viewerId, {
       roomId: room.id,
       body,
       replyTo: replyTo
@@ -693,7 +693,14 @@ export const Composer = forwardRef<
   async function sendVoice() {
     const recording = await recorder.stop();
     if (!recording) return;
-    enqueueMessage(client, viewerId, {
+    // A broken file is never sent as if it were fine: nobody could play it.
+    if (!(await looksLikeAudioFile(recording.blob, recording.mimeType))) {
+      onError(
+        "That voice message didn’t record properly. Please record it again.",
+      );
+      return;
+    }
+    void enqueueMessage(client, viewerId, {
       roomId: room.id,
       body: "",
       replyTo: replyTo

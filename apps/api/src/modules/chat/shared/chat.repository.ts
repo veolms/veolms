@@ -1427,7 +1427,8 @@ export function createChatRepository() {
         maxBeforeAccept: number | null;
         attachments?: readonly ChatAttachmentRef[];
       },
-      inTransaction?: (trx: Executor) => Promise<void>,
+      /** Runs in the same transaction once the message is saved (its seq). */
+      inTransaction?: (trx: Executor, seq: number) => Promise<void>,
     ): Promise<SendResult> {
       return db.transaction().execute(async (trx) => {
         await localCommit(trx);
@@ -1460,7 +1461,13 @@ export function createChatRepository() {
             .where("user_id", "=", input.senderId)
             .execute();
         }
-        if (row.outcome === "sent" && inTransaction) await inTransaction(trx);
+        if (
+          row.outcome === "sent" &&
+          row.message_seq !== null &&
+          inTransaction
+        ) {
+          await inTransaction(trx, Number(row.message_seq));
+        }
         return row;
       });
     },
@@ -1981,6 +1988,12 @@ export function createChatRepository() {
      * A forwarded file: a new ready upload for `roomId`, owned by the person
      * forwarding, pointing at the same stored object. In the source's order.
      * A copy (`is_copy`): it takes no new space from the forwarder.
+     *
+     * Only from a file that is there: stored (`ready`/`attached`), not
+     * deleted by its sender to free space. The source row is locked while
+     * the copy is made, so the clean-up (`removeUploads`) either finishes
+     * first, and the copy is refused, or sees the copy and keeps the stored
+     * object for it.
      */
     async copyUploadsForForward(
       db: Executor,
@@ -2003,6 +2016,9 @@ export function createChatRepository() {
             duration_ms, waveform, storage_key, 'ready', true
           from chat_uploads
           where id = ${sourceId}::uuid and room_id = ${input.sourceRoomId}::uuid
+            and status in ('ready', 'attached')
+            and removed_at is null
+          for share
           returning id
         `.execute(db);
         const id = row.rows[0]?.id;
@@ -2039,19 +2055,27 @@ export function createChatRepository() {
         .execute();
     },
 
+    /**
+     * Gives files to the message that carries them, in the transaction that
+     * saves it. Answers how many were still ready to be sent (stored, not
+     * deleted by their sender meanwhile, not in another message).
+     */
     async attachUploads(
       db: Executor,
       ids: readonly string[],
       roomId: string,
       seq: number,
-    ) {
-      if (ids.length === 0) return;
-      await db
+    ): Promise<number> {
+      if (ids.length === 0) return 0;
+      const result = await db
         .updateTable("chat_uploads")
         .set({ status: "attached", message_seq: String(seq) })
         .where("id", "in", ids)
         .where("room_id", "=", roomId)
-        .execute();
+        .where("status", "=", "ready")
+        .where("removed_at", "is", null)
+        .executeTakeFirst();
+      return Number(result.numUpdatedRows);
     },
 
     /**
@@ -2086,17 +2110,13 @@ export function createChatRepository() {
       // A group's icon is attached to the group, not to a message: it is
       // never removable while a group uses it (deleting it would also clear
       // the group's icon, through the foreign key).
-      // `shared`: a forwarded copy still uses the stored object, so only
-      // the row goes (the object stays for the copy).
+      // Whether a forwarded copy still uses the stored object is decided
+      // when the rows are deleted (`deleteUploadsKeepingShared`).
       const result = await sql<{
         id: string;
         storage_key: string;
-        shared: boolean;
       }>`
-        select u.id, u.storage_key, exists (
-          select 1 from chat_uploads o
-          where o.storage_key = u.storage_key and o.id <> u.id
-        ) as shared
+        select u.id, u.storage_key
         from chat_uploads u
         left join chat_messages m on m.room_id = u.room_id and m.seq = u.message_seq
         where (
@@ -2114,9 +2134,34 @@ export function createChatRepository() {
       return result.rows;
     },
 
-    async deleteUploads(db: Executor, ids: readonly string[]) {
-      if (ids.length === 0) return;
-      await db.deleteFrom("chat_uploads").where("id", "in", ids).execute();
+    /**
+     * Deletes upload rows and answers the stored objects no row uses any
+     * more, to be deleted from storage once this commits. Run it in a
+     * transaction: a forward copying one of these rows waits for it (the
+     * copy locks its source) and is then refused, and a copy made earlier
+     * is counted here, so an object a forwarded message shows is never
+     * deleted. Two rows sharing an object, both removed together, now free
+     * it (before, each kept it for the other).
+     */
+    async deleteUploadsKeepingShared(
+      db: Executor,
+      ids: readonly string[],
+    ): Promise<string[]> {
+      if (ids.length === 0) return [];
+      const deleted = await db
+        .deleteFrom("chat_uploads")
+        .where("id", "in", ids)
+        .returning("storage_key")
+        .execute();
+      const keys = [...new Set(deleted.map((row) => row.storage_key))];
+      if (keys.length === 0) return [];
+      const used = await db
+        .selectFrom("chat_uploads")
+        .select("storage_key")
+        .where("storage_key", "in", keys)
+        .execute();
+      const stillUsed = new Set(used.map((row) => row.storage_key));
+      return keys.filter((key) => !stillUsed.has(key));
     },
 
     // ------------------------------------------------------------- receipts
