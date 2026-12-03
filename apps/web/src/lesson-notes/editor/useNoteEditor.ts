@@ -43,10 +43,21 @@ const PASTE_RUNNING_MESSAGE =
 const PLACEHOLDER_CLASS =
   "[&_.is-editor-empty:first-child]:before:pointer-events-none [&_.is-editor-empty:first-child]:before:float-left [&_.is-editor-empty:first-child]:before:h-0 [&_.is-editor-empty:first-child]:before:text-(--muted) [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]";
 
-/** The headings in the editor now, for a table-of-contents block. */
+/**
+ * The headings in the editor now, for a table-of-contents block. An idea
+ * counts as a heading 1 named by its question, as the reader lists it.
+ */
 function editorHeadings(editor: Editor): NoteHeading[] {
   const headings: NoteHeading[] = [];
   editor.state.doc.descendants((node) => {
+    if (node.type.name === N.idea) {
+      headings.push({
+        id: (node.attrs.id as string | null) ?? `new-${headings.length}`,
+        level: 1,
+        text: node.firstChild?.textContent ?? "",
+      });
+      return true;
+    }
     if (node.type.name === N.heading) {
       headings.push({
         id: (node.attrs.id as string | null) ?? `new-${headings.length}`,

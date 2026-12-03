@@ -1,5 +1,6 @@
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
+import { CaretCircleDoubleDownIcon as CaretCircleDoubleDown } from "@phosphor-icons/react/CaretCircleDoubleDown";
 import { CaretCircleRightIcon as CaretCircleRight } from "@phosphor-icons/react/CaretCircleRight";
 import { CodeIcon as Code } from "@phosphor-icons/react/Code";
 import { CodeBlockIcon as CodeBlock } from "@phosphor-icons/react/CodeBlock";
@@ -13,6 +14,7 @@ import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { ListDashesIcon as ListDashes } from "@phosphor-icons/react/ListDashes";
 import { ListNumbersIcon as ListNumbers } from "@phosphor-icons/react/ListNumbers";
 import { MinusIcon as Minus } from "@phosphor-icons/react/Minus";
+import { NumberCircleOneIcon as NumberCircleOne } from "@phosphor-icons/react/NumberCircleOne";
 import { QuotesIcon as Quotes } from "@phosphor-icons/react/Quotes";
 import { TableIcon as Table } from "@phosphor-icons/react/Table";
 import { TextBIcon as TextB } from "@phosphor-icons/react/TextB";
@@ -32,6 +34,11 @@ import {
   PopoverTrigger,
 } from "../../components/ui/popover";
 import { equalWidths } from "./extensions/columns";
+import {
+  canAddIdeaDeeper,
+  IDEAS_AT_TOP_MESSAGE,
+  ideaToolSpot,
+} from "./extensions/idea";
 import { NotesAddressTool } from "./NotesAddressTool";
 import { NoteLinkTools } from "./NoteLinkPicker";
 import { NotesColorPicker } from "./NotesColorPicker";
@@ -92,6 +99,63 @@ function ColumnsTool({ editor }: { editor: Editor }) {
 }
 
 /**
+ * The "One idea" group, for a lesson's own notes: an idea (or turn the
+ * heading at the cursor into one), its Go deeper fold, a picture, and the
+ * quiz and lab blocks.
+ */
+function OneIdeaTools({
+  editor,
+  onChoosePicture,
+  courseId,
+  lessonId,
+}: {
+  editor: Editor;
+  onChoosePicture: () => void;
+  courseId: string;
+  lessonId: string;
+}) {
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: current }) => ({
+      spot: ideaToolSpot(current.state),
+      canDeeper: canAddIdeaDeeper(current.state),
+    }),
+  });
+  const chain = () => editor.chain().focus();
+  return (
+    <div
+      role="group"
+      aria-label="One idea"
+      className="flex items-center gap-0.5"
+    >
+      <NotesToolButton
+        label={state.spot === "turn" ? "Turn into idea" : "Idea"}
+        tooltip={state.spot === "blocked" ? IDEAS_AT_TOP_MESSAGE : undefined}
+        disabled={state.spot === "blocked"}
+        onClick={() =>
+          state.spot === "turn"
+            ? chain().turnIntoIdea().run()
+            : chain().insertIdea().run()
+        }
+      >
+        <NumberCircleOne size={17} />
+      </NotesToolButton>
+      <NotesToolButton
+        label="Go deeper"
+        disabled={!state.canDeeper}
+        onClick={() => chain().addIdeaDeeper().run()}
+      >
+        <CaretCircleDoubleDown size={17} />
+      </NotesToolButton>
+      <NotesToolButton label="Picture" onClick={onChoosePicture}>
+        <ImageSquare size={17} />
+      </NotesToolButton>
+      <NoteLinkTools editor={editor} courseId={courseId} lessonId={lessonId} />
+    </div>
+  );
+}
+
+/**
  * The tools for writing notes: text styles, blocks, and what can be put
  * in. What the selected block looks like is set in the layout panel.
  */
@@ -103,8 +167,8 @@ export function NotesToolbar({
   editor: Editor;
   onChooseSvg: () => void;
   /**
-   * Given only for a lesson's own notes: adds the buttons that put a quiz
-   * or a lab into them. A learner's personal note has no such blocks.
+   * Given only for a lesson's own notes: adds the "One idea" group (ideas,
+   * pictures, quizzes and labs). A learner's personal note has none of it.
    */
   lessonTools?: { courseId: string; lessonId: string };
 }) {
@@ -317,12 +381,11 @@ export function NotesToolbar({
         <Minus size={17} />
       </NotesToolButton>
       <NotesToolDivider />
-      <NotesToolButton
-        label={lessonTools ? "Picture" : "SVG picture"}
-        onClick={onChooseSvg}
-      >
-        <ImageSquare size={17} />
-      </NotesToolButton>
+      {lessonTools ? null : (
+        <NotesToolButton label="SVG picture" onClick={onChooseSvg}>
+          <ImageSquare size={17} />
+        </NotesToolButton>
+      )}
       <NotesAddressTool
         label="Embed"
         icon={<FrameCorners size={17} aria-hidden="true" />}
@@ -346,11 +409,15 @@ export function NotesToolbar({
         <ListDashes size={17} />
       </NotesToolButton>
       {lessonTools ? (
-        <NoteLinkTools
-          editor={editor}
-          courseId={lessonTools.courseId}
-          lessonId={lessonTools.lessonId}
-        />
+        <>
+          <NotesToolDivider />
+          <OneIdeaTools
+            editor={editor}
+            onChoosePicture={onChooseSvg}
+            courseId={lessonTools.courseId}
+            lessonId={lessonTools.lessonId}
+          />
+        </>
       ) : null}
     </div>
   );

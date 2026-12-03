@@ -21,6 +21,7 @@ import { NoteBlocksProvider, type NoteBlocksEnvironment } from "../blocks";
 import { NoteRenderer } from "../reader/NoteRenderer";
 import { NoteLinkBlockCard } from "./NoteLinkCards";
 import { NoteLinkProvider } from "./NoteLinkContext";
+import { IdeaPictureProvider } from "./extensions/ideaViews";
 import { NotePasteStatus } from "./NotePasteStatus";
 import { NotesLayoutPanel } from "./NotesLayoutPanel";
 import { NotesToolbar } from "./NotesToolbar";
@@ -87,24 +88,31 @@ export function NotesEditorSession({
   const svgInputRef = useRef<HTMLInputElement | null>(null);
   const importImage = useImportNotionImage(courseId, lessonId);
 
-  const { editor, importing, message, setMessage, headings, addPictureFiles } =
-    useNoteEditor({
-      placeholder: PLACEHOLDER,
-      ariaLabel: "Lesson notes",
-      initialDoc: initial ? initial.doc : null,
-      className: EDITOR_CLASS,
-      linkBlocks: true,
-      uploadPicture: uploadNotePicture,
-      importImage: (image, signal) =>
-        importImage.mutateAsync({
-          body: {
-            blockId: image.blockId,
-            ...(image.spaceId ? { spaceId: image.spaceId } : {}),
-            source: image.source,
-          },
-          signal,
-        }),
-    });
+  const {
+    editor,
+    importing,
+    message,
+    setMessage,
+    headings,
+    addPictureFiles,
+    choosePicture,
+  } = useNoteEditor({
+    placeholder: PLACEHOLDER,
+    ariaLabel: "Lesson notes",
+    initialDoc: initial ? initial.doc : null,
+    className: EDITOR_CLASS,
+    linkBlocks: true,
+    uploadPicture: uploadNotePicture,
+    importImage: (image, signal) =>
+      importImage.mutateAsync({
+        body: {
+          blockId: image.blockId,
+          ...(image.spaceId ? { spaceId: image.spaceId } : {}),
+          source: image.source,
+        },
+        signal,
+      }),
+  });
 
   const saving = useNotesSaving({
     editor,
@@ -294,7 +302,9 @@ export function NotesEditorSession({
                 className={`min-w-0 rounded-xl border border-(--border) px-5 py-4 ${importing ? "opacity-60" : ""}`}
                 aria-busy={importing ? true : undefined}
               >
-                <EditorContent editor={editor} />
+                <IdeaPictureProvider value={choosePicture}>
+                  <EditorContent editor={editor} />
+                </IdeaPictureProvider>
               </div>
               <aside
                 aria-label="Layout of the selected block"

@@ -61,9 +61,10 @@ export function currentNoteWithChanges(editor: Editor): {
 } {
   const { doc, changes } = toDocWithChanges(editor.getJSON() as TiptapNode);
   const ids = noteHeadings(doc).map((heading) => heading.id);
+  // Ideas share the headings' ids and stand among them in document order.
   const positions: { pos: number; id: string | null }[] = [];
   editor.state.doc.descendants((node, pos) => {
-    if (node.type.name === N.heading) {
+    if (node.type.name === N.heading || node.type.name === N.idea) {
       positions.push({ pos, id: node.attrs.id as string | null });
     }
     return true;

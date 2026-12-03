@@ -32,6 +32,12 @@ import { Callout } from "./callout";
 import { NoteCodeBlock } from "./codeBlock";
 import { Column, Columns } from "./columns";
 import {
+  IdeaDocument,
+  NoteIdea,
+  NoteIdeaDeeper,
+  NoteIdeaQuestion,
+} from "./idea";
+import {
   InlineMath,
   NoteBackgroundColor,
   NoteCode,
@@ -46,7 +52,9 @@ const LIST_ITEM_CLASS = "pl-1 [&>*+*]:mt-1";
 /**
  * Everything the notes editor can hold: one extension per block and mark
  * of the note format, drawn with the reader's classes. Quiz and lab blocks
- * (`linkBlocks`) are for a lesson's own notes only: personal notes refuse them.
+ * and ideas (`linkBlocks`) are for a lesson's own notes only: personal notes
+ * refuse them. Ideas sit only at the top, so there the document itself holds
+ * `(block | noteIdea)+`.
  */
 export function noteEditorExtensions(
   placeholder: string,
@@ -54,6 +62,7 @@ export function noteEditorExtensions(
 ): Extensions {
   return [
     StarterKit.configure({
+      ...(linkBlocks ? { document: false as const } : {}),
       code: false,
       codeBlock: false,
       heading: { levels: [1, 2, 3] },
@@ -118,6 +127,15 @@ export function noteEditorExtensions(
     NoteBookmark,
     NoteMath,
     NoteToc,
-    ...(linkBlocks ? [NoteQuizAtom, NoteLabAtom] : []),
+    ...(linkBlocks
+      ? [
+          NoteQuizAtom,
+          NoteLabAtom,
+          IdeaDocument,
+          NoteIdea,
+          NoteIdeaQuestion,
+          NoteIdeaDeeper,
+        ]
+      : []),
   ];
 }

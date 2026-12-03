@@ -14,15 +14,18 @@ export function notesToolClass(active: boolean): string {
  * text, so the selection it acts on stays where it was. A tool that is on
  * or off (bold, a list) passes `active` and is announced as pressed or
  * not; one that only does something (insert a table) leaves it out.
+ * `tooltip` replaces the label as the tooltip (why a tool is off, say).
  */
 export function NotesToolButton({
   label,
+  tooltip,
   active,
   disabled = false,
   onClick,
   children,
 }: {
   label: string;
+  tooltip?: string;
   active?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -31,7 +34,7 @@ export function NotesToolButton({
   return (
     <button
       type="button"
-      title={label}
+      title={tooltip ?? label}
       aria-label={label}
       aria-pressed={active}
       disabled={disabled}

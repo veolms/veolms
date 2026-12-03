@@ -170,7 +170,12 @@ export const NoteBlockAttributes = Extension.create({
 
           const headings: { node: PmNode; pos: number; id: string | null }[] =
             [];
+          // Ideas share the headings' ids: a new heading id avoids theirs.
+          const ideaIds: string[] = [];
           newState.doc.descendants((node, pos) => {
+            if (node.type.name === N.idea && node.attrs.id) {
+              ideaIds.push(node.attrs.id as string);
+            }
             if (node.type.name !== N.heading) return true;
             headings.push({ node, pos, id: node.attrs.id as string | null });
             return false;
@@ -183,7 +188,7 @@ export const NoteBlockAttributes = Extension.create({
               heading.pos,
             ]);
           }
-          const taken = new Set(byId.keys());
+          const taken = new Set([...byId.keys(), ...ideaIds]);
           const keeperOf = (id: string, positions: number[]) => {
             const owner = owners.get(id);
             return owner !== undefined && positions.includes(owner)

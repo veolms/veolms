@@ -20,28 +20,37 @@ const WARNING_LINE =
 const ROW_CLASS =
   "flex items-center gap-3 rounded-lg border border-(--border) px-3 py-2.5";
 
+/** The blocks that may hold a quiz or lab directly. */
+const LINK_BLOCK_HOLDERS = new Set<string>([
+  N.doc,
+  N.toggle,
+  N.idea,
+  N.ideaDeeper,
+]);
+
 /**
  * Where a quiz or lab may go, as the note format says: at the top level of
- * the notes, or inside a toggle (below its first line). `at` is the place
- * to insert when the cursor's own line cannot hold a block (a toggle's
- * first line); null means insert at the cursor. Null result: not allowed.
+ * the notes, inside a toggle (below its first line), or in an idea and its
+ * Go deeper fold (below the question). `at` is the place to insert when the
+ * cursor's own line cannot hold a block (a toggle's first line, an idea's
+ * question); null means insert at the cursor. Null result: not allowed.
  */
 function linkBlockSpot(editor: Editor): { at: number | null } | null {
   const { selection } = editor.state;
   const { $from } = selection;
   if ("node" in selection && selection.node) {
-    const holder = $from.parent.type.name;
     // A selected block (a picture, a quiz card) must not be replaced: the
     // new block goes right after it.
-    return holder === N.doc || holder === N.toggle
+    return LINK_BLOCK_HOLDERS.has($from.parent.type.name)
       ? { at: selection.to }
       : null;
   }
   const container = $from.node(Math.max($from.depth - 1, 0));
   const kind = container.type.name;
-  if (kind === N.doc) return { at: null };
-  if (kind !== N.toggle) return null;
-  // The first line of a toggle holds only text: the block goes below it.
+  if (kind === N.doc || kind === N.ideaDeeper) return { at: null };
+  if (kind !== N.toggle && kind !== N.idea) return null;
+  // The first line of a toggle or an idea holds only text: the block goes
+  // below it.
   return $from.index($from.depth - 1) === 0
     ? { at: $from.after() }
     : { at: null };
