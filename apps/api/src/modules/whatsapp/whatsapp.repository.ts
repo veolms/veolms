@@ -46,7 +46,15 @@ export async function insertOutgoingMessage(
       wa_message_id: record.waMessageId,
       direction: "outgoing",
       phone_no: record.phoneNo,
-      user_id: record.userId ?? null,
+      // A sign-in code has no signed-in account behind it: link the account
+      // that owns the number, as for incoming messages.
+      user_id:
+        record.userId ??
+        sql<string | null>`(
+          select id from users
+          where phone_no = ${record.phoneNo} and phone_verified_at is not null
+          limit 1
+        )`,
       kind: record.kind,
       purpose: record.purpose ?? null,
       template_name: record.templateName ?? null,
