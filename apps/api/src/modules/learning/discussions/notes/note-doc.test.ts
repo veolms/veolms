@@ -153,6 +153,45 @@ await test("a personal note with a lab block inside a toggle is refused", () => 
   );
 });
 
+await test("a personal note with an idea is refused with the ideas message", () => {
+  assert.throws(
+    () =>
+      parseLearnerNoteDoc(
+        doc({
+          type: "idea",
+          id: "what-is-a-server",
+          question: [{ type: "text", text: "What is a server?" }],
+          children: [para("A computer that answers.")],
+        }),
+      ),
+    (e: AppError) =>
+      refusesWithNotesInvalid(e) &&
+      e.message === "Personal notes can't hold ideas or timelines.",
+  );
+});
+
+await test("a personal note with a timeline inside a toggle is refused", () => {
+  const event = (when: string) => ({
+    when,
+    icon: "start",
+    content: [{ type: "text", text: "Something happened" }],
+  });
+  assert.throws(
+    () =>
+      parseLearnerNoteDoc(
+        doc({
+          type: "toggle",
+          summary: [],
+          open: false,
+          children: [
+            { type: "timeline", events: [event("2009"), event("2010")] },
+          ],
+        }),
+      ),
+    refusesWithNotesInvalid,
+  );
+});
+
 await test("a personal note of plain blocks still parses", () => {
   const plain = doc(heading("Steeping basics"), para("Use fresh water."));
   assert.deepEqual(parseLearnerNoteDoc(plain), plain);

@@ -7,6 +7,7 @@ import {
   checkNoteDoc,
   cutText,
   LESSON_NOTE_MAX_DEPTH,
+  noteHasIdeaBlocks,
   noteHasLinkBlocks,
   noteMarkdownDigest,
   noteMediaIds,
@@ -27,6 +28,13 @@ export function parseLearnerNoteDoc(input: unknown): LessonNoteDoc {
         400,
         "NOTES_INVALID",
         "Personal notes can't hold quizzes or labs.",
+      );
+    }
+    if (noteHasIdeaBlocks(check.doc)) {
+      throw httpError(
+        400,
+        "NOTES_INVALID",
+        "Personal notes can't hold ideas or timelines.",
       );
     }
     return check.doc;

@@ -86,6 +86,7 @@ app does; nothing is mocked inside the API.
 | `48-media-guards.flow.test.ts`                      | Transcode callbacks: own output only, no other video, no old events; protected uploads that are not what they were declared as; signed links' types                                                                        |
 | `50-nuclei-access-fixes.flow.test.ts`               | Second-step tries counted before checking, team joiners owe the second step, removed instructors keep nothing, email change unlinks Google, notes overview, null characters                                                |
 | `52-notes-quiz-and-lab.flow.test.ts`                | A quiz in a lesson's notes: read without the answer key, one question checked with its reason, 403/404/409 refusals, option reasons in the authoring view and graded results                                               |
+| `53-notes-ideas.flow.test.ts`                       | A timeline picture in a lesson's notes: a missing picture refused, the published note read as written, the shown picture's link given, another picture 404                                                                 |
 
 ## Running them
 
