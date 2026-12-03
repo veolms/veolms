@@ -60,6 +60,21 @@ export const phoneVerificationSendRequestSchema = z.object({
   phoneNo: phoneNumberSchema,
 });
 
+export const phoneCodeStatusQuerySchema = z.object({
+  phoneNo: phoneNumberSchema,
+});
+
+/**
+ * How the newest WhatsApp code sent to this number for the signed-in account
+ * is doing. "none": no WhatsApp code in the code's lifetime (an SMS code, or
+ * none at all). "pending": handed to WhatsApp, no word back yet.
+ */
+export const phoneCodeStatusResponseSchema = z.object({
+  status: z.enum(["none", "pending", "sent", "delivered", "read", "failed"]),
+  /** Why it failed, when it did. */
+  failure: z.enum(["not_on_whatsapp", "other"]).nullable(),
+});
+
 export const phoneVerificationVerifyRequestSchema = z.object({
   phoneNo: phoneNumberSchema,
   code: z
@@ -331,6 +346,10 @@ export type OtpSendRequest = z.input<typeof otpSendRequestSchema>;
 export type OtpVerifyRequest = z.input<typeof otpVerifyRequestSchema>;
 export type PhoneVerificationSendRequest = z.input<
   typeof phoneVerificationSendRequestSchema
+>;
+export type PhoneCodeStatusQuery = z.input<typeof phoneCodeStatusQuerySchema>;
+export type PhoneCodeStatusResponse = z.output<
+  typeof phoneCodeStatusResponseSchema
 >;
 export type PhoneVerificationVerifyRequest = z.input<
   typeof phoneVerificationVerifyRequestSchema
