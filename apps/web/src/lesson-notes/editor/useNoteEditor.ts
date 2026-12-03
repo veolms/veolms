@@ -416,6 +416,11 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       if (!file) return;
+      // A Notion paste being brought in may move what the picture is for.
+      if (pasteRunning()) {
+        setMessage(PASTE_RUNNING_MESSAGE);
+        return;
+      }
       const run = new AbortController();
       uploads.current.add(run);
       setMessage(UPLOADING_PICTURE_MESSAGE);
@@ -424,6 +429,10 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
           if (run.signal.aborted) return;
           if ("problem" in picture) {
             setMessage(picture.problem);
+            return;
+          }
+          if (pasteRunning()) {
+            setMessage(PASTE_RUNNING_MESSAGE);
             return;
           }
           setMessage(null);
