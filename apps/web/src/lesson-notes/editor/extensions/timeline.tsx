@@ -16,6 +16,7 @@ import {
   readNoteAttrs,
   writeNoteAttrs,
 } from "./clipboardAttributes";
+import { blockPlace } from "./blockSpot";
 import { TimelineEventView, TimelineView } from "./timelineViews";
 
 declare module "@tiptap/core" {
@@ -70,30 +71,17 @@ export const NoteTimeline = Node.create({
           const node = timeline.create(null, [event(), event()]);
           // The nearest place that takes a block, going up from the cursor.
           // A table cell holds only text in the note format.
-          let from = -1;
-          let to = -1;
-          for (let depth = $from.depth; depth > 0; depth -= 1) {
-            const name = $from.node(depth).type.name;
-            if (name === N.table) return false;
-            const parent = $from.node(depth - 1);
-            const index = $from.index(depth - 1);
-            const textBlock = $from.node(depth);
-            if (
-              textBlock.isTextblock &&
-              textBlock.type.name === N.paragraph &&
-              textBlock.content.size === 0 &&
-              parent.canReplaceWith(index, index + 1, timeline)
-            ) {
-              from = $from.before(depth);
-              to = $from.after(depth);
-              break;
-            }
-            if (parent.canReplaceWith(index + 1, index + 1, timeline)) {
-              from = to = $from.after(depth);
-              break;
-            }
-          }
-          if (from < 0) {
+          const inTable = Array.from(
+            { length: $from.depth },
+            (_, depth) => $from.node(depth + 1).type.name,
+          ).includes(N.table);
+          if (inTable) return false;
+          const place = blockPlace($from, timeline);
+          let from: number;
+          let to: number;
+          if (place) {
+            ({ from, to } = place);
+          } else {
             if (!state.doc.canReplaceWith(0, 0, timeline)) return false;
             from = to = state.selection.to;
           }

@@ -25,7 +25,12 @@ import { TextHTwoIcon as TextHTwo } from "@phosphor-icons/react/TextHTwo";
 import { TextItalicIcon as TextItalic } from "@phosphor-icons/react/TextItalic";
 import { TextStrikethroughIcon as TextStrikethrough } from "@phosphor-icons/react/TextStrikethrough";
 import { TextUnderlineIcon as TextUnderline } from "@phosphor-icons/react/TextUnderline";
-import { useEditorState, type Editor } from "@tiptap/react";
+import {
+  useEditorState,
+  type ChainedCommands,
+  type Editor,
+  type JSONContent,
+} from "@tiptap/react";
 import { isAllowedNoteLink, noteEmbedProviderForUrl } from "@veolms/contracts";
 import { TIPTAP_MARK as M, TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { useState } from "react";
@@ -34,6 +39,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../components/ui/popover";
+import { blockSpot } from "./extensions/blockSpot";
 import { equalWidths } from "./extensions/columns";
 import {
   canAddIdeaDeeper,
@@ -53,21 +59,46 @@ import {
 const EMBED_HOSTS_IN_WORDS =
   "YouTube, Vimeo, Loom, CodePen, CodeSandbox, StackBlitz, GitHub Gist or Figma";
 
+/**
+ * Puts a block in at the cursor (`atCursor`, or `content` as it is). When
+ * the cursor's line cannot hold a block (a timeline event's line, an idea's
+ * question), `content` goes where it can instead: after the timeline, or
+ * first in the idea's body.
+ */
+function insertBlock(
+  editor: Editor,
+  content: JSONContent,
+  atCursor?: (chain: ChainedCommands) => ChainedCommands,
+): boolean {
+  const spot = blockSpot(editor.state.selection.$from);
+  const chain = editor.chain().focus();
+  if (spot !== null) return chain.insertContentAt(spot, content).run();
+  return (atCursor ? atCursor(chain) : chain.insertContent(content)).run();
+}
+
+/** An empty 3 by 3 table without a header row, as the Table tool makes it. */
+const EMPTY_TABLE: JSONContent = {
+  type: N.table,
+  content: Array.from({ length: 3 }, () => ({
+    type: N.tableRow,
+    content: Array.from({ length: 3 }, () => ({
+      type: N.tableCell,
+      content: [{ type: N.paragraph }],
+    })),
+  })),
+};
+
 function ColumnsTool({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false);
   const insert = (count: number) => {
-    editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: N.columns,
-        attrs: { widths: equalWidths(count), gap: 16, stackOrder: "normal" },
-        content: Array.from({ length: count }, () => ({
-          type: N.column,
-          content: [{ type: N.paragraph }],
-        })),
-      })
-      .run();
+    insertBlock(editor, {
+      type: N.columns,
+      attrs: { widths: equalWidths(count), gap: 16, stackOrder: "normal" },
+      content: Array.from({ length: count }, () => ({
+        type: N.column,
+        content: [{ type: N.paragraph }],
+      })),
+    });
     setOpen(false);
   };
   return (
@@ -358,12 +389,10 @@ export function NotesToolbar({
         label="Callout"
         onClick={() => {
           if (!chain().wrapIn(N.callout).run()) {
-            chain()
-              .insertContent({
-                type: N.callout,
-                content: [{ type: N.paragraph }],
-              })
-              .run();
+            insertBlock(editor, {
+              type: N.callout,
+              content: [{ type: N.paragraph }],
+            });
           }
         }}
       >
@@ -372,13 +401,11 @@ export function NotesToolbar({
       <NotesToolButton
         label="Toggle"
         onClick={() =>
-          chain()
-            .insertContent({
-              type: N.toggle,
-              attrs: { open: false },
-              content: [{ type: N.toggleSummary }, { type: N.paragraph }],
-            })
-            .run()
+          insertBlock(editor, {
+            type: N.toggle,
+            attrs: { open: false },
+            content: [{ type: N.toggleSummary }, { type: N.paragraph }],
+          })
         }
       >
         <CaretCircleRight size={17} />
@@ -393,7 +420,9 @@ export function NotesToolbar({
       <NotesToolButton
         label="Table"
         onClick={() =>
-          chain().insertTable({ rows: 3, cols: 3, withHeaderRow: false }).run()
+          insertBlock(editor, EMPTY_TABLE, (at) =>
+            at.insertTable({ rows: 3, cols: 3, withHeaderRow: false }),
+          )
         }
       >
         <Table size={17} />
@@ -401,7 +430,11 @@ export function NotesToolbar({
       <ColumnsTool editor={editor} />
       <NotesToolButton
         label="Divider"
-        onClick={() => chain().setHorizontalRule().run()}
+        onClick={() =>
+          insertBlock(editor, { type: N.horizontalRule }, (at) =>
+            at.setHorizontalRule(),
+          )
+        }
       >
         <Minus size={17} />
       </NotesToolButton>
@@ -421,15 +454,16 @@ export function NotesToolbar({
           if (!provider) {
             return `Embeds can come from ${EMBED_HOSTS_IN_WORDS}, as an https address.`;
           }
-          chain()
-            .insertContent({ type: N.embed, attrs: { provider, url: address } })
-            .run();
+          insertBlock(editor, {
+            type: N.embed,
+            attrs: { provider, url: address },
+          });
           return null;
         }}
       />
       <NotesToolButton
         label="Table of contents"
-        onClick={() => chain().insertContent({ type: N.toc }).run()}
+        onClick={() => insertBlock(editor, { type: N.toc })}
       >
         <ListDashes size={17} />
       </NotesToolButton>

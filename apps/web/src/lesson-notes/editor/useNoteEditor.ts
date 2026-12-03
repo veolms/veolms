@@ -17,6 +17,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NOTE_ROOT_CLASS } from "../blocks";
 import { noteEditorExtensions } from "./extensions";
+import { blockSpot } from "./extensions/blockSpot";
 import {
   finishNotionPaste,
   NOTION_TOO_LARGE_MESSAGE,
@@ -77,6 +78,23 @@ function headingIdsOf(editor: Editor): Set<string> {
       .map((heading) => heading.id)
       .filter((id) => !id.startsWith("new-")),
   );
+}
+
+/**
+ * Puts blocks in at `at`, or at the cursor when `at` is null. A spot in a
+ * timeline event's line or an idea's question cannot hold a block, so they
+ * go after the timeline, or first in the idea's body, instead.
+ */
+function insertBlocks(editor: Editor, nodes: TiptapNode[], at: number | null) {
+  const { doc, selection } = editor.state;
+  const pos = at === null ? null : Math.min(at, doc.content.size);
+  const spot = blockSpot(pos === null ? selection.$from : doc.resolve(pos));
+  const target = spot ?? pos;
+  const chain = editor.chain().focus();
+  (target === null
+    ? chain.insertContent(nodes)
+    : chain.insertContentAt(target, nodes)
+  ).run();
 }
 
 export interface UseNoteEditorOptions {
@@ -255,14 +273,7 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
         "node" in picture ? [picture.node] : [],
       );
       if (!nodes.length) return;
-      const chain = editor.chain().focus();
-      (at === null
-        ? chain.insertContent(nodes)
-        : chain.insertContentAt(
-            Math.min(at, editor.state.doc.content.size),
-            nodes,
-          )
-      ).run();
+      insertBlocks(editor, nodes, at);
     })();
   };
   handlers.current.pictureFiles = (files, at) => {
@@ -311,14 +322,7 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
           setMessage(PASTE_RUNNING_MESSAGE);
           return;
         }
-        const chain = editor.chain().focus();
-        (at === null
-          ? chain.insertContent(nodes)
-          : chain.insertContentAt(
-              Math.min(at, editor.state.doc.content.size),
-              nodes,
-            )
-        ).run();
+        insertBlocks(editor, nodes, at);
       } finally {
         uploads.current.delete(run);
       }
