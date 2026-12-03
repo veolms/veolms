@@ -50,6 +50,14 @@ export interface SpriteStoryboardIndex {
   coarse: SpriteStoryboardLevel;
   detail?: SpriteStoryboardLevel;
   video?: PreviewVideoInfo;
+  /**
+   * The same preview as a raw AV1 stream (OBUs, a temporal delimiter before
+   * every picture, one shown frame per temporal unit, a sequence header and
+   * key frame every `gopFrames` pictures): about 40% smaller. Used instead
+   * of `video` where WebCodecs decodes AV1; `video` stays for every other
+   * browser (Safari without AV1 hardware, older browsers).
+   */
+  videoAv1?: PreviewVideoInfo;
 }
 
 function positiveNumber(value: unknown): value is number {
@@ -89,7 +97,10 @@ function parseLevel(value: unknown): SpriteStoryboardLevel | null {
   };
 }
 
-function parseVideo(value: unknown): PreviewVideoInfo | null {
+function parseVideo(
+  value: unknown,
+  codecPattern = /^avc1\.[0-9a-f]{6}$/iu,
+): PreviewVideoInfo | null {
   if (!value || typeof value !== "object") return null;
   const video = value as Record<string, unknown>;
   const offsets = video.gopOffsets;
@@ -97,7 +108,7 @@ function parseVideo(value: unknown): PreviewVideoInfo | null {
     typeof video.file !== "string" ||
     video.file.length === 0 ||
     typeof video.codec !== "string" ||
-    !/^avc1\.[0-9a-f]{6}$/iu.test(video.codec) ||
+    !codecPattern.test(video.codec) ||
     !positiveInteger(video.width) ||
     !positiveInteger(video.height) ||
     !positiveNumber(video.interval) ||
@@ -147,12 +158,17 @@ export function parseSpriteStoryboardIndex(
   // still work.
   const video =
     document.video === undefined ? null : parseVideo(document.video);
+  const videoAv1 =
+    document.videoAv1 === undefined
+      ? null
+      : parseVideo(document.videoAv1, /^av01\.[0-3]\.\d{2}[MH]\.(08|10|12)$/u);
   return {
     version: 1,
     duration: document.duration,
     coarse,
     ...(detail ? { detail } : {}),
     ...(video ? { video } : {}),
+    ...(videoAv1 ? { videoAv1 } : {}),
   };
 }
 
