@@ -119,7 +119,7 @@ export function IdeaView({ node, editor, getPos }: ReactNodeViewProps) {
       >
         <p className="text-sm font-medium text-(--muted)">
           {place.number > 0 ? `Idea ${place.number} of ${place.total} · ` : ""}
-          {words} words
+          {words === 1 ? "1 word" : `${words} words`}
           {words > NOTE_IDEA_WORD_HINT ? (
             <span className="text-amber-500">
               {` · aim for ${NOTE_IDEA_WORD_HINT} or fewer`}
