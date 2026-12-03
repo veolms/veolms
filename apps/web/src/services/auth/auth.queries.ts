@@ -7,6 +7,7 @@ import type {
   AuthUser,
   AuthConfigResponse,
   CurrentUserResponse,
+  PhoneCodeStatusResponse,
   PublicProfileResponse,
   SessionResponse,
   UserAvatarListResponse,
@@ -239,5 +240,36 @@ export function useUserAvatars(options?: { enabled?: boolean }) {
     enabled: options?.enabled ?? true,
     staleTime: 5 * 60 * 1000,
     retry: false,
+  });
+}
+
+/** How long the dialog keeps asking whether a WhatsApp code arrived. */
+const PHONE_CODE_STATUS_WATCH_MS = 2 * 60_000;
+
+/**
+ * Whether the WhatsApp code just sent to `phoneNo` arrived: asked every few
+ * seconds until WhatsApp says it was delivered, read or failed, for two
+ * minutes at most. Off (`enabled: false`) for SMS codes.
+ */
+export function usePhoneCodeStatus(
+  phoneNo: string,
+  sentAt: number,
+  enabled: boolean,
+) {
+  return useQuery<PhoneCodeStatusResponse, ApiError>({
+    queryKey: authKeys.phoneCodeStatus(phoneNo, sentAt),
+    queryFn: () => authService.getPhoneCodeStatus(phoneNo),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      const settled =
+        status === "delivered" || status === "read" || status === "failed";
+      return settled || Date.now() - sentAt > PHONE_CODE_STATUS_WATCH_MS
+        ? false
+        : 4_000;
+    },
   });
 }

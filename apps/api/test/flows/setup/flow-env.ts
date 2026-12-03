@@ -63,7 +63,15 @@ Object.assign(process.env, {
   // Automatic dollar prices at a fixed rate: no exchange-rate site is asked.
   INTERNATIONAL_PRICE_INR_PER_USD: "95",
   PAYMENT_GATEWAY_DEFAULT: "razorpay",
+  // Codes to numbers outside India go on WhatsApp, captured like texts
+  // (flow-app.ts); the webhook checks signatures with this secret.
+  WHATSAPP_OTP_ENABLED: "true",
+  WHATSAPP_APP_SECRET: "flow_test_whatsapp_app_secret",
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: "flow_test_whatsapp_verify_token",
 });
+delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+delete process.env.WHATSAPP_ACCESS_TOKEN;
+delete process.env.WHATSAPP_BLOCKED_COUNTRY_CODES;
 // Values a developer's shell may hold that would change what is tested.
 delete process.env.LOCAL_FIXED_OTP;
 delete process.env.TEST_LOGIN_ACCOUNTS;

@@ -18,6 +18,7 @@ export * from "./learning-goals.schema.ts";
 export * from "./home-page.schema.ts";
 export * from "./quotes.schema.ts";
 export * from "./short-links.schema.ts";
+export * from "./whatsapp.schema.ts";
 export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
 export * from "./learning-progress.schema.ts";
@@ -158,6 +159,11 @@ import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
 import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
 import type { ShortLinkTable } from "./short-links.schema.ts";
+import type {
+  WhatsAppContactTable,
+  WhatsAppMessageTable,
+  WhatsAppWebhookEventTable,
+} from "./whatsapp.schema.ts";
 import type {
   AssistantCardTable,
   AssistantConversationTable,
@@ -341,6 +347,11 @@ export interface Database {
   legal_pages: LegalPageTable;
   quotes: QuoteTable;
   short_links: ShortLinkTable;
+
+  // WhatsApp (Meta Cloud API)
+  whatsapp_messages: WhatsAppMessageTable;
+  whatsapp_webhook_events: WhatsAppWebhookEventTable;
+  whatsapp_contacts: WhatsAppContactTable;
   wishlist_items: WishlistItemTable;
 
   // Course certificates
