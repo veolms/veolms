@@ -43,6 +43,7 @@ import { LessonResourceIcon } from "../lesson-resources/LessonResourceIcon";
 import { LessonReadingEditor } from "./LessonReadingEditor";
 import { mediaService } from "../../services/media";
 import { ElevatedCard } from "../../components/ElevatedCard";
+import { OpenPracticeProvider } from "../../lesson-notes/editor/NotesEditorLazy";
 
 const CONTENT_TYPE_NAMES: Record<StudioLessonContentType, string> = {
   video: "video",
@@ -217,6 +218,11 @@ export const LessonStudioEditor = forwardRef<
   // The notes stay open once opened, so moving to another tab and back
   // keeps what is being written.
   const [notesOpened, setNotesOpened] = useState(false);
+  // The notes' lab cards open this tab.
+  const openPracticeTab = useCallback(
+    () => setActiveContentTab("practice"),
+    [],
+  );
   useEffect(() => {
     if (activeContentTab === "notes") setNotesOpened(true);
   }, [activeContentTab]);
@@ -831,7 +837,11 @@ export const LessonStudioEditor = forwardRef<
           {activeContentTab === "quiz" && quizSection}
           {activeContentTab === "practice" && practiceSection}
           {notesSection && (activeContentTab === "notes" || notesOpened) ? (
-            <div hidden={activeContentTab !== "notes"}>{notesSection}</div>
+            <div hidden={activeContentTab !== "notes"}>
+              <OpenPracticeProvider value={openPracticeTab}>
+                {notesSection}
+              </OpenPracticeProvider>
+            </div>
           ) : null}
         </div>
       </ElevatedCard>

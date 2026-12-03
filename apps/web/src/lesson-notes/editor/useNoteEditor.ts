@@ -68,6 +68,8 @@ export interface UseNoteEditorOptions {
   ) => Promise<ImportNotionImageResponse>;
   /** Classes added to the editable root after NOTE_ROOT_CLASS and the placeholder classes. */
   className?: string;
+  /** Quiz and lab blocks: a lesson's own notes only, never personal notes. */
+  linkBlocks?: boolean;
   /** Ctrl/Cmd + Enter in the editor. */
   onModEnter?: () => void;
 }
@@ -87,7 +89,7 @@ export interface NoteEditorState {
  * headings a table of contents lists.
  */
 export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
-  const { placeholder, ariaLabel, initialDoc, className } = options;
+  const { placeholder, ariaLabel, initialDoc, className, linkBlocks } = options;
   const [message, setMessage] = useState<string | null>(null);
   const [importing, setImporting] = useState<{
     finished: number;
@@ -113,8 +115,8 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
   };
 
   const extensions = useMemo(
-    () => noteEditorExtensions(placeholder),
-    [placeholder],
+    () => noteEditorExtensions(placeholder, { linkBlocks }),
+    [placeholder, linkBlocks],
   );
   const editor = useEditor({
     extensions,

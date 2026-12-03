@@ -33,6 +33,7 @@ import {
 } from "../../components/ui/popover";
 import { equalWidths } from "./extensions/columns";
 import { NotesAddressTool } from "./NotesAddressTool";
+import { NoteLinkTools } from "./NoteLinkPicker";
 import { NotesColorPicker } from "./NotesColorPicker";
 import {
   notesToolClass,
@@ -97,9 +98,15 @@ function ColumnsTool({ editor }: { editor: Editor }) {
 export function NotesToolbar({
   editor,
   onChooseSvg,
+  lessonTools,
 }: {
   editor: Editor;
   onChooseSvg: () => void;
+  /**
+   * Given only for a lesson's own notes: adds the buttons that put a quiz
+   * or a lab into them. A learner's personal note has no such blocks.
+   */
+  lessonTools?: { courseId: string; lessonId: string };
 }) {
   const state = useEditorState({
     editor,
@@ -335,6 +342,13 @@ export function NotesToolbar({
       >
         <ListDashes size={17} />
       </NotesToolButton>
+      {lessonTools ? (
+        <NoteLinkTools
+          editor={editor}
+          courseId={lessonTools.courseId}
+          lessonId={lessonTools.lessonId}
+        />
+      ) : null}
     </div>
   );
 }

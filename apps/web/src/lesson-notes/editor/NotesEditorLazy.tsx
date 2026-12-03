@@ -1,6 +1,8 @@
 import { lazy, Suspense } from "react";
 import type { NotesEditorProps } from "./NotesEditor";
 
+export { OpenPracticeProvider } from "./OpenPracticeContext";
+
 const NotesEditor = lazy(() => import("./NotesEditor"));
 
 /**

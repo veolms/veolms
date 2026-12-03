@@ -1,6 +1,11 @@
 import { EditorContent } from "@tiptap/react";
-import type { LessonNoteDraftResponse } from "@veolms/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  LessonNoteDraftResponse,
+  NoteLabBlock,
+  NoteQuizBlock,
+} from "@veolms/contracts";
+import { walkNoteBlocks } from "@veolms/lesson-notes";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { Button } from "../../components/Button";
 import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
@@ -13,6 +18,8 @@ import {
 } from "../../store/unsavedLessonNotes";
 import { NoteBlocksProvider, type NoteBlocksEnvironment } from "../blocks";
 import { NoteRenderer } from "../reader/NoteRenderer";
+import { NoteLinkBlockCard } from "./NoteLinkCards";
+import { NoteLinkProvider } from "./NoteLinkContext";
 import { NotePasteStatus } from "./NotePasteStatus";
 import { NotesLayoutPanel } from "./NotesLayoutPanel";
 import { NotesToolbar } from "./NotesToolbar";
@@ -23,6 +30,22 @@ import {
   NOTES_SAVE_STATE_WORDS,
   useNotesSaving,
 } from "./useNotesSaving";
+
+/** Where a quiz or lab block sits among the same kind in the previewed note. */
+function previewOrdinalOf(
+  preview: ReturnType<typeof currentNote> | null,
+  block: NoteQuizBlock | NoteLabBlock,
+): number {
+  if (!preview) return 0;
+  let ordinal = 0;
+  let found = -1;
+  walkNoteBlocks(preview.blocks, (candidate) => {
+    if (candidate.type !== block.type) return;
+    if (candidate === block) found = ordinal;
+    ordinal += 1;
+  });
+  return Math.max(found, 0);
+}
 
 const PLACEHOLDER = "Write the notes here, or paste a whole Notion page.";
 
@@ -69,6 +92,7 @@ export function NotesEditorSession({
       ariaLabel: "Lesson notes",
       initialDoc: initial ? initial.doc : null,
       className: EDITOR_CLASS,
+      linkBlocks: true,
       importImage: (image, signal) =>
         importImage.mutateAsync({
           body: {
@@ -88,9 +112,28 @@ export function NotesEditorSession({
     onNotice: setMessage,
   });
 
+  // The cards the editor shows for a quiz or lab, also in Preview. In
+  // Preview a card finds its place among the same kind from the preview note.
+  const renderLinkBlock = useCallback<
+    NonNullable<NoteBlocksEnvironment["renderLinkBlock"]>
+  >(
+    function renderPreviewLinkBlock(block) {
+      return (
+        <NoteLinkBlockCard
+          block={block}
+          ordinal={previewOrdinalOf(preview, block)}
+        />
+      );
+    },
+    [preview],
+  );
   const environment = useMemo<NoteBlocksEnvironment>(
-    () => ({ MediaImage: OwnerNoteMediaImage, headings }),
-    [headings],
+    () => ({
+      MediaImage: OwnerNoteMediaImage,
+      headings,
+      renderLinkBlock,
+    }),
+    [headings, renderLinkBlock],
   );
 
   // Leaving with unsaved notes asks first: closing the tab, moving to
@@ -147,149 +190,156 @@ export function NotesEditorSession({
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p
-          role="status"
-          className="text-sm font-semibold text-(--text-secondary)"
-        >
-          {NOTES_SAVE_STATE_WORDS[saving.state]}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="quiet"
-            aria-pressed={preview !== null}
-            onClick={() =>
-              setPreview((current) => (current ? null : currentNote(editor)))
-            }
+    <NoteLinkProvider editor={editor} courseId={courseId} lessonId={lessonId}>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p
+            role="status"
+            className="text-sm font-semibold text-(--text-secondary)"
           >
-            {preview ? "Back to editing" : "Preview"}
-          </Button>
-          {saving.saved ? (
+            {NOTES_SAVE_STATE_WORDS[saving.state]}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="danger"
-              disabled={busy}
-              onClick={() => setConfirmDelete(true)}
+              variant="quiet"
+              aria-pressed={preview !== null}
+              onClick={() =>
+                setPreview((current) => (current ? null : currentNote(editor)))
+              }
             >
-              Delete notes
+              {preview ? "Back to editing" : "Preview"}
             </Button>
-          ) : null}
-          <Button
-            variant="quiet"
-            disabled={busy || !saving.dirty}
-            onClick={() => void saving.save()}
-          >
-            {saving.saving ? "Saving…" : "Save"}
-          </Button>
-          <Button
-            disabled={
-              busy || saving.state === "published" || saving.state === "empty"
-            }
-            onClick={() => void saving.publish()}
-          >
-            {saving.publishing ? "Publishing…" : "Publish"}
-          </Button>
+            {saving.saved ? (
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Delete notes
+              </Button>
+            ) : null}
+            <Button
+              variant="quiet"
+              disabled={busy || !saving.dirty}
+              onClick={() => void saving.save()}
+            >
+              {saving.saving ? "Saving…" : "Save"}
+            </Button>
+            <Button
+              disabled={
+                busy || saving.state === "published" || saving.state === "empty"
+              }
+              onClick={() => void saving.publish()}
+            >
+              {saving.publishing ? "Publishing…" : "Publish"}
+            </Button>
+          </div>
         </div>
-      </div>
 
-      {saving.conflict ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
-        >
-          <span>
-            These notes were changed somewhere else since you opened them, so
-            your changes were not saved. Reload to see the saved notes (what you
-            changed here will be lost), or copy your changes first.
-          </span>
-          <Button variant="quiet" onClick={onReload}>
-            Reload the notes
-          </Button>
-        </div>
-      ) : null}
-      {saving.problem ? (
-        <p
-          role="alert"
-          className="rounded-lg bg-rose-500/12 px-3 py-2 text-sm text-(--text)"
-        >
-          {saving.problem}
-        </p>
-      ) : null}
-      {blocker.state === "blocked" ? (
-        <div
-          role="alertdialog"
-          aria-label="Leave without saving?"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
-        >
-          <span>{LEAVE_UNSAVED_NOTES}</span>
-          <span className="flex gap-2">
-            <Button variant="quiet" onClick={() => blocker.reset()}>
-              Stay
+        {saving.conflict ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
+          >
+            <span>
+              These notes were changed somewhere else since you opened them, so
+              your changes were not saved. Reload to see the saved notes (what
+              you changed here will be lost), or copy your changes first.
+            </span>
+            <Button variant="quiet" onClick={onReload}>
+              Reload the notes
             </Button>
-            <Button variant="danger" onClick={() => blocker.proceed()}>
-              Leave without saving
-            </Button>
-          </span>
-        </div>
-      ) : null}
-      <NotePasteStatus importing={importing} message={message} />
+          </div>
+        ) : null}
+        {saving.problem ? (
+          <p
+            role="alert"
+            className="rounded-lg bg-rose-500/12 px-3 py-2 text-sm whitespace-pre-line text-(--text)"
+          >
+            {saving.problem}
+          </p>
+        ) : null}
+        {blocker.state === "blocked" ? (
+          <div
+            role="alertdialog"
+            aria-label="Leave without saving?"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
+          >
+            <span>{LEAVE_UNSAVED_NOTES}</span>
+            <span className="flex gap-2">
+              <Button variant="quiet" onClick={() => blocker.reset()}>
+                Stay
+              </Button>
+              <Button variant="danger" onClick={() => blocker.proceed()}>
+                Leave without saving
+              </Button>
+            </span>
+          </div>
+        ) : null}
+        <NotePasteStatus importing={importing} message={message} />
 
-      <NoteBlocksProvider value={environment}>
-        <div className={preview ? "hidden" : "flex flex-col gap-3"}>
-          <div className="sticky top-0 z-10 rounded-lg border border-(--border) bg-(--surface) px-1.5 py-1">
-            <NotesToolbar
-              editor={editor}
-              onChooseSvg={() => svgInputRef.current?.click()}
+        <NoteBlocksProvider value={environment}>
+          <div className={preview ? "hidden" : "flex flex-col gap-3"}>
+            <div className="sticky top-0 z-10 rounded-lg border border-(--border) bg-(--surface) px-1.5 py-1">
+              <NotesToolbar
+                editor={editor}
+                onChooseSvg={() => svgInputRef.current?.click()}
+                lessonTools={{ courseId, lessonId }}
+              />
+            </div>
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+              <div
+                className={`min-w-0 rounded-xl border border-(--border) px-5 py-4 ${importing ? "opacity-60" : ""}`}
+                aria-busy={importing ? true : undefined}
+              >
+                <EditorContent editor={editor} />
+              </div>
+              <aside
+                aria-label="Layout of the selected block"
+                className="h-fit rounded-xl border border-(--border) p-3 lg:sticky lg:top-14"
+              >
+                <h2 className="mb-3 text-sm font-bold text-(--text)">Layout</h2>
+                <NotesLayoutPanel editor={editor} />
+              </aside>
+            </div>
+          </div>
+        </NoteBlocksProvider>
+
+        {preview ? (
+          <div className="rounded-xl border border-(--border) px-5 py-4">
+            <NoteRenderer
+              doc={preview}
+              MediaImage={OwnerNoteMediaImage}
+              renderLinkBlock={renderLinkBlock}
             />
           </div>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
-            <div
-              className={`min-w-0 rounded-xl border border-(--border) px-5 py-4 ${importing ? "opacity-60" : ""}`}
-              aria-busy={importing ? true : undefined}
-            >
-              <EditorContent editor={editor} />
-            </div>
-            <aside
-              aria-label="Layout of the selected block"
-              className="h-fit rounded-xl border border-(--border) p-3 lg:sticky lg:top-14"
-            >
-              <h2 className="mb-3 text-sm font-bold text-(--text)">Layout</h2>
-              <NotesLayoutPanel editor={editor} />
-            </aside>
-          </div>
-        </div>
-      </NoteBlocksProvider>
+        ) : null}
 
-      {preview ? (
-        <div className="rounded-xl border border-(--border) px-5 py-4">
-          <NoteRenderer doc={preview} MediaImage={OwnerNoteMediaImage} />
-        </div>
-      ) : null}
+        <input
+          ref={svgInputRef}
+          type="file"
+          accept=".svg,image/svg+xml"
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            addSvgFiles(files, null);
+          }}
+        />
 
-      <input
-        ref={svgInputRef}
-        type="file"
-        accept=".svg,image/svg+xml"
-        multiple
-        hidden
-        onChange={(event) => {
-          const files = Array.from(event.target.files ?? []);
-          event.target.value = "";
-          addSvgFiles(files, null);
-        }}
-      />
-
-      <ConfirmDeleteModal
-        isOpen={confirmDelete}
-        title="Delete these notes?"
-        message="The draft and the published notes are both deleted. Learners will no longer see notes for this lesson. This cannot be undone."
-        confirmLabel="Delete notes"
-        onClose={() => setConfirmDelete(false)}
-        onConfirm={() => {
-          setConfirmDelete(false);
-          void saving.remove();
-        }}
-      />
-    </div>
+        <ConfirmDeleteModal
+          isOpen={confirmDelete}
+          title="Delete these notes?"
+          message="The draft and the published notes are both deleted. Learners will no longer see notes for this lesson. This cannot be undone."
+          confirmLabel="Delete notes"
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={() => {
+            setConfirmDelete(false);
+            void saving.remove();
+          }}
+        />
+      </div>
+    </NoteLinkProvider>
   );
 }

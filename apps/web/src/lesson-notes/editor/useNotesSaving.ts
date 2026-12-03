@@ -194,9 +194,14 @@ export function useNotesSaving({
       setSaved(await publishMutation.mutateAsync());
       setProblem(null);
     } catch (error) {
-      setProblem(notesErrorMessage(error));
+      setProblem(
+        notesErrorMessage(
+          error,
+          editor && !editor.isDestroyed ? currentNote(editor) : undefined,
+        ),
+      );
     }
-  }, [dirty, publishMutation, save, saved]);
+  }, [dirty, editor, publishMutation, save, saved]);
 
   const remove = useCallback(async () => {
     try {

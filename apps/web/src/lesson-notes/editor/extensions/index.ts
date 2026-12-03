@@ -18,7 +18,15 @@ import {
   NOTE_TABLE_CELL_CLASS,
   NOTE_TABLE_HEADER_CELL_CLASS,
 } from "../../blocks";
-import { NoteBookmark, NoteEmbed, NoteImage, NoteMath, NoteToc } from "./atoms";
+import {
+  NoteBookmark,
+  NoteEmbed,
+  NoteImage,
+  NoteLabAtom,
+  NoteMath,
+  NoteQuizAtom,
+  NoteToc,
+} from "./atoms";
 import { NoteBlockAttributes } from "./blockAttributes";
 import { Callout } from "./callout";
 import { NoteCodeBlock } from "./codeBlock";
@@ -37,9 +45,13 @@ const LIST_ITEM_CLASS = "pl-1 [&>*+*]:mt-1";
 
 /**
  * Everything the notes editor can hold: one extension per block and mark
- * of the note format, drawn with the reader's classes.
+ * of the note format, drawn with the reader's classes. Quiz and lab blocks
+ * (`linkBlocks`) are for a lesson's own notes only: personal notes refuse them.
  */
-export function noteEditorExtensions(placeholder: string): Extensions {
+export function noteEditorExtensions(
+  placeholder: string,
+  { linkBlocks = false }: { linkBlocks?: boolean } = {},
+): Extensions {
   return [
     StarterKit.configure({
       code: false,
@@ -106,5 +118,6 @@ export function noteEditorExtensions(placeholder: string): Extensions {
     NoteBookmark,
     NoteMath,
     NoteToc,
+    ...(linkBlocks ? [NoteQuizAtom, NoteLabAtom] : []),
   ];
 }

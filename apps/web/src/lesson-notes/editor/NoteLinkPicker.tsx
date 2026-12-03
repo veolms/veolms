@@ -1,0 +1,300 @@
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { FlaskIcon as Flask } from "@phosphor-icons/react/Flask";
+import { XIcon as X } from "@phosphor-icons/react/X";
+import { Dialog } from "@base-ui/react/dialog";
+import type { Editor } from "@tiptap/react";
+import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
+import { useEffect, useState } from "react";
+import { Button } from "../../components/Button";
+import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { useNoteLinkOptions } from "../../services/lesson-notes";
+import { NOTE_LINK_LIMIT, useNoteLinkRefs } from "./NoteLinkContext";
+import { NOTE_LAB_KIND_WORDS } from "./noteLinkProblems";
+import { useOpenPractice } from "./OpenPracticeContext";
+import { NotesToolButton } from "./NotesToolButton";
+
+const WARNING_LINE =
+  "Learners can check these answers as often as they like. Don't reuse graded quiz questions here.";
+
+const ROW_CLASS =
+  "flex items-center gap-3 rounded-lg border border-(--border) px-3 py-2.5";
+
+/**
+ * Where a quiz or lab may go, as the note format says: at the top level of
+ * the notes, or inside a toggle (below its first line). `at` is the place
+ * to insert when the cursor's own line cannot hold a block (a toggle's
+ * first line); null means insert at the cursor. Null result: not allowed.
+ */
+function linkBlockSpot(editor: Editor): { at: number | null } | null {
+  const { selection } = editor.state;
+  const { $from } = selection;
+  if ("node" in selection && selection.node) {
+    const holder = $from.parent.type.name;
+    return holder === N.doc || holder === N.toggle ? { at: null } : null;
+  }
+  const container = $from.node(Math.max($from.depth - 1, 0));
+  const kind = container.type.name;
+  if (kind === N.doc) return { at: null };
+  if (kind !== N.toggle) return null;
+  // The first line of a toggle holds only text: the block goes below it.
+  return $from.index($from.depth - 1) === 0
+    ? { at: $from.after() }
+    : { at: null };
+}
+
+const NOT_HERE =
+  "A quiz or lab cannot go inside columns, a table, a list, a quote or a callout. Click in the notes outside them (or in a toggle), then add it.";
+
+interface PickerRow {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+function RowList({
+  rows,
+  linkedIds,
+  atLimit,
+  onAdd,
+}: {
+  rows: PickerRow[];
+  linkedIds: string[];
+  atLimit: boolean;
+  onAdd: (id: string) => void;
+}) {
+  return (
+    <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      {rows.map((row) => {
+        const linked = linkedIds.includes(row.id);
+        return (
+          <li key={row.id} className={ROW_CLASS}>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold text-(--text)">
+                {row.title}
+              </span>
+              <span className="text-[0.8125rem] text-(--text-secondary)">
+                {row.detail}
+                {linked ? " · already in this note" : ""}
+              </span>
+            </span>
+            <Button
+              variant="quiet"
+              disabled={linked || atLimit}
+              aria-label={`Add ${row.title}`}
+              onClick={() => onAdd(row.id)}
+            >
+              Add
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function PickerDialog({
+  editor,
+  kind,
+  courseId,
+  lessonId,
+  linkedIds,
+  atLimit,
+  onClose,
+}: {
+  editor: Editor;
+  kind: "quiz" | "lab";
+  courseId: string;
+  lessonId: string;
+  linkedIds: string[];
+  atLimit: boolean;
+  onClose: () => void;
+}) {
+  const openPractice = useOpenPractice();
+  const [problem, setProblem] = useState<string | null>(null);
+  const options = useNoteLinkOptions(courseId, lessonId, true);
+  const { refetch } = options;
+  useBackDismiss({ open: true, onDismiss: onClose });
+
+  // Back from the quiz builder's tab: the new quiz is in the list.
+  useEffect(() => {
+    const onFocus = () => void refetch();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refetch]);
+
+  const add = (id: string) => {
+    const spot = linkBlockSpot(editor);
+    if (!spot) {
+      setProblem(NOT_HERE);
+      return;
+    }
+    const node =
+      kind === "quiz"
+        ? { type: N.quiz, attrs: { quizId: id } }
+        : { type: N.lab, attrs: { assignmentId: id } };
+    const chain = editor.chain().focus();
+    (spot.at === null
+      ? chain.insertContent(node)
+      : chain.insertContentAt(spot.at, node)
+    ).run();
+    onClose();
+  };
+
+  let body;
+  if (options.isPending) {
+    body = <p className="text-sm text-(--text-secondary)">Loading…</p>;
+  } else if (options.isError) {
+    body = (
+      <p role="alert" className="text-sm text-rose-500">
+        The list could not be loaded. Close this and try again.
+      </p>
+    );
+  } else if (kind === "quiz") {
+    const { quizzes } = options.data;
+    body = quizzes.length ? (
+      <RowList
+        rows={quizzes.map((quiz) => ({
+          id: quiz.quizId,
+          title: quiz.title,
+          detail: `${quiz.questionCount} ${quiz.questionCount === 1 ? "question" : "questions"}`,
+        }))}
+        linkedIds={linkedIds}
+        atLimit={atLimit}
+        onAdd={add}
+      />
+    ) : (
+      <p className="text-sm text-(--text-secondary)">
+        No quiz can be used in a note yet. A note quiz is published, is not
+        attached to any lesson, has only choice questions, and has at most 5
+        questions. Make one with New quiz.
+      </p>
+    );
+  } else {
+    const { labs } = options.data;
+    body = labs.length ? (
+      <RowList
+        rows={labs.map((lab) => ({
+          id: lab.assignmentId,
+          title: lab.title,
+          detail: `${NOTE_LAB_KIND_WORDS[lab.kind]}${lab.estimatedMinutes ? ` · about ${lab.estimatedMinutes} min` : ""}`,
+        }))}
+        linkedIds={linkedIds}
+        atLimit={atLimit}
+        onAdd={add}
+      />
+    ) : (
+      <div className="flex flex-col items-start gap-2 text-sm text-(--text-secondary)">
+        <p className="m-0">
+          This lesson has no published labs yet. Write and publish one in the
+          Practice tab, then come back.
+        </p>
+        {openPractice ? (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              onClose();
+              openPractice();
+            }}
+          >
+            Go to the Practice tab
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-[1200] bg-black/65 backdrop-blur-xs" />
+        <div className="pointer-events-none fixed inset-0 z-[1200] flex items-center justify-center p-4">
+          <Dialog.Popup className="pointer-events-auto relative flex max-h-[85vh] w-full max-w-[480px] flex-col gap-3 overflow-y-auto rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] max-[480px]:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <Dialog.Title className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)">
+                {kind === "quiz" ? "Add a quiz" : "Add a lab"}
+              </Dialog.Title>
+              <Dialog.Close
+                aria-label="Close"
+                className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text)"
+              >
+                <X size={18} />
+              </Dialog.Close>
+            </div>
+            {kind === "quiz" ? (
+              <p className="m-0 rounded-lg bg-amber-500/12 px-3 py-2 text-[0.8125rem] text-(--text)">
+                {WARNING_LINE}
+              </p>
+            ) : null}
+            {atLimit ? (
+              <p className="m-0 text-sm text-(--text-secondary)">
+                A note can hold at most {NOTE_LINK_LIMIT}{" "}
+                {kind === "quiz" ? "quizzes" : "labs"}. Take one out to add
+                another.
+              </p>
+            ) : null}
+            {problem ? (
+              <p role="alert" className="m-0 text-sm text-rose-500">
+                {problem}
+              </p>
+            ) : null}
+            {body}
+            {kind === "quiz" ? (
+              <a
+                href="/quizzes/create"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="self-start text-sm font-semibold text-(--accent-ink,var(--accent)) underline underline-offset-2"
+              >
+                New quiz
+              </a>
+            ) : null}
+          </Dialog.Popup>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/**
+ * The two toolbar buttons that put a quiz or a lab into the lesson's
+ * notes, and the picker they open. Only the lesson's own notes have them.
+ */
+export function NoteLinkTools({
+  editor,
+  courseId,
+  lessonId,
+}: {
+  editor: Editor;
+  courseId: string;
+  lessonId: string;
+}) {
+  const [open, setOpen] = useState<"quiz" | "lab" | null>(null);
+  const refs = useNoteLinkRefs(editor);
+  const linked = open === "quiz" ? refs.quizIds : refs.assignmentIds;
+  return (
+    <>
+      <NotesToolButton label="Check yourself" onClick={() => setOpen("quiz")}>
+        <CheckCircle size={17} />
+      </NotesToolButton>
+      <NotesToolButton label="Lab" onClick={() => setOpen("lab")}>
+        <Flask size={17} />
+      </NotesToolButton>
+      {open ? (
+        <PickerDialog
+          editor={editor}
+          kind={open}
+          courseId={courseId}
+          lessonId={lessonId}
+          linkedIds={linked}
+          atLimit={linked.length >= NOTE_LINK_LIMIT}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+    </>
+  );
+}

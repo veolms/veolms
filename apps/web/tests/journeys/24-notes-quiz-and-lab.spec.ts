@@ -1,0 +1,319 @@
+/**
+ * A quiz and a lab inside a lesson's notes. Staff put them in from the notes
+ * editor's pickers; a learner who reads the notes answers the quiz one
+ * question at a time (a wrong answer says why, the right answer is never
+ * shown after a miss) and solves the lab without leaving the note. A quiz
+ * that was deleted after the notes were published is left out for learners
+ * and shown to staff as a warning, and publishing notes that link a quiz
+ * which is graded is refused in plain words.
+ *
+ * The quiz is a quiz of its own, attached to no lesson. The lab is an
+ * ordinary function lab on the lesson.
+ */
+import type { Page } from "@playwright/test";
+
+import { CONTROL_URL } from "./support/ports";
+import {
+  expect,
+  lessonInList,
+  openLesson,
+  test,
+  type TestCourse,
+} from "./support/test";
+
+const text = (value: string) => ({ type: "text", text: value });
+const paragraph = (value: string) => ({
+  type: "paragraph",
+  content: [text(value)],
+});
+
+async function control<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${CONTROL_URL}${path}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(`Control ${path}: ${result.error}`);
+  return result as T;
+}
+
+/** A published quiz with one question, attached to no lesson. */
+function noteQuiz(title: string) {
+  return control<{ quizId: string }>("/note-quizzes", {
+    title,
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "Who answers a request?",
+        points: 1,
+        options: [
+          { text: "Your API", isCorrect: true },
+          {
+            text: "The browser",
+            isCorrect: false,
+            feedback: "The browser is not in this exchange.",
+          },
+        ],
+      },
+    ],
+  });
+}
+
+/** A published function lab on lesson 1: the starter fails, the answer passes. */
+function lessonLab(course: TestCourse, title: string) {
+  return control<{ assignmentId: string }>("/note-labs", {
+    courseId: course.id,
+    lessonId: course.lessons[0]!.id,
+    title,
+    statement: "Write `double(n)`. It returns n times two.",
+    starter: "function double(n) {\n  return 1;\n}\n",
+    answer: "function double(n) {\n  return n * 2;\n}\n",
+    entry: { file: "index.js", name: "double" },
+  });
+}
+
+async function writeNotes(
+  course: TestCourse,
+  blocks: unknown[],
+  { publish = true }: { publish?: boolean } = {},
+) {
+  await control("/lesson-notes", {
+    courseId: course.id,
+    lessonId: course.lessons[0]!.id,
+    doc: { schemaVersion: 1, blocks },
+    publish,
+  });
+}
+
+/** The owner's lesson studio, with lesson 1's Notes tab open. */
+async function openNotesTab(page: Page, course: TestCourse) {
+  await page.goto(`/courses/${course.id}/edit/curriculum`);
+  await page.getByText("1. Lesson 1").click({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Notes", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Lesson notes" })).toBeVisible(
+    { timeout: 90_000 },
+  );
+}
+
+/** Save or Publish of the notes, found beside the notes' save state. */
+function notesButton(page: Page, name: "Save" | "Publish") {
+  return page
+    .getByRole("status")
+    .filter({
+      hasText:
+        /^(No notes yet|Not saved|Draft saved|Published|Published, with unpublished changes)$/u,
+    })
+    .locator("..")
+    .getByRole("button", { name, exact: true });
+}
+
+function saveStatus(page: Page, words: string) {
+  return page.getByRole("status").filter({ hasText: new RegExp(`^${words}$`) });
+}
+
+async function openNotesFromMenu(page: Page) {
+  await lessonInList(page, 1).hover();
+  await page
+    .getByRole("button", { name: "More for Lesson 1", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Notes" }).click();
+}
+
+test("a learner answers a note's quiz and solves its lab inside the note", async ({
+  page,
+  academy,
+}) => {
+  // The player, the notes, the editor's chunk and the lab's runner build.
+  test.setTimeout(300_000);
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("notelab");
+  await academy.giveCourse(learner, course);
+  const { quizId } = await noteQuiz("Requests quiz");
+  const { assignmentId } = await lessonLab(course, "Double it");
+  await writeNotes(course, [
+    paragraph("An API answers requests."),
+    { type: "quiz", quizId },
+    {
+      type: "heading",
+      level: 2,
+      id: "practice",
+      toggle: true,
+      open: false,
+      content: [text("Practice")],
+      children: [{ type: "lab", assignmentId }],
+    },
+  ]);
+
+  // The lesson page asks for its lesson's practice ahead of time, once the
+  // browser is idle: the same request the note's lab makes. A browser that
+  // saves data does not do that, so any request for this lab comes from the
+  // note's own block.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "connection", {
+      configurable: true,
+      value: { saveData: true, effectiveType: "4g" },
+    });
+  });
+  const labRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes(`/coding-assignments/${assignmentId}`)) {
+      labRequests.push(request.url());
+    }
+  });
+
+  await openLesson(page, course, 1);
+  await openNotesFromMenu(page);
+  await expect(page).toHaveURL(/view=notes/u);
+  const quiz = page.getByRole("region", { name: "Quiz: Requests quiz" });
+  await expect(quiz).toBeVisible({ timeout: 60_000 });
+
+  // A wrong answer says why, and nothing more.
+  await quiz.getByText("The browser", { exact: true }).click();
+  await quiz.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(quiz.getByRole("status")).toContainText("Not quite");
+  await expect(quiz.getByRole("status")).toContainText(
+    "The browser is not in this exchange.",
+  );
+  await expect(quiz.getByText("Your API")).toBeVisible();
+  await quiz.getByRole("button", { name: "Try again" }).click();
+  await quiz.getByText("Your API", { exact: true }).click();
+  await quiz.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(quiz.getByRole("status")).toContainText("Right");
+
+  // The lab sits in a closed fold: nothing has asked for it yet.
+  expect(labRequests).toEqual([]);
+
+  // Open the fold, then the lab, and solve it in the note.
+  await page.getByRole("heading", { name: "Practice" }).click();
+  await expect.poll(() => labRequests.length).toBeGreaterThan(0);
+  await page.getByRole("button", { name: /Double it/u }).click();
+  const code = page.getByRole("textbox", { name: "Code editor, index.js" });
+  await expect(code).toBeVisible({ timeout: 60_000 });
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText("function double(n) {\n  return n * 2;\n}\n");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Test results" }),
+  ).toContainText("2 / 2 passed", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Accepted" })).toBeVisible({
+    timeout: 60_000,
+  });
+
+  // The full lab opens the same code, already solved.
+  await page.getByRole("link", { name: "Open full lab" }).click();
+  await expect(page).toHaveURL(/\/practice\//u);
+  await expect(page.getByText("Solved", { exact: true }).first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByText("return n * 2").first()).toBeVisible();
+});
+
+test("a note whose quiz was deleted still reads, without the quiz", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse();
+  const { quizId } = await noteQuiz("Deleted quiz");
+  await writeNotes(course, [
+    paragraph("The rest of the note stays."),
+    { type: "quiz", quizId },
+  ]);
+  await control("/quiz-removals", { quizId });
+
+  // A learner reads the note: the text is there, the quiz is not.
+  const learner = await academy.signedInLearner("notegone");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 1);
+  await openNotesFromMenu(page);
+  await expect(page.getByText("The rest of the note stays.")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByRole("region", { name: /^Quiz:/u })).toHaveCount(0);
+
+  // Staff see a warning card in its place.
+  await academy.signInAsAdmin();
+  await openNotesTab(page, course);
+  await expect(
+    page
+      .getByRole("textbox", { name: "Lesson notes" })
+      .getByText("This quiz can't be shown: it was deleted."),
+  ).toBeVisible({ timeout: 60_000 });
+});
+
+test("staff add a quiz and a lab from the pickers, and a graded quiz is refused", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse();
+  await noteQuiz("Staff picked quiz");
+  await academy.signInAsAdmin();
+  await openNotesTab(page, course);
+  const editor = page.getByRole("textbox", { name: "Lesson notes" });
+
+  // The quiz picker warns about graded questions and lists the quiz.
+  await page.getByRole("button", { name: "Check yourself" }).click();
+  const quizPicker = page.getByRole("dialog", { name: "Add a quiz" });
+  await expect(
+    quizPicker.getByText(
+      "Learners can check these answers as often as they like. Don't reuse graded quiz questions here.",
+    ),
+  ).toBeVisible();
+  await quizPicker
+    .getByRole("button", { name: "Add Staff picked quiz" })
+    .click();
+  await expect(editor.getByText("Staff picked quiz")).toBeVisible();
+  await expect(editor.getByText("1 question")).toBeVisible();
+
+  // With no lab written yet, the lab picker says where to write one.
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
+  const labPicker = page.getByRole("dialog", { name: "Add a lab" });
+  await expect(labPicker.getByText(/no published labs/u)).toBeVisible();
+  await expect(labPicker.getByText(/in the Practice tab/u)).toBeVisible();
+  await labPicker.getByRole("button", { name: "Close" }).click();
+
+  await lessonLab(course, "Double it");
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Add a lab" })
+    .getByRole("button", { name: "Add Double it" })
+    .click();
+  await expect(editor.getByText("Double it")).toBeVisible();
+
+  await notesButton(page, "Save").click();
+  await expect(saveStatus(page, "Draft saved")).toBeVisible();
+  await notesButton(page, "Publish").click();
+  await expect(saveStatus(page, "Published")).toBeVisible();
+
+  // A quiz that is now graded (attached to a lesson) cannot be published.
+  const graded = await academy.createQuiz(course, 2, {
+    title: "Graded quiz",
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "2 + 2 = ?",
+        points: 1,
+        options: [
+          { text: "4", isCorrect: true },
+          { text: "5", isCorrect: false },
+        ],
+      },
+    ],
+  });
+  await writeNotes(
+    course,
+    [paragraph("Graded below."), { type: "quiz", quizId: graded.quizId }],
+    { publish: false },
+  );
+  await openNotesTab(page, course);
+  await expect(
+    editor.getByText("This quiz can't be shown: it is now a graded quiz."),
+  ).toBeVisible({ timeout: 60_000 });
+  await notesButton(page, "Publish").click();
+  await expect(
+    page.getByText("Quiz 1: it is now a graded quiz.", { exact: false }),
+  ).toBeVisible();
+});

@@ -2,6 +2,7 @@ import { Node, type NodeConfig } from "@tiptap/core";
 import {
   NodeViewWrapper,
   ReactNodeViewRenderer,
+  type Editor,
   type ReactNodeViewProps,
 } from "@tiptap/react";
 import {
@@ -28,7 +29,15 @@ import {
   readNoteAttrs,
   writeNoteAttrs,
 } from "./clipboardAttributes";
+import { DrawLabCard, DrawQuizCard } from "../NoteLinkCards";
 import { selectedRing } from "./editorClasses";
+
+interface AtomDrawProps {
+  attrs: Record<string, unknown>;
+  /** Where this block sits, for a card that needs its place in the note. */
+  editor?: Editor;
+  getPos?: () => number | undefined;
+}
 
 /**
  * Blocks with no text to type in (a picture, an embed, a bookmark, an
@@ -36,12 +45,17 @@ import { selectedRing } from "./editorClasses";
  * components. They are chosen as a whole; the layout panel edits them.
  * Inside, clicks are off so an embed's frame cannot take the pointer.
  */
-function atomView(Draw: ComponentType<{ attrs: Record<string, unknown> }>) {
-  return function AtomView({ node, selected }: ReactNodeViewProps) {
+function atomView(Draw: ComponentType<AtomDrawProps>, interactive: boolean) {
+  return function AtomView({
+    node,
+    selected,
+    editor,
+    getPos,
+  }: ReactNodeViewProps) {
     return (
       <NodeViewWrapper data-drag-handle="" className={selectedRing(selected)}>
-        <div className="pointer-events-none">
-          <Draw attrs={node.attrs} />
+        <div className={interactive ? undefined : "pointer-events-none"}>
+          <Draw attrs={node.attrs} editor={editor} getPos={getPos} />
         </div>
       </NodeViewWrapper>
     );
@@ -57,8 +71,11 @@ function atomView(Draw: ComponentType<{ attrs: Record<string, unknown> }>) {
 function atom(
   name: string,
   attributes: Record<string, unknown>,
-  Draw: ComponentType<{ attrs: Record<string, unknown> }>,
+  Draw: ComponentType<AtomDrawProps>,
   check: (attrs: Record<string, unknown>) => Record<string, unknown> | null,
+  // A card with buttons of its own (a quiz's "Open in quiz builder") takes
+  // the pointer; the other blocks leave it to the editor.
+  interactive = false,
 ): Node {
   const config: Partial<NodeConfig> = {
     name,
@@ -84,7 +101,7 @@ function atom(
       ];
     },
     addNodeView() {
-      return ReactNodeViewRenderer(atomView(Draw));
+      return ReactNodeViewRenderer(atomView(Draw, interactive));
     },
   };
   return Node.create(config);
@@ -202,3 +219,25 @@ function DrawToc() {
 }
 
 export const NoteToc = atom(N.toc, {}, DrawToc, () => ({}));
+
+export const NoteQuizAtom = atom(
+  N.quiz,
+  { quizId: "" },
+  DrawQuizCard,
+  (attrs) =>
+    passes({ type: "quiz", quizId: attrs.quizId })
+      ? { quizId: attrs.quizId }
+      : null,
+  true,
+);
+
+export const NoteLabAtom = atom(
+  N.lab,
+  { assignmentId: "" },
+  DrawLabCard,
+  (attrs) =>
+    passes({ type: "lab", assignmentId: attrs.assignmentId })
+      ? { assignmentId: attrs.assignmentId }
+      : null,
+  true,
+);
