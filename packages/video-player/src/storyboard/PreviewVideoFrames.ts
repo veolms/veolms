@@ -59,6 +59,42 @@ function splitPictures(data: Uint8Array): Uint8Array[] {
   );
 }
 
+/**
+ * Splits a raw AV1 stream (OBUs, each with its size field) into temporal
+ * units, at each temporal delimiter OBU. The AV1 preview has one shown frame
+ * per temporal unit, so a temporal unit is a picture.
+ */
+export function splitTemporalUnits(data: Uint8Array): Uint8Array[] {
+  const starts: number[] = [];
+  let at = 0;
+  while (at < data.length) {
+    const header = data[at]!;
+    const type = (header >> 3) & 0x0f;
+    const hasExtension = (header >> 2) & 1;
+    if (!((header >> 1) & 1)) break; // no size field: not a stream we wrote
+    let position = at + 1 + hasExtension;
+    let size = 0;
+    for (let byte = 0; byte < 8; byte += 1) {
+      const value = data[position++];
+      if (value === undefined) return [];
+      size += (value & 0x7f) * 2 ** (7 * byte);
+      if (!(value & 0x80)) break;
+    }
+    if (type === 2) starts.push(at);
+    at = position + size;
+  }
+  return starts.map((start, index) =>
+    data.subarray(start, starts[index + 1] ?? data.length),
+  );
+}
+
+/** The pictures of a preview chunk: AV1 temporal units, or H.264 access units. */
+function picturesOf(data: Uint8Array, codec: string): Uint8Array[] {
+  return codec.startsWith("av01")
+    ? splitTemporalUnits(data)
+    : splitPictures(data);
+}
+
 async function toBitmap(frame: VideoFrame): Promise<ImageBitmap> {
   try {
     return await createImageBitmap(frame);
@@ -706,7 +742,7 @@ export class PreviewVideoFrames implements FrameProvider {
     }
     if (allKept || this.#destroyed) return;
 
-    const pictures = splitPictures(data).slice(0, count);
+    const pictures = picturesOf(data, this.#info.codec).slice(0, count);
     const conversions: Array<Promise<void>> = [];
     const step = interval * 1_000_000;
     const outputs = { count: 0, first: 0, last: 0 };
