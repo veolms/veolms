@@ -354,3 +354,21 @@ test("toDoc drops a Go deeper fold that holds only a blank line", () => {
   assert.equal(idea?.type === "idea" && "deeper" in idea, false);
   assert.equal(lessonNoteDocSchema.safeParse(doc).success, true);
 });
+
+test("toDoc gives an idea without an id one from its question, and an empty question a valid one", () => {
+  const json: TiptapNode = {
+    type: "doc",
+    content: [
+      ideaNode(null, "What is a server?", [p("It answers.")]),
+      ideaNode(null, "", [p("Not written yet.")]),
+    ],
+  };
+  const doc = toDoc(json);
+  const ids = doc.blocks.map((block) =>
+    block.type === "idea" ? block.id : null,
+  );
+  assert.equal(ids[0], "what-is-a-server");
+  assert.equal(typeof ids[1], "string");
+  assert.notEqual(ids[1], ids[0]);
+  assert.equal(lessonNoteDocSchema.safeParse(doc).success, true);
+});

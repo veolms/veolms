@@ -11,7 +11,7 @@ import {
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { noteHeadingIdSchema } from "@veolms/contracts";
-import { newHeadingId, TIPTAP_NODE as N } from "@veolms/lesson-notes";
+import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { NOTE_HEADING_CLASS } from "../../blocks";
 import {
   checkedAttributes,
@@ -40,19 +40,6 @@ export const IDEAS_AT_TOP_MESSAGE = "Ideas sit at the top of the note";
 
 const QUESTION_PLACEHOLDER_CLASS =
   "before:pointer-events-none before:float-left before:h-0 before:font-normal before:text-(--muted) before:content-[attr(data-placeholder)]";
-
-/** Every heading and idea id in the document: they share one id space. */
-function anchorIds(doc: PmNode): Set<string> {
-  const ids = new Set<string>();
-  doc.descendants((node) => {
-    const name = node.type.name;
-    if ((name === N.heading || name === N.idea) && node.attrs.id) {
-      ids.add(node.attrs.id as string);
-    }
-    return name !== N.heading;
-  });
-  return ids;
-}
 
 /** The idea the selection is in (or that is selected), with its position. */
 function ideaAround(state: EditorState): { node: PmNode; pos: number } | null {
@@ -227,13 +214,12 @@ export const NoteIdea = Node.create({
           const { selection } = state;
           const { $from } = selection;
           const { schema } = state;
-          const idea = schema.nodes[N.idea]!.create(
-            { id: newHeadingId("", anchorIds(state.doc)) },
-            [
-              schema.nodes[N.ideaQuestion]!.create(),
-              schema.nodes[N.paragraph]!.create(),
-            ],
-          );
+          // No id yet: it is made from the question's words once they are
+          // typed (the `noteHeadingIds` plugin), or on save.
+          const idea = schema.nodes[N.idea]!.create({ id: null }, [
+            schema.nodes[N.ideaQuestion]!.create(),
+            schema.nodes[N.paragraph]!.create(),
+          ]);
           const inIdea = ideaAround(state);
           let from: number;
           let to: number;
