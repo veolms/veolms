@@ -18,6 +18,7 @@ import { registerLoadShedding } from "./load-shedding.ts";
 import { registerNullCharacterGuard } from "./null-characters.ts";
 import { registerOpenApi } from "./openapi.ts";
 import { createSharedRateLimitStore } from "./rate-limit-store.ts";
+import { copyRouteHookArrays } from "./route-hook-arrays.ts";
 import {
   configureCaches,
   invalidateCache,
@@ -399,6 +400,10 @@ export async function createVeoLMSApi<
   await app.register(fastifyCookie, {
     secret: config.SESSION_SECRET,
   });
+
+  // Before the rate limit: it adds each route's limit to the route's hook
+  // list, which modules share between routes (route-hook-arrays.ts).
+  copyRouteHookArrays(app);
 
   await app.register(fastifyRateLimit, {
     global: false,

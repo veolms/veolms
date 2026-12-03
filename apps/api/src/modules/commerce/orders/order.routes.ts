@@ -261,7 +261,8 @@ const orderRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/orders/:orderId/refund",
     {
-      config: { rateLimit: perAccount(5, "1 minute") },
+      // Staff only, who may refund several orders one after the other.
+      config: { rateLimit: perAccount(30, "1 minute") },
       preHandler: ctx.requireAuthenticated,
       schema: {
         operationId: "refundOrder",

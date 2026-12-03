@@ -187,17 +187,17 @@ export function ContactChangeDialog({
     step.kind === "done"
       ? `${channel === "email" ? "Email address" : "Mobile number"} changed`
       : step.kind === "current"
-        ? "Confirm itâ€™s you"
+        ? "Confirm it’s you"
         : `Change your ${what}`;
   const description =
     step.kind === "starting"
-      ? `Sending a code to your current ${what}â€¦`
+      ? `Sending a code to your current ${what}…`
       : step.kind === "current"
         ? `We sent a 6-digit code to your current ${what}, `
         : step.kind === "newCode"
           ? "We sent a 6-digit code to "
           : step.kind === "new"
-            ? `Enter your new ${what}. Weâ€™ll send a code to it to confirm itâ€™s yours.`
+            ? `Enter your new ${what}. We’ll send a code to it to confirm it’s yours.`
             : "Your other devices were signed out.";
   const sentTo = askingCode ? step.change.sentTo : null;
 
@@ -279,7 +279,7 @@ export function ContactChangeDialog({
             />
             <small>
               {step.kind === "current"
-                ? `Canâ€™t reach your current ${what}? Contact support from the Help Center and our team will change it for you.`
+                ? `Can’t reach your current ${what}? Contact support from the Help Center and our team will change it for you.`
                 : `Enter the code to confirm your new ${what}.`}
             </small>
           </div>
@@ -328,7 +328,7 @@ export function ContactChangeDialog({
             <p>
               {step.kind === "starting"
                 ? "The code was not sent."
-                : "Didnâ€™t receive the code?"}
+                : "Didn’t receive the code?"}
             </p>
             <button
               type="button"
