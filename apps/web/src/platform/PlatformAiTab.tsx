@@ -182,9 +182,11 @@ export function PlatformAiTab({
             icon={Power}
             label="Use AI"
             note={
-              anyKey
-                ? "Admins and instructors see the AI buttons in quizzes, Practice and the curriculum."
-                : "Add a provider's API key below first."
+              !anyKey
+                ? "Add a provider's API key below first."
+                : settings.enabled
+                  ? "Admins and instructors see the AI buttons in quizzes, Practice and the curriculum."
+                  : "Off. Turn this on to start using AI. Until then, written quiz answers are scored without AI."
             }
           >
             <SettingsToggle
@@ -221,6 +223,7 @@ export function PlatformAiTab({
             <ProviderRows
               key={provider.id}
               provider={provider}
+              aiEnabled={settings.enabled}
               setNotice={setNotice}
             />
           ))}
@@ -451,9 +454,12 @@ export function PlatformAiTab({
  */
 function ProviderRows({
   provider,
+  aiEnabled,
   setNotice,
 }: {
   provider: AiProviderStatus;
+  /** Off, a working key does nothing yet: the test result says so. */
+  aiEnabled: boolean;
   setNotice?: (message: string) => void;
 }) {
   const meta = AI_PROVIDERS.find((entry) => entry.id === provider.id)!;
@@ -480,7 +486,7 @@ function ProviderRows({
 
   const status = test.data
     ? test.data.ok
-      ? `Connected to ${test.data.model} in ${(test.data.ms / 1000).toFixed(1)} s.`
+      ? `Connected to ${test.data.model} in ${(test.data.ms / 1000).toFixed(1)} s.${aiEnabled ? "" : " AI is still off: turn on Use AI above."}`
       : test.data.message
     : provider.hasApiKey
       ? `Saved, ending in ${provider.apiKeyLast4 ?? "····"}. Paste a new one to replace it.`
