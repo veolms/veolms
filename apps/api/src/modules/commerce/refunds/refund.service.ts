@@ -375,6 +375,12 @@ export function createRefundService({
       totalRefundedAlready,
     } = reservation;
 
+    // Staff see the provider's own words when it refuses; a learner asking
+    // for their own refund does not (see toClientGatewayError).
+    const gatewayErrorOptions = {
+      showProviderText: options.initiatedBy !== "student",
+    };
+
     // 2. Dispatch refund through the PaymentGateway abstraction (outside
     //    the reservation transaction/lock above).
     //
@@ -430,7 +436,7 @@ export function createRefundService({
       // Both branches decide on the gateway's own status first; only what is
       // thrown to the caller is stripped of the provider's status and text.
       if (idempotencyKey && !isDefinitiveGatewayRejection(err)) {
-        throw toClientGatewayError(err);
+        throw toClientGatewayError(err, gatewayErrorOptions);
       }
 
       // Otherwise release the reservation so it doesn't permanently eat into
@@ -442,7 +448,7 @@ export function createRefundService({
         idempotency_key: null,
         updated_at: new Date(),
       });
-      throw toClientGatewayError(err);
+      throw toClientGatewayError(err, gatewayErrorOptions);
     }
 
     const now = new Date();
