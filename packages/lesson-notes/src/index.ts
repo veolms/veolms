@@ -17,6 +17,7 @@ export {
 } from "./doc.ts";
 export {
   countWords,
+  ideaFromHeading,
   NOTE_IDEA_WORD_HINT,
   noteHasIdeaBlocks,
   noteHasIdeas,

@@ -1,5 +1,5 @@
-import type { LessonNoteDoc } from "@veolms/contracts";
-import { walkNoteBlocks } from "./doc.ts";
+import type { LessonNoteDoc, NoteBlock } from "@veolms/contracts";
+import { inlineText, walkNoteBlocks } from "./doc.ts";
 
 /** Words an idea should stay within; a hint, never a limit. */
 export const NOTE_IDEA_WORD_HINT = 35;
@@ -33,4 +33,73 @@ export function noteIdeaNumbers(doc: LessonNoteDoc): {
 /** The words of a text: runs of non-whitespace. */
 export function countWords(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
+}
+
+/** Heading 2 texts that start the end parts of a note; they end a section. */
+const END_PART_TEXTS = new Set([
+  "recap",
+  "check yourself",
+  "mistakes",
+  "practice",
+]);
+
+function startsEndPart(block: NoteBlock): boolean {
+  return (
+    block.type === "heading" &&
+    block.level === 2 &&
+    END_PART_TEXTS.has(inlineText(block.content).trim().toLowerCase())
+  );
+}
+
+/**
+ * Turns the heading at `index` (level 1 or 2, not a toggle heading) and the
+ * section under it into an idea. Returns the whole new top-level list, or
+ * null when the block does not qualify. The input is never changed.
+ */
+export function ideaFromHeading(
+  blocks: readonly NoteBlock[],
+  index: number,
+): NoteBlock[] | null {
+  const heading = blocks[index];
+  if (
+    !heading ||
+    heading.type !== "heading" ||
+    heading.toggle ||
+    heading.level === 3
+  ) {
+    return null;
+  }
+  let end = index + 1;
+  while (end < blocks.length) {
+    const next = blocks[end]!;
+    if (next.type === "idea") break;
+    if (next.type === "heading" && next.level <= heading.level) break;
+    if (startsEndPart(next)) break;
+    end += 1;
+  }
+  const taken = structuredClone(blocks.slice(index + 1, end));
+  let deeper: NoteBlock[] | undefined;
+  const last = taken[taken.length - 1];
+  if (
+    last?.type === "toggle" &&
+    last.children.length > 0 &&
+    inlineText(last.summary).trim().toLowerCase() === "go deeper"
+  ) {
+    deeper = last.children;
+    taken.pop();
+  }
+  const children: NoteBlock[] =
+    taken.length > 0 ? taken : [{ type: "paragraph", content: [] }];
+  const idea: NoteBlock = {
+    type: "idea",
+    id: heading.id,
+    question: structuredClone(heading.content),
+    children,
+    ...(deeper ? { deeper } : {}),
+  };
+  return [
+    ...structuredClone(blocks.slice(0, index)),
+    idea,
+    ...structuredClone(blocks.slice(end)),
+  ];
 }
