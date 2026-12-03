@@ -59,6 +59,7 @@
     "wrangler": "^4.131.2"
   },
   "lint-staged": {
-    "*": "node ./node_modules/prettier/bin/prettier.cjs --write --ignore-unknown"
+    "*": "node ./node_modules/prettier/bin/prettier.cjs --write --ignore-unknown",
+    "*.{ts,tsx,js,jsx,mjs,cjs,json,css,html}": "node scripts/check-mojibake.mjs"
   }
 }
