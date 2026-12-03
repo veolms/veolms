@@ -632,6 +632,14 @@ export function createAiService(options: AiServiceOptions) {
     actorId: string,
     request: AiCustomModelRequest,
   ): Promise<AiSettingsResponse> {
+    // An added model writes text, and Jev only scores: it would fail at
+    // every call it was picked for.
+    if (request.provider === "typesafe")
+      throw new AppError(
+        400,
+        "AI_MODEL_PROVIDER_SCORES_ONLY",
+        "TypeSafe's Jev only scores answers, so it can't be added as a model that writes text.",
+      );
     await repo.saveCustomModel(database, {
       id: request.id,
       provider: request.provider,

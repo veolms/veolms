@@ -622,8 +622,12 @@ function ProviderRows({
   );
 }
 
+// An added model writes text; Jev (TypeSafe) only scores, so it is not offered.
 const PROVIDER_OPTIONS: readonly ThemedSelectOption<AiProvider>[] =
-  AI_PROVIDERS.map((entry) => [entry.id, entry.label]);
+  AI_PROVIDERS.filter((entry) => entry.id !== "typesafe").map((entry) => [
+    entry.id,
+    entry.label,
+  ]);
 
 const EMPTY_MODEL = {
   provider: "gemini" as AiProvider,

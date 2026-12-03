@@ -120,6 +120,8 @@ export interface QuizAttemptTable {
   grading_tries: Generated<number>;
   grading_next_at: Date | null;
   grading_lease_until: Date | null;
+  /** When it started waiting for the AI (not the deadline it closed at). */
+  grading_since: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

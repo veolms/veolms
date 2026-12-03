@@ -387,6 +387,27 @@ await test("an added model can be chosen for a tier; the run's own effort wins",
   );
 });
 
+await test("a TypeSafe model cannot be added: Jev only scores, it writes no text", async () => {
+  const refused = await admin.post<Settings>("/v1/platform/ai-models", {
+    id: "jev-2.0.0",
+    provider: "typesafe",
+    label: "Jev 2",
+    inputUsdPerMillion: 0.1,
+    outputUsdPerMillion: 0,
+  });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.equal(
+    (refused.body.error as { code?: string }).code,
+    "AI_MODEL_PROVIDER_SCORES_ONLY",
+  );
+  const saved = await flow.database
+    .selectFrom("ai_custom_models")
+    .select("id")
+    .where("id", "=", "jev-2.0.0")
+    .executeTakeFirst();
+  assert.equal(saved, undefined, "nothing is saved");
+});
+
 await test("removing an added model puts its tier back to the default; Test checks one provider", async () => {
   const removed = await admin.delete<Settings>(
     "/v1/platform/ai-models/gemini-3.5-flash-lite",

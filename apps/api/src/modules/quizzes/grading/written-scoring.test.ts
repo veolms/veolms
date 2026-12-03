@@ -91,3 +91,23 @@ void test("the learner's answer stays inside its marker, as data", () => {
   }
   assert.equal(JEV_CRITERIA.length, 5);
 });
+
+void test("a chat reply's score must be a number; an odd confidence counts as unsure", () => {
+  const reply = (score: unknown, confidence: unknown) =>
+    JSON.stringify({
+      answers: [{ questionId: "q1", score, confidence, feedback: "" }],
+    });
+  for (const score of [null, true, false, "", "75", [], {}])
+    assert.throws(
+      () => convertChatGrades(reply(score, 1), ["q1"]),
+      /WRITTEN_GRADES_INVALID/u,
+      `score ${JSON.stringify(score)} is not a number`,
+    );
+  for (const confidence of [null, true, "0.9", undefined])
+    assert.equal(
+      convertChatGrades(reply(100, confidence), ["q1"])[0]!.confidence,
+      0,
+      `confidence ${JSON.stringify(confidence)} counts as unsure`,
+    );
+  assert.equal(convertChatGrades(reply(0, 0.8), ["q1"])[0]!.level, 0);
+});

@@ -10,7 +10,7 @@ import type { AiService } from "../../ai/index.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import type { FindAttemptCourse } from "../attempts/attempt.closing.ts";
-import { finishAttempt } from "../attempts/attempt.finish.ts";
+import { finishAttempt, type AfterClose } from "../attempts/attempt.finish.ts";
 import {
   CHAT_SCHEMA,
   CHAT_SYSTEM,
@@ -170,6 +170,8 @@ export function createWrittenGradingService(options: {
       signal?: AbortSignal;
       notify: boolean;
       rescore?: boolean;
+      /** Saved in the same transaction as the new scores. */
+      afterClose?: AfterClose;
     },
   ) {
     const attempt = await repo.findAttempt(database, attemptId);
@@ -233,6 +235,7 @@ export function createWrittenGradingService(options: {
           notify: input.notify,
           rescore: input.rescore,
           findCourse: options.findCourse,
+          afterClose: input.afterClose,
         }),
     );
   }

@@ -122,9 +122,10 @@ const GAP_FEEDBACK: Record<JevGap, string> = {
 };
 
 /**
- * The sentence shown with Jev's score. Full marks always read as praise;
- * below full marks a "nothing missing" choice (Jev disagreeing with
- * itself) gets a general nudge. Null when Jev picked nothing usable.
+ * The sentence shown with Jev's score. Full marks always read as praise.
+ * Below full marks a "nothing missing" choice is Jev disagreeing with
+ * itself: at 75 it is a nudge, and lower it is a neutral pointer, never
+ * "close". Null when Jev picked nothing usable.
  */
 export function jevFeedback(
   level: WrittenLevel,
@@ -133,7 +134,9 @@ export function jevFeedback(
   if (level === 100) return GAP_FEEDBACK.complete;
   if (gap === null || !Object.hasOwn(GAP_FEEDBACK, gap)) return null;
   if (gap === "complete")
-    return "Close. Add a little more detail, in your own words, to earn full marks.";
+    return level === 75
+      ? "Close. Add a little more detail, in your own words, to earn full marks."
+      : "Compare your answer with the lesson and explain it in your own words.";
   return GAP_FEEDBACK[gap as JevGap];
 }
 
@@ -233,9 +236,12 @@ export function convertChatGrades(
     const id = entry?.questionId;
     if (typeof id !== "string" || !wanted.has(id) || seen.has(id))
       throw new Error("WRITTEN_GRADES_INVALID");
-    const score = Number(entry.score);
-    const confidence = Number(entry.confidence);
+    // Only JSON numbers: Number(null) or Number(true) would pass as a score.
+    const score = typeof entry.score === "number" ? entry.score : NaN;
     if (!Number.isFinite(score)) throw new Error("WRITTEN_GRADES_INVALID");
+    // Anything else counts as unsure (0), so the answer is checked again.
+    const confidence =
+      typeof entry.confidence === "number" ? entry.confidence : NaN;
     const feedback =
       typeof entry.feedback === "string" && entry.feedback.trim()
         ? entry.feedback.trim().slice(0, FEEDBACK_MAX)

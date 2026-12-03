@@ -136,6 +136,8 @@
 
 ### Task 4: Submit leaves written answers pending; finishing is shared
 
+> **Changed on 2026-12-03:** `keepPass` was dropped. The owner decided a quiz passes only on its total, so a re-score below the pass mark sets `is_passed` to false, and the quiz lesson no longer counts as finished unless another attempt passes. The re-score command clears it in the scores' own transaction (`afterClose`). Read `keepPass` below as history.
+
 **Files:**
 
 - Modify: `apps/api/src/modules/quizzes/attempts/attempt.closing.ts`, `apps/api/src/modules/quizzes/shared/quiz.repository.ts`, `apps/api/src/modules/quizzes/shared/quiz.grading.ts`
@@ -216,6 +218,8 @@
 
 ### Task 7: Re-score old attempts (CLI)
 
+> **Changed on 2026-12-03:** `keepPass` was dropped. The owner decided a quiz passes only on its total, so a re-score below the pass mark sets `is_passed` to false, and the quiz lesson no longer counts as finished unless another attempt passes. The re-score command clears it in the scores' own transaction (`afterClose`). Read `keepPass` below as history.
+
 **Files:**
 
 - Create: `apps/api/src/cli/rescore-written-answers.ts`
@@ -231,6 +235,8 @@
 - [ ] **Step 1:** Covered by the flow-test case in Task 8 ("re-scoring keeps a pass"). Implement and typecheck. Commit: `feat(quiz): command to score old written answers with AI, keeping past passes`.
 
 ### Task 8: Flow test
+
+> **Changed on 2026-12-03:** `keepPass` was dropped. The owner decided a quiz passes only on its total, so a re-score below the pass mark sets `is_passed` to false, and the quiz lesson no longer counts as finished unless another attempt passes. The re-score command clears it in the scores' own transaction (`afterClose`). Read `keepPass` below as history.
 
 **Files:**
 

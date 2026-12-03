@@ -44,3 +44,13 @@ await test("a right idea with no explanation sits on the partial-credit level", 
   assert.match(JEV_CRITERIA[1]!, /right idea only stated/u);
   assert.equal(jevScoreToLevel(1), 25);
 });
+
+await test("a low score with 'nothing missing' is never called close", () => {
+  // Jev may score 0 and still pick "complete"; the learner must not read
+  // that they are near full marks.
+  for (const level of [0, 25, 50] as const) {
+    const sentence = jevFeedback(level, "complete")!;
+    assert.doesNotMatch(sentence, /Close|full marks|Clear and correct/u);
+  }
+  assert.match(jevFeedback(75, "complete")!, /^Close/u);
+});

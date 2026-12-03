@@ -93,7 +93,9 @@ export async function publishOutcome(
  * that got there first leaves it `graded`, and this returns null. A
  * re-score of an old attempt (`rescore`) works on a `graded` one. Pass or
  * not is always the total against the pass mark, so a re-score that lowers
- * the total below it takes the pass away.
+ * the total below it takes the pass away. `afterClose` runs in the same
+ * transaction with the attempt as it was and as it is now, so what it
+ * changes is saved with the new scores or not at all.
  */
 export async function finishAttempt(
   trx: Transaction<Database>,
@@ -104,6 +106,7 @@ export async function finishAttempt(
     notify: boolean;
     rescore?: boolean;
     findCourse?: FindAttemptCourse;
+    afterClose?: AfterClose;
   },
 ) {
   const locked = await repo.findAttemptForUpdate(trx, input.attemptId);
@@ -140,6 +143,7 @@ export async function finishAttempt(
     is_passed: passed,
     grading_next_at: null,
     grading_lease_until: null,
+    grading_since: null,
   });
   if (input.notify)
     await publishOutcome(trx, {
@@ -152,5 +156,16 @@ export async function finishAttempt(
       percentage: totals.percentage,
       passed,
     });
+  await input.afterClose?.(trx, { before: locked, after: closed, assignment });
   return closed;
 }
+
+/** Work that must be saved together with an attempt's new scores. */
+export type AfterClose = (
+  trx: Transaction<Database>,
+  change: {
+    before: AttemptRow;
+    after: Awaited<ReturnType<typeof repo.updateAttempt>>;
+    assignment: AssignmentRow;
+  },
+) => Promise<void>;

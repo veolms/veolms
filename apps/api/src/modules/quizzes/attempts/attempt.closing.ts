@@ -274,6 +274,8 @@ export async function gradeLockedAttempt(
       // Marks the attempt as waiting for the AI; finishing clears it.
       grading_next_at: now,
       grading_lease_until: null,
+      // Not `submittedAt`: that is the deadline when it closed late.
+      grading_since: now,
     });
     return {
       outcome: "submitted" as const,

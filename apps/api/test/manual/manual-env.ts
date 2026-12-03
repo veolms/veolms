@@ -14,6 +14,8 @@ export const MANUAL_PORTS = {
 };
 
 process.env.JOURNEY_TEST_DATABASE_URL = MANUAL_DATABASE_URL;
+// The journey setup prefers this one when the shell sets it, and drops it.
+process.env.FLOW_TEST_DATABASE_URL = MANUAL_DATABASE_URL;
 process.env.JOURNEY_API_PORT = String(MANUAL_PORTS.api);
 process.env.JOURNEY_CDN_PORT = String(MANUAL_PORTS.cdn);
 process.env.JOURNEY_CONTROL_PORT = String(MANUAL_PORTS.control);

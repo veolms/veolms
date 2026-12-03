@@ -9,6 +9,9 @@
  * AI is off, the old rule scores them. Old answers can be scored again;
  * a total that falls below the pass mark is no longer passed. The AI never gets the learner's name,
  * email or id.
+ *
+ * Each test sets AI up as it needs it and makes its own attempts, so any
+ * one of them can run alone (--test-name-pattern).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -242,24 +245,57 @@ const grading = () =>
     services: flow.services,
   });
 
-await test("AI is on, with Jev and a chat model connected", async () => {
+const JEV_KEY = "ts-flow-test-key-00000000000005151";
+
+/**
+ * Whether this file last left AI on with Jev scoring. The settings routes
+ * allow 20 saves a minute, so they are saved only when this is not so.
+ */
+let aiIsOn = false;
+
+/**
+ * AI on, with Jev and a chat model connected and Jev scoring written
+ * answers; the fake AI back to its defaults. Returns the settings.
+ */
+async function aiOn() {
+  jevReplies = [];
+  chatReply = () => ({ score: 100, confidence: 0.9, feedback: "Good." });
+  if (aiIsOn)
+    return await admin.get<{ settings: { gradingModel: string } }>(
+      "/v1/platform/ai-settings",
+    );
   const saved = await admin.patch("/v1/platform/ai-settings", {
     enabled: true,
     apiKey: "sk-ant-flow-test-key-000000005151",
     monthlyBudgetUsd: null,
   });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  const jev = await saveKey("typesafe", "ts-flow-test-key-00000000000005151");
+  const jev = await saveKey("typesafe", JEV_KEY);
   assert.equal(jev.status, 200, JSON.stringify(jev.body));
   const settings = await admin.patch<{ settings: { gradingModel: string } }>(
     "/v1/platform/ai-settings",
     { gradingModel: "jev-1.14.0" },
   );
+  aiIsOn = settings.status === 200;
+  return settings;
+}
+
+async function aiOff() {
+  aiIsOn = false;
+  const saved = await admin.patch("/v1/platform/ai-settings", {
+    enabled: false,
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+}
+
+await test("AI is on, with Jev and a chat model connected", async () => {
+  const settings = await aiOn();
   assert.equal(settings.status, 200, JSON.stringify(settings.body));
   assert.equal(settings.body.data!.settings.gradingModel, "jev-1.14.0");
 });
 
 await test("gibberish scores 0, not full points; the AI never sees who wrote it", async () => {
+  await aiOn();
   const { client, learner, userId, attempt } = await learnerOnQuiz();
   seen.length = 0;
   jevReplies = [{ score: 0, confidence: 0.97 }];
@@ -288,6 +324,7 @@ await test("gibberish scores 0, not full points; the AI never sees who wrote it"
 });
 
 await test("a half-right answer gets half the points (partial credit)", async () => {
+  await aiOn();
   const { client, attempt } = await learnerOnQuiz();
   jevReplies = [{ score: 2, confidence: 0.9 }];
   const { result, writtenId } = await answerAndSubmit(
@@ -303,6 +340,7 @@ await test("a half-right answer gets half the points (partial credit)", async ()
 });
 
 await test("an unsure verdict is checked by the Balanced model, whose reason is shown", async () => {
+  await aiOn();
   const { client, attempt, assignmentId, userId } = await learnerOnQuiz();
   jevReplies = [{ score: 1, confidence: 0.3 }];
   chatCalls.length = 0;
@@ -341,6 +379,7 @@ await test("an unsure verdict is checked by the Balanced model, whose reason is 
 });
 
 await test("still unsure after the re-check: marked unsure for staff", async () => {
+  await aiOn();
   const { client, attempt, assignmentId, userId } = await learnerOnQuiz();
   jevReplies = [{ score: 2, confidence: 0.4 }];
   chatReply = () => ({ score: 50, confidence: 0.4, feedback: "Hard to tell." });
@@ -354,10 +393,10 @@ await test("still unsure after the re-check: marked unsure for staff", async () 
     (question) => question.id === writtenId,
   )!;
   assert.equal(staffView.writtenGrade!.unsure, true);
-  chatReply = () => ({ score: 100, confidence: 0.9, feedback: "Good." });
 });
 
 await test("the AI fails: being checked, no new attempt yet; the worker scores it later", async () => {
+  await aiOn();
   const { client, attempt, assignmentId } = await learnerOnQuiz();
   jevReplies = [new AiProviderError("overloaded", "TypeSafe is busy.")];
   const { result, writtenId } = await answerAndSubmit(client, attempt, RIGHT);
@@ -401,6 +440,7 @@ await test("the AI fails: being checked, no new attempt yet; the worker scores i
 });
 
 await test("AI turned off while an attempt is being checked: the old rule scores it", async () => {
+  await aiOn();
   const { client, attempt } = await learnerOnQuiz();
   jevReplies = [new AiProviderError("network", "Could not reach TypeSafe.")];
   const { result, writtenId } = await answerAndSubmit(
@@ -409,7 +449,7 @@ await test("AI turned off while an attempt is being checked: the old rule scores
     GIBBERISH,
   );
   assert.equal(result.beingChecked, true);
-  await admin.patch("/v1/platform/ai-settings", { enabled: false });
+  await aiOff();
   await scoreWaitingAttempts({
     database: flow.database,
     grading: grading(),
@@ -424,10 +464,9 @@ await test("AI turned off while an attempt is being checked: the old rule scores
   assert.equal(written.writtenGrade!.source, "rule");
 });
 
-let ruleAttempt: { id: string; writtenId: string; client: FlowClient } | null =
-  null;
-
-await test("AI off: written answers are scored as before, at once", async () => {
+/** An attempt submitted with AI off: the written answer by the old rule. */
+async function ruleScoredAttempt() {
+  await aiOff();
   const { client, attempt } = await learnerOnQuiz();
   const calls = jevCalls.length + chatCalls.length;
   const { result, writtenId } = await answerAndSubmit(
@@ -435,16 +474,21 @@ await test("AI off: written answers are scored as before, at once", async () => 
     attempt,
     GIBBERISH,
   );
+  return { client, attempt, result, writtenId, calls };
+}
+
+await test("AI off: written answers are scored as before, at once", async () => {
+  const { result, writtenId, calls } = await ruleScoredAttempt();
   assert.equal(result.status, "graded");
   assert.equal(writtenOf(result, writtenId).pointsAwarded, 5);
   assert.equal(writtenOf(result, writtenId).writtenGrade!.source, "rule");
   assert.equal(result.passed, true);
   assert.equal(jevCalls.length + chatCalls.length, calls, "no AI call");
-  ruleAttempt = { id: attempt.id, writtenId, client };
 });
 
 await test("without a Jev key the Economy chat model scores the answers", async () => {
-  await admin.patch("/v1/platform/ai-settings", { enabled: true });
+  await aiOn();
+  aiIsOn = false;
   await saveKey("typesafe", null);
   const { client, attempt } = await learnerOnQuiz();
   const jevBefore = jevCalls.length;
@@ -459,11 +503,18 @@ await test("without a Jev key the Economy chat model scores the answers", async 
   assert.equal(chatCalls.length, 1, "one call for the attempt's answers");
   assert.equal(writtenOf(result, writtenId).pointsAwarded, 1.25);
   assert.equal(writtenOf(result, writtenId).writtenGrade!.feedback, "Thin.");
-  await saveKey("typesafe", "ts-flow-test-key-00000000000005151");
+  await saveKey("typesafe", JEV_KEY);
 });
 
 await test("old answers scored by the rule are scored again; a total below the pass mark is no longer passed", async () => {
-  assert.ok(ruleAttempt, "the attempt scored by the rule above");
+  const old = await ruleScoredAttempt();
+  assert.equal(old.result.passed, true, "passed by the old rule");
+  const ruleAttempt = {
+    id: old.attempt.id,
+    writtenId: old.writtenId,
+    client: old.client,
+  };
+  await aiOn();
   jevReplies = [{ score: 0, confidence: 0.97 }];
   const before = await flow.database
     .selectFrom("outbox_events")
@@ -489,6 +540,62 @@ await test("old answers scored by the rule are scored again; a total below the p
     .where("dedupe_key", "like", `quiz:%:${ruleAttempt.id}`)
     .execute();
   assert.equal(after.length, before.length, "no notice is sent");
+});
+
+await test("an attempt closed long after its deadline is still scored by AI, not by the old rule", async () => {
+  await aiOn();
+  const { client, attempt } = await learnerOnQuiz();
+  const choice = attempt.questions.find(
+    (question) => question.questionType === "single_choice",
+  )!;
+  const text = attempt.questions.find(
+    (question) => question.questionType === "short_answer",
+  )!;
+  const saved = await client.put(`/v1/quiz-attempts/${attempt.id}/answers`, {
+    answers: [
+      {
+        questionId: choice.id,
+        responseValue: {
+          selectedOptionIds: [
+            choice.options.find((option) => option.text === "{}")!.id,
+          ],
+        },
+      },
+      {
+        questionId: text.id,
+        responseValue: { selectedOptionIds: [], textResponse: GIBBERISH },
+      },
+    ],
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  // Its time ran out two days ago and nobody closed it until now.
+  await flow.database
+    .updateTable("quiz_attempts")
+    .set({ expires_at: new Date(Date.now() - 2 * 24 * 60 * 60_000) })
+    .where("id", "=", attempt.id)
+    .execute();
+  jevReplies = [new AiProviderError("overloaded", "TypeSafe is busy.")];
+  await client.post(`/v1/quiz-attempts/${attempt.id}/submit`, {});
+  const waiting = await client.get<Result>(
+    `/v1/quiz-attempts/${attempt.id}/result`,
+  );
+  assert.equal(waiting.body.data!.beingChecked, true);
+
+  // A minute later the worker asks the AI, though the deadline is two
+  // days old: the day of waiting counts from when scoring started.
+  jevReplies = [{ score: 0, confidence: 0.97 }];
+  await scoreWaitingAttempts({
+    database: flow.database,
+    grading: grading(),
+    now: new Date(Date.now() + 60_000),
+  });
+  const read = await client.get<Result>(
+    `/v1/quiz-attempts/${attempt.id}/result`,
+  );
+  assert.equal(read.body.data!.status, "graded");
+  const written = writtenOf(read.body.data!, text.id);
+  assert.equal(written.writtenGrade!.source, "ai");
+  assert.equal(written.pointsAwarded, 0, "random letters get no points");
 });
 
 setAiProviderForTests(null);

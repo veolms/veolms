@@ -1117,36 +1117,39 @@ export async function findAttemptBeingChecked(
 }
 
 /**
- * Takes up to `limit` attempts that are being checked and that no server
- * is working on, for `leaseMs`. Submits newer than `settledBefore` are left
- * to the request that is still scoring them.
+ * Takes the oldest attempt that is being checked and that no server is
+ * working on, for `leaseMs`; undefined when there is none. Attempts that
+ * started waiting after `settledBefore` are left to the request that is
+ * still scoring them. `waiting_since` is when it started waiting for the AI.
  */
-export async function claimAttemptsToScore(
+export async function claimAttemptToScore(
   database: DatabaseExecutor,
-  input: { now: Date; settledBefore: Date; leaseMs: number; limit: number },
+  input: { now: Date; settledBefore: Date; leaseMs: number },
 ) {
-  const { now, settledBefore, leaseMs, limit } = input;
+  const { now, settledBefore, leaseMs } = input;
   const result = await sql<{
     id: string;
-    submitted_at: Date | null;
+    waiting_since: Date;
     grading_tries: number;
   }>`
     update quiz_attempts
     set grading_lease_until = ${new Date(now.getTime() + leaseMs)}
-    where id in (
+    where id = (
       select id from quiz_attempts
       where status = 'submitted'
-        and submitted_at < ${settledBefore}
+        and coalesce(grading_since, submitted_at) < ${settledBefore}
         and grading_next_at is not null
         and grading_next_at <= ${now}
         and (grading_lease_until is null or grading_lease_until < ${now})
-      order by submitted_at asc
-      limit ${limit}
+      order by coalesce(grading_since, submitted_at) asc
+      limit 1
       for update skip locked
     )
-    returning id, submitted_at, grading_tries
+    returning id,
+      coalesce(grading_since, submitted_at) as waiting_since,
+      grading_tries
   `.execute(database);
-  return result.rows;
+  return result.rows[0];
 }
 
 /** Scoring failed: try again at `nextAt`. */

@@ -1,6 +1,6 @@
 # Written quiz answers, scored by AI
 
-Date: 2026-12-02. Status: approved by the owner 2026-12-02, with Claude's recommended answers to the four questions in "For the owner" (Jev, with the Economy fallback and Sonnet re-checks; the privacy set-up as described; past passes kept; the new flow test, and the browser journey if the browser test server can use the fake AI without much setup). The owner's words: "let's fix all of these issues by using actual Jev to evaluate each answer that someone gives … let's fast track and finish this". Calls marked "Claude's call" were made by Claude under the owner's rule "pick the recommended option"; the owner can overrule any of them.
+Date: 2026-12-02. Status: approved by the owner 2026-12-02, with Claude's recommended answers to the four questions in "For the owner" (Jev, with the Economy fallback and Sonnet re-checks; the privacy set-up as described; past passes kept, which the owner changed on 2026-12-03 so that the new total decides; the new flow test, and the browser journey if the browser test server can use the fake AI without much setup). The owner's words: "let's fix all of these issues by using actual Jev to evaluate each answer that someone gives … let's fast track and finish this". Calls marked "Claude's call" were made by Claude under the owner's rule "pick the recommended option"; the owner can overrule any of them.
 
 Branch: `fix/quiz-written-answer-ai-grading`, cut from `dev` (5fb14243).
 
@@ -248,12 +248,13 @@ The owner told the learner that scores are coming, so old attempts get scored to
   - It goes one attempt at a time, through the same scoring call, and respects the budget.
   - It can be stopped and run again, and it skips attempts already done.
 - **No notices** are sent for re-scored attempts.
-- **A past pass** is the owner's choice (see "For the owner"). Claude recommends **"a pass already earned stays a pass"**:
+- **A past pass follows the new total.** The owner first approved "a pass already earned stays a pass", then changed it on 2026-12-03: pass is for the whole quiz only, so a learner whose new total is below the pass mark has not passed. For each re-scored attempt:
   - each answer gets its AI score;
   - the attempt's score and percentage are updated;
-  - `is_passed` is not turned from true to false.
+  - `is_passed` is the new total against the pass mark, so it can turn from true to false;
+  - when it does, the quiz lesson no longer counts as finished for that learner, unless another of their attempts still passes. This is saved in the same transaction as the new scores.
 
-  Under today's rule written answers got full points, so re-scoring can only lower a score. Keeping the pass means no lesson relocks and no certificate changes.
+  No lesson locks, because lessons lock only on course access. Certificates already issued stay.
 
 ### Budget (Claude's call)
 
@@ -316,7 +317,7 @@ New tests proposed, each to be confirmed by the owner:
   - a low-confidence answer goes to the Balanced tier;
   - a reason is hidden while answers are hidden;
   - no new attempt can start while one is being checked;
-  - re-scoring old attempts keeps a pass (or applies the owner's choice).
+  - re-scoring old attempts: a total below the pass mark is no longer passed.
 - **Browser journey:** "a learner submits a quiz and sees a score for their written answer". It would need the fake AI provider in the browser test server, so it is the owner's call whether it is worth that setup.
 
 ### API unit tests (`src/**/*.test.ts`)
@@ -342,7 +343,7 @@ No frontend unit tests.
 
    Is that OK, or should the owner first read TypeSafe's DPA and privacy policy (typesafe.ai/legal)?
 
-3. **Old attempts.** Keep past passes (recommended), or apply the new scores fully, which may relock lessons for some learners? The cost is the dry run's number, about $1.30 per 10,000 attempts on Jev.
+3. **Old attempts.** Keep past passes (recommended), or apply the new scores fully, which may relock lessons for some learners? The cost is the dry run's number, about $1.30 per 10,000 attempts on Jev. _Decided 2026-12-03: apply the new scores fully (see "Old answers" above)._
 4. **Tests.** Add the new flow test? Add the browser journey?
 5. **Approval** of this document.
 

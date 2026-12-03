@@ -75,25 +75,25 @@ try {
       if (ids.length === 0) break;
       for (const id of ids) {
         try {
-          const before = await repo.findAttempt(database, id);
-          const closed = await grading.scoreAttempt(id, {
+          let lostPass = false;
+          await grading.scoreAttempt(id, {
             notify: false,
             rescore: true,
+            // In the scores' own transaction: a failed reset undoes the
+            // new scores too, so the next run finds the attempt again.
+            afterClose: async (trx, { before, after, assignment }) => {
+              if (before.is_passed !== true || after.is_passed) return;
+              lostPass = true;
+              if (assignment.lesson_id)
+                await progressReset.clearQuizLessonForLearner(
+                  trx,
+                  before.user_id,
+                  assignment.lesson_id,
+                );
+            },
           });
           done += 1;
-          if (before?.is_passed === true && closed && !closed.is_passed) {
-            passLost += 1;
-            const assignment = await repo.findAssignment(
-              database,
-              before.assignment_id,
-            );
-            if (assignment?.lesson_id)
-              await progressReset.clearQuizLessonForLearner(
-                database,
-                before.user_id,
-                assignment.lesson_id,
-              );
-          }
+          if (lostPass) passLost += 1;
         } catch (error) {
           failed += 1;
           console.error(
