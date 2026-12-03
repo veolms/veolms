@@ -57,6 +57,18 @@ export function useChatRooms(enabled = true) {
   return useChatRoomsQuery<ChatRoomList>(enabled);
 }
 
+/**
+ * Pull to refresh on Chats: asks for the chat list again now. Resolves to
+ * false when that failed (the list on screen stays as it was).
+ */
+export function useRefreshChatRooms() {
+  const client = useQueryClient();
+  return useCallback(async () => {
+    await client.refetchQueries({ queryKey: chatKeys.rooms(), type: "active" });
+    return client.getQueryState(chatKeys.rooms())?.status !== "error";
+  }, [client]);
+}
+
 const unreadTotalOf = (rooms: ChatRoomList) => rooms.unreadTotal;
 
 /** How many chats' messages are unread; changes only when the count does. */
