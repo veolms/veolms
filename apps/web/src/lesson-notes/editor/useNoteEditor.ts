@@ -1,4 +1,5 @@
 import { useEditor, type Editor } from "@tiptap/react";
+import type { Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type {
   ImportNotionImageResponse,
@@ -95,6 +96,24 @@ function insertBlocks(editor: Editor, nodes: TiptapNode[], at: number | null) {
     ? chain.insertContent(nodes)
     : chain.insertContentAt(target, nodes)
   ).run();
+}
+
+/**
+ * Follows a position through every change made from now on, so what is put
+ * there after a wait (an upload) lands where it was meant to. Null stays
+ * null: the cursor at the time of inserting is used then.
+ */
+function followPosition(editor: Editor, at: number | null) {
+  let pos = at;
+  if (pos === null) return { now: () => null, stop: () => {} };
+  const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+    if (pos !== null) pos = transaction.mapping.map(pos);
+  };
+  editor.on("transaction", onTransaction);
+  return {
+    now: () => pos,
+    stop: () => editor.off("transaction", onTransaction),
+  };
 }
 
 export interface UseNoteEditorOptions {
@@ -257,6 +276,7 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
       setMessage(PASTE_RUNNING_MESSAGE);
       return;
     }
+    const place = followPosition(editor, at);
     void (async () => {
       // Read them all first, then put them in at once, in the order given.
       const pictures = await Promise.all(files.map(svgPictureNode));
@@ -273,8 +293,8 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
         "node" in picture ? [picture.node] : [],
       );
       if (!nodes.length) return;
-      insertBlocks(editor, nodes, at);
-    })();
+      insertBlocks(editor, nodes, place.now());
+    })().finally(place.stop);
   };
   handlers.current.pictureFiles = (files, at) => {
     const upload = options.uploadPicture;
@@ -286,6 +306,8 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
     const run = new AbortController();
     uploads.current.add(run);
     setMessage(UPLOADING_PICTURE_MESSAGE);
+    // A drop's spot moves with what is typed while the pictures upload.
+    const place = followPosition(editor, at);
     void (async () => {
       try {
         // Read or upload them all first, then put them in at once, in order.
@@ -322,8 +344,9 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
           setMessage(PASTE_RUNNING_MESSAGE);
           return;
         }
-        insertBlocks(editor, nodes, at);
+        insertBlocks(editor, nodes, place.now());
       } finally {
+        place.stop();
         uploads.current.delete(run);
       }
     })();
