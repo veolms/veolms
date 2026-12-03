@@ -129,7 +129,7 @@ export function AcademyRouteGuard({ children }: { children: ReactNode }) {
   // but admin) is shown the learner home, and was sent to the courses a
   // moment later when they lacked the dashboard's permission.
   const isDashboardPath =
-    path === "/" &&
+    (path === "/" || path === "/dashboard") &&
     access.isAuthenticated &&
     hasCourseAuthorRole(user?.roles) &&
     resolveWorkspaceRole(
