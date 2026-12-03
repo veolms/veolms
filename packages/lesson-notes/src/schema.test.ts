@@ -612,3 +612,15 @@ test("a quiz under a non-toggle heading is refused at its path", () => {
     [["blocks", 0, "children", 0]],
   );
 });
+
+test("a timeline event's when is saved without the spaces around it", () => {
+  const result = lessonNoteDocSchema.safeParse(
+    docWith(timeline([event(), event({ when: "   2009   " })])),
+  );
+  assert.equal(result.success, true);
+  const block = result.data?.blocks[0];
+  assert.equal(
+    block?.type === "timeline" ? block.events[1]?.when : null,
+    "2009",
+  );
+});

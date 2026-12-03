@@ -433,11 +433,12 @@ const timelinePictureSchema: z.ZodType<NoteTimelinePicture> = z
   ) as z.ZodType<NoteTimelinePicture>;
 
 const timelineEventSchema = z.strictObject({
+  // Saved without the spaces around it, as the editor sends it.
   when: z
     .string()
+    .trim()
     .refine(
-      (when) =>
-        when.trim().length >= 1 && when.trim().length <= NOTE_TIMELINE_WHEN_MAX,
+      (when) => when.length >= 1 && when.length <= NOTE_TIMELINE_WHEN_MAX,
       `A date or label is 1 to ${NOTE_TIMELINE_WHEN_MAX} characters`,
     ),
   icon: z.enum(TIMELINE_ICONS),
