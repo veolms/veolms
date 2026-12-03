@@ -111,6 +111,14 @@ export const otpSendResponseSchema = authMessageResponseSchema.extend({
         "How long the code just sent can be used, counted from this answer " +
         "(OTP_TTL_MINUTES on the server).",
     }),
+  channel: z
+    .enum(["email", "sms", "whatsapp"])
+    .optional()
+    .meta({
+      description:
+        "Where the code went: email, or a mobile number by SMS (India) or " +
+        "WhatsApp (other countries, and India when SMS fails).",
+    }),
 });
 
 export const loginResponseSchema = z.object({

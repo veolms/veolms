@@ -10,7 +10,6 @@ import {
   type AppServices,
   deactivatedAccountSignInEmail,
   otpVerificationEmail,
-  otpVerificationSms,
 } from "@veolms/services";
 import { config } from "../../../config.ts";
 import {
@@ -33,6 +32,14 @@ import {
   phoneNotRegistered,
   refusesPhoneSignInCode,
 } from "../shared/auth.utils.ts";
+import {
+  createWhatsAppService,
+  type CodeDeliveryStatus,
+} from "../../whatsapp/index.ts";
+import {
+  createPhoneCodeDelivery,
+  type PhoneCodeChannel,
+} from "./phone-code-delivery.ts";
 
 /** How far back a past sign-in makes a requester's network familiar. */
 const FAMILIAR_NETWORK_DAYS = 90;
@@ -53,26 +60,16 @@ export interface OtpRequester {
 /** E.164: "+", country code, subscriber number — 8 to 15 digits in total. */
 const E164_PHONE_PATTERN = /^\+[1-9]\d{7,14}$/u;
 
-/**
- * SMS costs money per message and some destinations are premium-rate, so a
- * phone destination must be a well-formed international number and, when
- * the operator configured an allow-list, belong to a served country.
- */
-function assertSmsDestinationAllowed(phoneNo: string): void {
+/** Where a code went: the email address, or a number by SMS or WhatsApp. */
+export type CodeChannel = "email" | PhoneCodeChannel;
+
+/** A phone destination must be a well-formed international number. */
+function assertPhoneNumberFormat(phoneNo: string): void {
   if (!E164_PHONE_PATTERN.test(phoneNo)) {
     throw new AppError(
       400,
       "INVALID_PHONE_NUMBER",
       "Enter a valid mobile number including its country code.",
-    );
-  }
-
-  const allowed = config.SMS_ALLOWED_COUNTRY_CODES;
-  if (allowed.length > 0 && !allowed.some((code) => phoneNo.startsWith(code))) {
-    throw new AppError(
-      400,
-      "PHONE_COUNTRY_NOT_SUPPORTED",
-      "Verification by SMS is not available for this country.",
     );
   }
 }
@@ -109,6 +106,36 @@ export function createOtpService({
   services,
   getAcademyBrand,
 }: OtpServiceOptions) {
+  const whatsappService = createWhatsAppService({ database, services });
+  // Phone codes go by SMS or WhatsApp depending on the number's country
+  // (phone-code-delivery.ts). A services container without WhatsApp (an
+  // older plugin's) keeps every code on SMS.
+  const phoneCodeDelivery = createPhoneCodeDelivery({
+    services,
+    whatsapp: services.whatsapp ? whatsappService : undefined,
+  });
+
+  /**
+   * Codes cost money per message and some SMS destinations are
+   * premium-rate, so a number must be well formed and have a channel the
+   * operator allows: SMS_ALLOWED_COUNTRY_CODES for SMS,
+   * WHATSAPP_BLOCKED_COUNTRY_CODES for WhatsApp. Returns the first channel.
+   */
+  function assertPhoneDestinationAllowed(phoneNo: string): PhoneCodeChannel {
+    assertPhoneNumberFormat(phoneNo);
+    const [channel] = phoneCodeDelivery.channelsFor(phoneNo);
+    if (!channel) {
+      throw new AppError(
+        400,
+        "PHONE_COUNTRY_NOT_SUPPORTED",
+        config.WHATSAPP_OTP_ENABLED
+          ? "Verification codes are not available for this country."
+          : "Verification by SMS is not available for this country.",
+      );
+    }
+    return channel;
+  }
+
   /**
    * Existing accounts get a login code; unknown identifiers get a signup
    * code. A deactivated account gets none: `null`.
@@ -283,7 +310,7 @@ export function createOtpService({
     identifierType: IdentifierType,
     requester: OtpRequester = {},
     options: { signInOnly?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<CodeChannel> {
     // A number is answered before anything is sent: no code goes to a
     // number its account never confirmed, and phone sign-in sends nothing
     // to a number without an account. Both get the same answer.
@@ -301,10 +328,13 @@ export function createOtpService({
     const purpose = await resolveOtpPurpose(identifier, identifierType);
     if (purpose === null) {
       await sendDeactivatedAccountNotice(identifier, identifierType, requester);
-      return;
+      // The same answer an active account's code would get.
+      return identifierType === "phone"
+        ? assertPhoneDestinationAllowed(identifier)
+        : "email";
     }
     const fixedCode = await resolveTestLoginCode(identifier, identifierType);
-    await sendOtpWithPurpose(
+    return await sendOtpWithPurpose(
       identifier,
       identifierType,
       purpose,
@@ -411,7 +441,7 @@ export function createOtpService({
     requester: OtpRequester,
     options: { countAgainstDestination?: boolean } = {},
   ): Promise<string> {
-    if (identifierType === "phone") assertSmsDestinationAllowed(destination);
+    if (identifierType === "phone") assertPhoneDestinationAllowed(destination);
 
     // The stand-in is per requester as well: two people asking about the
     // same number must not share a resend wait either.
@@ -462,8 +492,11 @@ export function createOtpService({
     purpose: OtpPurpose,
     requester: OtpRequester = {},
     fixedCode: string | null = null,
-  ): Promise<void> {
-    if (identifierType === "phone") assertSmsDestinationAllowed(identifier);
+  ): Promise<CodeChannel> {
+    const plannedChannel: CodeChannel =
+      identifierType === "phone"
+        ? assertPhoneDestinationAllowed(identifier)
+        : "email";
 
     // On a developer's machine every code is the fixed one (LOCAL_FIXED_OTP)
     // and, like a test account's, it is neither sent nor held to the limits.
@@ -518,47 +551,102 @@ export function createOtpService({
       });
     });
 
-    if (presetCode) return;
+    if (presetCode) return plannedChannel;
 
     const brand = await getAcademyBrand();
-    const delivery =
-      identifierType === "email"
-        ? await services.email.send(
-            identifier,
-            otpVerificationEmail({
-              code,
-              academyName: brand.name,
-              logoUrl: brand.logoUrl,
-              expiresInMinutes: config.OTP_TTL_MINUTES,
-            }),
-          )
-        : await services.sms.send(
-            identifier,
-            otpVerificationSms({
-              code,
-              academyName: brand.name,
-              expiresInMinutes: config.OTP_TTL_MINUTES,
-            }),
-          );
+    if (identifierType === "email") {
+      const delivery = await services.email.send(
+        identifier,
+        otpVerificationEmail({
+          code,
+          academyName: brand.name,
+          logoUrl: brand.logoUrl,
+          expiresInMinutes: config.OTP_TTL_MINUTES,
+        }),
+      );
+      // "logged" (console transport) counts as delivered so local dev keeps working.
+      if (delivery.status === "failed") {
+        await dropUndeliveredCode(otpId);
+      }
+      return "email";
+    }
 
-    // "logged" (console transport) counts as delivered so local dev keeps working.
+    const delivery = await phoneCodeDelivery.deliver(
+      {
+        phoneNo: identifier,
+        userId: requester.userId,
+        purpose,
+      },
+      {
+        code,
+        academyName: brand.name,
+        expiresInMinutes: config.OTP_TTL_MINUTES,
+      },
+    );
     if (delivery.status === "failed") {
-      // Drop the undelivered code so the user can retry without hitting the
-      // resend window or burning their daily quota.
-      await otpRepository.deleteOtp(database, otpId);
+      return await dropUndeliveredCode(otpId, delivery.whatsappError);
+    }
+    return delivery.channel;
+  }
+
+  /**
+   * Drops a code that never reached anyone, so the learner can retry
+   * without waiting out the resend window or spending the daily allowance,
+   * and says why when WhatsApp told us.
+   */
+  async function dropUndeliveredCode(
+    otpId: string,
+    whatsappError?: string,
+  ): Promise<never> {
+    await otpRepository.deleteOtp(database, otpId);
+    if (whatsappError === "NOT_ON_WHATSAPP") {
       throw new AppError(
-        503,
-        "OTP_DELIVERY_FAILED",
-        "We could not deliver a verification code. Please try again later.",
+        422,
+        "PHONE_NOT_ON_WHATSAPP",
+        "This number doesn't seem to use WhatsApp. Check the number, or use one that has WhatsApp.",
       );
     }
+    if (whatsappError === "INVALID_NUMBER") {
+      throw new AppError(
+        400,
+        "INVALID_PHONE_NUMBER",
+        "Enter a valid mobile number including its country code.",
+      );
+    }
+    throw new AppError(
+      503,
+      "OTP_DELIVERY_FAILED",
+      "We could not deliver a verification code. Please try again later.",
+    );
+  }
+
+  /**
+   * How the newest WhatsApp code this account asked for, to this number, is
+   * doing: so the dialog can say "this number doesn't seem to use WhatsApp"
+   * instead of leaving the learner waiting. Null when none was sent while a
+   * code would still be valid.
+   */
+  async function phoneCodeStatus(
+    userId: string,
+    phoneNo: string,
+  ): Promise<CodeDeliveryStatus | null> {
+    return await whatsappService.latestCodeStatus({
+      userId,
+      phoneNo,
+      withinMinutes: config.OTP_TTL_MINUTES,
+    });
   }
 
   async function sendPhoneVerificationOtp(
     phoneNo: string,
     requester: OtpRequester = {},
-  ): Promise<void> {
-    await sendOtpWithPurpose(phoneNo, "phone", "phone_verification", requester);
+  ): Promise<CodeChannel> {
+    return await sendOtpWithPurpose(
+      phoneNo,
+      "phone",
+      "phone_verification",
+      requester,
+    );
   }
 
   /**
@@ -570,8 +658,8 @@ export function createOtpService({
     identifier: string,
     identifierType: IdentifierType,
     requester: OtpRequester = {},
-  ): Promise<void> {
-    await sendOtpWithPurpose(
+  ): Promise<CodeChannel> {
+    return await sendOtpWithPurpose(
       identifier,
       identifierType,
       "contact_change",
@@ -590,8 +678,8 @@ export function createOtpService({
     identifier: string,
     identifierType: IdentifierType,
     requester: OtpRequester = {},
-  ): Promise<void> {
-    await sendOtpWithPurpose(
+  ): Promise<CodeChannel> {
+    return await sendOtpWithPurpose(
       identifier,
       identifierType,
       "active_sessions_verification",
@@ -789,6 +877,7 @@ export function createOtpService({
     sendEmailVerificationOtp,
     sendActiveSessionsVerificationOtp,
     sendContactChangeOtp,
+    phoneCodeStatus,
     recordRefusedSend,
     assertOtpMatches,
     verifyAndConsumeOtp,

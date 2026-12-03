@@ -2,6 +2,8 @@ import {
   authMessageResponseSchema,
   emailVerificationSendRequestSchema,
   emailVerificationVerifyRequestSchema,
+  phoneCodeStatusQuerySchema,
+  phoneCodeStatusResponseSchema,
   phoneVerificationSendRequestSchema,
   phoneVerificationVerifyRequestSchema,
   otpSendRequestSchema,
@@ -50,6 +52,9 @@ const otpRoutes: RoutePlugin = async (app, options) => {
           404: errorResponse(
             "The phone number is not an account's confirmed number (PHONE_NOT_REGISTERED).",
           ),
+          422: errorResponse(
+            "The number does not use WhatsApp (PHONE_NOT_ON_WHATSAPP).",
+          ),
           429: errorResponse("Rate limit exceeded."),
           503: errorResponse("Verification code could not be delivered."),
         },
@@ -85,6 +90,9 @@ const otpRoutes: RoutePlugin = async (app, options) => {
           400: errorResponse("Validation error or missing parameters."),
           404: errorResponse("User account was not found."),
           409: errorResponse("Phone number is already in use."),
+          422: errorResponse(
+            "The number does not use WhatsApp (PHONE_NOT_ON_WHATSAPP).",
+          ),
           429: errorResponse("Rate limit exceeded."),
           503: errorResponse("Verification code could not be delivered."),
         },
@@ -92,6 +100,37 @@ const otpRoutes: RoutePlugin = async (app, options) => {
       preHandler: context.mfaVerified,
     },
     controller.sendPhoneVerification,
+  );
+
+  app.get(
+    "/auth/me/phone/otp/status",
+    {
+      // The dialog asks every few seconds while it waits for a WhatsApp code.
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: "1 minute",
+        },
+      },
+      schema: {
+        operationId: "getPhoneCodeStatus",
+        tags: ["Auth"],
+        summary: "Delivery status of the last WhatsApp code",
+        description:
+          "How the newest WhatsApp verification code sent to this number for the signed-in account is doing (none, pending, sent, delivered, read, failed), so the page can say when the number does not use WhatsApp.",
+        querystring: phoneCodeStatusQuerySchema,
+        response: {
+          200: jsonResponse(
+            "Delivery status of the last WhatsApp code.",
+            phoneCodeStatusResponseSchema,
+          ),
+          400: errorResponse("Validation error or missing parameters."),
+          429: errorResponse("Rate limit exceeded."),
+        },
+      },
+      preHandler: context.mfaVerified,
+    },
+    controller.phoneCodeStatus,
   );
 
   app.post(

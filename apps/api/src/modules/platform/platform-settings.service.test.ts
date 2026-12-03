@@ -7,10 +7,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely, RawBuilder } from "kysely";
 
 import { config } from "../../config.ts";
-import {
-  createPlatformSettingsService,
-  PHONE_VERIFICATION_NEW_ACCOUNTS_FROM,
-} from "./platform-settings.service.ts";
+import { createPlatformSettingsService } from "./platform-settings.service.ts";
 
 /**
  * Stands in for the database the repository talks to: the single settings
@@ -242,55 +239,36 @@ await test("only a change to a security setting drops the cached sign-in answers
   assert.equal(dropped, 1);
 });
 
-/** The settings row, and one account opened at `createdAt` (if any). */
-function fakeDatabaseWithAccount(
-  requireVerifiedPhoneForEnrollment: boolean,
-  createdAt: Date | null,
-) {
+/** The settings row, with the academy's phone rule on or off. */
+function fakeDatabaseWithPhoneRule(requireVerifiedPhoneForEnrollment: boolean) {
   clearAllCaches();
   const settings = { security: { requireVerifiedPhoneForEnrollment } };
   return {
-    selectFrom: (table: string) => ({
+    selectFrom: () => ({
       select: () => ({
         where: () => ({
-          executeTakeFirst: async () =>
-            table === "users"
-              ? createdAt
-                ? { created_at: createdAt }
-                : undefined
-              : { settings, updated_at: new Date("2026-10-01T00:00:00Z") },
+          executeTakeFirst: async () => ({
+            settings,
+            updated_at: new Date("2026-10-01T00:00:00Z"),
+          }),
         }),
       }),
     }),
   } as unknown as Kysely<Database>;
 }
 
-await test("only accounts opened since the phone rule began are asked for a verified number", async () => {
-  const before = new Date(PHONE_VERIFICATION_NEW_ACCOUNTS_FROM.getTime() - 1);
-  const since = PHONE_VERIFICATION_NEW_ACCOUNTS_FROM;
-
-  const existing = createPlatformSettingsService({
-    database: fakeDatabaseWithAccount(true, before),
+await test("with the phone rule on, every account is asked for a verified number, old or new", async () => {
+  const service = createPlatformSettingsService({
+    database: fakeDatabaseWithPhoneRule(true),
   });
-  assert.equal(await existing.requiresVerifiedPhoneForEnrollment("u1"), false);
-
-  const fresh = createPlatformSettingsService({
-    database: fakeDatabaseWithAccount(true, since),
-  });
-  assert.equal(await fresh.requiresVerifiedPhoneForEnrollment("u1"), true);
-
-  // The academy-wide answer, with no learner, is the setting itself.
-  assert.equal(await existing.requiresVerifiedPhoneForEnrollment(), true);
+  assert.equal(await service.requiresVerifiedPhoneForEnrollment(), true);
 });
 
 await test("with the phone rule off, no account is asked", async () => {
   const service = createPlatformSettingsService({
-    database: fakeDatabaseWithAccount(
-      false,
-      new Date(PHONE_VERIFICATION_NEW_ACCOUNTS_FROM.getTime() + 1),
-    ),
+    database: fakeDatabaseWithPhoneRule(false),
   });
-  assert.equal(await service.requiresVerifiedPhoneForEnrollment("u1"), false);
+  assert.equal(await service.requiresVerifiedPhoneForEnrollment(), false);
 });
 
 await test("a student device limit: 3 until set, null for no limit, and a stray value falls back to 3", async () => {

@@ -658,7 +658,7 @@ export function createAuthService({
     userId: string,
     phoneNo: string,
     requesterIp?: string | null,
-  ): Promise<void> {
+  ): Promise<"sms" | "whatsapp" | "email"> {
     // Same canonical form login and registration use, so a number verified
     // from the profile can be used to sign in afterwards.
     const normalizedPhoneNo = normalizePhoneIdentifier(phoneNo);
@@ -712,10 +712,19 @@ export function createAuthService({
       );
     }
 
-    await otpService.sendPhoneVerificationOtp(normalizedPhoneNo, {
+    return await otpService.sendPhoneVerificationOtp(normalizedPhoneNo, {
       userId,
       ip: requesterIp,
     });
+  }
+
+  /** How the newest WhatsApp code to this number (for this account) is doing. */
+  async function phoneCodeStatus(userId: string, phoneNo: string) {
+    if (!otpService) return null;
+    return await otpService.phoneCodeStatus(
+      userId,
+      normalizePhoneIdentifier(phoneNo),
+    );
   }
 
   async function sendEmailVerificationOtp(
@@ -1881,6 +1890,7 @@ export function createAuthService({
     selectAvatar,
     deleteUploadedAvatars,
     sendPhoneVerificationOtp,
+    phoneCodeStatus,
     verifyPhoneNumber,
     sendEmailVerificationOtp,
     verifyEmail,

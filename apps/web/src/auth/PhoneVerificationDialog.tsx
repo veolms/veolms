@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../icons/Icon";
 import {
+  usePhoneCodeStatus,
   useSendPhoneVerificationOtp,
   useVerifyPhoneNumber,
 } from "../services/auth";
@@ -24,7 +25,14 @@ import {
 
 type Step =
   | { kind: "number" }
-  | { kind: "code"; phoneNo: string; sentAt: number; sendCount: number };
+  | {
+      kind: "code";
+      phoneNo: string;
+      sentAt: number;
+      sendCount: number;
+      /** How the code went: SMS (India) or WhatsApp; unknown until sent. */
+      channel?: "sms" | "whatsapp" | undefined;
+    };
 
 const SENT_CODE_SCOPE = "phone-verification";
 const ALREADY_SENT_NOTICE = "We sent you a code a moment ago — enter it below.";
@@ -35,6 +43,13 @@ function formatFullNumber(phoneNo: string): string {
   return country
     ? `${country.dialCode} ${formatNationalPhoneNumber(phoneNo, country)}`
     : phoneNo;
+}
+
+/** "on WhatsApp " / "by SMS " in "We sent a 6-digit code … to". */
+function channelWords(channel: "sms" | "whatsapp" | undefined): string {
+  if (channel === "whatsapp") return "on WhatsApp ";
+  if (channel === "sms") return "by SMS ";
+  return "";
 }
 
 function readMessage(error: unknown, fallback: string): string {
@@ -89,6 +104,21 @@ export default function PhoneVerificationDialog({
   const sendCode = useSendPhoneVerificationOtp();
   const verifyNumber = useVerifyPhoneNumber();
 
+  // A WhatsApp code can be refused after it was sent (the number has no
+  // WhatsApp): asked for a short while so the learner isn't left waiting.
+  const watchingWhatsApp = step.kind === "code" && step.channel === "whatsapp";
+  const codeStatus = usePhoneCodeStatus(
+    step.kind === "code" ? step.phoneNo : "",
+    step.kind === "code" ? step.sentAt : 0,
+    watchingWhatsApp,
+  );
+  const whatsappProblem =
+    watchingWhatsApp && codeStatus.data?.status === "failed"
+      ? codeStatus.data.failure === "not_on_whatsapp"
+        ? "This number doesn't seem to use WhatsApp. Use a number that has WhatsApp."
+        : "WhatsApp couldn't deliver the code. Resend it, or use a different number."
+      : null;
+
   // A code this tab already had sent to the number, still good: the code
   // step again, with that code, as the sign-in card does.
   const showSentCode = (phoneNo: string) => {
@@ -118,7 +148,16 @@ export default function PhoneVerificationDialog({
       rememberCodeSent(identifier, sent.codeExpiresInSeconds, SENT_CODE_SCOPE);
       setCode("");
       setNotice(null);
-      setStep({ kind: "code", phoneNo, sentAt: Date.now(), sendCount });
+      setStep({
+        kind: "code",
+        phoneNo,
+        sentAt: Date.now(),
+        sendCount,
+        channel:
+          sent.channel === "sms" || sent.channel === "whatsapp"
+            ? sent.channel
+            : undefined,
+      });
     } catch (error) {
       // Refused as too soon after a code this tab had sent there (the
       // dialog was closed and opened again): that code is the one to enter.
@@ -205,8 +244,8 @@ export default function PhoneVerificationDialog({
                 title="Add your mobile number"
                 subtitle={
                   purpose === "pay"
-                    ? "Verify it once before your first purchase. We'll text you a 6-digit code."
-                    : "Verify it once before you enroll. We'll text you a 6-digit code."
+                    ? "Verify it once before your first purchase. We'll send you a 6-digit code."
+                    : "Verify it once before you enroll. We'll send you a 6-digit code."
                 }
               />
             </div>
@@ -228,7 +267,7 @@ export default function PhoneVerificationDialog({
         ) : (
           <OtpForm
             code={code}
-            errorMessage={codeError}
+            errorMessage={codeError ?? whatsappProblem}
             failure={null}
             identifier={{ method: "mobile", phoneNo: step.phoneNo }}
             notice={notice}
@@ -245,7 +284,7 @@ export default function PhoneVerificationDialog({
                 <>
                   {notice
                     ? "We already sent a code to "
-                    : "We sent a 6-digit code to "}
+                    : `We sent a 6-digit code ${channelWords(step.channel)}to `}
                   <span className="font-semibold text-(--text)">
                     {formatFullNumber(step.phoneNo)}
                   </span>

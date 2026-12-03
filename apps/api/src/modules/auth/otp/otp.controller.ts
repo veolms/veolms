@@ -2,6 +2,8 @@ import type {
   EmailVerificationVerifyRequest,
   OtpSendRequest,
   OtpSendResponse,
+  PhoneCodeStatusQuery,
+  PhoneCodeStatusResponse,
   PhoneVerificationSendRequest,
   PhoneVerificationVerifyRequest,
 } from "@veolms/contracts";
@@ -18,7 +20,7 @@ export function createOtpController(context: AuthContext) {
     request: FastifyRequest<{ Body: OtpSendRequest }>,
   ): Promise<OtpSendResponse> {
     const { identifier, identifierType } = resolveIdentifier(request.body);
-    await otpService.sendOtp(
+    const channel = await otpService.sendOtp(
       identifier,
       identifierType,
       { ip: request.ip },
@@ -30,13 +32,14 @@ export function createOtpController(context: AuthContext) {
     return {
       message: "Verification OTP sent successfully.",
       codeExpiresInSeconds: config.OTP_TTL_MINUTES * 60,
+      channel,
     };
   }
 
   async function sendPhoneVerification(
     request: FastifyRequest<{ Body: PhoneVerificationSendRequest }>,
   ): Promise<OtpSendResponse> {
-    await authService.sendPhoneVerificationOtp(
+    const channel = await authService.sendPhoneVerificationOtp(
       request.user!.id,
       request.body.phoneNo,
       request.ip,
@@ -44,6 +47,30 @@ export function createOtpController(context: AuthContext) {
     return {
       message: "Mobile verification OTP sent successfully.",
       codeExpiresInSeconds: config.OTP_TTL_MINUTES * 60,
+      channel,
+    };
+  }
+
+  async function phoneCodeStatus(
+    request: FastifyRequest<{ Querystring: PhoneCodeStatusQuery }>,
+  ): Promise<PhoneCodeStatusResponse> {
+    const latest = await authService.phoneCodeStatus(
+      request.user!.id,
+      request.query.phoneNo,
+    );
+    if (!latest) return { status: "none", failure: null };
+    const status =
+      latest.status === "accepted" || latest.status === "received"
+        ? "pending"
+        : latest.status;
+    return {
+      status,
+      failure:
+        status !== "failed"
+          ? null
+          : latest.errorCode === "NOT_ON_WHATSAPP"
+            ? "not_on_whatsapp"
+            : "other",
     };
   }
 
@@ -75,6 +102,7 @@ export function createOtpController(context: AuthContext) {
   return {
     send,
     sendPhoneVerification,
+    phoneCodeStatus,
     verifyPhoneNumber,
     sendEmailVerification,
     verifyEmail,
