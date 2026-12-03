@@ -372,3 +372,30 @@ test("toDoc gives an idea without an id one from its question, and an empty ques
   assert.notEqual(ids[1], ids[0]);
   assert.equal(lessonNoteDocSchema.safeParse(doc).success, true);
 });
+
+test("toDoc names an idea without an id from its whole question, unique among heading and idea ids, and changes no id already there", () => {
+  const json: TiptapNode = {
+    type: "doc",
+    content: [
+      ideaNode(null, "What is a server?", [p("It answers.")]),
+      ideaNode("w", "Why servers?", [p("Kept.")]),
+      {
+        type: "heading",
+        attrs: { level: 2, id: "what-is-a-server" },
+        content: [{ type: "text", text: "Later heading" }],
+      },
+      ideaNode("section-3", "Old idea", [p("Kept too.")]),
+    ],
+  };
+  const doc = toDoc(json);
+  const ids = doc.blocks.map((block) =>
+    block.type === "idea" || block.type === "heading" ? block.id : null,
+  );
+  assert.deepEqual(ids, [
+    "what-is-a-server-2",
+    "w",
+    "what-is-a-server",
+    "section-3",
+  ]);
+  assert.equal(lessonNoteDocSchema.safeParse(doc).success, true);
+});

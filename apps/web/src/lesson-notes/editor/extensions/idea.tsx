@@ -214,8 +214,7 @@ export const NoteIdea = Node.create({
           const { selection } = state;
           const { $from } = selection;
           const { schema } = state;
-          // No id yet: it is made from the question's words once they are
-          // typed (the `noteHeadingIds` plugin), or on save.
+          // No id yet: it is made on save from the whole question.
           const idea = schema.nodes[N.idea]!.create({ id: null }, [
             schema.nodes[N.ideaQuestion]!.create(),
             schema.nodes[N.paragraph]!.create(),

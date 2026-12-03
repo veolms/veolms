@@ -159,10 +159,12 @@ export const NoteBlockAttributes = Extension.create({
   addProseMirrorPlugins() {
     return [
       // Every heading gets its link id once, from its words, as soon as it
-      // has words; renaming it later keeps the id. An idea is named the same
-      // way, by its question's words: ideas and headings share one id space.
-      // A heading or idea copied inside the note brings its id along: the
-      // one that had the id keeps it and the copy gets a new one.
+      // has words; renaming it later keeps the id. An idea is not named
+      // here: each key is a change of its own, so its question would be
+      // named by its first letter. An idea without an id is named on save,
+      // from its whole question (`toDoc`). Ideas and headings share one id
+      // space. A heading or idea copied inside the note brings its id
+      // along: the one that had the id keeps it and the copy gets a new one.
       new Plugin({
         key: new PluginKey("noteHeadingIds"),
         appendTransaction(transactions, oldState, newState) {
@@ -221,8 +223,18 @@ export const NoteBlockAttributes = Extension.create({
               }
               id = null;
             }
-            // A new heading or idea with no words yet waits for its words.
-            if (!words && !anchor.id) continue;
+            const isIdea = anchor.node.type.name === N.idea;
+            // A new idea waits for the save; a new heading with no words
+            // yet waits for its words.
+            if (!anchor.id && (isIdea || !words)) continue;
+            if (isIdea && !words) {
+              // A copied idea with no question yet: named on save.
+              tr.setNodeMarkup(anchor.pos, undefined, {
+                ...anchor.node.attrs,
+                id: null,
+              });
+              continue;
+            }
             const fresh = newHeadingId(words, taken);
             taken.add(fresh);
             tr.setNodeMarkup(anchor.pos, undefined, {
