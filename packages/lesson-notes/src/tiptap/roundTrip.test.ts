@@ -321,3 +321,36 @@ test("tiptap round trip keeps ideas and timelines", () => {
   assert.deepEqual(back, doc);
   assert.equal(lessonNoteDocSchema.safeParse(back).success, true);
 });
+
+const ideaNode = (
+  id: string | null,
+  question: string,
+  rest: TiptapNode[],
+): TiptapNode => ({
+  type: "noteIdea",
+  attrs: { id },
+  content: [
+    {
+      type: "noteIdeaQuestion",
+      ...(question ? { content: [{ type: "text", text: question }] } : {}),
+    },
+    ...rest,
+  ],
+});
+
+test("toDoc drops a Go deeper fold that holds only a blank line", () => {
+  const json: TiptapNode = {
+    type: "doc",
+    content: [
+      ideaNode("what-is-a-server", "What is a server?", [
+        p("It answers."),
+        { type: "noteIdeaDeeper", content: [{ type: "paragraph" }] },
+      ]),
+    ],
+  };
+  const doc = toDoc(json);
+  const idea = doc.blocks[0];
+  assert.equal(idea?.type, "idea");
+  assert.equal(idea?.type === "idea" && "deeper" in idea, false);
+  assert.equal(lessonNoteDocSchema.safeParse(doc).success, true);
+});

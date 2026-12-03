@@ -400,13 +400,15 @@ class Converter {
     const fold = parts.at(-1)?.type === N.ideaDeeper ? parts.pop() : undefined;
     const content = this.inline(question?.content);
     const id = this.headingId(node, content);
-    const deeper = fold ? this.blocks(fold.content ?? []) : [];
+    // A fold left as one blank line is no fold: learners would open it to
+    // find nothing.
+    const deeper = fold ? this.blocks(bodyBlocks(fold.content ?? [])) : [];
     return {
       type: "idea",
       id,
       question: content,
       children: this.blocks(parts),
-      ...(fold ? { deeper } : {}),
+      ...(deeper.length ? { deeper } : {}),
     };
   }
 
