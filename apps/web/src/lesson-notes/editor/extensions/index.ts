@@ -43,6 +43,7 @@ import {
   NoteCode,
   NoteTextColor,
 } from "./marks";
+import { NoteTimeline, NoteTimelineEvent } from "./timeline";
 import { Toggle, ToggleSummary } from "./toggle";
 
 const LIST_SPACING = "flex flex-col gap-1";
@@ -52,7 +53,7 @@ const LIST_ITEM_CLASS = "pl-1 [&>*+*]:mt-1";
 /**
  * Everything the notes editor can hold: one extension per block and mark
  * of the note format, drawn with the reader's classes. Quiz and lab blocks
- * and ideas (`linkBlocks`) are for a lesson's own notes only: personal notes
+ * ideas and timelines (`linkBlocks`) are for a lesson's own notes only: personal notes
  * refuse them. Ideas sit only at the top, so there the document itself holds
  * `(block | noteIdea)+`.
  */
@@ -135,6 +136,8 @@ export function noteEditorExtensions(
           NoteIdea,
           NoteIdeaQuestion,
           NoteIdeaDeeper,
+          NoteTimeline,
+          NoteTimelineEvent,
         ]
       : []),
   ];

@@ -2,6 +2,7 @@ import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/Arro
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { CaretCircleDoubleDownIcon as CaretCircleDoubleDown } from "@phosphor-icons/react/CaretCircleDoubleDown";
 import { CaretCircleRightIcon as CaretCircleRight } from "@phosphor-icons/react/CaretCircleRight";
+import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-icons/react/ClockCounterClockwise";
 import { CodeIcon as Code } from "@phosphor-icons/react/Code";
 import { CodeBlockIcon as CodeBlock } from "@phosphor-icons/react/CodeBlock";
 import { ColumnsIcon as Columns } from "@phosphor-icons/react/Columns";
@@ -101,7 +102,7 @@ function ColumnsTool({ editor }: { editor: Editor }) {
 
 /**
  * The "One idea" group, for a lesson's own notes: an idea (or turn the
- * heading at the cursor into one), its Go deeper fold, a picture, and the
+ * heading at the cursor into one), its Go deeper fold, a timeline, a picture, and the
  * quiz and lab blocks.
  */
 function OneIdeaTools({
@@ -122,6 +123,7 @@ function OneIdeaTools({
     selector: ({ editor: current }) => ({
       spot: ideaToolSpot(current.state),
       canDeeper: canAddIdeaDeeper(current.state),
+      canTimeline: current.can().insertTimeline(),
     }),
   });
   const chain = () => editor.chain().focus();
@@ -157,6 +159,13 @@ function OneIdeaTools({
         onClick={() => chain().addIdeaDeeper().run()}
       >
         <CaretCircleDoubleDown size={17} />
+      </NotesToolButton>
+      <NotesToolButton
+        label="Timeline"
+        disabled={!state.canTimeline}
+        onClick={() => chain().insertTimeline().run()}
+      >
+        <ClockCounterClockwise size={17} />
       </NotesToolButton>
       <NotesToolButton label="Picture" onClick={onChoosePicture}>
         <ImageSquare size={17} />

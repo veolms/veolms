@@ -14,7 +14,11 @@ import {
   usePublishLessonNote,
   useSaveLessonNoteDraft,
 } from "../../services/lesson-notes";
-import { checkNotesBeforeSave, notesErrorMessage } from "./noteSaveErrors";
+import {
+  checkNotesBeforeSave,
+  checkTimelinesBeforeSave,
+  notesErrorMessage,
+} from "./noteSaveErrors";
 
 /** A change the editor makes itself (heading ids): not an edit by the owner. */
 export const INTERNAL_CHANGE = "lessonNotesInternal";
@@ -142,6 +146,11 @@ export function useNotesSaving({
   const saveNow =
     useCallback(async (): Promise<LessonNoteDraftResponse | null> => {
       if (!editor || editor.isDestroyed) return null;
+      const undated = checkTimelinesBeforeSave(editor.getJSON() as TiptapNode);
+      if (undated) {
+        setProblem(undated);
+        return null;
+      }
       const { doc, changes } = currentNoteWithChanges(editor);
       const check = checkNotesBeforeSave(doc);
       if (check) {

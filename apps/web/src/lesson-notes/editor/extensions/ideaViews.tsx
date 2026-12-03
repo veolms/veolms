@@ -30,6 +30,8 @@ import { EDITOR_BODY_CLASS } from "./editorClasses";
 type ChoosePicture = (onPicked: (picture: NoteTimelinePicture) => void) => void;
 const IdeaPictureContext = createContext<ChoosePicture | null>(null);
 export const IdeaPictureProvider = IdeaPictureContext.Provider;
+/** The picture chooser, or null where pictures cannot be added by hand. */
+export const useChoosePicture = () => useContext(IdeaPictureContext);
 
 /** Blocks that already show something to look at, first in an idea. */
 const VISUAL_FIRST = new Set<string>([

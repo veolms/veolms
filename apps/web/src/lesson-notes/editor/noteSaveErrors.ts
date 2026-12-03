@@ -8,11 +8,30 @@ import {
   noteByteSize,
   noteDocDepth,
   noteLinkRefs,
+  TIPTAP_NODE as N,
+  type TiptapNode,
 } from "@veolms/lesson-notes";
 import { getApiError } from "../../lib/api-error";
 import { noteLinkProblemReason } from "./noteLinkProblems";
 
 const TOO_LARGE = `These notes are too large to save (the limit is ${LESSON_NOTE_MAX_BYTES / 1_000_000} MB). Take out some pictures or split the notes over two lessons.`;
+
+const UNDATED_EVENT =
+  "A timeline event has no date or label yet. Fill in the box beside the icon of each event.";
+
+/**
+ * Checked on the editor's own content, before it becomes a note: a
+ * timeline with an empty "when" would otherwise be turned into plain text
+ * on save. Null when every event has one.
+ */
+export function checkTimelinesBeforeSave(
+  editorJson: TiptapNode,
+): string | null {
+  const undated = (node: TiptapNode): boolean =>
+    (node.type === N.timelineEvent && !String(node.attrs?.when ?? "").trim()) ||
+    Boolean(node.content?.some(undated));
+  return undated(editorJson) ? UNDATED_EVENT : null;
+}
 
 /**
  * The same checks the server makes, before the notes are sent, so a
