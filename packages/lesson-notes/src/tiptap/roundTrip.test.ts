@@ -272,3 +272,52 @@ test("tiptap round trip keeps quiz and lab blocks", () => {
   assert.deepEqual(back, doc);
   assert.equal(lessonNoteDocSchema.safeParse(back).success, true);
 });
+
+test("tiptap round trip keeps ideas and timelines", () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+  const doc: LessonNoteDoc = {
+    schemaVersion: 1,
+    blocks: [
+      {
+        type: "idea",
+        id: "what-is-a-server",
+        question: [{ type: "text", text: "What is a server?" }],
+        children: [p("A computer that answers.")],
+        deeper: [p("More detail."), p("Even more.")],
+      },
+      {
+        type: "idea",
+        id: "what-is-a-client",
+        question: [{ type: "text", text: "What is a client?" }],
+        children: [p("It asks.")],
+      },
+      {
+        type: "timeline",
+        events: [
+          {
+            when: "2009",
+            icon: "start",
+            picture: { svg, alt: "A diagram" },
+            content: [{ type: "text", text: "Node.js is born" }],
+          },
+          {
+            when: "May 2015",
+            icon: "merge",
+            picture: {
+              mediaId: "6f1c2a0e-3b4d-4c5e-9f60-718293a4b5c6",
+              alt: "",
+            },
+            content: [
+              { type: "text", text: "Two ", marks: [{ type: "bold" }] },
+              { type: "text", text: "projects join" },
+            ],
+          },
+          { when: "2018", icon: "milestone", content: [] },
+        ],
+      },
+    ],
+  };
+  const back = toDoc(JSON.parse(JSON.stringify(fromDoc(doc))) as TiptapNode);
+  assert.deepEqual(back, doc);
+  assert.equal(lessonNoteDocSchema.safeParse(back).success, true);
+});

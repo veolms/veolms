@@ -4,6 +4,7 @@ import {
   NOTE_COLORS,
   NOTE_EMBED_PROVIDERS,
   NOTE_GAPS,
+  TIMELINE_ICONS,
   noteBlockSchema,
   noteHeadingIdSchema,
   type LessonNoteDoc,
@@ -19,6 +20,9 @@ import {
   type NoteListItem,
   type NoteMark,
   type NoteTableRow,
+  type NoteTimelineEvent,
+  type NoteTimelinePicture,
+  type TimelineIcon,
 } from "@veolms/contracts";
 import { inlineText, newHeadingId } from "../doc.ts";
 import { columnWidths } from "../notion/fromNotionBlocks.ts";
@@ -227,6 +231,15 @@ function shallow(block: NoteBlock): NoteBlock {
         ...block,
         columns: block.columns.map((column) => ({ ...column, children: [] })),
       };
+    case "idea": {
+      // An idea must hold a block; stand one in for the real children.
+      const stand: NoteBlock[] = [{ type: "paragraph", content: [] }];
+      return {
+        ...block,
+        children: stand,
+        ...(block.deeper ? { deeper: stand } : {}),
+      };
+    }
     default:
       return block;
   }
@@ -268,6 +281,16 @@ function fallback(block: NoteBlock): NoteBlock[] {
       );
     case "columns":
       return block.columns.flatMap((column) => column.children);
+    case "idea":
+      return [
+        ...textParagraph(plain(block.question)),
+        ...block.children,
+        ...(block.deeper ?? []),
+      ];
+    case "timeline":
+      return block.events.flatMap((event) =>
+        textParagraph(`${event.when}: ${plain(event.content)}`),
+      );
     case "image":
       return textParagraph(block.alt);
     case "embed":
@@ -289,6 +312,8 @@ const CHANGE_WORDS: Partial<Record<NoteBlock["type"], string>> = {
   code: "a code block longer than 200,000 characters",
   table: "a table too large for notes",
   columns: "more than 5 columns",
+  idea: "an idea notes cannot hold",
+  timeline: "a timeline that is not 2 to 12 events with a date or label",
 };
 
 /** A heading, list or other block's own text and the blocks after it. */
@@ -305,6 +330,18 @@ function leadAndRest(
   return { content: [], rest: first ? [first, ...rest] : [] };
 }
 
+/** A timeline picture the note keeps: one source and an alt text, or none. */
+function timelinePicture(value: unknown): NoteTimelinePicture | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { mediaId, svg, alt } = value as Record<string, unknown>;
+  const text = typeof alt === "string" ? alt.slice(0, 500) : "";
+  if (typeof mediaId === "string" && mediaId && !svg) {
+    return { mediaId, alt: text };
+  }
+  if (typeof svg === "string" && svg && !mediaId) return { svg, alt: text };
+  return null;
+}
+
 class Converter {
   /** Heading ids already in the document; their first heading keeps them. */
   private readonly taken = new Set<string>();
@@ -314,7 +351,7 @@ class Converter {
 
   constructor(root: TiptapNode) {
     const visit = (node: TiptapNode) => {
-      if (node.type === N.heading) {
+      if (node.type === N.heading || node.type === N.idea) {
         const id = attr(node, "id");
         if (typeof id === "string" && noteHeadingIdSchema.safeParse(id).success)
           this.taken.add(id);
@@ -353,6 +390,45 @@ class Converter {
       toggle: false,
       content,
       ...(color ? { color } : {}),
+    };
+  }
+
+  private idea(node: TiptapNode): NoteBlock {
+    const parts = [...(node.content ?? [])];
+    const question =
+      parts[0]?.type === N.ideaQuestion ? parts.shift()! : undefined;
+    const fold = parts.at(-1)?.type === N.ideaDeeper ? parts.pop() : undefined;
+    const content = this.inline(question?.content);
+    const id = this.headingId(node, content);
+    const deeper = fold ? this.blocks(fold.content ?? []) : [];
+    return {
+      type: "idea",
+      id,
+      question: content,
+      children: this.blocks(parts),
+      ...(fold ? { deeper } : {}),
+    };
+  }
+
+  private timeline(node: TiptapNode): NoteBlock {
+    return {
+      type: "timeline",
+      events: (node.content ?? [])
+        .filter((event) => event.type === N.timelineEvent)
+        .map((event) => this.timelineEvent(event)),
+    };
+  }
+
+  private timelineEvent(node: TiptapNode): NoteTimelineEvent {
+    const icon = attr(node, "icon");
+    const picture = timelinePicture(attr(node, "picture"));
+    return {
+      when: stringAttr(node, "when").trim(),
+      icon: (TIMELINE_ICONS as readonly unknown[]).includes(icon)
+        ? (icon as TimelineIcon)
+        : "milestone",
+      ...(picture ? { picture } : {}),
+      content: this.inline(node.content),
     };
   }
 
@@ -617,6 +693,10 @@ class Converter {
         return [
           { type: "lab", assignmentId: stringAttr(node, "assignmentId") },
         ];
+      case N.idea:
+        return [this.idea(node)];
+      case N.timeline:
+        return [this.timeline(node)];
       default: {
         // Something the note has no block for (from a paste the editor let
         // through): its own line of text becomes a paragraph; blocks nested

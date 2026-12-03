@@ -443,3 +443,172 @@ test("a fourth quiz block or a fourth lab block is refused", () => {
     ).success,
   );
 });
+
+const idea = (fields: Record<string, unknown> = {}) => ({
+  type: "idea",
+  id: "what-is-a-server",
+  question: [{ type: "text", text: "What is a server?" }],
+  children: [para("A computer that answers.")],
+  ...fields,
+});
+const issuesOf = (doc: unknown) => {
+  const result = lessonNoteDocSchema.safeParse(doc);
+  return result.success ? [] : result.error.issues;
+};
+
+test("an idea with a question, blocks and a Go deeper fold passes at the top level", () => {
+  const result = lessonNoteDocSchema.safeParse(
+    docWith(idea({ deeper: [para("More.")] })),
+  );
+  assert.equal(result.success, true, JSON.stringify(result.error?.issues));
+});
+
+test("an idea without deeper passes; an idea with empty children or an empty deeper is refused", () => {
+  assert.ok(lessonNoteDocSchema.safeParse(docWith(idea())).success);
+  assert.equal(
+    lessonNoteDocSchema.safeParse(docWith(idea({ children: [] }))).success,
+    false,
+  );
+  assert.equal(
+    lessonNoteDocSchema.safeParse(docWith(idea({ deeper: [] }))).success,
+    false,
+  );
+});
+
+test("an idea inside a toggle, a column, a toggle heading or another idea is refused at its path", () => {
+  const message = "An idea can only sit at the top of the note";
+  const inner = idea({ id: "inner" });
+  const toggle = issuesOf(
+    docWith({ type: "toggle", summary: [], open: false, children: [inner] }),
+  );
+  assert.deepEqual(
+    toggle.map((issue) => [issue.path, issue.message]),
+    [[["blocks", 0, "children", 0], message]],
+  );
+  const column = issuesOf(
+    docWith({
+      type: "columns",
+      widths: [0.5, 0.5],
+      gap: 8,
+      stackOrder: "normal",
+      columns: [
+        { type: "column", children: [inner] },
+        { type: "column", children: [] },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    column.map((issue) => issue.path),
+    [["blocks", 0, "columns", 0, "children", 0]],
+  );
+  const heading = issuesOf(
+    docWith({
+      type: "heading",
+      level: 2,
+      id: "h",
+      toggle: true,
+      content: [],
+      children: [inner],
+    }),
+  );
+  assert.deepEqual(
+    heading.map((issue) => issue.path),
+    [["blocks", 0, "children", 0]],
+  );
+  const nested = issuesOf(docWith(idea({ children: [inner] })));
+  assert.deepEqual(
+    nested.map((issue) => [issue.path, issue.message]),
+    [[["blocks", 0, "children", 0], message]],
+  );
+  const inFold = issuesOf(docWith(idea({ deeper: [inner] })));
+  assert.deepEqual(
+    inFold.map((issue) => issue.path),
+    [["blocks", 0, "deeper", 0]],
+  );
+});
+
+test("an idea shares the heading id space", () => {
+  const issues = issuesOf(
+    docWith(idea({ id: "same" }), {
+      type: "heading",
+      level: 2,
+      id: "same",
+      toggle: false,
+      content: [],
+    }),
+  );
+  assert.equal(issues.length, 1);
+});
+
+const event = (fields: Record<string, unknown> = {}) => ({
+  when: "2009",
+  icon: "start",
+  content: [{ type: "text", text: "Node.js is born" }],
+  ...fields,
+});
+const timeline = (events: unknown[]) => ({ type: "timeline", events });
+
+test("a timeline with 2 and with 12 events passes; with 1 or 13 events it is refused", () => {
+  const events = (n: number) => Array.from({ length: n }, () => event());
+  for (const [n, ok] of [
+    [1, false],
+    [2, true],
+    [12, true],
+    [13, false],
+  ] as const) {
+    assert.equal(
+      lessonNoteDocSchema.safeParse(docWith(timeline(events(n)))).success,
+      ok,
+      `${n} events`,
+    );
+  }
+});
+
+test("a timeline event with an unknown icon, an empty or 25-character when, or a picture with both or neither source is refused", () => {
+  const refused = (fields: Record<string, unknown>) =>
+    lessonNoteDocSchema.safeParse(docWith(timeline([event(), event(fields)])))
+      .success === false;
+  assert.ok(refused({ icon: "rocket" }));
+  assert.ok(refused({ when: "" }));
+  assert.ok(refused({ when: "   " }));
+  assert.ok(refused({ when: "x".repeat(25) }));
+  assert.ok(refused({ picture: { mediaId: MEDIA_ID, svg: SVG, alt: "" } }));
+  assert.ok(refused({ picture: { alt: "" } }));
+  assert.ok(refused({ picture: { svg: SVG } }));
+  const accepted = (fields: Record<string, unknown>) =>
+    lessonNoteDocSchema.safeParse(docWith(timeline([event(), event(fields)])))
+      .success;
+  assert.ok(accepted({ when: "x".repeat(24) }));
+  assert.ok(accepted({ when: `  ${"x".repeat(24)}  ` }));
+  assert.ok(accepted({ picture: { svg: SVG, alt: "" } }));
+  assert.ok(accepted({ picture: { mediaId: MEDIA_ID, alt: "A logo" } }));
+});
+
+test("a quiz and a lab block pass inside an idea's children and inside its deeper fold", () => {
+  const result = lessonNoteDocSchema.safeParse(
+    docWith(
+      idea({
+        children: [para("x"), quizBlock()],
+        deeper: [labBlock()],
+      }),
+    ),
+  );
+  assert.equal(result.success, true, JSON.stringify(result.error?.issues));
+});
+
+test("a quiz under a non-toggle heading is refused at its path", () => {
+  const issues = issuesOf(
+    docWith({
+      type: "heading",
+      level: 2,
+      id: "practice",
+      toggle: false,
+      content: [{ type: "text", text: "Practice" }],
+      children: [quizBlock()],
+    }),
+  );
+  assert.deepEqual(
+    issues.map((issue) => issue.path),
+    [["blocks", 0, "children", 0]],
+  );
+});

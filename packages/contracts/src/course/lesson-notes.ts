@@ -304,6 +304,56 @@ export interface NoteLabBlock {
   assignmentId: string;
 }
 
+/** The kinds of timeline event icon, in the order the picker shows them. */
+export const TIMELINE_ICONS = [
+  "start",
+  "release",
+  "package",
+  "platform",
+  "person",
+  "handover",
+  "fork",
+  "merge",
+  "group",
+  "milestone",
+] as const;
+export type TimelineIcon = (typeof TIMELINE_ICONS)[number];
+
+export const NOTE_TIMELINE_MIN_EVENTS = 2;
+export const NOTE_TIMELINE_MAX_EVENTS = 12;
+/** The longest `when` of a timeline event, after trimming. */
+export const NOTE_TIMELINE_WHEN_MAX = 24;
+
+/**
+ * One idea of a one-idea note: the learner's question, the blocks that
+ * answer it, and an optional "Go deeper" fold. Sits at the top of the note.
+ */
+export interface NoteIdeaBlock {
+  type: "idea";
+  /** The idea's link anchor; shares one id space with heading ids. */
+  id: string;
+  question: NoteInline[];
+  /** At least one block. */
+  children: NoteBlock[];
+  /** The Go deeper fold, drawn last and closed. At least one block when present. */
+  deeper?: NoteBlock[];
+}
+/** A timeline event's picture: exactly one of mediaId and svg. */
+export type NoteTimelinePicture = ({ mediaId: string } | { svg: string }) & {
+  alt: string;
+};
+export interface NoteTimelineEvent {
+  when: string;
+  icon: TimelineIcon;
+  picture?: NoteTimelinePicture;
+  content: NoteInline[];
+}
+/** A story as events in order, 2 to 12, each with an icon. */
+export interface NoteTimelineBlock {
+  type: "timeline";
+  events: NoteTimelineEvent[];
+}
+
 /** Most quiz blocks, and most lab blocks, one note may hold. */
 export const NOTE_LINK_BLOCK_LIMIT = 3;
 
@@ -324,7 +374,9 @@ export type NoteBlock =
   | NoteMathBlock
   | NoteTocBlock
   | NoteQuizBlock
-  | NoteLabBlock;
+  | NoteLabBlock
+  | NoteIdeaBlock
+  | NoteTimelineBlock;
 
 export interface LessonNoteDoc {
   schemaVersion: 1;
@@ -366,6 +418,31 @@ const tableRowSchema = z.strictObject({
 const columnSchema = z.strictObject({
   type: z.literal("column"),
   children: childBlocksSchema,
+});
+
+const timelinePictureSchema: z.ZodType<NoteTimelinePicture> = z
+  .strictObject({
+    mediaId: z.uuid().optional(),
+    svg: noteSvgSchema.optional(),
+    alt: z.string().max(500),
+  })
+  .refine(
+    (picture) =>
+      (picture.mediaId === undefined) !== (picture.svg === undefined),
+    "A picture has exactly one of mediaId and svg",
+  ) as z.ZodType<NoteTimelinePicture>;
+
+const timelineEventSchema = z.strictObject({
+  when: z
+    .string()
+    .refine(
+      (when) =>
+        when.trim().length >= 1 && when.trim().length <= NOTE_TIMELINE_WHEN_MAX,
+      `A date or label is 1 to ${NOTE_TIMELINE_WHEN_MAX} characters`,
+    ),
+  icon: z.enum(TIMELINE_ICONS),
+  picture: timelinePictureSchema.optional(),
+  content: inlineContentSchema,
 });
 
 const blockSchemas = [
@@ -485,6 +562,20 @@ const blockSchemas = [
   z.strictObject({ type: z.literal("toc") }),
   z.strictObject({ type: z.literal("quiz"), quizId: z.uuid() }),
   z.strictObject({ type: z.literal("lab"), assignmentId: z.uuid() }),
+  z.strictObject({
+    type: z.literal("idea"),
+    id: noteHeadingIdSchema,
+    question: inlineContentSchema,
+    children: childBlocksSchema.min(1),
+    deeper: childBlocksSchema.min(1).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("timeline"),
+    events: z
+      .array(timelineEventSchema)
+      .min(NOTE_TIMELINE_MIN_EVENTS)
+      .max(NOTE_TIMELINE_MAX_EVENTS),
+  }),
 ] as const;
 
 export const noteBlockSchema: z.ZodType<NoteBlock> = z.lazy(() =>
@@ -493,9 +584,14 @@ export const noteBlockSchema: z.ZodType<NoteBlock> = z.lazy(() =>
 
 function collectHeadingIds(blocks: NoteBlock[], into: string[]): void {
   for (const block of blocks) {
-    if (block.type === "heading") into.push(block.id);
+    if (block.type === "heading" || block.type === "idea") {
+      into.push(block.id);
+    }
     if ("children" in block && block.children) {
       collectHeadingIds(block.children, into);
+    }
+    if (block.type === "idea" && block.deeper) {
+      collectHeadingIds(block.deeper, into);
     }
     if (block.type === "columns") {
       for (const column of block.columns) {
@@ -515,9 +611,12 @@ function collectHeadingIds(blocks: NoteBlock[], into: string[]): void {
 }
 
 /**
- * Quiz and lab blocks sit at the top of the note, in a toggle or in a toggle
- * heading, and a note holds at most NOTE_LINK_BLOCK_LIMIT of each kind.
- * Walks the same child lists as `childBlockLists` in @veolms/lesson-notes.
+ * Quiz and lab blocks sit at the top of the note, in a toggle, in a toggle
+ * heading (not a plain heading: the reader draws a heading's children only
+ * for toggle headings) or in an idea's children or Go deeper fold, and a
+ * note holds at most NOTE_LINK_BLOCK_LIMIT of each kind. An idea sits at the
+ * top of the note only. Walks the same child lists as `childBlockLists` in
+ * @veolms/lesson-notes.
  */
 function checkLinkBlocks(
   blocks: readonly NoteBlock[],
@@ -525,9 +624,17 @@ function checkLinkBlocks(
   roomy: boolean,
   counts: { quiz: number; lab: number },
   ctx: z.RefinementCtx,
+  root = false,
 ): void {
   blocks.forEach((block, index) => {
     const here = [...path, index];
+    if (block.type === "idea" && !root) {
+      ctx.addIssue({
+        code: "custom",
+        message: "An idea can only sit at the top of the note",
+        path: here,
+      });
+    }
     if (block.type === "quiz" || block.type === "lab") {
       if (!roomy) {
         ctx.addIssue({
@@ -550,11 +657,17 @@ function checkLinkBlocks(
       checkLinkBlocks(
         children,
         [...here, ...key],
-        block.type === "toggle" || block.type === "heading",
+        block.type === "toggle" ||
+          block.type === "idea" ||
+          (block.type === "heading" && block.toggle),
         counts,
         ctx,
       );
     switch (block.type) {
+      case "idea":
+        inside(block.children, ["children"]);
+        if (block.deeper) inside(block.deeper, ["deeper"]);
+        break;
       case "heading":
       case "quote":
         if (block.children) inside(block.children, ["children"]);
@@ -600,7 +713,14 @@ export const lessonNoteDocSchema: z.ZodType<LessonNoteDoc> = z
       }
       seen.add(id);
     }
-    checkLinkBlocks(doc.blocks, ["blocks"], true, { quiz: 0, lab: 0 }, ctx);
+    checkLinkBlocks(
+      doc.blocks,
+      ["blocks"],
+      true,
+      { quiz: 0, lab: 0 },
+      ctx,
+      true,
+    );
   });
 
 // ---------------------------------------------------------------------------

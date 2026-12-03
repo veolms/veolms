@@ -57,6 +57,10 @@ export function NoteBlockView({ block }: { block: NoteBlock }) {
     case "quiz":
     case "lab":
       return <NoteLinkBlockView block={block} />;
+    case "idea":
+    case "timeline":
+      // Drawn by the ideas look; Task 4 replaces this.
+      return null;
   }
 }
 

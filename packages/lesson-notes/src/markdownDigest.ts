@@ -148,6 +148,20 @@ function blockMarkdown(block: NoteBlock): string[] {
       return [block.title ? `[${block.title}](${block.url})` : block.url];
     case "math":
       return [`$$\n${block.latex}\n$$`];
+    case "idea":
+      return [
+        `## ${inlinesMarkdown(block.question)}`,
+        ...blocksMarkdown(block.children),
+        ...(block.deeper
+          ? ["Go deeper:", ...blocksMarkdown(block.deeper)]
+          : []),
+      ];
+    case "timeline":
+      return [
+        block.events
+          .map((event) => `- ${event.when}: ${inlinesMarkdown(event.content)}`)
+          .join("\n"),
+      ];
     case "toc":
     case "quiz":
     case "lab":

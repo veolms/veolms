@@ -16,6 +16,13 @@ export {
   type NoteLinkRef,
 } from "./doc.ts";
 export {
+  countWords,
+  NOTE_IDEA_WORD_HINT,
+  noteHasIdeaBlocks,
+  noteHasIdeas,
+  noteIdeaNumbers,
+} from "./ideas.ts";
+export {
   checkNoteDoc,
   type NoteDocCheck,
   type NoteDocProblem,

@@ -1,6 +1,6 @@
 import type { LessonNoteDoc, NoteBlock, NoteInline } from "@veolms/contracts";
 
-/** Every block list directly inside a block: children, columns and list items. */
+/** Every block list directly inside a block: children, columns, list items, an idea and its fold. */
 export function childBlockLists(block: NoteBlock): NoteBlock[][] {
   switch (block.type) {
     case "heading":
@@ -9,6 +9,8 @@ export function childBlockLists(block: NoteBlock): NoteBlock[][] {
     case "toggle":
     case "callout":
       return [block.children];
+    case "idea":
+      return block.deeper ? [block.children, block.deeper] : [block.children];
     case "columns":
       return block.columns.map((column) => column.children);
     case "bulletList":
@@ -61,6 +63,14 @@ function blockLines(block: NoteBlock, lines: string[]): void {
     case "toggle":
       push(inlineText(block.summary));
       break;
+    case "idea":
+      push(inlineText(block.question));
+      break;
+    case "timeline":
+      for (const event of block.events) {
+        push(`${event.when}: ${inlineText(event.content)}`);
+      }
+      break;
     case "code":
       push(block.code);
       push(inlineText(block.caption));
@@ -101,6 +111,13 @@ export function noteMediaIds(doc: LessonNoteDoc): string[] {
     if (block.type === "image" && block.mediaId !== undefined) {
       ids.add(block.mediaId);
     }
+    if (block.type === "timeline") {
+      for (const event of block.events) {
+        if (event.picture && "mediaId" in event.picture) {
+          ids.add(event.picture.mediaId);
+        }
+      }
+    }
   });
   return [...ids];
 }
@@ -133,6 +150,12 @@ function collectLinkRefs(
       case "toggle":
       case "callout":
         collectLinkRefs(block.children, `${here}/children`, into);
+        break;
+      case "idea":
+        collectLinkRefs(block.children, `${here}/children`, into);
+        if (block.deeper) {
+          collectLinkRefs(block.deeper, `${here}/deeper`, into);
+        }
         break;
       case "columns":
         block.columns.forEach((column, i) =>
@@ -190,6 +213,12 @@ export function noteHeadings(doc: LessonNoteDoc): NoteHeading[] {
         id: block.id,
         level: block.level,
         text: inlineText(block.content).trim(),
+      });
+    } else if (block.type === "idea") {
+      headings.push({
+        id: block.id,
+        level: 1,
+        text: inlineText(block.question).trim(),
       });
     }
   });
@@ -280,7 +309,7 @@ export function noteDocDepth(doc: unknown): number {
           value: (value as Record<string, unknown>)[key],
           blocks,
           json: json + 1,
-          blockList: key === "blocks" || key === "children",
+          blockList: key === "blocks" || key === "children" || key === "deeper",
         });
       }
     }
@@ -302,9 +331,12 @@ export function withFreshHeadingIds(
   const copy = structuredClone(doc);
   const used = new Set(taken);
   walkNoteBlocks(copy.blocks, (block) => {
-    if (block.type !== "heading") return;
+    if (block.type !== "heading" && block.type !== "idea") return;
     if (used.has(block.id)) {
-      block.id = newHeadingId(inlineText(block.content), used);
+      block.id = newHeadingId(
+        inlineText(block.type === "idea" ? block.question : block.content),
+        used,
+      );
     }
     used.add(block.id);
   });
