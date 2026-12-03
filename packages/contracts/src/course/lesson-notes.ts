@@ -640,7 +640,7 @@ function checkLinkBlocks(
       if (!roomy) {
         ctx.addIssue({
           code: "custom",
-          message: `A ${block.type} block sits at the top of the note, in a toggle or in a toggle heading only`,
+          message: `A ${block.type} block sits at the top of the note, in a toggle, in a toggle heading or in an idea only`,
           path: here,
         });
       }

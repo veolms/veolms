@@ -57,7 +57,7 @@ function linkBlockSpot(editor: Editor): { at: number | null } | null {
 }
 
 const NOT_HERE =
-  "A quiz or lab cannot go inside columns, a table, a list, a quote or a callout. Click in the notes outside them (or in a toggle), then add it.";
+  "A quiz or lab cannot go inside columns, a table, a list, a quote, a callout or a timeline. Click in the notes outside them (or in a toggle or an idea), then add it.";
 
 interface PickerRow {
   id: string;
