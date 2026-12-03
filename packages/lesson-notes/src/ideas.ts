@@ -35,19 +35,23 @@ export function countWords(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }
 
-/** Heading 2 texts that start the end parts of a note; they end a section. */
-const END_PART_TEXTS = new Set([
-  "recap",
-  "check yourself",
-  "mistakes",
-  "practice",
-]);
-
+/**
+ * True for a heading 2 that starts an end part of a note (Recap, Check
+ * yourself, Practice, Mistakes): the text, trimmed, lower case and without
+ * trailing punctuation, starts with recap, check yourself or practice, or has
+ * a word that starts with "mistake". Such a heading ends a section.
+ */
 function startsEndPart(block: NoteBlock): boolean {
+  if (block.type !== "heading" || block.level !== 2) return false;
+  const text = inlineText(block.content)
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\p{P}]+$/u, "");
   return (
-    block.type === "heading" &&
-    block.level === 2 &&
-    END_PART_TEXTS.has(inlineText(block.content).trim().toLowerCase())
+    text.startsWith("recap") ||
+    text.startsWith("check yourself") ||
+    text.startsWith("practice") ||
+    text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith("mistake"))
   );
 }
 

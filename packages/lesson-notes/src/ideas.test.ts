@@ -226,3 +226,47 @@ test("ideaFromHeading returns null for a heading 3, a toggle heading, a paragrap
   assert.equal(ideaFromHeading(blocks, 3), null);
   assert.equal(ideaFromHeading(blocks, -1), null);
 });
+
+test("ideaFromHeading stops an h1 idea at loosely named end parts", () => {
+  const names = ["Mistakes to avoid", "Common mistakes", "Recap:", "Recap"];
+  for (const name of names) {
+    const stop = heading("end", 2, name);
+    const out = ideaFromHeading(
+      [heading("one", 1), para("a"), heading("sub", 2), para("b"), stop],
+      0,
+    );
+    assert.equal(out?.length, 2, name);
+    assert.deepEqual(out?.[1], stop, name);
+    assert.equal((out?.[0] as { children: unknown[] }).children.length, 3);
+  }
+  const kept = ideaFromHeading(
+    [heading("one", 1), heading("sub", 2, "Check yourself!"), para("b")],
+    0,
+  );
+  assert.equal(kept?.length, 3);
+  assert.equal(kept?.[1]?.type, "heading");
+});
+
+test("ideaFromHeading: a lone Go deeper toggle gives an empty paragraph plus the fold", () => {
+  const out = ideaFromHeading(
+    [heading("a", 2), goDeeper("Go deeper", para("m"))],
+    0,
+  );
+  assert.deepEqual(out?.[0], {
+    type: "idea",
+    id: "a",
+    question: [{ type: "text", text: "a" }],
+    children: [{ type: "paragraph", content: [] }],
+    deeper: [para("m")],
+  });
+});
+
+test("ideaFromHeading: an empty Go deeper toggle stays a child", () => {
+  const empty = goDeeper("Go deeper");
+  const out = ideaFromHeading([heading("a", 2), para("x"), empty], 0);
+  assert.deepEqual((out?.[0] as { children: unknown[] }).children, [
+    para("x"),
+    empty,
+  ]);
+  assert.equal("deeper" in (out?.[0] ?? {}), false);
+});
