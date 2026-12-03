@@ -258,4 +258,43 @@ await test("one uploaded file is never sent in two messages, even at the same mo
   assert.equal(shown.rows.length, 1, "the file is in exactly one message");
 });
 
+await test("a broken voice recording is refused before it is sent; a whole one goes", async () => {
+  // As a browser tab opened before the 3 Dec 2026 fix sent them: a stray
+  // recorder's piece ahead of the file's own start (procodrr.com, seq 466-470).
+  const start = (bytes: Buffer) =>
+    ana.client.post<{ uploadId: string; uploadUrl: string }>(
+      `/v1/chat/rooms/${anaBen}/uploads`,
+      {
+        kind: "audio",
+        name: "Voice 5.weba",
+        mimeType: "audio/webm",
+        size: bytes.length,
+        durationMs: 2_000,
+      },
+    );
+  const cluster = Buffer.from([0x43, 0xb6, 0x75, 0x01, 0xff, 0xff]);
+  const header = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42]);
+  const rest = Buffer.alloc(3_000, 7);
+
+  const broken = Buffer.concat([cluster, header, rest]);
+  const bad = ok<{ uploadId: string; uploadUrl: string }>(await start(broken));
+  flow.storage.upload(bad.uploadUrl, broken);
+  const refused = await ana.client.post(
+    `/v1/chat/uploads/${bad.uploadId}/complete`,
+  );
+  assert.equal(refused.status, 400);
+  assert.equal(
+    (refused.body.error as { code: string }).code,
+    "CHAT_VOICE_BROKEN",
+  );
+  const unsent = await sendWith(ana.client, anaBen, [bad.uploadId]);
+  assert.notEqual(unsent.status, 201, "a broken file is never in a message");
+
+  const whole = Buffer.concat([header, cluster, rest]);
+  const good = ok<{ uploadId: string; uploadUrl: string }>(await start(whole));
+  flow.storage.upload(good.uploadUrl, whole);
+  ok(await ana.client.post(`/v1/chat/uploads/${good.uploadId}/complete`));
+  ok(await sendWith(ana.client, anaBen, [good.uploadId]), 201);
+});
+
 await flow.close();
