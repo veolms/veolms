@@ -171,6 +171,30 @@ await test("a number Meta refuses at once is answered as not on WhatsApp, and th
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
 });
 
+await test("signed out, a number Meta refuses gets the same answer as any other sign-in", async () => {
+  const { client } = await signedUpLearner(flow, "wa_signin_refused");
+  const phoneNo = foreignNumber();
+  const sent = await client.post<Sent>("/v1/auth/me/phone/otp/send", {
+    phoneNo,
+  });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const { code } = flow.whatsapp.lastFor(phoneNo);
+  const verified = await client.post("/v1/auth/me/phone/otp/verify", {
+    phoneNo,
+    code,
+  });
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+
+  // The account's number has since left WhatsApp: the sign-in screen must
+  // not say so, or it would tell this number apart from a deactivated one.
+  flow.whatsapp.notOnWhatsApp.add(phoneNo);
+  const signIn = await flow
+    .visitor()
+    .post<Sent>("/v1/auth/otp/send", { phoneNo });
+  assert.equal(signIn.status, 200, JSON.stringify(signIn.body));
+  assert.equal(signIn.body.data?.channel, "whatsapp");
+});
+
 await test("Meta's webhook marks a code undelivered and the page is told why", async () => {
   const { client } = await signedUpLearner(flow, "wa_webhook");
   const phoneNo = foreignNumber();
