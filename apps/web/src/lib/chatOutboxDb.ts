@@ -16,6 +16,8 @@
  */
 
 export const CHAT_OUTBOX_DB = "veolms-chat-outbox";
+/** Told to this tab's chat code (if loaded) when the session ends. */
+export const CHAT_OUTBOX_FORGOTTEN = "veolms:chat-outbox-forgotten";
 const MESSAGES = "messages";
 const FILES = "files";
 
@@ -200,6 +202,10 @@ export async function listOutgoing(account: string): Promise<
 
 /** Deletes everything kept (the session ended). */
 export function forgetChatOutbox() {
+  // Messages on their way in this tab go too (chat.outbox.ts listens).
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(CHAT_OUTBOX_FORGOTTEN));
+  }
   if (typeof indexedDB === "undefined") return;
   const pending = opening;
   opening = null;

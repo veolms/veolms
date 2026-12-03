@@ -10,6 +10,7 @@ import {
 
 import { getApiError } from "../../lib/api-error";
 import {
+  CHAT_OUTBOX_FORGOTTEN,
   dropOutgoing,
   isOutgoingKept,
   keepOutgoing,
@@ -79,6 +80,11 @@ export interface OutgoingFile {
 
 export interface OutgoingMessage {
   clientId: string;
+  /**
+   * Whose message it is: it is only ever sent for that account (another
+   * person signing in on the same tab never sends it).
+   */
+  account: string | null;
   roomId: string;
   body: string;
   replyTo: {
@@ -124,6 +130,42 @@ let snapshot = new Map<string, OutgoingMessage[]>();
 /** Who sends, for messages resumed without a screen asking (see `wake`). */
 let lastClient: QueryClient | null = null;
 let lastViewer: string | null = null;
+
+/**
+ * Lets go of every message on its way in this tab (not of what is kept on
+ * the device): the session ended, or another account is now signed in.
+ * A shared computer's next person never sees, nor sends, them.
+ */
+function forgetInMemory() {
+  for (const list of outbox.values()) {
+    for (const message of list) {
+      for (const file of message.files) {
+        if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
+      }
+    }
+  }
+  outbox.clear();
+  kept.clear();
+  sentSeqs.clear();
+  if (wakeTimer) clearTimeout(wakeTimer);
+  wakeTimer = null;
+  publish();
+}
+
+/** The account sending now; another one than before empties this tab's queue. */
+function signedInAs(client: QueryClient, viewerId: string | null) {
+  if (lastViewer !== null && viewerId !== lastViewer) forgetInMemory();
+  lastClient = client;
+  lastViewer = viewerId;
+}
+
+if (typeof window !== "undefined") {
+  // The session ended (lib/chatOutboxDb.ts forgets what is kept).
+  window.addEventListener(CHAT_OUTBOX_FORGOTTEN, () => {
+    forgetInMemory();
+    lastViewer = null;
+  });
+}
 
 /**
  * Each message as kept on the device: what was picked (the bytes kept are
@@ -558,7 +600,10 @@ async function deliver(
   const retriedFirst = new Set<string>();
   try {
     for (;;) {
-      const next = outbox.get(roomId)?.find((m) => m.status === "sending");
+      // Only this account's own: never another person's, on a shared tab.
+      const next = outbox
+        .get(roomId)
+        ?.find((m) => m.status === "sending" && m.account === viewerId);
       if (!next) break;
       try {
         const quoted = next.replyTo ? replySeq(roomId, next.replyTo) : null;
@@ -681,13 +726,16 @@ function wakeLater() {
 export async function enqueueMessage(
   client: QueryClient,
   viewerId: string | null,
-  draft: Omit<OutgoingMessage, "clientId" | "status" | "error" | "createdAt">,
+  draft: Omit<
+    OutgoingMessage,
+    "clientId" | "account" | "status" | "error" | "createdAt"
+  >,
 ) {
-  lastClient = client;
-  lastViewer = viewerId;
+  signedInAs(client, viewerId);
   const message: OutgoingMessage = {
     ...draft,
     clientId: crypto.randomUUID(),
+    account: viewerId,
     status: "sending",
     error: null,
     createdAt: new Date().toISOString(),
@@ -746,8 +794,7 @@ export function retryMessage(
   roomId: string,
   clientId: string,
 ) {
-  lastClient = client;
-  lastViewer = viewerId;
+  signedInAs(client, viewerId);
   update(roomId, clientId, { status: "sending", error: null, errorCode: null });
   save(find(roomId, clientId));
   void deliver(client, viewerId, roomId);
@@ -765,8 +812,7 @@ let resuming: Promise<void> | null = null;
  * laptop that slept). Failed ones come back failed, with Retry.
  */
 export function resumeOutbox(client: QueryClient, viewerId: string) {
-  lastClient = client;
-  lastViewer = viewerId;
+  signedInAs(client, viewerId);
   resuming ??= (async () => {
     const rooms = new Set<string>();
     for (const { message: stored, files } of await listOutgoing(viewerId)) {
@@ -793,6 +839,7 @@ export function resumeOutbox(client: QueryClient, viewerId: string) {
       const wasFailed = stored.status === "failed";
       const message: OutgoingMessage = {
         clientId: stored.clientId,
+        account: viewerId,
         roomId: stored.roomId,
         body: String(stored.body ?? ""),
         replyTo: (stored.replyTo as OutgoingMessage["replyTo"]) ?? null,
