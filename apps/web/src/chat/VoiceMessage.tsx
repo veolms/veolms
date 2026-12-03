@@ -152,6 +152,13 @@ export function VoiceMessage({
   // A CDN link that stopped working is read through the API instead.
   const [fallback, setFallback] = useState<{ for: string; url: string }>();
   const audioSrc = fallback?.for === src ? fallback.url : src;
+  // A file no browser can open (two recordings shuffled together, 1–2 Dec
+  // 2026): said so, rather than a play button that silently does nothing,
+  // and skipped when the one above ends.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const unplayable = failedSrc === src;
+  /** A play asked for and not started yet: by a tap, or by the one above. */
+  const wantRef = useRef<"tap" | "auto" | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [elapsed, setElapsed] = useState(0);
@@ -222,16 +229,37 @@ export function VoiceMessage({
     };
   }, []);
 
-  function start() {
+  function start(how: "tap" | "auto" = "tap") {
     const audio = audioRef.current;
     if (!audio) return;
+    if (unplayable) {
+      // Reached by the one above: on to the next, as if it had played.
+      if (how === "auto" && rootRef.current) {
+        playNextVoiceMessage(rootRef.current);
+      }
+      return;
+    }
     if (playing && playing !== audio) playing.pause();
     playing = audio;
+    wantRef.current = how;
     // Both: some browsers reset playbackRate when the file loads.
     audio.defaultPlaybackRate = speedRef.current;
     audio.playbackRate = speedRef.current;
-    void audio.play().catch(() => setIsPlaying(false));
+    // A file that can't be opened is handled by the element's error.
+    void audio.play().then(
+      () => {
+        wantRef.current = null;
+      },
+      () => setIsPlaying(false),
+    );
   }
+
+  // The CDN link failed while a play was asked for: the API's address
+  // plays, without another tap.
+  useEffect(() => {
+    if (fallback?.for === src && wantRef.current) start(wantRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on the new address only
+  }, [audioSrc]);
 
   function toggle() {
     const audio = audioRef.current;
@@ -244,7 +272,7 @@ export function VoiceMessage({
   useEffect(() => {
     const element = rootRef.current;
     if (!element) return undefined;
-    starters.set(element, start);
+    starters.set(element, () => start("auto"));
     return () => {
       starters.delete(element);
     };
@@ -289,16 +317,34 @@ export function VoiceMessage({
         src={audioSrc}
         preload={near ? "metadata" : "none"}
         onError={() => {
-          if (fallback?.for === src) return;
-          const url = chatService.fileFallbackUrl(src);
-          if (url) setFallback({ for: src, url });
+          const url =
+            fallback?.for === src ? null : chatService.fileFallbackUrl(src);
+          if (url) {
+            setFallback({ for: src, url });
+            return;
+          }
+          // Neither address could be opened: nobody can play this file.
+          const wanted = wantRef.current;
+          wantRef.current = null;
+          setFailedSrc(src);
+          setIsPlaying(false);
+          if (wanted === "auto" && rootRef.current) {
+            playNextVoiceMessage(rootRef.current);
+          }
         }}
       />
       <button
         type="button"
         onClick={toggle}
-        aria-label={isPlaying ? "Pause voice message" : "Play voice message"}
-        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--text-secondary) hover:text-(--text)"
+        disabled={unplayable}
+        aria-label={
+          unplayable
+            ? "Voice message can't be played"
+            : isPlaying
+              ? "Pause voice message"
+              : "Play voice message"
+        }
+        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--text-secondary) hover:text-(--text) disabled:cursor-default disabled:opacity-40"
       >
         {isPlaying ? (
           <Pause size={22} weight="fill" />
@@ -349,7 +395,7 @@ export function VoiceMessage({
           ))}
         </div>
         <div className="mt-0.5 text-[0.7rem] text-(--muted) tabular-nums">
-          {formatDuration(shownSeconds * 1000)}
+          {unplayable ? "Can’t be played" : formatDuration(shownSeconds * 1000)}
         </div>
       </div>
       {isPlaying || progress > 0 ? (

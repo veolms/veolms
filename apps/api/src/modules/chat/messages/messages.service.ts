@@ -723,22 +723,46 @@ export function createMessagesService(runtime: ChatRuntime) {
           : (room.title ?? "a chat");
 
       const id = crypto.randomUUID();
-      const result = await repository.sendMessage(database, {
-        roomId,
-        id,
-        senderId: userId,
-        senderRole: ctx.role,
-        clientId: input.clientId,
-        kind: "text",
-        body: input.body,
-        // A private reply's quote is in another chat: set after sending.
-        replyToSeq: privateQuote ? null : (input.replyToSeq ?? null),
-        mentions,
-        mentionAll,
-        exemptLimits: isStaff || isAssistantUserId(userId),
-        maxBeforeAccept,
-        attachments,
-      });
+      const result = await repository.sendMessage(
+        database,
+        {
+          roomId,
+          id,
+          senderId: userId,
+          senderRole: ctx.role,
+          clientId: input.clientId,
+          kind: "text",
+          body: input.body,
+          // A private reply's quote is in another chat: set after sending.
+          replyToSeq: privateQuote ? null : (input.replyToSeq ?? null),
+          mentions,
+          mentionAll,
+          exemptLimits: isStaff || isAssistantUserId(userId),
+          maxBeforeAccept,
+          attachments,
+        },
+        // In the same transaction as the message: its files are its own the
+        // moment it exists (a failure after saving it used to leave them
+        // `ready`, and the clean-up deleted a sent message's file a day
+        // later), and a file that stopped being sendable meanwhile (deleted by
+        // its sender, or sent in another message) cancels the message.
+        async (trx, seq) => {
+          if (attachments.length > 0) {
+            const attached = await repository.attachUploads(
+              trx,
+              attachments.map((a) => a.id),
+              roomId,
+              seq,
+            );
+            if (attached !== attachments.length) {
+              throw ChatErrors.uploadNotReady();
+            }
+          }
+          if (options.forwarded) {
+            await repository.markForwarded(trx, roomId, seq);
+          }
+        },
+      );
 
       switch (result.outcome) {
         case "room_missing":
@@ -757,9 +781,6 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
 
       const seq = Number(result.message_seq);
-      if (result.outcome === "sent" && options.forwarded) {
-        await repository.markForwarded(database, roomId, seq);
-      }
       if (result.outcome === "sent" && privateQuote) {
         await repository.markPrivateReply(database, roomId, seq, privateQuote);
       }
@@ -790,14 +811,6 @@ export function createMessagesService(runtime: ChatRuntime) {
             // The message is sent; a lost mention notification is not fatal.
           });
         }
-      }
-      if (result.outcome === "sent" && attachments.length > 0) {
-        await repository.attachUploads(
-          database,
-          attachments.map((a) => a.id),
-          roomId,
-          seq,
-        );
       }
       // Your own message counts as read.
       receipts.add({ roomId, userId, readSeq: seq, deliveredSeq: seq });
