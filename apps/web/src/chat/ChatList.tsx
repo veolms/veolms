@@ -33,6 +33,7 @@ import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { useDebounce } from "../hooks/useDebounce";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
+import { productName } from "../routing/routeDescriptors";
 import {
   isRoomMuted,
   markRoomRead,
@@ -255,9 +256,9 @@ export function ChatList({
       {archivedView ? (
         <ListPanelHeader title="Archived" onBack={() => onPanel("chats")} />
       ) : (
-        <div className="flex h-16 shrink-0 items-center gap-0.5 pr-2 pl-5">
-          <h1 className="m-0 flex-1 text-[1.4rem] font-bold tracking-[-0.01em] text-(--text)">
-            Chats
+        <div className="@container/chat-head flex h-16 shrink-0 items-center gap-0.5 pr-2 pl-5">
+          <h1 className="m-0 min-w-0 flex-1 truncate text-[1.2rem] @[18rem]/chat-head:text-[1.4rem] font-bold tracking-[-0.01em] text-(--text)">
+            {productName} Chats
           </h1>
           {isStaff ? (
             <button
