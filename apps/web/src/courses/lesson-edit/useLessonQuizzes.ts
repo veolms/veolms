@@ -60,6 +60,8 @@ export function useLessonQuizzes(
   }
   for (const quizId of noteQuizIds) {
     const entry = links.data?.quizzes.find((item) => item.quizId === quizId);
+    // A deleted quiz cannot be opened: the note says so where it was.
+    if (entry?.problem === "deleted") continue;
     items.push({
       quizId,
       title: entry?.title ?? "Quiz",

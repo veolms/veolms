@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -143,6 +144,8 @@ interface Props {
   usedIn?: QuizUsedIn;
   /** The quiz as learners open it ("Preview"); left out when null. */
   previewHref?: string | null;
+  /** After the quiz was published or its visibility changed. */
+  onPublished?: () => void;
 }
 
 /** A note's quiz takes choice questions only. */
@@ -386,6 +389,7 @@ export function QuizAuthoringPanel({
   settingsContainer = null,
   usedIn,
   previewHref = null,
+  onPublished,
 }: Props) {
   const isEmbeddedAuthoring = Boolean(courseId && lessonId);
   const quizzes = useMyQuizzes();
@@ -562,6 +566,10 @@ export function QuizAuthoringPanel({
   const updateQuiz = useUpdateQuiz();
   const qc = useQueryClient();
   const aiAvailable = useQuizAiAvailable();
+  // Several part-look quizzes stay mounted at once on the Edit lesson
+  // page: their dialogs' ids are made their own.
+  const modalInstanceId = useId();
+  const modalIdSuffix = look === "part" ? `-${modalInstanceId}` : "";
   /** Bumped when AI rewrites the open question: its text fields reload. */
   const [aiRevision, setAiRevision] = useState(0);
   const hasExplicitlyDeletedOrDetachedRef = useRef(false);
@@ -1626,6 +1634,7 @@ export function QuizAuthoringPanel({
           .filter((item) => item.publishedAt)
           .at(-1);
         if (published) moveLessonToVersion(published.id);
+        onPublished?.();
       },
     });
   };
@@ -2665,7 +2674,7 @@ export function QuizAuthoringPanel({
   const confirmModals = (
     <>
       <ConfirmActionModal
-        id="delete-quiz-confirm-modal"
+        id={`delete-quiz-confirm-modal${modalIdSuffix}`}
         isOpen={showDeleteConfirm}
         isPending={deleteQuizMutation.isPending}
         onClose={() => setShowDeleteConfirm(false)}
@@ -2700,7 +2709,7 @@ export function QuizAuthoringPanel({
       />
 
       <ConfirmActionModal
-        id="detach-quiz-assignment-modal"
+        id={`detach-quiz-assignment-modal${modalIdSuffix}`}
         isOpen={showDetachConfirm}
         isPending={deleteAssignmentMutation.isPending}
         onClose={() => setShowDetachConfirm(false)}
@@ -2798,7 +2807,10 @@ export function QuizAuthoringPanel({
             onValueChange={(val) => {
               if (val !== "draft" && val !== "published") return;
               if (val === quiz.data?.status) return;
-              setQuizStatus.mutate({ id: quizId, status: val });
+              setQuizStatus.mutate(
+                { id: quizId, status: val },
+                { onSuccess: () => onPublished?.() },
+              );
             }}
             options={[
               ["published", "Published"],
@@ -2909,7 +2921,25 @@ export function QuizAuthoringPanel({
           }
           previewHref={previewHref}
           secondaryAction={
-            !quizId && createsQuizzes ? (
+            // A lesson's quiz is attached hidden, so it stays the lesson's
+            // (it is found again through the lesson); a quiz on no lesson
+            // is saved as a draft.
+            onLesson ? (
+              mayPublishAndAssign && !assignedHere && !version?.publishedAt ? (
+                <Button
+                  variant="quiet"
+                  onClick={() => publishAndAssign("draft")}
+                  disabled={
+                    !editableQuestions.length ||
+                    create.isPending ||
+                    publish.isPending ||
+                    assign.isPending
+                  }
+                >
+                  Attach as draft
+                </Button>
+              ) : null
+            ) : !quizId && createsQuizzes ? (
               <Button
                 variant="quiet"
                 onClick={() => persistBrowserDraft()}

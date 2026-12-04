@@ -1,12 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { lazy, Suspense, useId, useRef, useState, type ReactNode } from "react";
 import { ListDashesIcon as ListDashes } from "@phosphor-icons/react/ListDashes";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
@@ -157,10 +149,7 @@ export function LessonQuizPart({
   const panelOpen = panel === "open";
 
   // The inner list's id, for the "Quiz list" button that opens it again.
-  const [listId, setListId] = useState<string | undefined>();
-  const listHostRef = useCallback((element: HTMLDivElement | null) => {
-    setListId(element?.querySelector("section")?.id || undefined);
-  }, []);
+  const listId = useId();
 
   const keys = items.map(keyOf);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -282,53 +271,52 @@ export function LessonQuizPart({
   );
 
   const listNode = (
-    <div ref={listHostRef} className="contents">
-      <InnerList
-        title="Quizzes in this lesson"
-        state={list}
-        onStateChange={setList}
-        newAction={newQuiz}
-      >
-        <div className="grid gap-1">
-          {making ? (
-            <QuizListItem
-              number={1}
-              title="New quiz"
-              facts={<StatusWord tone="draft">Draft</StatusWord>}
-              selected
-              onSelect={() => select(LESSON_QUIZ)}
-            />
-          ) : null}
-          {items.map((item, index) => (
-            <QuizListItem
-              key={keyOf(item)}
-              number={index + (making ? 2 : 1)}
-              title={item.title}
-              facts={
-                <>
-                  <span>
-                    {item.questionCount === null
-                      ? item.usedIn === "note"
-                        ? "In a note"
-                        : "In this lesson"
-                      : item.questionCount === 0
-                        ? "No questions"
-                        : count(item.questionCount, "question", "questions")}
-                  </span>
-                  {item.status === "published" ? (
-                    <StatusWord tone="live">Published</StatusWord>
-                  ) : (
-                    <StatusWord tone="draft">Draft</StatusWord>
-                  )}
-                </>
-              }
-              selected={keyOf(item) === active}
-              onSelect={() => select(keyOf(item))}
-            />
-          ))}
-        </div>
-      </InnerList>
-    </div>
+    <InnerList
+      id={listId}
+      title="Quizzes in this lesson"
+      state={list}
+      onStateChange={setList}
+      newAction={newQuiz}
+    >
+      <div className="grid gap-1">
+        {making ? (
+          <QuizListItem
+            number={1}
+            title="New quiz"
+            facts={<StatusWord tone="draft">Draft</StatusWord>}
+            selected
+            onSelect={() => select(LESSON_QUIZ)}
+          />
+        ) : null}
+        {items.map((item, index) => (
+          <QuizListItem
+            key={keyOf(item)}
+            number={index + (making ? 2 : 1)}
+            title={item.title}
+            facts={
+              <>
+                <span>
+                  {item.questionCount === null
+                    ? item.usedIn === "note"
+                      ? "In a note"
+                      : "In this lesson"
+                    : item.questionCount === 0
+                      ? "No questions"
+                      : count(item.questionCount, "question", "questions")}
+                </span>
+                {item.status === "published" ? (
+                  <StatusWord tone="live">Published</StatusWord>
+                ) : (
+                  <StatusWord tone="draft">Draft</StatusWord>
+                )}
+              </>
+            }
+            selected={keyOf(item) === active}
+            onSelect={() => select(keyOf(item))}
+          />
+        ))}
+      </div>
+    </InnerList>
   );
 
   const lessonPreview = getCoursePlayerPath(courseSlug, lessonNumber, {
@@ -402,6 +390,7 @@ export function LessonQuizPart({
                 forNote
                 settingsContainer={hosts[key] ?? null}
                 usedIn={{ kind: "note", onOpenNote: onOpenNotes }}
+                onPublished={refreshNoteLinks}
                 previewHref={notePreview}
               />
             )}

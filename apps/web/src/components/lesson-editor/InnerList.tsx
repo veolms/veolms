@@ -13,19 +13,23 @@ import type { ListState } from "./useStoredLayoutState";
  * items read `data-list-state` on the section to draw their strip look.
  */
 export function InnerList({
+  id,
   title,
   state,
   onStateChange,
   newAction,
   children,
 }: {
+  /** The list's id (for a control outside it); one is made when left out. */
+  id?: string;
   title: string;
   state: ListState;
   onStateChange: (next: ListState) => void;
   newAction?: ReactNode;
   children: ReactNode;
 }) {
-  const listId = useId();
+  const madeId = useId();
+  const listId = id ?? madeId;
   const strip = state === "strip";
   const stripLabel = strip ? "Show the list" : "Shrink the list";
   return (
