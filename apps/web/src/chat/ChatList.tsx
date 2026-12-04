@@ -122,7 +122,7 @@ function SearchBox({
         aria-keyshortcuts={
           shortcut ? SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS : undefined
         }
-        className="min-w-0 flex-1 border-0 bg-transparent text-[0.9rem] text-(--text) outline-none placeholder:text-(--muted)"
+        className="min-w-0 flex-1 border-0 bg-transparent text-[0.9rem] text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             if (value) onChange("");
