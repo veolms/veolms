@@ -8,7 +8,7 @@ export const termsDocument: LegalDocument = {
     "Terms of Service for the ProCodrr website, learning platform, and Android app, provided by ProCodrr Labs LLP.",
   heading: "Terms of Service",
   effective:
-    "Effective date: October 18, 2026 · Last updated: October 18, 2026",
+    "Effective date: October 18, 2026 · Last updated: December 4, 2026",
   intro: (
     <>
       <p>
@@ -110,12 +110,14 @@ export const termsDocument: LegalDocument = {
           <span>03</span>Your account
         </h2>
         <p>
-          You sign in with Google or with a one-time code sent to your email.
-          Before your first purchase we ask you to verify a mobile number. You
-          must give accurate information, keep your email and phone accessible,
-          and keep your devices and Google account secure. You are responsible
-          for everything done through your account. One account is for one
-          person; do not share it or let others use your course access.
+          You sign in with Google, with a one-time code sent to your email, or
+          with a one-time code sent on WhatsApp to your verified number. Before
+          your first purchase we ask you to verify a mobile number that can
+          receive WhatsApp messages, using a code we send there. You must give
+          accurate information, keep your email and phone accessible, and keep
+          your devices and Google account secure. You are responsible for
+          everything done through your account. One account is for one person;
+          do not share it or let others use your course access.
         </p>
         <p>
           If you think someone else has used your account, sign out of other
@@ -295,12 +297,13 @@ export const termsDocument: LegalDocument = {
           <span>09</span>Third-party services
         </h2>
         <p>
-          Sign-in, payments, SMS and email delivery, hosting, and video delivery
-          rely on third-party providers listed in our Privacy Policy. Links to
-          YouTube, Discord, and other sites lead to services we do not control.
-          Those services are governed by their own terms. ProCodrr is not
-          responsible for a third party’s independent service, but contact us if
-          a third-party issue stops you using a course you paid for.
+          Sign-in, payments, WhatsApp, SMS and email delivery, hosting, and
+          video delivery rely on third-party providers listed in our Privacy
+          Policy. Links to YouTube, Discord, and other sites lead to services we
+          do not control. Those services are governed by their own terms.
+          ProCodrr is not responsible for a third party’s independent service,
+          but contact us if a third-party issue stops you using a course you
+          paid for.
         </p>
       </section>
       <section id="availability-and-changes-to-the-services">
