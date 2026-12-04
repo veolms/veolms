@@ -496,8 +496,7 @@ export const privacyDocument: LegalDocument = {
                 </td>
                 <td>
                   Delivery receipts from WhatsApp are deleted after 30 days; the
-                  record of each message is kept to investigate delivery
-                  problems and abuse
+                  record of each message is deleted after 1 year
                 </td>
               </tr>
               <tr>
