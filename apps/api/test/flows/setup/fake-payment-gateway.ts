@@ -176,6 +176,13 @@ export class FakePaymentGateway implements PaymentGateway {
     this.#refundOutcomes.push(outcome);
   }
 
+  /** A pending refund the gateway later completes: the money is sent. */
+  settleRefund(gatewayRefundId: string): void {
+    const refund = this.#refunds.get(gatewayRefundId);
+    if (refund)
+      this.#refunds.set(gatewayRefundId, { ...refund, status: "processed" });
+  }
+
   /** A refund the gateway later reports as failed: its money stays paid. */
   failRefund(gatewayRefundId: string): void {
     const refund = this.#refunds.get(gatewayRefundId);
@@ -266,13 +273,35 @@ export class FakePaymentGateway implements PaymentGateway {
     return headers["x-razorpay-event-id"];
   }
 
-  /** Payloads are `{ event: "payment.captured", gatewayPaymentId }`. */
+  /**
+   * Payloads are `{ event: "payment.captured", gatewayPaymentId }`, or
+   * `{ event: "refund.processed", gatewayRefundId }` for a refund the
+   * gateway completed after accepting it (as Dodo Payments reports them).
+   */
   normalizeWebhookEvent(
     rawPayload: unknown,
     eventId?: string,
   ): NormalizedPaymentEvent {
-    const payload = rawPayload as { event: string; gatewayPaymentId: string };
-    const payment = this.#payments.get(payload.gatewayPaymentId);
+    const payload = rawPayload as {
+      event: string;
+      gatewayPaymentId?: string;
+      gatewayRefundId?: string;
+    };
+    if (payload.event === "refund.processed" && payload.gatewayRefundId) {
+      const refund = this.#refunds.get(payload.gatewayRefundId);
+      return {
+        eventId: eventId ?? `evt_flow_${this.#run}_${++this.#next}`,
+        eventType: "refund.succeeded",
+        provider: this.providerName,
+        gatewayPaymentId: refund?.gatewayPaymentId,
+        gatewayRefundId: payload.gatewayRefundId,
+        amount: refund?.amount,
+        currency: refund?.currency,
+        rawPayload,
+        occurredAt: new Date().toISOString(),
+      };
+    }
+    const payment = this.#payments.get(payload.gatewayPaymentId ?? "");
     const eventType =
       payload.event === "payment.captured"
         ? "payment.succeeded"
