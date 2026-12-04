@@ -10,6 +10,7 @@ import { productName } from "../routing/routeDescriptors.ts";
 import { AuthBrandMark } from "./AuthBrandPanel.tsx";
 import { AUTH_CARD_HEADING_ID, maskIdentifier } from "./authFlow.ts";
 import type { AuthIdentifier } from "./authFlow.ts";
+import { usePhoneCodeWords } from "./usePhoneCodeWords";
 
 export interface AccountFormProps {
   identifier: AuthIdentifier;
@@ -57,6 +58,7 @@ export function AccountForm({
   onSubmit,
   status,
 }: AccountFormProps) {
+  const phoneWords = usePhoneCodeWords();
   const creating = status === "creating";
   const [invalidReason, setInvalidReason] = useState<string | null>(null);
   const [avatarPreviewName, setAvatarPreviewName] = useState(name.trim());
@@ -225,7 +227,7 @@ export function AccountForm({
               >
                 {identifier.method === "email"
                   ? "Change email address"
-                  : "Change mobile number"}
+                  : `Change ${phoneWords.number}`}
               </button>
             ) : null}
           </div>

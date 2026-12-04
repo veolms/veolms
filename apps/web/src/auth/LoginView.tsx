@@ -552,12 +552,14 @@ export function LoginView({
               title={
                 pendingSecondaryMethod === "email"
                   ? "Link your email"
-                  : "Link your mobile"
+                  : phoneWords.whatsapp
+                    ? "Link your WhatsApp"
+                    : "Link your mobile"
               }
               subtitle={
                 pendingSecondaryMethod === "email"
                   ? "Verify your email to finish creating your account."
-                  : "Verify your mobile number to finish creating your account."
+                  : `Verify your ${phoneWords.number} to finish creating your account.`
               }
             />
           </div>
