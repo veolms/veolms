@@ -228,11 +228,11 @@
 **Interfaces:**
 
 - Without `--apply` it prints the counts of attempts and answers with `grade_source = 'rule'` on `graded` attempts, the slot's model, the estimated cost (answers × 600 tokens × the model's input price + 80 output tokens for a text model), and "Comes out of the same monthly AI budget as staff features." Nothing is written.
-- With `--apply` it calls `scoreAttempt(id, { notify: false, rescore: true, afterClose })` one at a time. `afterClose` clears the quiz lesson when the pass is lost and stops on `AI_BUDGET_REACHED`.
+- With `--apply` it calls `scoreAttempt(id, { notify: false, rescore: true, afterClose })` one at a time and stops on `AI_BUDGET_REACHED`. `afterClose` clears the quiz lesson when the pass is lost.
 - For `rescore`, `scoreAttempt` reads answers with `grade_source = 'rule'` instead of pending ones, and `finishAttempt` accepts `graded`.
 - It prints only counts, never learner text.
 
-- [ ] **Step 1:** Covered by the flow-test case in Task 8 ("re-scoring keeps a pass"). Implement and typecheck. Commit: `feat(quiz): command to score old written answers with AI, keeping past passes`.
+- [ ] **Step 1:** Covered by the flow-test case in Task 8 ("re-scoring below the pass mark takes the pass away"). Implement and typecheck. Commit: `feat(quiz): command to score old written answers with AI`.
 
 ### Task 8: Flow test
 

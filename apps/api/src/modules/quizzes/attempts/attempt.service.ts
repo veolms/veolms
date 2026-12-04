@@ -34,6 +34,12 @@ import { answerIssues } from "./attempt.rules.ts";
 
 /** How long a submit waits for the AI before the worker takes over. */
 const INLINE_SCORING_MS = 20_000;
+/**
+ * The submit holds the attempt this long while it scores it, so the worker
+ * leaves it alone. Longer than the AI wait, to cover saving the scores;
+ * if the request dies, the worker takes over once it runs out.
+ */
+const INLINE_HOLD_MS = INLINE_SCORING_MS + 60_000;
 /** AI is off or has no key: the old rule scores the answers at once. */
 const NO_AI = new Set(["AI_DISABLED", "AI_NOT_CONFIGURED"]);
 
@@ -138,6 +144,13 @@ export function createAttemptService(options: QuizServiceOptions) {
    * attempt stays being checked and the background worker scores it.
    */
   async function scoreNow(attemptId: string) {
+    const now = new Date();
+    const held = await repo.holdAttemptForScoring(database, attemptId, {
+      now,
+      until: new Date(now.getTime() + INLINE_HOLD_MS),
+    });
+    // Already scored, or the worker holds it: it is the worker's to score.
+    if (!held) return;
     try {
       await grading.scoreAttempt(attemptId, {
         signal: AbortSignal.timeout(INLINE_SCORING_MS),
@@ -146,7 +159,8 @@ export function createAttemptService(options: QuizServiceOptions) {
     } catch (error) {
       if (error instanceof AppError && NO_AI.has(error.code))
         await grading.fallbackToRule(attemptId);
-      // Anything else: left for the worker.
+      // Anything else: let go of it, for the worker.
+      else await repo.releaseAttemptHold(database, attemptId);
     }
   }
 

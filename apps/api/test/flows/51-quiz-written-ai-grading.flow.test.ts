@@ -45,8 +45,10 @@ const RIGHT =
 
 /** What the fake AI is asked, to check what it may and may not read. */
 const seen: string[] = [];
-/** Jev's next verdicts (score 0–4, confidence), in order; or an error. */
-let jevReplies: ({ score: number; confidence: number } | Error)[] = [];
+/** Jev's next verdicts (score 0–4, confidence), in order; or an error. A
+ * promise holds Jev's answer back until the test settles it. */
+type JevVerdict = { score: number; confidence: number };
+let jevReplies: (JevVerdict | Error | Promise<JevVerdict>)[] = [];
 /** The chat model's next replies: a level and confidence per question id. */
 let chatReply:
   | ((ids: string[]) => { score: number; confidence: number; feedback: string })
@@ -83,7 +85,7 @@ setAiProviderForTests((provider): AiProvider => ({
   async score(request) {
     seen.push(request.state, request.instructions);
     jevCalls.push(request.model);
-    const next = jevReplies.shift() ?? { score: 4, confidence: 0.95 };
+    const next = await (jevReplies.shift() ?? { score: 4, confidence: 0.95 });
     if (next instanceof Error) throw next;
     return {
       ...next,
@@ -666,6 +668,38 @@ await test("a submit held up before it closes the attempt still has its own 30 s
     row.grading_since && row.grading_since.getTime() >= releasedAt,
     `scoring started ${row.grading_since?.toISOString()}, before the attempt was closed at ${new Date(releasedAt).toISOString()}`,
   );
+});
+
+await test("while a submit is still being scored, the worker leaves the attempt alone", async () => {
+  await aiOn();
+  const { client, attempt } = await learnerOnQuiz();
+  let answer!: (verdict: JevVerdict) => void;
+  jevReplies = [new Promise<JevVerdict>((resolve) => (answer = resolve))];
+  const callsBefore = jevCalls.length;
+  const submitting = answerAndSubmit(client, attempt, RIGHT);
+  for (let waited = 0; jevCalls.length === callsBefore; waited += 1) {
+    assert.ok(waited < 500, "the submit never asked Jev");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+
+  // Past the worker's 30-second wait, but the submit is still scoring.
+  // (The worker may score attempts other tests left waiting.)
+  await scoreWaitingAttempts({
+    database: flow.database,
+    grading: grading(),
+    now: new Date(Date.now() + 40_000),
+  });
+  const row = await flow.database
+    .selectFrom("quiz_attempts")
+    .select("status")
+    .where("id", "=", attempt.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(row.status, "submitted", "the worker scored it too");
+
+  answer({ score: 4, confidence: 0.95 });
+  const { result, writtenId } = await submitting;
+  assert.equal(result.status, "graded");
+  assert.equal(writtenOf(result, writtenId).pointsAwarded, 5);
 });
 
 setAiProviderForTests(null);

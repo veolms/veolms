@@ -1152,6 +1152,45 @@ export async function claimAttemptToScore(
   return result.rows[0];
 }
 
+/**
+ * Holds one attempt for the request that just closed it, so the worker
+ * skips it while that request scores it. False when it is no longer
+ * waiting or someone else holds it.
+ */
+export async function holdAttemptForScoring(
+  database: DatabaseExecutor,
+  attemptId: string,
+  input: { now: Date; until: Date },
+) {
+  const held = await database
+    .updateTable("quiz_attempts")
+    .set({ grading_lease_until: input.until })
+    .where("id", "=", attemptId)
+    .where("status", "=", "submitted")
+    .where((eb) =>
+      eb.or([
+        eb("grading_lease_until", "is", null),
+        eb("grading_lease_until", "<", input.now),
+      ]),
+    )
+    .returning("id")
+    .executeTakeFirst();
+  return held !== undefined;
+}
+
+/** The request scoring an attempt stopped: the worker may take it. */
+export async function releaseAttemptHold(
+  database: DatabaseExecutor,
+  attemptId: string,
+) {
+  await database
+    .updateTable("quiz_attempts")
+    .set({ grading_lease_until: null })
+    .where("id", "=", attemptId)
+    .where("status", "=", "submitted")
+    .execute();
+}
+
 /** Scoring failed: try again at `nextAt`. */
 export async function deferAttemptScoring(
   database: DatabaseExecutor,
