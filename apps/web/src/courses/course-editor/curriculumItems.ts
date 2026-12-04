@@ -38,6 +38,8 @@ export interface CurriculumLessonItem {
   contents?: LessonContent[];
   /** The document's text being written (saved with the lesson). */
   readingBody?: string;
+  /** The details version last loaded or saved; sent with the next save. */
+  detailsVersion?: number;
 }
 
 /** One kind's content of a lesson, if it holds any. */

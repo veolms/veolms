@@ -13,6 +13,10 @@ import type {
   UpdateCourseLessonRequest,
 } from "@veolms/contracts";
 import { useSetLessonContent } from "../../../services/courses/courses.mutations";
+import {
+  LESSON_CHANGED_MESSAGE,
+  useLessonSave,
+} from "../../lesson-edit/useLessonSave";
 import { clearVideoPlaybackBootstrapCache } from "../../../learning/videoPlaybackBootstrap";
 import {
   readLessonEditorDraft,
@@ -392,7 +396,6 @@ export function useLessonHandlers({
   createCourseMutation,
   createSectionMutation,
   createLessonMutation,
-  updateLessonMutation,
   deleteLessonMutation,
   creatingLessonSectionId,
   setCreatingLessonSectionId,
@@ -411,6 +414,7 @@ export function useLessonHandlers({
   setDeleteModalState,
 }: UseLessonHandlersArgs): UseLessonHandlersResult {
   const setLessonContentMutation = useSetLessonContent();
+  const { save: saveLesson } = useLessonSave(currentCourseId);
 
   /** The lesson as it is now, which a handler awaiting a request may outlive. */
   const findLatestLesson = (sectionId: string, lessonId: string) =>
@@ -844,24 +848,34 @@ export function useLessonHandlers({
       ) {
         setSavingLessonId(lessonId);
         try {
-          if (Object.keys(changes).length > 0) {
-            await updateLessonMutation.mutateAsync({
-              courseId: targetCourseId,
-              lessonId,
-              payload: changes,
-            });
-          }
-          // The document's text is the document kind's content, saved
-          // after the lesson (a switch to Doc first, then its text).
+          // The lesson, then the document's text (a switch to Doc first,
+          // then its text), as one save that carries the details version.
           let savedContents = les.contents;
-          if (readingChanged) {
-            const response = await setLessonContentMutation.mutateAsync({
-              courseId: targetCourseId,
-              lessonId,
-              contentType: "document",
-              payload: { body: readingBody.trim() ? readingBody : null },
-            });
-            savedContents = response.contents;
+          let savedDetailsVersion = les.detailsVersion;
+          if (Object.keys(changes).length > 0 || readingChanged) {
+            const result = await saveLesson(
+              {
+                lessonId,
+                ...changes,
+                ...(readingChanged ? { readingBody } : {}),
+              },
+              {
+                detailsVersion: les.detailsVersion,
+                courseId: targetCourseId,
+              },
+            );
+            if (!result.ok) {
+              // The unsaved fields stay in the lesson for another try.
+              setToastMessage(
+                "changedElsewhere" in result
+                  ? LESSON_CHANGED_MESSAGE
+                  : result.error.message || "Failed to update lesson.",
+              );
+              markCurriculumItemFailed(lessonId);
+              return false;
+            }
+            savedDetailsVersion = result.detailsVersion;
+            if (result.contents) savedContents = result.contents;
           }
 
           setSections((prev) => {
@@ -878,6 +892,7 @@ export function useLessonHandlers({
                       : l.isExpanded,
                     contentMediaId: persistedSnapshot.contentMediaId,
                     contents: savedContents,
+                    detailsVersion: savedDetailsVersion,
                     ...(movesLegacyReading ? { description: "" } : {}),
                     initialState: {
                       ...persistedSnapshot,
