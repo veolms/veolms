@@ -7,7 +7,8 @@ import type {
 } from "../../player";
 import type { LearningMiniPlayerRequest } from "../../player/learningMiniPlayerTypes";
 import { type Lesson, createLessonVideo } from "../../courseContent";
-import { mediaService } from "../../../services/media";
+import { getCourseThumbnailCdnUrl } from "../../../courses/courseMedia";
+import { lessonPictureUrl } from "../../../courses/lessonPicture";
 import {
   VideoPlaybackBootstrapError,
   getVideoPlaybackBootstrap,
@@ -248,6 +249,7 @@ export function useLessonPlayerProps({
   const currentLessonTitle = currentLesson[1];
   const selectedLessonDurationSeconds = selectedLessonRecord?.durationSeconds;
   const selectedLessonMediaId = selectedLessonRecord?.contentMediaId;
+  const selectedLessonThumbnailId = selectedLessonRecord?.thumbnailMediaId;
   // A locked lesson (one waiting for the learner to sign in or to get the
   // course) shows the course's picture behind its lock, a video lesson as
   // much as a reading: the course is what is being unlocked, and a locked
@@ -262,6 +264,10 @@ export function useLessonPlayerProps({
       return {
         ...createLessonVideo(currentLessonTitle, {
           durationSeconds: selectedLessonDurationSeconds,
+          // The lesson's own picture, shown in its artwork.
+          thumbnailSrc: lessonLocked
+            ? undefined
+            : getCourseThumbnailCdnUrl(selectedLessonThumbnailId, 1280),
         }),
         src: audioSource.url,
         mimeType: audioSource.mimeType,
@@ -269,10 +275,13 @@ export function useLessonPlayerProps({
     }
     return createLessonVideo(currentLessonTitle, {
       durationSeconds: selectedLessonDurationSeconds,
-      thumbnailSrc:
-        selectedLessonMediaId && !lessonLocked
-          ? mediaService.getVideoThumbnailUrl(selectedLessonMediaId)
-          : courseThumbnail,
+      thumbnailSrc: lessonLocked
+        ? courseThumbnail
+        : lessonPictureUrl({
+            thumbnailMediaId: selectedLessonThumbnailId,
+            videoMediaId: selectedLessonMediaId,
+            fallback: courseThumbnail,
+          }),
     });
   }, [
     audioSource,
@@ -281,6 +290,7 @@ export function useLessonPlayerProps({
     lessonLocked,
     selectedLessonDurationSeconds,
     selectedLessonMediaId,
+    selectedLessonThumbnailId,
   ]);
 
   const lessonPlayerProps = useMemo<LessonVideoPlayerProps>(

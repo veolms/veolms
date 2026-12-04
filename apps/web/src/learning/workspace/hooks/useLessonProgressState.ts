@@ -1,7 +1,7 @@
+import { lessonPictureUrl } from "../../../courses/lessonPicture";
 import { useEffect, useMemo, useRef } from "react";
 import type { NextLessonInfo } from "../../player";
 import type { Lesson } from "../../courseContent";
-import { mediaService } from "../../../services/media";
 import { NON_VIDEO_LESSON_LABELS } from "../../lessonWithoutVideo";
 import {
   getCourseThumbnail,
@@ -262,8 +262,9 @@ export function useLessonProgressState({
     const section = curriculumSections.find(({ lessons }) =>
       lessons.some(([id]) => id === nextLessonId),
     );
-    const nextLessonMediaId =
-      adaptedCurriculum?.lessonsByNumber.get(nextLessonId)?.contentMediaId;
+    const nextLessonRecord =
+      adaptedCurriculum?.lessonsByNumber.get(nextLessonId);
+    const nextLessonMediaId = nextLessonRecord?.contentMediaId;
     const nextIndex = lessonSequence.indexOf(nextLessonId);
     return {
       id: nextLessonId,
@@ -271,9 +272,11 @@ export function useLessonProgressState({
       // A reading or a quiz has no length to show; it is named instead.
       duration: (lesson[5] && NON_VIDEO_LESSON_LABELS[lesson[5]]) || lesson[2],
       sectionTitle: section?.title,
-      thumbnailSrc: nextLessonMediaId
-        ? mediaService.getVideoThumbnailUrl(nextLessonMediaId)
-        : courseThumbnail,
+      thumbnailSrc: lessonPictureUrl({
+        thumbnailMediaId: nextLessonRecord?.thumbnailMediaId,
+        videoMediaId: nextLessonMediaId,
+        fallback: courseThumbnail,
+      }),
       lectureNumber: nextIndex >= 0 ? nextIndex + 1 : undefined,
       totalLessons: lessonSequence.length,
     };

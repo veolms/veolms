@@ -104,7 +104,14 @@ export interface LessonStudioEditorProps {
   /** Where "Import from YouTube" imports to; null hides the option. */
   youtubeImport?: YoutubeImportTarget | null;
   onChangeVideoClick?: () => void;
+  /** Uploads and saves a picture of the lesson's own; left out, no button. */
   onUploadThumbnail?: (file: File) => void | Promise<void>;
+  /** Removes the lesson's own picture (the video's frame shows again). */
+  onRemoveThumbnail?: () => void | Promise<void>;
+  /** The lesson's own picture, which learners see instead of the frame. */
+  customThumbnailUrl?: string | null;
+  isThumbnailBusy?: boolean;
+  thumbnailError?: string | null;
   onAddResourceFile?: (file: File) => void | Promise<void>;
   onDeleteResource?: (resourceId: string) => void | Promise<void>;
   descriptionSection?: ReactNode;
@@ -168,6 +175,10 @@ export const LessonStudioEditor = forwardRef<
     onProcessingComplete,
     youtubeImport = null,
     onUploadThumbnail,
+    onRemoveThumbnail,
+    customThumbnailUrl,
+    isThumbnailBusy,
+    thumbnailError,
     onAddResourceFile,
     onDeleteResource,
     descriptionSection,
@@ -237,12 +248,16 @@ export const LessonStudioEditor = forwardRef<
   }, [attachedMediaId]);
 
   const workspaceMediaInfo = useMemo<AttachedMediaInfo | null>(() => {
-    if (!processingThumbnailMediaId) return mediaInfo ?? null;
-    const thumbnailUrl = mediaService.getVideoThumbnailUrl(
-      processingThumbnailMediaId,
-    );
+    // The lesson's own picture first, then the frame of a video still
+    // processing, then the frame of the one attached.
+    const thumbnailUrl =
+      customThumbnailUrl ??
+      (processingThumbnailMediaId
+        ? mediaService.getVideoThumbnailUrl(processingThumbnailMediaId)
+        : null);
+    if (!thumbnailUrl) return mediaInfo ?? null;
     return mediaInfo ? { ...mediaInfo, thumbnailUrl } : { thumbnailUrl };
-  }, [mediaInfo, processingThumbnailMediaId]);
+  }, [customThumbnailUrl, mediaInfo, processingThumbnailMediaId]);
 
   useEffect(() => {
     setContentType(initialContentType);
@@ -634,6 +649,10 @@ export const LessonStudioEditor = forwardRef<
               ) : null
             }
             onUploadThumbnail={onUploadThumbnail}
+            onRemoveThumbnail={onRemoveThumbnail}
+            hasCustomThumbnail={Boolean(customThumbnailUrl)}
+            isThumbnailBusy={isThumbnailBusy}
+            thumbnailError={thumbnailError}
             playbackSuspended={playbackSuspended}
             onRemoveMedia={canEditContent ? onRemoveMedia : undefined}
             onInvalidFile={onNotice}
