@@ -1,5 +1,6 @@
 import type { EditorView } from "@tiptap/pm/view";
 import type { HighlightedToken } from "../../../components/code/shikiTokens";
+import { realign } from "./codeLines";
 
 /**
  * Code colours drawn with the CSS Custom Highlight API: live DOM ranges
@@ -56,9 +57,14 @@ interface PaintedRange {
   highlight: Highlight;
 }
 
-/** One code block's colours, line by line, for the lines as painted. */
+/**
+ * One code block's colours, line by line. `lines` always holds every line
+ * of the block as the paint is numbered (not only the painted ones), so a
+ * later edit renumbers it right; `ranges[line]` is empty for a line not
+ * painted.
+ */
 export interface BlockPaint {
-  lines: (string | undefined)[];
+  lines: string[];
   ranges: (PaintedRange[] | undefined)[];
   /** The lines that may be painted: on screen, with a margin. */
   from: number;
@@ -75,47 +81,6 @@ export const newPaint = (): BlockPaint => ({
   sentinels: new Map(),
 });
 
-/** How many lines two versions share at the start, and then at the end. */
-export function alignLines(
-  before: readonly (string | undefined)[],
-  after: readonly string[],
-) {
-  const shortest = Math.min(before.length, after.length);
-  let prefix = 0;
-  while (prefix < shortest && before[prefix] === after[prefix]) prefix++;
-  let suffix = 0;
-  while (
-    suffix < shortest - prefix &&
-    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
-  ) {
-    suffix++;
-  }
-  return { prefix, suffix };
-}
-
-/** `after`-numbered copy of `values`, with the changed middle left empty. */
-export function realign<T>(
-  values: readonly (T | undefined)[],
-  before: readonly (string | undefined)[],
-  after: readonly string[],
-  drop?: (value: T) => void,
-) {
-  const { prefix, suffix } = alignLines(before, after);
-  const shift = after.length - before.length;
-  const next: (T | undefined)[] = new Array<T | undefined>(after.length);
-  for (let line = 0; line < prefix; line++) next[line] = values[line];
-  for (let line = after.length - suffix; line < after.length; line++) {
-    next[line] = values[line - shift];
-  }
-  if (drop) {
-    for (let line = prefix; line < before.length - suffix; line++) {
-      const value = values[line];
-      if (value !== undefined) drop(value);
-    }
-  }
-  return next;
-}
-
 function dropRanges(ranges: PaintedRange[]) {
   for (const { range, highlight } of ranges) highlight.delete(range);
 }
@@ -129,13 +94,14 @@ export function realignPaint(paint: BlockPaint, lines: readonly string[]) {
     return;
   }
   paint.ranges = realign(paint.ranges, paint.lines, lines, dropRanges);
-  paint.lines = realign(paint.lines, paint.lines, lines);
+  paint.lines = [...lines];
 }
 
-export function clearPaint(paint: BlockPaint) {
+/** Takes every colour off; the paint then stands for `lines`, unpainted. */
+export function clearPaint(paint: BlockPaint, lines: readonly string[] = []) {
   for (const ranges of paint.ranges) if (ranges) dropRanges(ranges);
-  paint.lines = [];
-  paint.ranges = [];
+  paint.lines = [...lines];
+  paint.ranges = new Array<PaintedRange[] | undefined>(lines.length);
   paint.sentinels.clear();
 }
 
@@ -143,7 +109,18 @@ function unpaintLine(paint: BlockPaint, line: number) {
   const ranges = paint.ranges[line];
   if (ranges) dropRanges(ranges);
   paint.ranges[line] = undefined;
-  paint.lines[line] = undefined;
+}
+
+/**
+ * Painted and still in place. A range collapses when its text is
+ * rewritten or its node is moved (the React node view moves its content
+ * into place after a render), so such a line counts as unpainted.
+ */
+function linePainted(paint: BlockPaint, line: number) {
+  const ranges = paint.ranges[line];
+  if (!ranges) return false;
+  const range = ranges[0]?.range;
+  return !range || (!range.collapsed && range.startContainer.isConnected);
 }
 
 /** Finds the DOM text node and offset for an offset in the block's text. */
@@ -170,8 +147,8 @@ function textLocator(view: EditorView, contentStart: number) {
 
 /**
  * Paints lines `from` to `to` (not included) with their tokens, those in
- * the paint's window; the others lose their colours. The DOM must show the
- * document the offsets come from.
+ * the paint's window; the others lose their colours. The paint must be
+ * numbered as `lines` (`realignPaint`), and the DOM must show them.
  */
 export function paintLines(
   view: EditorView,
@@ -186,7 +163,7 @@ export function paintLines(
   const locate = textLocator(view, contentStart);
   for (let line = from; line < to; line++) {
     unpaintLine(paint, line);
-    if (line < paint.from || line >= paint.to) continue;
+    if (line < paint.from || line >= paint.to || !tokens[line]) continue;
     const painted: PaintedRange[] = [];
     let offset = lineStarts[line] ?? 0;
     for (const token of tokens[line] ?? []) {
@@ -208,13 +185,13 @@ export function paintLines(
       offset = end;
     }
     paint.ranges[line] = painted;
-    paint.lines[line] = tokens[line] ? lines[line] : undefined;
   }
 }
 
 /**
  * Moves the window of painted lines: lines leaving it lose their colours,
- * lines entering it (or changed since painted) get theirs.
+ * lines in it that are not painted (or no longer in place) get theirs. The
+ * paint must be numbered as `lines`.
  */
 export function setPaintWindow(
   view: EditorView,
@@ -231,8 +208,12 @@ export function setPaintWindow(
   }
   paint.from = from;
   paint.to = to;
-  for (let line = from; line < to; line++) {
-    if (tokens[line] && paint.lines[line] !== lines[line]) {
+  let start = -1;
+  // Paint runs of unpainted lines together, so a text node is found once.
+  for (let line = from; line <= to; line++) {
+    const needs = line < to && tokens[line] && !linePainted(paint, line);
+    if (needs && start < 0) start = line;
+    if (!needs && start >= 0) {
       paintLines(
         view,
         paint,
@@ -240,18 +221,19 @@ export function setPaintWindow(
         lines,
         lineStarts,
         tokens,
+        start,
         line,
-        line + 1,
       );
+      start = -1;
     }
   }
 }
 
 /**
  * True when ProseMirror rewrote or replaced text the block is painted in (a
- * paste, an undo, italic or bold added nearby): its ranges then sit
- * collapsed or off the page. Looks at one range per text node, so it stays
- * cheap on every key.
+ * paste, an undo, italic or bold added nearby) or the node view moved it:
+ * its ranges then sit collapsed or off the page. Looks at one range per
+ * text node, so it stays cheap on every key.
  */
 export function paintIsStale(paint: BlockPaint) {
   for (const range of paint.sentinels.values()) {
