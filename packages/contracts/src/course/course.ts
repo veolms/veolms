@@ -639,6 +639,8 @@ export const courseLessonSchema = z.object({
    * either side keep parsing; the API always sends it.
    */
   hasNotes: z.boolean().optional(),
+  /** Saves of the lesson's details so far; send it back as `expectedDetailsVersion`. */
+  detailsVersion: z.number().int().nonnegative().optional(),
 });
 
 export const courseSectionSchema = z.object({
@@ -674,6 +676,8 @@ export const updateCourseLessonRequestSchema = z.object({
   contentMediaId: z.uuid().nullable().optional(),
   isPreview: z.boolean().optional(),
   isPublished: z.boolean().optional(),
+  /** The `detailsVersion` the editor loaded: a newer save is refused (409 LESSON_CHANGED). */
+  expectedDetailsVersion: z.number().int().nonnegative().optional(),
 });
 
 export const reorderLessonsRequestSchema = z.object({

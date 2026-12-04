@@ -383,15 +383,24 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
         response: {
           200: jsonResponse(
             "Lesson details updated",
-            z.object({ success: z.boolean() }),
+            z.object({
+              success: z.boolean(),
+              detailsVersion: z.number().int(),
+            }),
           ),
           202: jsonResponse(
             "Video processing accepted",
-            z.object({ success: z.boolean() }),
+            z.object({
+              success: z.boolean(),
+              detailsVersion: z.number().int(),
+            }),
           ),
           400: errorResponse("Invalid media asset or type mismatch"),
           403: errorResponse("Forbidden - not permitted"),
           404: errorResponse("Lesson not found"),
+          409: errorResponse(
+            "The lesson was saved since this copy (LESSON_CHANGED)",
+          ),
         },
       },
       preHandler: ctx.authorizeEach(lessonUpdatePermissions, "lesson"),
@@ -426,6 +435,9 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
           400: errorResponse("Wrong file for this kind, or not uploaded"),
           403: errorResponse("Forbidden - not permitted"),
           404: errorResponse("Lesson not found"),
+          409: errorResponse(
+            "The lesson was saved since this copy (LESSON_CHANGED)",
+          ),
         },
       },
       preHandler: ctx.authorize("lesson.content.update", "lesson"),

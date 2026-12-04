@@ -110,7 +110,9 @@ type LessonRow = Pick<
   | "position"
   | "is_preview"
   | "is_published"
->;
+> &
+  // Only the editor's query selects it.
+  Partial<Pick<Selectable<Database["course_lessons"]>, "details_version">>;
 
 type ResourceRow = Pick<
   Selectable<Database["lesson_resources"]>,
@@ -201,6 +203,7 @@ export function presentCurriculum({
       isPreview: lesson.is_preview,
       isPublished: lesson.is_published,
       hasNotes: lessonIdsWithNotes?.has(lesson.id) ?? false,
+      detailsVersion: lesson.details_version,
       resources: (resourcesByLesson.get(lesson.id) ?? []).map((resource) => {
         const media =
           omitResourceMedia || withheldResourceIds?.has(resource.id)

@@ -205,6 +205,32 @@ export function createCurriculumService({
    * leave its file of one type on a lesson of another. The later one is
    * refused, to be tried again.
    */
+  /**
+   * Counts a save of the lesson's details, refusing one made from an older
+   * copy than `expected` (409 `LESSON_CHANGED`). Returns the new count.
+   */
+  async function bumpLessonDetails(
+    trx: Transaction<Database>,
+    courseId: string,
+    lessonId: string,
+    expected: number | undefined,
+  ): Promise<number> {
+    const version = await curriculumRepo.bumpDetailsVersion(
+      trx,
+      lessonId,
+      courseId,
+      expected,
+    );
+    if (version === null) {
+      throw new AppError(
+        409,
+        "LESSON_CHANGED",
+        "This lesson was saved somewhere else. Reload it before saving.",
+      );
+    }
+    return version;
+  }
+
   async function assertLessonUnchanged(
     trx: Transaction<Database>,
     lesson: {
@@ -551,7 +577,13 @@ export function createCurriculumService({
       !lesson.content_media_id &&
       payload.description === undefined &&
       Boolean(lesson.description?.trim());
-    await database.transaction().execute(async (trx) => {
+    const detailsVersion = await database.transaction().execute(async (trx) => {
+      const version = await bumpLessonDetails(
+        trx,
+        courseId,
+        lessonId,
+        payload.expectedDetailsVersion,
+      );
       await assertLessonUnchanged(trx, lesson);
       // The kind switched away from keeps its file, even one attached
       // without passing here (an import, a lesson older than kinds).
@@ -603,6 +635,7 @@ export function createCurriculumService({
         // learners had already seen, and keeps their progress.
         await lessonProgressResetService.clearLessonProgress(trx, lessonId);
       }
+      return version;
     });
 
     if (payload.description !== undefined || mediaChanged || typeChanged) {
@@ -636,7 +669,7 @@ export function createCurriculumService({
       );
     }
 
-    return { accepted: Boolean(transcodeJobInfo?.should202) };
+    return { accepted: Boolean(transcodeJobInfo?.should202), detailsVersion };
   }
 
   /**
@@ -698,6 +731,7 @@ export function createCurriculumService({
     id: string;
     content_type: LessonContentsResponse["contentType"];
     content_media_id: string | null;
+    details_version: number;
   }): Promise<LessonContentsResponse> {
     const rows = await listLessonContents(database, [lesson.id]);
     return {
@@ -705,6 +739,7 @@ export function createCurriculumService({
       contentType: lesson.content_type,
       contentMediaId: lesson.content_media_id,
       contents: rows.map(presentLessonContent),
+      detailsVersion: lesson.details_version,
     };
   }
 
@@ -757,6 +792,17 @@ export function createCurriculumService({
     const isSelected = lesson.content_type === kind;
     const now = new Date();
     const result = await database.transaction().execute(async (trx) => {
+      // Only a text save counts as a save of the details: a file alone does
+      // not, so attaching one never makes an open editor's copy older.
+      const detailsVersion =
+        payload.body !== undefined
+          ? await bumpLessonDetails(
+              trx,
+              courseId,
+              lessonId,
+              payload.expectedDetailsVersion,
+            )
+          : lesson.details_version;
       await assertLessonUnchanged(trx, lesson);
       // The selected kind's file attached before kinds existed becomes its
       // kind's content, so the editor lists it beside the one set here.
@@ -815,7 +861,7 @@ export function createCurriculumService({
       ) {
         await lessonProgressResetService.clearLessonProgress(trx, lessonId);
       }
-      return { mediaId, pointerChanges, movesLegacyReading };
+      return { mediaId, pointerChanges, movesLegacyReading, detailsVersion };
     });
 
     let accepted = false;
@@ -843,6 +889,7 @@ export function createCurriculumService({
       content_media_id: result.pointerChanges
         ? result.mediaId
         : lesson.content_media_id,
+      details_version: result.detailsVersion,
     });
     return { ...contents, accepted };
   }
