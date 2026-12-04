@@ -26,7 +26,9 @@ function CodeBlockView({ node }: ReactNodeViewProps) {
   const caption = (node.attrs.caption as NoteInline[] | null) ?? [];
   const wrap = node.attrs.wrap === true;
   const fileName = (node.attrs.fileName as string | null) || "";
-  const lineNumbers = node.attrs.lineNumbers === true;
+  // The text is one run, so a wrapped line would push its numbers out of
+  // place: they show in the preview and for learners.
+  const lineNumbers = node.attrs.lineNumbers === true && !wrap;
   return (
     <NodeViewWrapper as="figure" className="my-1 min-w-0">
       <div className={CODE_BLOCK_FRAME_CLASS}>

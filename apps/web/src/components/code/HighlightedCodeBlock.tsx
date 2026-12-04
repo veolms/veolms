@@ -132,34 +132,38 @@ export function HighlightedCodeBlock({
             : "overflow-x-auto [overflow-wrap:normal] [scrollbar-width:thin]",
         )}
       >
-        <code className={lineNumbers ? "flex" : undefined}>
-          {lineNumbers ? (
-            <span aria-hidden="true" className={CODE_BLOCK_GUTTER_CLASS}>
-              {code.split("\n").map((_, index) => (
-                <span key={index} className="block min-h-6">
-                  {index + 1}
-                </span>
-              ))}
-            </span>
-          ) : null}
-          <span className={lineNumbers ? "min-w-0 flex-1" : undefined}>
-            {(tokens ?? fallbackTokens(code)).map((line, lineIndex) => (
-              <span key={lineIndex} className="block min-h-6">
-                {line.map((token, tokenIndex) => (
-                  <span
-                    key={tokenIndex}
-                    style={{
-                      color: token.color,
-                      fontStyle: token.fontStyle === 1 ? "italic" : undefined,
-                      fontWeight: token.fontStyle === 2 ? 700 : undefined,
-                    }}
-                  >
-                    {token.content}
-                  </span>
-                ))}
+        <code>
+          {(tokens ?? fallbackTokens(code)).map((line, lineIndex) => {
+            const text = line.map((token, tokenIndex) => (
+              <span
+                key={tokenIndex}
+                style={{
+                  color: token.color,
+                  fontStyle: token.fontStyle === 1 ? "italic" : undefined,
+                  fontWeight: token.fontStyle === 2 ? 700 : undefined,
+                }}
+              >
+                {token.content}
               </span>
-            ))}
-          </span>
+            ));
+            // With numbers, a line is one row: its number stays beside its
+            // first visual line when a long line wraps.
+            return lineNumbers ? (
+              <span
+                key={lineIndex}
+                className={cn("flex min-h-6", !wrap && "w-max min-w-full")}
+              >
+                <span aria-hidden="true" className={CODE_BLOCK_GUTTER_CLASS}>
+                  {lineIndex + 1}
+                </span>
+                <span className="min-w-0 flex-1">{text}</span>
+              </span>
+            ) : (
+              <span key={lineIndex} className="block min-h-6">
+                {text}
+              </span>
+            );
+          })}
         </code>
       </pre>
     </div>
