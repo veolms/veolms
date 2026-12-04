@@ -204,6 +204,14 @@ export const MessageBubble = memo(function MessageBubble({
     /** Held long enough: the message is selected when the finger lifts. */
     long: boolean;
   } | null>(null);
+  /**
+   * Where and when a long press just selected this message. iPhone and iPad
+   * Safari click the spot where a hold began once the finger lifts (their
+   * own long-press gesture, which `preventDefault` on the lift does not
+   * stop); that click would land on the row's select button, drawn by then,
+   * and untick the message again.
+   */
+  const heldAt = useRef<{ x: number; y: number; at: number } | null>(null);
   const outgoing = message.sender?.id === ctx.viewerId;
   // Swiping replies (any message) or shows your own message's info, as on
   // WhatsApp; not while choosing messages, nor on a deleted one.
@@ -362,7 +370,22 @@ export const MessageBubble = memo(function MessageBubble({
         // selection). No click follows the lift, so the row's selection
         // button under the finger does not toggle it straight back.
         event.preventDefault();
+        heldAt.current = { x: start.x, y: start.y, at: Date.now() };
         if (!ctx.selected?.has(message.seq)) ctx.onToggleSelect?.(message.seq);
+      }
+    },
+    onClickCapture: (event) => {
+      const held = heldAt.current;
+      if (!held) return;
+      heldAt.current = null;
+      // Only the browser's own click for that hold: at once and on the spot.
+      if (
+        Date.now() - held.at < 700 &&
+        Math.abs(event.clientX - held.x) <= 12 &&
+        Math.abs(event.clientY - held.y) <= 12
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
       }
     },
     onTouchCancel: () => {
