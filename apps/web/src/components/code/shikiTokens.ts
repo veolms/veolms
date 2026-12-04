@@ -1,5 +1,6 @@
 import type {
   DynamicImportLanguageRegistration,
+  GrammarState,
   HighlighterCore,
 } from "@shikijs/core";
 import { useEffect, useState } from "react";
@@ -93,8 +94,8 @@ export function resolveShikiLanguage(language?: string) {
   return language ? SUPPORTED_LANGUAGES.get(language.toLowerCase()) : undefined;
 }
 
-// Code coloured while it is typed in the notes editor adds an entry per
-// pause, so the oldest go once the cached code passes this many characters.
+// Every different code adds an entry, so the oldest go once the cached code
+// passes this many characters.
 const TOKEN_CACHE_CHARACTERS = 1_000_000;
 const tokenCache = new Map<string, HighlightedToken[][]>();
 let cachedCharacters = 0;
@@ -122,24 +123,14 @@ export async function highlightCode(
   const cached = tokenCache.get(key);
   if (cached) return cached;
   try {
-    const highlighter = await getHighlighter();
-    if (!highlighter.getLoadedLanguages().includes(language)) {
-      let load = languageLoads.get(language);
-      if (!load) {
-        load = LANGUAGE_LOADERS[language]().then(({ default: lang }) =>
-          highlighter.loadLanguage(lang),
-        );
-        languageLoads.set(language, load);
-      }
-      await load;
-    }
+    const highlighter = await highlighterFor(language);
     const result = highlighter.codeToTokens(code, {
       lang: language,
       theme,
     });
     const highlighted = result.tokens as HighlightedToken[][];
+    if (!tokenCache.has(key)) cachedCharacters += key.length;
     tokenCache.set(key, highlighted);
-    cachedCharacters += key.length;
     for (const oldest of tokenCache.keys()) {
       if (cachedCharacters <= TOKEN_CACHE_CHARACTERS || oldest === key) break;
       tokenCache.delete(oldest);
@@ -149,6 +140,59 @@ export async function highlightCode(
   } catch {
     return code.split("\n").map((line) => [{ content: line }]);
   }
+}
+
+/** Where Shiki's grammar stands after some lines; colouring goes on from it. */
+export type CodeGrammarState = GrammarState;
+
+/** Same grammar state: the lines after it colour the same from either. */
+export function sameGrammarState(
+  a: CodeGrammarState | undefined,
+  b: CodeGrammarState | undefined,
+) {
+  if (!a || !b) return a === b;
+  const stackA = a.getInternalStack();
+  const stackB = b.getInternalStack();
+  return Boolean(stackA && stackB && stackA.equals(stackB));
+}
+
+/** Shiki, with the language loaded, ready to colour without waiting. */
+export async function highlighterFor(language: ShikiLanguage) {
+  const highlighter = await getHighlighter();
+  if (!highlighter.getLoadedLanguages().includes(language)) {
+    let load = languageLoads.get(language);
+    if (!load) {
+      load = LANGUAGE_LOADERS[language]().then(({ default: lang }) =>
+        highlighter.loadLanguage(lang),
+      );
+      languageLoads.set(language, load);
+    }
+    await load;
+  }
+  return highlighter;
+}
+
+/**
+ * Some lines of a longer code, coloured from where the grammar stood after
+ * the lines before them, with where it stands after them. Colouring a long
+ * code a few lines at a time gives the same colours as all at once.
+ */
+export function highlightLines(
+  highlighter: HighlighterCore,
+  lines: string,
+  language: ShikiLanguage,
+  theme: CodeTheme,
+  grammarState: CodeGrammarState | undefined,
+) {
+  const result = highlighter.codeToTokens(lines, {
+    lang: language,
+    theme,
+    grammarState,
+  });
+  return {
+    tokens: result.tokens as HighlightedToken[][],
+    grammarState: result.grammarState,
+  };
 }
 
 function getHighlighter() {
