@@ -251,8 +251,8 @@ Tests:
 2. "a good answer scores full points": the fake returns score 4. The result gives 4 points, `passed: true`, and `writtenGrade.score 100`.
 3. "half marks": the fake returns score 2. The result gives 2 points.
 4. "low confidence goes to the Balanced tier": the fake returns confidence 0.3; `generateJson` returns score 75 and feedback "Say how." The result gives 3 points, and `ai_usage` has 2 `quiz.grade` rows for the attempt.
-5. "AI down at submit: being checked, then the worker finishes it": the fake throws `AiProviderError("overloaded")`. The submit gives `status "submitted"`; starting again gives 409 `QUIZ_ATTEMPT_BEING_CHECKED`. Then the fake recovers, `submitted_at` is set back 1 min, and one worker tick runs (export a `runOnce()` from the worker). The result is graded.
-6. "after 24 hours the worker falls back to the rule": `submitted_at` set back 25 h with the fake failing. After a tick, `grade_source 'rule'` and full points.
+5. "AI down at submit: being checked, then the worker finishes it": the fake throws `AiProviderError("overloaded")`. The submit gives `status "submitted"`; starting again gives 409 `QUIZ_ATTEMPT_BEING_CHECKED`. Then the fake recovers, `submitted_at` and `grading_since` are set back 1 min (the worker counts from `grading_since`), and one worker tick runs (export a `runOnce()` from the worker). The result is graded.
+6. "after 24 hours the worker falls back to the rule": `submitted_at` and `grading_since` set back 25 h with the fake failing. After a tick, `grade_source 'rule'` and full points.
 7. "feedback is hidden while answers are hidden": an assignment with retakes left and feedback mode "after the last attempt". `writtenGrade.feedback === null`.
 8. "re-scoring below the pass mark takes the pass away": an attempt graded with AI off (rule, passed). Then AI is turned on, the fake returns 0, and the re-score runs. Points drop and `passed` becomes false.
 9. "the AI never receives the learner's name or email": the captured `state` and `user` strings don't contain the learner's email or display name.
