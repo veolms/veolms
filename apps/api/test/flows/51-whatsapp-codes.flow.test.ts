@@ -315,4 +315,48 @@ await test("a STOP reply opts the number out of marketing", async () => {
   });
 });
 
+await test("message records are deleted after a year; younger ones stay", async () => {
+  const { createWhatsAppService } =
+    await import("../../src/modules/whatsapp/whatsapp.service.ts");
+  const now = new Date();
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+  const phoneNo = foreignNumber();
+  const rows = await flow.database
+    .insertInto("whatsapp_messages")
+    .values([
+      {
+        direction: "outgoing",
+        phone_no: phoneNo,
+        kind: "otp",
+        status: "read",
+        created_at: daysAgo(366),
+      },
+      {
+        direction: "outgoing",
+        phone_no: phoneNo,
+        kind: "otp",
+        status: "read",
+        created_at: daysAgo(300),
+      },
+    ])
+    .returning("id")
+    .execute();
+
+  const purged = await createWhatsAppService({
+    database: flow.database,
+    services: {},
+  }).purgeOldEvents(now);
+  assert.ok(purged.messages >= 1);
+
+  const left = await flow.database
+    .selectFrom("whatsapp_messages")
+    .select("id")
+    .where("phone_no", "=", phoneNo)
+    .execute();
+  assert.deepEqual(
+    left.map((row) => row.id),
+    [rows[1]!.id],
+  );
+});
+
 await flow.close();

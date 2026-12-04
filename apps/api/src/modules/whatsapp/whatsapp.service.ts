@@ -19,6 +19,11 @@ import {
 
 /** How long Meta's raw webhook deliveries are kept. */
 export const WEBHOOK_EVENT_RETENTION_DAYS = 30;
+/**
+ * How long the record of each WhatsApp message (number, purpose, delivery
+ * status) is kept, as the Privacy Policy says: one year.
+ */
+export const MESSAGE_RETENTION_DAYS = 365;
 /** An event that failed this often is left for a person to look at. */
 const WEBHOOK_EVENT_MAX_ATTEMPTS = 5;
 
@@ -234,12 +239,24 @@ export function createWhatsAppService({
     return processed;
   }
 
-  /** Deletes stored webhook deliveries past the retention. */
-  async function purgeOldEvents(): Promise<number> {
-    return await whatsappRepository.purgeWebhookEvents(
+  /**
+   * Deletes stored webhook deliveries past 30 days and message records
+   * past a year.
+   */
+  async function purgeOldEvents(
+    now = new Date(),
+  ): Promise<{ events: number; messages: number }> {
+    const daysAgo = (days: number) =>
+      new Date(now.getTime() - days * 86_400_000);
+    const events = await whatsappRepository.purgeWebhookEvents(
       database,
-      new Date(Date.now() - WEBHOOK_EVENT_RETENTION_DAYS * 86_400_000),
+      daysAgo(WEBHOOK_EVENT_RETENTION_DAYS),
     );
+    const messages = await whatsappRepository.purgeMessages(
+      database,
+      daysAgo(MESSAGE_RETENTION_DAYS),
+    );
+    return { events, messages };
   }
 
   return {

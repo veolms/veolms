@@ -236,10 +236,10 @@ function startWhatsAppSweep(
         if (Date.now() - lastPurge >= WHATSAPP_PURGE_INTERVAL_MS) {
           lastPurge = Date.now();
           const purged = await whatsapp.purgeOldEvents();
-          if (purged > 0) {
+          if (purged.events > 0 || purged.messages > 0) {
             app.log.info(
-              { job: WHATSAPP_SWEEP_JOB, purged },
-              "Deleted old WhatsApp webhook deliveries",
+              { job: WHATSAPP_SWEEP_JOB, ...purged },
+              "Deleted old WhatsApp webhook deliveries and message records",
             );
           }
         }
