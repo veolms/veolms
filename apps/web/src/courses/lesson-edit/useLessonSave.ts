@@ -33,12 +33,22 @@ export type LessonSaveResult =
   | {
       ok: true;
       /** The version to send with the next save of this lesson. */
-      detailsVersion: number;
+      detailsVersion: number | undefined;
       /** Every kind's content, when the reading text was saved. */
       contents?: LessonContent[];
     }
-  | { ok: false; changedElsewhere: true }
-  | { ok: false; error: ApiError };
+  | {
+      ok: false;
+      changedElsewhere: true;
+      /** The newest version known (a first step may have saved). */
+      detailsVersion: number | undefined;
+    }
+  | {
+      ok: false;
+      error: ApiError;
+      /** The newest version known (a first step may have saved). */
+      detailsVersion: number | undefined;
+    };
 
 export interface LessonSaveBase {
   /** The `detailsVersion` the lesson was loaded (or last saved) with. */
@@ -62,7 +72,11 @@ export function useLessonSave(courseId: string | null) {
   ): Promise<LessonSaveResult> => {
     const targetCourseId = base.courseId ?? courseId;
     if (!targetCourseId) {
-      return { ok: false, error: getApiError(new Error("No course")) };
+      return {
+        ok: false,
+        error: getApiError(new Error("No course")),
+        detailsVersion: base.detailsVersion,
+      };
     }
     const { lessonId, readingBody, ...changes } = lesson;
     let detailsVersion = base.detailsVersion;
@@ -99,13 +113,13 @@ export function useLessonSave(courseId: string | null) {
     } catch (err: unknown) {
       const error = getApiError(err);
       if (error.code === LESSON_CHANGED_CODE) {
-        return { ok: false, changedElsewhere: true };
+        return { ok: false, changedElsewhere: true, detailsVersion };
       }
-      return { ok: false, error };
+      return { ok: false, error, detailsVersion };
     }
     return {
       ok: true,
-      detailsVersion: detailsVersion ?? 0,
+      detailsVersion,
       ...(contents ? { contents } : {}),
     };
   };
