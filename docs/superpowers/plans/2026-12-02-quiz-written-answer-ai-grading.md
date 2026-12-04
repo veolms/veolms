@@ -34,7 +34,7 @@
 - **A `submitted` attempt is read before it is scored.** It must never show full points for an unscored answer. Task 6 test: "a submitted result shows no points for the pending answer".
 - **A chat-model reply with a made-up, missing or duplicate question id.** The call fails; it never scores the wrong answer. Task 3 unit test.
 - **The worker and the inline request race on one attempt.** It is finished once, and the notice is sent once (lock plus status check). Task 5 test: "finishing twice is a no-op".
-- **An old attempt that was passed is re-scored below the pass mark.** `is_passed` stays true. Task 7 test.
+- **An old attempt that was passed is re-scored below the pass mark.** `is_passed` becomes false, and the quiz lesson no longer counts as finished unless another attempt passes. Task 7 test.
 
 ---
 
@@ -136,7 +136,7 @@
 
 ### Task 4: Submit leaves written answers pending; finishing is shared
 
-> **Changed on 2026-12-03:** `keepPass` was dropped. The owner decided a quiz passes only on its total, so a re-score below the pass mark sets `is_passed` to false, and the quiz lesson no longer counts as finished unless another attempt passes. The re-score command clears it in the scores' own transaction (`afterClose`). Read `keepPass` below as history.
+> **Changed on 2026-12-03:** `keepPass` was dropped. The owner decided a quiz passes only on its total, so a re-score below the pass mark sets `is_passed` to false, and the quiz lesson no longer counts as finished unless another attempt passes. The re-score command clears it in the scores' own transaction (`afterClose`). The steps below are written as built.
 
 **Files:**
 
@@ -146,10 +146,10 @@
 **Interfaces:**
 
 - `gradeLockedAttempt` input gains `aiScoring: boolean`. When it is true, each `short_answer` with `limitStatus === "ok"` keeps `is_correct = null`, `points_awarded = null` and `grade_source = null`. If any exist, the attempt becomes `status: "submitted"`, with `score_obtained`, `max_score`, `score_percentage` and `is_passed` all null and `submitted_at` set, and no notice is sent. Otherwise everything is as today, with `grade_source` `key`, or `rule` for written answers.
-- `finishAttempt(trx, { attemptId, grades: Map<questionId, { level, confidence, feedback, unsure, source: "ai" | "rule" }>, now, findCourse?, keepPass?: boolean, notify: boolean })`:
-  - it locks the attempt and returns `null` unless the status is `submitted`, or, with `keepPass`, `graded` for a re-score;
+- `finishAttempt(trx, { attemptId, grades: Map<questionId, { level, confidence, feedback, unsure, source: "ai" | "rule" }>, now, findCourse?, notify: boolean, afterClose?: AfterClose })`:
+  - it locks the attempt and returns `null` unless the status is `submitted`, or `graded` for a re-score;
   - it writes the grades and recomputes the totals from all answers;
-  - it sets `graded`, `is_passed = keepPass ? (old || new) : new`, and clears the lease;
+  - it sets `graded`, `is_passed` from the new total alone, and clears the lease. Then `afterClose(trx, { before, after, assignment })` runs in the same transaction;
   - it publishes the existing `quiz.attempt.passed` / `failed_final` notice when `notify`, moved out of `gradeLockedAttempt` into a shared `publishOutcome(trx, …)`.
 - Repo:
   - `listPendingWrittenAnswers(db, attemptId)` gives the answer, question prompt, points, explanation, quiz title and lesson title;
@@ -159,7 +159,7 @@
   - `findAttemptBeingChecked(db, assignmentId, userId)`.
 - `createAttemptCloser` options gain `aiScoring?: () => Promise<boolean>` (default `false`).
 
-- [ ] **Step 1:** Add `attempt.finish.test.ts`, a pure test of a `totalsFor(answers, questions, passPercentage)` helper exported from `attempt.finish.ts`: points 2.5 + 1 out of 6 gives 58.33%, which is not passed at a 60% mark, and with `keepPass` and old `true` the result is passed. Run: FAIL.
+- [ ] **Step 1:** Add `attempt.finish.test.ts`, a pure test of a `totalsFor(answers, questions, passPercentage)` helper exported from `attempt.finish.ts`: points 2.5 + 1 out of 6 gives 58.33%, which is not passed at a 60% mark. Run: FAIL.
 - [ ] **Step 2:** Implement the closing and finish changes and the repo functions. Run `corepack pnpm --filter @veolms/api test` and the typecheck (PASS). The existing flow tests are unaffected, because `aiScoring` defaults to false.
 - [ ] **Step 3:** Commit: `feat(quiz): written answers wait for scoring; one finish step publishes the result`.
 
@@ -174,7 +174,7 @@
 
 - `createWrittenGradingService({ database, ai: Pick<AiService, "gradingPlan" | "runScore" | "runJson">, findCourse })`, which returns:
   - `available(): Promise<boolean>`;
-  - `scoreAttempt(attemptId: string, opts: { signal?: AbortSignal; notify: boolean; keepPass?: boolean; rescore?: boolean }): Promise<"graded" | "skipped">`. For a score plan it makes one `runScore` per answer (in parallel); for a text plan, one `runJson` with tier-free `model`. It re-checks answers under 0.6 with `runJson({ tier: "balanced" })`. Then `finishAttempt` runs. Every AI call uses `feature: "quiz.grade"`, `userId` = the learner, `subjectId` = the attempt id, `background: true` and `effort: "low"`;
+  - `scoreAttempt(attemptId: string, opts: { signal?: AbortSignal; notify: boolean; rescore?: boolean; afterClose?: AfterClose }): Promise<"graded" | "skipped">`. For a score plan it makes one `runScore` per answer (in parallel); for a text plan, one `runJson` with tier-free `model`. It re-checks answers under 0.6 with `runJson({ tier: "balanced" })`. Then `finishAttempt` runs. Every AI call uses `feature: "quiz.grade"`, `userId` = the learner, `subjectId` = the attempt id, `background: true` and `effort: "low"`;
   - `fallbackToRule(attemptId: string): Promise<void>` gives `grade_source 'rule'` at full points for in-limit answers, then `finishAttempt` with `notify: true`.
 - `createWrittenGradingFactory({ database, services })` builds the AI service and the course lookup (as `question-ai.factory.ts` does).
 - `startWrittenGradingWorker({ database, services, logger })` returns `stop()`. Every 60 s it claims up to 20 attempts:
@@ -218,7 +218,7 @@
 
 ### Task 7: Re-score old attempts (CLI)
 
-> **Changed on 2026-12-03:** `keepPass` was dropped. The owner decided a quiz passes only on its total, so a re-score below the pass mark sets `is_passed` to false, and the quiz lesson no longer counts as finished unless another attempt passes. The re-score command clears it in the scores' own transaction (`afterClose`). Read `keepPass` below as history.
+> **Changed on 2026-12-03:** `keepPass` was dropped. The owner decided a quiz passes only on its total, so a re-score below the pass mark sets `is_passed` to false, and the quiz lesson no longer counts as finished unless another attempt passes. The re-score command clears it in the scores' own transaction (`afterClose`). The steps below are written as built.
 
 **Files:**
 
@@ -228,15 +228,15 @@
 **Interfaces:**
 
 - Without `--apply` it prints the counts of attempts and answers with `grade_source = 'rule'` on `graded` attempts, the slot's model, the estimated cost (answers × 600 tokens × the model's input price + 80 output tokens for a text model), and "Comes out of the same monthly AI budget as staff features." Nothing is written.
-- With `--apply` it calls `scoreAttempt(id, { notify: false, keepPass: true, rescore: true })` one at a time and stops on `AI_BUDGET_REACHED`.
-- For `rescore`, `scoreAttempt` reads answers with `grade_source = 'rule'` instead of pending ones, and `finishAttempt` accepts `graded` with `keepPass`.
+- With `--apply` it calls `scoreAttempt(id, { notify: false, rescore: true, afterClose })` one at a time. `afterClose` clears the quiz lesson when the pass is lost and stops on `AI_BUDGET_REACHED`.
+- For `rescore`, `scoreAttempt` reads answers with `grade_source = 'rule'` instead of pending ones, and `finishAttempt` accepts `graded`.
 - It prints only counts, never learner text.
 
 - [ ] **Step 1:** Covered by the flow-test case in Task 8 ("re-scoring keeps a pass"). Implement and typecheck. Commit: `feat(quiz): command to score old written answers with AI, keeping past passes`.
 
 ### Task 8: Flow test
 
-> **Changed on 2026-12-03:** `keepPass` was dropped. The owner decided a quiz passes only on its total, so a re-score below the pass mark sets `is_passed` to false, and the quiz lesson no longer counts as finished unless another attempt passes. The re-score command clears it in the scores' own transaction (`afterClose`). Read `keepPass` below as history.
+> **Changed on 2026-12-03:** `keepPass` was dropped. The owner decided a quiz passes only on its total, so a re-score below the pass mark sets `is_passed` to false, and the quiz lesson no longer counts as finished unless another attempt passes. The re-score command clears it in the scores' own transaction (`afterClose`). The steps below are written as built.
 
 **Files:**
 
@@ -254,7 +254,7 @@ Tests:
 5. "AI down at submit: being checked, then the worker finishes it": the fake throws `AiProviderError("overloaded")`. The submit gives `status "submitted"`; starting again gives 409 `QUIZ_ATTEMPT_BEING_CHECKED`. Then the fake recovers, `submitted_at` is set back 1 min, and one worker tick runs (export a `runOnce()` from the worker). The result is graded.
 6. "after 24 hours the worker falls back to the rule": `submitted_at` set back 25 h with the fake failing. After a tick, `grade_source 'rule'` and full points.
 7. "feedback is hidden while answers are hidden": an assignment with retakes left and feedback mode "after the last attempt". `writtenGrade.feedback === null`.
-8. "re-scoring keeps a pass": an attempt graded with AI off (rule, passed). Then AI is turned on, the fake returns 0, and `scoreAttempt(id, { rescore: true, keepPass: true, notify: false })` runs. Points drop and `passed` stays true.
+8. "re-scoring below the pass mark takes the pass away": an attempt graded with AI off (rule, passed). Then AI is turned on, the fake returns 0, and the re-score runs. Points drop and `passed` becomes false.
 9. "the AI never receives the learner's name or email": the captured `state` and `user` strings don't contain the learner's email or display name.
 
 At the end: `setAiProviderForTests(null)`.

@@ -598,5 +598,75 @@ await test("an attempt closed long after its deadline is still scored by AI, not
   assert.equal(written.pointsAwarded, 0, "random letters get no points");
 });
 
+await test("a submit held up before it closes the attempt still has its own 30 seconds before the worker steps in", async () => {
+  await aiOn();
+  const { client, attempt } = await learnerOnQuiz();
+  const choice = attempt.questions.find(
+    (question) => question.questionType === "single_choice",
+  )!;
+  const text = attempt.questions.find(
+    (question) => question.questionType === "short_answer",
+  )!;
+  const saved = await client.put(`/v1/quiz-attempts/${attempt.id}/answers`, {
+    answers: [
+      {
+        questionId: choice.id,
+        responseValue: {
+          selectedOptionIds: [
+            choice.options.find((option) => option.text === "{}")!.id,
+          ],
+        },
+      },
+      {
+        questionId: text.id,
+        responseValue: { selectedOptionIds: [], textResponse: RIGHT },
+      },
+    ],
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  // Another request holds the attempt, so the submit waits before it can
+  // close it. Its scoring then fails, and the attempt waits for the worker.
+  jevReplies = [new AiProviderError("overloaded", "TypeSafe is busy.")];
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let lockTaken!: () => void;
+  const taken = new Promise<void>((resolve) => (lockTaken = resolve));
+  const holding = flow.database.transaction().execute(async (trx) => {
+    await trx
+      .selectFrom("quiz_attempts")
+      .select("id")
+      .where("id", "=", attempt.id)
+      .forUpdate()
+      .execute();
+    lockTaken();
+    await released;
+  });
+  await taken;
+  const submitting = client.post<Result>(
+    `/v1/quiz-attempts/${attempt.id}/submit`,
+    {},
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  const releasedAt = Date.now();
+  release();
+  await holding;
+  const submitted = await submitting;
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.data!.beingChecked, true);
+
+  // The worker's wait counts from when the attempt was closed, not from
+  // when the submit arrived.
+  const row = await flow.database
+    .selectFrom("quiz_attempts")
+    .select("grading_since")
+    .where("id", "=", attempt.id)
+    .executeTakeFirstOrThrow();
+  assert.ok(
+    row.grading_since && row.grading_since.getTime() >= releasedAt,
+    `scoring started ${row.grading_since?.toISOString()}, before the attempt was closed at ${new Date(releasedAt).toISOString()}`,
+  );
+});
+
 setAiProviderForTests(null);
 await flow.close();

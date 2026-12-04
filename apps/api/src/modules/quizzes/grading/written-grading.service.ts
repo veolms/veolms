@@ -37,6 +37,18 @@ export type GradingAi = Pick<AiService, "gradingPlan" | "runScore" | "runJson">;
 const TOKENS_PER_ANSWER = 250;
 const TOKENS_BASE = 400;
 
+/**
+ * Like `Promise.all`, but a failure is thrown only once every call has
+ * ended: a call still running could otherwise write to the AI ledger after
+ * the worker has stopped and the database is closed.
+ */
+export async function settleAll<T>(calls: readonly Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(calls);
+  const failed = settled.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+  return settled.map((result) => (result as PromiseFulfilledResult<T>).value);
+}
+
 function textOf(responseValue: unknown): string {
   const text = (responseValue as { textResponse?: unknown } | null)
     ?.textResponse;
@@ -101,7 +113,7 @@ export function createWrittenGradingService(options: {
     model: string,
     call: { userId: string; attemptId: string; signal?: AbortSignal },
   ): Promise<WrittenGrade[]> {
-    return await Promise.all(
+    return await settleAll(
       items.map(async (item) => {
         const result = await ai.runScore({
           feature: "quiz.grade",

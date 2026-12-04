@@ -768,7 +768,8 @@ export function createAttemptService(options: QuizServiceOptions) {
       roles,
       "You need active course access to continue this Quiz.",
     );
-    const now = new Date();
+    // The deadline is judged by when the submit arrived.
+    const requestedAt = new Date();
     // Read before the transaction: it may look up the AI settings.
     const aiScoring = await grading.available();
     const graded = await database
@@ -784,12 +785,15 @@ export function createAttemptService(options: QuizServiceOptions) {
         // Graded or closed by a concurrent request: report that outcome.
         if (locked.status !== "in_progress") return null;
         const deadline = attemptDeadline(locked, assignment);
-        const timedOut = deadline !== null && isPastDeadline(deadline, now);
+        const timedOut =
+          deadline !== null && isPastDeadline(deadline, requestedAt);
         return await gradeLockedAttempt(trx, {
           attempt: locked,
           assignment,
-          now,
-          submittedAt: timedOut ? deadline : now,
+          // Closed now, after the AI check and the lock: the worker's wait
+          // counts from here, so it never scores while this request does.
+          now: new Date(),
+          submittedAt: timedOut ? deadline : requestedAt,
           requireComplete: !timedOut,
           allowIncomplete: options.allowIncomplete === true,
           // Already loaded for the access check above.
