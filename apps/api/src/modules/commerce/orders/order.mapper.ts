@@ -171,6 +171,8 @@ export function toAdminOrder(
     avatarUrl: string | null;
     couponCode?: string;
     payment?: OrderPaymentRowLike;
+    /** A refund of the order is waiting on the payment provider. */
+    refundWaiting?: boolean;
   },
 ): AdminOrder {
   const { user, avatarUrl, couponCode, payment } = related;
@@ -216,6 +218,7 @@ export function toAdminOrder(
               : null,
           }
         : null,
+      refundWaiting: related.refundWaiting ?? false,
     },
   };
 }
