@@ -6,7 +6,9 @@
  *   Standard at most 1600 px as WebP 0.75 (a 12 MP phone photo comes out
  *   around 100–250 KB, as on WhatsApp), HD at most 4096 px as WebP 0.9.
  * - Videos in Standard become 720p H.264 (about 1.8 Mbit/s) with AAC sound;
- *   in HD they go as they are.
+ *   in HD they go as they are, unless their picture isn't H.264 (an
+ *   iPhone's HEVC): such a video is always written again, so it plays on
+ *   every device (videoFormat.ts).
  * - Audio files in Standard become 96 kbit/s AAC; voice messages and files
  *   already that small go as they are, and HD sends them unchanged.
  *
@@ -15,6 +17,7 @@
  * is not clearly smaller, sends the original.
  */
 import type { OutgoingFile } from "../services/chat/chat.outbox";
+import { playsEverywhere, soundPlaysEverywhere } from "./videoFormat";
 
 export type SendQuality = "standard" | "hd";
 
@@ -27,6 +30,16 @@ export const PHOTO_QUALITY = {
 const VIDEO_SHORT_EDGE = 720;
 const VIDEO_BITRATE = 1_800_000;
 const VIDEO_AUDIO_BITRATE = 96_000;
+/**
+ * HD video that has to be written again (its picture isn't H.264): at most
+ * 1080p, at a bitrate near the original's within these bounds.
+ */
+const HD_VIDEO_SHORT_EDGE = 1080;
+const HD_VIDEO_BITRATE_MIN = 2_500_000;
+const HD_VIDEO_BITRATE_MAX = 5_000_000;
+const HD_AUDIO_BITRATE = 160_000;
+/** The highest frame rate of a video written again from another format. */
+const MAX_FRAME_RATE = 30;
 /** Audio files above this (bit/s) are made smaller in Standard. */
 const AUDIO_BITRATE = 96_000;
 /** A result must save at least this share of the original to be used. */
@@ -184,19 +197,26 @@ export async function encodePhoto(
   };
 }
 
-/** A smaller 720p MP4, or null when it can't be made or saves too little. */
-export async function shrinkVideo(
+/**
+ * The video as it will be sent, or null to send the original.
+ *
+ * - A video whose picture isn't H.264 (an iPhone's HEVC, a VP9 or AV1
+ *   file) is always written again as H.264, whatever the quality: most
+ *   PCs and many phones can't show it (videoFormat.ts). Standard makes it
+ *   720p as below; HD at most 1080p, at a bitrate near the original's.
+ * - An H.264 video in Standard becomes a 720p copy when that is clearly
+ *   smaller; in HD it goes as it is.
+ *
+ * A browser that can't read or write the picture sends the original (its
+ * receivers then see what their own device can do with it).
+ */
+export async function prepareVideo(
   file: Blob,
   name: string,
+  quality: SendQuality,
   onProgress: (fraction: number) => void,
 ): Promise<Prepared | null> {
   const mb = await import("mediabunny");
-  if (
-    typeof VideoEncoder === "undefined" ||
-    !(await mb.canEncodeVideo("avc", { width: 1280, height: 720 }))
-  ) {
-    return null;
-  }
   const input = new mb.Input({
     formats: mb.ALL_FORMATS,
     source: new mb.BlobSource(file),
@@ -204,24 +224,61 @@ export async function shrinkVideo(
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track) return null;
+    const convert = !playsEverywhere(track);
+    if (!convert && quality === "hd") return null;
+    if (
+      typeof VideoEncoder === "undefined" ||
+      !(await track.canDecode()) ||
+      !(await mb.canEncodeVideo("avc", { width: 1280, height: 720 }))
+    ) {
+      return null;
+    }
     const width = track.displayWidth;
     const height = track.displayHeight;
     const seconds = await input.computeDuration();
     const shortEdge = Math.min(width, height);
+    const ownBitrate = seconds > 0 ? (file.size * 8) / seconds : null;
     // Already small: nothing to gain.
     if (
+      !convert &&
       shortEdge <= VIDEO_SHORT_EDGE &&
-      seconds > 0 &&
-      (file.size * 8) / seconds <= VIDEO_BITRATE * 1.3
+      ownBitrate !== null &&
+      ownBitrate <= VIDEO_BITRATE * 1.3
     ) {
       return null;
     }
+    const edge = quality === "hd" ? HD_VIDEO_SHORT_EDGE : VIDEO_SHORT_EDGE;
     const resize =
-      shortEdge > VIDEO_SHORT_EDGE
+      shortEdge > edge
         ? width >= height
-          ? { height: VIDEO_SHORT_EDGE }
-          : { width: VIDEO_SHORT_EDGE }
+          ? { height: edge }
+          : { width: edge }
         : {};
+    // H.264 needs about a third more than HEVC for the same picture.
+    // A whole number: WebCodecs refuses a fractional bitrate.
+    const bitrate =
+      quality === "hd"
+        ? Math.round(
+            Math.min(
+              HD_VIDEO_BITRATE_MAX,
+              Math.max(HD_VIDEO_BITRATE_MIN, (ownBitrate ?? 0) * 1.3),
+            ),
+          )
+        : VIDEO_BITRATE;
+    // A 60 fps phone video written again goes at 30 fps (as WhatsApp sends
+    // it): the browser's encoder overshoots its bitrate at 60 (Anurag's
+    // 44 s screen recording came out 36.6 MB in HD at 60 fps, 22.6 MB at
+    // 30, from 36.3 MB).
+    const frameRate =
+      convert &&
+      (await track.computePacketStats(120)).averagePacketRate >
+        MAX_FRAME_RATE + 1
+        ? MAX_FRAME_RATE
+        : undefined;
+    // HD keeps sound that plays everywhere as it is.
+    const keepSound =
+      quality === "hd" &&
+      soundPlaysEverywhere(await input.getPrimaryAudioTrack());
     const audioCodec = (await mb.canEncodeAudio("aac")) ? "aac" : undefined;
     const output = new mb.Output({
       format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }),
@@ -232,23 +289,31 @@ export async function shrinkVideo(
       output,
       video: {
         ...resize,
+        ...(frameRate ? { frameRate } : {}),
         codec: "avc",
-        quality: new mb.Quality({ bitrate: VIDEO_BITRATE }),
+        quality: new mb.Quality({ bitrate }),
       },
-      audio: audioCodec
-        ? {
-            codec: audioCodec,
-            quality: new mb.Quality({ bitrate: VIDEO_AUDIO_BITRATE }),
-          }
-        : {},
+      audio:
+        audioCodec && !keepSound
+          ? {
+              codec: audioCodec,
+              quality: new mb.Quality({
+                bitrate:
+                  quality === "hd" ? HD_AUDIO_BITRATE : VIDEO_AUDIO_BITRATE,
+              }),
+            }
+          : {},
+      showWarnings: false,
     });
     if (!conversion.isValid) return null;
     conversion.onProgress = (fraction) => onProgress(fraction);
     await conversion.execute();
     const buffer = output.target.buffer;
-    if (!buffer || buffer.byteLength > file.size * WORTH_IT) return null;
-    const scale =
-      shortEdge > VIDEO_SHORT_EDGE ? VIDEO_SHORT_EDGE / shortEdge : 1;
+    if (!buffer) return null;
+    // A copy made only to save space must be worth it; one that makes the
+    // video play everywhere is sent whatever its size.
+    if (!convert && buffer.byteLength > file.size * WORTH_IT) return null;
+    const scale = shortEdge > edge ? edge / shortEdge : 1;
     return {
       file: new Blob([buffer], { type: "video/mp4" }),
       mimeType: "video/mp4",
@@ -323,6 +388,7 @@ export async function shrinkAudio(
 
 /**
  * The file as it will be sent at `quality`. Photos are always re-drawn;
+ * a video not in H.264 is always written again (prepareVideo); other
  * videos and audio change only in Standard, and only when it helps.
  */
 export async function prepareForSending(
@@ -333,7 +399,9 @@ export async function prepareForSending(
   if (!hasQualityChoice(file)) return null;
   const source = file.original ?? file.file;
   if (file.kind === "image") return encodePhoto(source, file.name, quality);
+  if (file.kind === "video") {
+    return prepareVideo(source, file.name, quality, onProgress);
+  }
   if (quality === "hd") return null;
-  if (file.kind === "video") return shrinkVideo(source, file.name, onProgress);
   return shrinkAudio(source, file.name, file.durationMs, onProgress);
 }
