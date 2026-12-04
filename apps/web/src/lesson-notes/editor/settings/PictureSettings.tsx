@@ -47,20 +47,23 @@ export function PictureSettings({ editor, target }: BlockSettingsProps) {
     // The upload takes a while: the picture block is followed through
     // what the author changes meanwhile, so it lands on the same block.
     const block = followBlock(editor, target.pos);
-    choosePicture((picture) => {
-      const at = block.at();
-      block.stop();
-      if (editor.isDestroyed || !editor.isEditable) return;
-      const node = at === null ? null : editor.state.doc.nodeAt(at);
-      if (at === null || !node) {
-        say(PICTURE_NOT_PLACED);
-        return;
-      }
-      setBlockAttrs(editor, at, {
-        ...pictureFileAttrs(picture),
-        alt: (node.attrs.alt as string) || picture.alt,
-      });
-    });
+    choosePicture(
+      (picture) => {
+        const at = block.at();
+        if (editor.isDestroyed || !editor.isEditable) return;
+        const node = at === null ? null : editor.state.doc.nodeAt(at);
+        if (at === null || !node) {
+          say(PICTURE_NOT_PLACED);
+          return;
+        }
+        setBlockAttrs(editor, at, {
+          ...pictureFileAttrs(picture),
+          alt: (node.attrs.alt as string) || picture.alt,
+        });
+      },
+      // Picked, cancelled or failed: the block is no longer followed.
+      block.stop,
+    );
   };
   return (
     <SettingsGroup title="Picture">

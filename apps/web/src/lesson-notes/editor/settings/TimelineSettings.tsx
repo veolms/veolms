@@ -181,13 +181,16 @@ export function TimelineSettings({ editor, target }: BlockSettingsProps) {
     const at = eventPositions(timeline, target.pos)[index];
     if (!choosePicture || at === undefined) return;
     const event = followBlock(editor, at);
-    choosePicture((picture) => {
-      const now = event.at();
-      event.stop();
-      if (editor.isDestroyed || !editor.isEditable) return;
-      if (now === null) say(PICTURE_NOT_PLACED);
-      else setEventAttrsAt(editor, now, { picture });
-    });
+    choosePicture(
+      (picture) => {
+        const now = event.at();
+        if (editor.isDestroyed || !editor.isEditable) return;
+        if (now === null) say(PICTURE_NOT_PLACED);
+        else setEventAttrsAt(editor, now, { picture });
+      },
+      // Picked, cancelled or failed: the event is no longer followed.
+      event.stop,
+    );
   };
   return (
     <SettingsGroup title="Timeline">

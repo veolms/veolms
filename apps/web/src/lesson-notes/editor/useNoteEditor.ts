@@ -153,9 +153,14 @@ export interface NoteEditorState {
   addPictureFiles: (files: File[], at: number | null) => void;
   /**
    * Opens the file picker for one picture and hands it over once it is
-   * read or uploaded. Does nothing without `uploadPicture`.
+   * read or uploaded. Does nothing without `uploadPicture`. `onSettled`
+   * runs once at the end whatever happened: picked, cancelled, failed or
+   * held back by a running paste.
    */
-  choosePicture: (onPicked: (picture: NoteTimelinePicture) => void) => void;
+  choosePicture: (
+    onPicked: (picture: NoteTimelinePicture) => void,
+    onSettled?: () => void,
+  ) => void;
 }
 
 /**
@@ -435,18 +440,36 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
     [],
   );
 
-  const choosePicture = (onPicked: (picture: NoteTimelinePicture) => void) => {
+  const choosePicture = (
+    onPicked: (picture: NoteTimelinePicture) => void,
+    onSettled?: () => void,
+  ) => {
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      onSettled?.();
+    };
     const upload = options.uploadPicture;
-    if (!upload) return;
+    if (!upload) {
+      settle();
+      return;
+    }
     const input = document.createElement("input");
     input.type = "file";
     input.accept = PICTURE_FILE_ACCEPT;
+    // Closing the file picker without a file.
+    input.addEventListener("cancel", settle);
     input.addEventListener("change", () => {
       const file = input.files?.[0];
-      if (!file) return;
+      if (!file) {
+        settle();
+        return;
+      }
       // A Notion paste being brought in may move what the picture is for.
       if (pasteRunning()) {
         setMessage(PASTE_RUNNING_MESSAGE);
+        settle();
         return;
       }
       const run = new AbortController();
@@ -466,7 +489,10 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
           setMessage(null);
           onPicked(picture);
         })
-        .finally(() => uploads.current.delete(run));
+        .finally(() => {
+          uploads.current.delete(run);
+          settle();
+        });
     });
     input.click();
   };

@@ -27,7 +27,10 @@ import { EDITOR_BODY_CLASS } from "./editorClasses";
  * Opens the picture chooser for an idea's "Add a picture or diagram". Only
  * the lesson studio gives it (`useNoteEditor`'s `choosePicture`).
  */
-type ChoosePicture = (onPicked: (picture: NoteTimelinePicture) => void) => void;
+type ChoosePicture = (
+  onPicked: (picture: NoteTimelinePicture) => void,
+  onSettled?: () => void,
+) => void;
 const IdeaPictureContext = createContext<ChoosePicture | null>(null);
 export const IdeaPictureProvider = IdeaPictureContext.Provider;
 /** The picture chooser, or null where pictures cannot be added by hand. */

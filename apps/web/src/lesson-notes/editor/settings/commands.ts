@@ -60,7 +60,9 @@ export function jumpTo(editor: Editor, pos: number, block = false): void {
  * Follows the block at `pos` through every change made while something
  * slow (a picture upload) runs. `at()` answers where the block is now, or
  * null when it was removed or replaced (its start and end no longer hold
- * it). `stop()` stops following.
+ * it). `stop()` stops following; it also stops by itself when the block
+ * goes or the editor is destroyed. Whoever starts it calls `stop()` once
+ * the slow work has settled (done, failed or cancelled).
  */
 export function followBlock(
   editor: Editor,
@@ -72,20 +74,36 @@ export function followBlock(
   let from = pos;
   let to = pos + node.nodeSize;
   let gone = false;
+  let following = true;
   const stop = () => {
+    if (!following) return;
+    following = false;
     editor.off("transaction", onTransaction);
+    editor.off("destroy", onDestroy);
   };
-  function onTransaction({ transaction }: { transaction: Transaction }) {
-    if (gone || !transaction.docChanged) return;
-    // Something typed right before the block moves it; right after, not.
-    from = transaction.mapping.map(from, 1);
-    to = transaction.mapping.map(to, -1);
-    if (to <= from) {
-      gone = true;
-      stop();
+  function onDestroy() {
+    gone = true;
+    stop();
+  }
+  function onTransaction({
+    transaction,
+    appendedTransactions,
+  }: {
+    transaction: Transaction;
+    appendedTransactions?: Transaction[];
+  }) {
+    // The change, then what plugins appended to it, in the order applied.
+    for (const step of [transaction, ...(appendedTransactions ?? [])]) {
+      if (gone || !step.docChanged) continue;
+      // Something typed right before the block moves it; right after, not.
+      from = step.mapping.map(from, 1);
+      to = step.mapping.map(to, -1);
+      if (to <= from) gone = true;
     }
+    if (gone) stop();
   }
   editor.on("transaction", onTransaction);
+  editor.on("destroy", onDestroy);
   return {
     at: () => {
       if (gone || editor.isDestroyed) return null;
@@ -107,12 +125,25 @@ export const PICTURE_NOT_PLACED =
 
 const LIST_KINDS = new Set<string>([N.bulletList, N.orderedList, N.taskList]);
 
+const LIST_KIND_WORDS: Record<string, string> = {
+  [N.bulletList]: "a bulleted list",
+  [N.orderedList]: "a numbered list",
+  [N.taskList]: "a to-do list",
+};
+
 /**
  * Turns the list at `pos` (and only that list, not one inside or around
  * it) into bullets, numbers or to-dos. Its items become to-do items or
- * plain items to match; what they hold stays as it is.
+ * plain items to match; what they hold stays as it is. Answers why not,
+ * in words for the author, when the list cannot become that kind.
  */
-export function setListKind(editor: Editor, pos: number, kind: string) {
+export function setListKind(
+  editor: Editor,
+  pos: number,
+  kind: string,
+): string | null {
+  const words = LIST_KIND_WORDS[kind] ?? "that kind of list";
+  let problem: string | null = null;
   change(editor, (tr) => {
     const list = tr.doc.nodeAt(pos);
     const { schema } = tr.doc.type;
@@ -134,7 +165,13 @@ export function setListKind(editor: Editor, pos: number, kind: string) {
       if (!itemType.validContent(item.content)) fits = false;
       else items.push(itemType.create(item.attrs, item.content, item.marks));
     });
-    if (!fits) return false;
+    if (!fits) {
+      problem =
+        kind === N.taskList
+          ? `This list can't become ${words} because an item holds blocks a to-do item can't.`
+          : `This list can't become ${words} because an item holds blocks a list item can't.`;
+      return false;
+    }
     const next = listType.create(list.attrs, items, list.marks);
     const $pos = tr.doc.resolve(pos);
     if (
@@ -145,6 +182,7 @@ export function setListKind(editor: Editor, pos: number, kind: string) {
         Fragment.from(next),
       )
     ) {
+      problem = `This list can't become ${words} where it is.`;
       return false;
     }
     // Only the node types change, so every position inside stays the same.
@@ -157,6 +195,7 @@ export function setListKind(editor: Editor, pos: number, kind: string) {
     }
     return true;
   });
+  return problem;
 }
 
 // ---------------------------------------------------------------------------
