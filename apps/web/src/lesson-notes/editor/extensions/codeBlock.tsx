@@ -17,9 +17,9 @@ import { languageLabel } from "../../../components/code/detectLanguage";
 import { NOTE_CAPTION_CLASS, NoteInlineContent } from "../../blocks";
 
 /**
- * Code in the reader's code card. Colours come in the preview and for
- * learners; here the text stays plain while it is typed. The language and
- * wrapping are set in the layout panel.
+ * Code in the reader's code card, coloured as the reader colours it
+ * (`NoteCodeColours`). The language and wrapping are set in the layout
+ * panel.
  */
 function CodeBlockView({ node }: ReactNodeViewProps) {
   const language = (node.attrs.language as string | null) || "plain text";

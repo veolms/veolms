@@ -1,14 +1,17 @@
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
-import type {
-  DynamicImportLanguageRegistration,
-  HighlighterCore,
-} from "@shikijs/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { whenNear } from "../../lib/whenNear";
 import { detectLanguage, languageLabel } from "./detectLanguage";
+import {
+  cachedTokens,
+  highlightCode,
+  resolveShikiLanguage,
+  useResolvedCodeTheme,
+  type HighlightedToken,
+} from "./shikiTokens";
 
 /**
  * A fenced code block with syntax colours (Shiki, loaded on first use, one
@@ -44,12 +47,6 @@ interface HighlightedCodeBlockProps {
   lineNumbers?: boolean;
 }
 
-interface HighlightedToken {
-  content: string;
-  color?: string;
-  fontStyle?: number;
-}
-
 export function HighlightedCodeBlock({
   code,
   language,
@@ -67,7 +64,7 @@ export function HighlightedCodeBlock({
     () => (language ? undefined : detectLanguage(code)),
     [code, language],
   );
-  const resolvedLanguage = resolveLanguage(language || detected);
+  const resolvedLanguage = resolveShikiLanguage(language || detected);
   const label = languageLabel(
     language || (detected && resolvedLanguage ? detected : "text"),
   );
@@ -83,7 +80,7 @@ export function HighlightedCodeBlock({
       void highlightCode(code, resolvedLanguage, theme).then((nextTokens) => {
         if (active) setTokens(nextTokens);
       });
-    const known = tokenCache.get(tokenKey(code, resolvedLanguage, theme));
+    const known = cachedTokens(code, resolvedLanguage, theme);
     if (known) {
       setTokens(known);
       return undefined;
@@ -170,167 +167,8 @@ export function HighlightedCodeBlock({
   );
 }
 
-type DiscussionShikiLanguage = keyof typeof DISCUSSION_LANGUAGE_LOADERS;
-
-const SUPPORTED_LANGUAGES = new Map<string, DiscussionShikiLanguage>([
-  ["bash", "bash"],
-  ["c", "c"],
-  ["cpp", "cpp"],
-  ["c++", "cpp"],
-  ["csharp", "csharp"],
-  ["cs", "csharp"],
-  ["css", "css"],
-  ["dockerfile", "dockerfile"],
-  ["go", "go"],
-  ["html", "html"],
-  ["java", "java"],
-  ["javascript", "javascript"],
-  ["js", "javascript"],
-  ["jsx", "jsx"],
-  ["json", "json"],
-  ["markdown", "markdown"],
-  ["md", "markdown"],
-  ["php", "php"],
-  ["python", "python"],
-  ["py", "python"],
-  ["rust", "rust"],
-  ["rs", "rust"],
-  ["ruby", "ruby"],
-  ["rb", "ruby"],
-  ["scss", "scss"],
-  ["shell", "shellscript"],
-  ["sh", "shellscript"],
-  ["sql", "sql"],
-  ["tsx", "tsx"],
-  ["typescript", "typescript"],
-  ["ts", "typescript"],
-  ["swift", "swift"],
-  ["toml", "toml"],
-  ["xml", "xml"],
-  ["yaml", "yaml"],
-  ["yml", "yaml"],
-] as const);
-
-const DISCUSSION_LANGUAGE_LOADERS = {
-  bash: () => import("@shikijs/langs/bash"),
-  c: () => import("@shikijs/langs/c"),
-  cpp: () => import("@shikijs/langs/cpp"),
-  csharp: () => import("@shikijs/langs/csharp"),
-  css: () => import("@shikijs/langs/css"),
-  dockerfile: () => import("@shikijs/langs/dockerfile"),
-  go: () => import("@shikijs/langs/go"),
-  html: () => import("@shikijs/langs/html"),
-  java: () => import("@shikijs/langs/java"),
-  javascript: () => import("@shikijs/langs/javascript"),
-  json: () => import("@shikijs/langs/json"),
-  jsx: () => import("@shikijs/langs/jsx"),
-  markdown: () => import("@shikijs/langs/markdown"),
-  php: () => import("@shikijs/langs/php"),
-  python: () => import("@shikijs/langs/python"),
-  rust: () => import("@shikijs/langs/rust"),
-  ruby: () => import("@shikijs/langs/ruby"),
-  scss: () => import("@shikijs/langs/scss"),
-  shellscript: () => import("@shikijs/langs/shellscript"),
-  sql: () => import("@shikijs/langs/sql"),
-  tsx: () => import("@shikijs/langs/tsx"),
-  typescript: () => import("@shikijs/langs/typescript"),
-  swift: () => import("@shikijs/langs/swift"),
-  toml: () => import("@shikijs/langs/toml"),
-  xml: () => import("@shikijs/langs/xml"),
-  yaml: () => import("@shikijs/langs/yaml"),
-} satisfies Record<string, DynamicImportLanguageRegistration>;
-
-function resolveLanguage(language?: string) {
-  return language ? SUPPORTED_LANGUAGES.get(language.toLowerCase()) : undefined;
-}
-
-const tokenCache = new Map<string, HighlightedToken[][]>();
-const tokenKey = (
-  code: string,
-  language: DiscussionShikiLanguage,
-  theme: string,
-) => `${theme}\0${language}\0${code}`;
-const languageLoads = new Map<DiscussionShikiLanguage, Promise<void>>();
-let highlighterPromise: Promise<HighlighterCore> | null = null;
-
-async function highlightCode(
-  code: string,
-  language: DiscussionShikiLanguage,
-  theme: string,
-) {
-  const key = tokenKey(code, language, theme);
-  const cached = tokenCache.get(key);
-  if (cached) return cached;
-  try {
-    const highlighter = await getDiscussionHighlighter();
-    if (!highlighter.getLoadedLanguages().includes(language)) {
-      let load = languageLoads.get(language);
-      if (!load) {
-        load = DISCUSSION_LANGUAGE_LOADERS[language]().then(
-          ({ default: lang }) => highlighter.loadLanguage(lang),
-        );
-        languageLoads.set(language, load);
-      }
-      await load;
-    }
-    const result = highlighter.codeToTokens(code, {
-      lang: language,
-      theme,
-    });
-    const highlighted = result.tokens as HighlightedToken[][];
-    tokenCache.set(key, highlighted);
-    return highlighted;
-  } catch {
-    return code.split("\n").map((line) => [{ content: line }]);
-  }
-}
-
-function getDiscussionHighlighter() {
-  highlighterPromise ??= Promise.all([
-    import("@shikijs/core"),
-    import("@shikijs/engine-javascript"),
-    import("@shikijs/themes/github-dark"),
-    import("@shikijs/themes/github-light"),
-  ]).then(
-    ([
-      { createHighlighterCore },
-      { createJavaScriptRegexEngine },
-      dark,
-      light,
-    ]) =>
-      createHighlighterCore({
-        engine: createJavaScriptRegexEngine(),
-        langs: [],
-        themes: [dark.default, light.default],
-      }),
-  );
-  return highlighterPromise;
-}
-
 function fallbackTokens(code: string): HighlightedToken[][] {
   return code
     .split("\n")
     .map((line) => [{ content: line, color: "currentColor" }]);
-}
-
-function useResolvedCodeTheme() {
-  const [theme, setTheme] = useState(() =>
-    typeof document !== "undefined" &&
-    document.documentElement.dataset.theme === "light"
-      ? "github-light"
-      : "github-dark",
-  );
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const observer = new MutationObserver(() =>
-      setTheme(root.dataset.theme === "light" ? "github-light" : "github-dark"),
-    );
-    observer.observe(root, {
-      attributes: true,
-      attributeFilter: ["data-theme"],
-    });
-    return () => observer.disconnect();
-  }, []);
-  return theme;
 }

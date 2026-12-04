@@ -30,6 +30,7 @@ import {
 import { NoteBlockAttributes } from "./blockAttributes";
 import { Callout } from "./callout";
 import { NoteCodeBlock } from "./codeBlock";
+import { NoteCodeColours } from "./codeColours";
 import { Column, Columns } from "./columns";
 import {
   IdeaDocument,
@@ -117,6 +118,7 @@ export function noteEditorExtensions(
     NoteBackgroundColor,
     InlineMath,
     NoteCodeBlock,
+    NoteCodeColours,
     NoteBlockAttributes,
     Toggle,
     ToggleSummary,
