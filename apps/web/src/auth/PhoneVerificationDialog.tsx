@@ -15,6 +15,7 @@ import {
   formatNationalPhoneNumber,
 } from "./identifier";
 import { LoginHeading } from "./LoginCardParts";
+import { usePhoneCodeWords } from "./usePhoneCodeWords";
 import { OtpForm } from "./OtpForm";
 import {
   codeSentAt,
@@ -98,6 +99,7 @@ export default function PhoneVerificationDialog({
   // The first code to the saved number is on its way.
   const [sendingToSaved, setSendingToSaved] = useState(Boolean(savedPhoneNo));
   const [code, setCode] = useState("");
+  const phoneWords = usePhoneCodeWords();
   const [numberError, setNumberError] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -241,12 +243,16 @@ export default function PhoneVerificationDialog({
               </span>
               <LoginHeading
                 centered
-                title="Add your mobile number"
-                subtitle={
-                  purpose === "pay"
-                    ? "Verify it once before your first purchase. We'll send you a 6-digit code."
-                    : "Verify it once before you enroll. We'll send you a 6-digit code."
+                title={
+                  phoneWords.whatsapp
+                    ? "Add your WhatsApp number"
+                    : "Add your mobile number"
                 }
+                subtitle={`${
+                  purpose === "pay"
+                    ? "Verify it once before your first purchase."
+                    : "Verify it once before you enroll."
+                } We'll send you a 6-digit code${phoneWords.whatsapp ? " on WhatsApp" : ""}.`}
               />
             </div>
             <IdentifierForm

@@ -130,7 +130,15 @@ function resolveSettings(document: StoredDocument): PlatformSettings {
 
 /** What every visitor is sent: everything but the invoice details. */
 function toPublicSettings(settings: PlatformSettings): PublicPlatformSettings {
-  return { appearance: settings.appearance, security: settings.security };
+  return {
+    appearance: settings.appearance,
+    security: settings.security,
+    phoneCodes: !config.WHATSAPP_OTP_ENABLED
+      ? "sms"
+      : config.WHATSAPP_OTP_FOR_ALL_COUNTRIES
+        ? "whatsapp"
+        : "mixed",
+  };
 }
 
 function toResponse(stored: StoredSettings): PlatformSettingsResponse {

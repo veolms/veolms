@@ -6,6 +6,7 @@ import {
   loginQuietLinkClasses,
 } from "./LoginCardParts";
 import { PhoneSignInForm } from "./PhoneSignInForm";
+import { usePhoneCodeWords } from "./usePhoneCodeWords";
 import {
   codeSentAt,
   forgetCodeSent,
@@ -118,6 +119,7 @@ export function LoginView({
   // The visitor chose "Sign in with phone number": the identifier step asks
   // for a number, and a number with no account is not offered sign-up.
   const [phoneSignIn, setPhoneSignIn] = useState(false);
+  const phoneWords = usePhoneCodeWords();
 
   const registrationOtpCodesRef = useRef<
     Partial<Record<"email" | "mobile", string>>
@@ -639,7 +641,9 @@ export function LoginView({
                     }}
                     type="button"
                   >
-                    Sign in with phone number
+                    {phoneWords.whatsapp
+                      ? "Sign in with WhatsApp number"
+                      : "Sign in with phone number"}
                   </button>
                 </span>
               </>
