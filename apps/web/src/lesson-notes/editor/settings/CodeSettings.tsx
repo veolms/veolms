@@ -1,10 +1,12 @@
 import type { NoteInline } from "@veolms/contracts";
 import { useId } from "react";
+import { Switch } from "../../../home-page-settings/homePageSettingsControls";
 import { setBlockAttrs } from "../layoutTargets";
 import {
   CaptionField,
   CheckField,
   CODE_LANGUAGES,
+  Field,
   FIELD_CLASS,
 } from "./fields";
 import { SettingsGroup, type BlockSettingsProps } from "./SettingsGroup";
@@ -34,6 +36,27 @@ export function CodeSettings({ editor, target }: BlockSettingsProps) {
           ))}
         </datalist>
       </label>
+      <Field label="File name">
+        <input
+          value={(attrs.fileName as string | null) ?? ""}
+          maxLength={80}
+          onChange={(event) => set({ fileName: event.target.value || null })}
+          className={FIELD_CLASS}
+        />
+      </Field>
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-sm text-(--text)">Line numbers</span>
+          <span className="block text-xs text-(--muted)">
+            Learners see a number on each line.
+          </span>
+        </span>
+        <Switch
+          checked={attrs.lineNumbers === true}
+          label="Line numbers"
+          onChange={(lineNumbers) => set({ lineNumbers })}
+        />
+      </div>
       <CheckField
         label="Wrap long lines"
         checked={attrs.wrap === true}

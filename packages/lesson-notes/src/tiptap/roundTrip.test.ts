@@ -399,3 +399,59 @@ test("toDoc names an idea without an id from its whole question, unique among he
   ]);
   assert.equal(lessonNoteDocSchema.safeParse(doc).success, true);
 });
+
+test("tiptap round trip keeps a code block's file name and line numbers", () => {
+  const withBoth: LessonNoteDoc = {
+    schemaVersion: 1,
+    blocks: [
+      {
+        type: "code",
+        language: "javascript",
+        caption: [],
+        wrap: false,
+        code: "const a = 1;\nconst b = 2;",
+        fileName: "math.js",
+        lineNumbers: true,
+      },
+    ],
+  };
+  const reopened = toDoc(
+    JSON.parse(JSON.stringify(fromDoc(withBoth))) as TiptapNode,
+  );
+  assert.deepEqual(reopened, withBoth);
+});
+
+test("a code block without a file name or line numbers stays without them", () => {
+  const plain: LessonNoteDoc = {
+    schemaVersion: 1,
+    blocks: [
+      {
+        type: "code",
+        language: "javascript",
+        caption: [],
+        wrap: false,
+        code: "a = 1",
+      },
+    ],
+  };
+  const reopened = toDoc(
+    JSON.parse(JSON.stringify(fromDoc(plain))) as TiptapNode,
+  );
+  assert.deepEqual(reopened, plain);
+  const block = reopened.blocks[0] as unknown as Record<string, unknown>;
+  assert.equal("fileName" in block, false);
+  assert.equal("lineNumbers" in block, false);
+  // An empty or blank name in the editor is dropped too.
+  const blank = toDoc({
+    type: "doc",
+    content: [
+      {
+        type: "codeBlock",
+        attrs: { language: "javascript", fileName: "  ", lineNumbers: false },
+      },
+    ],
+  } as TiptapNode);
+  const blankBlock = blank.blocks[0] as unknown as Record<string, unknown>;
+  assert.equal("fileName" in blankBlock, false);
+  assert.equal("lineNumbers" in blankBlock, false);
+});

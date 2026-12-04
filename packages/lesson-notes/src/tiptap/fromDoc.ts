@@ -140,6 +140,8 @@ function blockNode(block: NoteBlock): TiptapNode {
             language: block.language,
             wrap: block.wrap,
             caption: block.caption,
+            fileName: block.fileName ?? null,
+            lineNumbers: block.lineNumbers === true,
           },
         },
         block.code ? [{ type: N.text, text: block.code }] : [],

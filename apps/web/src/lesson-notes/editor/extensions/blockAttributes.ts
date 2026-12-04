@@ -134,6 +134,23 @@ export const NoteBlockAttributes = Extension.create({
                 ? { "data-note-caption": JSON.stringify(attributes.caption) }
                 : {},
           },
+          fileName: {
+            default: null,
+            parseHTML: (element) => element.getAttribute("data-note-file-name"),
+            renderHTML: (attributes) =>
+              attributes.fileName
+                ? { "data-note-file-name": attributes.fileName }
+                : {},
+          },
+          lineNumbers: {
+            default: false,
+            parseHTML: (element) =>
+              element.getAttribute("data-note-line-numbers") === "true",
+            renderHTML: (attributes) =>
+              attributes.lineNumbers
+                ? { "data-note-line-numbers": "true" }
+                : {},
+          },
         },
       },
       {

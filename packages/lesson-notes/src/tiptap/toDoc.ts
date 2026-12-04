@@ -639,7 +639,8 @@ class Converter {
         return [this.callout(node)];
       case N.horizontalRule:
         return [{ type: "divider" }];
-      case N.codeBlock:
+      case N.codeBlock: {
+        const fileName = stringAttr(node, "fileName").trim().slice(0, 80);
         return [
           {
             type: "code",
@@ -649,8 +650,13 @@ class Converter {
             code: (node.content ?? [])
               .map((child) => child.text ?? "")
               .join(""),
+            ...(fileName ? { fileName } : {}),
+            ...(attr(node, "lineNumbers") === true
+              ? { lineNumbers: true }
+              : {}),
           },
         ];
+      }
       case N.table: {
         const table = this.table(node);
         return table ? [table] : [];

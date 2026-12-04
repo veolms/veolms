@@ -201,6 +201,45 @@ await test("draft edits stay hidden until publish", async () => {
   );
 });
 
+await test("a code block keeps its file name and line numbers", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const visitor = flow.visitor();
+  const code = {
+    type: "code",
+    language: "javascript",
+    caption: [],
+    wrap: false,
+    code: "const a = 1;\nconst b = 2;",
+    fileName: "math.js",
+    lineNumbers: true,
+  };
+
+  ok(await saveDraft(course, { doc: doc(code) }));
+  assert.deepEqual(
+    ok(await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`))
+      .doc,
+    doc(code),
+  );
+  ok(await publish(course));
+  assert.deepEqual(ok(await readNotes(visitor, course)).doc, doc(code));
+
+  failsWith(
+    await saveDraft(course, {
+      doc: doc({ ...code, fileName: "x".repeat(81) }),
+    }),
+    400,
+    "NOTES_INVALID",
+  );
+
+  const { fileName: _name, lineNumbers: _numbers, ...plain } = code;
+  ok(await saveDraft(course, { doc: doc(plain) }));
+  const saved = ok(
+    await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`),
+  ).doc.blocks[0] as unknown as Record<string, unknown>;
+  assert.equal("fileName" in saved, false);
+  assert.equal("lineNumbers" in saved, false);
+});
+
 await test("PUT rejects hostile documents", async () => {
   const course = await createCourse(flow, { lessons: [{ preview: true }] });
   const invalid = async (document: unknown) =>

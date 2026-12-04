@@ -235,6 +235,10 @@ export interface NoteCodeBlock {
   caption: NoteInline[];
   wrap: boolean;
   code: string;
+  /** Shown above the code, e.g. "math.js". */
+  fileName?: string;
+  /** A number on each line. */
+  lineNumbers?: boolean;
 }
 export interface NoteTableCell {
   content: NoteInline[];
@@ -493,6 +497,8 @@ const blockSchemas = [
     caption: inlineContentSchema,
     wrap: z.boolean(),
     code: z.string().max(200_000),
+    fileName: z.string().max(80).optional(),
+    lineNumbers: z.boolean().optional(),
   }),
   z
     .strictObject({

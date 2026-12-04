@@ -23,8 +23,13 @@ export const CODE_BLOCK_FRAME_CLASS =
 export const CODE_BLOCK_HEADER_CLASS =
   "flex h-9 items-center justify-between border-b px-3 [border-color:color-mix(in_srgb,var(--text)_8%,transparent)]";
 /** The language name in that bar. */
-export const CODE_BLOCK_LABEL_CLASS =
-  "font-mono text-[11px] uppercase tracking-wide text-(--muted)";
+export const CODE_BLOCK_LABEL_CLASS = "font-mono text-[11px] text-(--muted)";
+/** The file name in that bar, before the language name. */
+export const CODE_BLOCK_FILE_NAME_CLASS =
+  "min-w-0 truncate font-mono text-xs font-medium text-(--text)";
+/** The line-number column beside the code; one number per line. */
+export const CODE_BLOCK_GUTTER_CLASS =
+  "shrink-0 select-none pr-4 text-right font-mono text-[13px] leading-6 text-(--muted) tabular-nums";
 
 interface HighlightedCodeBlockProps {
   code: string;
@@ -33,6 +38,10 @@ interface HighlightedCodeBlockProps {
   className?: string;
   /** Long lines wrap instead of scrolling sideways (lesson notes). */
   wrap?: boolean;
+  /** Shown in the header before the language name (lesson notes). */
+  fileName?: string;
+  /** A number on each line, not copied by Copy (lesson notes). */
+  lineNumbers?: boolean;
 }
 
 interface HighlightedToken {
@@ -46,6 +55,8 @@ export function HighlightedCodeBlock({
   language,
   className = "my-3",
   wrap = false,
+  fileName,
+  lineNumbers = false,
 }: HighlightedCodeBlockProps) {
   const theme = useResolvedCodeTheme();
   const [tokens, setTokens] = useState<HighlightedToken[][] | null>(null);
@@ -57,9 +68,9 @@ export function HighlightedCodeBlock({
     [code, language],
   );
   const resolvedLanguage = resolveLanguage(language || detected);
-  const label =
-    language ||
-    (detected && resolvedLanguage ? languageLabel(detected) : "text");
+  const label = languageLabel(
+    language || (detected && resolvedLanguage ? detected : "text"),
+  );
 
   useEffect(() => {
     let active = true;
@@ -98,7 +109,12 @@ export function HighlightedCodeBlock({
   return (
     <div ref={frameRef} className={cn(CODE_BLOCK_FRAME_CLASS, className)}>
       <div className={CODE_BLOCK_HEADER_CLASS}>
-        <span className={CODE_BLOCK_LABEL_CLASS}>{label}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          {fileName ? (
+            <span className={CODE_BLOCK_FILE_NAME_CLASS}>{fileName}</span>
+          ) : null}
+          <span className={CODE_BLOCK_LABEL_CLASS}>{label}</span>
+        </span>
         <button
           type="button"
           onClick={copyCode}
@@ -116,23 +132,34 @@ export function HighlightedCodeBlock({
             : "overflow-x-auto [overflow-wrap:normal] [scrollbar-width:thin]",
         )}
       >
-        <code>
-          {(tokens ?? fallbackTokens(code)).map((line, lineIndex) => (
-            <span key={lineIndex} className="block min-h-6">
-              {line.map((token, tokenIndex) => (
-                <span
-                  key={tokenIndex}
-                  style={{
-                    color: token.color,
-                    fontStyle: token.fontStyle === 1 ? "italic" : undefined,
-                    fontWeight: token.fontStyle === 2 ? 700 : undefined,
-                  }}
-                >
-                  {token.content}
+        <code className={lineNumbers ? "flex" : undefined}>
+          {lineNumbers ? (
+            <span aria-hidden="true" className={CODE_BLOCK_GUTTER_CLASS}>
+              {code.split("\n").map((_, index) => (
+                <span key={index} className="block min-h-6">
+                  {index + 1}
                 </span>
               ))}
             </span>
-          ))}
+          ) : null}
+          <span className={lineNumbers ? "min-w-0 flex-1" : undefined}>
+            {(tokens ?? fallbackTokens(code)).map((line, lineIndex) => (
+              <span key={lineIndex} className="block min-h-6">
+                {line.map((token, tokenIndex) => (
+                  <span
+                    key={tokenIndex}
+                    style={{
+                      color: token.color,
+                      fontStyle: token.fontStyle === 1 ? "italic" : undefined,
+                      fontWeight: token.fontStyle === 2 ? 700 : undefined,
+                    }}
+                  >
+                    {token.content}
+                  </span>
+                ))}
+              </span>
+            ))}
+          </span>
         </code>
       </pre>
     </div>
