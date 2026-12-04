@@ -21,10 +21,12 @@ import { fuzzyMatches } from "./lib/fuzzySearch";
 
 const THEMED_SELECT_MENU_MAX_WIDTH = 300;
 /**
- * A pop-up the select is in: an open modal dialog, or one opened as a
- * popover with this mark (the login card, see auth/authCardDialogOpening).
+ * A pop-up the select is in: an open modal dialog, one opened as a popover
+ * with this mark (the login card, see auth/authCardDialogOpening), or an
+ * open Base UI dialog (a div; its modal shuts out a menu left on the body).
  */
-const OPEN_DIALOG_SELECTOR = "dialog[open], dialog[data-dialog-open]";
+const OPEN_DIALOG_SELECTOR =
+  'dialog[open], dialog[data-dialog-open], [role="dialog"][data-open]';
 
 export interface ThemedSelectOptionExtra {
   readonly flag?: ReactNode;
@@ -140,7 +142,7 @@ export function ThemedSelect<Value extends string>({
   // popover, so it is drawn in the top layer above the dialog's own
   // contents and not clipped by its scrolling; the top layer places it by
   // the viewport, as the fixed position below expects.
-  const [dialogHost, setDialogHost] = useState<HTMLDialogElement | null>(null);
+  const [dialogHost, setDialogHost] = useState<HTMLElement | null>(null);
   const debouncedSearchQuery = useDebounce(searchQuery, searchDebounceMs);
   // Emptying or reopening the menu must reveal the complete option set
   // immediately; only active typing should wait for the debounce window.
@@ -306,8 +308,7 @@ export function ThemedSelect<Value extends string>({
     const pos = calculatePosition();
     setPosition(pos);
     setDialogHost(
-      triggerRef.current?.closest<HTMLDialogElement>(OPEN_DIALOG_SELECTOR) ??
-        null,
+      triggerRef.current?.closest<HTMLElement>(OPEN_DIALOG_SELECTOR) ?? null,
     );
     setOpen(true);
     requestAnimationFrame(() => {

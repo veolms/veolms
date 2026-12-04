@@ -1742,7 +1742,7 @@ function QuizLibraryRow({
       </div>
       <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 sm:shrink-0">
         {quiz.inNote ? (
-          <span className="rounded-full bg-(--accent)/10 px-2.5 py-0.5 text-xs font-semibold text-(--accent-ink,var(--accent)) sm:py-1">
+          <span className="rounded-full border border-(--accent)/20 bg-(--accent)/10 px-2.5 py-0.5 text-[0.65rem] font-bold text-(--accent) sm:py-1 sm:text-[0.68rem]">
             In a note
           </span>
         ) : null}

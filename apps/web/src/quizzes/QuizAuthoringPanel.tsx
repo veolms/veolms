@@ -1832,9 +1832,11 @@ export function QuizAuthoringPanel({
               </button>
             ) : null}
             <div className="min-w-0">
-              <p className="text-[0.65rem] sm:text-[0.68rem] font-bold uppercase tracking-[0.18em] text-(--accent)">
-                Quiz builder
-              </p>
+              {forNote ? null : (
+                <p className="text-[0.65rem] sm:text-[0.68rem] font-bold uppercase tracking-[0.18em] text-(--accent)">
+                  Quiz builder
+                </p>
+              )}
               <h2 className="mt-0.5 text-base sm:text-2xl font-bold tracking-tight text-(--text) truncate">
                 {quizTitle || lessonTitle || "Untitled quiz"}
               </h2>
@@ -1846,11 +1848,12 @@ export function QuizAuthoringPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
-            {quizzes.isLoading ? (
+            {quizzes.isLoading && !forNote ? (
               <span role="status" aria-label="Loading quizzes">
                 <LoadingSpinnerIcon size={18} />
               </span>
-            ) : quizOptions.length > 0 ? (
+            ) : quizOptions.length > 0 && !forNote ? (
+              // A note's quiz panel shows only the quiz its block links.
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <span className="text-xs font-semibold text-(--muted) hidden md:inline">
                   Active quiz:
@@ -1929,7 +1932,7 @@ export function QuizAuthoringPanel({
               </button>
             )}
 
-            {deletesQuizzes && (
+            {deletesQuizzes && !forNote && (
               <button
                 type="button"
                 onClick={() => setShowDeleteConfirm(true)}

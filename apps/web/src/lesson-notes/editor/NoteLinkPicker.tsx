@@ -126,7 +126,12 @@ function NewNoteQuizForm({
           {create.isPending ? <LoadingSpinnerIcon size={16} /> : null}
           Create and write it
         </Button>
-        <Button type="button" variant="quiet" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="quiet"
+          elevation="flat"
+          onClick={onCancel}
+        >
           Cancel
         </Button>
       </div>
@@ -138,6 +143,12 @@ function NewNoteQuizForm({
     </form>
   );
 }
+
+/** A quiz or lab was made, but its block could not go in the note. */
+const QUIZ_MADE_NOT_PLACED =
+  "The quiz was made, but it could not be put in the note here. Click in the notes outside columns, tables and lists. Write and publish it in the quiz builder, then pick it from the list below.";
+const LAB_MADE_NOT_PLACED =
+  "The lab was made, but it could not be put in the note here. Click in the notes outside columns, tables and lists. Write and publish it in the Practice part, then pick it from the list below.";
 
 const NOT_HERE =
   "A quiz or lab cannot go inside columns, a table, a list, a quote, a callout or a timeline. Click in the notes outside them (or in a toggle or an idea), then add it.";
@@ -286,7 +297,11 @@ function PickerDialog({
           ).slice(0, QUIZ_TITLE_LIMIT)}
           onCancel={() => setMaking(false)}
           onCreated={(quizId) => {
-            if (!place(quizId)) return;
+            if (!place(quizId)) {
+              setMaking(false);
+              setProblem(QUIZ_MADE_NOT_PLACED);
+              return;
+            }
             onClose();
             builder.open({ kind: "quiz", quizId });
           }}
@@ -300,7 +315,11 @@ function PickerDialog({
             noteOnly
             onCancel={() => setMaking(false)}
             onCreated={(exerciseId, assignmentId) => {
-              if (!assignmentId || !place(assignmentId)) return;
+              if (!assignmentId || !place(assignmentId)) {
+                setMaking(false);
+                setProblem(LAB_MADE_NOT_PLACED);
+                return;
+              }
               onClose();
               builder.open({ kind: "lab", assignmentId, exerciseId });
             }}

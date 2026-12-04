@@ -90,9 +90,11 @@ export function NoteBuilderPanel({
                 finalFocus={() => returnFocus() ?? true}
                 render={
                   <motion.div
-                    initial={isPage ? { x: "100%" } : { opacity: 0, x: 32 }}
-                    animate={isPage ? { x: 0 } : { opacity: 1, x: 0 }}
-                    exit={isPage ? { x: "100%" } : { opacity: 0, x: 32 }}
+                    initial={
+                      isPage ? { x: "100%" } : { opacity: 0, scale: 0.98 }
+                    }
+                    animate={isPage ? { x: 0 } : { opacity: 1, scale: 1 }}
+                    exit={isPage ? { x: "100%" } : { opacity: 0, scale: 0.98 }}
                     transition={SLIDE}
                   />
                 }

@@ -145,7 +145,24 @@ export async function listQuizSummaries(
   scope: QuizOwnerScope,
 ) {
   let query = database
+    // Every quiz a published note links: a quiz block anywhere in the copy
+    // learners read (inside toggles, ideas and their folds too). Read once
+    // for the whole list, not once per quiz.
+    .with("note_quizzes", (db) =>
+      db
+        .selectFrom("course_lesson_notes")
+        .select(
+          sql<string>`jsonb_path_query(published_doc, 'lax $.** ? (@.type == "quiz").quizId') #>> '{}'`.as(
+            "quiz_id",
+          ),
+        )
+        .where("published_doc", "is not", null)
+        .distinct(),
+    )
     .selectFrom("quizzes as q")
+    .leftJoin("note_quizzes as nq", (join) =>
+      join.on(sql<boolean>`nq.quiz_id = q.id::text`),
+    )
     .select((eb) => [
       "q.id",
       "q.title",
@@ -174,19 +191,8 @@ export async function listQuizSummaries(
           ),
         )
         .as("question_count"),
-      // A published note links it: a quiz block anywhere in the copy
-      // learners read (inside toggles, ideas and their folds too).
-      eb
-        .exists(
-          eb
-            .selectFrom("course_lesson_notes as n")
-            .select(sql<number>`1`.as("one"))
-            .where("n.published_doc", "is not", null)
-            .where(
-              sql<boolean>`jsonb_path_exists(n.published_doc, 'lax $.** ? (@.type == "quiz" && @.quizId == $id)', jsonb_build_object('id', q.id::text))`,
-            ),
-        )
-        .as("in_note"),
+      // A published note links it (the set is found once, above).
+      sql<boolean>`nq.quiz_id is not null`.as("in_note"),
     ])
     .where("q.deleted_at", "is", null);
   query =

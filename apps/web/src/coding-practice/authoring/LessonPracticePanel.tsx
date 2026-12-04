@@ -94,6 +94,12 @@ function LabPlacementSwitch({
 }) {
   const placement = useUpdateCodingAssignmentPlacement();
   const [problem, setProblem] = useState<string | null>(null);
+  // The value just chosen shows at once; a refusal puts the old one back.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  if (chosen !== null && chosen === noteOnly && !placement.isPending) {
+    setChosen(null);
+  }
+  const shownNoteOnly = chosen ?? noteOnly;
   return (
     <div className="grid gap-2">
       <div className="flex items-center justify-between gap-4 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-4 py-3">
@@ -102,21 +108,25 @@ function LabPlacementSwitch({
             Show in the lesson&apos;s lab list
           </span>
           <span className="block text-xs text-(--muted)">
-            {noteOnly
-              ? "Off: learners find it only in the notes, and it never counts toward the course."
-              : "On: learners also find it in the lesson's labs."}
+            {placement.isPending
+              ? "Saving…"
+              : shownNoteOnly
+                ? "Off: learners find it only in the notes, and it never counts toward the course."
+                : "On: learners also find it in the lesson's labs."}
           </span>
         </span>
         <Switch
-          checked={!noteOnly}
+          checked={!shownNoteOnly}
           label="Show in the lesson's lab list"
           onChange={(show) => {
             if (placement.isPending) return;
             setProblem(null);
+            setChosen(!show);
             placement.mutate(
               { assignmentId, payload: { noteOnly: !show } },
               {
                 onError: (error) => {
+                  setChosen(null);
                   const apiError = getApiError(error);
                   setProblem(
                     apiError.code === "NOTE_ONLY_HAS_SUBMISSIONS"
