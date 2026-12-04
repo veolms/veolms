@@ -1,0 +1,195 @@
+/* Inner list (quizzes, labs) beside the main work: open, a narrow strip, or closed. */
+.split {
+  --il-w: var(--list-w);
+  display: grid;
+  grid-template-columns: var(--il-w) minmax(0, 1fr);
+  transition: grid-template-columns 260ms var(--ease);
+  min-height: calc(100vh - 56px - 77px);
+}
+.split[data-list-state="strip"] {
+  --il-w: 60px;
+}
+.split[data-list-state="closed"] {
+  --il-w: 0px;
+}
+
+.inner-list {
+  position: sticky;
+  top: 77px;
+  align-self: start;
+  height: calc(100vh - 56px - 77px);
+  background: var(--canvas);
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+  min-width: 0;
+}
+.split[data-list-state="closed"] .inner-list {
+  border-right-color: transparent;
+}
+.il-inner {
+  width: var(--list-w);
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.split[data-list-state="closed"] .il-inner {
+  visibility: hidden;
+  transition: visibility 0s 260ms;
+}
+.il-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  margin-left: -2px;
+}
+.il-head h3 {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.il-head .side-toggle {
+  width: 32px;
+  height: 32px;
+}
+.il-head .side-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+.btn.new-btn {
+  justify-content: flex-start;
+  padding-left: 9px;
+  gap: 9px;
+  overflow: hidden;
+}
+.new-btn .ic {
+  width: 18px;
+  height: 18px;
+}
+.il-items {
+  display: grid;
+  gap: 4px;
+}
+.il-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 10px 10px 2px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  color: var(--text-2);
+}
+.il-item:hover {
+  background: var(--track);
+}
+.il-item[aria-current="true"] {
+  background: var(--selected);
+  color: var(--text);
+}
+.il-item .badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--raised);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.il-item .badge .ic {
+  width: 16px;
+  height: 16px;
+}
+.il-item[aria-current="true"] .badge {
+  background: var(--part, var(--c-quiz));
+  color: var(--ink);
+}
+.il-text {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+.il-text strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: inherit;
+}
+.il-text .facts {
+  gap: 4px 12px;
+}
+.il-text .status {
+  font-size: 12.5px;
+}
+
+/* Strip: only the badges, the toggle and the plus stay. */
+.il-head h3,
+.il-head .icon-btn,
+.new-btn span,
+.il-text {
+  transition: opacity 160ms linear;
+}
+.split[data-list-state="strip"] .il-head h3,
+.split[data-list-state="strip"] .il-head .icon-btn,
+.split[data-list-state="strip"] .new-btn span,
+.split[data-list-state="strip"] .il-text {
+  opacity: 0;
+  pointer-events: none;
+}
+.split[data-list-state="strip"] .new-btn {
+  background: var(--raised);
+}
+.split[data-list-state="strip"] .il-item,
+.split[data-list-state="strip"] .il-item:hover,
+.split[data-list-state="strip"] .il-item[aria-current="true"] {
+  background: transparent;
+}
+.split[data-list-state="strip"] .il-item:hover .badge {
+  box-shadow: 0 0 0 2px var(--hover);
+}
+.split[data-list-state="strip"] .new-btn {
+  width: 36px;
+}
+.split[data-list-state="strip"] .il-text {
+  position: absolute;
+  left: 46px;
+  top: 10px;
+  width: 190px;
+  visibility: hidden;
+}
+.split[data-list-state="strip"] .il-item {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.split-main {
+  min-width: 0;
+}
+
+.empty {
+  display: grid;
+  gap: 4px;
+  padding: 28px;
+  border-radius: 12px;
+  background: var(--track);
+  margin-bottom: 8px;
+}
+.empty strong {
+  font-size: 15px;
+}
+.empty span {
+  font-size: 13.5px;
+  color: var(--muted);
+}
