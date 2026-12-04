@@ -317,3 +317,136 @@ test("staff add a quiz and a lab from the pickers, and a graded quiz is refused"
     page.getByText("Quiz 1: it is now a graded quiz.", { exact: false }),
   ).toBeVisible();
 });
+
+/** Replaces what a code editor holds. */
+async function writeCode(page: Page, label: string, code: string) {
+  const editor = page.getByRole("textbox", { name: label });
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(code);
+}
+
+test("staff make a note's quiz and lab with New quiz and New lab", async ({
+  page,
+  academy,
+}) => {
+  // The editor's chunk and both builders are each built on first use.
+  test.setTimeout(420_000);
+  const course = await academy.createCourse();
+  await academy.signInAsAdmin();
+  await openNotesTab(page, course);
+  const editor = page.getByRole("textbox", { name: "Lesson notes" });
+  await editor.click();
+  await page.keyboard.type("Servers answer requests.");
+
+  // Check yourself, then New quiz: one single-choice question, published.
+  await page.getByRole("button", { name: "Check yourself" }).click();
+  const quizPicker = page.getByRole("dialog", { name: "Add a quiz" });
+  await quizPicker.getByRole("button", { name: "New quiz" }).click();
+  await quizPicker
+    .getByRole("textbox", { name: "Quiz title" })
+    .fill("Requests check");
+  await quizPicker.getByRole("button", { name: "Create and write it" }).click();
+
+  const quizPanel = page.getByRole("dialog", { name: "Edit quiz" });
+  await expect(quizPanel).toBeVisible();
+  await quizPanel
+    .getByRole("button", { name: "Single choice" })
+    .click({ timeout: 60_000 });
+  const prompt = quizPanel.getByRole("textbox", { name: "Question prompt" });
+  await prompt.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Who answers a request?");
+  // Option 1 is the right answer of a new question.
+  await quizPanel
+    .getByRole("textbox", { name: "Option 1", exact: true })
+    .fill("The server");
+  await quizPanel
+    .getByRole("textbox", { name: "Option 2", exact: true })
+    .fill("The page");
+  await quizPanel
+    .getByRole("button", { name: "Done editing question" })
+    .click();
+  await expect(quizPanel.getByText("Who answers a request?")).toBeVisible();
+  await expect(
+    quizPanel.getByRole("status").filter({ hasText: "Saving…" }),
+  ).toHaveCount(0);
+  // The menu closes on any scroll, and the panel may still be settling:
+  // open it again until the choice is made.
+  const visibility = quizPanel.getByRole("button", {
+    name: "Quiz visibility: Draft (Hidden)",
+  });
+  await expect(visibility).toBeVisible({ timeout: 60_000 });
+  await expect(async () => {
+    if ((await visibility.getAttribute("aria-expanded")) !== "true") {
+      await visibility.click({ timeout: 2_000 });
+    }
+    await quizPanel
+      .getByRole("option", { name: "Published" })
+      .click({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(
+    quizPanel.getByRole("button", { name: "Quiz visibility: Published" }),
+  ).toBeVisible();
+  await quizPanel.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(quizPanel).toBeHidden();
+  await expect(editor.getByText("Requests check")).toBeVisible({
+    timeout: 30_000,
+  });
+
+  // Lab, then New lab: a starter that fails, an answer and one test.
+  await editor.getByText("Servers answer requests.").click();
+  await page.keyboard.press("End");
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
+  const labPicker = page.getByRole("dialog", { name: "Add a lab" });
+  await labPicker.getByRole("button", { name: "New lab" }).click();
+  await labPicker.getByRole("textbox", { name: "Lab title" }).fill("Triple it");
+  await labPicker.getByRole("button", { name: "Create and write it" }).click();
+
+  const labPanel = page.getByRole("dialog", { name: "Edit lab" });
+  await expect(labPanel).toBeVisible();
+  await labPanel
+    .getByRole("textbox", { name: "Problem statement" })
+    .click({ timeout: 60_000 });
+  await page.keyboard.type("Write triple(n). It returns n times three.");
+
+  await labPanel.getByRole("tab", { name: "Starter code" }).click();
+  await labPanel
+    .getByRole("textbox", { name: "Function the tests call" })
+    .fill("triple");
+  await writeCode(
+    page,
+    "Starter code, index.js",
+    "function triple(n) {\n  return 0;\n}\n",
+  );
+
+  await labPanel.getByRole("tab", { name: "Answer" }).click();
+  await labPanel.getByRole("button", { name: "Write the answer" }).click();
+  await writeCode(
+    page,
+    "Answer files, index.js",
+    "function triple(n) {\n  return n * 3;\n}\n",
+  );
+
+  await labPanel.getByRole("tab", { name: "Tests" }).click();
+  await labPanel.getByRole("button", { name: "Add a test" }).click();
+  await labPanel.getByRole("textbox", { name: "Test 1 arguments" }).fill("2");
+  await labPanel
+    .getByRole("textbox", { name: "Test 1 expected value" })
+    .fill("6");
+
+  await labPanel.getByRole("button", { name: "Publish version 1" }).click();
+  await expect(
+    labPanel.getByRole("button", { name: "Published", exact: true }),
+  ).toBeVisible({ timeout: 60_000 });
+  await labPanel.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(labPanel).toBeHidden();
+
+  // Both are in the note, and the notes save and publish.
+  await expect(editor.getByText("Requests check")).toBeVisible();
+  await expect(editor.getByText("Triple it")).toBeVisible({ timeout: 30_000 });
+  await notesButton(page, "Save").click();
+  await expect(saveStatus(page, "Draft saved")).toBeVisible();
+  await notesButton(page, "Publish").click();
+  await expect(saveStatus(page, "Published")).toBeVisible();
+});

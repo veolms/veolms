@@ -88,6 +88,12 @@ export interface CourseLessonsDrawerContentProps {
   lessonPractice?: LessonPracticeMarks;
   /** Lessons with published notes, and opening them. */
   lessonNotes?: LessonNotesMarks;
+  /**
+   * "Edit lesson" in a lesson card's More menu, for staff who may edit the
+   * course's lessons. Left out, or null for a lesson, and the row is not
+   * there.
+   */
+  editLessonOf?: (lessonNumber: number) => { onOpen(): void } | null;
   isApiRoute: boolean;
   isCourseOverviewLoading: boolean;
   courseUnavailable: "failed" | "not-found" | "no-lessons" | null;
@@ -135,6 +141,7 @@ export function CourseLessonsDrawerContent({
   handleOpenLessonQuiz,
   lessonPractice,
   lessonNotes,
+  editLessonOf,
   isApiRoute,
   isCourseOverviewLoading,
   courseUnavailable,
@@ -277,6 +284,7 @@ export function CourseLessonsDrawerContent({
           onOpenLessonQuiz={handleOpenLessonQuiz}
           lessonPractice={lessonPractice}
           lessonNotes={lessonNotes}
+          editLessonOf={editLessonOf}
           isLoading={isApiRoute && isCourseOverviewLoading}
           unavailable={courseUnavailable !== null}
           loadFailed={courseUnavailable === "failed"}

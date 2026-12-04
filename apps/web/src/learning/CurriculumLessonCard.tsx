@@ -136,6 +136,8 @@ export interface CurriculumLessonCardProps {
   resourceCourseKey?: string;
   /** Opens the lesson's notes; left out when it has none (see Part C). */
   notes?: LessonCardMenuAction | null;
+  /** "Edit lesson", for staff who may edit it; left out for everyone else. */
+  editLesson?: { onOpen(): void } | null;
   hasQuiz?: boolean;
   /** The lesson's quiz is what the learner is looking at right now. */
   quizActive?: boolean;
@@ -209,6 +211,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   resources,
   resourceCourseKey,
   notes = null,
+  editLesson = null,
   hasQuiz = false,
   quizActive = false,
   onOpenQuiz,
@@ -274,6 +277,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
     hasPracticeAction ||
     hasResources ||
     Boolean(notes) ||
+    Boolean(editLesson) ||
     pluginItems.length > 0;
   const menuActive = quizActive || practiceActive || Boolean(notes?.active);
   // Plugins that give only a component draw their own button, left of More.
@@ -466,6 +470,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             >
               <LessonCardActionsMenu
                 lessonTitle={title}
+                editLesson={editLesson}
                 notes={notes}
                 quiz={
                   hasQuizAction

@@ -1677,24 +1677,13 @@ export function CurriculumStepPanel({
                                               Unpublished
                                             </span>
                                           )}
+                                          <EditLessonLink
+                                            courseId={currentCourseId}
+                                            lessonId={les.id}
+                                            pending={les.isPendingCreation}
+                                          />
                                           {isEditorOpen && (
                                             <>
-                                              <button
-                                                type="button"
-                                                disabled={
-                                                  savingLessonId ===
-                                                    les.id ||
-                                                  deletingLessonId ===
-                                                    les.id
-                                                }
-                                                className="inline-flex h-7 items-center rounded-[8px] border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] px-2.5 text-[14px]! font-[700]! text-(--text) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] disabled:cursor-not-allowed disabled:opacity-50"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  lessonEditorRef.current?.cancel();
-                                                }}
-                                              >
-                                                Cancel
-                                              </button>
                                               <button
                                                 type="button"
                                                 disabled={
@@ -1711,13 +1700,24 @@ export function CurriculumStepPanel({
                                               >
                                                 Save
                                               </button>
+                                              <button
+                                                type="button"
+                                                disabled={
+                                                  savingLessonId ===
+                                                    les.id ||
+                                                  deletingLessonId ===
+                                                    les.id
+                                                }
+                                                className="inline-flex h-7 items-center rounded-[8px] bg-transparent px-2.5 text-[14px]! font-[700]! text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  lessonEditorRef.current?.cancel();
+                                                }}
+                                              >
+                                                Cancel
+                                              </button>
                                             </>
                                           )}
-                                          <EditLessonLink
-                                            courseId={currentCourseId}
-                                            lessonId={les.id}
-                                            pending={les.isPendingCreation}
-                                          />
                                           <button
                                             type="button"
                                             hidden={!deletesLessons}

@@ -1,10 +1,10 @@
-import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
+import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { getLessonEditPath } from "../courseEditorRouting";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const LINK_CLASSES =
-  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-2.5 text-[0.78rem] font-semibold text-(--text) no-underline transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)";
+  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2.5 text-[0.8rem] font-semibold text-(--text) no-underline transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)";
 
 export interface EditLessonLinkProps {
   courseId: string | null | undefined;
@@ -27,7 +27,7 @@ export function EditLessonLink({
     !pending && Boolean(courseId && UUID.test(courseId)) && UUID.test(lessonId);
   const content = (
     <>
-      <NotePencil size={14} weight="bold" aria-hidden="true" />
+      <PencilSimple size={14} weight="bold" aria-hidden="true" />
       Edit lesson
     </>
   );
@@ -53,7 +53,7 @@ export function EditLessonLink({
       href={getLessonEditPath(courseId, lessonId)}
       target="_blank"
       rel="noopener noreferrer"
-      className={`${LINK_CLASSES} bg-[color-mix(in_srgb,var(--text)_6%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)]`}
+      className={`${LINK_CLASSES} hover:bg-(--hover)`}
       // The row toggles its editor on a click: opening the page must not.
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
