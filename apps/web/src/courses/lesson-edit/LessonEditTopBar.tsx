@@ -58,7 +58,7 @@ export function LessonEditTopBar({
 
   return (
     <header
-      className={`flex h-14 shrink-0 items-center gap-3 border-b bg-(--header) pr-3 pl-2.5 ${LESSON_EDITOR_HAIRLINE}`}
+      className={`flex h-14 shrink-0 items-center gap-2 border-b sm:gap-3 bg-(--header) pr-3 pl-2.5 ${LESSON_EDITOR_HAIRLINE}`}
     >
       {partMenu}
       <Link
@@ -92,7 +92,7 @@ export function LessonEditTopBar({
                 setEditingTitle(false);
               }
             }}
-            className="h-8 min-w-48 flex-1 rounded-lg border-2 border-(--accent) bg-(--canvas) px-2.5 text-base font-bold text-(--text) outline-none"
+            className="h-8 w-full min-w-0 flex-1 rounded-lg border-2 border-(--accent) bg-(--canvas) px-2.5 text-base font-bold text-(--text) outline-none"
           />
         ) : (
           <h1 className="m-0 flex min-w-0 items-center gap-1.5 text-base font-bold text-(--text)">
@@ -111,18 +111,22 @@ export function LessonEditTopBar({
             ) : null}
           </h1>
         )}
-        {isPublished ? (
-          <StatusWord tone="live">Published</StatusWord>
-        ) : (
-          <StatusWord tone="draft">Draft</StatusWord>
-        )}
+        {/* On a phone the word is read, not shown: the bar has no room. */}
+        <span className="flex shrink-0 max-sm:sr-only">
+          {isPublished ? (
+            <StatusWord tone="live">Published</StatusWord>
+          ) : (
+            <StatusWord tone="draft">Draft</StatusWord>
+          )}
+        </span>
       </div>
       {previewHref ? (
         <a
           href={previewHref}
           target="_blank"
           rel="noopener noreferrer"
-          className={QUIET_ACTION}
+          // On a phone the title being edited takes its room.
+          className={`${QUIET_ACTION} ${editingTitle ? "max-sm:hidden" : ""}`}
         >
           <ArrowSquareOut size={16} weight="bold" aria-hidden="true" />
           <span className="max-md:sr-only">Preview as learner</span>
@@ -139,7 +143,9 @@ export function LessonEditTopBar({
         ) : (
           <FloppyDisk size={16} weight="bold" aria-hidden="true" />
         )}
-        {isSaving ? "Saving…" : "Save lesson"}
+        <span className="max-sm:sr-only">
+          {isSaving ? "Saving…" : "Save lesson"}
+        </span>
       </Button>
     </header>
   );

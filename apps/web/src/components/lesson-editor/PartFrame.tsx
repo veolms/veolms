@@ -6,7 +6,8 @@ import type { ListState } from "./useStoredLayoutState";
  * A part on the page: the work (its header above an optional inner list
  * and the main area) and an optional right panel. The work never closes;
  * the panel and the list change width (lesson-editor.css), and the main
- * area scrolls on its own.
+ * area scrolls on its own. lesson-editor.css is imported here and by
+ * every page that uses its classes.
  */
 export function PartFrame({
   header,
@@ -24,8 +25,10 @@ export function PartFrame({
     "--lesson-editor-panel-w": panel?.open ? width : "0px",
     "--lesson-editor-panel-open-w": width,
   } as CSSProperties;
+  // Not a <main>: the app shell has one, and every opened part keeps its
+  // frame. The part's own section names it.
   const main = (
-    <main className="min-h-0 min-w-0 overflow-y-auto">{children}</main>
+    <div className="min-h-0 min-w-0 overflow-y-auto">{children}</div>
   );
   return (
     <div

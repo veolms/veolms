@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { SidebarToggleIcon } from "../../shell/SidebarToggleIcon";
 import {
@@ -25,10 +25,12 @@ export function InnerList({
   newAction?: ReactNode;
   children: ReactNode;
 }) {
+  const listId = useId();
   const strip = state === "strip";
   const stripLabel = strip ? "Show the list" : "Shrink the list";
   return (
     <section
+      id={listId}
       aria-label={title}
       data-list-state={state}
       inert={state === "closed"}
@@ -43,6 +45,7 @@ export function InnerList({
             aria-label={stripLabel}
             title={stripLabel}
             aria-expanded={!strip}
+            aria-controls={listId}
             onClick={() => onStateChange(strip ? "open" : "strip")}
             className={LESSON_EDITOR_ICON_BUTTON}
           >
@@ -61,6 +64,7 @@ export function InnerList({
           <button
             type="button"
             aria-label="Close the list"
+            aria-controls={listId}
             title="Close the list"
             tabIndex={strip ? -1 : undefined}
             onClick={() => onStateChange("closed")}

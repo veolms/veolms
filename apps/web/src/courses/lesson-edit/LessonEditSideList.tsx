@@ -206,11 +206,13 @@ export function LessonEditSideList({
   onModeChange: (next: RailState) => void;
 }) {
   const open = mode === "open";
+  const navId = useId();
   const toggleLabel = open
     ? "Shrink lesson parts to icons"
     : "Show lesson part names";
   return (
     <nav
+      id={navId}
       aria-label="Lesson parts"
       className={`hidden min-w-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-r bg-(--header) p-2.5 lg:flex ${LESSON_EDITOR_HAIRLINE}`}
     >
@@ -220,6 +222,7 @@ export function LessonEditSideList({
           aria-label={toggleLabel}
           title={toggleLabel}
           aria-expanded={open}
+          aria-controls={navId}
           onClick={() => onModeChange(open ? "icons" : "open")}
           className="inline-grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg hover:[--sidebar-toggle-surface:var(--sidebar-toggle-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
         >

@@ -10,6 +10,7 @@ import {
 import { useSearchParams } from "react-router";
 import type { Course, CourseLesson, Permission } from "@veolms/contracts";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
+import "../../components/lesson-editor/lesson-editor.css";
 import { StatusWord } from "../../components/lesson-editor/chips";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../components/lesson-editor/PartHeader";
