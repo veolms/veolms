@@ -79,12 +79,11 @@ export function NotesPageLayout({
       ref={ref}
       className={`grid items-start gap-x-6 ${wide ? "grid-cols-[3.25rem_minmax(0,1fr)_19rem]" : "grid-cols-[3.25rem_minmax(0,1fr)]"}`}
     >
-      <nav
-        aria-label="Note tools"
+      <div
         className={`sticky top-0 flex justify-center overflow-y-auto rounded-lg border py-1.5 ${NOTE_HAIRLINE_COLOR} [scrollbar-width:thin] ${SIDE_HEIGHT} ${previewing ? "invisible" : ""}`}
       >
         {tools}
-      </nav>
+      </div>
 
       <div className="flex min-w-0 flex-col gap-3">
         <div className="sticky top-0 z-10 -mt-1 flex flex-wrap items-center gap-2 bg-(--canvas) py-1">
@@ -100,7 +99,7 @@ export function NotesPageLayout({
                 <PopoverTrigger
                   type="button"
                   onMouseDown={(event) => event.preventDefault()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-(--text-secondary) ring-1 ring-(--border) ring-inset hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-(--text-secondary) ring-1 ring-(--border) ring-inset transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none focus-visible:outline-(--accent)"
                 >
                   <SlidersHorizontal size={16} aria-hidden="true" />
                   Block settings
@@ -108,7 +107,7 @@ export function NotesPageLayout({
                 {settingsOpen ? (
                   <PopoverContent
                     align="end"
-                    className="w-80 max-w-[calc(100vw-1rem)] overflow-y-auto p-3"
+                    className="max-h-[min(var(--available-height),calc(100dvh-8rem))] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain p-3"
                   >
                     {panel}
                   </PopoverContent>

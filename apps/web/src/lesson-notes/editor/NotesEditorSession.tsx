@@ -27,6 +27,7 @@ import { IdeaPictureProvider } from "./extensions/ideaViews";
 import { NotePasteStatus } from "./NotePasteStatus";
 import { NotesLayoutPanel } from "./NotesLayoutPanel";
 import { NotesPageLayout } from "./NotesPageLayout";
+import { SettingsNoticeProvider } from "./settings/SettingsGroup";
 import { NotesToolbar } from "./NotesToolbar";
 import { useOpenPractice } from "./OpenPracticeContext";
 import { OwnerNoteMediaImage } from "./OwnerNoteMediaImage";
@@ -346,34 +347,36 @@ export function NotesEditorSession({
       {layout === "page" ? (
         <IdeaPictureProvider value={choosePicture}>
           <NoteBlocksProvider value={environment}>
-            <NotesPageLayout
-              editor={editor}
-              previewing={preview !== null}
-              importing={Boolean(importing)}
-              statusLine={statusLine}
-              actions={actions}
-              notices={notices}
-              preview={previewNote}
-              tools={
-                <NotesToolbar
-                  editor={editor}
-                  orientation="vertical"
-                  onChooseSvg={() => svgInputRef.current?.click()}
-                  lessonTools={{ courseId, lessonId, onMessage: setMessage }}
-                />
-              }
-              onEditQuiz={
-                onEditQuiz ??
-                ((quizId) =>
-                  window.open(
-                    `/quizzes/${quizId}`,
-                    "_blank",
-                    "noopener,noreferrer",
-                  ))
-              }
-              onEditLab={onEditLab ?? (() => openPractice?.())}
-              onChangeLink={changeLink}
-            />
+            <SettingsNoticeProvider value={setMessage}>
+              <NotesPageLayout
+                editor={editor}
+                previewing={preview !== null}
+                importing={Boolean(importing)}
+                statusLine={statusLine}
+                actions={actions}
+                notices={notices}
+                preview={previewNote}
+                tools={
+                  <NotesToolbar
+                    editor={editor}
+                    orientation="vertical"
+                    onChooseSvg={() => svgInputRef.current?.click()}
+                    lessonTools={{ courseId, lessonId, onMessage: setMessage }}
+                  />
+                }
+                onEditQuiz={
+                  onEditQuiz ??
+                  ((quizId) =>
+                    window.open(
+                      `/quizzes/${quizId}`,
+                      "_blank",
+                      "noopener,noreferrer",
+                    ))
+                }
+                onEditLab={onEditLab ?? (() => openPractice?.())}
+                onChangeLink={changeLink}
+              />
+            </SettingsNoticeProvider>
           </NoteBlocksProvider>
         </IdeaPictureProvider>
       ) : (

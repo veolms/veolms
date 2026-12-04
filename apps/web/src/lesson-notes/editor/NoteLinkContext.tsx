@@ -38,6 +38,8 @@ export interface NoteLinkContextValue {
   /** What blocks each linked quiz and lab; undefined while it loads. */
   links: NoteLinks | undefined;
   failed: boolean;
+  /** True only while the answer is on its way (not when nothing was asked). */
+  loading: boolean;
 }
 
 const NoteLinkContext = createContext<NoteLinkContextValue | null>(null);
@@ -63,8 +65,9 @@ export function NoteLinkProvider({
       refs,
       links: query.data,
       failed: query.isError,
+      loading: query.isLoading,
     }),
-    [courseId, lessonId, refs, query.data, query.isError],
+    [courseId, lessonId, refs, query.data, query.isError, query.isLoading],
   );
   return (
     <NoteLinkContext.Provider value={value}>

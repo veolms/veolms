@@ -54,9 +54,9 @@ const WHOLE_BLOCKS = new Set<string>([
 ]);
 
 const ROW_CLASS =
-  "flex w-full min-w-0 flex-col items-start rounded-md px-2 py-1.5 text-left transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)";
+  "flex w-full min-w-0 flex-col items-start rounded-lg px-2 py-1.5 text-left transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)";
 const LINK_CLASS =
-  "self-start rounded-md px-2 text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)";
+  "self-start rounded-lg px-2 text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)";
 
 function blockName(node: PmNode): string {
   if (node.type.name === N.heading) return `Heading ${node.attrs.level}`;

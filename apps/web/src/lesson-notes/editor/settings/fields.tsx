@@ -15,11 +15,11 @@ import { noteColorName } from "../NotesColorPicker";
  */
 
 export const FIELD_CLASS =
-  "h-8 min-w-0 rounded-lg border border-(--border) bg-(--surface) px-2 text-sm text-(--text) outline-none focus-visible:border-(--accent)";
+  "h-8 min-w-0 rounded-lg border border-(--border) bg-(--surface) px-2 text-sm text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)";
 export const SMALL_BUTTON_CLASS =
-  "h-8 rounded-lg px-2.5 text-xs font-semibold text-(--text-secondary) ring-1 ring-(--border) ring-inset transition-colors hover:bg-(--hover) hover:text-(--text) aria-pressed:bg-(--accent-soft) aria-pressed:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-40";
+  "h-8 rounded-lg px-2.5 text-xs font-semibold text-(--text-secondary) ring-1 ring-(--border) ring-inset transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) aria-pressed:bg-(--accent-soft) aria-pressed:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-40";
 export const TEXTAREA_CLASS =
-  "min-h-20 min-w-0 rounded-lg border border-(--border) bg-(--surface) px-2 py-1.5 text-sm text-(--text) outline-none focus-visible:border-(--accent)";
+  "min-h-20 min-w-0 rounded-lg border border-(--border) bg-(--surface) px-2 py-1.5 text-sm text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)";
 
 export const CODE_LANGUAGES = [
   "plain text",
@@ -230,7 +230,7 @@ export function CommitField({
       {problem ? (
         <span
           role="alert"
-          className="font-medium text-[color-mix(in_srgb,#e11d48_70%,var(--text))]"
+          className="font-medium text-[color-mix(in_srgb,var(--danger)_70%,var(--text))]"
         >
           {problem}
         </span>

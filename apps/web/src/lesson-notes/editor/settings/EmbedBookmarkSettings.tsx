@@ -1,14 +1,16 @@
 import { isAllowedNoteLink, noteEmbedProviderForUrl } from "@veolms/contracts";
 import { setBlockAttrs } from "../layoutTargets";
+import {
+  EMBED_ADDRESS_PROBLEM,
+  LINK_ADDRESS_PROBLEM,
+  withScheme,
+} from "../noteAddresses";
 import { CommitField, Field, FIELD_CLASS, TEXTAREA_CLASS } from "./fields";
 import {
   SettingsGroup,
   SettingsHint,
   type BlockSettingsProps,
 } from "./SettingsGroup";
-
-const EMBED_HOSTS_IN_WORDS =
-  "YouTube, Vimeo, Loom, CodePen, CodeSandbox, StackBlitz, GitHub Gist or Figma";
 
 /** An embed's address (the provider follows from it). */
 export function EmbedSettings({ editor, target }: BlockSettingsProps) {
@@ -23,7 +25,7 @@ export function EmbedSettings({ editor, target }: BlockSettingsProps) {
           const url = typed.trim();
           const provider = noteEmbedProviderForUrl(url);
           if (!provider) {
-            return `Embeds can come from ${EMBED_HOSTS_IN_WORDS}, as an https address.`;
+            return EMBED_ADDRESS_PROBLEM;
           }
           setBlockAttrs(editor, target.pos, { url, provider });
           return null;
@@ -49,12 +51,9 @@ export function BookmarkSettings({ editor, target }: BlockSettingsProps) {
         maxLength={2048}
         placeholder="https://"
         onCommit={(typed) => {
-          const trimmed = typed.trim();
-          const url = /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
-            ? trimmed
-            : `https://${trimmed}`;
+          const url = withScheme(typed.trim());
           if (!isAllowedNoteLink(url)) {
-            return "Use a web address (https://…) or an email (mailto:…).";
+            return LINK_ADDRESS_PROBLEM;
           }
           set({ url });
           return null;

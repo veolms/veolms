@@ -43,7 +43,9 @@ export function QuizSettings({
         <SettingsHint>
           {context?.failed
             ? "This quiz could not be checked."
-            : "Loading quiz…"}
+            : context?.loading
+              ? "Loading quiz…"
+              : "This quiz's title and questions aren't shown here."}
         </SettingsHint>
       )}
       {entry?.problem ? (

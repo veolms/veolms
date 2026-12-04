@@ -60,7 +60,7 @@ export function OutlineSettings({ editor }: { editor: Editor }) {
               <button
                 type="button"
                 onClick={() => jumpTo(editor, entry.at)}
-                className="flex w-full min-w-0 items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+                className="flex w-full min-w-0 items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
               >
                 <span className="shrink-0 text-xs text-(--muted)">
                   {entry.kind === "idea" ? "Idea" : `H${entry.level}`}

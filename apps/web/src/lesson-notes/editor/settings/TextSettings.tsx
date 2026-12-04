@@ -48,12 +48,14 @@ export function HeadingSettings({ editor, target }: BlockSettingsProps) {
         onChange={(color) => setBlockAttrs(editor, target.pos, { color })}
       />
       <CheckField
-        label="Folds (learners open it to read what is under it)"
+        label="Fold this heading"
         checked={fold.folded}
         disabled={!fold.canChange}
         onChange={(on) => setHeadingFold(editor, target.pos, on)}
       />
-      {fold.why ? <SettingsHint>{fold.why}</SettingsHint> : null}
+      <SettingsHint>
+        {fold.why ?? "Learners open it to read what is under it."}
+      </SettingsHint>
       {toggle ? (
         <CheckField
           label="Learners see it open at first"

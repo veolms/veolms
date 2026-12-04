@@ -1,6 +1,7 @@
 import type { NoteColor } from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { setBlockAttrs } from "../layoutTargets";
+import { setListKind } from "./commands";
 import { CheckField, ChoiceButtons, ColorSelect } from "./fields";
 import { SettingsGroup, type BlockSettingsProps } from "./SettingsGroup";
 
@@ -10,15 +11,14 @@ const LIST_KINDS = [
   [N.taskList, "To-dos"],
 ] as const;
 
-/** A list's kind: bullets, numbers or to-dos. */
+/**
+ * A list's kind: bullets, numbers or to-dos. In a list inside a list, each
+ * group changes its own list only (the one at `target.pos`).
+ */
 export function ListSettings({ editor, target }: BlockSettingsProps) {
   const kind = target.node.type.name;
   const turnInto = (next: string) => {
-    if (next === kind) return;
-    const chain = editor.chain().focus();
-    if (next === N.bulletList) chain.toggleBulletList().run();
-    else if (next === N.orderedList) chain.toggleOrderedList().run();
-    else chain.toggleTaskList().run();
+    if (next !== kind) setListKind(editor, target.pos, next);
   };
   return (
     <SettingsGroup title="List">

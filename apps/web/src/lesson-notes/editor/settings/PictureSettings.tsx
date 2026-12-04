@@ -5,6 +5,7 @@ import type {
 } from "@veolms/contracts";
 import { useChoosePicture } from "../extensions/ideaViews";
 import { setBlockAttrs } from "../layoutTargets";
+import { followBlock, PICTURE_NOT_PLACED } from "./commands";
 import {
   CaptionField,
   ChoiceButtons,
@@ -12,11 +13,15 @@ import {
   FIELD_CLASS,
   SMALL_BUTTON_CLASS,
 } from "./fields";
-import { SettingsGroup, type BlockSettingsProps } from "./SettingsGroup";
+import {
+  SettingsGroup,
+  useSettingsNotice,
+  type BlockSettingsProps,
+} from "./SettingsGroup";
 
 const ALIGNS = [
   ["left", "Left"],
-  ["center", "Center"],
+  ["center", "Centre"],
   ["right", "Right"],
 ] as const;
 
@@ -31,17 +36,27 @@ export function pictureFileAttrs(picture: NoteTimelinePicture) {
 /** A picture's file, width, alignment, description and caption. */
 export function PictureSettings({ editor, target }: BlockSettingsProps) {
   const choosePicture = useChoosePicture();
+  const say = useSettingsNotice();
   const { attrs } = target.node;
   const set = (next: Record<string, unknown>) =>
     setBlockAttrs(editor, target.pos, next);
   const width = Number(attrs.width) || 1;
   const alt = (attrs.alt as string) ?? "";
   const replace = () => {
-    choosePicture?.((picture) => {
+    if (!choosePicture) return;
+    // The upload takes a while: the picture block is followed through
+    // what the author changes meanwhile, so it lands on the same block.
+    const block = followBlock(editor, target.pos);
+    choosePicture((picture) => {
+      const at = block.at();
+      block.stop();
       if (editor.isDestroyed || !editor.isEditable) return;
-      const node = editor.state.doc.nodeAt(target.pos);
-      if (node?.type.name !== target.node.type.name) return;
-      setBlockAttrs(editor, target.pos, {
+      const node = at === null ? null : editor.state.doc.nodeAt(at);
+      if (at === null || !node) {
+        say(PICTURE_NOT_PLACED);
+        return;
+      }
+      setBlockAttrs(editor, at, {
         ...pictureFileAttrs(picture),
         alt: (node.attrs.alt as string) || picture.alt,
       });

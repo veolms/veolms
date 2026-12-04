@@ -1,6 +1,11 @@
 import { equalWidths, widthsOf } from "../extensions/columns";
 import { setBlockAttrs } from "../layoutTargets";
-import { addColumn, removeLastColumn } from "./commands";
+import {
+  addColumn,
+  MAX_COLUMNS,
+  MIN_COLUMNS,
+  removeLastColumn,
+} from "./commands";
 import {
   ColumnWidthFields,
   FIELD_CLASS,
@@ -12,9 +17,6 @@ import {
   SettingsHint,
   type BlockSettingsProps,
 } from "./SettingsGroup";
-
-const MIN_COLUMNS = 2;
-const MAX_COLUMNS = 5;
 
 /** How many columns, their widths, the gap, and how they stack on phones. */
 export function ColumnsSettings({ editor, target }: BlockSettingsProps) {

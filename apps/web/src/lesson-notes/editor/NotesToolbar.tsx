@@ -49,9 +49,15 @@ import {
   ideaToolSpot,
 } from "./extensions/idea";
 import { planTurnIntoIdea } from "./extensions/turnIntoIdea";
+import {
+  EMBED_ADDRESS_PROBLEM,
+  LINK_ADDRESS_PROBLEM,
+  withScheme,
+} from "./noteAddresses";
 import { NotesAddressTool } from "./NotesAddressTool";
 import { NoteLinkTools } from "./NoteLinkPicker";
 import { NotesColorPicker } from "./NotesColorPicker";
+import { MAX_COLUMNS, MIN_COLUMNS } from "./settings/commands";
 import {
   notesToolClass,
   NotesToolButton,
@@ -61,8 +67,11 @@ import {
   type NotesToolsOrientation,
 } from "./NotesToolButton";
 
-const EMBED_HOSTS_IN_WORDS =
-  "YouTube, Vimeo, Loom, CodePen, CodeSandbox, StackBlitz, GitHub Gist or Figma";
+/** The column counts a new columns block can start with. */
+const COLUMN_COUNTS = Array.from(
+  { length: MAX_COLUMNS - MIN_COLUMNS + 1 },
+  (_, index) => MIN_COLUMNS + index,
+);
 
 /**
  * Puts a block in at the cursor (`atCursor`, or `content` as it is). When
@@ -120,7 +129,7 @@ function ColumnsTool({ editor }: { editor: Editor }) {
       </PopoverTrigger>
       {open ? (
         <PopoverContent align="start" side={side} className="flex gap-1 p-2">
-          {[2, 3, 4, 5].map((count) => (
+          {COLUMN_COUNTS.map((count) => (
             <button
               key={count}
               type="button"
@@ -400,11 +409,9 @@ export function NotesToolbar({
           placeholder="https://"
           applyLabel="Apply"
           onApply={(address) => {
-            const href = /^[a-z][a-z0-9+.-]*:/i.test(address)
-              ? address
-              : `https://${address}`;
+            const href = withScheme(address);
             if (!isAllowedNoteLink(href)) {
-              return "Use a web address (https://…) or an email (mailto:…).";
+              return LINK_ADDRESS_PROBLEM;
             }
             // A link needs words: with nothing selected, outside a link,
             // there is nothing to put it on.
@@ -513,7 +520,7 @@ export function NotesToolbar({
           onApply={(address) => {
             const provider = noteEmbedProviderForUrl(address);
             if (!provider) {
-              return `Embeds can come from ${EMBED_HOSTS_IN_WORDS}, as an https address.`;
+              return EMBED_ADDRESS_PROBLEM;
             }
             insertBlock(editor, {
               type: N.embed,
@@ -548,11 +555,9 @@ export function NotesToolbar({
               placeholder="https://"
               applyLabel="Add bookmark"
               onApply={(address) => {
-                const url = /^[a-z][a-z0-9+.-]*:/i.test(address)
-                  ? address
-                  : `https://${address}`;
+                const url = withScheme(address);
                 if (!isAllowedNoteLink(url)) {
-                  return "Use a web address (https://…) or an email (mailto:…).";
+                  return LINK_ADDRESS_PROBLEM;
                 }
                 insertBlock(editor, {
                   type: N.bookmark,

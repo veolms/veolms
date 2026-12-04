@@ -45,7 +45,11 @@ export function LabSettings({
         </div>
       ) : (
         <SettingsHint>
-          {context?.failed ? "This lab could not be checked." : "Loading lab…"}
+          {context?.failed
+            ? "This lab could not be checked."
+            : context?.loading
+              ? "Loading lab…"
+              : "This lab's title and kind aren't shown here."}
         </SettingsHint>
       )}
       {entry?.problem ? (

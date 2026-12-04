@@ -14,19 +14,25 @@ import { TIMELINE_ICON } from "../../blocks/timelineIcons";
 import { useChoosePicture } from "../extensions/ideaViews";
 import {
   addTimelineEvent,
+  eventPositions,
+  followBlock,
   moveTimelineEvent,
+  PICTURE_NOT_PLACED,
   removeTimelineEvent,
   setEventAttrs,
+  setEventAttrsAt,
 } from "./commands";
+import { NOTE_HAIRLINE_COLOR } from "../../blocks";
 import { Field, FIELD_CLASS, SMALL_BUTTON_CLASS } from "./fields";
 import {
   SettingsGroup,
   SettingsHint,
+  useSettingsNotice,
   type BlockSettingsProps,
 } from "./SettingsGroup";
 
 const ICON_BUTTON_CLASS =
-  "grid size-8 shrink-0 place-items-center rounded-md text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-35";
+  "grid size-8 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-35";
 
 /** One event's date or label, icon and picture, and its place in the story. */
 function EventSettings({
@@ -34,6 +40,7 @@ function EventSettings({
   index,
   count,
   onChange,
+  onPickPicture,
   onMove,
   onRemove,
 }: {
@@ -41,6 +48,7 @@ function EventSettings({
   index: number;
   count: number;
   onChange: (attrs: Record<string, unknown>) => void;
+  onPickPicture: () => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }) {
@@ -55,7 +63,7 @@ function EventSettings({
   return (
     <li
       aria-label={name}
-      className="flex flex-col gap-2 border-t border-(--border) pt-3 first:border-t-0 first:pt-0"
+      className={`flex flex-col gap-2 border-t pt-3 first:border-t-0 first:pt-0 ${NOTE_HAIRLINE_COLOR}`}
     >
       <div className="flex items-center gap-1">
         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-(--text)">
@@ -124,7 +132,7 @@ function EventSettings({
         {choosePicture ? (
           <button
             type="button"
-            onClick={() => choosePicture((picture) => onChange({ picture }))}
+            onClick={onPickPicture}
             className={SMALL_BUTTON_CLASS}
           >
             {attrs.picture ? "Replace picture" : "Add picture"}
@@ -164,6 +172,23 @@ export function TimelineSettings({ editor, target }: BlockSettingsProps) {
   const events: PmNode[] = [];
   timeline.forEach((event) => events.push(event));
   const count = events.length;
+  const choosePicture = useChoosePicture();
+  const say = useSettingsNotice();
+  // The upload takes a while: the event is followed through what the
+  // author changes meanwhile (typing, moving events), so the picture lands
+  // on the same event, or the author is told it was not placed.
+  const pickPicture = (index: number) => {
+    const at = eventPositions(timeline, target.pos)[index];
+    if (!choosePicture || at === undefined) return;
+    const event = followBlock(editor, at);
+    choosePicture((picture) => {
+      const now = event.at();
+      event.stop();
+      if (editor.isDestroyed || !editor.isEditable) return;
+      if (now === null) say(PICTURE_NOT_PLACED);
+      else setEventAttrsAt(editor, now, { picture });
+    });
+  };
   return (
     <SettingsGroup title="Timeline">
       <SettingsHint>
@@ -180,6 +205,7 @@ export function TimelineSettings({ editor, target }: BlockSettingsProps) {
             onChange={(attrs) =>
               setEventAttrs(editor, target.pos, index, attrs)
             }
+            onPickPicture={() => pickPicture(index)}
             onMove={(by) => moveTimelineEvent(editor, target.pos, index, by)}
             onRemove={() => removeTimelineEvent(editor, target.pos, index)}
           />

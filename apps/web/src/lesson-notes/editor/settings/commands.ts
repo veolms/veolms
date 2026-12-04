@@ -3,6 +3,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as PmNode } from "@tiptap/pm/model";
 import {
   NodeSelection,
+  Selection,
   TextSelection,
   type Transaction,
 } from "@tiptap/pm/state";
@@ -32,12 +33,130 @@ function change(
   return (focus ? chain.focus() : chain).command(({ tr }) => run(tr)).run();
 }
 
-/** Puts the cursor at `pos` (in text) or chooses the block there, and shows it. */
+/**
+ * Shows the block at `pos`: chooses it (`block`), or puts the cursor in the
+ * nearest text from there. A position between blocks (a list, a callout, a
+ * table) finds the first text inside; a block with no text is chosen.
+ */
 export function jumpTo(editor: Editor, pos: number, block = false): void {
-  const chain = editor.chain().focus();
-  (block ? chain.setNodeSelection(pos) : chain.setTextSelection(pos))
+  editor
+    .chain()
+    .focus()
+    .command(({ tr }) => {
+      if (pos < 0 || pos > tr.doc.content.size) return false;
+      const node = block ? tr.doc.nodeAt(pos) : null;
+      tr.setSelection(
+        node && NodeSelection.isSelectable(node)
+          ? NodeSelection.create(tr.doc, pos)
+          : Selection.near(tr.doc.resolve(pos)),
+      );
+      return true;
+    })
     .scrollIntoView()
     .run();
+}
+
+/**
+ * Follows the block at `pos` through every change made while something
+ * slow (a picture upload) runs. `at()` answers where the block is now, or
+ * null when it was removed or replaced (its start and end no longer hold
+ * it). `stop()` stops following.
+ */
+export function followBlock(
+  editor: Editor,
+  pos: number,
+): { at: () => number | null; stop: () => void } {
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node) return { at: () => null, stop: () => undefined };
+  const type = node.type.name;
+  let from = pos;
+  let to = pos + node.nodeSize;
+  let gone = false;
+  const stop = () => {
+    editor.off("transaction", onTransaction);
+  };
+  function onTransaction({ transaction }: { transaction: Transaction }) {
+    if (gone || !transaction.docChanged) return;
+    // Something typed right before the block moves it; right after, not.
+    from = transaction.mapping.map(from, 1);
+    to = transaction.mapping.map(to, -1);
+    if (to <= from) {
+      gone = true;
+      stop();
+    }
+  }
+  editor.on("transaction", onTransaction);
+  return {
+    at: () => {
+      if (gone || editor.isDestroyed) return null;
+      const found = editor.state.doc.nodeAt(from);
+      return found?.type.name === type && found.nodeSize === to - from
+        ? from
+        : null;
+    },
+    stop,
+  };
+}
+
+/** What the author reads when a picture's block went away during upload. */
+export const PICTURE_NOT_PLACED =
+  "The picture wasn't placed because its block was moved or removed.";
+
+// ---------------------------------------------------------------------------
+// Lists
+
+const LIST_KINDS = new Set<string>([N.bulletList, N.orderedList, N.taskList]);
+
+/**
+ * Turns the list at `pos` (and only that list, not one inside or around
+ * it) into bullets, numbers or to-dos. Its items become to-do items or
+ * plain items to match; what they hold stays as it is.
+ */
+export function setListKind(editor: Editor, pos: number, kind: string) {
+  change(editor, (tr) => {
+    const list = tr.doc.nodeAt(pos);
+    const { schema } = tr.doc.type;
+    const listType = schema.nodes[kind];
+    if (
+      !list ||
+      !listType ||
+      !LIST_KINDS.has(list.type.name) ||
+      !LIST_KINDS.has(kind) ||
+      list.type === listType
+    ) {
+      return false;
+    }
+    const itemType =
+      schema.nodes[kind === N.taskList ? N.taskItem : N.listItem]!;
+    const items: PmNode[] = [];
+    let fits = true;
+    list.forEach((item) => {
+      if (!itemType.validContent(item.content)) fits = false;
+      else items.push(itemType.create(item.attrs, item.content, item.marks));
+    });
+    if (!fits) return false;
+    const next = listType.create(list.attrs, items, list.marks);
+    const $pos = tr.doc.resolve(pos);
+    if (
+      !listType.validContent(next.content) ||
+      !$pos.parent.canReplace(
+        $pos.index(),
+        $pos.index() + 1,
+        Fragment.from(next),
+      )
+    ) {
+      return false;
+    }
+    // Only the node types change, so every position inside stays the same.
+    const kept = tr.selection.toJSON();
+    tr.replaceWith(pos, pos + list.nodeSize, next);
+    try {
+      tr.setSelection(Selection.fromJSON(tr.doc, kept));
+    } catch {
+      tr.setSelection(Selection.near(tr.doc.resolve(pos + 1)));
+    }
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -237,6 +356,20 @@ export function eventPositions(timeline: PmNode, pos: number): number[] {
   return positions;
 }
 
+/** Sets attributes on the timeline event that starts at `at`. */
+export function setEventAttrsAt(
+  editor: Editor,
+  at: number,
+  attrs: Record<string, unknown>,
+) {
+  change(editor, (tr) => {
+    const event = tr.doc.nodeAt(at);
+    if (event?.type.name !== N.timelineEvent) return false;
+    tr.setNodeMarkup(at, undefined, { ...event.attrs, ...attrs });
+    return true;
+  });
+}
+
 export function setEventAttrs(
   editor: Editor,
   timelinePos: number,
@@ -339,11 +472,15 @@ export function moveTimelineEvent(
 // ---------------------------------------------------------------------------
 // Columns
 
+/** The fewest and most columns the note format holds. */
+export const MIN_COLUMNS = 2;
+export const MAX_COLUMNS = 5;
+
 /** Adds an empty column at the end; the others give it an equal share. */
 export function addColumn(editor: Editor, pos: number) {
   change(editor, (tr) => {
     const columns = tr.doc.nodeAt(pos);
-    if (columns?.type.name !== N.columns || columns.childCount >= 5) {
+    if (columns?.type.name !== N.columns || columns.childCount >= MAX_COLUMNS) {
       return false;
     }
     const count = columns.childCount;
@@ -375,7 +512,7 @@ export function addColumn(editor: Editor, pos: number) {
 export function removeLastColumn(editor: Editor, pos: number) {
   change(editor, (tr) => {
     const columns = tr.doc.nodeAt(pos);
-    if (columns?.type.name !== N.columns || columns.childCount <= 2) {
+    if (columns?.type.name !== N.columns || columns.childCount <= MIN_COLUMNS) {
       return false;
     }
     const count = columns.childCount;
