@@ -229,6 +229,12 @@ export function OrderDetailsContent({
               {failure}
             </p>
           )}
+          {order.admin.refundWaiting && (
+            <p className="m-0 mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
+              Refund waiting on the payment provider. It completes on its own;
+              if the provider fails it, you can refund again.
+            </p>
+          )}
         </section>
 
         <section className={box} aria-labelledby="order-student-title">

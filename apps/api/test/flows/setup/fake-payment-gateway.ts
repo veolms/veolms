@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 
+import { AppError } from "@veolms/api-core";
+
 import type {
   CreateGatewayRefundInput,
   GatewayOrderStatus,
@@ -162,17 +164,23 @@ export class FakePaymentGateway implements PaymentGateway {
     const payment = this.#payments.get(gatewayPaymentId);
     if (!payment)
       throw new Error(`No fake gateway payment ${gatewayPaymentId}`);
-    return { ...payment };
+    // As the gateways report it: what has been refunded or is being refunded.
+    const amountRefunded = this.refundsOf(gatewayPaymentId)
+      .filter((refund) => refund.status !== "failed")
+      .reduce((sum, refund) => sum + refund.amount, 0);
+    return { ...payment, amountRefunded };
   }
 
-  readonly #refundOutcomes: ("lost" | "pending")[] = [];
+  readonly #refundOutcomes: ("lost" | "pending" | "unclear")[] = [];
   readonly #refundIdsByKey = new Map<string, string>();
 
   /**
    * How the next refund goes, instead of settling at once: "lost", made
-   * but its answer never arrives (a timeout); "pending", settled later.
+   * but its answer never arrives (a timeout); "pending", settled later;
+   * "unclear", refused with a 409 that does not say whether a refund was
+   * made (none is).
    */
-  nextRefund(outcome: "lost" | "pending"): void {
+  nextRefund(outcome: "lost" | "pending" | "unclear"): void {
     this.#refundOutcomes.push(outcome);
   }
 
@@ -222,6 +230,9 @@ export class FakePaymentGateway implements PaymentGateway {
       );
     }
     const outcome = this.#refundOutcomes.shift();
+    if (outcome === "unclear") {
+      throw new AppError(409, "PAYMENT_GATEWAY_ERROR", "Conflict");
+    }
     const refund: GatewayRefundDetails = {
       gatewayRefundId: `rfnd_flow_${this.#run}_${++this.#next}`,
       gatewayPaymentId: input.gatewayPaymentId,

@@ -704,6 +704,13 @@ export const adminOrderSchema = z.strictObject({
         failureReason: z.string().nullable().optional(),
       })
       .nullable(),
+    /**
+     * A refund of this order was accepted by the payment provider but has
+     * not completed yet (Dodo Payments completes them later). Until it
+     * completes or fails, the order is not offered for another refund.
+     * Absent from older servers.
+     */
+    refundWaiting: z.boolean().optional(),
   }),
 });
 export type AdminOrder = z.infer<typeof adminOrderSchema>;
