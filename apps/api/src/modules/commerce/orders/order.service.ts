@@ -21,6 +21,7 @@ import { createCache } from "@veolms/api-core";
 import { getAcademyId } from "../../auth/index.ts";
 import * as orderRepo from "./order.repository.ts";
 import * as adminRepo from "./admin-orders.repository.ts";
+import { listOrderIdsWithPendingRefund } from "../refunds/refund.repository.ts";
 import {
   adminOrderConditions,
   allOf,
@@ -226,7 +227,7 @@ export function createOrderService({
       throw CommerceErrors.ORDER_NOT_FOUND(orderId);
     }
 
-    const [items, payments, users, coupons] = await Promise.all([
+    const [items, payments, users, coupons, refundWaiting] = await Promise.all([
       orderRepo.listOrderItemSummariesByOrderIds(database, [order.id]),
       orderRepo.listPaymentsForOrders(database, [order.id]),
       scope.type === "academy"
@@ -235,6 +236,9 @@ export function createOrderService({
       scope.type === "academy" && order.coupon_id
         ? orderRepo.listCouponCodesByIds(database, [order.coupon_id])
         : Promise.resolve([]),
+      scope.type === "academy"
+        ? listOrderIdsWithPendingRefund(database, [order.id])
+        : Promise.resolve(new Set<string>()),
     ]);
 
     if (scope.type === "user") {
@@ -251,6 +255,7 @@ export function createOrderService({
       avatarUrl: avatarUrls.get(order.user_id) ?? null,
       couponCode: coupons[0]?.code,
       payment: payments[0],
+      refundWaiting: refundWaiting.has(order.id),
     });
   }
 
@@ -367,16 +372,20 @@ export function createOrderService({
     ];
 
     // Batch load relations in parallel
-    const [allItems, payments, users, coupons] = await Promise.all([
-      orderRepo.listOrderItemSummariesByOrderIds(database, orderIds),
-      orderRepo.listPaymentsForOrders(database, orderIds),
-      scope.type === "academy"
-        ? orderRepo.listUsersByIds(database, userIds)
-        : Promise.resolve([]),
-      scope.type === "academy" && couponIds.length > 0
-        ? orderRepo.listCouponCodesByIds(database, couponIds)
-        : Promise.resolve([]),
-    ]);
+    const [allItems, payments, users, coupons, refundWaiting] =
+      await Promise.all([
+        orderRepo.listOrderItemSummariesByOrderIds(database, orderIds),
+        orderRepo.listPaymentsForOrders(database, orderIds),
+        scope.type === "academy"
+          ? orderRepo.listUsersByIds(database, userIds)
+          : Promise.resolve([]),
+        scope.type === "academy" && couponIds.length > 0
+          ? orderRepo.listCouponCodesByIds(database, couponIds)
+          : Promise.resolve([]),
+        scope.type === "academy"
+          ? listOrderIdsWithPendingRefund(database, orderIds)
+          : Promise.resolve(new Set<string>()),
+      ]);
 
     // Index batch loaded relations
     const itemsByOrderId = new Map<string, typeof allItems>();
@@ -420,6 +429,7 @@ export function createOrderService({
             ? couponCodesById.get(order.coupon_id)
             : undefined,
           payment: paymentsByOrderId.get(order.id),
+          refundWaiting: refundWaiting.has(order.id),
         }),
       ),
       nextCursor,

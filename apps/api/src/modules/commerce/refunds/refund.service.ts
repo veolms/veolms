@@ -312,8 +312,18 @@ export function createRefundService({
 
       const maxRefundable = payment.amount - totalRefundedAlready;
       if (maxRefundable <= 0) {
+        // Said as it is: a refund the provider has not finished yet is not
+        // one that went through.
+        const waiting = await trx
+          .selectFrom("refunds")
+          .select("id")
+          .where("order_id", "=", orderId)
+          .where("status", "=", "pending")
+          .executeTakeFirst();
         throw CommerceErrors.REFUND_NOT_ALLOWED(
-          "This order has already been fully refunded.",
+          waiting
+            ? "A refund of this order is already waiting on the payment provider. It completes on its own; if the provider fails it, the order can be refunded again."
+            : "This order has already been fully refunded.",
         );
       }
 

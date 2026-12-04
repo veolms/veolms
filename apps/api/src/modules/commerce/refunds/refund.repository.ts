@@ -306,6 +306,73 @@ export async function failStrandedReservations(
     .execute();
 }
 
+/**
+ * Reservations the gateway never confirmed (no gateway refund id): an
+ * earlier attempt's answer was unclear, so the row was kept `pending` in
+ * case the refund had been made. With the payment's gateway id, so the
+ * reconciliation worker can ask the gateway whether any refund exists.
+ */
+/** Of these orders, the ones with a refund still waiting (`pending`). */
+export async function listOrderIdsWithPendingRefund(
+  database: Executor,
+  orderIds: readonly string[],
+): Promise<Set<string>> {
+  if (orderIds.length === 0) return new Set();
+  const rows = await database
+    .selectFrom("refunds")
+    .select("order_id")
+    .distinct()
+    .where("order_id", "in", orderIds)
+    .where("status", "=", "pending")
+    .execute();
+  return new Set(rows.map((row) => row.order_id));
+}
+
+export async function listUnconfirmedReservations(
+  database: Executor,
+  olderThanMinutes: number,
+  limit = 100,
+) {
+  const cutoff = new Date(Date.now() - olderThanMinutes * 60 * 1000);
+  return await database
+    .selectFrom("refunds")
+    .innerJoin("payments", "payments.id", "refunds.payment_id")
+    .select([
+      "refunds.id",
+      "refunds.order_id",
+      "refunds.amount",
+      "refunds.currency",
+      "refunds.created_at",
+      "payments.gateway_provider",
+      "payments.gateway_payment_id",
+    ])
+    .where("refunds.status", "=", "pending")
+    .where("refunds.gateway_refund_id", "is", null)
+    .where("refunds.created_at", "<", cutoff)
+    .orderBy("refunds.created_at", "asc")
+    .limit(limit)
+    .execute();
+}
+
+/**
+ * Releases one unconfirmed reservation (see listUnconfirmedReservations):
+ * failed, its key cleared so a new request can start over. Only while it is
+ * still unconfirmed; returns whether it was released.
+ */
+export async function releaseUnconfirmedReservation(
+  database: Executor,
+  refundId: string,
+): Promise<boolean> {
+  const released = await database
+    .updateTable("refunds")
+    .set({ status: "failed", idempotency_key: null, updated_at: new Date() })
+    .where("id", "=", refundId)
+    .where("status", "=", "pending")
+    .where("gateway_refund_id", "is", null)
+    .executeTakeFirst();
+  return Number(released.numUpdatedRows) > 0;
+}
+
 export async function listStaleRefunds(
   database: Executor,
   olderThanMinutes: number,
