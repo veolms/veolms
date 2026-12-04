@@ -1,0 +1,39 @@
+import { LessonDescriptionEditor } from "../../CourseDescriptionEditor";
+import type { LessonDraftState } from "../buildLessonChanges";
+
+/** The lesson field the Description part draws and changes. */
+export type LessonDescriptionDraft = Pick<LessonDraftState, "description">;
+
+export interface LessonDescriptionPartProps {
+  /** "card": the curriculum's lesson card. "page": the Edit lesson page. */
+  layout: "card" | "page";
+  lessonId: string;
+  draft: LessonDescriptionDraft;
+  /** The part always sends the text it holds ("" when empty). */
+  onDraftChange: (patch: { description: string }) => void;
+  disabled?: boolean;
+}
+
+/**
+ * A lesson's description editor. Shared by the curriculum's lesson card and
+ * the Edit lesson page, where it takes the page's height.
+ */
+export function LessonDescriptionPart({
+  layout,
+  lessonId,
+  draft,
+  onDraftChange,
+  disabled,
+}: LessonDescriptionPartProps) {
+  return (
+    <LessonDescriptionEditor
+      id={`lesson-description-${lessonId}`}
+      disabled={disabled}
+      value={draft.description ?? ""}
+      onChange={(description) => onDraftChange({ description })}
+      placeholder="Add a detailed description of what students will learn in this lesson..."
+      maxLength={10000}
+      minHeightClassName={layout === "page" ? "min-h-[60vh]" : undefined}
+    />
+  );
+}

@@ -7,11 +7,9 @@ import {
   type SetStateAction,
   type RefObject,
 } from "react";
-import {
-  LessonResourceManager,
-  type LessonResourceItem,
-} from "../lesson-resources/LessonResourceManager";
-import { LessonDescriptionEditor } from "../CourseDescriptionEditor";
+import type { LessonResourceItem } from "../lesson-resources/LessonResourceManager";
+import { LessonDescriptionPart } from "../lesson-edit/parts/LessonDescriptionPart";
+import { LessonResourcesPart } from "../lesson-edit/parts/LessonResourcesPart";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import { InlineLessonPractice } from "../../coding-practice/authoring/InlineLessonPractice";
 import { NotesEditorLazy } from "../../lesson-notes/editor/NotesEditorLazy";
@@ -791,23 +789,22 @@ export function CurriculumStepPanel({
               } : undefined}
               descriptionSection={
                 <div className="flex flex-col gap-2">
-                  <LessonDescriptionEditor
-                    id={`lesson-description-${activeLesson.id}`}
+                  <LessonDescriptionPart
+                    layout="card"
+                    lessonId={activeLesson.id}
                     disabled={
                       !editsLessonDetails ||
                       activeLesson.isPendingCreation ||
                       savingLessonId === activeLesson.id
                     }
-                    value={activeLesson.description}
-                    onChange={(val) =>
+                    draft={activeLesson}
+                    onDraftChange={(patch) =>
                       handleUpdateLesson(
                         activeSection.id,
                         activeLesson.id,
-                        { description: val },
+                        patch,
                       )
                     }
-                    placeholder="Add a detailed description of what students will learn in this lesson..."
-                    maxLength={10000}
                   />
                 </div>
               }
@@ -1948,37 +1945,30 @@ export function CurriculumStepPanel({
                                                   }
                                                 } : undefined}
                                                 descriptionSection={
-                                                  <LessonDescriptionEditor
-                                                    id={`lesson-description-${les.id}`}
+                                                  <LessonDescriptionPart
+                                                    layout="card"
+                                                    lessonId={les.id}
                                                     disabled={
                                                       !editsLessonDetails ||
                                                       les.isPendingCreation ||
                                                       savingLessonId ===
                                                         les.id
                                                     }
-                                                    value={
-                                                      les.description
-                                                    }
-                                                    onChange={(
-                                                      value,
+                                                    draft={les}
+                                                    onDraftChange={(
+                                                      patch,
                                                     ) =>
                                                       handleUpdateLesson(
                                                         sec.id,
                                                         les.id,
-                                                        {
-                                                          description:
-                                                            value,
-                                                        },
+                                                        patch,
                                                       )
-                                                    }
-                                                    placeholder="Add a detailed description of what students will learn in this lesson..."
-                                                    maxLength={
-                                                      10000
                                                     }
                                                   />
                                                 }
                                                 resourcesSection={
-                                                  <LessonResourceManager
+                                                  <LessonResourcesPart
+                                                    layout="card"
                                                     courseId={
                                                       currentCourseId
                                                     }
@@ -2138,29 +2128,21 @@ export function CurriculumStepPanel({
                                                             }
                                                           }}
                                                         >
-                                                          <LessonDescriptionEditor
-                                                            id={`lesson-description-${les.id}`}
+                                                          <LessonDescriptionPart
+                                                            layout="card"
+                                                            lessonId={les.id}
                                                             disabled={
                                                               les.isPendingCreation
                                                             }
-                                                            value={
-                                                              les.description
-                                                            }
-                                                            onChange={(
-                                                              val,
+                                                            draft={les}
+                                                            onDraftChange={(
+                                                              patch,
                                                             ) =>
                                                               handleUpdateLesson(
                                                                 sec.id,
                                                                 les.id,
-                                                                {
-                                                                  description:
-                                                                    val,
-                                                                },
+                                                                patch,
                                                               )
-                                                            }
-                                                            placeholder="Add a detailed description of what students will learn in this lesson..."
-                                                            maxLength={
-                                                              10000
                                                             }
                                                           />
                                                         </div>
@@ -2512,7 +2494,8 @@ export function CurriculumStepPanel({
                                                     </div>
 
                                                     {/* Lesson Resources */}
-                                                    <LessonResourceManager
+                                                    <LessonResourcesPart
+                                                      layout="card"
                                                       courseId={
                                                         currentCourseId
                                                       }

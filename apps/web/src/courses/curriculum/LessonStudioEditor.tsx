@@ -8,7 +8,6 @@ import { CloudArrowUpIcon as CloudArrowUp } from "@phosphor-icons/react/CloudArr
 import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
-import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
@@ -18,39 +17,21 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
-  useMemo,
   useRef,
   useState,
   type DragEvent,
   type ReactNode,
 } from "react";
-import { ThemedSelect } from "../../ThemedSelect";
-import { SettingsToggle } from "../../settings/SettingsControls";
-import {
-  LessonVideoUpload,
-  type LessonVideoUploadHandle,
-} from "../lesson-video-upload/LessonVideoUpload";
 import type { YoutubeImportTarget } from "../lesson-video-upload/youtube-import-target";
-import {
-  LessonContentTypeSelector,
-  type StudioLessonContentType,
-} from "./LessonContentTypeSelector";
-import {
-  LessonMediaWorkspace,
-  type AttachedMediaInfo,
-} from "./LessonMediaWorkspace";
+import type { StudioLessonContentType } from "./LessonContentTypeSelector";
+import type { AttachedMediaInfo } from "./LessonMediaWorkspace";
 import { LessonResourceIcon } from "../lesson-resources/LessonResourceIcon";
-import { LessonReadingEditor } from "./LessonReadingEditor";
-import { mediaService } from "../../services/media";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { OpenPracticeProvider } from "../../lesson-notes/editor/NotesEditorLazy";
-
-const CONTENT_TYPE_NAMES: Record<StudioLessonContentType, string> = {
-  video: "video",
-  audio: "audio",
-  image: "image",
-  document: "document",
-};
+import {
+  LessonContentPart,
+  type LessonContentDraft,
+} from "../lesson-edit/parts/LessonContentPart";
 
 export interface StudioLessonResourceItem {
   id: string;
@@ -197,17 +178,6 @@ export const LessonStudioEditor = forwardRef<
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [contentType, setContentType] =
     useState<StudioLessonContentType>(initialContentType);
-  const [previewFile, setPreviewFile] = useState<File | null>(null);
-  // A text file dropped on the document's upload area, for the reading.
-  const [pendingReadingFile, setPendingReadingFile] = useState<File | null>(
-    null,
-  );
-  // Bumped when processing finishes so the workspace requests playback again.
-  const [playbackRevision, setPlaybackRevision] = useState(0);
-  // Asset whose generated thumbnail is available while it is still processing.
-  const [processingThumbnailMediaId, setProcessingThumbnailMediaId] = useState<
-    string | null
-  >(null);
   const [isPublished, setIsPublished] = useState(initialIsPublished);
   const [isPreview, setIsPreview] = useState(initialIsPreview);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -230,25 +200,11 @@ export const LessonStudioEditor = forwardRef<
   const resourceFileInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
-  const videoUploadRef = useRef<LessonVideoUploadHandle>(null);
 
   // Sync state if props change from external updates
   useEffect(() => {
     setTitle(initialTitle);
   }, [initialTitle]);
-
-  const attachedMediaId = mediaInfo?.id;
-  useEffect(() => {
-    setProcessingThumbnailMediaId(null);
-  }, [attachedMediaId]);
-
-  const workspaceMediaInfo = useMemo<AttachedMediaInfo | null>(() => {
-    if (!processingThumbnailMediaId) return mediaInfo ?? null;
-    const thumbnailUrl = mediaService.getVideoThumbnailUrl(
-      processingThumbnailMediaId,
-    );
-    return mediaInfo ? { ...mediaInfo, thumbnailUrl } : { thumbnailUrl };
-  }, [mediaInfo, processingThumbnailMediaId]);
 
   useEffect(() => {
     setContentType(initialContentType);
@@ -280,6 +236,15 @@ export const LessonStudioEditor = forwardRef<
   const handleContentTypeChange = (type: StudioLessonContentType) => {
     setContentType(type);
     onContentTypeChange?.(type);
+  };
+
+  const handleDraftChange = (patch: Partial<LessonContentDraft>) => {
+    if (patch.title !== undefined) setTitle(patch.title);
+    if (patch.contentType !== undefined) {
+      handleContentTypeChange(patch.contentType);
+    }
+    if (patch.isPublished !== undefined) setIsPublished(patch.isPublished);
+    if (patch.isPreview !== undefined) setIsPreview(patch.isPreview);
   };
 
   const handleSave = useCallback(() => {
@@ -594,165 +559,34 @@ export const LessonStudioEditor = forwardRef<
       {/* ========================================================================= */}
       {/* 2. TWO-COLUMN MAIN STUDIO WORKSPACE                                       */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* LEFT COLUMN: Media Workspace & Settings (7 of 12 cols on desktop) */}
-        <div className="lg:col-span-7 flex flex-col gap-4 min-w-0">
-          <LessonMediaWorkspace
-            contentType={contentType}
-            lessonNumber={playbackLessonNumber}
-            lessonTitle={title}
-            courseSlug={courseSlug}
-            courseTitle={courseTitle}
-            mediaInfo={workspaceMediaInfo}
-            playbackRevision={playbackRevision}
-            previewFile={previewFile}
-            // Without a way to attach what is uploaded, nothing is offered.
-            disabled={
-              isSaving ||
-              !canEditContent ||
-              (contentType === "video" ? !onMediaAttached : !onUploadMedia)
-            }
-            onUploadFile={(file) => {
-              if (contentType === "video") {
-                videoUploadRef.current?.open(file);
-                return;
-              }
-              void onUploadMedia?.(file);
-            }}
-            videoUploadSection={
-              onMediaAttached ? (
-                <LessonVideoUpload
-                  ref={videoUploadRef}
-                  inline
-                  hideTrigger
-                  attachWhileProcessing
-                  mediaAssetId={mediaInfo?.id}
-                  disabled={isSaving}
-                  onPreviewFile={setPreviewFile}
-                  onMediaAttached={onMediaAttached}
-                  youtubeImport={youtubeImport}
-                  onThumbnailAvailable={setProcessingThumbnailMediaId}
-                  onProcessingComplete={() => {
-                    setPlaybackRevision((revision) => revision + 1);
-                    void onProcessingComplete?.();
-                  }}
-                />
-              ) : null
-            }
-            onUploadThumbnail={onUploadThumbnail}
-            playbackSuspended={playbackSuspended}
-            onRemoveMedia={canEditContent ? onRemoveMedia : undefined}
-            onInvalidFile={onNotice}
-            readingEditor={
-              onReadingChange ? (
-                <LessonReadingEditor
-                  id={`lesson-reading-${lessonNumber}`}
-                  value={readingBody ?? ""}
-                  onChange={onReadingChange}
-                  disabled={isSaving || !canEditContent}
-                  onError={onNotice}
-                  pendingFile={pendingReadingFile}
-                  onPendingFileHandled={() => setPendingReadingFile(null)}
-                />
-              ) : undefined
-            }
-            onReadingFile={onReadingChange ? setPendingReadingFile : undefined}
-            loadFileLink={loadFileLink}
-            hasReadingText={Boolean(readingBody?.trim())}
-            documentPreview={
-              contentType === "document" ? documentPreview : undefined
-            }
-            videoPreviewUnavailableText={
-              contentType === "video" &&
-              savedContentType !== undefined &&
-              savedContentType !== "video"
-                ? "Save the lesson as Video to play this video here."
-                : null
-            }
-          />
-        </div>
-
-        {/* RIGHT COLUMN: Content Type, Visibility, Preview, Resources (5 of 12 cols) */}
-        <div className="lg:col-span-5 flex flex-col gap-4 min-w-0">
-          {/* Card 1: Content Type */}
-          <ElevatedCard as="div" className="flex flex-col p-4 sm:p-4.5">
-            <LessonContentTypeSelector
-              value={contentType}
-              onChange={handleContentTypeChange}
-              disabled={isSaving || !canEditContent}
-              filledTypes={filledContentTypes}
-            />
-            {savedContentType &&
-            savedContentType !== "quiz" &&
-            savedContentType !== contentType ? (
-              <p
-                role="status"
-                className="m-0 mt-3 rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 py-2 text-[0.74rem] text-(--text)"
-              >
-                Students see the {CONTENT_TYPE_NAMES[savedContentType]} until
-                you save. Content you upload here is kept either way.
-              </p>
-            ) : null}
-          </ElevatedCard>
-
-          {/* Card 2: Visibility Setting */}
-          <ElevatedCard
-            as="div"
-            className="flex items-center justify-between p-4 sm:p-4.5"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
-                <Eye size={18} weight="bold" />
-              </div>
-              <span className="text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)">
-                Visibility
-              </span>
-            </div>
-
-            <div className="w-36 sm:w-40">
-              <ThemedSelect
-                value={isPublished ? "published" : "draft"}
-                onValueChange={(val) => setIsPublished(val === "published")}
-                options={[
-                  ["published", "Published"],
-                  ["draft", "Draft (Hidden)"],
-                ]}
-                disabled={isSaving || !canPublish}
-                ariaLabel="Lesson visibility"
-                triggerClassName="!h-9 !w-full !rounded-[9px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !px-3 !text-[0.80rem] !text-(--text) !bg-[color-mix(in_srgb,var(--canvas)_50%,var(--surface))] font-semibold"
-              />
-            </div>
-          </ElevatedCard>
-
-          {/* Card 3: Free Preview Toggle */}
-          <ElevatedCard
-            as="div"
-            className="flex items-center justify-between p-4 sm:p-4.5"
-          >
-            <div className="flex items-start gap-3 pr-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
-                <LockKey size={18} weight="bold" />
-              </div>
-              <div>
-                <span className="block text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)">
-                  Free Preview
-                </span>
-                <p className="m-0 mt-0.5 text-[0.72rem] sm:text-[0.74rem] text-(--muted) leading-relaxed">
-                  Allow prospective students to view this lesson before
-                  enrolling or purchasing.
-                </p>
-              </div>
-            </div>
-
-            <SettingsToggle
-              checked={isPreview}
-              onChange={setIsPreview}
-              label="Toggle free preview"
-              disabled={!canEditDetails}
-            />
-          </ElevatedCard>
-        </div>
-      </div>
+      <LessonContentPart
+        layout="card"
+        draft={{ title, contentType, isPublished, isPreview }}
+        onDraftChange={handleDraftChange}
+        readingEditorId={`lesson-reading-${lessonNumber}`}
+        playbackLessonNumber={playbackLessonNumber}
+        courseSlug={courseSlug}
+        courseTitle={courseTitle}
+        mediaInfo={mediaInfo}
+        isSaving={isSaving}
+        playbackSuspended={playbackSuspended}
+        canEditDetails={canEditDetails}
+        canEditContent={canEditContent}
+        canPublish={canPublish}
+        filledContentTypes={filledContentTypes}
+        savedContentType={savedContentType}
+        onUploadMedia={onUploadMedia}
+        onMediaAttached={onMediaAttached}
+        onProcessingComplete={onProcessingComplete}
+        youtubeImport={youtubeImport}
+        onUploadThumbnail={onUploadThumbnail}
+        onRemoveMedia={onRemoveMedia}
+        onNotice={onNotice}
+        readingBody={readingBody}
+        onReadingChange={onReadingChange}
+        documentPreview={documentPreview}
+        loadFileLink={loadFileLink}
+      />
 
       {/* Full-width lesson content tabs */}
       <ElevatedCard as="div" className="flex w-full flex-col overflow-hidden">
