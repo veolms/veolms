@@ -1,10 +1,8 @@
 import type { Icon } from "@phosphor-icons/react";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { GiftIcon as Gift } from "@phosphor-icons/react/Gift";
-import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
 import { ShapesIcon as Shapes } from "@phosphor-icons/react/Shapes";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ElevatedCard } from "../../../components/ElevatedCard";
 import { DescribedSelect } from "../../../components/lesson-editor/DescribedSelect";
 import { LESSON_EDITOR_HAIRLINE } from "../../../components/lesson-editor/partIdentity";
 import { mediaService } from "../../../services/media";
@@ -36,7 +34,7 @@ const CONTENT_TYPE_NAMES: Record<StudioLessonContentType, string> = {
 export type LessonContentDraft = Required<
   Pick<LessonDraftState, "title" | "isPublished" | "isPreview">
 > & {
-  /** The editor offers no "quiz" kind: a quiz lives in the Quiz tab. */
+  /** The editor offers no "quiz" kind: a quiz lives in the Quiz part. */
   contentType: StudioLessonContentType;
 };
 
@@ -96,9 +94,14 @@ export interface LessonContentPartProps {
    * media. Returns what to draw in their place (a portal, say).
    */
   renderSettings?: (settings: ReactNode) => ReactNode;
+  /**
+   * Card layout: the lesson's resources, drawn under Free preview in the
+   * settings column.
+   */
+  resources?: ReactNode;
 }
 
-/** The page's Visibility choices, each with the line that explains it. */
+/** The Visibility choices, each with the line that explains it. */
 const PAGE_VISIBILITY_OPTIONS = [
   {
     value: "published",
@@ -115,24 +118,29 @@ const PAGE_VISIBILITY_OPTIONS = [
 ] as const;
 
 /**
- * One group of the page's Content settings, under a hairline. Its title
- * has a small icon in a tile colour (`iconClassName`), as the mock-up
- * draws it.
+ * One group of the Content settings, under a hairline: in the page's
+ * panel ("panel") or in the column beside the card's media ("column").
+ * Its title has a small icon in a tile colour (`iconClassName`), as the
+ * mock-up draws it.
  */
 function SettingsSection({
   title,
   icon: TitleIcon,
   iconClassName,
+  place = "panel",
   children,
 }: {
   title?: string;
   icon?: Icon;
   iconClassName?: string;
+  place?: "panel" | "column";
   children: ReactNode;
 }) {
   return (
     <section
-      className={`grid gap-2.75 border-t px-4 py-3.5 ${LESSON_EDITOR_HAIRLINE}`}
+      className={`grid gap-2.75 border-t ${LESSON_EDITOR_HAIRLINE} ${
+        place === "panel" ? "px-4 py-3.5" : "py-3.5 first:border-t-0 first:pt-0"
+      }`}
     >
       {title ? (
         <h3 className="m-0 flex items-center gap-2.5 text-[0.8125rem] font-bold text-(--text)">
@@ -154,8 +162,9 @@ function SettingsSection({
 /**
  * A lesson's content: the media workspace (player, upload, reading editor,
  * document preview, thumbnail) beside the content type, Visibility and Free
- * Preview cards. Shared by the curriculum's lesson card and the Edit lesson
- * page, where those settings go to `renderSettings` (its panel).
+ * preview settings. Shared by the curriculum's lesson card, where the
+ * lesson's resources follow the settings, and the Edit lesson page, where
+ * the settings go to `renderSettings` (its panel).
  */
 export function LessonContentPart({
   layout,
@@ -189,6 +198,7 @@ export function LessonContentPart({
   documentPreview,
   loadFileLink,
   renderSettings,
+  resources,
 }: LessonContentPartProps) {
   const { title, contentType, isPublished, isPreview } = draft;
   const [previewFile, setPreviewFile] = useState<File | null>(null);
@@ -230,6 +240,75 @@ export function LessonContentPart({
     savedContentType !== contentType
       ? `Students see the ${CONTENT_TYPE_NAMES[savedContentType]} until you save. Content you upload here is kept either way.`
       : null;
+
+  // Content type, Visibility and Free preview: in the page's panel, or in
+  // the column beside the media.
+  const settingsGroups = (place: "panel" | "column") => (
+    <>
+      <SettingsSection
+        title="Content type"
+        icon={Shapes}
+        iconClassName="text-(--part-content)"
+        place={place}
+      >
+        <LessonContentTypeSelector
+          variant="compact"
+          value={contentType}
+          onChange={(type) => onDraftChange({ contentType: type })}
+          disabled={isSaving || !canEditContent}
+          filledTypes={filledContentTypes}
+        />
+        <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-4)">
+          Add as many types as you like. Learners see the one selected.
+        </p>
+        {savedTypeNote ? (
+          <p
+            role="status"
+            className="m-0 text-xs font-semibold text-(--text-secondary)"
+          >
+            {savedTypeNote}
+          </p>
+        ) : null}
+      </SettingsSection>
+      <SettingsSection
+        title="Visibility"
+        icon={Eye}
+        iconClassName="text-(--part-practice)"
+        place={place}
+      >
+        <DescribedSelect
+          ariaLabel="Lesson visibility"
+          value={isPublished ? "published" : "draft"}
+          onValueChange={(val) =>
+            onDraftChange({ isPublished: val === "published" })
+          }
+          options={PAGE_VISIBILITY_OPTIONS}
+          disabled={isSaving || !canPublish}
+          onPanel={place === "panel"}
+        />
+        <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-4)">
+          Learners see the lesson only while it is published.
+        </p>
+      </SettingsSection>
+      <SettingsSection place={place}>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5">
+          <Gift size={16} aria-hidden="true" className="text-(--part-notes)" />
+          <span className="text-[0.8125rem] font-bold text-(--text)">
+            Free preview
+          </span>
+          <SettingsToggle
+            checked={isPreview}
+            onChange={(checked) => onDraftChange({ isPreview: checked })}
+            label="Toggle free preview"
+            disabled={!canEditDetails}
+          />
+          <span className="col-start-2 col-end-4 text-[0.78125rem] leading-normal text-(--le-text-4)">
+            People can watch it before they join the course.
+          </span>
+        </div>
+      </SettingsSection>
+    </>
+  );
 
   return (
     <div
@@ -332,153 +411,20 @@ export function LessonContentPart({
 
       {settingsElsewhere ? (
         renderSettings?.(
-          <div className="flex flex-col pb-4">
-            <SettingsSection
-              title="Content type"
-              icon={Shapes}
-              iconClassName="text-(--part-content)"
-            >
-              <LessonContentTypeSelector
-                variant="compact"
-                value={contentType}
-                onChange={(type) => onDraftChange({ contentType: type })}
-                disabled={isSaving || !canEditContent}
-                filledTypes={filledContentTypes}
-              />
-              <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-4)">
-                Add as many types as you like. Learners see the one selected.
-              </p>
-              {savedTypeNote ? (
-                <p
-                  role="status"
-                  className="m-0 text-xs font-semibold text-(--text-secondary)"
-                >
-                  {savedTypeNote}
-                </p>
-              ) : null}
-            </SettingsSection>
-            <SettingsSection
-              title="Visibility"
-              icon={Eye}
-              iconClassName="text-(--part-practice)"
-            >
-              <DescribedSelect
-                ariaLabel="Lesson visibility"
-                value={isPublished ? "published" : "draft"}
-                onValueChange={(val) =>
-                  onDraftChange({ isPublished: val === "published" })
-                }
-                options={PAGE_VISIBILITY_OPTIONS}
-                disabled={isSaving || !canPublish}
-                onPanel
-              />
-              <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-4)">
-                Learners see the lesson only while it is published.
-              </p>
-            </SettingsSection>
-            <SettingsSection>
-              <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5">
-                <Gift
-                  size={16}
-                  aria-hidden="true"
-                  className="text-(--part-notes)"
-                />
-                <span className="text-[0.8125rem] font-bold text-(--text)">
-                  Free preview
-                </span>
-                <SettingsToggle
-                  checked={isPreview}
-                  onChange={(checked) => onDraftChange({ isPreview: checked })}
-                  label="Toggle free preview"
-                  disabled={!canEditDetails}
-                />
-                <span className="col-start-2 col-end-4 text-[0.78125rem] leading-normal text-(--le-text-4)">
-                  People can watch it before they join the course.
-                </span>
-              </div>
-            </SettingsSection>
-          </div>,
+          <div className="flex flex-col pb-4">{settingsGroups("panel")}</div>,
         )
       ) : (
         <div
           className={
             isPage
-              ? "flex min-w-0 flex-col gap-4 xl:sticky xl:top-0"
-              : "lg:col-span-5 flex flex-col gap-4 min-w-0"
+              ? "flex min-w-0 flex-col xl:sticky xl:top-0"
+              : "lg:col-span-5 flex min-w-0 flex-col"
           }
         >
-          {/* Card 1: Content Type */}
-          <ElevatedCard as="div" className="le-card flex flex-col p-4 sm:p-4.5">
-            <LessonContentTypeSelector
-              value={contentType}
-              onChange={(type) => onDraftChange({ contentType: type })}
-              disabled={isSaving || !canEditContent}
-              filledTypes={filledContentTypes}
-            />
-            {savedTypeNote ? (
-              <p
-                role="status"
-                className="m-0 mt-3 rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 py-2 text-[0.74rem] text-(--text)"
-              >
-                {savedTypeNote}
-              </p>
-            ) : null}
-          </ElevatedCard>
-
-          {/* Card 2: Visibility Setting */}
-          <ElevatedCard
-            as="div"
-            className="le-card flex items-center justify-between p-4 sm:p-4.5"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
-                <Eye size={18} weight="bold" />
-              </div>
-              <span className="text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)">
-                Visibility
-              </span>
-            </div>
-
-            <div className="w-36 sm:w-40">
-              <DescribedSelect
-                ariaLabel="Lesson visibility"
-                value={isPublished ? "published" : "draft"}
-                onValueChange={(val) =>
-                  onDraftChange({ isPublished: val === "published" })
-                }
-                options={PAGE_VISIBILITY_OPTIONS}
-                disabled={isSaving || !canPublish}
-              />
-            </div>
-          </ElevatedCard>
-
-          {/* Card 3: Free Preview Toggle */}
-          <ElevatedCard
-            as="div"
-            className="le-card flex items-center justify-between p-4 sm:p-4.5"
-          >
-            <div className="flex items-start gap-3 pr-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
-                <LockKey size={18} weight="bold" />
-              </div>
-              <div>
-                <span className="block text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)">
-                  Free Preview
-                </span>
-                <p className="m-0 mt-0.5 text-[0.72rem] sm:text-[0.74rem] text-(--muted) leading-relaxed">
-                  Allow prospective students to view this lesson before
-                  enrolling or purchasing.
-                </p>
-              </div>
-            </div>
-
-            <SettingsToggle
-              checked={isPreview}
-              onChange={(checked) => onDraftChange({ isPreview: checked })}
-              label="Toggle free preview"
-              disabled={!canEditDetails}
-            />
-          </ElevatedCard>
+          {settingsGroups("column")}
+          {resources ? (
+            <SettingsSection place="column">{resources}</SettingsSection>
+          ) : null}
         </div>
       )}
     </div>

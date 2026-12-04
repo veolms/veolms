@@ -13,7 +13,6 @@ import { LessonResourcesPart } from "../lesson-edit/parts/LessonResourcesPart";
 import { EditLessonLink } from "../lesson-edit/EditLessonLink";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import { InlineLessonPractice } from "../../coding-practice/authoring/InlineLessonPractice";
-import { NotesEditorLazy } from "../../lesson-notes/editor/NotesEditorLazy";
 import {
   LessonContentTypeIcon,
   LessonStudioEditor,
@@ -529,8 +528,10 @@ export function CurriculumStepPanel({
   const importsFromYoutube =
     uploadsLessonMedia && may("lesson.video.import_youtube");
   const opensQuizzes = capabilities.can("quiz.read");
-  // A lecture's coding practice (the Practice tab, like its Quiz). Only a
-  // saved course and lecture have ids to create questions on.
+  // A lecture's coding practice, under a lesson that is not open for
+  // editing (the card itself has none: it is on the Edit lesson page's
+  // Practice). Only a saved course and lecture have ids to create
+  // questions on.
   const opensPractice = capabilities.can("coding.read");
   const managesPractice = capabilities.canOnCourse(
     "coding.manage",
@@ -578,23 +579,6 @@ export function CurriculumStepPanel({
     ) : (
       <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
         Save the course and lesson before adding practice questions.
-      </div>
-    );
-
-  // A lecture's notes for learners (the Notes tab), for those who may
-  // change its content. Only a saved course and lecture have ids for them.
-  const notesSectionFor = (lessonId: string, lessonTitle: string) =>
-    !editsLessonContent ? undefined : isSavedId(currentCourseId) &&
-      isSavedId(lessonId) ? (
-      <NotesEditorLazy
-        courseId={currentCourseId}
-        lessonId={lessonId}
-        lessonTitle={lessonTitle}
-        canManagePractice={opensPractice && managesPractice}
-      />
-    ) : (
-      <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-        Save the course and lesson before writing notes.
       </div>
     );
 
@@ -664,13 +648,18 @@ export function CurriculumStepPanel({
               canEditContent={editsLessonContent}
               canPublish={publishesLessons}
               onBack={() => setEditingLessonTarget(null)}
-              onCancel={(draft) =>
+              onCancel={(draft) => {
+                // An unsaved description goes; resources saved at once stay.
+                handleCancelLessonDescriptionEdit(
+                  activeSection.id,
+                  activeLesson.id,
+                );
                 handleCancelLessonDraft(
                   activeSection.id,
                   activeLesson.id,
                   draft,
-                )
-              }
+                );
+              }}
               onSave={async (payload) => {
                 handleUpdateLesson(
                   activeSection.id,
@@ -854,32 +843,6 @@ export function CurriculumStepPanel({
                   />
                 </div>
               }
-              quizSection={
-                !opensQuizzes ? undefined : currentCourseId &&
-                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                  activeLesson.id,
-                ) ? (
-                  <QuizAuthoringPanel
-                    courseId={currentCourseId}
-                    lessonId={activeLesson.id}
-                    lessonTitle={activeLesson.title}
-                    onQuizDeleted={() => {}}
-                    lessonDetailsVersion={activeLesson.detailsVersion}
-                    onLessonDetailsVersion={(detailsVersion) =>
-                      handleUpdateLesson(activeSection.id, activeLesson.id, {
-                        detailsVersion,
-                      })
-                    }
-                  />
-                ) : (
-                  <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-                    Save the course and lesson before configuring an
-                    attached Quiz.
-                  </div>
-                )
-              }
-              practiceSection={practiceSectionFor(activeLesson.id, activeLesson.title)}
-              notesSection={notesSectionFor(activeLesson.id, activeLesson.title)}
             />
           </div>
         );
@@ -1912,13 +1875,18 @@ export function CurriculumStepPanel({
                                                     false,
                                                   );
                                                 }}
-                                                onCancel={(draft) =>
+                                                onCancel={(draft) => {
+                                                  // An unsaved description goes; resources saved at once stay.
+                                                  handleCancelLessonDescriptionEdit(
+                                                    sec.id,
+                                                    les.id,
+                                                  );
                                                   handleCancelLessonDraft(
                                                     sec.id,
                                                     les.id,
                                                     draft,
-                                                  )
-                                                }
+                                                  );
+                                                }}
                                                 onSave={async (
                                                   payload,
                                                 ) => {
@@ -2085,41 +2053,6 @@ export function CurriculumStepPanel({
                                                     }
                                                   />
                                                 }
-                                                quizSection={
-                                                  !opensQuizzes ? undefined : currentCourseId &&
-                                                  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                                                    les.id,
-                                                  ) ? (
-                                                    <QuizAuthoringPanel
-                                                      courseId={
-                                                        currentCourseId
-                                                      }
-                                                      lessonId={
-                                                        les.id
-                                                      }
-                                                      lessonTitle={
-                                                        les.title
-                                                      }
-                                                      onQuizDeleted={() => {}}
-                                                      lessonDetailsVersion={les.detailsVersion}
-                                                      onLessonDetailsVersion={(detailsVersion) =>
-                                                        handleUpdateLesson(sec.id, les.id, {
-                                                          detailsVersion,
-                                                        })
-                                                      }
-                                                    />
-                                                  ) : (
-                                                    <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-                                                      Save the
-                                                      course and
-                                                      lesson before
-                                                      configuring an
-                                                      attached Quiz.
-                                                    </div>
-                                                  )
-                                                }
-                                                practiceSection={practiceSectionFor(les.id, les.title)}
-                                                notesSection={notesSectionFor(les.id, les.title)}
                                               />
                                             </div>
                                           ) : (

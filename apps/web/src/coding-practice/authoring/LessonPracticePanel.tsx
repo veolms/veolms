@@ -254,11 +254,11 @@ export function QuestionEditor({
 }
 
 /**
- * A lecture's Practice tab in the course editor, next to its Quiz: the
- * coding questions on this lecture. A question created here belongs to the
- * lecture; learners see it in the lessons list once it is published. On
- * the Edit lesson page: the Practice part, its labs in a list beside the
- * chosen one.
+ * A lecture's coding questions: the Edit lesson page's Practice part, its
+ * labs in a list beside the chosen one (and, in the course editor, the
+ * practice under a lesson that is not open for editing). A question
+ * created here belongs to the lecture; learners see it in the lessons list
+ * once it is published.
  */
 export function LessonPracticePanel({
   courseId,

@@ -52,11 +52,14 @@ async function writeNotes(
   if (!response.ok) throw new Error(`Lesson notes: ${await response.text()}`);
 }
 
-/** The owner's lesson studio, with the lesson's Notes tab open. */
-async function openNotesTab(page: Page, course: TestCourse, title: string) {
-  await page.goto(`/courses/${course.id}/edit/curriculum`);
-  await page.getByText(title).click({ timeout: 90_000 });
-  await page.getByRole("button", { name: "Notes", exact: true }).click();
+/** The lesson's Edit lesson page, open on Notes. */
+async function openNotesTab(
+  page: Page,
+  course: TestCourse,
+  lessonNumber: number,
+) {
+  const lessonId = course.lessons[lessonNumber - 1]!.id;
+  await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}?part=notes`);
   await expect(page.getByRole("textbox", { name: "Lesson notes" })).toBeVisible(
     { timeout: 90_000 },
   );
@@ -67,18 +70,12 @@ function saveStatus(page: Page, words: string) {
 }
 
 /**
- * Save or Publish of the notes. The lesson studio has a Save of its own, so
- * the button is found beside the notes' save state, which sits in the same
- * row.
+ * Save or Publish of the notes, in the Edit lesson page's right panel. The
+ * page's own button is "Save lesson".
  */
-function notesButton(page: Page, name: "Save" | "Publish") {
+function notesButton(page: Page, name: "Save" | "Publish note") {
   return page
-    .getByRole("status")
-    .filter({
-      hasText:
-        /^(No notes yet|Not saved|Draft saved|Published|Published, with unpublished changes)$/u,
-    })
-    .locator("..")
+    .getByRole("complementary", { name: "This note" })
     .getByRole("button", { name, exact: true });
 }
 
@@ -296,7 +293,7 @@ test("owner pastes Notion notes and a learner reads them", async ({
 
   // The owner pastes the page, sees what came over, saves and publishes.
   await academy.signInAsAdmin();
-  await openNotesTab(page, course, "2. Steeping time");
+  await openNotesTab(page, course, 2);
   await pasteFromNotion(page, NOTION_PAGE);
   await expect(
     page.getByRole("status").filter({ hasText: /^Pasted \d+ blocks?\./ }),
@@ -310,7 +307,7 @@ test("owner pastes Notion notes and a learner reads them", async ({
 
   await notesButton(page, "Save").click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
-  await notesButton(page, "Publish").click();
+  await notesButton(page, "Publish note").click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 
   // A learner opens them from the lesson card's Notes button.
@@ -440,7 +437,7 @@ test("a draft stays hidden until it is published", async ({
 
   // The owner adds a sentence and saves it, without publishing.
   await academy.signInAsAdmin();
-  await openNotesTab(page, course, "1. Brewing basics");
+  await openNotesTab(page, course, 1);
   const editor = page.getByRole("textbox", { name: "Lesson notes" });
   await expect(editor.getByText("Steep for three minutes.")).toBeVisible();
   await editor.click();
@@ -461,8 +458,8 @@ test("a draft stays hidden until it is published", async ({
 
   // Once the owner publishes, the learner reads the new text.
   await academy.signInAsAdmin();
-  await openNotesTab(page, course, "1. Brewing basics");
-  await notesButton(page, "Publish").click();
+  await openNotesTab(page, course, 1);
+  await notesButton(page, "Publish note").click();
   await expect(saveStatus(page, "Published")).toBeVisible();
   await academy.signInAs(learner);
   await page.goto(`/learn/${course.slug}/lecture-1?view=notes`);
@@ -481,7 +478,7 @@ test("the studio asks before leaving notes that are not saved", async ({
     lessons: [{ title: "Brewing basics", preview: true }],
   });
   await academy.signInAsAdmin();
-  await openNotesTab(page, course, "1. Brewing basics");
+  await openNotesTab(page, course, 1);
 
   // The owner types, and does not save.
   const editor = page.getByRole("textbox", { name: "Lesson notes" });
@@ -515,6 +512,10 @@ test("the studio asks before leaving notes that are not saved", async ({
     questions.push(dialog.message());
     void dialog.dismiss();
   });
+  await page.getByRole("link", { name: "Curriculum", exact: true }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/courses/${course.id}/edit/curriculum`, "u"),
+  );
   await page.getByRole("tab", { name: "Pricing", exact: true }).click();
   await expect(page).toHaveURL(
     new RegExp(`/courses/${course.id}/edit/pricing`, "u"),

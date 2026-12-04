@@ -374,8 +374,8 @@ function PickerDialog({
       <div className="flex flex-col items-start gap-2 text-sm text-(--text-secondary)">
         <p className="m-0">
           {offersNew
-            ? "This lesson has no published labs yet. Make one with New lab, or write and publish one in the Practice tab."
-            : "This lesson has no published labs yet. Write and publish one in the Practice tab, then come back."}
+            ? "This lesson has no published labs yet. Make one with New lab, or write and publish one on the Edit lesson page's Practice."
+            : "This lesson has no published labs yet. Write and publish one on the Edit lesson page's Practice, then come back."}
         </p>
         {openPractice ? (
           <Button
@@ -385,7 +385,7 @@ function PickerDialog({
               openPractice();
             }}
           >
-            Go to the Practice tab
+            Go to Practice
           </Button>
         ) : null}
       </div>

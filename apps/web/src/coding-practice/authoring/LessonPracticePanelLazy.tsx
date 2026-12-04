@@ -12,7 +12,7 @@ const FALLBACK = (
 );
 
 /**
- * A lecture's Practice tab, loaded only when it is opened: the question
+ * A lecture's coding practice, loaded only when it is opened: the question
  * editor (CodeMirror, the runner) is never in the course editor's first
  * bundle. On the Edit lesson page the part header shows while it loads.
  */
