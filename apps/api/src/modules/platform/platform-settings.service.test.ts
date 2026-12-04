@@ -196,8 +196,10 @@ await test("visitors are not sent the invoice details", async () => {
   const service = createPlatformSettingsService({ database });
 
   const publicSettings = await service.getPublicSettings();
+  // phoneCodes (how codes are sent) is public by design; invoice is not.
   assert.deepEqual(Object.keys(publicSettings).sort(), [
     "appearance",
+    "phoneCodes",
     "security",
   ]);
 });

@@ -8,6 +8,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 import type { ContactChangeResponse, ContactChannel } from "@veolms/contracts";
 
 import { OtpCodeInput } from "../auth/OtpCodeInput";
+import { usePhoneCodeWords } from "../auth/usePhoneCodeWords";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
   useConfirmNewContact,
@@ -25,11 +26,6 @@ type Step =
   | { kind: "new"; change: ContactChangeResponse }
   | { kind: "newCode"; change: ContactChangeResponse; value: string }
   | { kind: "done"; value: string };
-
-const WHAT: Record<ContactChannel, string> = {
-  email: "email address",
-  phone: "mobile number",
-};
 
 function messageOf(error: unknown): string {
   return (
@@ -179,13 +175,16 @@ export function ContactChangeDialog({
     return undefined;
   };
 
-  const what = WHAT[channel];
+  const phoneWords = usePhoneCodeWords();
+  const what = channel === "email" ? "email address" : phoneWords.number;
+  // " on WhatsApp" after "We sent a 6-digit code" for a number.
+  const by = channel === "email" ? "" : phoneWords.onWhatsApp;
   const askingCode = step.kind === "current" || step.kind === "newCode";
   const Icon = channel === "email" ? EnvelopeSimple : Phone;
 
   const title =
     step.kind === "done"
-      ? `${channel === "email" ? "Email address" : "Mobile number"} changed`
+      ? `${channel === "email" ? "Email address" : phoneWords.Number} changed`
       : step.kind === "current"
         ? "Confirm it’s you"
         : `Change your ${what}`;
@@ -193,9 +192,9 @@ export function ContactChangeDialog({
     step.kind === "starting"
       ? `Sending a code to your current ${what}…`
       : step.kind === "current"
-        ? `We sent a 6-digit code to your current ${what}, `
+        ? `We sent a 6-digit code${by} to your current ${what}, `
         : step.kind === "newCode"
-          ? "We sent a 6-digit code to "
+          ? `We sent a 6-digit code${by} to `
           : step.kind === "new"
             ? `Enter your new ${what}. We’ll send a code to it to confirm it’s yours.`
             : "Your other devices were signed out.";

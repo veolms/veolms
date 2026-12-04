@@ -15,6 +15,7 @@ import type { WhatsAppService } from "../../whatsapp/index.ts";
  * - India (+91): SMS through MSG91, as before. If SMS fails, WhatsApp.
  * - Any other country: WhatsApp, with Meta's authentication template.
  * - WhatsApp switched off (WHATSAPP_OTP_ENABLED): SMS only, as before.
+ * - WHATSAPP_OTP_FOR_ALL_COUNTRIES: India gets WhatsApp too, no SMS.
  *
  * SMS_ALLOWED_COUNTRY_CODES limits the SMS route only;
  * WHATSAPP_BLOCKED_COUNTRY_CODES limits the WhatsApp route.
@@ -38,7 +39,10 @@ export function routingFromConfig(): PhoneCodeRouting {
     whatsappEnabled: config.WHATSAPP_OTP_ENABLED,
     smsAllowedCountryCodes: config.SMS_ALLOWED_COUNTRY_CODES,
     whatsappBlockedCountryCodes: config.WHATSAPP_BLOCKED_COUNTRY_CODES,
-    smsFirstCountryCodes: SMS_FIRST_COUNTRY_CODES,
+    // WHATSAPP_OTP_FOR_ALL_COUNTRIES: India gets WhatsApp like everyone.
+    smsFirstCountryCodes: config.WHATSAPP_OTP_FOR_ALL_COUNTRIES
+      ? []
+      : SMS_FIRST_COUNTRY_CODES,
   };
 }
 

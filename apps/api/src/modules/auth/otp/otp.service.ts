@@ -334,13 +334,27 @@ export function createOtpService({
         : "email";
     }
     const fixedCode = await resolveTestLoginCode(identifier, identifierType);
-    return await sendOtpWithPurpose(
-      identifier,
-      identifierType,
-      purpose,
-      requester,
-      fixedCode,
-    );
+    try {
+      return await sendOtpWithPurpose(
+        identifier,
+        identifierType,
+        purpose,
+        requester,
+        fixedCode,
+      );
+    } catch (error) {
+      // Signed out, "this number is not on WhatsApp" would set a number
+      // apart from a deactivated account's, which is answered with success
+      // above. The undelivered code is already dropped; answer the same.
+      if (
+        error instanceof AppError &&
+        error.code === "PHONE_NOT_ON_WHATSAPP" &&
+        identifierType === "phone"
+      ) {
+        return "whatsapp";
+      }
+      throw error;
+    }
   }
 
   /**

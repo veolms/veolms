@@ -171,6 +171,30 @@ await test("a number Meta refuses at once is answered as not on WhatsApp, and th
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
 });
 
+await test("signed out, a number Meta refuses gets the same answer as any other sign-in", async () => {
+  const { client } = await signedUpLearner(flow, "wa_signin_refused");
+  const phoneNo = foreignNumber();
+  const sent = await client.post<Sent>("/v1/auth/me/phone/otp/send", {
+    phoneNo,
+  });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const { code } = flow.whatsapp.lastFor(phoneNo);
+  const verified = await client.post("/v1/auth/me/phone/otp/verify", {
+    phoneNo,
+    code,
+  });
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+
+  // The account's number has since left WhatsApp: the sign-in screen must
+  // not say so, or it would tell this number apart from a deactivated one.
+  flow.whatsapp.notOnWhatsApp.add(phoneNo);
+  const signIn = await flow
+    .visitor()
+    .post<Sent>("/v1/auth/otp/send", { phoneNo });
+  assert.equal(signIn.status, 200, JSON.stringify(signIn.body));
+  assert.equal(signIn.body.data?.channel, "whatsapp");
+});
+
 await test("Meta's webhook marks a code undelivered and the page is told why", async () => {
   const { client } = await signedUpLearner(flow, "wa_webhook");
   const phoneNo = foreignNumber();
@@ -289,6 +313,50 @@ await test("a STOP reply opts the number out of marketing", async () => {
       .executeTakeFirst();
     return Boolean(contact?.marketing_opted_out_at);
   });
+});
+
+await test("message records are deleted after a year; younger ones stay", async () => {
+  const { createWhatsAppService } =
+    await import("../../src/modules/whatsapp/whatsapp.service.ts");
+  const now = new Date();
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+  const phoneNo = foreignNumber();
+  const rows = await flow.database
+    .insertInto("whatsapp_messages")
+    .values([
+      {
+        direction: "outgoing",
+        phone_no: phoneNo,
+        kind: "otp",
+        status: "read",
+        created_at: daysAgo(366),
+      },
+      {
+        direction: "outgoing",
+        phone_no: phoneNo,
+        kind: "otp",
+        status: "read",
+        created_at: daysAgo(300),
+      },
+    ])
+    .returning("id")
+    .execute();
+
+  const purged = await createWhatsAppService({
+    database: flow.database,
+    services: {},
+  }).purgeOldEvents(now);
+  assert.ok(purged.messages >= 1);
+
+  const left = await flow.database
+    .selectFrom("whatsapp_messages")
+    .select("id")
+    .where("phone_no", "=", phoneNo)
+    .execute();
+  assert.deepEqual(
+    left.map((row) => row.id),
+    [rows[1]!.id],
+  );
 });
 
 await flow.close();

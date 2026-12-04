@@ -701,11 +701,23 @@ function securityHeadersPlugin(input: SecurityHeadersInput): Plugin {
         outDir,
         "_headers",
       );
-      const existing = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+      // Also called when the build failed and wrote nothing: an error here
+      // would then replace the build's own error.
+      if (!fs.existsSync(path.dirname(file))) return;
+      const existing = (
+        fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ""
+      ).replace(/\r\n?/gu, "\n");
+      // Only this plugin's own block (marker to the next blank line) is
+      // replaced: scripts/write-early-hints.mjs moves it to the top of the
+      // file, so cutting from the marker to the end would drop every rule
+      // after it.
       const markerAt = existing.indexOf(SECURITY_HEADERS_MARKER);
+      const blockEnd = markerAt >= 0 ? existing.indexOf("\n\n", markerAt) : -1;
       const base = (
-        markerAt >= 0 ? existing.slice(0, markerAt) : existing
-      ).trimEnd();
+        markerAt >= 0
+          ? `${existing.slice(0, markerAt)}${blockEnd >= 0 ? existing.slice(blockEnd) : ""}`
+          : existing
+      ).trim();
       fs.writeFileSync(
         file,
         `${base ? `${base}\n\n` : ""}${headersFileBlock(input)}`,

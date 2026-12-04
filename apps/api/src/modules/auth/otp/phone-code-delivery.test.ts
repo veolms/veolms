@@ -28,6 +28,14 @@ await test("an Indian number gets SMS first, then WhatsApp; others get WhatsApp"
   assert.deepEqual(phoneCodeChannels("+971501234567", routing()), ["whatsapp"]);
 });
 
+await test("with WhatsApp for every country, an Indian number gets WhatsApp and no SMS", () => {
+  const everywhere = routing({ smsFirstCountryCodes: [] });
+  assert.deepEqual(phoneCodeChannels("+919876543210", everywhere), [
+    "whatsapp",
+  ]);
+  assert.deepEqual(phoneCodeChannels("+14155550123", everywhere), ["whatsapp"]);
+});
+
 await test("with WhatsApp off, codes go by SMS as before, limited by the SMS list", () => {
   const off = routing({ whatsappEnabled: false });
   assert.deepEqual(phoneCodeChannels("+919876543210", off), ["sms"]);

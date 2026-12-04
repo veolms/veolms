@@ -324,6 +324,22 @@ export async function markWebhookEventFailed(
     .execute();
 }
 
+/**
+ * Deletes the record of every WhatsApp message (sent or received) older
+ * than `before`; returns how many. Opt-outs live in `whatsapp_contacts`
+ * and are kept.
+ */
+export async function purgeMessages(
+  database: Kysely<Database>,
+  before: Date,
+): Promise<number> {
+  const result = await database
+    .deleteFrom("whatsapp_messages")
+    .where("created_at", "<", before)
+    .executeTakeFirst();
+  return Number(result.numDeletedRows);
+}
+
 /** Deletes events received before `before`; returns how many. */
 export async function purgeWebhookEvents(
   database: Kysely<Database>,

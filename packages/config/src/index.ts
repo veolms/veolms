@@ -828,6 +828,12 @@ const serverConfigSchema = z.object({
    * (the message is logged, nothing is sent).
    */
   WHATSAPP_OTP_ENABLED: booleanEnvironmentValueSchema.default(false),
+  /**
+   * With WhatsApp on, also send Indian (+91) numbers their code on WhatsApp
+   * instead of SMS: every country gets WhatsApp. The SMS route (MSG91) stays
+   * in place for when this is switched off again.
+   */
+  WHATSAPP_OTP_FOR_ALL_COUNTRIES: booleanEnvironmentValueSchema.default(false),
   /** Pinned Graph API version; Meta retires each about two years after release. */
   WHATSAPP_GRAPH_VERSION: z
     .string()

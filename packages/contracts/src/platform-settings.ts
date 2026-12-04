@@ -145,9 +145,11 @@ export type UpdatePlatformSettingsRequest = z.input<
  * and the student rules the screens follow. Nothing in it is private; the
  * invoice details are not part of it.
  */
-export const publicPlatformSettingsResponseSchema = platformSettingsSchema.omit(
-  { invoice: true },
-) satisfies z.ZodType<PublicPlatformSettings>;
+export const publicPlatformSettingsResponseSchema = platformSettingsSchema
+  .omit({ invoice: true })
+  .extend({
+    phoneCodes: z.enum(["whatsapp", "sms", "mixed"]).optional(),
+  }) satisfies z.ZodType<PublicPlatformSettings>;
 export type PublicPlatformSettingsResponse = PublicPlatformSettings;
 
 /**
