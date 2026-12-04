@@ -10,6 +10,7 @@ import {
 import type { LessonResourceItem } from "../lesson-resources/LessonResourceManager";
 import { LessonDescriptionPart } from "../lesson-edit/parts/LessonDescriptionPart";
 import { LessonResourcesPart } from "../lesson-edit/parts/LessonResourcesPart";
+import { EditLessonLink } from "../lesson-edit/EditLessonLink";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import { InlineLessonPractice } from "../../coding-practice/authoring/InlineLessonPractice";
 import { NotesEditorLazy } from "../../lesson-notes/editor/NotesEditorLazy";
@@ -71,22 +72,8 @@ import {
 } from "./uploadLessonContent";
 import { coursesService } from "../../services/courses/courses.service";
 
-/**
- * Reads the PDF a lesson's Doc holds through its editor's address (it need
- * not be what learners are shown yet), for the studio's preview.
- */
-function loadLessonDocumentPreview(courseId: string, lessonId: string) {
-  return async () => {
-    const link = await coursesService.getLessonContentLink(
-      courseId,
-      lessonId,
-      "document",
-    );
-    const response = await fetch(link.url, { cache: "no-store" });
-    if (!response.ok) throw new Error("The document could not be read.");
-    return response.arrayBuffer();
-  };
-}
+import { loadLessonDocumentPreview } from "../lesson-edit/lessonDocumentPreview";
+
 // Only for staff with AI on; its code is fetched when it shows.
 const CourseQuestionAiCard = lazy(() => import("./ai/CourseQuestionAiCard"));
 
@@ -664,6 +651,13 @@ export function CurriculumStepPanel({
                   },
                 );
               }}
+              editLessonLink={
+                <EditLessonLink
+                  courseId={currentCourseId}
+                  lessonId={activeLesson.id}
+                  pending={activeLesson.isPendingCreation}
+                />
+              }
               onDeleteLesson={deletesLessons ? () => {
                 handleDeleteLesson(
                   activeSection.id,
@@ -1689,6 +1683,11 @@ export function CurriculumStepPanel({
                                               </button>
                                             </>
                                           )}
+                                          <EditLessonLink
+                                            courseId={currentCourseId}
+                                            lessonId={les.id}
+                                            pending={les.isPendingCreation}
+                                          />
                                           <button
                                             type="button"
                                             hidden={!deletesLessons}

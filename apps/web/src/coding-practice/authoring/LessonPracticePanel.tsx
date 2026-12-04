@@ -37,6 +37,11 @@ export interface LessonPracticePanelProps {
   lessonTitle: string;
   /** May create and edit (coding.manage); otherwise read only. */
   canManage: boolean;
+  /**
+   * "card": the curriculum's lesson card (list, then one question).
+   * "page": the Edit lesson page (list on the left, editor on the right).
+   */
+  layout?: "card" | "page";
 }
 
 const LANGUAGES: readonly (readonly [CodingLanguage, string])[] = [
@@ -201,12 +206,15 @@ function QuestionEditor({
   exerciseId,
   canManage,
   fromAi,
+  showBack = true,
   onBack,
 }: {
   exerciseId: string;
   canManage: boolean;
   /** AI just wrote it: check its tests at once. */
   fromAi: boolean;
+  /** The card's way back to the list (the page shows the list beside). */
+  showBack?: boolean;
   onBack: () => void;
 }) {
   const exercise = useCodingExercise(exerciseId);
@@ -215,7 +223,7 @@ function QuestionEditor({
   const [generation, setGeneration] = useState(0);
   return (
     <div className="grid gap-4">
-      <div>
+      <div hidden={!showBack}>
         <Button
           variant="quiet"
           elevation="flat"
@@ -264,6 +272,7 @@ export function LessonPracticePanel({
   lessonId,
   lessonTitle,
   canManage,
+  layout = "card",
 }: LessonPracticePanelProps) {
   const exercises = useCourseCodingExercises(courseId);
   const ai = useAiAvailability({ enabled: canManage });
@@ -273,65 +282,66 @@ export function LessonPracticePanel({
   const list = (exercises.data ?? []).filter((exercise) =>
     exercise.lectures.some((lecture) => lecture.lessonId === lessonId),
   );
+  const isPage = layout === "page";
 
-  if (editingId)
-    return (
-      <div className={CODE_TONES}>
-        <QuestionEditor
-          exerciseId={editingId}
-          canManage={canManage}
-          fromAi={fromAi}
-          onBack={() => {
-            setEditingId(null);
-            setFromAi(false);
-          }}
-        />
+  const editor = editingId ? (
+    <QuestionEditor
+      key={editingId}
+      exerciseId={editingId}
+      canManage={canManage}
+      fromAi={fromAi}
+      showBack={!isPage}
+      onBack={() => {
+        setEditingId(null);
+        setFromAi(false);
+      }}
+    />
+  ) : null;
+
+  if (editingId && !isPage) return <div className={CODE_TONES}>{editor}</div>;
+
+  const header = (
+    <div className="flex flex-wrap items-center gap-3">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))">
+        <CodeGlyph size={17} weight="bold" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold text-(--text)">
+          Coding practice
+          {list.length ? (
+            <span className="ml-1.5 text-xs font-normal text-(--muted)">
+              {list.length}
+            </span>
+          ) : null}
+        </p>
+        <p className="text-xs text-(--muted)">
+          Learners open these from this lecture and solve them in the browser.
+        </p>
       </div>
-    );
-
-  return (
-    <section
-      aria-label={`Practice for ${lessonTitle}`}
-      className={`grid gap-3 ${CODE_TONES}`}
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))">
-          <CodeGlyph size={17} weight="bold" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold text-(--text)">
-            Coding practice
-            {list.length ? (
-              <span className="ml-1.5 text-xs font-normal text-(--muted)">
-                {list.length}
-              </span>
-            ) : null}
-          </p>
-          <p className="text-xs text-(--muted)">
-            Learners open these from this lecture and solve them in the browser.
-          </p>
-        </div>
-        {canManage && !creating ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {ai.data?.available ? (
-              <Button className="h-9 px-3.5" onClick={() => setCreating("ai")}>
-                <Sparkle size={15} weight="fill" aria-hidden="true" />
-                Create with AI
-              </Button>
-            ) : null}
-            <Button
-              className="h-9 px-3.5"
-              variant={ai.data?.available ? "quiet" : "primary"}
-              elevation={ai.data?.available ? "flat" : "raised"}
-              onClick={() => setCreating("blank")}
-            >
-              <Plus size={15} weight="bold" aria-hidden="true" />
-              Add question
+      {canManage && !creating ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {ai.data?.available ? (
+            <Button className="h-9 px-3.5" onClick={() => setCreating("ai")}>
+              <Sparkle size={15} weight="fill" aria-hidden="true" />
+              Create with AI
             </Button>
-          </div>
-        ) : null}
-      </div>
+          ) : null}
+          <Button
+            className="h-9 px-3.5"
+            variant={ai.data?.available ? "quiet" : "primary"}
+            elevation={ai.data?.available ? "flat" : "raised"}
+            onClick={() => setCreating("blank")}
+          >
+            <Plus size={15} weight="bold" aria-hidden="true" />
+            Add question
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
 
+  const forms = (
+    <>
       {creating === "blank" ? (
         <NewQuestionForm
           courseId={courseId}
@@ -356,54 +366,113 @@ export function LessonPracticePanel({
           onCancel={() => setCreating(null)}
         />
       ) : null}
+    </>
+  );
 
-      {exercises.isLoading ? (
-        <span
-          className="text-(--muted)"
-          role="status"
-          aria-label="Loading practice questions"
-        >
-          <LoadingSpinnerIcon size={22} />
-        </span>
-      ) : exercises.error ? (
-        <p role="alert" className="text-sm text-(--code-fail)">
-          {getApiError(exercises.error).message}
-        </p>
-      ) : list.length === 0 && !creating ? (
-        <p className="rounded-xl bg-[color-mix(in_srgb,var(--text)_3.5%,transparent)] px-4 py-6 text-center text-sm text-(--muted)">
-          No practice questions on this lecture yet.
-        </p>
-      ) : (
-        <ul className="grid gap-1.5">
-          {list.map((exercise) => (
-            <li key={exercise.id}>
-              <button
-                type="button"
-                onClick={() => setEditingId(exercise.id)}
-                className={`flex w-full cursor-pointer items-center gap-3 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-4 py-3 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--text)_7%,transparent)] ${FOCUS_RING}`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm! font-bold! break-words text-(--text)">
-                    {exercise.title}
-                  </span>
-                  <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-(--muted)">
-                    <span>{KIND_SHORT[exercise.kind]}</span>
-                    <DifficultyLabel difficulty={exercise.difficulty} />
-                  </span>
+  const questions = exercises.isLoading ? (
+    <span
+      className="text-(--muted)"
+      role="status"
+      aria-label="Loading practice questions"
+    >
+      <LoadingSpinnerIcon size={22} />
+    </span>
+  ) : exercises.error ? (
+    <p role="alert" className="text-sm text-(--code-fail)">
+      {getApiError(exercises.error).message}
+    </p>
+  ) : list.length === 0 && !creating ? (
+    <p className="rounded-xl bg-[color-mix(in_srgb,var(--text)_3.5%,transparent)] px-4 py-6 text-center text-sm text-(--muted)">
+      No practice questions on this lecture yet.
+    </p>
+  ) : (
+    <ul className="grid gap-1.5">
+      {list.map((exercise) => {
+        const selected = isPage && exercise.id === editingId;
+        return (
+          <li key={exercise.id}>
+            <button
+              type="button"
+              aria-current={selected ? "true" : undefined}
+              onClick={() => {
+                // On the page the editor sits beside the list: picking a
+                // question leaves a form being filled in.
+                if (isPage) {
+                  setCreating(null);
+                  setFromAi(false);
+                }
+                setEditingId(exercise.id);
+              }}
+              className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-3 text-left transition-colors ${
+                selected
+                  ? "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]"
+                  : "bg-[color-mix(in_srgb,var(--text)_4%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_7%,transparent)]"
+              } ${FOCUS_RING}`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm! font-bold! break-words text-(--text)">
+                  {exercise.title}
                 </span>
-                <StatusPill exercise={exercise} />
-                <CaretRight
-                  size={15}
-                  weight="bold"
-                  className="shrink-0 text-(--muted)"
-                  aria-hidden="true"
-                />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-(--muted)">
+                  <span>{KIND_SHORT[exercise.kind]}</span>
+                  <DifficultyLabel difficulty={exercise.difficulty} />
+                </span>
+              </span>
+              <StatusPill exercise={exercise} />
+              <CaretRight
+                size={15}
+                weight="bold"
+                className="shrink-0 text-(--muted)"
+                aria-hidden="true"
+              />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  if (!isPage)
+    return (
+      <section
+        aria-label={`Practice for ${lessonTitle}`}
+        className={`grid gap-3 ${CODE_TONES}`}
+      >
+        {header}
+        {forms}
+        {questions}
+      </section>
+    );
+
+  // The Edit lesson page: the lecture's questions on the left, the chosen
+  // one's editor (or a new question's form) on the right.
+  return (
+    <div
+      className={`grid items-start gap-6 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] ${CODE_TONES}`}
+    >
+      <section
+        aria-label={`Practice for ${lessonTitle}`}
+        className="grid gap-3"
+      >
+        {header}
+        {questions}
+      </section>
+      <div className="grid min-w-0 gap-4">
+        {creating ? (
+          forms
+        ) : editor ? (
+          editor
+        ) : (
+          <p className="rounded-xl bg-[color-mix(in_srgb,var(--text)_3.5%,transparent)] px-4 py-10 text-center text-sm text-(--muted)">
+            {list.length
+              ? "Choose a question to edit it here."
+              : canManage
+                ? "Add a question to write it here."
+                : "This lecture has no practice questions yet."}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 

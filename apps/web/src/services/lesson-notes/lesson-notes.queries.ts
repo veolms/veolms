@@ -52,8 +52,16 @@ export function useLearnerNoteMediaLink(
  * The owner's notes of a lesson, or null while it has none. Never cached
  * for long: the studio must start from what is saved.
  */
-export function useLessonNoteDraft(courseId: string, lessonId: string) {
+export function useLessonNoteDraft(
+  courseId: string,
+  lessonId: string,
+  options?: {
+    /** False only reads what the notes editor already loaded (no request). */
+    enabled?: boolean;
+  },
+) {
   return useQuery<LessonNoteDraftResponse | null, ApiError>({
+    enabled: options?.enabled ?? true,
     queryKey: lessonNotesKeys.draft(courseId, lessonId),
     queryFn: async () => {
       try {

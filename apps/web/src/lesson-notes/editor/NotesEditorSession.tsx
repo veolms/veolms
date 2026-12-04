@@ -70,6 +70,9 @@ function searchBeyondFocus(search: string) {
   const params = new URLSearchParams(search);
   params.delete("sectionId");
   params.delete("lessonId");
+  // The Edit lesson page's chosen part: switching parts keeps the notes
+  // editor mounted, so nothing is left.
+  params.delete("part");
   params.sort();
   return params.toString();
 }

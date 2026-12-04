@@ -568,7 +568,10 @@ export function useEditorHydration({
                     : false,
                   isPublished: isPub,
                   isPreview: isPrev,
-                  initialState: existingLesson?.initialState || {
+                  // A lesson with unsaved edits is measured against what it
+                  // was loaded with; any other takes the server's values,
+                  // which may have been saved in another tab meanwhile.
+                  initialState: (isDirty && existingLesson?.initialState) || {
                     title: les.title,
                     description: desc,
                     contentType: les.contentType,

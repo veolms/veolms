@@ -149,7 +149,9 @@ export function LessonContentPart({
     <div
       className={
         isPage
-          ? "grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]"
+          ? // The page's work area sits beside the parts list: two columns
+            // only once the media still gets most of a wide screen.
+            "grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]"
           : "grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
       }
     >
@@ -240,7 +242,7 @@ export function LessonContentPart({
       <div
         className={
           isPage
-            ? "flex min-w-0 flex-col gap-4"
+            ? "flex min-w-0 flex-col gap-4 xl:sticky xl:top-0"
             : "lg:col-span-5 flex flex-col gap-4 min-w-0"
         }
       >

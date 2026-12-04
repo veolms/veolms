@@ -19,8 +19,10 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type Dispatch,
   type DragEvent,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import type { YoutubeImportTarget } from "../lesson-video-upload/youtube-import-target";
 import type { StudioLessonContentType } from "./LessonContentTypeSelector";
@@ -96,6 +98,8 @@ export interface LessonStudioEditorProps {
   /** The lecture's notes for learners (a tab next to Quiz and Practice). */
   notesSection?: ReactNode;
   resourcesSection?: ReactNode;
+  /** "Edit lesson": the lesson on its own page (in the header). */
+  editLessonLink?: ReactNode;
   hideHeader?: boolean;
   playbackSuspended?: boolean;
   /** Title and Free Preview: lesson.details.update. */
@@ -119,6 +123,22 @@ export interface LessonStudioEditorProps {
   documentPreview?: ReactNode;
   /** The address of a type's file, for its preview. */
   loadFileLink?: (contentType: StudioLessonContentType) => Promise<string>;
+}
+
+/**
+ * Follows a field's saved value into its local draft, unless the draft was
+ * changed here since: an unsaved change is not replaced.
+ */
+function useSyncedDraftField<Value>(
+  value: Value,
+  setDraft: Dispatch<SetStateAction<Value>>,
+) {
+  const previous = useRef(value);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = value;
+    setDraft((current) => (current === before ? value : current));
+  }, [setDraft, value]);
 }
 
 export const LessonStudioEditor = forwardRef<
@@ -157,6 +177,7 @@ export const LessonStudioEditor = forwardRef<
     practiceSection,
     notesSection,
     resourcesSection,
+    editLessonLink,
     hideHeader = false,
     playbackSuspended = false,
     canEditDetails = true,
@@ -201,22 +222,13 @@ export const LessonStudioEditor = forwardRef<
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Sync state if props change from external updates
-  useEffect(() => {
-    setTitle(initialTitle);
-  }, [initialTitle]);
-
-  useEffect(() => {
-    setContentType(initialContentType);
-  }, [initialContentType]);
-
-  useEffect(() => {
-    setIsPublished(initialIsPublished);
-  }, [initialIsPublished]);
-
-  useEffect(() => {
-    setIsPreview(initialIsPreview);
-  }, [initialIsPreview]);
+  // Sync state if props change from external updates (a save, or the
+  // course data asked again when the tab gets focus back). A field changed
+  // here and not saved yet keeps what was typed.
+  useSyncedDraftField(initialTitle, setTitle);
+  useSyncedDraftField(initialContentType, setContentType);
+  useSyncedDraftField(initialIsPublished, setIsPublished);
+  useSyncedDraftField(initialIsPreview, setIsPreview);
 
   // Click outside to close more menu
   useEffect(() => {
@@ -421,48 +433,51 @@ export const LessonStudioEditor = forwardRef<
               <span className="font-semibold text-(--text)">Edit Lesson</span>
             </div>
 
-            {/* More Menu Dropdown */}
-            <div ref={moreMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setShowMoreMenu((prev) => !prev)}
-                aria-label="More lesson options"
-                title="More options"
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_5%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] transition-colors cursor-pointer"
-              >
-                <DotsThree size={18} weight="bold" />
-              </button>
+            <div className="flex items-center gap-2">
+              {editLessonLink}
+              {/* More Menu Dropdown */}
+              <div ref={moreMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowMoreMenu((prev) => !prev)}
+                  aria-label="More lesson options"
+                  title="More options"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_5%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] transition-colors cursor-pointer"
+                >
+                  <DotsThree size={18} weight="bold" />
+                </button>
 
-              {showMoreMenu && (
-                <div className="absolute right-0 top-full mt-1.5 z-40 w-44 rounded-xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--card-surface,var(--surface)) p-1.5 text-xs text-(--text) shadow-(--card-floating-shadow)">
-                  {onPreviewLesson && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMoreMenu(false);
-                        onPreviewLesson();
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] transition-colors cursor-pointer"
-                    >
-                      <Eye size={15} />
-                      <span>Preview Lesson</span>
-                    </button>
-                  )}
-                  {onDeleteLesson && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMoreMenu(false);
-                        onDeleteLesson();
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                    >
-                      <Trash size={15} />
-                      <span>Delete Lesson</span>
-                    </button>
-                  )}
-                </div>
-              )}
+                {showMoreMenu && (
+                  <div className="absolute right-0 top-full mt-1.5 z-40 w-44 rounded-xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--card-surface,var(--surface)) p-1.5 text-xs text-(--text) shadow-(--card-floating-shadow)">
+                    {onPreviewLesson && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMoreMenu(false);
+                          onPreviewLesson();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] transition-colors cursor-pointer"
+                      >
+                        <Eye size={15} />
+                        <span>Preview Lesson</span>
+                      </button>
+                    )}
+                    {onDeleteLesson && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMoreMenu(false);
+                          onDeleteLesson();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                      >
+                        <Trash size={15} />
+                        <span>Delete Lesson</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
