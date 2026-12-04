@@ -1,6 +1,6 @@
 # Edit lesson on its own page, and new quizzes and labs from inside a note
 
-Date: 2026-12-04. Status: draft, waiting for the owner's approval.
+Date: 2026-12-04. Status: approved by the owner 2026-12-04.
 Base: `feat/notes-idea-editor` (c568a66a), which holds the newest note editor, the quiz and lab note blocks, and the quiz-in-idea work. Branch: `feat/lesson-edit-page`.
 
 Design inputs:
