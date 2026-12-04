@@ -222,6 +222,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
       updatedAt: row.updated_at.toISOString(),
       questionCount: Number(row.question_count ?? 0),
       publishedVersionCount: Number(row.published_version_count ?? 0),
+      inNote: Boolean(row.in_note),
     }));
   }
 

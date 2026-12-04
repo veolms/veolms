@@ -9,7 +9,7 @@ import {
 
 export interface NotesEditorProps extends Pick<
   NotesEditorSessionProps,
-  "layout" | "onEditQuiz" | "onEditLab"
+  "layout" | "onEditQuiz" | "onEditLab" | "lessonTitle" | "canManagePractice"
 > {
   courseId: string;
   lessonId: string;

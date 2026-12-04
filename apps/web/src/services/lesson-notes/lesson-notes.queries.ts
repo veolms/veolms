@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 import type {
   LearnerLessonNote,
   LessonMediaLinkResponse,
@@ -128,4 +129,20 @@ export function useNoteLinks(
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
+}
+
+/**
+ * Asks again about every quiz and lab of the lesson's notes (the cards'
+ * warnings) and what may be added: after a quiz or lab was edited elsewhere.
+ */
+export function useRefreshNoteLinks(courseId: string, lessonId: string) {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: lessonNotesKeys.linksOfLesson(courseId, lessonId),
+    });
+    void queryClient.invalidateQueries({
+      queryKey: lessonNotesKeys.linkOptions(courseId, lessonId),
+    });
+  }, [queryClient, courseId, lessonId]);
 }

@@ -20,6 +20,7 @@ import {
   type AssignQuizRequest,
   type BulkQuizAnswersRequest,
   type CreateQuizQuestionRequest,
+  type CreateQuizRequest,
   type CreateQuizWithQuestionsRequest,
   type SetQuizCoursePricingRequest,
   type SubmitQuizAttemptRequest,
@@ -36,6 +37,9 @@ export const quizzesService = {
     quizSchema.parse(
       await api.get<unknown>(`/quizzes/${encodeURIComponent(id)}`),
     ),
+  /** An empty quiz with no lesson: what a note's New quiz makes. */
+  create: async (payload: CreateQuizRequest) =>
+    quizSchema.parse(await api.post<unknown>("/quizzes", payload)),
   createWithQuestions: async (payload: CreateQuizWithQuestionsRequest) =>
     quizSchema.parse(await api.post<unknown>("/quizzes/complete", payload)),
   update: async (id: string, payload: UpdateQuizRequest) =>

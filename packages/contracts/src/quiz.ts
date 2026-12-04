@@ -136,6 +136,8 @@ export const quizSummarySchema = z.strictObject({
   /** Questions in the newest version. */
   questionCount: z.number().int().nonnegative(),
   publishedVersionCount: z.number().int().nonnegative(),
+  /** A lesson's published notes link it (a quiz made for a note). */
+  inNote: z.boolean(),
 });
 export const quizAuthoringQuestionSchema = z.strictObject({
   id: uuid,

@@ -1,14 +1,22 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { FlaskIcon as Flask } from "@phosphor-icons/react/Flask";
+import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { Dialog } from "@base-ui/react/dialog";
 import type { Editor } from "@tiptap/react";
 import { NOTE_LINK_BLOCK_LIMIT } from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { NewQuestionForm } from "../../coding-practice/authoring/NewQuestionForm";
+import { CODE_TONES, FIELD } from "../../coding-practice/shared/ui";
 import { Button } from "../../components/Button";
+import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import { getApiError } from "../../lib/api-error";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { useCapabilities } from "../../services/authorization";
 import { useNoteLinkOptions } from "../../services/lesson-notes";
+import { useCreateQuiz } from "../../services/quizzes";
+import { useNoteBuilder } from "./NoteBuilderContext";
 import { useNoteLinkContext } from "./NoteLinkContext";
 import { relinkBlock } from "./settings/commands";
 import { NOTE_LAB_KIND_WORDS } from "./noteLinkProblems";
@@ -55,6 +63,80 @@ function linkBlockSpot(editor: Editor): { at: number | null } | null {
   return $from.index($from.depth - 1) === 0
     ? { at: $from.after() }
     : { at: null };
+}
+
+/** The question of the idea the cursor is in, if any. */
+function ideaQuestionAt(editor: Editor): string | null {
+  const { $from } = editor.state.selection;
+  for (let depth = $from.depth; depth >= 0; depth -= 1) {
+    const node = $from.node(depth);
+    if (node.type.name === N.idea) {
+      return node.firstChild?.textContent.trim() || null;
+    }
+  }
+  return null;
+}
+
+const QUIZ_TITLE_LIMIT = 255;
+
+/**
+ * New quiz: a title (the idea's question, or "<note title>: check
+ * yourself"), then an empty quiz on no lesson.
+ */
+function NewNoteQuizForm({
+  initialTitle,
+  onCreated,
+  onCancel,
+}: {
+  initialTitle: string;
+  onCreated: (quizId: string) => void;
+  onCancel: () => void;
+}) {
+  const ids = useId();
+  const create = useCreateQuiz();
+  const [title, setTitle] = useState(initialTitle);
+  return (
+    <form
+      className="grid gap-3 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] p-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!title.trim()) return;
+        create.mutate(
+          { title: title.trim() },
+          { onSuccess: (quiz) => onCreated(quiz.id) },
+        );
+      }}
+    >
+      <label
+        className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)"
+        htmlFor={`${ids}-title`}
+      >
+        Quiz title
+        <input
+          id={`${ids}-title`}
+          autoFocus
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          maxLength={QUIZ_TITLE_LIMIT}
+          className={`${FIELD} h-10`}
+        />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" disabled={!title.trim() || create.isPending}>
+          {create.isPending ? <LoadingSpinnerIcon size={16} /> : null}
+          Create and write it
+        </Button>
+        <Button type="button" variant="quiet" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      {create.error ? (
+        <p role="alert" className="m-0 text-sm text-rose-500">
+          {getApiError(create.error).message}
+        </p>
+      ) : null}
+    </form>
+  );
 }
 
 const NOT_HERE =
@@ -128,7 +210,16 @@ function PickerDialog({
   onClose: () => void;
 }) {
   const openPractice = useOpenPractice();
+  const builder = useNoteBuilder();
+  const { can } = useCapabilities();
   const [problem, setProblem] = useState<string | null>(null);
+  // New quiz or New lab: its form is open at the top.
+  const [making, setMaking] = useState(false);
+  // Not when changing a block's quiz or lab: that keeps to existing ones.
+  const offersNew =
+    replaceAt === undefined &&
+    builder !== null &&
+    (kind === "quiz" ? can("quiz.create") : builder.canMakeLabs);
   const options = useNoteLinkOptions(courseId, lessonId, true);
   const { refetch } = options;
   useBackDismiss({ open: true, onDismiss: onClose });
@@ -140,20 +231,12 @@ function PickerDialog({
     return () => window.removeEventListener("focus", onFocus);
   }, [refetch]);
 
-  const add = (id: string) => {
-    if (replaceAt !== undefined) {
-      relinkBlock(
-        editor,
-        replaceAt,
-        kind === "quiz" ? { quizId: id } : { assignmentId: id },
-      );
-      onClose();
-      return;
-    }
+  /** Puts a block for the quiz or lab at the cursor; false: not allowed there. */
+  const place = (id: string) => {
     const spot = linkBlockSpot(editor);
     if (!spot) {
       setProblem(NOT_HERE);
-      return;
+      return false;
     }
     const node =
       kind === "quiz"
@@ -164,8 +247,67 @@ function PickerDialog({
       ? chain.insertContent(node)
       : chain.insertContentAt(spot.at, node)
     ).run();
-    onClose();
+    return true;
   };
+
+  const add = (id: string) => {
+    if (replaceAt !== undefined) {
+      relinkBlock(
+        editor,
+        replaceAt,
+        kind === "quiz" ? { quizId: id } : { assignmentId: id },
+      );
+      onClose();
+      return;
+    }
+    if (place(id)) onClose();
+  };
+
+  const startMaking = () => {
+    // Asked before anything is made: no quiz or lab is left over.
+    if (!linkBlockSpot(editor)) {
+      setProblem(NOT_HERE);
+      return;
+    }
+    setProblem(null);
+    setMaking(true);
+  };
+
+  let makingForm = null;
+  if (offersNew && making && builder) {
+    makingForm =
+      kind === "quiz" ? (
+        <NewNoteQuizForm
+          initialTitle={(
+            ideaQuestionAt(editor) ??
+            (builder.lessonTitle
+              ? `${builder.lessonTitle}: check yourself`
+              : "Check yourself")
+          ).slice(0, QUIZ_TITLE_LIMIT)}
+          onCancel={() => setMaking(false)}
+          onCreated={(quizId) => {
+            if (!place(quizId)) return;
+            onClose();
+            builder.open({ kind: "quiz", quizId });
+          }}
+        />
+      ) : (
+        <div className={CODE_TONES}>
+          <NewQuestionForm
+            courseId={courseId}
+            lessonId={lessonId}
+            noun="lab"
+            noteOnly
+            onCancel={() => setMaking(false)}
+            onCreated={(exerciseId, assignmentId) => {
+              if (!assignmentId || !place(assignmentId)) return;
+              onClose();
+              builder.open({ kind: "lab", assignmentId, exerciseId });
+            }}
+          />
+        </div>
+      );
+  }
 
   let body;
   if (options.isPending) {
@@ -193,7 +335,7 @@ function PickerDialog({
       <p className="text-sm text-(--text-secondary)">
         No quiz can be used in a note yet. A note quiz is published, is not
         attached to any lesson, has only choice questions, and has at most 5
-        questions. Make one with New quiz.
+        questions.{offersNew ? " Make one with New quiz." : ""}
       </p>
     );
   } else {
@@ -212,8 +354,9 @@ function PickerDialog({
     ) : (
       <div className="flex flex-col items-start gap-2 text-sm text-(--text-secondary)">
         <p className="m-0">
-          This lesson has no published labs yet. Write and publish one in the
-          Practice tab, then come back.
+          {offersNew
+            ? "This lesson has no published labs yet. Make one with New lab, or write and publish one in the Practice tab."
+            : "This lesson has no published labs yet. Write and publish one in the Practice tab, then come back."}
         </p>
         {openPractice ? (
           <Button
@@ -240,7 +383,7 @@ function PickerDialog({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-[1200] bg-black/65 backdrop-blur-xs" />
         <div className="pointer-events-none fixed inset-0 z-[1200] flex items-center justify-center p-4">
-          <Dialog.Popup className="pointer-events-auto relative flex max-h-[85vh] w-full max-w-[480px] flex-col gap-3 overflow-y-auto rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] max-[480px]:p-5">
+          <Dialog.Popup className="pointer-events-auto relative flex max-h-[85vh] w-full max-w-[560px] flex-col gap-3 overflow-y-auto rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] max-[480px]:p-5">
             <div className="flex items-start justify-between gap-3">
               <Dialog.Title className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)">
                 {replaceAt !== undefined
@@ -275,17 +418,26 @@ function PickerDialog({
                 {problem}
               </p>
             ) : null}
-            {body}
-            {kind === "quiz" ? (
-              <a
-                href="/quizzes/create"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="self-start text-sm font-semibold text-(--accent-ink,var(--accent)) underline underline-offset-2"
-              >
-                New quiz
-              </a>
+            {offersNew ? (
+              <>
+                {makingForm ?? (
+                  <Button
+                    className="self-start"
+                    disabled={atLimit}
+                    onClick={startMaking}
+                  >
+                    <Plus size={15} weight="bold" aria-hidden="true" />
+                    {kind === "quiz" ? "New quiz" : "New lab"}
+                  </Button>
+                )}
+                <h3 className="m-0 mt-1 text-sm font-semibold text-(--text)">
+                  {kind === "quiz"
+                    ? "Pick an existing quiz"
+                    : "Pick a lab of this lesson"}
+                </h3>
+              </>
             ) : null}
+            {body}
           </Dialog.Popup>
         </div>
       </Dialog.Portal>

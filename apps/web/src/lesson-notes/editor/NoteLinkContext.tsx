@@ -2,7 +2,7 @@ import { useEditorState, type Editor } from "@tiptap/react";
 import type { NoteLinks } from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { useNoteLinks } from "../../services/lesson-notes";
+import { useNoteLinks, useRefreshNoteLinks } from "../../services/lesson-notes";
 
 export interface NoteLinkRefs {
   quizIds: string[];
@@ -40,6 +40,8 @@ export interface NoteLinkContextValue {
   failed: boolean;
   /** True only while the answer is on its way (not when nothing was asked). */
   loading: boolean;
+  /** Asks the server again (a quiz or lab was edited in the builder panel). */
+  refresh: () => void;
 }
 
 const NoteLinkContext = createContext<NoteLinkContextValue | null>(null);
@@ -58,6 +60,7 @@ export function NoteLinkProvider({
 }) {
   const refs = useNoteLinkRefs(editor);
   const query = useNoteLinks(courseId, lessonId, refs);
+  const refresh = useRefreshNoteLinks(courseId, lessonId);
   const value = useMemo<NoteLinkContextValue>(
     () => ({
       courseId,
@@ -66,8 +69,17 @@ export function NoteLinkProvider({
       links: query.data,
       failed: query.isError,
       loading: query.isLoading,
+      refresh,
     }),
-    [courseId, lessonId, refs, query.data, query.isError, query.isLoading],
+    [
+      courseId,
+      lessonId,
+      refs,
+      query.data,
+      query.isError,
+      query.isLoading,
+      refresh,
+    ],
   );
   return (
     <NoteLinkContext.Provider value={value}>

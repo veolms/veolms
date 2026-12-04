@@ -22,14 +22,22 @@ import { NoteBlocksProvider, type NoteBlocksEnvironment } from "../blocks";
 import { NoteRenderer } from "../reader/NoteRenderer";
 import { NoteLinkBlockCard } from "./NoteLinkCards";
 import { NoteLinkChangePicker } from "./NoteLinkPicker";
-import { NoteLinkProvider } from "./NoteLinkContext";
+import {
+  NoteBuilderProvider,
+  type NoteBuilderContextValue,
+  type NoteBuilderTarget,
+} from "./NoteBuilderContext";
+import {
+  NoteBuilderPanel,
+  type NoteBuilderPanelProps,
+} from "./NoteBuilderPanel";
+import { NoteLinkProvider, useNoteLinkContext } from "./NoteLinkContext";
 import { IdeaPictureProvider } from "./extensions/ideaViews";
 import { NotePasteStatus } from "./NotePasteStatus";
 import { NotesLayoutPanel } from "./NotesLayoutPanel";
 import { NotesPageLayout } from "./NotesPageLayout";
 import { SettingsNoticeProvider } from "./settings/SettingsGroup";
 import { NotesToolbar } from "./NotesToolbar";
-import { useOpenPractice } from "./OpenPracticeContext";
 import { OwnerNoteMediaImage } from "./OwnerNoteMediaImage";
 import { useNoteEditor } from "./useNoteEditor";
 import {
@@ -83,6 +91,10 @@ export interface NotesEditorSessionProps {
   onEditQuiz?: (quizId: string) => void;
   /** "Edit lab here" on a lab block's settings (page only). */
   onEditLab?: (assignmentId: string) => void;
+  /** The lesson's title: a new quiz is named after it. */
+  lessonTitle?: string;
+  /** May make and edit this lesson's labs (the Practice part's coding.manage). */
+  canManagePractice?: boolean;
 }
 
 /**
@@ -101,6 +113,24 @@ function searchBeyondFocus(search: string) {
   return params.toString();
 }
 
+/**
+ * The builder panel inside the link provider: Done asks the server again
+ * about the note's quizzes and labs, so a card's warning ("it is not
+ * published") follows what was just done in the panel.
+ */
+function NoteBuilderSlot({ onDone, ...panel }: NoteBuilderPanelProps) {
+  const refresh = useNoteLinkContext()?.refresh;
+  return (
+    <NoteBuilderPanel
+      {...panel}
+      onDone={() => {
+        onDone();
+        refresh?.();
+      }}
+    />
+  );
+}
+
 /** One sitting at the notes editor, from the notes as they were loaded. */
 export function NotesEditorSession({
   courseId,
@@ -110,13 +140,38 @@ export function NotesEditorSession({
   layout = "card",
   onEditQuiz,
   onEditLab,
+  lessonTitle,
+  canManagePractice = false,
 }: NotesEditorSessionProps) {
   const [preview, setPreview] = useState<ReturnType<typeof currentNote> | null>(
     null,
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const svgInputRef = useRef<HTMLInputElement | null>(null);
-  const openPractice = useOpenPractice();
+  // The quiz or lab open in the builder panel, and the control that opened
+  // it (focus goes back there when the panel closes).
+  const [building, setBuilding] = useState<NoteBuilderTarget | null>(null);
+  const builderOpener = useRef<HTMLElement | null>(null);
+  const openBuilder = useCallback((target: NoteBuilderTarget) => {
+    // Not a control of the picker (it closes as the panel opens), nor the
+    // page itself: focus then goes back to the note.
+    const active = document.activeElement;
+    builderOpener.current =
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      !active.closest('[role="dialog"]')
+        ? active
+        : null;
+    setBuilding(target);
+  }, []);
+  const builder = useMemo<NoteBuilderContextValue>(
+    () => ({
+      open: openBuilder,
+      canMakeLabs: canManagePractice,
+      lessonTitle: lessonTitle ?? null,
+    }),
+    [openBuilder, canManagePractice, lessonTitle],
+  );
   // The quiz or lab block whose quiz or lab is being changed in the picker.
   const [changing, setChanging] = useState<{
     kind: "quiz" | "lab";
@@ -344,120 +399,139 @@ export function NotesEditorSession({
 
   return (
     <NoteLinkProvider editor={editor} courseId={courseId} lessonId={lessonId}>
-      {layout === "page" ? (
-        <IdeaPictureProvider value={choosePicture}>
-          <NoteBlocksProvider value={environment}>
-            <SettingsNoticeProvider value={setMessage}>
-              <NotesPageLayout
-                editor={editor}
-                previewing={preview !== null}
-                importing={Boolean(importing)}
-                statusLine={statusLine}
-                actions={actions}
-                notices={notices}
-                preview={previewNote}
-                tools={
+      <NoteBuilderProvider value={builder}>
+        {layout === "page" ? (
+          <IdeaPictureProvider value={choosePicture}>
+            <NoteBlocksProvider value={environment}>
+              <SettingsNoticeProvider value={setMessage}>
+                <NotesPageLayout
+                  editor={editor}
+                  previewing={preview !== null}
+                  importing={Boolean(importing)}
+                  statusLine={statusLine}
+                  actions={actions}
+                  notices={notices}
+                  preview={previewNote}
+                  tools={
+                    <NotesToolbar
+                      editor={editor}
+                      orientation="vertical"
+                      onChooseSvg={() => svgInputRef.current?.click()}
+                      lessonTools={{
+                        courseId,
+                        lessonId,
+                        onMessage: setMessage,
+                      }}
+                    />
+                  }
+                  onEditQuiz={
+                    onEditQuiz ??
+                    ((quizId) => openBuilder({ kind: "quiz", quizId }))
+                  }
+                  onEditLab={
+                    onEditLab ??
+                    ((assignmentId) =>
+                      openBuilder({ kind: "lab", assignmentId }))
+                  }
+                  onChangeLink={changeLink}
+                />
+              </SettingsNoticeProvider>
+            </NoteBlocksProvider>
+          </IdeaPictureProvider>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {statusLine}
+              <div className="flex flex-wrap items-center gap-2">{actions}</div>
+            </div>
+            {notices}
+            <NoteBlocksProvider value={environment}>
+              <div className={preview ? "hidden" : "flex flex-col gap-3"}>
+                <div className="sticky top-0 z-10 rounded-lg border border-(--border) bg-(--surface) px-1.5 py-1">
                   <NotesToolbar
                     editor={editor}
-                    orientation="vertical"
                     onChooseSvg={() => svgInputRef.current?.click()}
                     lessonTools={{ courseId, lessonId, onMessage: setMessage }}
                   />
-                }
-                onEditQuiz={
-                  onEditQuiz ??
-                  ((quizId) =>
-                    window.open(
-                      `/quizzes/${quizId}`,
-                      "_blank",
-                      "noopener,noreferrer",
-                    ))
-                }
-                onEditLab={onEditLab ?? (() => openPractice?.())}
-                onChangeLink={changeLink}
-              />
-            </SettingsNoticeProvider>
-          </NoteBlocksProvider>
-        </IdeaPictureProvider>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {statusLine}
-            <div className="flex flex-wrap items-center gap-2">{actions}</div>
-          </div>
-          {notices}
-          <NoteBlocksProvider value={environment}>
-            <div className={preview ? "hidden" : "flex flex-col gap-3"}>
-              <div className="sticky top-0 z-10 rounded-lg border border-(--border) bg-(--surface) px-1.5 py-1">
-                <NotesToolbar
-                  editor={editor}
-                  onChooseSvg={() => svgInputRef.current?.click()}
-                  lessonTools={{ courseId, lessonId, onMessage: setMessage }}
-                />
-              </div>
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
-                <div
-                  className={`min-w-0 rounded-xl border border-(--border) px-5 py-4 ${importing ? "opacity-60" : ""}`}
-                  aria-busy={importing ? true : undefined}
-                >
-                  <IdeaPictureProvider value={choosePicture}>
-                    <EditorContent editor={editor} />
-                  </IdeaPictureProvider>
                 </div>
-                <aside
-                  aria-label="Layout of the selected block"
-                  className="h-fit rounded-xl border border-(--border) p-3 lg:sticky lg:top-14"
-                >
-                  <h2 className="mb-3 text-sm font-bold text-(--text)">
-                    Layout
-                  </h2>
-                  <NotesLayoutPanel editor={editor} />
-                </aside>
+                <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+                  <div
+                    className={`min-w-0 rounded-xl border border-(--border) px-5 py-4 ${importing ? "opacity-60" : ""}`}
+                    aria-busy={importing ? true : undefined}
+                  >
+                    <IdeaPictureProvider value={choosePicture}>
+                      <EditorContent editor={editor} />
+                    </IdeaPictureProvider>
+                  </div>
+                  <aside
+                    aria-label="Layout of the selected block"
+                    className="h-fit rounded-xl border border-(--border) p-3 lg:sticky lg:top-14"
+                  >
+                    <h2 className="mb-3 text-sm font-bold text-(--text)">
+                      Layout
+                    </h2>
+                    <NotesLayoutPanel editor={editor} />
+                  </aside>
+                </div>
               </div>
-            </div>
-          </NoteBlocksProvider>
+            </NoteBlocksProvider>
 
-          {previewNote ? (
-            <div className="rounded-xl border border-(--border) px-5 py-4">
-              {previewNote}
-            </div>
-          ) : null}
-        </div>
-      )}
-      <input
-        ref={svgInputRef}
-        type="file"
-        accept={PICTURE_FILE_ACCEPT}
-        multiple
-        hidden
-        onChange={(event) => {
-          const files = Array.from(event.target.files ?? []);
-          event.target.value = "";
-          addPictureFiles(files, null);
-        }}
-      />
-
-      <ConfirmDeleteModal
-        isOpen={confirmDelete}
-        title="Delete these notes?"
-        message="The draft and the published notes are both deleted. Learners will no longer see notes for this lesson. This cannot be undone."
-        confirmLabel="Delete notes"
-        onClose={() => setConfirmDelete(false)}
-        onConfirm={() => {
-          setConfirmDelete(false);
-          void saving.remove();
-        }}
-      />
-      {changing ? (
-        <NoteLinkChangePicker
-          editor={editor}
-          kind={changing.kind}
-          courseId={courseId}
-          lessonId={lessonId}
-          replaceAt={changing.pos}
-          onClose={() => setChanging(null)}
+            {previewNote ? (
+              <div className="rounded-xl border border-(--border) px-5 py-4">
+                {previewNote}
+              </div>
+            ) : null}
+          </div>
+        )}
+        <input
+          ref={svgInputRef}
+          type="file"
+          accept={PICTURE_FILE_ACCEPT}
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            addPictureFiles(files, null);
+          }}
         />
-      ) : null}
+
+        <ConfirmDeleteModal
+          isOpen={confirmDelete}
+          title="Delete these notes?"
+          message="The draft and the published notes are both deleted. Learners will no longer see notes for this lesson. This cannot be undone."
+          confirmLabel="Delete notes"
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={() => {
+            setConfirmDelete(false);
+            void saving.remove();
+          }}
+        />
+        {changing ? (
+          <NoteLinkChangePicker
+            editor={editor}
+            kind={changing.kind}
+            courseId={courseId}
+            lessonId={lessonId}
+            replaceAt={changing.pos}
+            onClose={() => setChanging(null)}
+          />
+        ) : null}
+        <NoteBuilderSlot
+          target={building}
+          onDone={() => setBuilding(null)}
+          layout={layout}
+          courseId={courseId}
+          canManageLabs={canManagePractice}
+          // The control that opened it, or the note when that control has
+          // gone (New quiz and New lab open it from the picker, which closes).
+          returnFocus={() =>
+            builderOpener.current?.isConnected
+              ? builderOpener.current
+              : editor.view.dom
+          }
+        />
+      </NoteBuilderProvider>
     </NoteLinkProvider>
   );
 }

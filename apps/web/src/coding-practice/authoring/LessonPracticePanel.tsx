@@ -1,35 +1,29 @@
-import { useId, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
-import type {
-  CodingExerciseKind,
-  CodingLanguage,
-  CourseCodingExercise,
-} from "@veolms/contracts";
+import type { CourseCodingExercise } from "@veolms/contracts";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
-import { ThemedSelect } from "../../ThemedSelect";
+import { Switch } from "../../home-page-settings/homePageSettingsControls";
 import { getApiError } from "../../lib/api-error";
 import { useAiAvailability } from "../../services/ai";
 import {
   useCodingExercise,
   useCourseCodingExercises,
-  useCreateCodingExercise,
+  useUpdateCodingAssignmentPlacement,
 } from "../../services/coding-practice";
 import {
   CODE_TONES,
   DifficultyLabel,
-  FIELD,
   FOCUS_RING,
-  KIND_LABELS,
   KIND_SHORT,
-  SELECT_TRIGGER,
 } from "../shared/ui";
 import { AiQuestionForm } from "./AiQuestionForm";
 import { ExerciseWorkbench } from "./ExerciseWorkbench";
+import { NewQuestionForm } from "./NewQuestionForm";
 
 export interface LessonPracticePanelProps {
   courseId: string;
@@ -43,11 +37,6 @@ export interface LessonPracticePanelProps {
    */
   layout?: "card" | "page";
 }
-
-const LANGUAGES: readonly (readonly [CodingLanguage, string])[] = [
-  ["javascript", "JavaScript"],
-  ["typescript", "TypeScript"],
-];
 
 function StatusPill({ exercise }: { exercise: CourseCodingExercise }) {
   const live = exercise.latestPublishedVersion !== null;
@@ -67,150 +56,95 @@ function StatusPill({ exercise }: { exercise: CourseCodingExercise }) {
   );
 }
 
-/** Two or more choices side by side (radio buttons that look like a switch). */
-function Segmented<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
+/** This lesson's assignment of an exercise (one row; a list for older data). */
+function lectureOf(exercise: CourseCodingExercise, lessonId: string) {
+  return exercise.lectures.find((lecture) => lecture.lessonId === lessonId);
+}
+
+/** Where a lab lives: "Only in notes" when learners find it only in a note. */
+function NoteOnlyMarker({
+  lecture,
 }: {
-  label: string;
-  value: T;
-  options: readonly (readonly [T, string])[];
-  onChange: (value: T) => void;
+  lecture: CourseCodingExercise["lectures"][number] | undefined;
 }) {
+  if (!lecture?.noteOnly) return null;
   return (
-    <div className="grid gap-1.5">
-      <span className="text-xs font-semibold text-(--text-secondary)">
-        {label}
-      </span>
-      <div
-        role="radiogroup"
-        aria-label={label}
-        className="flex h-10 gap-1 rounded-[10px] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] p-1"
-      >
-        {options.map(([option, text]) => {
-          const checked = option === value;
-          return (
-            <button
-              key={option}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              onClick={() => onChange(option)}
-              className={`min-w-0 flex-1 cursor-pointer rounded-lg px-3 text-sm! font-semibold! transition-colors ${FOCUS_RING} ${
-                checked
-                  ? "bg-(--surface) text-(--text) shadow-sm"
-                  : "text-(--text-secondary) hover:text-(--text)"
-              }`}
-            >
-              {text}
-            </button>
-          );
-        })}
+    <span className="text-xs text-(--muted)">
+      {lecture.linkedFromNote
+        ? "Only in notes"
+        : "Only in notes · not in any note yet"}
+    </span>
+  );
+}
+
+const SUBMITTED_LAB_STAYS =
+  "Learners have already submitted this lab, so it stays in the lesson's lab list. To have a lab only in the notes, make a new one from the note.";
+
+/**
+ * "Show in the lesson's lab list": a note-only lab becomes a normal one
+ * (never required), or a normal lab nobody has submitted goes back to the
+ * notes only.
+ */
+function LabPlacementSwitch({
+  assignmentId,
+  noteOnly,
+}: {
+  assignmentId: string;
+  noteOnly: boolean;
+}) {
+  const placement = useUpdateCodingAssignmentPlacement();
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-center justify-between gap-4 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-4 py-3">
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-(--text)">
+            Show in the lesson&apos;s lab list
+          </span>
+          <span className="block text-xs text-(--muted)">
+            {noteOnly
+              ? "Off: learners find it only in the notes, and it never counts toward the course."
+              : "On: learners also find it in the lesson's labs."}
+          </span>
+        </span>
+        <Switch
+          checked={!noteOnly}
+          label="Show in the lesson's lab list"
+          onChange={(show) => {
+            if (placement.isPending) return;
+            setProblem(null);
+            placement.mutate(
+              { assignmentId, payload: { noteOnly: !show } },
+              {
+                onError: (error) => {
+                  const apiError = getApiError(error);
+                  setProblem(
+                    apiError.code === "NOTE_ONLY_HAS_SUBMISSIONS"
+                      ? SUBMITTED_LAB_STAYS
+                      : apiError.message,
+                  );
+                },
+              },
+            );
+          }}
+        />
       </div>
+      {problem ? (
+        <p role="alert" className="text-sm text-(--code-fail)">
+          {problem}
+        </p>
+      ) : null}
     </div>
   );
 }
 
-function NewQuestionForm({
-  courseId,
-  lessonId,
-  onCreated,
-  onCancel,
-  noun = "question",
-}: {
-  courseId: string;
-  lessonId: string;
-  onCreated: (exerciseId: string) => void;
-  onCancel: () => void;
-  /** What the layout calls one: "question" on the card, "lab" on the page. */
-  noun?: "question" | "lab";
-}) {
-  const ids = useId();
-  const create = useCreateCodingExercise(courseId);
-  const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<CodingExerciseKind>("function");
-  const [language, setLanguage] = useState<CodingLanguage>("javascript");
-  return (
-    <form
-      className="grid gap-4 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] p-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!title.trim()) return;
-        create.mutate(
-          { lessonId, title: title.trim(), kind, language },
-          { onSuccess: (exercise) => onCreated(exercise.id) },
-        );
-      }}
-    >
-      <label
-        className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)"
-        htmlFor={`${ids}-title`}
-      >
-        {noun === "lab" ? "Lab title" : "Question title"}
-        <input
-          id={`${ids}-title`}
-          autoFocus
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          maxLength={160}
-          placeholder="e.g. Build an event emitter"
-          className={`${FIELD} h-10`}
-        />
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)">
-          Type
-          <ThemedSelect<CodingExerciseKind>
-            triggerClassName={SELECT_TRIGGER}
-            value={kind}
-            onValueChange={setKind}
-            options={
-              Object.entries(KIND_LABELS) as [CodingExerciseKind, string][]
-            }
-            ariaLabel={`Type of ${noun}`}
-          />
-        </label>
-        <Segmented
-          label="Language"
-          value={language}
-          options={LANGUAGES}
-          onChange={setLanguage}
-        />
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={!title.trim() || create.isPending}>
-          {create.isPending ? <LoadingSpinnerIcon size={16} /> : null}
-          Create and write it
-        </Button>
-        <Button
-          type="button"
-          variant="quiet"
-          elevation="flat"
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
-        <span className="text-xs text-(--muted)">
-          It starts blank. Learners see it on this lecture once you publish it.
-        </span>
-      </div>
-      {create.error ? (
-        <p role="alert" className="text-sm text-(--code-fail)">
-          {getApiError(create.error).message}
-        </p>
-      ) : null}
-    </form>
-  );
-}
-
-function QuestionEditor({
+export function QuestionEditor({
   exerciseId,
   canManage,
   fromAi,
   showBack = true,
   onBack,
+  placement,
 }: {
   exerciseId: string;
   canManage: boolean;
@@ -219,6 +153,8 @@ function QuestionEditor({
   /** The card's way back to the list (the page shows the list beside). */
   showBack?: boolean;
   onBack: () => void;
+  /** Where learners find it (the lesson's lab list or only the notes). */
+  placement?: ReactNode;
 }) {
   const exercise = useCodingExercise(exerciseId);
   // AI replaced the draft: the editor starts again from the new content
@@ -237,6 +173,7 @@ function QuestionEditor({
           This lecture&apos;s questions
         </Button>
       </div>
+      {placement}
       {exercise.isLoading ? (
         <span
           className="text-(--muted)"
@@ -287,6 +224,10 @@ export function LessonPracticePanel({
   );
   const isPage = layout === "page";
 
+  const editingLecture = (() => {
+    const editing = list.find((exercise) => exercise.id === editingId);
+    return editing ? lectureOf(editing, lessonId) : undefined;
+  })();
   const editor = editingId ? (
     <QuestionEditor
       key={editingId}
@@ -298,6 +239,14 @@ export function LessonPracticePanel({
         setEditingId(null);
         setFromAi(false);
       }}
+      placement={
+        canManage && editingLecture ? (
+          <LabPlacementSwitch
+            assignmentId={editingLecture.assignmentId}
+            noteOnly={editingLecture.noteOnly}
+          />
+        ) : null
+      }
     />
   ) : null;
 
@@ -424,6 +373,7 @@ export function LessonPracticePanel({
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-(--muted)">
                   <span>{KIND_SHORT[exercise.kind]}</span>
                   <DifficultyLabel difficulty={exercise.difficulty} />
+                  <NoteOnlyMarker lecture={lectureOf(exercise, lessonId)} />
                 </span>
               </span>
               <StatusPill exercise={exercise} />
@@ -481,6 +431,64 @@ export function LessonPracticePanel({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * One lab's editor in the notes' builder panel. "Edit lab here" knows only
+ * the lab block's assignment: its exercise is found in the course's list.
+ */
+export function NoteLabEditor({
+  courseId,
+  assignmentId,
+  exerciseId,
+  canManage,
+  onDeleted,
+}: {
+  courseId: string;
+  assignmentId: string;
+  exerciseId?: string;
+  canManage: boolean;
+  onDeleted: () => void;
+}) {
+  const exercises = useCourseCodingExercises(courseId);
+  const found =
+    exerciseId ??
+    exercises.data?.find((exercise) =>
+      exercise.lectures.some(
+        (lecture) => lecture.assignmentId === assignmentId,
+      ),
+    )?.id;
+  if (found) {
+    return (
+      <div className={CODE_TONES}>
+        <QuestionEditor
+          exerciseId={found}
+          canManage={canManage}
+          fromAi={false}
+          showBack={false}
+          onBack={onDeleted}
+        />
+      </div>
+    );
+  }
+  if (exercises.isLoading) {
+    return (
+      <span
+        className="text-(--muted)"
+        role="status"
+        aria-label="Loading the lab"
+      >
+        <LoadingSpinnerIcon size={22} />
+      </span>
+    );
+  }
+  return (
+    <p role="alert" className="text-sm text-(--code-fail)">
+      {exercises.error
+        ? getApiError(exercises.error).message
+        : "This lab is not in this course any more. Close this and pick another lab for the block."}
+    </p>
   );
 }
 

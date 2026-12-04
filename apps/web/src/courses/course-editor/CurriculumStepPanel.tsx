@@ -556,10 +556,15 @@ export function CurriculumStepPanel({
 
   // A lecture's notes for learners (the Notes tab), for those who may
   // change its content. Only a saved course and lecture have ids for them.
-  const notesSectionFor = (lessonId: string) =>
+  const notesSectionFor = (lessonId: string, lessonTitle: string) =>
     !editsLessonContent ? undefined : isSavedId(currentCourseId) &&
       isSavedId(lessonId) ? (
-      <NotesEditorLazy courseId={currentCourseId} lessonId={lessonId} />
+      <NotesEditorLazy
+        courseId={currentCourseId}
+        lessonId={lessonId}
+        lessonTitle={lessonTitle}
+        canManagePractice={opensPractice && managesPractice}
+      />
     ) : (
       <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
         Save the course and lesson before writing notes.
@@ -840,7 +845,7 @@ export function CurriculumStepPanel({
                 )
               }
               practiceSection={practiceSectionFor(activeLesson.id, activeLesson.title)}
-              notesSection={notesSectionFor(activeLesson.id)}
+              notesSection={notesSectionFor(activeLesson.id, activeLesson.title)}
             />
           </div>
         );
@@ -2066,7 +2071,7 @@ export function CurriculumStepPanel({
                                                   )
                                                 }
                                                 practiceSection={practiceSectionFor(les.id, les.title)}
-                                                notesSection={notesSectionFor(les.id)}
+                                                notesSection={notesSectionFor(les.id, les.title)}
                                               />
                                             </div>
                                           ) : (

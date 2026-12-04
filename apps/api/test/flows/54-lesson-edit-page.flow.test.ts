@@ -467,4 +467,77 @@ await describe("note-only labs", async () => {
   });
 });
 
+interface FlowQuiz {
+  id: string;
+  versions: { versionNumber: number; publishedAt: string | null }[];
+}
+
+/** A published one-question quiz no lesson uses: a note may link it. */
+async function publishedNoteQuiz(title: string) {
+  const created = await admin.post<FlowQuiz>("/v1/quizzes/complete", {
+    title,
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "2 + 2 = ?",
+        points: 1,
+        options: [
+          { text: "4", isCorrect: true },
+          { text: "5", isCorrect: false },
+        ],
+      },
+    ],
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const quizId = created.body.data!.id;
+  const published = await admin.post(`/v1/quizzes/${quizId}/publish`, {});
+  assert.equal(published.status, 200, JSON.stringify(published.body));
+  return quizId;
+}
+
+await describe("quiz list in-note marker", async () => {
+  await test("a quiz a published note links is in a note; one only in the draft or in no note is not", async () => {
+    const course = await createCourse(flow, { lessons: [{}] });
+    const notes = `/v1/courses/${course.id}/lessons/${course.lessons[0]!.id}/notes`;
+    const published = await publishedNoteQuiz("In the published note");
+    const draftOnly = await publishedNoteQuiz("Only in the draft");
+    const loose = await publishedNoteQuiz("In no note");
+
+    const inToggle = (quizIds: string[]) => ({
+      doc: {
+        schemaVersion: 1,
+        blocks: [
+          {
+            type: "toggle",
+            summary: [],
+            open: true,
+            children: quizIds.map((quizId) => ({ type: "quiz", quizId })),
+          },
+        ],
+      },
+    });
+    const first = await admin.put(`${notes}/draft`, inToggle([published]));
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const live = await admin.post(`${notes}/publish`, {});
+    assert.equal(live.status, 200, JSON.stringify(live.body));
+    // The draft gains another quiz after publishing: learners don't see it.
+    const later = await admin.put(
+      `${notes}/draft`,
+      inToggle([published, draftOnly]),
+    );
+    assert.equal(later.status, 200, JSON.stringify(later.body));
+
+    const listed =
+      await admin.get<{ id: string; inNote: boolean }[]>("/v1/quizzes/mine");
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    const marks = new Map(
+      listed.body.data!.map((quiz) => [quiz.id, quiz.inNote]),
+    );
+    assert.deepEqual(
+      [marks.get(published), marks.get(draftOnly), marks.get(loose)],
+      [true, false, false],
+    );
+  });
+});
+
 await flow.close();

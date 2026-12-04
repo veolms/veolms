@@ -174,6 +174,19 @@ export async function listQuizSummaries(
           ),
         )
         .as("question_count"),
+      // A published note links it: a quiz block anywhere in the copy
+      // learners read (inside toggles, ideas and their folds too).
+      eb
+        .exists(
+          eb
+            .selectFrom("course_lesson_notes as n")
+            .select(sql<number>`1`.as("one"))
+            .where("n.published_doc", "is not", null)
+            .where(
+              sql<boolean>`jsonb_path_exists(n.published_doc, 'lax $.** ? (@.type == "quiz" && @.quizId == $id)', jsonb_build_object('id', q.id::text))`,
+            ),
+        )
+        .as("in_note"),
     ])
     .where("q.deleted_at", "is", null);
   query =

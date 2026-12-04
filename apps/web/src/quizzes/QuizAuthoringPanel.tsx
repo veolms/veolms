@@ -98,6 +98,11 @@ interface Props {
   initialQuizId?: string | null;
   onBack?: () => void;
   onQuizDeleted?: () => void;
+  /**
+   * A quiz made for a lesson's notes (the notes' builder panel): it stays
+   * on no lesson, so the course assignment card is left out.
+   */
+  forNote?: boolean;
 }
 
 type OptionDraft = QuizBuilderOptionDraft;
@@ -311,10 +316,13 @@ export function QuizAuthoringPanel({
   initialQuizId = null,
   onBack,
   onQuizDeleted,
+  forNote = false,
 }: Props) {
   const isEmbeddedAuthoring = Boolean(courseId && lessonId);
   const quizzes = useMyQuizzes();
-  const myCourses = useMyCourses({ enabled: !isEmbeddedAuthoring });
+  const myCourses = useMyCourses({
+    enabled: !isEmbeddedAuthoring && !forNote,
+  });
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
   const [selectedLessonId, setSelectedLessonId] = useState<string>("");
 
@@ -2726,7 +2734,7 @@ export function QuizAuthoringPanel({
           </ElevatedCard>
 
           {/* Card 4: Course Assignment & Delivery Rules */}
-          <ElevatedCard as="div" className="p-2.5 sm:p-6">
+          <ElevatedCard as="div" hidden={forNote} className="p-2.5 sm:p-6">
             <div className="flex items-center justify-between gap-2 sm:gap-3 mb-3 sm:mb-4">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-(--text) tracking-tight">

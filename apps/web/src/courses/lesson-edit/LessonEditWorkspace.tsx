@@ -252,6 +252,8 @@ export function LessonEditWorkspace({
           courseId={course.id}
           lessonId={lesson.id}
           layout="page"
+          lessonTitle={saved.title}
+          canManagePractice={opensPractice && managesPractice}
         />
       </OpenPracticeProvider>
     ),
