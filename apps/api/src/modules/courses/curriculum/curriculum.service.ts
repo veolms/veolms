@@ -199,13 +199,6 @@ export function createCurriculumService({
   }
 
   /**
-   * Locks the lesson's row for the rest of the transaction and checks it
-   * still shows the type and file it was read with: two changes at once
-   * (an upload's attach while a save switches the type) would otherwise
-   * leave its file of one type on a lesson of another. The later one is
-   * refused, to be tried again.
-   */
-  /**
    * Counts a save of the lesson's details, refusing one made from an older
    * copy than `expected` (409 `LESSON_CHANGED`). Returns the new count.
    */
@@ -231,6 +224,13 @@ export function createCurriculumService({
     return version;
   }
 
+  /**
+   * Locks the lesson's row for the rest of the transaction and checks it
+   * still shows the type and file it was read with: two changes at once
+   * (an upload's attach while a save switches the type) would otherwise
+   * leave its file of one type on a lesson of another. The later one is
+   * refused, to be tried again.
+   */
   async function assertLessonUnchanged(
     trx: Transaction<Database>,
     lesson: {

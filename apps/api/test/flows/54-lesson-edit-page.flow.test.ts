@@ -39,7 +39,11 @@ async function editorLesson(courseId: string, lessonId: string) {
   const lesson = data.sections
     .flatMap((section) => section.lessons ?? [])
     .find((candidate) => candidate.id === lessonId)!;
-  return { lesson, courseVersion: data.course.version };
+  return {
+    lesson,
+    courseVersion: data.course.version,
+    sectionId: data.sections[0]!.id,
+  };
 }
 
 await describe("lesson details version", async () => {
@@ -83,6 +87,22 @@ await describe("lesson details version", async () => {
     assert.equal(written.status, 200);
     assert.equal(written.body.data?.detailsVersion, 2);
 
+    // A text save from an older copy is refused and the text is kept.
+    failsWith(
+      await admin.put(`${url}/contents/document`, {
+        body: "stale",
+        expectedDetailsVersion: 0,
+      }),
+      409,
+      "LESSON_CHANGED",
+    );
+    const kept = (await editorLesson(course.id, first.id)).lesson;
+    assert.equal(
+      kept.contents?.find((c) => c.contentType === "document")?.body,
+      "x",
+    );
+    assert.equal(kept.detailsVersion, 2);
+
     // A file alone does not.
     const media = await admin.put<LessonContentsResponse>(
       `${url}/contents/video`,
@@ -93,9 +113,12 @@ await describe("lesson details version", async () => {
     assert.equal(media.body.data?.detailsVersion, 2);
 
     // Neither does moving lessons around.
-    const { courseVersion } = await editorLesson(course.id, first.id);
+    const { courseVersion, sectionId } = await editorLesson(
+      course.id,
+      first.id,
+    );
     const reordered = await admin.post(
-      `/v1/courses/${course.id}/sections/${await sectionId(course.id)}/lessons/reorder`,
+      `/v1/courses/${course.id}/sections/${sectionId}/lessons/reorder`,
       {
         orderedLessonIds: [course.lessons[1]!.id, first.id],
         version: courseVersion,
@@ -123,12 +146,5 @@ await describe("lesson details version", async () => {
     assert.equal(response.body.data?.detailsVersion, 1);
   });
 });
-
-async function sectionId(courseId: string): Promise<string> {
-  const response = await admin.get<CourseEditorDataResponse>(
-    `/v1/courses/${courseId}/editor`,
-  );
-  return response.body.data!.sections[0]!.id;
-}
 
 await flow.close();
