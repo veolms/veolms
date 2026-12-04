@@ -13,6 +13,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { chatService } from "../services/chat";
 import { ChatVideoFrame } from "./ChatVideoFrame";
 import { cn } from "../lib/utils";
 import { ChatAvatar } from "./ChatAvatar";
@@ -259,6 +260,7 @@ export function MediaViewer({
               width={item.width}
               height={item.height}
               autoPlay
+              downloadUrl={chatService.fileUrl(item.attachment, true)}
             />
           ) : (
             // A document stays open whatever is clicked on it (WhatsApp).
