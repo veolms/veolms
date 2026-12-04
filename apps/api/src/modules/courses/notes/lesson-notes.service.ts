@@ -367,6 +367,7 @@ export function createLessonNotesService({
         assignmentId,
         title: found?.title ?? null,
         kind: found?.kind ?? null,
+        ...(found ? { noteOnly: found.noteOnly } : {}),
         problem: duplicate
           ? "duplicate"
           : await noteLabProblem(database, assignmentId, lessonId),

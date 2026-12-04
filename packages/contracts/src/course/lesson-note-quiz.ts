@@ -64,6 +64,7 @@ export const noteLinkOptionsSchema = z.object({
       title: z.string(),
       kind: codingExerciseKindSchema,
       estimatedMinutes: z.number().int().nullable(),
+      noteOnly: z.boolean(),
     }),
   ),
 });
@@ -85,6 +86,8 @@ export const noteLinksSchema = z.object({
       assignmentId: z.uuid(),
       title: z.string().nullable(),
       kind: codingExerciseKindSchema.nullable(),
+      /** Only when the lab was found. */
+      noteOnly: z.boolean().optional(),
       problem: noteLinkProblemSchema.nullable(),
     }),
   ),

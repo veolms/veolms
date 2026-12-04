@@ -79,8 +79,13 @@ export async function noteLabDetails(
   db: DatabaseExecutor,
   lessonId: string,
   assignmentIds: readonly string[],
-): Promise<Map<string, { title: string; kind: CodingExerciseKind }>> {
-  const found = new Map<string, { title: string; kind: CodingExerciseKind }>();
+): Promise<
+  Map<string, { title: string; kind: CodingExerciseKind; noteOnly: boolean }>
+> {
+  const found = new Map<
+    string,
+    { title: string; kind: CodingExerciseKind; noteOnly: boolean }
+  >();
   for (const id of assignmentIds) {
     const row = await repo.findAssignmentRow(db, id);
     if (!row || row.lesson_id !== lessonId) continue;
@@ -89,24 +94,32 @@ export async function noteLabDetails(
       found.set(id, {
         title: exercise.title,
         kind: exercise.kind as CodingExerciseKind,
+        noteOnly: row.note_only,
       });
     }
   }
   return found;
 }
 
-/** The lesson's published labs, for the notes editor's picker. */
+/** The lesson's published labs, note-only ones too, for the notes editor's picker. */
 export async function listNoteLabs(
   db: DatabaseExecutor,
   lessonId: string,
   userId: string,
 ) {
-  const rows = await repo.listLecturePractice(db, lessonId, userId, false);
+  const rows = await repo.listLecturePractice(
+    db,
+    lessonId,
+    userId,
+    false,
+    true,
+  );
   return rows.map((row) => ({
     assignmentId: row.id,
     title: row.title,
     kind: row.kind as CodingExerciseKind,
     estimatedMinutes: row.estimated_minutes,
+    noteOnly: row.note_only,
   }));
 }
 
