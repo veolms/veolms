@@ -191,15 +191,32 @@ function TryIt({
   );
 }
 
+/** What the heading says about the exercise, one fact at a time. */
+export interface ExerciseHeadingFacts {
+  /** The kind's name ("Function (tested with calls)"). */
+  kind: string;
+  language: string;
+  /** "draft": the version being edited is not published yet. */
+  state: "draft" | "live";
+  /** The version being edited. */
+  versionNumber: number;
+  /** The newest published version, if any. */
+  liveVersionNumber: number | null;
+}
+
 export interface ExerciseWorkbenchProps {
   exercise: CodingExercise;
   /** Inside another screen (the lesson editor): no sticky Try it panel. */
   embedded?: boolean;
-  /** The heading row's left side; gets the title and a status line. */
+  /**
+   * The heading row's left side; gets the title, a status line, and the
+   * same facts one by one (the Edit lesson page draws them as chips).
+   */
   renderHeading?: (info: {
     titleId: string;
     title: string;
     status: string;
+    facts: ExerciseHeadingFacts;
   }) => ReactNode;
   /** Shown under the heading row. */
   banner?: ReactNode;
@@ -405,7 +422,18 @@ export function ExerciseWorkbench({
       <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-1">
           {renderHeading ? (
-            renderHeading({ titleId: `${ids}-title`, title, status })
+            renderHeading({
+              titleId: `${ids}-title`,
+              title,
+              status,
+              facts: {
+                kind: KIND_LABELS[exercise.kind],
+                language: languageOf(editable.entry.file),
+                state: isDraft ? "draft" : "live",
+                versionNumber: editable.versionNumber,
+                liveVersionNumber: latestPublished?.versionNumber ?? null,
+              },
+            })
           ) : (
             <>
               <h3

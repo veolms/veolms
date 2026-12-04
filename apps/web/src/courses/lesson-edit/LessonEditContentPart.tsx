@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import type { ToastType } from "../../ToastNotification";
 import type { CourseLesson, LessonContentKind } from "@veolms/contracts";
 import { clearVideoPlaybackBootstrapCache } from "../../learning/videoPlaybackBootstrap";
@@ -48,12 +49,18 @@ export interface LessonEditContentPartProps {
   onProcessingComplete: () => void;
   /** A message for the author; a file the type does not take is a warning. */
   onNotice: (message: string, type?: ToastType) => void;
+  /**
+   * Where the content type, Visibility and Free preview are drawn: the
+   * "Content settings" panel (null until it is on the page).
+   */
+  settingsContainer: HTMLElement | null;
 }
 
 /**
  * The Content part on the page: the shared content part, with its files
  * saved as soon as they are uploaded (as on the card). The kind, Published
- * and Free preview wait for Save lesson.
+ * and Free preview sit in the "Content settings" panel and wait for Save
+ * lesson.
  */
 export function LessonEditContentPart({
   courseId,
@@ -72,6 +79,7 @@ export function LessonEditContentPart({
   importsFromYoutube,
   onProcessingComplete,
   onNotice,
+  settingsContainer,
 }: LessonEditContentPartProps) {
   const setContent = useSetLessonContent();
   const kind: LessonContentKind =
@@ -197,6 +205,9 @@ export function LessonEditContentPart({
             fileKey={pdfId}
           />
         ) : undefined
+      }
+      renderSettings={(settings) =>
+        settingsContainer ? createPortal(settings, settingsContainer) : null
       }
       loadFileLink={(contentType) =>
         coursesService

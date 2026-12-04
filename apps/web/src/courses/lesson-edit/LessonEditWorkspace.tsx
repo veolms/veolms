@@ -1,4 +1,5 @@
 import { SidebarSimpleIcon } from "@phosphor-icons/react/SidebarSimple";
+import { SlidersIcon } from "@phosphor-icons/react/Sliders";
 import type { Icon } from "@phosphor-icons/react";
 import {
   forwardRef,
@@ -12,15 +13,18 @@ import {
 } from "react";
 import { useSearchParams } from "react-router";
 import type { Course, CourseLesson, Permission } from "@veolms/contracts";
-import { walkNoteBlocks } from "@veolms/lesson-notes";
+import { countWords, walkNoteBlocks } from "@veolms/lesson-notes";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import "../../components/lesson-editor/lesson-editor.css";
 import { StatusWord } from "../../components/lesson-editor/chips";
+import { InnerListReopenButton } from "../../components/lesson-editor/InnerListItem";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../components/lesson-editor/PartHeader";
+import { SidePanel } from "../../components/lesson-editor/SidePanel";
 import {
   LESSON_EDIT_STORAGE,
   useStoredLayoutState,
+  type ListState,
   type PanelState,
   type RailState,
 } from "../../components/lesson-editor/useStoredLayoutState";
@@ -32,6 +36,7 @@ import {
 } from "../../lesson-notes/editor/NotesEditorLazy";
 import type { NotesPageChrome } from "../../lesson-notes/editor/NotesPageFrame";
 import { useCapabilities } from "../../services/authorization";
+import { useCourseCodingExercises } from "../../services/coding-practice";
 import { useLessonNoteDraft } from "../../services/lesson-notes";
 import {
   useCreateLessonResource,
@@ -48,6 +53,7 @@ import {
   type ToastType,
 } from "../../ToastNotification";
 import { toLessonResourceItem } from "../lesson-resources/LessonResourceManager";
+import { formatFileSize } from "../lesson-resources/lessonResourceItem";
 import { LessonEditContentPart } from "./LessonEditContentPart";
 import { LessonEditNotices } from "./LessonEditNotices";
 import {
@@ -72,6 +78,15 @@ const FORM_WIDTH = "w-full max-w-[960px]";
 
 const RAIL_STATES: readonly RailState[] = ["open", "icons"];
 const PANEL_STATES: readonly PanelState[] = ["open", "closed"];
+const LIST_STATES: readonly ListState[] = ["open", "strip", "closed"];
+
+/** The content types' names, as the Content settings' choices read. */
+const CONTENT_TYPE_LABELS = {
+  video: "Video",
+  audio: "Audio",
+  image: "Image",
+  document: "Doc",
+} as const;
 
 /** Narrower work than this, a part's panel starts closed. */
 const PANEL_ROOM_PX = 960;
@@ -95,6 +110,17 @@ SidebarRightIcon.displayName = "SidebarRightIcon";
 
 const count = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
+
+/** A length as a player shows it: "10:00", "1:02:03". */
+function clockOf(seconds: number): string {
+  const whole = Math.round(seconds);
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const rest = String(whole % 60).padStart(2, "0");
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}`
+    : `${minutes}:${rest}`;
+}
 
 export interface LessonEditWorkspaceProps {
   course: Course;
@@ -134,6 +160,14 @@ export function LessonEditWorkspace({
 
   const lessonFields = useLessonEditFields(course.id, lesson);
   const { fields, saved, update, dirtyParts } = lessonFields;
+  // The kind chosen on screen, as the Content part edits it (a lesson that
+  // was a quiz opens on Video).
+  const contentKind =
+    fields.contentType === "audio" ||
+    fields.contentType === "image" ||
+    fields.contentType === "document"
+      ? fields.contentType
+      : "video";
   const notesUnsaved = useSyncExternalStore(
     subscribeToUnsavedLessonNotes,
     () => hasUnsavedLessonNotes([lesson.id]),
@@ -157,18 +191,34 @@ export function LessonEditWorkspace({
     RAIL_STATES,
     "open",
   );
-  // "This note": remembered, but closed when the page opens with too
-  // little room for it (until it is toggled).
-  const [notesPanelNarrow] = useState(
-    () => workWidthOnLoad(rail) < PANEL_ROOM_PX,
-  );
+  // "This note" and "Content settings": remembered, but closed when the
+  // page opens with too little room for them (until they are toggled).
+  const [panelNarrow] = useState(() => workWidthOnLoad(rail) < PANEL_ROOM_PX);
   const [notesPanel, setNotesPanel] = useStoredLayoutState(
     LESSON_EDIT_STORAGE.panel("notes"),
     PANEL_STATES,
     "open",
-    notesPanelNarrow ? { forceOnLoad: "closed" } : undefined,
+    panelNarrow ? { forceOnLoad: "closed" } : undefined,
   );
   const notesPanelId = useId();
+  const [contentPanel, setContentPanel] = useStoredLayoutState(
+    LESSON_EDIT_STORAGE.panel("content"),
+    PANEL_STATES,
+    "open",
+    panelNarrow ? { forceOnLoad: "closed" } : undefined,
+  );
+  const contentPanelId = useId();
+  // Where the Content part draws its settings: inside the panel.
+  const [contentSettingsHost, setContentSettingsHost] =
+    useState<HTMLElement | null>(null);
+  // Practice's lab list: open, a strip, or closed; the header's "Lab list"
+  // opens it again.
+  const [practiceList, setPracticeList] = useStoredLayoutState(
+    LESSON_EDIT_STORAGE.list("practice"),
+    LIST_STATES,
+    "open",
+  );
+  const practiceListId = useId();
 
   // The saved draft's ideas, quizzes and labs, from what the notes editor
   // loaded (asks the API for nothing).
@@ -183,6 +233,26 @@ export function LessonEditWorkspace({
     if (block.type === "quiz" || block.type === "lab")
       noteCounts[block.type] += 1;
   });
+
+  // The lesson's labs, from the list the Practice part loads (one request).
+  const exercises = useCourseCodingExercises(course.id, {
+    enabled: opensPractice,
+  });
+  const labs =
+    exercises.data?.filter((exercise) =>
+      exercise.lectures.some((lecture) => lecture.lessonId === lesson.id),
+    ) ?? [];
+  const liveLabs = labs.filter(
+    (exercise) => exercise.latestPublishedVersion !== null,
+  ).length;
+
+  const resourceBytes = (lesson.resources ?? []).reduce<number | null>(
+    (total, resource) =>
+      resource.mediaAsset
+        ? (total ?? 0) + resource.mediaAsset.sizeBytes
+        : total,
+    null,
+  );
 
   const { badges, facts } = useLessonPartBadges({
     courseId: course.id,
@@ -266,6 +336,7 @@ export function LessonEditWorkspace({
         importsFromYoutube={importsFromYoutube}
         onProcessingComplete={onRefetch}
         onNotice={showNotice}
+        settingsContainer={contentSettingsHost}
       />
     ),
     description: () => (
@@ -338,6 +409,10 @@ export function LessonEditWorkspace({
         lessonTitle={saved.title}
         canManage={managesPractice}
         layout="page"
+        header={practicePart ? headerOf(practicePart) : null}
+        listId={practiceListId}
+        listState={practiceList}
+        onListStateChange={setPracticeList}
       />
     ),
   };
@@ -354,6 +429,23 @@ export function LessonEditWorkspace({
       active.blur();
     setNotesPanel(open ? "open" : "closed");
   };
+  // The same for "Content settings" (the visibility select, say).
+  const setContentPanelOpen = (open: boolean) => {
+    const active = document.activeElement;
+    if (
+      !open &&
+      active instanceof HTMLElement &&
+      document.getElementById(contentPanelId)?.contains(active)
+    )
+      active.blur();
+    setContentPanel(open ? "open" : "closed");
+  };
+  const focusContentPanelToggle = () =>
+    document
+      .querySelector<HTMLElement>(
+        `[aria-controls="${CSS.escape(contentPanelId)}"]`,
+      )
+      ?.focus();
   const notesHeaderRef = useRef<HTMLDivElement | null>(null);
   const focusNotesPanelToggle = () =>
     notesHeaderRef.current
@@ -380,6 +472,43 @@ export function LessonEditWorkspace({
                 <span>{count(noteCounts.lab, "lab", "labs")}</span>
               ) : null}
             </>
+          ) : part.id === "content" ? (
+            <>
+              <span>{CONTENT_TYPE_LABELS[contentKind]}</span>
+              {(contentKind === "video" || contentKind === "audio") &&
+              lesson.durationSeconds ? (
+                <span>{clockOf(lesson.durationSeconds)}</span>
+              ) : null}
+              {saved.isPublished ? (
+                <StatusWord tone="live">Published</StatusWord>
+              ) : (
+                <StatusWord tone="draft">Draft</StatusWord>
+              )}
+            </>
+          ) : part.id === "description" ? (
+            <>
+              <span>
+                {count(countWords(fields.description), "word", "words")}
+              </span>
+              {part.unsaved ? null : <span>Saved</span>}
+            </>
+          ) : part.id === "resources" ? (
+            <>
+              <span>
+                {count(lesson.resources?.length ?? 0, "file", "files")}
+              </span>
+              {resourceBytes !== null ? (
+                <span>{formatFileSize(resourceBytes)}</span>
+              ) : null}
+            </>
+          ) : part.id === "practice" ? (
+            labs.length ? (
+              <>
+                <span>{count(labs.length, "lab", "labs")}</span>
+                <span>{liveLabs} live</span>
+                <span>{labs.length - liveLabs} draft</span>
+              </>
+            ) : null
           ) : facts[part.id] ? (
             <span>{facts[part.id]}</span>
           ) : null}
@@ -387,6 +516,16 @@ export function LessonEditWorkspace({
             <StatusWord tone="changes">Unsaved changes</StatusWord>
           ) : null}
         </>
+      }
+      actions={
+        part.id === "practice" && practiceList === "closed" ? (
+          <InnerListReopenButton
+            listId={practiceListId}
+            onOpen={() => setPracticeList("open")}
+          >
+            Lab list
+          </InnerListReopenButton>
+        ) : undefined
       }
       {...(part.id === "notes"
         ? {
@@ -398,9 +537,20 @@ export function LessonEditWorkspace({
               icon: SidebarRightIcon,
             },
           }
-        : {})}
+        : part.id === "content"
+          ? {
+              panelToggle: {
+                panelId: contentPanelId,
+                open: contentPanel === "open",
+                onToggle: () => setContentPanelOpen(contentPanel !== "open"),
+                label: "Content settings",
+                icon: SlidersIcon,
+              },
+            }
+          : {})}
     />
   );
+  const practicePart = parts.find((part) => part.id === "practice");
   const notesPart = parts.find((part) => part.id === "notes");
   const notesChrome: NotesPageChrome | undefined = notesPart
     ? {
@@ -471,12 +621,39 @@ export function LessonEditWorkspace({
                 aria-label={part.label}
                 className="h-full"
               >
-                {part.id === "notes" || part.id === "quiz" ? (
-                  // The notes and the quizzes draw their own frame: "This
-                  // note", the quiz list and "Quiz settings" are theirs.
+                {part.id === "notes" ||
+                part.id === "quiz" ||
+                part.id === "practice" ? (
+                  // The notes, the quizzes and the labs draw their own
+                  // frame: "This note", the quiz and lab lists and "Quiz
+                  // settings" are theirs.
                   partViews[part.id]()
                 ) : (
-                  <PartFrame header={headerOf(part)}>
+                  <PartFrame
+                    header={headerOf(part)}
+                    panel={
+                      part.id === "content"
+                        ? {
+                            open: contentPanel === "open",
+                            width: 340,
+                            node: (
+                              <SidePanel
+                                id={contentPanelId}
+                                title="Content settings"
+                                closeLabel="Close settings"
+                                onClose={() => {
+                                  setContentPanelOpen(false);
+                                  focusContentPanelToggle();
+                                }}
+                                open={contentPanel === "open"}
+                              >
+                                <div ref={setContentSettingsHost} />
+                              </SidePanel>
+                            ),
+                          }
+                        : undefined
+                    }
+                  >
                     <div className="flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8">
                       {partViews[part.id]()}
                     </div>

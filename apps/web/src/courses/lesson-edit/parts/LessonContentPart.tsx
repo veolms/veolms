@@ -3,6 +3,7 @@ import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ThemedSelect } from "../../../ThemedSelect";
 import { ElevatedCard } from "../../../components/ElevatedCard";
+import { LESSON_EDITOR_HAIRLINE } from "../../../components/lesson-editor/partIdentity";
 import { mediaService } from "../../../services/media";
 import { SettingsToggle } from "../../../settings/SettingsControls";
 import {
@@ -80,13 +81,39 @@ export interface LessonContentPartProps {
   documentPreview?: ReactNode;
   /** The address of a type's file, for its preview. */
   loadFileLink?: (contentType: StudioLessonContentType) => Promise<string>;
+  /**
+   * Page layout: where the content type, Visibility and Free preview go
+   * (the page's "Content settings" panel) instead of a column beside the
+   * media. Returns what to draw in their place (a portal, say).
+   */
+  renderSettings?: (settings: ReactNode) => ReactNode;
+}
+
+/** One group of the page's Content settings, under a hairline. */
+function SettingsSection({
+  title,
+  children,
+}: {
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={`border-t px-4.5 py-3.5 ${LESSON_EDITOR_HAIRLINE}`}>
+      {title ? (
+        <h3 className="m-0 mb-2.5 text-[0.8125rem] font-bold text-(--text)">
+          {title}
+        </h3>
+      ) : null}
+      {children}
+    </section>
+  );
 }
 
 /**
  * A lesson's content: the media workspace (player, upload, reading editor,
  * document preview, thumbnail) beside the content type, Visibility and Free
  * Preview cards. Shared by the curriculum's lesson card and the Edit lesson
- * page.
+ * page, where those settings go to `renderSettings` (its panel).
  */
 export function LessonContentPart({
   layout,
@@ -115,6 +142,7 @@ export function LessonContentPart({
   onReadingChange,
   documentPreview,
   loadFileLink,
+  renderSettings,
 }: LessonContentPartProps) {
   const { title, contentType, isPublished, isPreview } = draft;
   const [previewFile, setPreviewFile] = useState<File | null>(null);
@@ -144,15 +172,25 @@ export function LessonContentPart({
   }, [mediaInfo, processingThumbnailMediaId]);
 
   const isPage = layout === "page";
+  // The page's settings in its panel: the media alone fills the work.
+  const settingsElsewhere = isPage && Boolean(renderSettings);
+  const savedTypeNote =
+    savedContentType &&
+    savedContentType !== "quiz" &&
+    savedContentType !== contentType
+      ? `Students see the ${CONTENT_TYPE_NAMES[savedContentType]} until you save. Content you upload here is kept either way.`
+      : null;
 
   return (
     <div
       className={
-        isPage
-          ? // The page's work area sits beside the parts list: two columns
-            // only once the media still gets most of a wide screen.
-            "grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]"
-          : "grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+        settingsElsewhere
+          ? "grid max-w-240 grid-cols-1 items-start gap-6"
+          : isPage
+            ? // The page's work area sits beside the parts list: two columns
+              // only once the media still gets most of a wide screen.
+              "grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]"
+            : "grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
       }
     >
       {/* LEFT COLUMN: Media Workspace & Settings (7 of 12 cols on desktop) */}
@@ -238,94 +276,153 @@ export function LessonContentPart({
         />
       </div>
 
-      {/* RIGHT COLUMN: Content Type, Visibility, Preview, Resources (5 of 12 cols) */}
-      <div
-        className={
-          isPage
-            ? "flex min-w-0 flex-col gap-4 xl:sticky xl:top-0"
-            : "lg:col-span-5 flex flex-col gap-4 min-w-0"
-        }
-      >
-        {/* Card 1: Content Type */}
-        <ElevatedCard as="div" className="flex flex-col p-4 sm:p-4.5">
-          <LessonContentTypeSelector
-            value={contentType}
-            onChange={(type) => onDraftChange({ contentType: type })}
-            disabled={isSaving || !canEditContent}
-            filledTypes={filledContentTypes}
-          />
-          {savedContentType &&
-          savedContentType !== "quiz" &&
-          savedContentType !== contentType ? (
-            <p
-              role="status"
-              className="m-0 mt-3 rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 py-2 text-[0.74rem] text-(--text)"
-            >
-              Students see the {CONTENT_TYPE_NAMES[savedContentType]} until you
-              save. Content you upload here is kept either way.
-            </p>
-          ) : null}
-        </ElevatedCard>
-
-        {/* Card 2: Visibility Setting */}
-        <ElevatedCard
-          as="div"
-          className="flex items-center justify-between p-4 sm:p-4.5"
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
-              <Eye size={18} weight="bold" />
-            </div>
-            <span className="text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)">
-              Visibility
-            </span>
-          </div>
-
-          <div className="w-36 sm:w-40">
-            <ThemedSelect
-              value={isPublished ? "published" : "draft"}
-              onValueChange={(val) =>
-                onDraftChange({ isPublished: val === "published" })
-              }
-              options={[
-                ["published", "Published"],
-                ["draft", "Draft (Hidden)"],
-              ]}
-              disabled={isSaving || !canPublish}
-              ariaLabel="Lesson visibility"
-              triggerClassName="!h-9 !w-full !rounded-[9px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !px-3 !text-[0.80rem] !text-(--text) !bg-[color-mix(in_srgb,var(--canvas)_50%,var(--surface))] font-semibold"
-            />
-          </div>
-        </ElevatedCard>
-
-        {/* Card 3: Free Preview Toggle */}
-        <ElevatedCard
-          as="div"
-          className="flex items-center justify-between p-4 sm:p-4.5"
-        >
-          <div className="flex items-start gap-3 pr-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
-              <LockKey size={18} weight="bold" />
-            </div>
-            <div>
-              <span className="block text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)">
-                Free Preview
-              </span>
-              <p className="m-0 mt-0.5 text-[0.72rem] sm:text-[0.74rem] text-(--muted) leading-relaxed">
-                Allow prospective students to view this lesson before enrolling
-                or purchasing.
+      {settingsElsewhere ? (
+        renderSettings?.(
+          <div className="flex flex-col pb-4">
+            <SettingsSection title="Content type">
+              <LessonContentTypeSelector
+                variant="compact"
+                value={contentType}
+                onChange={(type) => onDraftChange({ contentType: type })}
+                disabled={isSaving || !canEditContent}
+                filledTypes={filledContentTypes}
+              />
+              <p className="m-0 mt-2 text-xs text-(--muted)">
+                Add as many types as you like. Learners see the one selected.
               </p>
-            </div>
-          </div>
+              {savedTypeNote ? (
+                <p
+                  role="status"
+                  className="m-0 mt-2 text-xs font-semibold text-(--text-secondary)"
+                >
+                  {savedTypeNote}
+                </p>
+              ) : null}
+            </SettingsSection>
+            <SettingsSection title="Visibility">
+              <ThemedSelect
+                value={isPublished ? "published" : "draft"}
+                onValueChange={(val) =>
+                  onDraftChange({ isPublished: val === "published" })
+                }
+                options={[
+                  ["published", "Published"],
+                  ["draft", "Draft"],
+                ]}
+                disabled={isSaving || !canPublish}
+                ariaLabel="Lesson visibility"
+                triggerClassName="!h-9 !w-full !rounded-lg !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-(--surface) !px-3 !text-sm !font-semibold !text-(--text)"
+              />
+              <p className="m-0 mt-2 text-xs text-(--muted)">
+                Learners see the lesson only while it is published.
+              </p>
+            </SettingsSection>
+            <SettingsSection>
+              <div className="flex items-center justify-between gap-3">
+                <div className="grid min-w-0 gap-0.5">
+                  <span className="text-[0.84rem] font-semibold text-(--text)">
+                    Free preview
+                  </span>
+                  <span className="text-xs text-(--muted)">
+                    People can watch it before they join the course.
+                  </span>
+                </div>
+                <SettingsToggle
+                  checked={isPreview}
+                  onChange={(checked) => onDraftChange({ isPreview: checked })}
+                  label="Toggle free preview"
+                  disabled={!canEditDetails}
+                />
+              </div>
+            </SettingsSection>
+          </div>,
+        )
+      ) : (
+        <div
+          className={
+            isPage
+              ? "flex min-w-0 flex-col gap-4 xl:sticky xl:top-0"
+              : "lg:col-span-5 flex flex-col gap-4 min-w-0"
+          }
+        >
+          {/* Card 1: Content Type */}
+          <ElevatedCard as="div" className="flex flex-col p-4 sm:p-4.5">
+            <LessonContentTypeSelector
+              value={contentType}
+              onChange={(type) => onDraftChange({ contentType: type })}
+              disabled={isSaving || !canEditContent}
+              filledTypes={filledContentTypes}
+            />
+            {savedTypeNote ? (
+              <p
+                role="status"
+                className="m-0 mt-3 rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 py-2 text-[0.74rem] text-(--text)"
+              >
+                {savedTypeNote}
+              </p>
+            ) : null}
+          </ElevatedCard>
 
-          <SettingsToggle
-            checked={isPreview}
-            onChange={(checked) => onDraftChange({ isPreview: checked })}
-            label="Toggle free preview"
-            disabled={!canEditDetails}
-          />
-        </ElevatedCard>
-      </div>
+          {/* Card 2: Visibility Setting */}
+          <ElevatedCard
+            as="div"
+            className="flex items-center justify-between p-4 sm:p-4.5"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
+                <Eye size={18} weight="bold" />
+              </div>
+              <span className="text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)">
+                Visibility
+              </span>
+            </div>
+
+            <div className="w-36 sm:w-40">
+              <ThemedSelect
+                value={isPublished ? "published" : "draft"}
+                onValueChange={(val) =>
+                  onDraftChange({ isPublished: val === "published" })
+                }
+                options={[
+                  ["published", "Published"],
+                  ["draft", "Draft (Hidden)"],
+                ]}
+                disabled={isSaving || !canPublish}
+                ariaLabel="Lesson visibility"
+                triggerClassName="!h-9 !w-full !rounded-[9px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !px-3 !text-[0.80rem] !text-(--text) !bg-[color-mix(in_srgb,var(--canvas)_50%,var(--surface))] font-semibold"
+              />
+            </div>
+          </ElevatedCard>
+
+          {/* Card 3: Free Preview Toggle */}
+          <ElevatedCard
+            as="div"
+            className="flex items-center justify-between p-4 sm:p-4.5"
+          >
+            <div className="flex items-start gap-3 pr-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
+                <LockKey size={18} weight="bold" />
+              </div>
+              <div>
+                <span className="block text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)">
+                  Free Preview
+                </span>
+                <p className="m-0 mt-0.5 text-[0.72rem] sm:text-[0.74rem] text-(--muted) leading-relaxed">
+                  Allow prospective students to view this lesson before
+                  enrolling or purchasing.
+                </p>
+              </div>
+            </div>
+
+            <SettingsToggle
+              checked={isPreview}
+              onChange={(checked) => onDraftChange({ isPreview: checked })}
+              label="Toggle free preview"
+              disabled={!canEditDetails}
+            />
+          </ElevatedCard>
+        </div>
+      )}
     </div>
   );
 }

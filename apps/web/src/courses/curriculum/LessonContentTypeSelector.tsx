@@ -20,6 +20,12 @@ export interface LessonContentTypeSelectorProps {
   disabled?: boolean;
   /** The types that already hold content (marked with a dot). */
   filledTypes?: ReadonlySet<StudioLessonContentType>;
+  /**
+   * "cards": the curriculum's large cards with their title and line.
+   * "compact": one segmented row, for a panel that names it (Content
+   * settings). The same radios and names either way.
+   */
+  variant?: "cards" | "compact";
 }
 
 interface ContentTypeItem {
@@ -76,7 +82,48 @@ export function LessonContentTypeSelector({
   onChange,
   disabled = false,
   filledTypes,
+  variant = "cards",
 }: LessonContentTypeSelectorProps) {
+  if (variant === "compact") {
+    return (
+      <div
+        role="radiogroup"
+        aria-label="Content type"
+        className="grid grid-cols-4 gap-1 rounded-[10px] bg-(--track) p-1"
+      >
+        {CONTENT_TYPES.map((type) => {
+          const isSelected = value === type.id;
+          const isFilled = filledTypes?.has(type.id) ?? false;
+          return (
+            <button
+              key={type.id}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              aria-label={`${type.label}${isFilled ? ", has content" : ""}`}
+              disabled={disabled}
+              onClick={() => onChange(type.id)}
+              className={`relative inline-flex h-8 min-w-0 cursor-pointer items-center justify-center rounded-[7px] px-2 text-[0.8125rem] font-semibold transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-50 ${
+                isSelected
+                  ? "bg-(--surface) text-(--text) shadow-sm"
+                  : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
+              }`}
+            >
+              {type.label}
+              {isFilled ? (
+                <span
+                  aria-hidden="true"
+                  title="Has content"
+                  className="absolute top-1 right-1 size-1.5 rounded-full bg-(--status-live,var(--accent))"
+                />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center gap-1">

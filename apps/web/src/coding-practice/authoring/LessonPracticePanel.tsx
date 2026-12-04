@@ -2,11 +2,16 @@ import { useState, type ReactNode } from "react";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
+import { ListDashesIcon as ListDashes } from "@phosphor-icons/react/ListDashes";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
 import type { CourseCodingExercise } from "@veolms/contracts";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import { InnerList } from "../../components/lesson-editor/InnerList";
+import { STRIP_HIDDEN } from "../../components/lesson-editor/InnerListItem";
+import { PartFrame } from "../../components/lesson-editor/PartFrame";
+import type { ListState } from "../../components/lesson-editor/useStoredLayoutState";
 import { Switch } from "../../home-page-settings/homePageSettingsControls";
 import { getApiError } from "../../lib/api-error";
 import { useAiAvailability } from "../../services/ai";
@@ -22,7 +27,11 @@ import {
   KIND_SHORT,
 } from "../shared/ui";
 import { AiQuestionForm } from "./AiQuestionForm";
-import { ExerciseWorkbench } from "./ExerciseWorkbench";
+import {
+  ExerciseWorkbench,
+  type ExerciseWorkbenchProps,
+} from "./ExerciseWorkbench";
+import { LabListItem, renderLabHeading } from "./labPageParts";
 import { NewQuestionForm } from "./NewQuestionForm";
 
 export interface LessonPracticePanelProps {
@@ -33,9 +42,16 @@ export interface LessonPracticePanelProps {
   canManage: boolean;
   /**
    * "card": the curriculum's lesson card (list, then one question).
-   * "page": the Edit lesson page (list on the left, editor on the right).
+   * "page": the Edit lesson page (the lab list beside the chosen lab).
    */
   layout?: "card" | "page";
+  /** Page layout: the part header above the list and the lab. */
+  header?: ReactNode;
+  /** Page layout: the lab list's id (the header's "Lab list" opens it). */
+  listId?: string;
+  /** Page layout: the lab list open, a strip, or closed (remembered). */
+  listState?: ListState;
+  onListStateChange?: (next: ListState) => void;
 }
 
 function StatusPill({ exercise }: { exercise: CourseCodingExercise }) {
@@ -88,9 +104,12 @@ const SUBMITTED_LAB_STAYS =
 function LabPlacementSwitch({
   assignmentId,
   noteOnly,
+  isPage,
 }: {
   assignmentId: string;
   noteOnly: boolean;
+  /** The Edit lesson page: a full-width row with the list's icon. */
+  isPage: boolean;
 }) {
   const placement = useUpdateCodingAssignmentPlacement();
   const [problem, setProblem] = useState<string | null>(null);
@@ -102,8 +121,22 @@ function LabPlacementSwitch({
   const shownNoteOnly = chosen ?? noteOnly;
   return (
     <div className="grid gap-2">
-      <div className="flex items-center justify-between gap-4 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-4 py-3">
-        <span className="min-w-0">
+      <div
+        className={
+          isPage
+            ? "flex items-center gap-3.5 rounded-xl bg-(--card-surface,var(--surface)) px-4 py-3.5"
+            : "flex items-center justify-between gap-4 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-4 py-3"
+        }
+      >
+        {isPage ? (
+          <ListDashes
+            size={18}
+            weight="bold"
+            aria-hidden="true"
+            className="shrink-0 text-(--muted)"
+          />
+        ) : null}
+        <span className={isPage ? "min-w-0 flex-1" : "min-w-0"}>
           <span className="block text-sm font-semibold text-(--text)">
             Show in the lesson&apos;s lab list
           </span>
@@ -155,6 +188,7 @@ export function QuestionEditor({
   showBack = true,
   onBack,
   placement,
+  renderHeading,
 }: {
   exerciseId: string;
   canManage: boolean;
@@ -165,6 +199,11 @@ export function QuestionEditor({
   onBack: () => void;
   /** Where learners find it (the lesson's lab list or only the notes). */
   placement?: ReactNode;
+  /**
+   * The page's lab heading. With it, the placement row sits under the
+   * heading (the workbench's banner) instead of above it.
+   */
+  renderHeading?: ExerciseWorkbenchProps["renderHeading"];
 }) {
   const exercise = useCodingExercise(exerciseId);
   // AI replaced the draft: the editor starts again from the new content
@@ -183,7 +222,7 @@ export function QuestionEditor({
           This lecture&apos;s questions
         </Button>
       </div>
-      {placement}
+      {renderHeading ? null : placement}
       {exercise.isLoading ? (
         <span
           className="text-(--muted)"
@@ -203,6 +242,8 @@ export function QuestionEditor({
           key={`${exercise.data.id}:${generation}`}
           exercise={exercise.data}
           embedded
+          renderHeading={renderHeading}
+          banner={renderHeading ? placement : undefined}
           autoCheck={fromAi || generation > 0}
           onAiReplaced={() => setGeneration((value) => value + 1)}
           onDeleted={canManage ? onBack : undefined}
@@ -215,7 +256,9 @@ export function QuestionEditor({
 /**
  * A lecture's Practice tab in the course editor, next to its Quiz: the
  * coding questions on this lecture. A question created here belongs to the
- * lecture; learners see it in the lessons list once it is published.
+ * lecture; learners see it in the lessons list once it is published. On
+ * the Edit lesson page: the Practice part, its labs in a list beside the
+ * chosen one.
  */
 export function LessonPracticePanel({
   courseId,
@@ -223,12 +266,18 @@ export function LessonPracticePanel({
   lessonTitle,
   canManage,
   layout = "card",
+  header: partHeader,
+  listId,
+  listState,
+  onListStateChange,
 }: LessonPracticePanelProps) {
   const exercises = useCourseCodingExercises(courseId);
   const ai = useAiAvailability({ enabled: canManage });
   const [creating, setCreating] = useState<"blank" | "ai" | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [fromAi, setFromAi] = useState(false);
+  // Without a remembered state from the page, the list keeps its own.
+  const [ownListState, setOwnListState] = useState<ListState>("open");
   const list = (exercises.data ?? []).filter((exercise) =>
     exercise.lectures.some((lecture) => lecture.lessonId === lessonId),
   );
@@ -245,6 +294,7 @@ export function LessonPracticePanel({
       canManage={canManage}
       fromAi={fromAi}
       showBack={!isPage}
+      renderHeading={isPage ? renderLabHeading : undefined}
       onBack={() => {
         setEditingId(null);
         setFromAi(false);
@@ -254,6 +304,7 @@ export function LessonPracticePanel({
           <LabPlacementSwitch
             assignmentId={editingLecture.assignmentId}
             noteOnly={editingLecture.noteOnly}
+            isPage={isPage}
           />
         ) : null
       }
@@ -261,46 +312,6 @@ export function LessonPracticePanel({
   ) : null;
 
   if (editingId && !isPage) return <div className={CODE_TONES}>{editor}</div>;
-
-  const header = (
-    <div className="flex flex-wrap items-center gap-3">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))">
-        <CodeGlyph size={17} weight="bold" aria-hidden="true" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-bold text-(--text)">
-          Coding practice
-          {list.length ? (
-            <span className="ml-1.5 text-xs font-normal text-(--muted)">
-              {list.length}
-            </span>
-          ) : null}
-        </p>
-        <p className="text-xs text-(--muted)">
-          Learners open these from this lecture and solve them in the browser.
-        </p>
-      </div>
-      {canManage && !creating ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {ai.data?.available ? (
-            <Button className="h-9 px-3.5" onClick={() => setCreating("ai")}>
-              <Sparkle size={15} weight="fill" aria-hidden="true" />
-              Create with AI
-            </Button>
-          ) : null}
-          <Button
-            className="h-9 px-3.5"
-            variant={ai.data?.available ? "quiet" : "primary"}
-            elevation={ai.data?.available ? "flat" : "raised"}
-            onClick={() => setCreating("blank")}
-          >
-            <Plus size={15} weight="bold" aria-hidden="true" />
-            {isPage ? "Add lab" : "Add question"}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
 
   const forms = (
     <>
@@ -332,49 +343,71 @@ export function LessonPracticePanel({
     </>
   );
 
-  const questions = exercises.isLoading ? (
-    <span
-      className="text-(--muted)"
-      role="status"
-      aria-label={isPage ? "Loading labs" : "Loading practice questions"}
-    >
-      <LoadingSpinnerIcon size={22} />
-    </span>
-  ) : exercises.error ? (
-    <p role="alert" className="text-sm text-(--code-fail)">
-      {getApiError(exercises.error).message}
-    </p>
-  ) : list.length === 0 && !creating ? (
-    <p className="rounded-xl bg-[color-mix(in_srgb,var(--text)_3.5%,transparent)] px-4 py-6 text-center text-sm text-(--muted)">
-      {isPage
-        ? canManage
-          ? "No labs yet. Make one here or from a note."
-          : "No labs yet."
-        : "No practice questions on this lecture yet."}
-    </p>
-  ) : (
-    <ul className="grid gap-1.5">
-      {list.map((exercise) => {
-        const selected = isPage && exercise.id === editingId;
-        return (
+  if (!isPage) {
+    const header = (
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))">
+          <CodeGlyph size={17} weight="bold" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold text-(--text)">
+            Coding practice
+            {list.length ? (
+              <span className="ml-1.5 text-xs font-normal text-(--muted)">
+                {list.length}
+              </span>
+            ) : null}
+          </p>
+          <p className="text-xs text-(--muted)">
+            Learners open these from this lecture and solve them in the browser.
+          </p>
+        </div>
+        {canManage && !creating ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {ai.data?.available ? (
+              <Button className="h-9 px-3.5" onClick={() => setCreating("ai")}>
+                <Sparkle size={15} weight="fill" aria-hidden="true" />
+                Create with AI
+              </Button>
+            ) : null}
+            <Button
+              className="h-9 px-3.5"
+              variant={ai.data?.available ? "quiet" : "primary"}
+              elevation={ai.data?.available ? "flat" : "raised"}
+              onClick={() => setCreating("blank")}
+            >
+              <Plus size={15} weight="bold" aria-hidden="true" />
+              Add question
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    );
+
+    const questions = exercises.isLoading ? (
+      <span
+        className="text-(--muted)"
+        role="status"
+        aria-label="Loading practice questions"
+      >
+        <LoadingSpinnerIcon size={22} />
+      </span>
+    ) : exercises.error ? (
+      <p role="alert" className="text-sm text-(--code-fail)">
+        {getApiError(exercises.error).message}
+      </p>
+    ) : list.length === 0 && !creating ? (
+      <p className="rounded-xl bg-[color-mix(in_srgb,var(--text)_3.5%,transparent)] px-4 py-6 text-center text-sm text-(--muted)">
+        No practice questions on this lecture yet.
+      </p>
+    ) : (
+      <ul className="grid gap-1.5">
+        {list.map((exercise) => (
           <li key={exercise.id}>
             <button
               type="button"
-              aria-current={selected ? "true" : undefined}
-              onClick={() => {
-                // On the page the editor sits beside the list: picking a
-                // question leaves a form being filled in.
-                if (isPage) {
-                  setCreating(null);
-                  setFromAi(false);
-                }
-                setEditingId(exercise.id);
-              }}
-              className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-3 text-left transition-colors ${
-                selected
-                  ? "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]"
-                  : "bg-[color-mix(in_srgb,var(--text)_4%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_7%,transparent)]"
-              } ${FOCUS_RING}`}
+              onClick={() => setEditingId(exercise.id)}
+              className={`flex w-full cursor-pointer items-center gap-3 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-4 py-3 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--text)_7%,transparent)] ${FOCUS_RING}`}
             >
               <span className="min-w-0 flex-1">
                 <span className="block text-sm! font-bold! break-words text-(--text)">
@@ -395,12 +428,10 @@ export function LessonPracticePanel({
               />
             </button>
           </li>
-        );
-      })}
-    </ul>
-  );
+        ))}
+      </ul>
+    );
 
-  if (!isPage)
     return (
       <section
         aria-label={`Practice for ${lessonTitle}`}
@@ -411,36 +442,134 @@ export function LessonPracticePanel({
         {questions}
       </section>
     );
+  }
 
-  // The Edit lesson page: the lecture's questions on the left, the chosen
-  // one's editor (or a new question's form) on the right.
-  return (
-    <div
-      className={`grid items-start gap-6 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] ${CODE_TONES}`}
-    >
-      <section
-        aria-label={`Practice for ${lessonTitle}`}
-        className="grid gap-3"
+  // The Edit lesson page: the lesson's labs in the inner list, the chosen
+  // one's editor (or a new lab's form) beside it.
+  const shownListState = listState ?? ownListState;
+  const setListState = onListStateChange ?? setOwnListState;
+
+  const newLab = canManage ? (
+    <div className="grid gap-1.5">
+      <Button
+        variant="quiet"
+        elevation="flat"
+        aria-label="New lab"
+        title="New lab"
+        disabled={creating === "blank"}
+        onClick={() => setCreating("blank")}
+        className="h-9 w-full overflow-hidden whitespace-nowrap [:where([data-list-state=strip])_&]:w-9 [:where([data-list-state=strip])_&]:justify-start [:where([data-list-state=strip])_&]:px-2.25"
       >
-        {header}
-        {questions}
-      </section>
-      <div className="grid min-w-0 gap-4">
+        <Plus size={18} weight="bold" aria-hidden="true" className="shrink-0" />
+        <span className={STRIP_HIDDEN}>New lab</span>
+      </Button>
+      {ai.data?.available ? (
+        <Button
+          variant="quiet"
+          elevation="flat"
+          disabled={creating === "ai"}
+          onClick={() => setCreating("ai")}
+          className="h-9 w-full overflow-hidden whitespace-nowrap [:where([data-list-state=strip])_&]:hidden"
+        >
+          <Sparkle
+            size={16}
+            weight="fill"
+            aria-hidden="true"
+            className="shrink-0"
+          />
+          Create with AI
+        </Button>
+      ) : null}
+    </div>
+  ) : null;
+
+  const labs = exercises.isLoading ? (
+    <span
+      className="px-1 text-(--muted)"
+      role="status"
+      aria-label="Loading labs"
+    >
+      <LoadingSpinnerIcon size={22} />
+    </span>
+  ) : exercises.error ? (
+    <p
+      role="alert"
+      className={`m-0 text-sm text-(--code-fail) ${STRIP_HIDDEN}`}
+    >
+      {getApiError(exercises.error).message}
+    </p>
+  ) : list.length === 0 ? (
+    <p
+      className={`m-0 px-1 text-xs leading-snug text-(--muted) ${STRIP_HIDDEN}`}
+    >
+      {canManage
+        ? "No labs yet. Make one here or from a note."
+        : "No labs yet."}
+    </p>
+  ) : (
+    <div className="grid gap-1">
+      {list.map((exercise, index) => (
+        <LabListItem
+          key={exercise.id}
+          number={index + 1}
+          exercise={exercise}
+          lecture={lectureOf(exercise, lessonId)}
+          selected={exercise.id === editingId && !creating}
+          onSelect={() => {
+            // The editor sits beside the list: picking a lab leaves a form
+            // being filled in.
+            setCreating(null);
+            setFromAi(false);
+            setEditingId(exercise.id);
+          }}
+        />
+      ))}
+    </div>
+  );
+
+  return (
+    <PartFrame
+      header={partHeader}
+      list={{
+        state: shownListState,
+        node: (
+          <InnerList
+            id={listId}
+            title="Labs in this lesson"
+            state={shownListState}
+            onStateChange={setListState}
+            newAction={newLab}
+          >
+            {labs}
+          </InnerList>
+        ),
+      }}
+    >
+      <div className={`grid gap-4 px-5 py-5 xl:px-7 ${CODE_TONES}`}>
         {creating ? (
-          forms
+          <div className="grid max-w-240 gap-4">{forms}</div>
         ) : editor ? (
           editor
         ) : (
-          <p className="rounded-xl bg-[color-mix(in_srgb,var(--text)_3.5%,transparent)] px-4 py-10 text-center text-sm text-(--muted)">
-            {list.length
-              ? "Choose a lab to edit it here."
-              : canManage
-                ? "Add a lab to write it here."
-                : "This lesson has no labs yet."}
-          </p>
+          <div className="grid max-w-230 gap-1 rounded-xl bg-(--track) p-7">
+            <strong className="text-[0.94rem] text-(--text)">
+              {list.length
+                ? "Choose a lab"
+                : canManage
+                  ? "No labs yet"
+                  : "This lesson has no labs yet"}
+            </strong>
+            <span className="text-[0.84rem] text-(--muted)">
+              {list.length
+                ? "Choose a lab in the list to edit it here."
+                : canManage
+                  ? "Make one with New lab, or from a note."
+                  : "Labs made for this lesson show here."}
+            </span>
+          </div>
         )}
       </div>
-    </div>
+    </PartFrame>
   );
 }
 
