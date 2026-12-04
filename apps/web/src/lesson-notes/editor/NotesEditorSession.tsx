@@ -4,7 +4,8 @@ import type {
   NoteLabBlock,
   NoteQuizBlock,
 } from "@veolms/contracts";
-import { walkNoteBlocks } from "@veolms/lesson-notes";
+import { TIPTAP_NODE as N, walkNoteBlocks } from "@veolms/lesson-notes";
+import { NodeSelection } from "@tiptap/pm/state";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { Button } from "../../components/Button";
@@ -20,11 +21,14 @@ import {
 import { NoteBlocksProvider, type NoteBlocksEnvironment } from "../blocks";
 import { NoteRenderer } from "../reader/NoteRenderer";
 import { NoteLinkBlockCard } from "./NoteLinkCards";
+import { NoteLinkChangePicker } from "./NoteLinkPicker";
 import { NoteLinkProvider } from "./NoteLinkContext";
 import { IdeaPictureProvider } from "./extensions/ideaViews";
 import { NotePasteStatus } from "./NotePasteStatus";
 import { NotesLayoutPanel } from "./NotesLayoutPanel";
+import { NotesPageLayout } from "./NotesPageLayout";
 import { NotesToolbar } from "./NotesToolbar";
+import { useOpenPractice } from "./OpenPracticeContext";
 import { OwnerNoteMediaImage } from "./OwnerNoteMediaImage";
 import { useNoteEditor } from "./useNoteEditor";
 import {
@@ -52,6 +56,15 @@ function previewOrdinalOf(
 const PLACEHOLDER = "Write the notes here, or paste a whole Notion page.";
 
 const EDITOR_CLASS = "flex min-h-64 flex-col gap-1.5 outline-none";
+/**
+ * On the Edit lesson page the note is drawn in the ideas look learners
+ * read it in: 18 px type, and about 40 px above each idea and the block
+ * after it (the idea's own 8 px margin is part of it).
+ */
+const PAGE_EDITOR_CLASS = `${EDITOR_CLASS} text-[18px]! leading-[1.8]! [&>.node-noteIdea]:mt-[calc(32px-0.375rem)] [&>.node-noteIdea+*]:mt-[calc(32px-0.375rem)]`;
+
+/** The arrangement: the course studio's card, or the Edit lesson page. */
+export type NotesEditorLayout = "card" | "page";
 
 export interface NotesEditorSessionProps {
   courseId: string;
@@ -59,6 +72,16 @@ export interface NotesEditorSessionProps {
   initial: LessonNoteDraftResponse | null;
   /** Throws away what is here and opens the notes as saved now. */
   onReload: () => void;
+  /**
+   * "card" (the default): tools on top, the layout panel beside the note.
+   * "page": a tool rail, the note at reading width, and a settings panel
+   * for every field of the chosen block.
+   */
+  layout?: NotesEditorLayout;
+  /** "Edit quiz here" on a quiz block's settings (page only). */
+  onEditQuiz?: (quizId: string) => void;
+  /** "Edit lab here" on a lab block's settings (page only). */
+  onEditLab?: (assignmentId: string) => void;
 }
 
 /**
@@ -83,12 +106,21 @@ export function NotesEditorSession({
   lessonId,
   initial,
   onReload,
+  layout = "card",
+  onEditQuiz,
+  onEditLab,
 }: NotesEditorSessionProps) {
   const [preview, setPreview] = useState<ReturnType<typeof currentNote> | null>(
     null,
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const svgInputRef = useRef<HTMLInputElement | null>(null);
+  const openPractice = useOpenPractice();
+  // The quiz or lab block whose quiz or lab is being changed in the picker.
+  const [changing, setChanging] = useState<{
+    kind: "quiz" | "lab";
+    pos: number;
+  } | null>(null);
   const importImage = useImportNotionImage(courseId, lessonId);
 
   const {
@@ -103,7 +135,9 @@ export function NotesEditorSession({
     placeholder: PLACEHOLDER,
     ariaLabel: "Lesson notes",
     initialDoc: initial ? initial.doc : null,
-    className: EDITOR_CLASS,
+    className: layout === "page" ? PAGE_EDITOR_CLASS : EDITOR_CLASS,
+    // The page keeps undo, the save state and Publish above the note.
+    ...(layout === "page" ? { scrollMarginTop: 72 } : {}),
     linkBlocks: true,
     uploadPicture: uploadNotePicture,
     importImage: (image, signal) =>
@@ -202,159 +236,225 @@ export function NotesEditorSession({
     );
   }
 
+  const statusLine = (
+    <p role="status" className="text-sm font-semibold text-(--text-secondary)">
+      {NOTES_SAVE_STATE_WORDS[saving.state]}
+    </p>
+  );
+  const actions = (
+    <>
+      <Button
+        variant="quiet"
+        aria-pressed={preview !== null}
+        onClick={() =>
+          setPreview((current) => (current ? null : currentNote(editor)))
+        }
+      >
+        {preview ? "Back to editing" : "Preview"}
+      </Button>
+      {saving.saved ? (
+        <Button
+          variant="danger"
+          disabled={busy}
+          onClick={() => setConfirmDelete(true)}
+        >
+          Delete notes
+        </Button>
+      ) : null}
+      <Button
+        variant="quiet"
+        disabled={busy || !saving.dirty}
+        onClick={() => void saving.save()}
+      >
+        {saving.saving ? "Saving…" : "Save"}
+      </Button>
+      <Button
+        disabled={
+          busy || saving.state === "published" || saving.state === "empty"
+        }
+        onClick={() => void saving.publish()}
+      >
+        {saving.publishing ? "Publishing…" : "Publish"}
+      </Button>
+    </>
+  );
+  const notices = (
+    <>
+      {saving.conflict ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
+        >
+          <span>
+            These notes were changed somewhere else since you opened them, so
+            your changes were not saved. Reload to see the saved notes (what you
+            changed here will be lost), or copy your changes first.
+          </span>
+          <Button variant="quiet" onClick={onReload}>
+            Reload the notes
+          </Button>
+        </div>
+      ) : null}
+      {saving.problem ? (
+        <p
+          role="alert"
+          className="rounded-lg bg-rose-500/12 px-3 py-2 text-sm whitespace-pre-line text-(--text)"
+        >
+          {saving.problem}
+        </p>
+      ) : null}
+      {blocker.state === "blocked" ? (
+        <div
+          role="alertdialog"
+          aria-label="Leave without saving?"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
+        >
+          <span>{LEAVE_UNSAVED_NOTES}</span>
+          <span className="flex gap-2">
+            <Button variant="quiet" onClick={() => blocker.reset()}>
+              Stay
+            </Button>
+            <Button variant="danger" onClick={() => blocker.proceed()}>
+              Leave without saving
+            </Button>
+          </span>
+        </div>
+      ) : null}
+      <NotePasteStatus importing={importing} message={message} />
+    </>
+  );
+  const previewNote = preview ? (
+    <NoteRenderer
+      doc={preview}
+      MediaImage={OwnerNoteMediaImage}
+      renderLinkBlock={renderLinkBlock}
+    />
+  ) : null;
+
+  const changeLink = (kind: "quiz" | "lab") => {
+    const { selection } = editor.state;
+    if (
+      selection instanceof NodeSelection &&
+      selection.node.type.name === (kind === "quiz" ? N.quiz : N.lab)
+    ) {
+      setChanging({ kind, pos: selection.from });
+    }
+  };
+
   return (
     <NoteLinkProvider editor={editor} courseId={courseId} lessonId={lessonId}>
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p
-            role="status"
-            className="text-sm font-semibold text-(--text-secondary)"
-          >
-            {NOTES_SAVE_STATE_WORDS[saving.state]}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="quiet"
-              aria-pressed={preview !== null}
-              onClick={() =>
-                setPreview((current) => (current ? null : currentNote(editor)))
+      {layout === "page" ? (
+        <IdeaPictureProvider value={choosePicture}>
+          <NoteBlocksProvider value={environment}>
+            <NotesPageLayout
+              editor={editor}
+              previewing={preview !== null}
+              importing={Boolean(importing)}
+              statusLine={statusLine}
+              actions={actions}
+              notices={notices}
+              preview={previewNote}
+              tools={
+                <NotesToolbar
+                  editor={editor}
+                  orientation="vertical"
+                  onChooseSvg={() => svgInputRef.current?.click()}
+                  lessonTools={{ courseId, lessonId, onMessage: setMessage }}
+                />
               }
-            >
-              {preview ? "Back to editing" : "Preview"}
-            </Button>
-            {saving.saved ? (
-              <Button
-                variant="danger"
-                disabled={busy}
-                onClick={() => setConfirmDelete(true)}
-              >
-                Delete notes
-              </Button>
-            ) : null}
-            <Button
-              variant="quiet"
-              disabled={busy || !saving.dirty}
-              onClick={() => void saving.save()}
-            >
-              {saving.saving ? "Saving…" : "Save"}
-            </Button>
-            <Button
-              disabled={
-                busy || saving.state === "published" || saving.state === "empty"
+              onEditQuiz={
+                onEditQuiz ??
+                ((quizId) =>
+                  window.open(
+                    `/quizzes/${quizId}`,
+                    "_blank",
+                    "noopener,noreferrer",
+                  ))
               }
-              onClick={() => void saving.publish()}
-            >
-              {saving.publishing ? "Publishing…" : "Publish"}
-            </Button>
-          </div>
-        </div>
-
-        {saving.conflict ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
-          >
-            <span>
-              These notes were changed somewhere else since you opened them, so
-              your changes were not saved. Reload to see the saved notes (what
-              you changed here will be lost), or copy your changes first.
-            </span>
-            <Button variant="quiet" onClick={onReload}>
-              Reload the notes
-            </Button>
-          </div>
-        ) : null}
-        {saving.problem ? (
-          <p
-            role="alert"
-            className="rounded-lg bg-rose-500/12 px-3 py-2 text-sm whitespace-pre-line text-(--text)"
-          >
-            {saving.problem}
-          </p>
-        ) : null}
-        {blocker.state === "blocked" ? (
-          <div
-            role="alertdialog"
-            aria-label="Leave without saving?"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
-          >
-            <span>{LEAVE_UNSAVED_NOTES}</span>
-            <span className="flex gap-2">
-              <Button variant="quiet" onClick={() => blocker.reset()}>
-                Stay
-              </Button>
-              <Button variant="danger" onClick={() => blocker.proceed()}>
-                Leave without saving
-              </Button>
-            </span>
-          </div>
-        ) : null}
-        <NotePasteStatus importing={importing} message={message} />
-
-        <NoteBlocksProvider value={environment}>
-          <div className={preview ? "hidden" : "flex flex-col gap-3"}>
-            <div className="sticky top-0 z-10 rounded-lg border border-(--border) bg-(--surface) px-1.5 py-1">
-              <NotesToolbar
-                editor={editor}
-                onChooseSvg={() => svgInputRef.current?.click()}
-                lessonTools={{ courseId, lessonId, onMessage: setMessage }}
-              />
-            </div>
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
-              <div
-                className={`min-w-0 rounded-xl border border-(--border) px-5 py-4 ${importing ? "opacity-60" : ""}`}
-                aria-busy={importing ? true : undefined}
-              >
-                <IdeaPictureProvider value={choosePicture}>
-                  <EditorContent editor={editor} />
-                </IdeaPictureProvider>
-              </div>
-              <aside
-                aria-label="Layout of the selected block"
-                className="h-fit rounded-xl border border-(--border) p-3 lg:sticky lg:top-14"
-              >
-                <h2 className="mb-3 text-sm font-bold text-(--text)">Layout</h2>
-                <NotesLayoutPanel editor={editor} />
-              </aside>
-            </div>
-          </div>
-        </NoteBlocksProvider>
-
-        {preview ? (
-          <div className="rounded-xl border border-(--border) px-5 py-4">
-            <NoteRenderer
-              doc={preview}
-              MediaImage={OwnerNoteMediaImage}
-              renderLinkBlock={renderLinkBlock}
+              onEditLab={onEditLab ?? (() => openPractice?.())}
+              onChangeLink={changeLink}
             />
+          </NoteBlocksProvider>
+        </IdeaPictureProvider>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {statusLine}
+            <div className="flex flex-wrap items-center gap-2">{actions}</div>
           </div>
-        ) : null}
+          {notices}
+          <NoteBlocksProvider value={environment}>
+            <div className={preview ? "hidden" : "flex flex-col gap-3"}>
+              <div className="sticky top-0 z-10 rounded-lg border border-(--border) bg-(--surface) px-1.5 py-1">
+                <NotesToolbar
+                  editor={editor}
+                  onChooseSvg={() => svgInputRef.current?.click()}
+                  lessonTools={{ courseId, lessonId, onMessage: setMessage }}
+                />
+              </div>
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+                <div
+                  className={`min-w-0 rounded-xl border border-(--border) px-5 py-4 ${importing ? "opacity-60" : ""}`}
+                  aria-busy={importing ? true : undefined}
+                >
+                  <IdeaPictureProvider value={choosePicture}>
+                    <EditorContent editor={editor} />
+                  </IdeaPictureProvider>
+                </div>
+                <aside
+                  aria-label="Layout of the selected block"
+                  className="h-fit rounded-xl border border-(--border) p-3 lg:sticky lg:top-14"
+                >
+                  <h2 className="mb-3 text-sm font-bold text-(--text)">
+                    Layout
+                  </h2>
+                  <NotesLayoutPanel editor={editor} />
+                </aside>
+              </div>
+            </div>
+          </NoteBlocksProvider>
 
-        <input
-          ref={svgInputRef}
-          type="file"
-          accept={PICTURE_FILE_ACCEPT}
-          multiple
-          hidden
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = "";
-            addPictureFiles(files, null);
-          }}
-        />
+          {previewNote ? (
+            <div className="rounded-xl border border-(--border) px-5 py-4">
+              {previewNote}
+            </div>
+          ) : null}
+        </div>
+      )}
+      <input
+        ref={svgInputRef}
+        type="file"
+        accept={PICTURE_FILE_ACCEPT}
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          addPictureFiles(files, null);
+        }}
+      />
 
-        <ConfirmDeleteModal
-          isOpen={confirmDelete}
-          title="Delete these notes?"
-          message="The draft and the published notes are both deleted. Learners will no longer see notes for this lesson. This cannot be undone."
-          confirmLabel="Delete notes"
-          onClose={() => setConfirmDelete(false)}
-          onConfirm={() => {
-            setConfirmDelete(false);
-            void saving.remove();
-          }}
+      <ConfirmDeleteModal
+        isOpen={confirmDelete}
+        title="Delete these notes?"
+        message="The draft and the published notes are both deleted. Learners will no longer see notes for this lesson. This cannot be undone."
+        confirmLabel="Delete notes"
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          setConfirmDelete(false);
+          void saving.remove();
+        }}
+      />
+      {changing ? (
+        <NoteLinkChangePicker
+          editor={editor}
+          kind={changing.kind}
+          courseId={courseId}
+          lessonId={lessonId}
+          replaceAt={changing.pos}
+          onClose={() => setChanging(null)}
         />
-      </div>
+      ) : null}
     </NoteLinkProvider>
   );
 }

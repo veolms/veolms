@@ -2,9 +2,15 @@ import { useState } from "react";
 import { Button } from "../../components/Button";
 import { getApiError } from "../../lib/api-error";
 import { useLessonNoteDraft } from "../../services/lesson-notes";
-import { NotesEditorSession } from "./NotesEditorSession";
+import {
+  NotesEditorSession,
+  type NotesEditorSessionProps,
+} from "./NotesEditorSession";
 
-export interface NotesEditorProps {
+export interface NotesEditorProps extends Pick<
+  NotesEditorSessionProps,
+  "layout" | "onEditQuiz" | "onEditLab"
+> {
   courseId: string;
   lessonId: string;
 }
@@ -14,7 +20,11 @@ export interface NotesEditorProps {
  * pastes a whole Notion page, then saves and publishes them for learners.
  * Loaded on its own (Tiptap is only in this chunk).
  */
-export default function NotesEditor({ courseId, lessonId }: NotesEditorProps) {
+export default function NotesEditor({
+  courseId,
+  lessonId,
+  ...arrangement
+}: NotesEditorProps) {
   const draft = useLessonNoteDraft(courseId, lessonId);
   // A new sitting after "Reload the notes": the editor starts again from
   // what is saved now.
@@ -46,6 +56,7 @@ export default function NotesEditor({ courseId, lessonId }: NotesEditorProps) {
       courseId={courseId}
       lessonId={lessonId}
       initial={draft.data}
+      {...arrangement}
       onReload={() => {
         void draft.refetch().then(() => setSitting((value) => value + 1));
       }}

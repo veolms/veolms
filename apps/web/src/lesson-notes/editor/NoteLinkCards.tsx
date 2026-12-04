@@ -17,7 +17,7 @@ const ACTION_CLASS =
   "inline-flex h-8 items-center rounded-md px-2.5 text-[0.8125rem] font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)";
 
 /** Where a block sits among the same kind in the note (0 for the first). */
-function ordinalOf(
+export function ordinalOf(
   editor: Editor | undefined,
   getPos: (() => number | undefined) | undefined,
   nodeName: string,
@@ -33,7 +33,7 @@ function ordinalOf(
 }
 
 /** The server's answer for this block: the one at its place, else by id. */
-function entryFor<T extends { problem: unknown }>(
+export function entryFor<T extends { problem: unknown }>(
   entries: T[] | undefined,
   idOf: (entry: T) => string,
   id: string,

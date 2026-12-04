@@ -10,6 +10,7 @@ import { Button } from "../../components/Button";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
 import { useNoteLinkOptions } from "../../services/lesson-notes";
 import { useNoteLinkContext } from "./NoteLinkContext";
+import { relinkBlock } from "./settings/commands";
 import { NOTE_LAB_KIND_WORDS } from "./noteLinkProblems";
 import { useOpenPractice } from "./OpenPracticeContext";
 import { NotesToolButton } from "./NotesToolButton";
@@ -113,6 +114,7 @@ function PickerDialog({
   lessonId,
   linkedIds,
   atLimit,
+  replaceAt,
   onClose,
 }: {
   editor: Editor;
@@ -121,6 +123,8 @@ function PickerDialog({
   lessonId: string;
   linkedIds: string[];
   atLimit: boolean;
+  /** The quiz or lab block to point at the one picked, instead of adding one. */
+  replaceAt?: number;
   onClose: () => void;
 }) {
   const openPractice = useOpenPractice();
@@ -137,6 +141,15 @@ function PickerDialog({
   }, [refetch]);
 
   const add = (id: string) => {
+    if (replaceAt !== undefined) {
+      relinkBlock(
+        editor,
+        replaceAt,
+        kind === "quiz" ? { quizId: id } : { assignmentId: id },
+      );
+      onClose();
+      return;
+    }
     const spot = linkBlockSpot(editor);
     if (!spot) {
       setProblem(NOT_HERE);
@@ -230,7 +243,13 @@ function PickerDialog({
           <Dialog.Popup className="pointer-events-auto relative flex max-h-[85vh] w-full max-w-[480px] flex-col gap-3 overflow-y-auto rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] max-[480px]:p-5">
             <div className="flex items-start justify-between gap-3">
               <Dialog.Title className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)">
-                {kind === "quiz" ? "Add a quiz" : "Add a lab"}
+                {replaceAt !== undefined
+                  ? kind === "quiz"
+                    ? "Change quiz"
+                    : "Change lab"
+                  : kind === "quiz"
+                    ? "Add a quiz"
+                    : "Add a lab"}
               </Dialog.Title>
               <Dialog.Close
                 aria-label="Close"
@@ -311,5 +330,40 @@ export function NoteLinkTools({
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * The picker on its own, to point the chosen quiz or lab block (at
+ * `replaceAt`) at another quiz or lab of the lesson: the settings panel's
+ * Change quiz and Change lab.
+ */
+export function NoteLinkChangePicker({
+  editor,
+  kind,
+  courseId,
+  lessonId,
+  replaceAt,
+  onClose,
+}: {
+  editor: Editor;
+  kind: "quiz" | "lab";
+  courseId: string;
+  lessonId: string;
+  replaceAt: number;
+  onClose: () => void;
+}) {
+  const refs = useNoteLinkContext()?.refs ?? { quizIds: [], assignmentIds: [] };
+  return (
+    <PickerDialog
+      editor={editor}
+      kind={kind}
+      courseId={courseId}
+      lessonId={lessonId}
+      linkedIds={kind === "quiz" ? refs.quizIds : refs.assignmentIds}
+      atLimit={false}
+      replaceAt={replaceAt}
+      onClose={onClose}
+    />
   );
 }

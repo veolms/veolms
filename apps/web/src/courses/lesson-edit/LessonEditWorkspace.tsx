@@ -248,7 +248,11 @@ export function LessonEditWorkspace({
       <OpenPracticeProvider
         value={isAvailable("practice") ? () => selectPart("practice") : null}
       >
-        <NotesEditorLazy courseId={course.id} lessonId={lesson.id} />
+        <NotesEditorLazy
+          courseId={course.id}
+          lessonId={lesson.id}
+          layout="page"
+        />
       </OpenPracticeProvider>
     ),
     quiz: () => (

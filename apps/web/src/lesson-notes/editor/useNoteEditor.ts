@@ -135,6 +135,11 @@ export interface UseNoteEditorOptions {
   uploadPicture?: typeof uploadNotePicture;
   /** Ctrl/Cmd + Enter in the editor. */
   onModEnter?: () => void;
+  /**
+   * Room kept above the cursor when the editor scrolls to it, in px: for a
+   * bar that stays on top of the note while it scrolls.
+   */
+  scrollMarginTop?: number;
 }
 
 export interface NoteEditorState {
@@ -159,7 +164,14 @@ export interface NoteEditorState {
  * headings a table of contents lists.
  */
 export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
-  const { placeholder, ariaLabel, initialDoc, className, linkBlocks } = options;
+  const {
+    placeholder,
+    ariaLabel,
+    initialDoc,
+    className,
+    linkBlocks,
+    scrollMarginTop,
+  } = options;
   const [message, setMessage] = useState<string | null>(null);
   const [importing, setImporting] = useState<{
     finished: number;
@@ -196,6 +208,22 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
     content: initialDoc ? fromDoc(initialDoc) : undefined,
     immediatelyRender: false,
     editorProps: {
+      ...(scrollMarginTop
+        ? {
+            scrollMargin: {
+              top: scrollMarginTop,
+              bottom: 5,
+              left: 5,
+              right: 5,
+            },
+            scrollThreshold: {
+              top: scrollMarginTop,
+              bottom: 0,
+              left: 0,
+              right: 0,
+            },
+          }
+        : {}),
       attributes: {
         class: [NOTE_ROOT_CLASS, PLACEHOLDER_CLASS, className]
           .filter(Boolean)
