@@ -1,6 +1,7 @@
+import type { LessonPartKind } from "../../components/lesson-editor/partIdentity";
+
 /** The parts of a lesson the Edit lesson page shows, one at a time. */
-export type LessonEditPart =
-  "content" | "description" | "resources" | "notes" | "quiz" | "practice";
+export type LessonEditPart = LessonPartKind;
 
 export interface LessonEditPartInfo {
   id: LessonEditPart;

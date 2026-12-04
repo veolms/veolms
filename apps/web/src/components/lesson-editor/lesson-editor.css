@@ -1,0 +1,110 @@
+/* The lesson editor's kit (Edit lesson page): part colours, chip colours,
+   and the three width motions (the rail, the right panel, the inner lists).
+
+   Plain CSS because Tailwind cannot reasonably express it: the colours are
+   theme tokens that change with :root[data-theme], read by several
+   components, and the three grid motions share one curve, their durations
+   and one reduced-motion off-switch, which belong in one place so the
+   later parts (Notes, Quiz, Practice, Content) move the same way. Every
+   other style of the kit is Tailwind in its component.
+
+   Part colours are solid and appear only on a part's tile (in the rail and
+   in its part header), never as text and never translucent. Contrast, dark
+   (ocean): each tile at least 5.5:1 against the work area (#1e242d), the
+   glyph (#0d1219) at least 6.7:1 on its tile. Light (ocean): each tile at
+   least 3.6:1 against --canvas, --header, --main-surface and --selected,
+   the white glyph at least 4.5:1 on its tile. */
+
+:root {
+  --part-content: #6fa6dc;
+  --part-description: #9babc2;
+  --part-resources: #4fb5a5;
+  --part-notes: #dfb04e;
+  --part-quiz: #a48ce6;
+  --part-practice: #62bd82;
+  --part-glyph: #0d1219;
+
+  /* Status words: a dot (or a ring) beside the word. */
+  --status-live: #4ade80;
+  --status-changes: #f6bd5c;
+  --status-draft: var(--muted);
+
+  /* Solid pills, dark text in both themes (7.9:1 or more). */
+  --pill-ink: #0d1219;
+  --pill-easy: #62bd82;
+  --pill-medium: #dfb04e;
+  --pill-hard: #ef8b9b;
+  --pill-kind: #b4c2d6;
+
+  --lesson-editor-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-theme="light"] {
+  --part-content: #2f78c0;
+  --part-description: #5f779b;
+  --part-resources: #368175;
+  --part-notes: #976f1b;
+  --part-quiz: #8160dc;
+  --part-practice: #388452;
+  --part-glyph: #ffffff;
+
+  --status-live: #15803d;
+  --status-changes: #b45309;
+}
+
+/* The page: the rail (232px, or 64px on icons) and the work. From 1024px;
+   below that the rail is the parts menu in the top bar. */
+.lesson-editor-rail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) {
+  .lesson-editor-rail-grid {
+    grid-template-columns: 232px minmax(0, 1fr);
+    transition: grid-template-columns 240ms var(--lesson-editor-ease);
+  }
+
+  .lesson-editor-rail-grid[data-rail="icons"] {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+}
+
+/* A part: its work and its right panel (340px or 320px open, 0 closed). */
+.lesson-editor-panel-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--lesson-editor-panel-w, 0px);
+  transition: grid-template-columns 280ms var(--lesson-editor-ease);
+}
+
+.lesson-editor-panel-content {
+  transition: opacity 160ms linear;
+}
+
+.lesson-editor-panel-content[data-open="false"] {
+  opacity: 0;
+}
+
+/* A part's inner list (quizzes, labs): 260px, a 60px strip, or 0. */
+.lesson-editor-list-grid {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  transition: grid-template-columns 240ms var(--lesson-editor-ease);
+}
+
+.lesson-editor-list-grid[data-list-state="strip"] {
+  grid-template-columns: 60px minmax(0, 1fr);
+}
+
+.lesson-editor-list-grid[data-list-state="closed"] {
+  grid-template-columns: 0px minmax(0, 1fr);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lesson-editor-rail-grid,
+  .lesson-editor-panel-grid,
+  .lesson-editor-panel-content,
+  .lesson-editor-list-grid {
+    transition: none;
+  }
+}

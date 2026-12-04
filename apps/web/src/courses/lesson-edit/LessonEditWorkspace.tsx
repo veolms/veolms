@@ -8,13 +8,16 @@ import {
   type ReactNode,
 } from "react";
 import { useSearchParams } from "react-router";
-import type {
-  Course,
-  CourseLesson,
-  CourseSection,
-  Permission,
-} from "@veolms/contracts";
+import type { Course, CourseLesson, Permission } from "@veolms/contracts";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
+import { StatusWord } from "../../components/lesson-editor/chips";
+import { PartFrame } from "../../components/lesson-editor/PartFrame";
+import { PartHeader } from "../../components/lesson-editor/PartHeader";
+import {
+  LESSON_EDIT_STORAGE,
+  useStoredLayoutState,
+  type RailState,
+} from "../../components/lesson-editor/useStoredLayoutState";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
 import { getCoursePlayerPath } from "../../learning/coursePlayerNavigation";
 import {
@@ -72,9 +75,10 @@ const PART_FALLBACK = (
 // Forms in the work area: about 960 px at most, on the left.
 const FORM_WIDTH = "w-full max-w-[960px]";
 
+const RAIL_STATES: readonly RailState[] = ["open", "icons"];
+
 export interface LessonEditWorkspaceProps {
   course: Course;
-  section: CourseSection;
   lesson: CourseLesson;
   courseWideNumber: number;
   curriculumHref: string;
@@ -82,13 +86,13 @@ export interface LessonEditWorkspaceProps {
 }
 
 /**
- * The Edit lesson page once the lesson is loaded: the top bar, the list of
- * parts, and the chosen part filling the rest. A part stays mounted once
+ * The Edit lesson page once the lesson is loaded: the top bar, the rail of
+ * parts (open, or shrunk to icons and remembered), and the chosen part
+ * filling the rest, framed with its header. A part stays mounted once
  * opened, so moving between parts never loses what is being written.
  */
 export function LessonEditWorkspace({
   course,
-  section,
   lesson,
   courseWideNumber,
   curriculumHref,
@@ -129,9 +133,16 @@ export function LessonEditWorkspace({
     if (reloading) window.location.reload();
   }, [reloading]);
 
-  const badges = useLessonPartBadges({
+  const [rail, setRail] = useStoredLayoutState(
+    LESSON_EDIT_STORAGE.rail,
+    RAIL_STATES,
+    "open",
+  );
+
+  const { badges, facts } = useLessonPartBadges({
     courseId: course.id,
     lesson,
+    contentType: fields.contentType,
     readingBody: fields.readingBody,
     description: fields.description,
     opensQuizzes,
@@ -290,8 +301,6 @@ export function LessonEditWorkspace({
   return (
     <>
       <LessonEditTopBar
-        courseTitle={course.title}
-        sectionTitle={section.title}
         curriculumHref={curriculumHref}
         // The notes may be in a part not on screen, where their own "leave
         // without saving?" question would not be seen: asked here instead.
@@ -308,7 +317,6 @@ export function LessonEditWorkspace({
         onTitleChange={(title) => update({ title })}
         titleUnsaved={dirtyParts.title}
         isPublished={saved.isPublished}
-        isPreview={saved.isPreview}
         previewHref={getCoursePlayerPath(course.slug, courseWideNumber)}
         dirty={lessonFields.dirty}
         isSaving={busy}
@@ -327,23 +335,45 @@ export function LessonEditWorkspace({
         onRestoreDraft={lessonFields.restoreDraft}
         onDiscardDraft={lessonFields.discardDraft}
       />
-      <div className="flex min-h-0 flex-1">
-        <LessonEditSideList {...sideList} />
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          {available
+      <div className="lesson-editor-rail-grid min-h-0 flex-1" data-rail={rail}>
+        <LessonEditSideList {...sideList} mode={rail} onModeChange={setRail} />
+        <div className="min-h-0 min-w-0">
+          {parts
             .filter((part) => opened.has(part.id))
             .map((part) => (
               <section
                 key={part.id}
                 hidden={part.id !== active}
                 aria-label={part.label}
-                className="flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8"
+                className="h-full"
               >
-                <h2 className="sr-only">{part.label}</h2>
-                {partViews[part.id]()}
+                <PartFrame
+                  header={
+                    <PartHeader
+                      part={part.id}
+                      title={part.label}
+                      facts={
+                        <>
+                          {facts[part.id] ? (
+                            <span>{facts[part.id]}</span>
+                          ) : null}
+                          {part.unsaved ? (
+                            <StatusWord tone="changes">
+                              Unsaved changes
+                            </StatusWord>
+                          ) : null}
+                        </>
+                      }
+                    />
+                  }
+                >
+                  <div className="flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8">
+                    {partViews[part.id]()}
+                  </div>
+                </PartFrame>
               </section>
             ))}
-        </main>
+        </div>
       </div>
       {notice ? (
         <ToastNotification message={notice} onDismiss={() => setNotice(null)} />

@@ -7,6 +7,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../components/ui/popover";
+import { PartTile } from "../../components/lesson-editor/PartTile";
+import { LESSON_EDITOR_HAIRLINE } from "../../components/lesson-editor/partIdentity";
+import type { RailState } from "../../components/lesson-editor/useStoredLayoutState";
+import { SidebarToggleIcon } from "../../shell/SidebarToggleIcon";
 import {
   LESSON_EDIT_GROUP_LABELS,
   type LessonEditPart,
@@ -26,14 +30,20 @@ interface PartListProps {
   onSelect: (part: LessonEditPart) => void;
 }
 
-/** The unsaved dot: appears and goes with a short fade. */
-export function UnsavedDot({ show }: { show: boolean }) {
+/** The unsaved dot (amber): appears and goes with a short fade. */
+export function UnsavedDot({
+  show,
+  className = "",
+}: {
+  show: boolean;
+  className?: string;
+}) {
   return (
     <AnimatePresence initial={false}>
       {show ? (
         <motion.span
           key="unsaved"
-          className="h-2 w-2 shrink-0 rounded-full bg-(--accent)"
+          className={`h-1.75 w-1.75 shrink-0 rounded-full bg-(--status-changes) ${className}`}
           title="Not saved"
           initial={{ opacity: 0, scale: 0.5 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -48,12 +58,20 @@ export function UnsavedDot({ show }: { show: boolean }) {
 }
 
 /**
- * The parts, in their two groups. Drawn by the side list and the menu.
+ * The parts, in their two groups. Drawn by the rail and the menu.
  * One stop in the Tab order; the arrow keys, Home and End move along it,
- * Enter opens the part.
+ * Enter opens the part. On icons only, the names and counts stay for
+ * screen readers (each part's name still starts with its label) and show
+ * as a tooltip.
  */
-function PartList({ parts, active, onSelect }: PartListProps) {
+function PartList({
+  parts,
+  active,
+  onSelect,
+  mode = "open",
+}: PartListProps & { mode?: RailState }) {
   const indicatorId = useId();
+  const iconsOnly = mode === "icons";
   const groups = (["lesson", "learn"] as const)
     .map((group) => ({
       group,
@@ -81,12 +99,18 @@ function PartList({ parts, active, onSelect }: PartListProps) {
   };
 
   return (
-    <div className="flex flex-col gap-4" onKeyDown={moveFocus}>
+    <div className="flex flex-col" onKeyDown={moveFocus}>
       {groups.map(({ group, items }) => (
         <div key={group} className="flex flex-col gap-0.5">
-          <p className="m-0 px-3 pb-1 text-xs font-medium text-(--muted)">
-            {LESSON_EDIT_GROUP_LABELS[group]}
-          </p>
+          {group === "learn" ? (
+            iconsOnly ? (
+              <div className="h-3.5" aria-hidden="true" />
+            ) : (
+              <p className="m-0 h-8.5 truncate px-2 pt-3 pb-1 text-[0.78rem] font-semibold whitespace-nowrap text-(--muted)">
+                {LESSON_EDIT_GROUP_LABELS[group]}
+              </p>
+            )
+          ) : null}
           {items.map((part) => {
             const selected = part.id === active;
             return (
@@ -99,19 +123,20 @@ function PartList({ parts, active, onSelect }: PartListProps) {
                 type="button"
                 tabIndex={part.id === tabStop ? 0 : -1}
                 aria-current={selected ? "page" : undefined}
+                title={iconsOnly ? part.label : undefined}
                 onFocus={() => setFocused(part.id)}
                 onClick={() => onSelect(part.id)}
-                className={`relative flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
+                className={`relative flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 text-left text-sm font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
                   selected
-                    ? "font-semibold text-(--text)"
-                    : "font-medium text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
+                    ? "text-(--text)"
+                    : "text-(--text-secondary) hover:bg-(--track) hover:text-(--text)"
                 }`}
               >
                 {selected ? (
                   <motion.span
                     layoutId={indicatorId}
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-lg bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]"
+                    className="absolute inset-0 rounded-xl bg-(--selected)"
                     transition={{
                       type: "spring",
                       bounce: 0,
@@ -119,13 +144,41 @@ function PartList({ parts, active, onSelect }: PartListProps) {
                     }}
                   />
                 ) : null}
-                <span className="relative min-w-0 flex-1 truncate">
+                <span className="relative flex">
+                  <PartTile part={part.id} size="sm" />
+                </span>
+                <span
+                  className={
+                    iconsOnly ? "sr-only" : "relative min-w-0 flex-1 truncate"
+                  }
+                >
                   {part.label}
                 </span>
-                <span className="relative flex shrink-0 items-center gap-2">
-                  <UnsavedDot show={Boolean(part.unsaved)} />
+                <span
+                  className={
+                    iconsOnly
+                      ? "absolute top-2 left-7.5 flex"
+                      : "relative flex shrink-0 items-center gap-2"
+                  }
+                >
+                  <UnsavedDot
+                    show={Boolean(part.unsaved)}
+                    className={
+                      iconsOnly
+                        ? selected
+                          ? "shadow-[0_0_0_2px_var(--selected)]"
+                          : "shadow-[0_0_0_2px_var(--header)]"
+                        : ""
+                    }
+                  />
                   {part.badge ? (
-                    <span className="text-xs font-normal text-(--muted)">
+                    <span
+                      className={
+                        iconsOnly
+                          ? "sr-only"
+                          : "text-[0.78rem] font-medium text-(--muted)"
+                      }
+                    >
                       {part.badge}
                     </span>
                   ) : null}
@@ -141,15 +194,47 @@ function PartList({ parts, active, onSelect }: PartListProps) {
 
 /**
  * The page's list of parts, like an editor's file list: on the left from
- * 1024 px, and a menu button in the top bar below that.
+ * 1024 px (232 px, or 64 px on icons only, remembered), and a menu button
+ * in the top bar below that.
  */
-export function LessonEditSideList(props: PartListProps) {
+export function LessonEditSideList({
+  mode,
+  onModeChange,
+  ...props
+}: PartListProps & {
+  mode: RailState;
+  onModeChange: (next: RailState) => void;
+}) {
+  const open = mode === "open";
+  const toggleLabel = open
+    ? "Shrink lesson parts to icons"
+    : "Show lesson part names";
   return (
     <nav
       aria-label="Lesson parts"
-      className="hidden w-56 shrink-0 overflow-y-auto border-r border-(--border) bg-(--surface) px-2 py-4 lg:block"
+      className={`hidden min-w-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-r bg-(--header) p-2.5 lg:flex ${LESSON_EDITOR_HAIRLINE}`}
     >
-      <PartList {...props} />
+      <div className="mb-1.5 flex h-9 shrink-0 items-center gap-2">
+        <button
+          type="button"
+          aria-label={toggleLabel}
+          title={toggleLabel}
+          aria-expanded={open}
+          onClick={() => onModeChange(open ? "icons" : "open")}
+          className="inline-grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg hover:[--sidebar-toggle-surface:var(--sidebar-toggle-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+        >
+          <SidebarToggleIcon
+            direction={open ? "left" : "right"}
+            className="block h-5 w-5"
+          />
+        </button>
+        {open ? (
+          <span className="truncate text-[0.8125rem] font-semibold whitespace-nowrap text-(--muted)">
+            Lesson parts
+          </span>
+        ) : null}
+      </div>
+      <PartList {...props} mode={mode} />
     </nav>
   );
 }

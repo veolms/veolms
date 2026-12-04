@@ -137,7 +137,6 @@ export function LessonEditPage() {
         <LessonEditWorkspace
           key={lessonId}
           course={editor.data.course}
-          section={located.section}
           lesson={located.lesson}
           courseWideNumber={located.courseWideNumber}
           curriculumHref={curriculumHref}
