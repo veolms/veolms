@@ -564,29 +564,29 @@ export function createAuthoringService(options: CodingServiceOptions) {
     const course = await requireCourse(assignment.course_id);
     await assertCanManageCourse(database, actor, course, "coding.manage");
     if (assignment.lesson_id === null) throw CodingErrors.assignmentNotFound();
-    if (
-      payload.noteOnly &&
-      !assignment.note_only &&
-      (await repo.countSubmissions(database, assignmentId)) > 0
-    ) {
+    const changed = await repo.updateAssignmentPlacement(
+      database,
+      assignmentId,
+      payload.noteOnly,
+      new Date(),
+    );
+    // Already note-only stays so, even with submissions.
+    if (!changed && !(payload.noteOnly && assignment.note_only)) {
       throw new AppError(
         409,
         "NOTE_ONLY_HAS_SUBMISSIONS",
         "Learners have already submitted this lab, so it cannot move to the notes only.",
       );
     }
-    await repo.updateAssignmentPlacement(database, assignmentId, {
-      note_only: payload.noteOnly,
-      required: false,
-      updated_at: new Date(),
-    });
-    const updated = await repo.findAssignmentRow(database, assignmentId);
-    return presentAssignment({
-      ...updated!,
-      version_number:
-        (await repo.findAssignment(database, assignmentId))?.version_number ??
-        null,
-    });
+    const live = await repo.findAssignment(database, assignmentId);
+    return presentAssignment(
+      live ?? {
+        ...assignment,
+        note_only: payload.noteOnly,
+        required: false,
+        version_number: null,
+      },
+    );
   }
 
   async function requireManagedLesson(

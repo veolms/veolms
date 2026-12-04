@@ -180,6 +180,7 @@ interface PracticeStats {
   solved: { easy: number };
   available: { easy: number };
   submissions: number;
+  recent: { assignmentId: string }[];
   streak: { current: number };
   calendar: { date: string; submissions: number }[];
 }
@@ -314,6 +315,7 @@ await describe("note-only labs", async () => {
     assert.equal(after.submissions, 1);
     assert.equal(after.streak.current, 1);
     assert.equal(after.calendar.length, 1);
+    assert.deepEqual(after.recent, [], "Progress recent leaves it out");
     assert.deepEqual(await listedFor(), { lesson: [], course: [] });
 
     // Staff turn it into a normal lab: learners now list it, not required.
@@ -334,6 +336,10 @@ await describe("note-only labs", async () => {
     const counted = await statsFor();
     assert.equal(counted.available.easy, 1);
     assert.equal(counted.solved.easy, 1);
+    assert.deepEqual(
+      counted.recent.map((row) => row.assignmentId),
+      [assignmentId],
+    );
 
     // Back to note-only is refused: someone has submitted it.
     failsWith(

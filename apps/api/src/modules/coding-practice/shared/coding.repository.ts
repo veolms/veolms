@@ -345,17 +345,39 @@ export async function countSubmissions(
   return row?.count ?? 0;
 }
 
-/** Moves one assignment between the lesson's lab list and its notes only. */
+/**
+ * Moves one assignment between the lesson's lab list and its notes only, and
+ * makes it not required. Turning note-only on happens only while nobody has
+ * submitted it, checked in the same statement so a submit cannot slip in
+ * between. Returns whether a row changed.
+ */
 export async function updateAssignmentPlacement(
   database: DatabaseExecutor,
   id: string,
-  values: Updateable<CodingAssignmentTable>,
+  noteOnly: boolean,
+  now: Date,
 ) {
-  await database
+  const result = await database
     .updateTable("coding_assignments")
-    .set(values)
+    .set({ note_only: noteOnly, required: false, updated_at: now })
     .where("id", "=", id)
-    .execute();
+    .$if(noteOnly, (query) =>
+      query.where(({ not, exists, selectFrom }) =>
+        not(
+          exists(
+            selectFrom("coding_submissions")
+              .select("coding_submissions.id")
+              .whereRef(
+                "coding_submissions.assignment_id",
+                "=",
+                "coding_assignments.id",
+              ),
+          ),
+        ),
+      ),
+    )
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0;
 }
 
 /** The draft and published note of every lesson of a course that has notes. */
