@@ -23,7 +23,7 @@ export const LESSON_EDIT_GROUP_LABELS: Record<
   string
 > = {
   lesson: "Lesson",
-  learn: "Learn & practise",
+  learn: "Learn and practise",
 };
 
 export function isLessonEditPart(

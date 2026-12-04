@@ -4,7 +4,7 @@ import { getLessonEditPath } from "../courseEditorRouting";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const LINK_CLASSES =
-  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-2.5 text-[0.78rem] font-semibold text-(--text) no-underline transition-colors";
+  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-2.5 text-[0.78rem] font-semibold text-(--text) no-underline transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)";
 
 export interface EditLessonLinkProps {
   courseId: string | null | undefined;
@@ -33,15 +33,19 @@ export function EditLessonLink({
   );
   if (!saved || !courseId) {
     return (
-      <a
+      // Not an <a>: one without an address cannot take focus, and the
+      // reason in its title must be reachable from the keyboard.
+      <span
         role="link"
         aria-disabled="true"
+        tabIndex={0}
         title="Save the lesson first"
         className={`${LINK_CLASSES} cursor-not-allowed opacity-45`}
         onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
       >
         {content}
-      </a>
+      </span>
     );
   }
   return (
@@ -49,7 +53,7 @@ export function EditLessonLink({
       href={getLessonEditPath(courseId, lessonId)}
       target="_blank"
       rel="noopener noreferrer"
-      className={`${LINK_CLASSES} bg-[color-mix(in_srgb,var(--text)_6%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)`}
+      className={`${LINK_CLASSES} bg-[color-mix(in_srgb,var(--text)_6%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)]`}
       // The row toggles its editor on a click: opening the page must not.
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}

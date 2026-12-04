@@ -100,6 +100,11 @@ export interface LessonStudioEditorProps {
   resourcesSection?: ReactNode;
   /** "Edit lesson": the lesson on its own page (in the header). */
   editLessonLink?: ReactNode;
+  /**
+   * Title, visibility and Free Preview changed here and not saved yet, so
+   * the lesson counts as changed and keeps the version it started from.
+   */
+  onFieldsChange?: (patch: LessonEditorFieldsPatch) => void;
   hideHeader?: boolean;
   playbackSuspended?: boolean;
   /** Title and Free Preview: lesson.details.update. */
@@ -123,6 +128,12 @@ export interface LessonStudioEditorProps {
   documentPreview?: ReactNode;
   /** The address of a type's file, for its preview. */
   loadFileLink?: (contentType: StudioLessonContentType) => Promise<string>;
+}
+
+export interface LessonEditorFieldsPatch {
+  title?: string;
+  isPublished?: boolean;
+  isPreview?: boolean;
 }
 
 /**
@@ -178,6 +189,7 @@ export const LessonStudioEditor = forwardRef<
     notesSection,
     resourcesSection,
     editLessonLink,
+    onFieldsChange,
     hideHeader = false,
     playbackSuspended = false,
     canEditDetails = true,
@@ -220,6 +232,7 @@ export const LessonStudioEditor = forwardRef<
 
   const resourceFileInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const titleBeforeEditRef = useRef(initialTitle);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Sync state if props change from external updates (a save, or the
@@ -250,13 +263,22 @@ export const LessonStudioEditor = forwardRef<
     onContentTypeChange?.(type);
   };
 
-  const handleDraftChange = (patch: Partial<LessonContentDraft>) => {
+  const changeFields = (patch: LessonEditorFieldsPatch) => {
     if (patch.title !== undefined) setTitle(patch.title);
+    if (patch.isPublished !== undefined) setIsPublished(patch.isPublished);
+    if (patch.isPreview !== undefined) setIsPreview(patch.isPreview);
+    onFieldsChange?.(patch);
+  };
+
+  const handleDraftChange = (patch: Partial<LessonContentDraft>) => {
     if (patch.contentType !== undefined) {
       handleContentTypeChange(patch.contentType);
     }
-    if (patch.isPublished !== undefined) setIsPublished(patch.isPublished);
-    if (patch.isPreview !== undefined) setIsPreview(patch.isPreview);
+    const fields: LessonEditorFieldsPatch = {};
+    if (patch.title !== undefined) fields.title = patch.title;
+    if (patch.isPublished !== undefined) fields.isPublished = patch.isPublished;
+    if (patch.isPreview !== undefined) fields.isPreview = patch.isPreview;
+    if (Object.keys(fields).length > 0) changeFields(fields);
   };
 
   const handleSave = useCallback(() => {
@@ -498,12 +520,12 @@ export const LessonStudioEditor = forwardRef<
                     type="text"
                     value={title}
                     autoFocus
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => changeFields({ title: e.target.value })}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         setIsEditingTitle(false);
                       } else if (e.key === "Escape") {
-                        setTitle(initialTitle);
+                        changeFields({ title: titleBeforeEditRef.current });
                         setIsEditingTitle(false);
                       }
                     }}
@@ -520,7 +542,12 @@ export const LessonStudioEditor = forwardRef<
               ) : (
                 <div
                   onClick={
-                    canEditDetails ? () => setIsEditingTitle(true) : undefined
+                    canEditDetails
+                      ? () => {
+                          titleBeforeEditRef.current = title;
+                          setIsEditingTitle(true);
+                        }
+                      : undefined
                   }
                   className={`group flex min-w-0 flex-1 items-center gap-2 ${canEditDetails ? "cursor-pointer" : ""}`}
                 >

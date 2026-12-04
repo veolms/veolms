@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { MotionConfig } from "motion/react";
 import { Link, useParams } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import type { CourseSection } from "@veolms/contracts";
@@ -94,7 +95,7 @@ export function LessonEditPage() {
         <LoadingSpinnerIcon size={26} />
       </div>
     );
-  } else if (editor.isError || !editor.data) {
+  } else if (!editor.data) {
     const error = getApiError(editor.error);
     body = (
       <Message backHref="/courses">
@@ -112,16 +113,37 @@ export function LessonEditPage() {
       </Message>
     );
   } else {
+    // A failed refresh keeps the lesson open: the editors and what is
+    // typed in them stay.
     body = (
-      <LessonEditWorkspace
-        key={lessonId}
-        course={editor.data.course}
-        section={located.section}
-        lesson={located.lesson}
-        courseWideNumber={located.courseWideNumber}
-        curriculumHref={curriculumHref}
-        onRefetch={() => void editor.refetch()}
-      />
+      <>
+        {editor.isError ? (
+          <div
+            role="status"
+            className="flex shrink-0 items-center gap-3 border-b border-(--border) bg-(--surface) px-4 py-2 text-sm text-(--text-secondary)"
+          >
+            <p className="m-0 flex-1">
+              The lesson could not be refreshed. Your changes are still here.
+            </p>
+            <button
+              type="button"
+              onClick={() => void editor.refetch()}
+              className="h-8 cursor-pointer rounded-md bg-(--surface-strong) px-3 text-sm font-semibold text-(--text) transition-colors hover:bg-(--hover) motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+            >
+              Try again
+            </button>
+          </div>
+        ) : null}
+        <LessonEditWorkspace
+          key={lessonId}
+          course={editor.data.course}
+          section={located.section}
+          lesson={located.lesson}
+          courseWideNumber={located.courseWideNumber}
+          curriculumHref={curriculumHref}
+          onRefetch={() => void editor.refetch()}
+        />
+      </>
     );
   }
 
@@ -129,9 +151,11 @@ export function LessonEditPage() {
   // Above the shell (z-45/46) and under every dialog (z-50 and up), so the
   // quiz builder's and the notes' dialogs still open over the page.
   return createPortal(
-    <div className="fixed inset-0 z-48 flex flex-col bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
-      {body}
-    </div>,
+    <MotionConfig reducedMotion="user">
+      <div className="fixed inset-0 z-48 flex flex-col bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
+        {body}
+      </div>
+    </MotionConfig>,
     document.body,
   );
 }

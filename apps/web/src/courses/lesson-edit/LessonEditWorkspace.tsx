@@ -31,7 +31,11 @@ import {
   hasUnsavedLessonNotes,
   subscribeToUnsavedLessonNotes,
 } from "../../store/unsavedLessonNotes";
-import { ToastNotification } from "../../ToastNotification";
+import {
+  ToastNotification,
+  type ToastNotice,
+  type ToastType,
+} from "../../ToastNotification";
 import { toLessonResourceItem } from "../lesson-resources/LessonResourceManager";
 import { LessonEditContentPart } from "./LessonEditContentPart";
 import { LessonEditNotices } from "./LessonEditNotices";
@@ -64,6 +68,9 @@ const PART_FALLBACK = (
     aria-hidden="true"
   />
 );
+
+// Forms in the work area: about 960 px at most, on the left.
+const FORM_WIDTH = "w-full max-w-[960px]";
 
 export interface LessonEditWorkspaceProps {
   course: Course;
@@ -109,7 +116,9 @@ export function LessonEditWorkspace({
     () => hasUnsavedLessonNotes([lesson.id]),
     () => false,
   );
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ToastNotice | null>(null);
+  const showNotice = (message: string, type: ToastType = "info") =>
+    setNotice({ message, type });
 
   // Closing or reloading the tab asks first while lesson fields are not
   // saved (the notes editor asks for its own). Not after "Reload" on a
@@ -195,17 +204,19 @@ export function LessonEditWorkspace({
         uploadsMedia={uploadsLessonMedia}
         importsFromYoutube={importsFromYoutube}
         onProcessingComplete={onRefetch}
-        onNotice={setNotice}
+        onNotice={showNotice}
       />
     ),
     description: () => (
-      <LessonDescriptionPart
-        layout="page"
-        lessonId={lesson.id}
-        disabled={!editsLessonDetails || busy}
-        draft={{ description: fields.description }}
-        onDraftChange={update}
-      />
+      <div className={FORM_WIDTH}>
+        <LessonDescriptionPart
+          layout="page"
+          lessonId={lesson.id}
+          disabled={!editsLessonDetails || busy}
+          draft={{ description: fields.description }}
+          onDraftChange={update}
+        />
+      </div>
     ),
     resources: () => (
       <LessonResourcesPart
@@ -241,14 +252,16 @@ export function LessonEditWorkspace({
       </OpenPracticeProvider>
     ),
     quiz: () => (
-      <Suspense fallback={PART_FALLBACK}>
-        <QuizAuthoringPanel
-          courseId={course.id}
-          lessonId={lesson.id}
-          lessonTitle={saved.title}
-          onQuizDeleted={() => {}}
-        />
-      </Suspense>
+      <div className={FORM_WIDTH}>
+        <Suspense fallback={PART_FALLBACK}>
+          <QuizAuthoringPanel
+            courseId={course.id}
+            lessonId={lesson.id}
+            lessonTitle={saved.title}
+            onQuizDeleted={() => {}}
+          />
+        </Suspense>
+      </div>
     ),
     practice: () => (
       <LessonPracticePanelLazy
@@ -275,7 +288,13 @@ export function LessonEditWorkspace({
         curriculumHref={curriculumHref}
         // The notes may be in a part not on screen, where their own "leave
         // without saving?" question would not be seen: asked here instead.
-        confirmLeave={() => confirmLeavingLessonNotes([lesson.id])}
+        confirmLeave={() =>
+          confirmLeavingLessonNotes([lesson.id]) &&
+          (!lessonFields.dirty ||
+            window.confirm(
+              "The lesson's changes are not saved. They stay in this browser and come back when you open the lesson here again. Leave?",
+            ))
+        }
         title={fields.title}
         savedTitle={saved.title}
         canEditTitle={editsLessonDetails}
@@ -288,7 +307,7 @@ export function LessonEditWorkspace({
         isSaving={busy}
         onSave={() =>
           void lessonFields.save().then((ok) => {
-            if (ok) setNotice("Lesson saved.");
+            if (ok) showNotice("Lesson saved.", "success");
           })
         }
         partMenu={<LessonEditPartMenu {...sideList} />}
@@ -313,20 +332,14 @@ export function LessonEditWorkspace({
                 aria-label={part.label}
                 className="flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8"
               >
-                <h2 className="m-0 text-lg font-bold text-(--text)">
-                  {part.label}
-                </h2>
+                <h2 className="sr-only">{part.label}</h2>
                 {partViews[part.id]()}
               </section>
             ))}
         </main>
       </div>
       {notice ? (
-        <ToastNotification
-          message={notice}
-          type="success"
-          onDismiss={() => setNotice(null)}
-        />
+        <ToastNotification message={notice} onDismiss={() => setNotice(null)} />
       ) : null}
     </>
   );

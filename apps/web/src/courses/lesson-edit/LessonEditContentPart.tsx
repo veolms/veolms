@@ -1,3 +1,4 @@
+import type { ToastType } from "../../ToastNotification";
 import type { CourseLesson, LessonContentKind } from "@veolms/contracts";
 import { clearVideoPlaybackBootstrapCache } from "../../learning/videoPlaybackBootstrap";
 import { getApiError } from "../../lib/api-error";
@@ -45,7 +46,8 @@ export interface LessonEditContentPartProps {
   importsFromYoutube: boolean;
   /** A video finished processing: the course data is asked again. */
   onProcessingComplete: () => void;
-  onNotice: (message: string) => void;
+  /** A message for the author; a file the type does not take is a warning. */
+  onNotice: (message: string, type?: ToastType) => void;
 }
 
 /**
@@ -103,6 +105,7 @@ export function LessonEditContentPart({
       onNotice(
         getApiError(error).message ||
           `The ${kind} could not be attached to this lesson.`,
+        "error",
       );
       return false;
     }
@@ -144,13 +147,14 @@ export function LessonEditContentPart({
                   file,
                 );
                 if (await attach(mediaId)) {
-                  onNotice("File uploaded and attached.");
+                  onNotice("File uploaded and attached.", "success");
                 }
               } catch (error) {
                 onNotice(
                   error instanceof Error
                     ? error.message
                     : "Media upload failed.",
+                  "error",
                 );
               }
             }
@@ -172,6 +176,7 @@ export function LessonEditContentPart({
                 onNotice(
                   getApiError(error).message ||
                     "The file could not be removed from this lesson.",
+                  "error",
                 );
               }
             }
@@ -181,7 +186,7 @@ export function LessonEditContentPart({
         importsFromYoutube ? getYoutubeImportTarget(courseId, lesson.id) : null
       }
       onProcessingComplete={onProcessingComplete}
-      onNotice={onNotice}
+      onNotice={(message) => onNotice(message, "warning")}
       readingBody={fields.readingBody}
       onReadingChange={(readingBody) => onChange({ readingBody })}
       documentPreview={

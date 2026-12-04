@@ -5,6 +5,7 @@ import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import { UnsavedDot } from "./LessonEditSideList";
 
 const PILL =
   "inline-flex h-6 shrink-0 items-center rounded-md px-2 text-[0.72rem] font-bold";
@@ -68,7 +69,7 @@ export function LessonEditTopBar({
           onClick={(event) => {
             if (!confirmLeave()) event.preventDefault();
           }}
-          className="flex min-w-0 max-w-[40%] items-center gap-1.5 text-[0.82rem] font-medium text-(--muted) no-underline hover:text-(--text)"
+          className="flex min-w-0 max-w-[40%] items-center gap-1.5 text-[0.82rem] font-medium text-(--muted) no-underline transition-colors motion-reduce:transition-none hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
         >
           <span className="truncate">{courseTitle}</span>
           <CaretRight size={11} className="shrink-0 opacity-60" />
@@ -95,20 +96,13 @@ export function LessonEditTopBar({
         ) : (
           <h1 className="m-0 flex min-w-0 items-center gap-1.5 text-[0.95rem] font-bold text-(--text)">
             <span className="truncate">{title || "Untitled lesson"}</span>
-            {titleUnsaved ? (
-              <span
-                className="h-2 w-2 shrink-0 rounded-full bg-(--accent)"
-                title="Not saved"
-              >
-                <span className="sr-only">, not saved</span>
-              </span>
-            ) : null}
+            <UnsavedDot show={titleUnsaved} />
             {canEditTitle ? (
               <button
                 type="button"
                 aria-label="Edit lesson title"
                 onClick={() => setEditingTitle(true)}
-                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text)"
+                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
               >
                 <PencilSimple size={14} weight="bold" />
               </button>
@@ -119,7 +113,7 @@ export function LessonEditTopBar({
           className={`${PILL} ${
             isPublished
               ? "bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))"
-              : "bg-[color-mix(in_srgb,#f59e0b_14%,transparent)] text-[#f59e0b]"
+              : "bg-[color-mix(in_srgb,var(--warning,#f59e0b)_14%,transparent)] text-[color-mix(in_srgb,var(--warning,#f59e0b)_55%,var(--text))]"
           }`}
         >
           {isPublished ? "Published" : "Draft"}
@@ -138,7 +132,7 @@ export function LessonEditTopBar({
             href={previewHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-(--surface-strong) px-3 text-sm font-semibold text-(--text-secondary) no-underline hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-(--surface-strong) px-3 text-sm font-semibold text-(--text-secondary) no-underline transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
           >
             <ArrowSquareOut size={15} weight="bold" aria-hidden="true" />
             Preview as learner

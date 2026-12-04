@@ -85,6 +85,24 @@ const LessonPdfReading = lazy(() =>
 import { getYoutubeImportTarget } from "../lesson-video-upload/youtube-import-target";
 import { useCapabilities } from "../../services/authorization";
 import { useAuthStore } from "../../store/auth.store";
+import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
+
+/**
+ * The lesson card's unsaved title, visibility and Free Preview go into the
+ * curriculum, so the lesson counts as changed. An empty title is not
+ * copied: the row keeps its last title.
+ */
+function liftLessonFields(
+  patch: LessonEditorFieldsPatch,
+): Partial<CurriculumLessonItem> {
+  const updates: Partial<CurriculumLessonItem> = {};
+  if (patch.title !== undefined && patch.title.trim()) {
+    updates.title = patch.title;
+  }
+  if (patch.isPublished !== undefined) updates.isPublished = patch.isPublished;
+  if (patch.isPreview !== undefined) updates.isPreview = patch.isPreview;
+  return updates;
+}
 
 export interface CurriculumStepPanelProps {
   editingLessonTarget: { sectionId: string; lessonId: string } | null;
@@ -596,6 +614,7 @@ export function CurriculumStepPanel({
               savedContentType={activeLesson.initialState?.contentType ?? activeLesson.contentType}
               onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(activeSection.id, activeLesson.id) : undefined}
               onNotice={setToastMessage}
+              onFieldsChange={(patch) => handleUpdateLesson(activeSection.id, activeLesson.id, liftLessonFields(patch))}
               loadFileLink={currentCourseId ? (kind) => coursesService.getLessonContentLink(currentCourseId, activeLesson.id, kind).then((link) => link.url) : undefined}
               readingBody={activeLesson.readingBody ?? ""}
               onReadingChange={(readingBody) => handleUpdateLesson(activeSection.id, activeLesson.id, { readingBody })}
@@ -1813,6 +1832,7 @@ export function CurriculumStepPanel({
                                                 savedContentType={les.initialState?.contentType ?? les.contentType}
                                                 onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(sec.id, les.id) : undefined}
                                                 onNotice={setToastMessage}
+                                                onFieldsChange={(patch) => handleUpdateLesson(sec.id, les.id, liftLessonFields(patch))}
                                                 loadFileLink={currentCourseId ? (kind) => coursesService.getLessonContentLink(currentCourseId, les.id, kind).then((link) => link.url) : undefined}
                                                 readingBody={les.readingBody ?? ""}
                                                 onReadingChange={(readingBody) => handleUpdateLesson(sec.id, les.id, { readingBody })}

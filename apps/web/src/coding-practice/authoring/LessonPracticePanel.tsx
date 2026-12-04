@@ -118,11 +118,14 @@ function NewQuestionForm({
   lessonId,
   onCreated,
   onCancel,
+  noun = "question",
 }: {
   courseId: string;
   lessonId: string;
   onCreated: (exerciseId: string) => void;
   onCancel: () => void;
+  /** What the layout calls one: "question" on the card, "lab" on the page. */
+  noun?: "question" | "lab";
 }) {
   const ids = useId();
   const create = useCreateCodingExercise(courseId);
@@ -145,7 +148,7 @@ function NewQuestionForm({
         className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)"
         htmlFor={`${ids}-title`}
       >
-        Question title
+        {noun === "lab" ? "Lab title" : "Question title"}
         <input
           id={`${ids}-title`}
           autoFocus
@@ -166,7 +169,7 @@ function NewQuestionForm({
             options={
               Object.entries(KIND_LABELS) as [CodingExerciseKind, string][]
             }
-            ariaLabel="Type of question"
+            ariaLabel={`Type of ${noun}`}
           />
         </label>
         <Segmented
@@ -333,7 +336,7 @@ export function LessonPracticePanel({
             onClick={() => setCreating("blank")}
           >
             <Plus size={15} weight="bold" aria-hidden="true" />
-            Add question
+            {isPage ? "Add lab" : "Add question"}
           </Button>
         </div>
       ) : null}
@@ -346,6 +349,7 @@ export function LessonPracticePanel({
         <NewQuestionForm
           courseId={courseId}
           lessonId={lessonId}
+          noun={isPage ? "lab" : "question"}
           onCreated={(id) => {
             setCreating(null);
             setEditingId(id);
@@ -373,7 +377,7 @@ export function LessonPracticePanel({
     <span
       className="text-(--muted)"
       role="status"
-      aria-label="Loading practice questions"
+      aria-label={isPage ? "Loading labs" : "Loading practice questions"}
     >
       <LoadingSpinnerIcon size={22} />
     </span>
@@ -383,7 +387,11 @@ export function LessonPracticePanel({
     </p>
   ) : list.length === 0 && !creating ? (
     <p className="rounded-xl bg-[color-mix(in_srgb,var(--text)_3.5%,transparent)] px-4 py-6 text-center text-sm text-(--muted)">
-      No practice questions on this lecture yet.
+      {isPage
+        ? canManage
+          ? "No labs yet. Make one here or from a note."
+          : "No labs yet."
+        : "No practice questions on this lecture yet."}
     </p>
   ) : (
     <ul className="grid gap-1.5">
@@ -465,10 +473,10 @@ export function LessonPracticePanel({
         ) : (
           <p className="rounded-xl bg-[color-mix(in_srgb,var(--text)_3.5%,transparent)] px-4 py-10 text-center text-sm text-(--muted)">
             {list.length
-              ? "Choose a question to edit it here."
+              ? "Choose a lab to edit it here."
               : canManage
-                ? "Add a question to write it here."
-                : "This lecture has no practice questions yet."}
+                ? "Add a lab to write it here."
+                : "This lesson has no labs yet."}
           </p>
         )}
       </div>
