@@ -23,8 +23,10 @@ const LAB_TITLE = "Triple it";
  * Save or Publish of the notes, in the bar above them. On the Edit lesson
  * page the lesson's own button is "Save lesson".
  */
-function notesButton(page: Page, name: "Save" | "Publish") {
-  return page.getByRole("button", { name, exact: true });
+function notesButton(page: Page, name: "Save" | "Publish note") {
+  return page
+    .getByRole("complementary", { name: "This note" })
+    .getByRole("button", { name, exact: true });
 }
 
 function saveStatus(page: Page, words: string) {
@@ -139,7 +141,7 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
   // Publishing the notes now is refused, and says which quiz and why.
   await notesButton(editPage, "Save").click();
   await expect(saveStatus(editPage, "Draft saved")).toBeVisible();
-  await notesButton(editPage, "Publish").click();
+  await notesButton(editPage, "Publish note").click();
   await expect(
     editPage
       .getByRole("alert")
@@ -239,7 +241,7 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
   // ------------------------------------------------ publish the notes
   await notesButton(editPage, "Save").click();
   await expect(saveStatus(editPage, "Draft saved")).toBeVisible();
-  await notesButton(editPage, "Publish").click();
+  await notesButton(editPage, "Publish note").click();
   await expect(saveStatus(editPage, "Published")).toBeVisible();
   expect(crashes, "The Edit lesson page threw errors nobody caught").toEqual(
     [],

@@ -29,6 +29,12 @@ export interface NotesSettingsPanelProps {
   onEditLab: (assignmentId: string) => void;
   /** Opens the picker to point the chosen quiz or lab block at another one. */
   onChangeLink: (kind: "quiz" | "lab") => void;
+  /**
+   * In plain text: "auto" (the default) shows the note's outline; "never"
+   * says where the settings come from instead (the page's panel has its
+   * own Outline tab).
+   */
+  outline?: "auto" | "never";
 }
 
 /** Drawn again only when the note or the selection changes. */
@@ -109,10 +115,14 @@ function TargetSettings({
 /**
  * The settings of the block the cursor is in, and of the blocks around it
  * (innermost first), for every field the note format keeps. In plain text
- * it shows the note's outline instead. Every change is one step of the
- * editor's history.
+ * it shows the note's outline instead (or, with `outline="never"`, says
+ * where settings come from). Every change is one step of the editor's
+ * history.
  */
-export function NotesSettingsPanel(props: NotesSettingsPanelProps) {
+export function NotesSettingsPanel({
+  outline = "auto",
+  ...props
+}: NotesSettingsPanelProps) {
   const { editor } = props;
   const state = useEditorState({
     editor,
@@ -130,7 +140,15 @@ export function NotesSettingsPanel(props: NotesSettingsPanelProps) {
           {...props}
         />
       ))}
-      {plain ? <OutlineSettings editor={editor} /> : null}
+      {plain ? (
+        outline === "auto" ? (
+          <OutlineSettings editor={editor} />
+        ) : (
+          <SettingsHint>
+            Settings follow the block the cursor is in.
+          </SettingsHint>
+        )
+      ) : null}
     </div>
   );
 }

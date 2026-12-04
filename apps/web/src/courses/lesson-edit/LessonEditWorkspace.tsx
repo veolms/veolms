@@ -1,14 +1,19 @@
+import { SidebarSimpleIcon } from "@phosphor-icons/react/SidebarSimple";
+import type { Icon } from "@phosphor-icons/react";
 import {
+  forwardRef,
   lazy,
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useSearchParams } from "react-router";
 import type { Course, CourseLesson, Permission } from "@veolms/contracts";
+import { walkNoteBlocks } from "@veolms/lesson-notes";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import "../../components/lesson-editor/lesson-editor.css";
 import { StatusWord } from "../../components/lesson-editor/chips";
@@ -17,6 +22,7 @@ import { PartHeader } from "../../components/lesson-editor/PartHeader";
 import {
   LESSON_EDIT_STORAGE,
   useStoredLayoutState,
+  type PanelState,
   type RailState,
 } from "../../components/lesson-editor/useStoredLayoutState";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
@@ -25,7 +31,9 @@ import {
   NotesEditorLazy,
   OpenPracticeProvider,
 } from "../../lesson-notes/editor/NotesEditorLazy";
+import type { NotesPageChrome } from "../../lesson-notes/editor/NotesPageFrame";
 import { useCapabilities } from "../../services/authorization";
+import { useLessonNoteDraft } from "../../services/lesson-notes";
 import {
   useCreateLessonResource,
   useDeleteLessonResource,
@@ -77,6 +85,30 @@ const PART_FALLBACK = (
 const FORM_WIDTH = "w-full max-w-[960px]";
 
 const RAIL_STATES: readonly RailState[] = ["open", "icons"];
+const PANEL_STATES: readonly PanelState[] = ["open", "closed"];
+
+/** Narrower work than this, a part's panel starts closed. */
+const PANEL_ROOM_PX = 960;
+
+/**
+ * The work area's width as the page opens: the window less the rail (232px,
+ * 64px on icons, none below 1024px where it is a menu).
+ */
+function workWidthOnLoad(rail: RailState): number {
+  if (typeof window === "undefined") return Infinity;
+  const width = window.innerWidth;
+  if (width < 1024) return width;
+  return width - (rail === "icons" ? 64 : 232);
+}
+
+/** The panel icon, turned to face the right (where the panels are). */
+const SidebarRightIcon: Icon = forwardRef((props, ref) => (
+  <SidebarSimpleIcon ref={ref} mirrored {...props} />
+));
+SidebarRightIcon.displayName = "SidebarRightIcon";
+
+const count = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
 
 export interface LessonEditWorkspaceProps {
   course: Course;
@@ -139,6 +171,32 @@ export function LessonEditWorkspace({
     RAIL_STATES,
     "open",
   );
+  // "This note": remembered, but closed when the page opens with too
+  // little room for it (until it is toggled).
+  const [notesPanelNarrow] = useState(
+    () => workWidthOnLoad(rail) < PANEL_ROOM_PX,
+  );
+  const [notesPanel, setNotesPanel] = useStoredLayoutState(
+    LESSON_EDIT_STORAGE.panel("notes"),
+    PANEL_STATES,
+    "open",
+    notesPanelNarrow ? { forceOnLoad: "closed" } : undefined,
+  );
+  const notesPanelId = useId();
+
+  // The saved draft's ideas, quizzes and labs, from what the notes editor
+  // loaded (asks the API for nothing).
+  const notesDraft = useLessonNoteDraft(course.id, lesson.id, {
+    enabled: false,
+  });
+  const noteCounts = { idea: 0, quiz: 0, lab: 0 };
+  for (const block of notesDraft.data?.doc.blocks ?? []) {
+    if (block.type === "idea") noteCounts.idea += 1;
+  }
+  walkNoteBlocks(notesDraft.data?.doc.blocks ?? [], (block) => {
+    if (block.type === "quiz" || block.type === "lab")
+      noteCounts[block.type] += 1;
+  });
 
   const { badges, facts } = useLessonPartBadges({
     courseId: course.id,
@@ -193,6 +251,8 @@ export function LessonEditWorkspace({
     () => new Set([active]),
   );
   if (!opened.has(active)) setOpened(new Set([...opened, active]));
+  // Opened straight on the notes: the cursor goes into the note.
+  const [openedOnNotes] = useState(() => requested === "notes");
 
   const createResource = useCreateLessonResource();
   const deleteResource = useDeleteLessonResource();
@@ -264,6 +324,8 @@ export function LessonEditWorkspace({
           courseId={course.id}
           lessonId={lesson.id}
           layout="page"
+          pageChrome={notesChrome}
+          autoFocus={openedOnNotes}
           lessonTitle={saved.title}
           canManagePractice={opensPractice && managesPractice}
         />
@@ -292,6 +354,56 @@ export function LessonEditWorkspace({
       />
     ),
   };
+
+  const headerOf = (part: LessonEditSideListItem) => (
+    <PartHeader
+      part={part.id}
+      title={part.label}
+      facts={
+        <>
+          {part.id === "notes" ? (
+            <>
+              {noteCounts.idea ? (
+                <span>{count(noteCounts.idea, "idea", "ideas")}</span>
+              ) : null}
+              {noteCounts.quiz ? (
+                <span>{count(noteCounts.quiz, "quiz", "quizzes")}</span>
+              ) : null}
+              {noteCounts.lab ? (
+                <span>{count(noteCounts.lab, "lab", "labs")}</span>
+              ) : null}
+            </>
+          ) : facts[part.id] ? (
+            <span>{facts[part.id]}</span>
+          ) : null}
+          {part.unsaved ? (
+            <StatusWord tone="changes">Unsaved changes</StatusWord>
+          ) : null}
+        </>
+      }
+      {...(part.id === "notes"
+        ? {
+            panelToggle: {
+              panelId: notesPanelId,
+              open: notesPanel === "open",
+              onToggle: () =>
+                setNotesPanel(notesPanel === "open" ? "closed" : "open"),
+              label: "Note panel",
+              icon: SidebarRightIcon,
+            },
+          }
+        : {})}
+    />
+  );
+  const notesPart = parts.find((part) => part.id === "notes");
+  const notesChrome: NotesPageChrome | undefined = notesPart
+    ? {
+        header: headerOf(notesPart),
+        panelId: notesPanelId,
+        panelOpen: notesPanel === "open",
+        onPanelOpenChange: (open) => setNotesPanel(open ? "open" : "closed"),
+      }
+    : undefined;
 
   const sideList = {
     parts,
@@ -348,30 +460,16 @@ export function LessonEditWorkspace({
                 aria-label={part.label}
                 className="h-full"
               >
-                <PartFrame
-                  header={
-                    <PartHeader
-                      part={part.id}
-                      title={part.label}
-                      facts={
-                        <>
-                          {facts[part.id] ? (
-                            <span>{facts[part.id]}</span>
-                          ) : null}
-                          {part.unsaved ? (
-                            <StatusWord tone="changes">
-                              Unsaved changes
-                            </StatusWord>
-                          ) : null}
-                        </>
-                      }
-                    />
-                  }
-                >
-                  <div className="flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8">
-                    {partViews[part.id]()}
-                  </div>
-                </PartFrame>
+                {part.id === "notes" ? (
+                  // The notes draw their own frame: "This note" is theirs.
+                  partViews.notes()
+                ) : (
+                  <PartFrame header={headerOf(part)}>
+                    <div className="flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8">
+                      {partViews[part.id]()}
+                    </div>
+                  </PartFrame>
+                )}
               </section>
             ))}
         </div>

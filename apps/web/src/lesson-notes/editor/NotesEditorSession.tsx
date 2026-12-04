@@ -35,6 +35,8 @@ import { NoteLinkProvider, useNoteLinkContext } from "./NoteLinkContext";
 import { IdeaPictureProvider } from "./extensions/ideaViews";
 import { NotePasteStatus } from "./NotePasteStatus";
 import { NotesLayoutPanel } from "./NotesLayoutPanel";
+import type { NoteActionsModel } from "./NotePanel";
+import { NotesPageFrame, type NotesPageChrome } from "./NotesPageFrame";
 import { NotesPageLayout } from "./NotesPageLayout";
 import { SettingsNoticeProvider } from "./settings/SettingsGroup";
 import { NotesToolbar } from "./NotesToolbar";
@@ -95,6 +97,13 @@ export interface NotesEditorSessionProps {
   lessonTitle?: string;
   /** May make and edit this lesson's labs (the Practice part's coding.manage). */
   canManagePractice?: boolean;
+  /**
+   * The Edit lesson page's Notes header and "This note" panel state. The
+   * "page" layout needs it; without it the card is drawn.
+   */
+  pageChrome?: NotesPageChrome;
+  /** Puts the cursor at the start of the note once the editor is ready. */
+  autoFocus?: boolean;
 }
 
 /**
@@ -142,7 +151,10 @@ export function NotesEditorSession({
   onEditLab,
   lessonTitle,
   canManagePractice = false,
+  pageChrome,
+  autoFocus = false,
 }: NotesEditorSessionProps) {
+  const onPage = layout === "page" && pageChrome !== undefined;
   const [preview, setPreview] = useState<ReturnType<typeof currentNote> | null>(
     null,
   );
@@ -191,9 +203,9 @@ export function NotesEditorSession({
     placeholder: PLACEHOLDER,
     ariaLabel: "Lesson notes",
     initialDoc: initial ? initial.doc : null,
-    className: layout === "page" ? PAGE_EDITOR_CLASS : EDITOR_CLASS,
-    // The page keeps undo, the save state and Publish above the note.
-    ...(layout === "page" ? { scrollMarginTop: 72 } : {}),
+    className: onPage ? PAGE_EDITOR_CLASS : EDITOR_CLASS,
+    // The page keeps undo and redo above the note.
+    ...(onPage ? { scrollMarginTop: 72 } : {}),
     linkBlocks: true,
     uploadPicture: uploadNotePicture,
     importImage: (image, signal) =>
@@ -283,14 +295,44 @@ export function NotesEditorSession({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [editor]);
 
+  // Opened straight on the notes (?part=notes): ready to type, once.
+  const focusedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!autoFocus || !editor || focusedOnOpen.current) return;
+    focusedOnOpen.current = true;
+    editor.commands.focus("start");
+  }, [autoFocus, editor]);
+
   if (!editor) {
     return (
-      <div
-        className="h-64 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)]"
-        aria-hidden="true"
-      />
+      <NotesPageFrame chrome={onPage ? pageChrome : undefined}>
+        <div
+          className="h-64 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)]"
+          aria-hidden="true"
+        />
+      </NotesPageFrame>
     );
   }
+
+  const togglePreview = () =>
+    setPreview((current) => (current ? null : currentNote(editor)));
+  // One set of the note's actions, for the page's panel and its pill.
+  const noteActions: NoteActionsModel = {
+    stateWords: NOTES_SAVE_STATE_WORDS[saving.state],
+    state: saving.state,
+    busy,
+    canSave: !busy && saving.dirty,
+    saving: saving.saving,
+    onSave: () => void saving.save(),
+    canPublish:
+      !busy && saving.state !== "published" && saving.state !== "empty",
+    publishing: saving.publishing,
+    onPublish: () => void saving.publish(),
+    previewing: preview !== null,
+    onTogglePreview: togglePreview,
+    canDelete: Boolean(saving.saved),
+    onDelete: () => setConfirmDelete(true),
+  };
 
   const statusLine = (
     <p role="status" className="text-sm font-semibold text-(--text-secondary)">
@@ -302,9 +344,7 @@ export function NotesEditorSession({
       <Button
         variant="quiet"
         aria-pressed={preview !== null}
-        onClick={() =>
-          setPreview((current) => (current ? null : currentNote(editor)))
-        }
+        onClick={togglePreview}
       >
         {preview ? "Back to editing" : "Preview"}
       </Button>
@@ -400,16 +440,16 @@ export function NotesEditorSession({
   return (
     <NoteLinkProvider editor={editor} courseId={courseId} lessonId={lessonId}>
       <NoteBuilderProvider value={builder}>
-        {layout === "page" ? (
+        {onPage ? (
           <IdeaPictureProvider value={choosePicture}>
             <NoteBlocksProvider value={environment}>
               <SettingsNoticeProvider value={setMessage}>
                 <NotesPageLayout
+                  chrome={pageChrome}
                   editor={editor}
                   previewing={preview !== null}
                   importing={Boolean(importing)}
-                  statusLine={statusLine}
-                  actions={actions}
+                  actions={noteActions}
                   notices={notices}
                   preview={previewNote}
                   tools={

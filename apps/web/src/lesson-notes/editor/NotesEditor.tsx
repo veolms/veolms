@@ -6,10 +6,17 @@ import {
   NotesEditorSession,
   type NotesEditorSessionProps,
 } from "./NotesEditorSession";
+import { NotesPageFrame } from "./NotesPageFrame";
 
 export interface NotesEditorProps extends Pick<
   NotesEditorSessionProps,
-  "layout" | "onEditQuiz" | "onEditLab" | "lessonTitle" | "canManagePractice"
+  | "layout"
+  | "onEditQuiz"
+  | "onEditLab"
+  | "lessonTitle"
+  | "canManagePractice"
+  | "pageChrome"
+  | "autoFocus"
 > {
   courseId: string;
   lessonId: string;
@@ -30,24 +37,31 @@ export default function NotesEditor({
   // what is saved now.
   const [sitting, setSitting] = useState(0);
 
+  // The page's Notes header stays above the notes while they load.
+  const chrome =
+    arrangement.layout === "page" ? arrangement.pageChrome : undefined;
   if (draft.isPending) {
     return (
-      <div
-        className="h-64 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] motion-safe:animate-pulse"
-        aria-hidden="true"
-      />
+      <NotesPageFrame chrome={chrome}>
+        <div
+          className="h-64 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] motion-safe:animate-pulse"
+          aria-hidden="true"
+        />
+      </NotesPageFrame>
     );
   }
   if (draft.isError) {
     return (
-      <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-(--border) p-4 text-sm text-(--muted)">
-        <p role="alert">
-          The notes could not be opened. {getApiError(draft.error).message}
-        </p>
-        <Button variant="quiet" onClick={() => void draft.refetch()}>
-          Try again
-        </Button>
-      </div>
+      <NotesPageFrame chrome={chrome}>
+        <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-(--border) p-4 text-sm text-(--muted)">
+          <p role="alert">
+            The notes could not be opened. {getApiError(draft.error).message}
+          </p>
+          <Button variant="quiet" onClick={() => void draft.refetch()}>
+            Try again
+          </Button>
+        </div>
+      </NotesPageFrame>
     );
   }
   return (
