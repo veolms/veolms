@@ -11,13 +11,6 @@ import type { NotesSettingsPanelProps } from "./settings/NotesSettingsPanel";
 /** Under the page's top bars: what the tool rail may take of the height. */
 const SIDE_HEIGHT = "max-h-[calc(100dvh-10rem)]";
 
-/** The button that opens and closes "This note" (the part header's). */
-function panelToggleOf(panelId: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(
-    `[aria-controls="${CSS.escape(panelId)}"][aria-expanded]`,
-  );
-}
-
 /**
  * The notes on the Edit lesson page, like a code editor: the part header
  * on top, the tools as a slim rail on the left, the note in the middle at
@@ -49,7 +42,7 @@ export function NotesPageLayout({
   preview: ReactNode;
   tools: ReactNode;
 }) {
-  const { panelId, panelOpen, onPanelOpenChange } = chrome;
+  const { panelId, panelOpen, onPanelOpenChange, focusPanelToggle } = chrome;
   // The pill moves in only when the person has just closed the panel: not
   // when the page opens with it closed.
   const [shownOpen, setShownOpen] = useState(panelOpen);
@@ -59,17 +52,14 @@ export function NotesPageLayout({
     setPillMoves(!panelOpen);
   }
 
+  // Focus goes to the part header's panel button either way.
   const closePanel = () => {
-    // A settings field being typed in keeps what was typed (it is applied
-    // as it loses focus), and focus goes back to the panel's toggle.
-    const active = document.activeElement;
-    if (active instanceof HTMLElement) active.blur();
     onPanelOpenChange(false);
-    panelToggleOf(panelId)?.focus();
+    focusPanelToggle();
   };
   const openPanel = () => {
     onPanelOpenChange(true);
-    panelToggleOf(panelId)?.focus();
+    focusPanelToggle();
   };
 
   return (

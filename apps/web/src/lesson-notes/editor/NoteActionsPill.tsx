@@ -36,7 +36,11 @@ export function NoteActionsPill({
       transition={{ duration: 0.2, delay: 0.12, ease: EASE }}
       className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-(--surface) py-1.25 pr-1.25 pl-3.5 shadow-[0_0_0_1px_color-mix(in_srgb,var(--text)_9%,transparent),0_10px_28px_rgb(0_0_0/0.28)]"
     >
-      <NoteStateWord actions={actions} />
+      {/* Saves and publishes are still spoken while the panel (and its
+          status) is closed. Not a second role="status". */}
+      <span aria-live="polite">
+        <NoteStateWord actions={actions} />
+      </span>
       <PublishNoteButton actions={actions} className="h-7.5! rounded-full!" />
       <button
         type="button"

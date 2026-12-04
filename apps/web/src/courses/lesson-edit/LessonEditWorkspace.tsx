@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -252,7 +253,10 @@ export function LessonEditWorkspace({
   );
   if (!opened.has(active)) setOpened(new Set([...opened, active]));
   // Opened straight on the notes: the cursor goes into the note.
-  const [openedOnNotes] = useState(() => requested === "notes");
+  // Only once: not again when the notes are reloaded.
+  const [openedOnNotes, setOpenedOnNotes] = useState(
+    () => requested === "notes",
+  );
 
   const createResource = useCreateLessonResource();
   const deleteResource = useDeleteLessonResource();
@@ -326,6 +330,7 @@ export function LessonEditWorkspace({
           layout="page"
           pageChrome={notesChrome}
           autoFocus={openedOnNotes}
+          onAutoFocused={() => setOpenedOnNotes(false)}
           lessonTitle={saved.title}
           canManagePractice={opensPractice && managesPractice}
         />
@@ -354,6 +359,26 @@ export function LessonEditWorkspace({
       />
     ),
   };
+
+  // Closing "This note" first lets a focused settings field apply what was
+  // typed (it does so as it loses focus), before the panel goes inert.
+  const setNotesPanelOpen = (open: boolean) => {
+    const active = document.activeElement;
+    if (
+      !open &&
+      active instanceof HTMLElement &&
+      document.getElementById(notesPanelId)?.contains(active)
+    )
+      active.blur();
+    setNotesPanel(open ? "open" : "closed");
+  };
+  const notesHeaderRef = useRef<HTMLDivElement | null>(null);
+  const focusNotesPanelToggle = () =>
+    notesHeaderRef.current
+      ?.querySelector<HTMLElement>(
+        `[aria-controls="${CSS.escape(notesPanelId)}"]`,
+      )
+      ?.focus();
 
   const headerOf = (part: LessonEditSideListItem) => (
     <PartHeader
@@ -386,8 +411,7 @@ export function LessonEditWorkspace({
             panelToggle: {
               panelId: notesPanelId,
               open: notesPanel === "open",
-              onToggle: () =>
-                setNotesPanel(notesPanel === "open" ? "closed" : "open"),
+              onToggle: () => setNotesPanelOpen(notesPanel !== "open"),
               label: "Note panel",
               icon: SidebarRightIcon,
             },
@@ -398,10 +422,15 @@ export function LessonEditWorkspace({
   const notesPart = parts.find((part) => part.id === "notes");
   const notesChrome: NotesPageChrome | undefined = notesPart
     ? {
-        header: headerOf(notesPart),
+        header: (
+          <div ref={notesHeaderRef} className="contents">
+            {headerOf(notesPart)}
+          </div>
+        ),
         panelId: notesPanelId,
         panelOpen: notesPanel === "open",
-        onPanelOpenChange: (open) => setNotesPanel(open ? "open" : "closed"),
+        onPanelOpenChange: setNotesPanelOpen,
+        focusPanelToggle: focusNotesPanelToggle,
       }
     : undefined;
 

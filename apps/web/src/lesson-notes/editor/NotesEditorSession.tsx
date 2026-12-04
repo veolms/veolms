@@ -104,6 +104,8 @@ export interface NotesEditorSessionProps {
   pageChrome?: NotesPageChrome;
   /** Puts the cursor at the start of the note once the editor is ready. */
   autoFocus?: boolean;
+  /** Called once `autoFocus` has put the cursor in the note. */
+  onAutoFocused?: () => void;
 }
 
 /**
@@ -153,6 +155,7 @@ export function NotesEditorSession({
   canManagePractice = false,
   pageChrome,
   autoFocus = false,
+  onAutoFocused,
 }: NotesEditorSessionProps) {
   const onPage = layout === "page" && pageChrome !== undefined;
   const [preview, setPreview] = useState<ReturnType<typeof currentNote> | null>(
@@ -295,12 +298,16 @@ export function NotesEditorSession({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [editor]);
 
-  // Opened straight on the notes (?part=notes): ready to type, once.
+  // Opened straight on the notes (?part=notes): ready to type. The page
+  // turns `autoFocus` off once it is done, so a reload does not repeat it.
   const focusedOnOpen = useRef(false);
+  const autoFocusDone = useRef(onAutoFocused);
+  autoFocusDone.current = onAutoFocused;
   useEffect(() => {
     if (!autoFocus || !editor || focusedOnOpen.current) return;
     focusedOnOpen.current = true;
     editor.commands.focus("start");
+    autoFocusDone.current?.();
   }, [autoFocus, editor]);
 
   if (!editor) {

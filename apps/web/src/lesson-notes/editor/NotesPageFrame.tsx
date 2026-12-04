@@ -9,7 +9,10 @@ export interface NotesPageChrome {
   header: ReactNode;
   panelId: string;
   panelOpen: boolean;
+  /** Closing first blurs a focused field in the panel, so it keeps what was typed. */
   onPanelOpenChange: (open: boolean) => void;
+  /** Focuses the part header's button for the panel. */
+  focusPanelToggle: () => void;
 }
 
 /** The padding every part's work area has on the Edit lesson page. */
