@@ -753,6 +753,12 @@ const serverConfigSchema = z.object({
       typeof value === "string" && value.trim() === "" ? undefined : value,
     z.string().trim().min(20).optional(),
   ),
+  /** TypeSafe's key for Jev, which scores written quiz answers. */
+  TYPESAFE_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
 
   // Chat assistants ("Claude" in chat; PRD "Claude Assistant in VeoLMS Chat")
   /**

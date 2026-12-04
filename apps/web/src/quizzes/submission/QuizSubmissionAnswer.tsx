@@ -7,6 +7,7 @@ import type {
 } from "@veolms/contracts";
 import { QuizFormattedText } from "../attempt/QuizFormattedText";
 import { formatMarksOutOf } from "../quizMarks";
+import { WRITTEN_GRADE_LABEL } from "../writtenGrade";
 
 const QUESTION_TYPE_LABEL: Record<QuizQuestionType, string> = {
   single_choice: "Single choice",
@@ -58,6 +59,13 @@ export function QuizSubmissionAnswer({
 }) {
   const verdict = verdictOf(question);
   const isWritten = question.questionType === "short_answer";
+  const grade = question.writtenGrade ?? null;
+  // How the written answer got its marks: the AI's step, or the old rule.
+  const gradeNote = grade
+    ? grade.source === "ai"
+      ? `Scored by AI: ${WRITTEN_GRADE_LABEL[grade.label]} (${grade.score}%)`
+      : "Scored without AI: full marks for any answer within the limits"
+    : null;
 
   return (
     <li className="rounded-xl border border-(--border) p-3.5 sm:p-4">
@@ -99,6 +107,21 @@ export function QuizSubmissionAnswer({
               ? question.textResponse
               : "No answer"}
           </p>
+          {gradeNote ? (
+            <p className="mt-2 text-xs font-semibold text-(--text-secondary)">
+              {gradeNote}
+              {grade?.unsure ? (
+                <span className="ml-2 rounded-full bg-amber-500/12 px-2 py-0.5 text-[0.68rem] text-amber-600">
+                  AI unsure: worth a look
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+          {grade?.feedback ? (
+            <p className="mt-1 text-[0.8125rem] leading-relaxed text-(--text-secondary)">
+              {grade.feedback}
+            </p>
+          ) : null}
         </div>
       ) : (
         <ul

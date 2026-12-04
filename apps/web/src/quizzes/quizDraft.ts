@@ -13,20 +13,39 @@ export interface QuizAttemptDraft {
   currentQuestionId: string | null;
 }
 
+/**
+ * A written answer against its limits, as the server will judge it: when
+ * AI scores written answers (`aiScoresWritten`), one under the minimum is
+ * fine, since the AI gives a short answer that is right partial credit.
+ */
+export function writtenAnswerStatus(
+  text: string,
+  question: LearnerQuizAttempt["questions"][number],
+  aiScoresWritten: boolean,
+) {
+  const status = answerLimitStatus(
+    text,
+    question.answerLimits ?? LEGACY_ANSWER_LIMITS,
+  );
+  return aiScoresWritten && status === "too_short" ? "ok" : status;
+}
+
 export function isQuestionAnswered(
   question: LearnerQuizAttempt["questions"][number],
   draft: QuizAttemptDraft,
+  aiScoresWritten = false,
 ) {
   const answer = draft.answers[question.id];
   if (!answer) return false;
   if (question.questionType === "short_answer") {
     // An answer the server would refuse is not an answer yet: it leaves the
     // question open, so the quiz cannot be handed in around it. That covers
-    // a blank, a too-short and a too-long answer as well as unsafe content.
+    // a blank, a too-short (unless AI scores it) and a too-long answer as
+    // well as unsafe content.
     const text = answer.textResponse ?? "";
     return (
-      answerLimitStatus(text, question.answerLimits ?? LEGACY_ANSWER_LIMITS) ===
-        "ok" && !hasUnsafeQuizAnswerContent(text)
+      writtenAnswerStatus(text, question, aiScoresWritten) === "ok" &&
+      !hasUnsafeQuizAnswerContent(text)
     );
   }
   return (answer.selectedOptionIds?.length ?? 0) > 0;
@@ -58,8 +77,9 @@ export function incompleteQuestions(
   attempt: LearnerQuizAttempt,
   draft: QuizAttemptDraft,
 ): IncompleteQuestion[] {
+  const aiScoresWritten = attempt.writtenScoredByAi === true;
   return attempt.questions.flatMap((question, index): IncompleteQuestion[] => {
-    if (isQuestionAnswered(question, draft)) return [];
+    if (isQuestionAnswered(question, draft, aiScoresWritten)) return [];
     const number = index + 1;
     if (question.questionType === "short_answer") {
       const text = draft.answers[question.id]?.textResponse ?? "";
@@ -157,7 +177,7 @@ export function answeredQuestionCount(
   draft: QuizAttemptDraft,
 ) {
   return attempt.questions.filter((question) =>
-    isQuestionAnswered(question, draft),
+    isQuestionAnswered(question, draft, attempt.writtenScoredByAi === true),
   ).length;
 }
 
