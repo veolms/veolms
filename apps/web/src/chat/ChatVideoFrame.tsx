@@ -3,7 +3,9 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { FileVideoPlayer } from "../components/video";
 import { cn } from "../lib/utils";
 import { keepVideo, makePoster } from "./chatMediaSource";
+import { UnplayableVideoNotice } from "./UnplayableVideoNotice";
 import { useChatVideoSource } from "./useChatMediaSource";
+import { checkVideoFormat, type VideoFormatCheck } from "./videoFormat";
 
 /**
  * A video watched this long (or to its end) is downloaded once more behind
@@ -23,6 +25,12 @@ const KEEP_AFTER_SECONDS = 3;
  *
  * A video played before plays from this device (chat/chatMediaSource.ts):
  * nothing is downloaded, and it plays with no connection.
+ *
+ * A video whose picture this device can't decode (an iPhone's HEVC on most
+ * PCs) gave sound over black, or an error blaming the video. When the
+ * player fails, or loads with no picture, the file's format is looked up
+ * (videoFormat.ts) and, if this device can't show it, a notice saying so
+ * replaces the player, with Download where `downloadUrl` is given.
  */
 export function ChatVideoFrame({
   src,
@@ -33,6 +41,7 @@ export function ChatVideoFrame({
   autoPlay = false,
   keyboardEnabled = true,
   className,
+  downloadUrl,
 }: {
   src: string;
   mimeType?: string;
@@ -42,7 +51,21 @@ export function ChatVideoFrame({
   autoPlay?: boolean;
   keyboardEnabled?: boolean;
   className?: string;
+  /** Where the "can't play here" notice's Download saves the file from. */
+  downloadUrl?: string;
 }) {
+  const [unplayable, setUnplayable] = useState<VideoFormatCheck | null>(null);
+  const checked = useRef<string | null>(null);
+  /** Whether this device can show the picture at all (asked once). */
+  const checkFormat = (address: string) => {
+    if (!address || checked.current === address) return;
+    checked.current = address;
+    void checkVideoFormat(address).then((result) => {
+      if (!result.playable && checked.current === address) {
+        setUnplayable(result);
+      }
+    });
+  };
   const [measured, setMeasured] = useState<number | null>(null);
   const saved = width && height ? width / height : null;
   const ratio = measured ?? saved ?? 16 / 9;
@@ -79,12 +102,22 @@ export function ChatVideoFrame({
           const video = event.target as HTMLVideoElement;
           if (video.videoWidth > 0 && video.videoHeight > 0) {
             setMeasured(video.videoWidth / video.videoHeight);
+          } else if (media.src) {
+            // Sound but no picture: Chrome plays a video it can't decode
+            // as sound over black, without an error.
+            checkFormat(media.src);
           }
         }}
         onTimeUpdateCapture={(event) => keep(event.target as HTMLVideoElement)}
         onEndedCapture={(event) => keep(event.target as HTMLVideoElement, true)}
       >
-        {media.src ? (
+        {unplayable ? (
+          <UnplayableVideoNotice
+            format={unplayable.format}
+            downloadUrl={downloadUrl}
+            name={title}
+          />
+        ) : media.src ? (
           <FileVideoPlayer
             src={media.src}
             mimeType={mimeType}
@@ -92,8 +125,12 @@ export function ChatVideoFrame({
             autoPlay={autoPlay}
             keyboardEnabled={keyboardEnabled}
             fillFrame
-            // This device's copy did not play: the network's is used.
-            onError={media.local ? media.fallBack : undefined}
+            onError={() => {
+              // This device's copy did not play: the network's is used.
+              if (media.local) media.fallBack();
+              // A phone stops at the start of a picture it can't decode.
+              else checkFormat(media.src!);
+            }}
           />
         ) : (
           // The device is asked first (milliseconds), so the player never
