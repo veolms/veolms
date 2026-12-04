@@ -156,6 +156,50 @@ const TOKEN_WAIT_FOR_RENEWAL_SECONDS = 20;
  */
 const TOKEN_GRACE_SECONDS = 25;
 /**
+ * A token the API has just made has at least this long left (the shortest
+ * allowed lifetime, 60 s, less its random part). One that, by this device's
+ * clock, has less, or more than the longest lifetime (a day), says the
+ * clock is wrong: a learner's computer some 10 hours ahead (3 Dec 2026) saw
+ * every new token as long expired, refused to send it (SHAKA_1006), asked
+ * for another, over and over, and the lesson never started.
+ */
+const FRESH_TOKEN_MIN_SECONDS = 45;
+const FRESH_TOKEN_MAX_SECONDS = 86_400;
+/**
+ * How long a fresh token is taken to have left when the clock cannot be
+ * trusted: past TOKEN_RENEW_AHEAD_SECONDS, so it is not renewed at once,
+ * and short of the usual lifetime, so it is renewed before the CDN refuses
+ * it (and a refusal renews it anyway).
+ */
+const FRESH_TOKEN_ASSUMED_SECONDS = 240;
+/**
+ * This device's clock less the API's, in seconds, learned from the tokens
+ * the API hands out. Shared by every player on the page: once learned, the
+ * next lesson starts with it.
+ */
+let deviceClockAheadSeconds = 0;
+
+/** The time by the API's clock, as far as its tokens tell. */
+function tokenClockSeconds(): number {
+  return Date.now() / 1000 - deviceClockAheadSeconds;
+}
+
+/** Learns how far off this device's clock is from a token just made. */
+function learnClockFromFreshToken(expiresAt: number): void {
+  const deviceSecondsLeft = expiresAt - Date.now() / 1000;
+  const secondsLeft = deviceSecondsLeft + deviceClockAheadSeconds;
+  if (
+    secondsLeft >= FRESH_TOKEN_MIN_SECONDS &&
+    secondsLeft <= FRESH_TOKEN_MAX_SECONDS
+  ) {
+    return;
+  }
+  deviceClockAheadSeconds = FRESH_TOKEN_ASSUMED_SECONDS - deviceSecondsLeft;
+  markToken("device-clock-off", {
+    aheadSeconds: Math.round(deviceClockAheadSeconds),
+  });
+}
+/**
  * A renewal that has not answered in this long is given up and tried
  * again. One that hung for good (a connection that went quiet) used to hang
  * every segment request behind it: the video froze with no error, and only
@@ -304,13 +348,16 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
         if (!refreshed) return;
         currentToken = refreshed.token;
         currentTokenExpiresAt = refreshed.expiresAt;
+        if (refreshed.expiresAt !== undefined) {
+          learnClockFromFreshToken(refreshed.expiresAt);
+        }
         refreshRetryDelayMs = TOKEN_REFRESH_RETRY_MIN_MS;
         nextRefreshAllowedAt = 0;
         markToken("token-renewed", {
           expiresInSeconds:
             refreshed.expiresAt === undefined
               ? null
-              : refreshed.expiresAt - Math.floor(Date.now() / 1000),
+              : Math.round(refreshed.expiresAt - tokenClockSeconds()),
         });
       })
       .catch((error: unknown) => {
@@ -367,7 +414,7 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
     if (!carriesPlaybackToken(request.type)) return;
     if (request.uris.every((uri) => IN_MEMORY_URI.test(uri))) return;
 
-    const nowSeconds = Date.now() / 1000;
+    const nowSeconds = tokenClockSeconds();
     const secondsLeft =
       currentTokenExpiresAt === undefined
         ? Infinity
@@ -412,7 +459,7 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
     }
     if (
       currentTokenExpiresAt !== undefined &&
-      currentTokenExpiresAt + TOKEN_GRACE_SECONDS < Date.now() / 1000
+      currentTokenExpiresAt + TOKEN_GRACE_SECONDS < tokenClockSeconds()
     ) {
       // Past what the CDN accepts and not renewed: the request would only
       // be refused. Failing it here keeps the engine retrying (and the
