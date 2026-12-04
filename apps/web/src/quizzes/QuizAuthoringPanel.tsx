@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   DEFAULT_ANSWER_LIMITS,
   LEGACY_ANSWER_LIMITS,
@@ -28,6 +36,7 @@ import { PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { Question } from "@phosphor-icons/react/Question";
 import { Trash } from "@phosphor-icons/react/Trash";
+import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { X } from "@phosphor-icons/react/X";
 import { useQueryClient } from "@tanstack/react-query";
@@ -90,6 +99,13 @@ import {
   QuizQuestionAiRewrite,
   useQuizAiAvailable,
 } from "./ai/QuizAiTools";
+import { AddQuestionChoices } from "./part/AddQuestionChoices";
+import { QuizDetailsFold } from "./part/QuizDetailsFold";
+import { QuizPartHeader } from "./part/QuizPartHeader";
+import { QuizQuestionRows } from "./part/QuizQuestionRows";
+import { QuizSettingsBody, type QuizUsedIn } from "./part/QuizSettingsBody";
+
+export type { QuizUsedIn } from "./part/QuizSettingsBody";
 
 interface Props {
   courseId?: string;
@@ -113,6 +129,38 @@ interface Props {
   lessonDetailsVersion?: number;
   /** The details version the Free Preview switch's save came back with. */
   onLessonDetailsVersion?: (version: number) => void;
+  /**
+   * "part": the Edit lesson page's look (questions first, settings in a
+   * panel). "classic" (the default) is the quiz builder's cards.
+   */
+  look?: "classic" | "part";
+  /**
+   * The part look's settings are drawn into this element (the "Quiz
+   * settings" panel); none are drawn while it is null.
+   */
+  settingsContainer?: HTMLElement | null;
+  /** Where the quiz is used, said in the part look's settings. */
+  usedIn?: QuizUsedIn;
+  /** The quiz as learners open it ("Preview"); left out when null. */
+  previewHref?: string | null;
+}
+
+/** A note's quiz takes choice questions only. */
+const NOTE_QUESTION_TYPES: readonly QuizQuestionType[] = [
+  "single_choice",
+  "multiple_choice",
+  "true_false",
+];
+
+/** The options a new question of each type starts with. */
+function optionsForNewQuestion(type: QuizQuestionType): OptionDraft[] {
+  if (type === "short_answer") return [];
+  if (type === "true_false")
+    return [
+      { text: "True", isCorrect: true, feedback: "" },
+      { text: "False", isCorrect: false, feedback: "" },
+    ];
+  return initialOptions();
 }
 
 /** An assigned or note quiz whose edits wait in an unpublished draft. */
@@ -334,6 +382,10 @@ export function QuizAuthoringPanel({
   lessonPreviewElsewhere,
   lessonDetailsVersion,
   onLessonDetailsVersion,
+  look = "classic",
+  settingsContainer = null,
+  usedIn,
+  previewHref = null,
 }: Props) {
   const isEmbeddedAuthoring = Boolean(courseId && lessonId);
   const quizzes = useMyQuizzes();
@@ -1341,20 +1393,23 @@ export function QuizAuthoringPanel({
     }
   };
 
-  const handleAddNewQuestion = () => {
+  const handleAddNewQuestion = (
+    newType: QuizQuestionType = "single_choice",
+  ) => {
     if (!quizId) {
       const nextIdx = draftQuestions.length + 1;
       const newQuestion: QuizBuilderQuestionDraft = {
         id: `temp-q-${Date.now()}`,
-        questionType: "single_choice",
+        questionType: newType,
         prompt: `Question ${nextIdx}`,
         points: 1,
         position: draftQuestions.length,
         explanation: "",
-        options: initialOptions(),
+        options: optionsForNewQuestion(newType),
         importance: null,
         category: null,
-        answerLimits: null,
+        // A new short answer shows the limits the server gives it.
+        answerLimits: newType === "short_answer" ? DEFAULT_ANSWER_LIMITS : null,
       };
       setDraftQuestions((current) => [...current, newQuestion]);
       editQuestion(newQuestion);
@@ -1366,7 +1421,7 @@ export function QuizAuthoringPanel({
     }
     const nextIdx = (version?.questions.length ?? 0) + 1;
     const tempQuestionId = `temp-q-${Date.now()}`;
-    const initialOpts = initialOptions().map((opt, position) => ({
+    const initialOpts = optionsForNewQuestion(newType).map((opt, position) => ({
       id: `temp-opt-${position}-${Date.now()}`,
       text: opt.text,
       isCorrect: opt.isCorrect,
@@ -1374,14 +1429,15 @@ export function QuizAuthoringPanel({
     }));
     const optimisticQuestion: SavedQuestion = {
       id: tempQuestionId,
-      questionType: "single_choice",
+      questionType: newType,
       prompt: `Question ${nextIdx}`,
       points: 1,
       explanation: null,
       options: initialOpts,
       importance: null,
       category: null,
-      answerLimits: null,
+      // A new short answer shows the limits the server gives it.
+      answerLimits: newType === "short_answer" ? DEFAULT_ANSWER_LIMITS : null,
     };
 
     // Optimistically update query cache immediately (0ms latency, zero fluctuation)
@@ -1399,7 +1455,7 @@ export function QuizAuthoringPanel({
       {
         id: quizId,
         payload: {
-          questionType: "single_choice",
+          questionType: newType,
           prompt: `Question ${nextIdx}`,
           points: 1,
           explanation: null,
@@ -1822,22 +1878,37 @@ export function QuizAuthoringPanel({
   const renderPublishChangesButton = (
     label: string,
     onClick: () => void = publishChanges,
-  ) => (
-    <Button
-      onClick={onClick}
-      disabled={publishingChanges || !editableQuestions.length}
-      className="h-9.5 sm:h-10 px-4 sm:px-5 font-semibold text-xs sm:text-sm"
-    >
-      {publishingChanges ? (
-        <>
-          <CircleNotch size={15} className="animate-spin" />
-          Publishing...
-        </>
-      ) : (
-        label
-      )}
-    </Button>
-  );
+    options?: {
+      /** Held back for another reason (nothing waits to be published). */
+      disabled?: boolean;
+      /** Its own steps are under way (otherwise: publishing changes). */
+      pending?: boolean;
+      icon?: ReactNode;
+    },
+  ) => {
+    const busy = options?.pending ?? publishingChanges;
+    return (
+      <Button
+        onClick={onClick}
+        disabled={
+          busy || !editableQuestions.length || Boolean(options?.disabled)
+        }
+        className="h-9.5 sm:h-10 px-4 sm:px-5 font-semibold text-xs sm:text-sm"
+      >
+        {busy ? (
+          <>
+            <CircleNotch size={15} className="animate-spin" />
+            Publishing...
+          </>
+        ) : (
+          <>
+            {options?.icon}
+            {label}
+          </>
+        )}
+      </Button>
+    );
+  };
 
   // The question open in the editor, as it stands right now.
   const editingProblem = editingQuestionId
@@ -1857,6 +1928,1154 @@ export function QuizAuthoringPanel({
       ? `Question ${unfinishedQuestion.number} is not finished: ${problem}.`
       : null;
   })();
+
+  /** Takes a question out: a draft's at once, a saved one on the server. */
+  const removeQuestion = (question: EditableQuestion) => {
+    if (editingQuestionId === question.id) {
+      setEditingQuestionId(null);
+    }
+    if (question.id.startsWith("temp-q-")) {
+      if (!quizId) {
+        setDraftQuestions((current) =>
+          current.filter((q) => q.id !== question.id),
+        );
+      } else {
+        qc.setQueryData<Quiz>(quizKeys.detail(quizId), (prev) =>
+          withEditableQuestions(prev, (questions) =>
+            questions.filter((q) => q.id !== question.id),
+          ),
+        );
+      }
+      return;
+    }
+    if (quizId) {
+      deleteQuestion.mutate({
+        quizId,
+        questionId: question.id,
+      });
+    }
+  };
+
+  /** The lesson's own Free Preview switch. */
+  const setLessonPreview = (checked: boolean) => {
+    if (effectiveCourseId && effectiveLessonId) {
+      // Sent with the version the lesson's card holds,
+      // and the new one handed back, so the card's next
+      // save is not refused as a change made elsewhere.
+      updateLessonMutation.mutate(
+        {
+          courseId: effectiveCourseId,
+          lessonId: effectiveLessonId,
+          payload: {
+            isPreview: checked,
+            ...(lessonDetailsVersion !== undefined
+              ? {
+                  expectedDetailsVersion: lessonDetailsVersion,
+                }
+              : {}),
+          },
+        },
+        {
+          onSuccess: (result) =>
+            onLessonDetailsVersion?.(result.detailsVersion),
+        },
+      );
+    }
+  };
+
+  /** Pass mark, attempts, time limit and Required (quiz.settings.update). */
+  const renderDeliveryRules = (compact: boolean) => (
+    <div
+      inert={!editsSettings}
+      className={`space-y-3 sm:space-y-4 ${editsSettings ? "" : "opacity-60"}`}
+    >
+      <div
+        className={
+          compact ? "grid gap-2.5" : "grid gap-2.5 sm:gap-3 sm:grid-cols-3"
+        }
+      >
+        <label className="block">
+          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+            Pass percentage
+          </span>
+          <input
+            type="number"
+            min="0"
+            max="100"
+            value={passPercentage}
+            onChange={(event) => {
+              setPassPercentage(Number(event.target.value));
+              scheduleAutoSaveAssignment();
+            }}
+            onBlur={flushAssignmentPersistence}
+            className={`${inputClass} w-full !h-9.5 sm:!h-10`}
+          />
+        </label>
+        <label className="block">
+          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+            Maximum attempts
+          </span>
+          <input
+            type="number"
+            min="1"
+            max="100"
+            value={maxAttempts}
+            onChange={(event) => {
+              setMaxAttempts(Number(event.target.value));
+              scheduleAutoSaveAssignment();
+            }}
+            onBlur={flushAssignmentPersistence}
+            className={`${inputClass} w-full !h-9.5 sm:!h-10`}
+          />
+        </label>
+        <label className="block">
+          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+            Time limit (minutes)
+          </span>
+          <input
+            type="number"
+            min="0"
+            max="1440"
+            value={timeLimitMinutes}
+            onChange={(event) => {
+              setTimeLimitMinutes(Number(event.target.value));
+              scheduleAutoSaveAssignment();
+            }}
+            onBlur={flushAssignmentPersistence}
+            className={`${inputClass} w-full !h-9.5 sm:!h-10`}
+          />
+        </label>
+      </div>
+
+      <label className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-(--text) cursor-pointer">
+        <input
+          type="checkbox"
+          checked={required}
+          onChange={(event) => {
+            setRequired(event.target.checked);
+            scheduleAutoSaveAssignment();
+          }}
+          className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
+        />
+        <span>Required course assessment to complete lesson</span>
+      </label>
+    </div>
+  );
+
+  /** The assigned version, feedback, dates and shuffling. */
+  const renderMoreRules = (compact: boolean) => (
+    <div
+      inert={!editsSettings}
+      className={`space-y-3 sm:space-y-4 ${editsSettings ? "" : "opacity-60"}`}
+    >
+      {assignment && versionOptions.length > 0 ? (
+        <div>
+          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+            Assigned published version
+          </span>
+          <ThemedSelect
+            value={assignmentVersionId ?? ""}
+            onValueChange={(val) => {
+              setAssignmentVersionId(val);
+              scheduleAutoSaveAssignment();
+            }}
+            options={versionOptions}
+            ariaLabel="Assigned published version"
+            triggerClassName="!h-9.5 sm:!h-10 !rounded-[9px] sm:!rounded-[10px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] !px-3 sm:!px-3.5 !text-xs sm:!text-sm !font-medium !text-(--text) focus:!border-(--accent)"
+          />
+        </div>
+      ) : null}
+
+      <div>
+        <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+          Result feedback mode
+        </span>
+        <ThemedSelect
+          value={feedbackMode}
+          onValueChange={(val) => {
+            setFeedbackMode(val as typeof feedbackMode);
+            scheduleAutoSaveAssignment();
+          }}
+          options={FEEDBACK_MODE_OPTIONS}
+          ariaLabel="Result feedback mode"
+          triggerClassName="!h-9.5 sm:!h-10 !rounded-[9px] sm:!rounded-[10px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] !px-3 sm:!px-3.5 !text-xs sm:!text-sm !font-medium !text-(--text) focus:!border-(--accent)"
+        />
+      </div>
+
+      <div
+        className={
+          compact ? "grid gap-2.5" : "grid gap-2.5 sm:gap-3 sm:grid-cols-2"
+        }
+      >
+        <div>
+          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+            Available from{" "}
+            <span className="text-(--muted) font-normal">(optional)</span>
+          </span>
+          <ThemedDateTimePicker
+            value={availableFrom}
+            onChange={(val) => {
+              setAvailableFrom(val);
+              scheduleAutoSaveAssignment();
+            }}
+            ariaLabel="Available from"
+            placeholder="dd/mm/yyyy --:--"
+          />
+        </div>
+        <div>
+          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+            Available until{" "}
+            <span className="text-(--muted) font-normal">(optional)</span>
+          </span>
+          <ThemedDateTimePicker
+            value={availableUntil}
+            onChange={(val) => {
+              setAvailableUntil(val);
+              scheduleAutoSaveAssignment();
+            }}
+            ariaLabel="Available until"
+            placeholder="dd/mm/yyyy --:--"
+          />
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <label className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-(--text) cursor-pointer">
+          <input
+            type="checkbox"
+            checked={shuffleQuestions}
+            onChange={(event) => {
+              setShuffleQuestions(event.target.checked);
+              scheduleAutoSaveAssignment();
+            }}
+            className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
+          />
+          <span>Shuffle questions for each student attempt</span>
+        </label>
+
+        <label className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-(--text) cursor-pointer">
+          <input
+            type="checkbox"
+            checked={shuffleOptions}
+            onChange={(event) => {
+              setShuffleOptions(event.target.checked);
+              scheduleAutoSaveAssignment();
+            }}
+            className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
+          />
+          <span>Shuffle answer options for each student attempt</span>
+        </label>
+      </div>
+    </div>
+  );
+
+  /** The open question's editor, inside its row. */
+  const renderQuestionEditor = (
+    question: EditableQuestion,
+    partLook: boolean,
+  ) => (
+    <div
+      className={
+        partLook
+          ? "space-y-4 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] px-4 pt-4 pb-5 sm:px-5"
+          : "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] p-3 sm:p-5 space-y-3.5 sm:space-y-4"
+      }
+    >
+      {aiAvailable &&
+      editsQuestions &&
+      effectiveCourseId &&
+      effectiveLessonId ? (
+        <QuizQuestionAiRewrite
+          courseId={effectiveCourseId}
+          lessonId={effectiveLessonId}
+          question={{
+            questionType,
+            prompt,
+            points,
+            explanation: explanation || null,
+            options: options.map((option, position) => ({
+              text: option.text,
+              isCorrect: option.isCorrect,
+              position,
+            })),
+          }}
+          onResult={(next) => {
+            const nextOptions = next.options.map((option) => ({
+              text: option.text,
+              isCorrect: option.isCorrect,
+              feedback: "",
+            }));
+            const nextImportance = next.importance ?? null;
+            const nextCategory = next.category ?? null;
+            setQuestionType(next.questionType);
+            setPrompt(next.prompt);
+            setExplanation(next.explanation ?? "");
+            setOptions(nextOptions);
+            setImportance(nextImportance);
+            setCategory(nextCategory);
+            setAiRevision((value) => value + 1);
+            scheduleAutoSaveQuestion(
+              next.questionType,
+              nextOptions,
+              next.prompt,
+              undefined,
+              next.explanation ?? "",
+              {
+                importance: nextImportance,
+                category: nextCategory,
+              },
+            );
+          }}
+        />
+      ) : null}
+      {/* Question prompt */}
+      <div>
+        <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+          Question prompt <span className="text-(--accent)">*</span>
+        </span>
+        <QuizRichTextField
+          label="Question prompt"
+          value={prompt}
+          onChange={(val) => {
+            setPrompt(val);
+            scheduleAutoSaveQuestion(undefined, undefined, val);
+          }}
+          documentId={`quiz-${quizId}-question-${question.id}-${aiRevision}`}
+          placeholder="Write a clear, unambiguous question..."
+        />
+      </div>
+
+      {/* Question Type Visual Cards (Course Curriculum Style) */}
+      <div>
+        <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+          Question type
+        </span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {QUESTION_TYPES.map((qt) => {
+            const isSelected = questionType === qt.type;
+            const IconComp = qt.icon;
+            return (
+              <div
+                key={qt.type}
+                className={`relative flex items-center gap-2.5 border rounded-[10px] px-3 py-2.5 text-left transition-[border-color,background-color] duration-150 ease-out cursor-pointer ${
+                  isSelected
+                    ? "is-selected border-(--accent) bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]"
+                    : "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]"
+                }`}
+                onClick={() => selectType(qt.type)}
+              >
+                <div
+                  className={`flex size-4 shrink-0 items-center justify-center rounded-full border-[1.5px] ${
+                    isSelected ? "border-(--accent)" : "border-(--muted)"
+                  }`}
+                >
+                  {isSelected && (
+                    <div className="size-1.5 rounded-full bg-(--accent)" />
+                  )}
+                </div>
+                <div className="flex items-center justify-center text-(--accent) shrink-0">
+                  <IconComp
+                    size={16}
+                    weight={isSelected ? "fill" : "regular"}
+                  />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-(--text) text-[0.82rem] font-bold leading-tight truncate">
+                    {qt.label}
+                  </span>
+                  <span className="text-(--muted) text-[0.70rem] truncate">
+                    {qt.description}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Importance */}
+      <ImportancePicker
+        label="Importance"
+        guidance
+        value={importance}
+        onChange={(next) => {
+          setImportance(next);
+          scheduleAutoSaveQuestion(
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            { importance: next },
+          );
+        }}
+      />
+
+      <CategoryPicker
+        name={`question-category-${editingQuestionId ?? "new"}`}
+        value={category}
+        onChange={(next) => {
+          setCategory(next);
+          scheduleAutoSaveQuestion(
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            { category: next },
+          );
+        }}
+      />
+
+      {/* Points */}
+      <div className="w-full sm:w-44">
+        <label className="block">
+          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+            Points <span className="text-(--accent)">*</span>
+          </span>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={pointsInput}
+            onChange={(event) => {
+              let raw = event.target.value;
+              if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) {
+                return;
+              }
+              if (
+                raw.length > 1 &&
+                raw.startsWith("0") &&
+                !raw.startsWith("0.")
+              ) {
+                raw = raw.replace(/^0+/, "") || "0";
+              }
+              setPointsInput(raw);
+              const parsed = parseFloat(raw);
+              if (!Number.isNaN(parsed) && parsed > 0) {
+                setPoints(parsed);
+                scheduleAutoSaveQuestion(
+                  undefined,
+                  undefined,
+                  undefined,
+                  parsed,
+                );
+              }
+            }}
+            onBlur={() => {
+              const parsed = parseFloat(pointsInput);
+              if (Number.isNaN(parsed) || parsed <= 0) {
+                const fallback = points > 0 ? points : 1;
+                setPoints(fallback);
+                setPointsInput(String(fallback));
+                flushQuestionSave(undefined, undefined, undefined, fallback);
+              } else {
+                setPoints(parsed);
+                setPointsInput(String(parsed));
+                flushQuestionSave(undefined, undefined, undefined, parsed);
+              }
+            }}
+            placeholder="1"
+            className={`${inputClass} w-full !h-9.5 sm:!h-10`}
+          />
+        </label>
+      </div>
+
+      {/* Explanation */}
+      <div>
+        <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+          Explanation shown in feedback{" "}
+          <span className="text-(--muted) font-normal">(optional)</span>
+        </span>
+        <QuizRichTextField
+          label="Answer explanation"
+          value={explanation}
+          onChange={(val) => {
+            setExplanation(val);
+            scheduleAutoSaveQuestion(
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              val,
+            );
+          }}
+          documentId={`quiz-${quizId}-explanation-${question.id}-${aiRevision}`}
+          placeholder="Explain why the correct answer is right..."
+          minHeight="min-h-20"
+        />
+      </div>
+
+      {/* Short Answer (Input Box Question) vs Multiple Choice Options */}
+      {questionType === "short_answer" ? (
+        // A free response: the learner writes anything and
+        // there is nothing to match it against. The author
+        // sets only how short or long the answer may be.
+        <div className="flex items-start gap-3 rounded-[10px] sm:rounded-[12px] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] p-3 sm:p-4 border border-[color-mix(in_srgb,var(--text)_8%,transparent)] shadow-[inset_0_1px_3px_color-mix(in_srgb,black_10%,transparent)]">
+          <FileText
+            size={18}
+            weight="duotone"
+            className="mt-0.5 shrink-0 text-(--accent)"
+          />
+          <div className="min-w-0 flex-1">
+            <span className="text-xs font-bold text-(--text) tracking-tight">
+              Learners get a text box
+            </span>
+            <p className="mt-0.5 text-[0.72rem] leading-relaxed text-(--muted)">
+              They can write anything. Any answer within these limits earns this
+              question&apos;s full points; a blank or too-short answer earns
+              none. There is no correct answer to set.
+            </p>
+            <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:max-w-md">
+              {ANSWER_LIMIT_FIELDS.map(({ field, label: fieldLabel }) => (
+                <label key={field} className="block">
+                  <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+                    {fieldLabel}
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={QUIZ_TEXT_RESPONSE_MAX_LENGTH}
+                    step={1}
+                    value={answerLimitsInput[field]}
+                    onChange={(event) =>
+                      changeAnswerLimit(field, event.target.value)
+                    }
+                    onBlur={() =>
+                      // An emptied or half-typed field
+                      // shows the value that is kept.
+                      setAnswerLimitsInput((current) => ({
+                        ...current,
+                        [field]: String(answerLimits[field]),
+                      }))
+                    }
+                    className={`${inputClass} w-full !h-9.5 sm:!h-10`}
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Options & Answer Key Inset Container for Choice Questions */
+        <div className="rounded-[10px] sm:rounded-[12px] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] p-2.5 sm:p-4 border border-[color-mix(in_srgb,var(--text)_8%,transparent)] shadow-[inset_0_1px_3px_color-mix(in_srgb,black_10%,transparent)]">
+          <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3">
+            <div>
+              <span className="text-xs font-bold text-(--text) tracking-tight">
+                Options & Answer Key
+              </span>
+            </div>
+            {questionType !== "true_false" && (
+              <button
+                type="button"
+                onClick={() => {
+                  const nextOptions = [
+                    ...options,
+                    {
+                      text: `Option ${options.length + 1}`,
+                      isCorrect: false,
+                      feedback: "",
+                    },
+                  ];
+                  setOptions(nextOptions);
+                  scheduleAutoSaveQuestion(undefined, nextOptions);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-(--accent) hover:underline cursor-pointer"
+              >
+                <Plus size={13} weight="bold" />
+                <span>Add option</span>
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2 sm:space-y-2.5">
+            {options.map((option, optIndex) => (
+              <div
+                key={option.id ?? optIndex}
+                className="flex items-center gap-1.5 sm:gap-2.5 min-w-0"
+              >
+                <label className="flex items-center cursor-pointer p-0.5 sm:p-1">
+                  <input
+                    type={
+                      questionType === "multiple_choice" ? "checkbox" : "radio"
+                    }
+                    name={`correct-${quizId}-${question.id}`}
+                    checked={option.isCorrect}
+                    onChange={(event) =>
+                      setCorrect(optIndex, event.target.checked)
+                    }
+                    aria-label={`Mark option ${optIndex + 1} as correct`}
+                    className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
+                  />
+                </label>
+                <div className="flex flex-1 min-w-0 flex-col gap-1">
+                  <input
+                    value={option.text}
+                    onChange={(event) => {
+                      const nextOpts = options.map((item, itemIndex) =>
+                        itemIndex === optIndex
+                          ? {
+                              ...item,
+                              text: event.target.value,
+                            }
+                          : item,
+                      );
+                      setOptions(nextOpts);
+                      scheduleAutoSaveQuestion(undefined, nextOpts);
+                    }}
+                    onBlur={() => flushQuestionSave()}
+                    className={`${inputClass} w-full min-w-0 !h-9 sm:!h-10`}
+                    aria-label={`Option ${optIndex + 1}`}
+                    placeholder={`Option ${optIndex + 1}`}
+                  />
+                  <input
+                    value={option.feedback}
+                    maxLength={300}
+                    onChange={(event) => {
+                      const nextOpts = options.map((item, itemIndex) =>
+                        itemIndex === optIndex
+                          ? {
+                              ...item,
+                              feedback: event.target.value,
+                            }
+                          : item,
+                      );
+                      setOptions(nextOpts);
+                      scheduleAutoSaveQuestion(undefined, nextOpts);
+                    }}
+                    onBlur={() => flushQuestionSave()}
+                    className={`${inputClass} w-full min-w-0 !h-8 text-xs`}
+                    aria-label={`Why option ${optIndex + 1} is wrong / right`}
+                    placeholder="Why this is wrong / right"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={
+                    options.length <= 2 || questionType === "true_false"
+                  }
+                  onClick={() => {
+                    const nextOpts = options.filter(
+                      (_, itemIndex) => itemIndex !== optIndex,
+                    );
+                    setOptions(nextOpts);
+                    scheduleAutoSaveQuestion(undefined, nextOpts);
+                  }}
+                  title={`Remove option ${optIndex + 1}`}
+                  aria-label={`Remove option ${optIndex + 1}`}
+                  className="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-lg text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <Trash size={15} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Footer / Done editing / Auto-save indicator */}
+      <div className="pt-2 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              flushQuestionSave();
+              setEditingQuestionId(null);
+            }}
+            className="inline-flex items-center gap-1.5 h-8 sm:h-8.5 px-3 sm:px-3.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_32%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] text-xs font-semibold text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))] hover:border-(--accent) transition-all duration-150 cursor-pointer"
+            title="Finish editing and collapse this question"
+            aria-label="Done editing question"
+          >
+            <Check size={14} weight="bold" />
+            <span>Done Editing</span>
+          </button>
+        </div>
+        {/* An unfinished question is not saved. Saying
+                              so here beats a save indicator that stays
+                              silent while nothing is being saved. */}
+        {editingProblem ? (
+          <p role="status" className={`text-xs font-semibold ${CAUTION_TEXT}`}>
+            {quizId ? "Not saved yet" : "Not finished"}: {editingProblem}.
+          </p>
+        ) : (
+          <AutoSaveIndicator status={questionSaveStatus} />
+        )}
+      </div>
+    </div>
+  );
+
+  /** A held-back save or publish, and a refused one. */
+  const quizAlerts = (
+    <>
+      {unfinishedNotice ? (
+        <div
+          role="alert"
+          className={`flex items-center justify-between gap-3 p-3 sm:p-3.5 rounded-xl border border-[color-mix(in_srgb,#f59e0b_30%,transparent)] bg-[color-mix(in_srgb,#f59e0b_10%,transparent)] text-xs sm:text-sm font-medium ${CAUTION_TEXT}`}
+        >
+          <div className="flex items-center gap-2">
+            <WarningCircle size={16} className="shrink-0" />
+            <span>{unfinishedNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUnfinishedQuestion(null)}
+            className="flex size-6 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-[color-mix(in_srgb,#f59e0b_18%,transparent)] cursor-pointer"
+            aria-label="Dismiss notice"
+            title="Dismiss notice"
+          >
+            <X size={14} weight="bold" />
+          </button>
+        </div>
+      ) : null}
+
+      {errorMessage ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 p-3 sm:p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs sm:text-sm text-rose-500 font-medium"
+        >
+          <div className="flex items-center gap-2">
+            <WarningCircle size={16} className="shrink-0" />
+            <span>Unable to save quiz changes: {errorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              create.reset();
+              addQuestion.reset();
+              updateQuestion.reset();
+              deleteQuestion.reset();
+              deleteQuizMutation.reset();
+              deleteAssignmentMutation.reset();
+              publish.reset();
+              assign.reset();
+              updateAssignment.reset();
+              updateQuiz.reset();
+            }}
+            className="flex size-6 shrink-0 items-center justify-center rounded-lg hover:bg-rose-500/20 text-rose-500 transition-colors cursor-pointer"
+            aria-label="Dismiss error"
+            title="Dismiss error"
+          >
+            <X size={14} weight="bold" />
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+
+  const confirmModals = (
+    <>
+      <ConfirmActionModal
+        id="delete-quiz-confirm-modal"
+        isOpen={showDeleteConfirm}
+        isPending={deleteQuizMutation.isPending}
+        onClose={() => setShowDeleteConfirm(false)}
+        onConfirm={handleDeleteQuiz}
+        icon={Trash}
+        title="Delete this Quiz?"
+        description={
+          <div className="space-y-2 text-xs sm:text-sm text-(--muted)">
+            <p>
+              Are you sure you want to permanently delete{" "}
+              <strong className="font-semibold text-(--text)">
+                &quot;{quizTitle || "Untitled Quiz"}&quot;
+              </strong>
+              ?
+            </p>
+            <p className="text-rose-500 font-medium">
+              This will remove all questions and unassign this quiz from any
+              attached lessons. This action cannot be undone.
+            </p>
+            {deleteQuizMutation.isError && (
+              <p className="text-red-400 font-medium pt-1">
+                Failed to delete:{" "}
+                {deleteQuizMutation.error?.message || "Something went wrong."}
+              </p>
+            )}
+          </div>
+        }
+        cancelLabel="Cancel"
+        confirmLabel="Yes, Delete Quiz"
+        pendingLabel="Deleting quiz..."
+        tone="danger"
+      />
+
+      <ConfirmActionModal
+        id="detach-quiz-assignment-modal"
+        isOpen={showDetachConfirm}
+        isPending={deleteAssignmentMutation.isPending}
+        onClose={() => setShowDetachConfirm(false)}
+        onConfirm={handleDetachAssignment}
+        icon={Trash}
+        title="Detach Quiz from this Lesson?"
+        description={
+          <div className="space-y-2 text-xs sm:text-sm text-(--muted)">
+            <p>
+              Are you sure you want to detach{" "}
+              <strong className="font-semibold text-(--text)">
+                &quot;{quizTitle || "Untitled Quiz"}&quot;
+              </strong>{" "}
+              from this lesson?
+            </p>
+            <p>
+              The quiz will remain safely in your quiz library and can be
+              re-assigned to any lesson later.
+            </p>
+            {deleteAssignmentMutation.isError && (
+              <p className="text-red-400 font-medium pt-1">
+                Failed to detach:{" "}
+                {deleteAssignmentMutation.error?.message ||
+                  "Something went wrong."}
+              </p>
+            )}
+          </div>
+        }
+        cancelLabel="Cancel"
+        confirmLabel="Detach from Lesson"
+        pendingLabel="Detaching..."
+        tone="danger"
+      />
+    </>
+  );
+
+  /**
+   * The part look (the Edit lesson page and the note's builder panel): the
+   * header, the questions as rows, Add question, the folded details, and
+   * the settings drawn into `settingsContainer`.
+   */
+  const renderPartLook = () => {
+    const ready = Boolean(!quizId || quiz.data || lastLoadedQuizIdRef.current);
+    const openQuestion = editableQuestions.find(
+      (question) => question.id === editingQuestionId,
+    );
+    const totalPoints = editableQuestions.reduce(
+      (sum, question) => sum + question.points,
+      0,
+    );
+    const assignedHere = Boolean(assignment && assignment.quizId === quizId);
+    const publishIcon = <UploadSimple size={16} weight="bold" />;
+    // The one primary action: publish what waits, or "Publish" before the
+    // first publish. Disabled while nothing waits.
+    const primaryAction = (() => {
+      if (forNote) {
+        if (!publishesQuizzes) return null;
+        return renderPublishChangesButton(
+          latestPublishedVersion ? "Publish changes" : "Publish",
+          publishChanges,
+          { disabled: !noteQuizDraft, icon: publishIcon },
+        );
+      }
+      if (hasUnpublishedChanges || lessonOnOlderVersion) {
+        if (!mayUpdateLessonVersion) return null;
+        return hasUnpublishedChanges
+          ? renderPublishChangesButton("Publish changes", publishChanges, {
+              icon: publishIcon,
+            })
+          : renderPublishChangesButton(
+              "Publish changes",
+              () =>
+                latestPublishedVersion &&
+                moveLessonToVersion(latestPublishedVersion.id),
+              { icon: publishIcon },
+            );
+      }
+      if (assignedHere)
+        return renderPublishChangesButton("Publish changes", publishChanges, {
+          disabled: true,
+          icon: publishIcon,
+        });
+      if (!mayPublishAndAssign) return null;
+      return renderPublishChangesButton("Publish", () => publishAndAssign(), {
+        pending: create.isPending || publish.isPending || assign.isPending,
+        icon: publishIcon,
+      });
+    })();
+
+    const visibility =
+      quizId && quiz.data && publishesQuizzes ? (
+        <div className="grid gap-1.5">
+          <ThemedSelect
+            value={quiz.data.status === "published" ? "published" : "draft"}
+            onValueChange={(val) => {
+              if (val !== "draft" && val !== "published") return;
+              if (val === quiz.data?.status) return;
+              setQuizStatus.mutate({ id: quizId, status: val });
+            }}
+            options={[
+              ["published", "Published"],
+              ["draft", "Draft (Hidden)"],
+            ]}
+            disabled={setQuizStatus.isPending}
+            ariaLabel="Quiz visibility"
+            triggerClassName="!h-9 !w-full !rounded-lg !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-(--surface) !px-3 !text-sm !font-semibold !text-(--text)"
+          />
+          <p className="m-0 text-xs text-(--muted)">
+            Learners see the quiz only while it is published.
+          </p>
+        </div>
+      ) : null;
+
+    const onLesson =
+      !forNote && Boolean(effectiveCourseId && effectiveLessonId);
+    const freePreview = onLesson ? (
+      <div className="grid gap-2.5">
+        <p className="m-0 text-xs text-(--muted)">
+          {lessonPreviewElsewhere ??
+            "Whether people who have not joined the course can take it."}
+        </p>
+        <div
+          hidden={!editsLessonPreview || Boolean(lessonPreviewElsewhere)}
+          className="flex items-center justify-between gap-3"
+        >
+          <span className="text-[0.84rem] font-semibold text-(--text)">
+            Free preview
+          </span>
+          <SettingsToggle
+            checked={Boolean(currentLesson?.isPreview)}
+            onChange={setLessonPreview}
+            label="Toggle Free Preview"
+          />
+        </div>
+        <p className="m-0 text-xs text-(--muted)">
+          The quiz&apos;s own price is set in the course&apos;s Pricing tab.
+        </p>
+      </div>
+    ) : null;
+
+    const rules = onLesson ? (
+      <div className="grid gap-4">
+        {renderDeliveryRules(true)}
+        {renderMoreRules(true)}
+      </div>
+    ) : null;
+
+    const detach =
+      assignment && Boolean(courseId && lessonId) && editsSettings ? (
+        <Button
+          variant="quiet"
+          onClick={() => setShowDetachConfirm(true)}
+          disabled={
+            deleteAssignmentMutation.isPending || deleteQuizMutation.isPending
+          }
+          className="h-8.5 px-3 text-[0.8125rem]"
+        >
+          <X size={14} weight="bold" />
+          Detach from lesson
+        </Button>
+      ) : null;
+    const remove =
+      deletesQuizzes && !forNote && quizId ? (
+        <Button
+          variant="danger"
+          onClick={() => setShowDeleteConfirm(true)}
+          disabled={
+            deleteQuizMutation.isPending || deleteAssignmentMutation.isPending
+          }
+          className="h-8.5 px-3 text-[0.8125rem]"
+        >
+          <Trash size={14} weight="bold" />
+          Delete quiz
+        </Button>
+      ) : null;
+
+    return (
+      <div data-quiz-surface="" className="text-(--text)">
+        <QuizPartHeader
+          title={quizTitle}
+          titlePlaceholder={lessonTitle || "Untitled quiz"}
+          titleEditable={editsDetails}
+          onTitleChange={(value) => {
+            setQuizTitle(value);
+            if (quizId) scheduleAutoSaveDetails(value);
+          }}
+          onTitleBlur={() => {
+            if (quizId) flushDetailsPersistence();
+          }}
+          published={quiz.data?.status === "published"}
+          questionCount={editableQuestions.length}
+          points={totalPoints}
+          unpublishedChanges={
+            hasUnpublishedChanges ||
+            noteQuizHasUnpublishedChanges ||
+            lessonOnOlderVersion
+          }
+          saveStatus={
+            quizId ? (
+              <AutoSaveIndicator status={detailsSaveStatus} />
+            ) : createSaveStatus ? (
+              <AutoSaveIndicator status={createSaveStatus} />
+            ) : (
+              <span role="status">Saved in this browser</span>
+            )
+          }
+          previewHref={previewHref}
+          secondaryAction={
+            !quizId && createsQuizzes ? (
+              <Button
+                variant="quiet"
+                onClick={() => persistBrowserDraft()}
+                disabled={!canPersistBrowserDraft || create.isPending}
+              >
+                {create.isPending ? "Saving quiz..." : "Save draft"}
+              </Button>
+            ) : null
+          }
+          primaryAction={primaryAction}
+        />
+
+        <div className="max-w-230 space-y-3 px-5 pb-20 xl:px-7">
+          {quiz.isLoading && !quiz.data && !lastLoadedQuizIdRef.current ? (
+            <QuizAuthoringLoadingSkeleton />
+          ) : null}
+          {ready ? (
+            <>
+              <h4 className="m-0 mt-2.5 mb-3 text-[0.94rem] font-bold text-(--text)">
+                Questions
+              </h4>
+              <QuizQuestionRows
+                questions={editableQuestions.map((question) => ({
+                  id: question.id,
+                  summary: markdownToPlainText(stripHtml(question.prompt)),
+                  questionType: question.questionType,
+                  points: question.points,
+                }))}
+                openId={editingQuestionId}
+                canEdit={editsQuestions}
+                onToggle={(questionId) => {
+                  const question = editableQuestions.find(
+                    (item) => item.id === questionId,
+                  );
+                  if (question) handleToggleExpandQuestion(question);
+                }}
+                editor={
+                  openQuestion ? (
+                    <>
+                      {renderQuestionEditor(openQuestion, true)}
+                      <div className="flex justify-end px-4 pb-4 sm:px-5">
+                        <Button
+                          variant="danger"
+                          disabled={deleteQuestion.isPending}
+                          onClick={() => removeQuestion(openQuestion)}
+                          className="h-8.5 px-3 text-[0.8125rem]"
+                        >
+                          <Trash size={14} weight="bold" />
+                          Delete question
+                        </Button>
+                      </div>
+                    </>
+                  ) : null
+                }
+              />
+              {editableQuestions.length ? null : (
+                <div className="grid gap-1 rounded-xl bg-(--track) p-7">
+                  <strong className="text-[0.94rem] text-(--text)">
+                    No questions yet
+                  </strong>
+                  <span className="text-[0.84rem] text-(--muted)">
+                    Pick a type under Add question.
+                  </span>
+                </div>
+              )}
+              {editsQuestions ? (
+                <AddQuestionChoices
+                  types={forNote ? NOTE_QUESTION_TYPES : undefined}
+                  disabled={create.isPending}
+                  onAdd={handleAddNewQuestion}
+                >
+                  {aiAvailable && effectiveCourseId && effectiveLessonId ? (
+                    <QuizAiWriter
+                      courseId={effectiveCourseId}
+                      lessonId={effectiveLessonId}
+                      existingPrompts={editableQuestions.map(
+                        (question) => question.prompt,
+                      )}
+                      onResult={(result) => void addAiQuestions(result)}
+                    />
+                  ) : null}
+                </AddQuestionChoices>
+              ) : null}
+              <QuizDetailsFold>
+                <div
+                  inert={!editsDetails}
+                  className={`grid gap-3.5 ${editsDetails ? "" : "opacity-60"}`}
+                >
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary)">
+                      Description
+                    </span>
+                    <textarea
+                      value={description}
+                      onChange={(event) => {
+                        setDescription(event.target.value);
+                        if (quizId) {
+                          scheduleAutoSaveDetails(
+                            undefined,
+                            event.target.value,
+                          );
+                        }
+                      }}
+                      onBlur={() => {
+                        if (quizId) flushDetailsPersistence();
+                      }}
+                      rows={2}
+                      className={`${textareaClass} w-full resize-y`}
+                      placeholder="What this quiz checks, in one line"
+                    />
+                  </label>
+                  <div>
+                    <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary)">
+                      Instructions
+                    </span>
+                    <QuizRichTextField
+                      label="Quiz instructions"
+                      value={instructions}
+                      onChange={(val) => {
+                        setInstructions(val);
+                        if (quizId) {
+                          scheduleAutoSaveDetails(undefined, undefined, val);
+                        }
+                      }}
+                      documentId={`quiz-${quizId ?? "draft"}-instructions`}
+                      placeholder="How to take it, for example: choose one answer for each question"
+                      minHeight="min-h-20"
+                    />
+                  </div>
+                </div>
+              </QuizDetailsFold>
+            </>
+          ) : null}
+          {quizAlerts}
+        </div>
+
+        {settingsContainer
+          ? createPortal(
+              <QuizSettingsBody
+                visibility={visibility}
+                freePreview={freePreview}
+                rules={rules}
+                rulesStatus={
+                  quizId && onLesson ? (
+                    <AutoSaveIndicator status={assignmentSaveStatus} />
+                  ) : null
+                }
+                usedIn={usedIn}
+                actions={
+                  detach || remove ? (
+                    <>
+                      {detach}
+                      {remove}
+                    </>
+                  ) : null
+                }
+              />,
+              settingsContainer,
+            )
+          : null}
+        {confirmModals}
+      </div>
+    );
+  };
+
+  if (look === "part") return renderPartLook();
 
   // Render: Unified Quiz Authoring Panel
   return (
@@ -2205,33 +3424,7 @@ export function QuizAuthoringPanel({
                           disabled={deleteQuestion.isPending}
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (editingQuestionId === question.id) {
-                              setEditingQuestionId(null);
-                            }
-                            if (question.id.startsWith("temp-q-")) {
-                              if (!quizId) {
-                                setDraftQuestions((current) =>
-                                  current.filter((q) => q.id !== question.id),
-                                );
-                              } else {
-                                qc.setQueryData<Quiz>(
-                                  quizKeys.detail(quizId),
-                                  (prev) =>
-                                    withEditableQuestions(prev, (questions) =>
-                                      questions.filter(
-                                        (q) => q.id !== question.id,
-                                      ),
-                                    ),
-                                );
-                              }
-                              return;
-                            }
-                            if (quizId) {
-                              deleteQuestion.mutate({
-                                quizId,
-                                questionId: question.id,
-                              });
-                            }
+                            removeQuestion(question);
                           }}
                           aria-label={`Delete question ${index + 1}`}
                           className="flex size-7 items-center justify-center rounded-lg text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 transition-colors cursor-pointer disabled:opacity-40"
@@ -2256,484 +3449,8 @@ export function QuizAuthoringPanel({
                     </div>
 
                     {/* In-Place Expanded Editor for this question */}
-                    {isCurrentlyEditing && (
-                      <div className="border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] p-3 sm:p-5 space-y-3.5 sm:space-y-4">
-                        {aiAvailable &&
-                        editsQuestions &&
-                        effectiveCourseId &&
-                        effectiveLessonId ? (
-                          <QuizQuestionAiRewrite
-                            courseId={effectiveCourseId}
-                            lessonId={effectiveLessonId}
-                            question={{
-                              questionType,
-                              prompt,
-                              points,
-                              explanation: explanation || null,
-                              options: options.map((option, position) => ({
-                                text: option.text,
-                                isCorrect: option.isCorrect,
-                                position,
-                              })),
-                            }}
-                            onResult={(next) => {
-                              const nextOptions = next.options.map(
-                                (option) => ({
-                                  text: option.text,
-                                  isCorrect: option.isCorrect,
-                                  feedback: "",
-                                }),
-                              );
-                              const nextImportance = next.importance ?? null;
-                              const nextCategory = next.category ?? null;
-                              setQuestionType(next.questionType);
-                              setPrompt(next.prompt);
-                              setExplanation(next.explanation ?? "");
-                              setOptions(nextOptions);
-                              setImportance(nextImportance);
-                              setCategory(nextCategory);
-                              setAiRevision((value) => value + 1);
-                              scheduleAutoSaveQuestion(
-                                next.questionType,
-                                nextOptions,
-                                next.prompt,
-                                undefined,
-                                next.explanation ?? "",
-                                {
-                                  importance: nextImportance,
-                                  category: nextCategory,
-                                },
-                              );
-                            }}
-                          />
-                        ) : null}
-                        {/* Question prompt */}
-                        <div>
-                          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                            Question prompt{" "}
-                            <span className="text-(--accent)">*</span>
-                          </span>
-                          <QuizRichTextField
-                            label="Question prompt"
-                            value={prompt}
-                            onChange={(val) => {
-                              setPrompt(val);
-                              scheduleAutoSaveQuestion(
-                                undefined,
-                                undefined,
-                                val,
-                              );
-                            }}
-                            documentId={`quiz-${quizId}-question-${question.id}-${aiRevision}`}
-                            placeholder="Write a clear, unambiguous question..."
-                          />
-                        </div>
-
-                        {/* Question Type Visual Cards (Course Curriculum Style) */}
-                        <div>
-                          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                            Question type
-                          </span>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                            {QUESTION_TYPES.map((qt) => {
-                              const isSelected = questionType === qt.type;
-                              const IconComp = qt.icon;
-                              return (
-                                <div
-                                  key={qt.type}
-                                  className={`relative flex items-center gap-2.5 border rounded-[10px] px-3 py-2.5 text-left transition-[border-color,background-color] duration-150 ease-out cursor-pointer ${
-                                    isSelected
-                                      ? "is-selected border-(--accent) bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]"
-                                      : "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]"
-                                  }`}
-                                  onClick={() => selectType(qt.type)}
-                                >
-                                  <div
-                                    className={`flex size-4 shrink-0 items-center justify-center rounded-full border-[1.5px] ${
-                                      isSelected
-                                        ? "border-(--accent)"
-                                        : "border-(--muted)"
-                                    }`}
-                                  >
-                                    {isSelected && (
-                                      <div className="size-1.5 rounded-full bg-(--accent)" />
-                                    )}
-                                  </div>
-                                  <div className="flex items-center justify-center text-(--accent) shrink-0">
-                                    <IconComp
-                                      size={16}
-                                      weight={isSelected ? "fill" : "regular"}
-                                    />
-                                  </div>
-                                  <div className="flex flex-col min-w-0">
-                                    <span className="text-(--text) text-[0.82rem] font-bold leading-tight truncate">
-                                      {qt.label}
-                                    </span>
-                                    <span className="text-(--muted) text-[0.70rem] truncate">
-                                      {qt.description}
-                                    </span>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Importance */}
-                        <ImportancePicker
-                          label="Importance"
-                          guidance
-                          value={importance}
-                          onChange={(next) => {
-                            setImportance(next);
-                            scheduleAutoSaveQuestion(
-                              undefined,
-                              undefined,
-                              undefined,
-                              undefined,
-                              undefined,
-                              { importance: next },
-                            );
-                          }}
-                        />
-
-                        <CategoryPicker
-                          name={`question-category-${editingQuestionId ?? "new"}`}
-                          value={category}
-                          onChange={(next) => {
-                            setCategory(next);
-                            scheduleAutoSaveQuestion(
-                              undefined,
-                              undefined,
-                              undefined,
-                              undefined,
-                              undefined,
-                              { category: next },
-                            );
-                          }}
-                        />
-
-                        {/* Points */}
-                        <div className="w-full sm:w-44">
-                          <label className="block">
-                            <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                              Points <span className="text-(--accent)">*</span>
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              value={pointsInput}
-                              onChange={(event) => {
-                                let raw = event.target.value;
-                                if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) {
-                                  return;
-                                }
-                                if (
-                                  raw.length > 1 &&
-                                  raw.startsWith("0") &&
-                                  !raw.startsWith("0.")
-                                ) {
-                                  raw = raw.replace(/^0+/, "") || "0";
-                                }
-                                setPointsInput(raw);
-                                const parsed = parseFloat(raw);
-                                if (!Number.isNaN(parsed) && parsed > 0) {
-                                  setPoints(parsed);
-                                  scheduleAutoSaveQuestion(
-                                    undefined,
-                                    undefined,
-                                    undefined,
-                                    parsed,
-                                  );
-                                }
-                              }}
-                              onBlur={() => {
-                                const parsed = parseFloat(pointsInput);
-                                if (Number.isNaN(parsed) || parsed <= 0) {
-                                  const fallback = points > 0 ? points : 1;
-                                  setPoints(fallback);
-                                  setPointsInput(String(fallback));
-                                  flushQuestionSave(
-                                    undefined,
-                                    undefined,
-                                    undefined,
-                                    fallback,
-                                  );
-                                } else {
-                                  setPoints(parsed);
-                                  setPointsInput(String(parsed));
-                                  flushQuestionSave(
-                                    undefined,
-                                    undefined,
-                                    undefined,
-                                    parsed,
-                                  );
-                                }
-                              }}
-                              placeholder="1"
-                              className={`${inputClass} w-full !h-9.5 sm:!h-10`}
-                            />
-                          </label>
-                        </div>
-
-                        {/* Explanation */}
-                        <div>
-                          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                            Explanation shown in feedback{" "}
-                            <span className="text-(--muted) font-normal">
-                              (optional)
-                            </span>
-                          </span>
-                          <QuizRichTextField
-                            label="Answer explanation"
-                            value={explanation}
-                            onChange={(val) => {
-                              setExplanation(val);
-                              scheduleAutoSaveQuestion(
-                                undefined,
-                                undefined,
-                                undefined,
-                                undefined,
-                                val,
-                              );
-                            }}
-                            documentId={`quiz-${quizId}-explanation-${question.id}-${aiRevision}`}
-                            placeholder="Explain why the correct answer is right..."
-                            minHeight="min-h-20"
-                          />
-                        </div>
-
-                        {/* Short Answer (Input Box Question) vs Multiple Choice Options */}
-                        {questionType === "short_answer" ? (
-                          // A free response: the learner writes anything and
-                          // there is nothing to match it against. The author
-                          // sets only how short or long the answer may be.
-                          <div className="flex items-start gap-3 rounded-[10px] sm:rounded-[12px] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] p-3 sm:p-4 border border-[color-mix(in_srgb,var(--text)_8%,transparent)] shadow-[inset_0_1px_3px_color-mix(in_srgb,black_10%,transparent)]">
-                            <FileText
-                              size={18}
-                              weight="duotone"
-                              className="mt-0.5 shrink-0 text-(--accent)"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs font-bold text-(--text) tracking-tight">
-                                Learners get a text box
-                              </span>
-                              <p className="mt-0.5 text-[0.72rem] leading-relaxed text-(--muted)">
-                                They can write anything. Any answer within these
-                                limits earns this question&apos;s full points; a
-                                blank or too-short answer earns none. There is
-                                no correct answer to set.
-                              </p>
-                              <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:max-w-md">
-                                {ANSWER_LIMIT_FIELDS.map(
-                                  ({ field, label: fieldLabel }) => (
-                                    <label key={field} className="block">
-                                      <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                                        {fieldLabel}
-                                      </span>
-                                      <input
-                                        type="number"
-                                        inputMode="numeric"
-                                        min={0}
-                                        max={QUIZ_TEXT_RESPONSE_MAX_LENGTH}
-                                        step={1}
-                                        value={answerLimitsInput[field]}
-                                        onChange={(event) =>
-                                          changeAnswerLimit(
-                                            field,
-                                            event.target.value,
-                                          )
-                                        }
-                                        onBlur={() =>
-                                          // An emptied or half-typed field
-                                          // shows the value that is kept.
-                                          setAnswerLimitsInput((current) => ({
-                                            ...current,
-                                            [field]: String(
-                                              answerLimits[field],
-                                            ),
-                                          }))
-                                        }
-                                        className={`${inputClass} w-full !h-9.5 sm:!h-10`}
-                                      />
-                                    </label>
-                                  ),
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          /* Options & Answer Key Inset Container for Choice Questions */
-                          <div className="rounded-[10px] sm:rounded-[12px] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] p-2.5 sm:p-4 border border-[color-mix(in_srgb,var(--text)_8%,transparent)] shadow-[inset_0_1px_3px_color-mix(in_srgb,black_10%,transparent)]">
-                            <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3">
-                              <div>
-                                <span className="text-xs font-bold text-(--text) tracking-tight">
-                                  Options & Answer Key
-                                </span>
-                              </div>
-                              {questionType !== "true_false" && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const nextOptions = [
-                                      ...options,
-                                      {
-                                        text: `Option ${options.length + 1}`,
-                                        isCorrect: false,
-                                        feedback: "",
-                                      },
-                                    ];
-                                    setOptions(nextOptions);
-                                    scheduleAutoSaveQuestion(
-                                      undefined,
-                                      nextOptions,
-                                    );
-                                  }}
-                                  className="inline-flex items-center gap-1 text-xs font-semibold text-(--accent) hover:underline cursor-pointer"
-                                >
-                                  <Plus size={13} weight="bold" />
-                                  <span>Add option</span>
-                                </button>
-                              )}
-                            </div>
-
-                            <div className="space-y-2 sm:space-y-2.5">
-                              {options.map((option, optIndex) => (
-                                <div
-                                  key={option.id ?? optIndex}
-                                  className="flex items-center gap-1.5 sm:gap-2.5 min-w-0"
-                                >
-                                  <label className="flex items-center cursor-pointer p-0.5 sm:p-1">
-                                    <input
-                                      type={
-                                        questionType === "multiple_choice"
-                                          ? "checkbox"
-                                          : "radio"
-                                      }
-                                      name={`correct-${quizId}-${question.id}`}
-                                      checked={option.isCorrect}
-                                      onChange={(event) =>
-                                        setCorrect(
-                                          optIndex,
-                                          event.target.checked,
-                                        )
-                                      }
-                                      aria-label={`Mark option ${optIndex + 1} as correct`}
-                                      className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
-                                    />
-                                  </label>
-                                  <div className="flex flex-1 min-w-0 flex-col gap-1">
-                                    <input
-                                      value={option.text}
-                                      onChange={(event) => {
-                                        const nextOpts = options.map(
-                                          (item, itemIndex) =>
-                                            itemIndex === optIndex
-                                              ? {
-                                                  ...item,
-                                                  text: event.target.value,
-                                                }
-                                              : item,
-                                        );
-                                        setOptions(nextOpts);
-                                        scheduleAutoSaveQuestion(
-                                          undefined,
-                                          nextOpts,
-                                        );
-                                      }}
-                                      onBlur={() => flushQuestionSave()}
-                                      className={`${inputClass} w-full min-w-0 !h-9 sm:!h-10`}
-                                      aria-label={`Option ${optIndex + 1}`}
-                                      placeholder={`Option ${optIndex + 1}`}
-                                    />
-                                    <input
-                                      value={option.feedback}
-                                      maxLength={300}
-                                      onChange={(event) => {
-                                        const nextOpts = options.map(
-                                          (item, itemIndex) =>
-                                            itemIndex === optIndex
-                                              ? {
-                                                  ...item,
-                                                  feedback: event.target.value,
-                                                }
-                                              : item,
-                                        );
-                                        setOptions(nextOpts);
-                                        scheduleAutoSaveQuestion(
-                                          undefined,
-                                          nextOpts,
-                                        );
-                                      }}
-                                      onBlur={() => flushQuestionSave()}
-                                      className={`${inputClass} w-full min-w-0 !h-8 text-xs`}
-                                      aria-label={`Why option ${optIndex + 1} is wrong / right`}
-                                      placeholder="Why this is wrong / right"
-                                    />
-                                  </div>
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      options.length <= 2 ||
-                                      questionType === "true_false"
-                                    }
-                                    onClick={() => {
-                                      const nextOpts = options.filter(
-                                        (_, itemIndex) =>
-                                          itemIndex !== optIndex,
-                                      );
-                                      setOptions(nextOpts);
-                                      scheduleAutoSaveQuestion(
-                                        undefined,
-                                        nextOpts,
-                                      );
-                                    }}
-                                    title={`Remove option ${optIndex + 1}`}
-                                    aria-label={`Remove option ${optIndex + 1}`}
-                                    className="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-lg text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                                  >
-                                    <Trash size={15} />
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Footer / Done editing / Auto-save indicator */}
-                        <div className="pt-2 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                flushQuestionSave();
-                                setEditingQuestionId(null);
-                              }}
-                              className="inline-flex items-center gap-1.5 h-8 sm:h-8.5 px-3 sm:px-3.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_32%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] text-xs font-semibold text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))] hover:border-(--accent) transition-all duration-150 cursor-pointer"
-                              title="Finish editing and collapse this question"
-                              aria-label="Done editing question"
-                            >
-                              <Check size={14} weight="bold" />
-                              <span>Done Editing</span>
-                            </button>
-                          </div>
-                          {/* An unfinished question is not saved. Saying
-                              so here beats a save indicator that stays
-                              silent while nothing is being saved. */}
-                          {editingProblem ? (
-                            <p
-                              role="status"
-                              className={`text-xs font-semibold ${CAUTION_TEXT}`}
-                            >
-                              {quizId ? "Not saved yet" : "Not finished"}:{" "}
-                              {editingProblem}.
-                            </p>
-                          ) : (
-                            <AutoSaveIndicator status={questionSaveStatus} />
-                          )}
-                        </div>
-                      </div>
-                    )}
+                    {isCurrentlyEditing &&
+                      renderQuestionEditor(question, false)}
                   </div>
                 );
               })}
@@ -2758,7 +3475,7 @@ export function QuizAuthoringPanel({
             >
               <button
                 type="button"
-                onClick={handleAddNewQuestion}
+                onClick={() => handleAddNewQuestion()}
                 disabled={create.isPending}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] px-3 py-1.5 text-xs font-semibold text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] hover:border-(--accent) transition-all cursor-pointer disabled:opacity-50"
               >
@@ -2994,77 +3711,7 @@ export function QuizAuthoringPanel({
 
                 {/* The delivery rules take quiz.settings.update; without it
                     they are shown, not editable. */}
-                <div
-                  inert={!editsSettings}
-                  className={`space-y-3 sm:space-y-4 ${editsSettings ? "" : "opacity-60"}`}
-                >
-                  <div className="grid gap-2.5 sm:gap-3 sm:grid-cols-3">
-                    <label className="block">
-                      <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                        Pass percentage
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={passPercentage}
-                        onChange={(event) => {
-                          setPassPercentage(Number(event.target.value));
-                          scheduleAutoSaveAssignment();
-                        }}
-                        onBlur={flushAssignmentPersistence}
-                        className={`${inputClass} w-full !h-9.5 sm:!h-10`}
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                        Maximum attempts
-                      </span>
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        value={maxAttempts}
-                        onChange={(event) => {
-                          setMaxAttempts(Number(event.target.value));
-                          scheduleAutoSaveAssignment();
-                        }}
-                        onBlur={flushAssignmentPersistence}
-                        className={`${inputClass} w-full !h-9.5 sm:!h-10`}
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                        Time limit (minutes)
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="1440"
-                        value={timeLimitMinutes}
-                        onChange={(event) => {
-                          setTimeLimitMinutes(Number(event.target.value));
-                          scheduleAutoSaveAssignment();
-                        }}
-                        onBlur={flushAssignmentPersistence}
-                        className={`${inputClass} w-full !h-9.5 sm:!h-10`}
-                      />
-                    </label>
-                  </div>
-
-                  <label className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-(--text) cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={required}
-                      onChange={(event) => {
-                        setRequired(event.target.checked);
-                        scheduleAutoSaveAssignment();
-                      }}
-                      className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
-                    />
-                    <span>Required course assessment to complete lesson</span>
-                  </label>
-                </div>
+                {renderDeliveryRules(false)}
 
                 {/* Free Preview Toggle & Standalone Pricing Note */}
                 <div className="rounded-[10px] sm:rounded-[12px] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] p-3 sm:p-4 border border-[color-mix(in_srgb,var(--text)_8%,transparent)] space-y-3">
@@ -3095,32 +3742,7 @@ export function QuizAuthoringPanel({
                     </div>
                     <SettingsToggle
                       checked={Boolean(currentLesson?.isPreview)}
-                      onChange={(checked) => {
-                        if (effectiveCourseId && effectiveLessonId) {
-                          // Sent with the version the lesson's card holds,
-                          // and the new one handed back, so the card's next
-                          // save is not refused as a change made elsewhere.
-                          updateLessonMutation.mutate(
-                            {
-                              courseId: effectiveCourseId,
-                              lessonId: effectiveLessonId,
-                              payload: {
-                                isPreview: checked,
-                                ...(lessonDetailsVersion !== undefined
-                                  ? {
-                                      expectedDetailsVersion:
-                                        lessonDetailsVersion,
-                                    }
-                                  : {}),
-                              },
-                            },
-                            {
-                              onSuccess: (result) =>
-                                onLessonDetailsVersion?.(result.detailsVersion),
-                            },
-                          );
-                        }
-                      }}
+                      onChange={setLessonPreview}
                       label="Toggle Free Preview"
                     />
                   </div>
@@ -3138,111 +3760,7 @@ export function QuizAuthoringPanel({
                   </div>
                 </div>
 
-                <div
-                  inert={!editsSettings}
-                  className={`space-y-3 sm:space-y-4 ${editsSettings ? "" : "opacity-60"}`}
-                >
-                  {assignment && versionOptions.length > 0 ? (
-                    <div>
-                      <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                        Assigned published version
-                      </span>
-                      <ThemedSelect
-                        value={assignmentVersionId ?? ""}
-                        onValueChange={(val) => {
-                          setAssignmentVersionId(val);
-                          scheduleAutoSaveAssignment();
-                        }}
-                        options={versionOptions}
-                        ariaLabel="Assigned published version"
-                        triggerClassName="!h-9.5 sm:!h-10 !rounded-[9px] sm:!rounded-[10px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] !px-3 sm:!px-3.5 !text-xs sm:!text-sm !font-medium !text-(--text) focus:!border-(--accent)"
-                      />
-                    </div>
-                  ) : null}
-
-                  <div>
-                    <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                      Result feedback mode
-                    </span>
-                    <ThemedSelect
-                      value={feedbackMode}
-                      onValueChange={(val) => {
-                        setFeedbackMode(val as typeof feedbackMode);
-                        scheduleAutoSaveAssignment();
-                      }}
-                      options={FEEDBACK_MODE_OPTIONS}
-                      ariaLabel="Result feedback mode"
-                      triggerClassName="!h-9.5 sm:!h-10 !rounded-[9px] sm:!rounded-[10px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] !px-3 sm:!px-3.5 !text-xs sm:!text-sm !font-medium !text-(--text) focus:!border-(--accent)"
-                    />
-                  </div>
-
-                  <div className="grid gap-2.5 sm:gap-3 sm:grid-cols-2">
-                    <div>
-                      <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                        Available from{" "}
-                        <span className="text-(--muted) font-normal">
-                          (optional)
-                        </span>
-                      </span>
-                      <ThemedDateTimePicker
-                        value={availableFrom}
-                        onChange={(val) => {
-                          setAvailableFrom(val);
-                          scheduleAutoSaveAssignment();
-                        }}
-                        ariaLabel="Available from"
-                        placeholder="dd/mm/yyyy --:--"
-                      />
-                    </div>
-                    <div>
-                      <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                        Available until{" "}
-                        <span className="text-(--muted) font-normal">
-                          (optional)
-                        </span>
-                      </span>
-                      <ThemedDateTimePicker
-                        value={availableUntil}
-                        onChange={(val) => {
-                          setAvailableUntil(val);
-                          scheduleAutoSaveAssignment();
-                        }}
-                        ariaLabel="Available until"
-                        placeholder="dd/mm/yyyy --:--"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-(--text) cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={shuffleQuestions}
-                        onChange={(event) => {
-                          setShuffleQuestions(event.target.checked);
-                          scheduleAutoSaveAssignment();
-                        }}
-                        className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
-                      />
-                      <span>Shuffle questions for each student attempt</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-(--text) cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={shuffleOptions}
-                        onChange={(event) => {
-                          setShuffleOptions(event.target.checked);
-                          scheduleAutoSaveAssignment();
-                        }}
-                        className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
-                      />
-                      <span>
-                        Shuffle answer options for each student attempt
-                      </span>
-                    </label>
-                  </div>
-                </div>
+                {renderMoreRules(false)}
 
                 <div className="pt-2 sm:pt-3 flex flex-wrap items-center gap-3">
                   {!quizId && createsQuizzes ? (
@@ -3381,129 +3899,8 @@ export function QuizAuthoringPanel({
         </div>
       ) : null}
 
-      {unfinishedNotice ? (
-        <div
-          role="alert"
-          className={`flex items-center justify-between gap-3 p-3 sm:p-3.5 rounded-xl border border-[color-mix(in_srgb,#f59e0b_30%,transparent)] bg-[color-mix(in_srgb,#f59e0b_10%,transparent)] text-xs sm:text-sm font-medium ${CAUTION_TEXT}`}
-        >
-          <div className="flex items-center gap-2">
-            <WarningCircle size={16} className="shrink-0" />
-            <span>{unfinishedNotice}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setUnfinishedQuestion(null)}
-            className="flex size-6 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-[color-mix(in_srgb,#f59e0b_18%,transparent)] cursor-pointer"
-            aria-label="Dismiss notice"
-            title="Dismiss notice"
-          >
-            <X size={14} weight="bold" />
-          </button>
-        </div>
-      ) : null}
-
-      {errorMessage ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 p-3 sm:p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs sm:text-sm text-rose-500 font-medium"
-        >
-          <div className="flex items-center gap-2">
-            <WarningCircle size={16} className="shrink-0" />
-            <span>Unable to save quiz changes: {errorMessage}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              create.reset();
-              addQuestion.reset();
-              updateQuestion.reset();
-              deleteQuestion.reset();
-              deleteQuizMutation.reset();
-              deleteAssignmentMutation.reset();
-              publish.reset();
-              assign.reset();
-              updateAssignment.reset();
-              updateQuiz.reset();
-            }}
-            className="flex size-6 shrink-0 items-center justify-center rounded-lg hover:bg-rose-500/20 text-rose-500 transition-colors cursor-pointer"
-            aria-label="Dismiss error"
-            title="Dismiss error"
-          >
-            <X size={14} weight="bold" />
-          </button>
-        </div>
-      ) : null}
-
-      <ConfirmActionModal
-        id="delete-quiz-confirm-modal"
-        isOpen={showDeleteConfirm}
-        isPending={deleteQuizMutation.isPending}
-        onClose={() => setShowDeleteConfirm(false)}
-        onConfirm={handleDeleteQuiz}
-        icon={Trash}
-        title="Delete this Quiz?"
-        description={
-          <div className="space-y-2 text-xs sm:text-sm text-(--muted)">
-            <p>
-              Are you sure you want to permanently delete{" "}
-              <strong className="font-semibold text-(--text)">
-                &quot;{quizTitle || "Untitled Quiz"}&quot;
-              </strong>
-              ?
-            </p>
-            <p className="text-rose-500 font-medium">
-              This will remove all questions and unassign this quiz from any
-              attached lessons. This action cannot be undone.
-            </p>
-            {deleteQuizMutation.isError && (
-              <p className="text-red-400 font-medium pt-1">
-                Failed to delete:{" "}
-                {deleteQuizMutation.error?.message || "Something went wrong."}
-              </p>
-            )}
-          </div>
-        }
-        cancelLabel="Cancel"
-        confirmLabel="Yes, Delete Quiz"
-        pendingLabel="Deleting quiz..."
-        tone="danger"
-      />
-
-      <ConfirmActionModal
-        id="detach-quiz-assignment-modal"
-        isOpen={showDetachConfirm}
-        isPending={deleteAssignmentMutation.isPending}
-        onClose={() => setShowDetachConfirm(false)}
-        onConfirm={handleDetachAssignment}
-        icon={Trash}
-        title="Detach Quiz from this Lesson?"
-        description={
-          <div className="space-y-2 text-xs sm:text-sm text-(--muted)">
-            <p>
-              Are you sure you want to detach{" "}
-              <strong className="font-semibold text-(--text)">
-                &quot;{quizTitle || "Untitled Quiz"}&quot;
-              </strong>{" "}
-              from this lesson?
-            </p>
-            <p>
-              The quiz will remain safely in your quiz library and can be
-              re-assigned to any lesson later.
-            </p>
-            {deleteAssignmentMutation.isError && (
-              <p className="text-red-400 font-medium pt-1">
-                Failed to detach:{" "}
-                {deleteAssignmentMutation.error?.message ||
-                  "Something went wrong."}
-              </p>
-            )}
-          </div>
-        }
-        cancelLabel="Cancel"
-        confirmLabel="Detach from Lesson"
-        pendingLabel="Detaching..."
-        tone="danger"
-      />
+      {quizAlerts}
+      {confirmModals}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { useLessonNoteDraft } from "../../services/lesson-notes";
 import { useCourseQuizAssignments } from "../../services/quizzes";
 import { getFilledContentTypes } from "../course-editor/curriculumItems";
 import type { LessonEditPart } from "./lessonEditParts";
+import { useLessonQuizzes } from "./useLessonQuizzes";
 
 const count = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
@@ -24,7 +25,8 @@ type PartWords = Partial<Record<LessonEditPart, string>>;
 
 /**
  * What each part holds, in a word or a count: `badges` beside each part in
- * the rail, `facts` in its part header (until the parts give their own).
+ * the rail (the Quiz's from useLessonQuizzes), `facts` in its part header
+ * (until the parts give their own).
  * Only data the page already has, or that the part loads anyway: the notes'
  * ideas show once that part has been opened (a ✓ before).
  */
@@ -49,10 +51,10 @@ export function useLessonPartBadges({
 }): { badges: PartWords; facts: PartWords } {
   // Read from what the notes editor loaded; asks the API for nothing.
   const notes = useLessonNoteDraft(courseId, lesson.id, { enabled: false });
-  // The same course-wide lists the Quiz and Practice parts load.
-  const assignments = useCourseQuizAssignments(courseId, {
-    enabled: opensQuizzes,
-  });
+  // The same course-wide lists the Quiz and Practice parts load. The
+  // quizzes' list is read by useLessonQuizzes for the Quiz badge.
+  useCourseQuizAssignments(courseId, { enabled: opensQuizzes });
+  const quizzes = useLessonQuizzes(courseId, lesson.id, false).items.length;
   const exercises = useCourseCodingExercises(courseId, {
     enabled: opensPractice,
   });
@@ -83,13 +85,9 @@ export function useLessonPartBadges({
   if (ideas) badges.notes = facts.notes = count(ideas, "idea", "ideas");
   else if (blocks ? blocks.length > 0 : lesson.hasNotes) badges.notes = "✓";
 
-  const quizzes =
-    assignments.data?.filter((assignment) => assignment.lessonId === lesson.id)
-      .length ?? 0;
-  if (quizzes) {
-    badges.quiz = String(quizzes);
-    facts.quiz = count(quizzes, "quiz", "quizzes");
-  }
+  // The lesson's own quiz and the ones its notes use, as far as they are
+  // loaded (the Quiz part loads them).
+  if (quizzes) badges.quiz = String(quizzes);
 
   // Staff see every lab of the lesson, note-only ones included.
   const labs =

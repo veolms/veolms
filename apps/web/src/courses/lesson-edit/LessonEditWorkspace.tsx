@@ -2,8 +2,6 @@ import { SidebarSimpleIcon } from "@phosphor-icons/react/SidebarSimple";
 import type { Icon } from "@phosphor-icons/react";
 import {
   forwardRef,
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -64,23 +62,10 @@ import {
   type LessonEditPart,
 } from "./lessonEditParts";
 import { LessonDescriptionPart } from "./parts/LessonDescriptionPart";
+import { LessonQuizPart } from "./parts/LessonQuizPart";
 import { LessonResourcesPart } from "./parts/LessonResourcesPart";
 import { useLessonEditFields } from "./useLessonEditFields";
 import { useLessonPartBadges } from "./useLessonPartBadges";
-
-// The quiz builder is large: fetched when the Quiz part first opens.
-const QuizAuthoringPanel = lazy(() =>
-  import("../../quizzes/QuizAuthoringPanel").then((module) => ({
-    default: module.QuizAuthoringPanel,
-  })),
-);
-
-const PART_FALLBACK = (
-  <div
-    className="h-64 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)]"
-    aria-hidden="true"
-  />
-);
 
 // Forms in the work area: about 960 px at most, on the left.
 const FORM_WIDTH = "w-full max-w-[960px]";
@@ -337,17 +322,14 @@ export function LessonEditWorkspace({
       </OpenPracticeProvider>
     ),
     quiz: () => (
-      <div className={FORM_WIDTH}>
-        <Suspense fallback={PART_FALLBACK}>
-          <QuizAuthoringPanel
-            courseId={course.id}
-            lessonId={lesson.id}
-            lessonTitle={saved.title}
-            onQuizDeleted={() => {}}
-            lessonPreviewElsewhere="Free preview is set in the Content part, and saved with Save lesson."
-          />
-        </Suspense>
-      </div>
+      <LessonQuizPart
+        courseId={course.id}
+        courseSlug={course.slug}
+        lessonId={lesson.id}
+        lessonNumber={courseWideNumber}
+        lessonTitle={saved.title}
+        onOpenNotes={() => selectPart("notes")}
+      />
     ),
     practice: () => (
       <LessonPracticePanelLazy
@@ -489,9 +471,10 @@ export function LessonEditWorkspace({
                 aria-label={part.label}
                 className="h-full"
               >
-                {part.id === "notes" ? (
-                  // The notes draw their own frame: "This note" is theirs.
-                  partViews.notes()
+                {part.id === "notes" || part.id === "quiz" ? (
+                  // The notes and the quizzes draw their own frame: "This
+                  // note", the quiz list and "Quiz settings" are theirs.
+                  partViews[part.id]()
                 ) : (
                   <PartFrame header={headerOf(part)}>
                     <div className="flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8">

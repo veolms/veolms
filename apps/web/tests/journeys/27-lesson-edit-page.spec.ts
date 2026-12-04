@@ -109,7 +109,7 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
   ];
   for (const question of questions) {
     await quizPanel
-      .getByRole("button", { name: "Add question" })
+      .getByRole("button", { name: "Single choice" })
       .click({ timeout: 60_000 });
     const prompt = quizPanel.getByRole("textbox", { name: "Question prompt" });
     await prompt.click();
@@ -243,6 +243,35 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
   await expect(saveStatus(editPage, "Draft saved")).toBeVisible();
   await notesButton(editPage, "Publish note").click();
   await expect(saveStatus(editPage, "Published")).toBeVisible();
+
+  // An edit to the published quiz reaches learners once it is published.
+  // The published quiz's card shows its title (the question) too: the
+  // idea's question comes first.
+  await notes.getByText(QUESTION).first().click();
+  await editPage
+    .getByRole("button", { name: "Edit quiz here" })
+    .first()
+    .click();
+  await expect(quizPanel).toBeVisible();
+  await quizPanel
+    .getByRole("button", { name: "Who answers a request?" })
+    .click({ timeout: 60_000 });
+  const editedPrompt = quizPanel.getByRole("textbox", {
+    name: "Question prompt",
+  });
+  await editedPrompt.click();
+  await editPage.keyboard.press("ControlOrMeta+A");
+  await editPage.keyboard.type("Who answers a request first?");
+  await quizPanel
+    .getByRole("button", { name: "Done editing question" })
+    .click();
+  await quizPanel.getByRole("button", { name: "Publish changes" }).click();
+  await expect(quizPanel.getByText("Unpublished changes")).toHaveCount(0, {
+    timeout: 30_000,
+  });
+  await quizPanel.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(quizPanel).toBeHidden();
+
   expect(crashes, "The Edit lesson page threw errors nobody caught").toEqual(
     [],
   );
@@ -280,6 +309,7 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
   // The quiz and the lab are in the note, and the quiz can be answered.
   const quiz = page.getByRole("region", { name: `Quiz: ${QUESTION}` });
   await expect(quiz).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("Who answers a request first?")).toBeVisible();
   await quiz.getByText("The server", { exact: true }).click();
   await quiz.getByRole("button", { name: "Check", exact: true }).click();
   await expect(quiz.getByRole("status")).toContainText("Right");

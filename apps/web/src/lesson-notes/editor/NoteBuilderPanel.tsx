@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 import { Button } from "../../components/Button";
 import type { NoteBuilderTarget } from "./NoteBuilderContext";
 
@@ -28,6 +28,8 @@ const BODY_FALLBACK = (
     aria-hidden="true"
   />
 );
+
+const QUIZ_FALLBACK = <div className="px-5 py-5">{BODY_FALLBACK}</div>;
 
 export interface NoteBuilderPanelProps {
   /** What is open; null when the panel is closed. */
@@ -62,6 +64,9 @@ export function NoteBuilderPanel({
   if (target && target !== shown) setShown(target);
   const open = target !== null;
   const isPage = layout === "page";
+  // Where the quiz draws its settings (the column on the right).
+  const [quizSettings, setQuizSettings] = useState<HTMLElement | null>(null);
+  const settingsTitleId = useId();
 
   return (
     <MotionConfig reducedMotion="user">
@@ -123,16 +128,39 @@ export function NoteBuilderPanel({
                     Done
                   </Button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
-                  <Suspense fallback={BODY_FALLBACK}>
-                    {shown.kind === "quiz" ? (
-                      <QuizAuthoringPanel
-                        key={shown.quizId}
-                        initialQuizId={shown.quizId}
-                        forNote
-                        onQuizDeleted={onDone}
-                      />
-                    ) : (
+                {shown.kind === "quiz" ? (
+                  // The quiz in the part look, its settings in a column on
+                  // the right that is always open.
+                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain lg:flex-row lg:overflow-hidden">
+                    <div className="min-w-0 flex-1 lg:overflow-y-auto lg:overscroll-contain">
+                      <Suspense fallback={QUIZ_FALLBACK}>
+                        <QuizAuthoringPanel
+                          key={shown.quizId}
+                          look="part"
+                          initialQuizId={shown.quizId}
+                          forNote
+                          onQuizDeleted={onDone}
+                          settingsContainer={quizSettings}
+                          previewHref={null}
+                        />
+                      </Suspense>
+                    </div>
+                    <aside
+                      aria-labelledby={settingsTitleId}
+                      className="shrink-0 border-t border-(--border) bg-(--canvas) lg:w-80 lg:overflow-y-auto lg:overscroll-contain lg:border-t-0 lg:border-l"
+                    >
+                      <h2
+                        id={settingsTitleId}
+                        className="m-0 px-4.5 pt-4 pb-3 text-sm font-bold text-(--text)"
+                      >
+                        Quiz settings
+                      </h2>
+                      <div ref={setQuizSettings} />
+                    </aside>
+                  </div>
+                ) : (
+                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
+                    <Suspense fallback={BODY_FALLBACK}>
                       <NoteLabEditor
                         key={shown.assignmentId}
                         courseId={courseId}
@@ -141,9 +169,9 @@ export function NoteBuilderPanel({
                         canManage={canManageLabs}
                         onDeleted={onDone}
                       />
-                    )}
-                  </Suspense>
-                </div>
+                    </Suspense>
+                  </div>
+                )}
               </Dialog.Popup>
             </Dialog.Portal>
           ) : null}

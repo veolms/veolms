@@ -120,12 +120,18 @@ export function useNoteLinks(
   courseId: string,
   lessonId: string,
   refs: { quizIds: string[]; assignmentIds: string[] },
+  options?: {
+    /** False only reads an answer already loaded (no request). */
+    enabled?: boolean;
+  },
 ) {
   const ids = `q:${refs.quizIds.join(",")}|a:${refs.assignmentIds.join(",")}`;
   return useQuery<NoteLinks, ApiError>({
     queryKey: lessonNotesKeys.links(courseId, lessonId, ids),
     queryFn: () => lessonNotesService.getLinks(courseId, lessonId, refs),
-    enabled: refs.quizIds.length > 0 || refs.assignmentIds.length > 0,
+    enabled:
+      (options?.enabled ?? true) &&
+      (refs.quizIds.length > 0 || refs.assignmentIds.length > 0),
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
