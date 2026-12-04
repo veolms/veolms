@@ -32,6 +32,22 @@ const MIB = 1024 * 1024;
 const MAX_PARTS = 10_000;
 const MIN_PART_BYTES = 64 * MIB;
 
+/**
+ * Whether a voice file starts the way its kind of file must (WebM's EBML
+ * header, MP4's `ftyp` box, Ogg's `OggS`). A browser tab still running
+ * the app from before the 3 Dec 2026 fix sends recordings whose pieces are
+ * out of order, which nobody can play; they are refused here, so they never
+ * show up in a chat as if they were fine (procodrr.com, 3 Dec 2026).
+ */
+export function looksLikeAudio(head: Uint8Array, mimeType: string): boolean {
+  const at = (offset: number, bytes: number[]) =>
+    bytes.every((byte, index) => head[offset + index] === byte);
+  if (mimeType === "audio/webm") return at(0, [0x1a, 0x45, 0xdf, 0xa3]);
+  if (mimeType === "audio/mp4") return at(4, [0x66, 0x74, 0x79, 0x70]);
+  if (mimeType === "audio/ogg") return at(0, [0x4f, 0x67, 0x67, 0x53]);
+  return true;
+}
+
 /** Whole MiB, at least 64 MiB, and few enough parts for storage. */
 export function multipartPartSize(fileSize: number): number {
   const forPartLimit = Math.ceil(Math.ceil(fileSize / MAX_PARTS) / MIB) * MIB;
@@ -107,6 +123,31 @@ export function createUploadsService(
     objectPrefix: "protected/chat",
     diskDirectory: join(process.cwd(), ".data", "chat-uploads"),
   });
+
+  /** A voice file's first bytes, read from storage, are those of its kind. */
+  async function startsAsItsKind(upload: {
+    kind: string;
+    mime_type: string;
+    storage_key: string;
+  }): Promise<boolean> {
+    if (upload.kind !== "audio") return true;
+    const object = await storage.getObject(upload.storage_key, {
+      range: "bytes=0-11",
+    });
+    if (!object) return true; // the size check above already found it
+    const head: Buffer[] = [];
+    let length = 0;
+    for await (const chunk of object.body) {
+      head.push(Buffer.from(chunk as Buffer));
+      length += (chunk as Buffer).length;
+      if (length >= 12) break;
+    }
+    object.body.destroy();
+    return looksLikeAudio(
+      Buffer.concat(head).subarray(0, 12),
+      upload.mime_type,
+    );
+  }
 
   /**
    * Joins a file sent in parts. Storage's own list of the parts it holds is
@@ -352,6 +393,7 @@ export function createUploadsService(
           ) {
             throw ChatErrors.uploadMismatch();
           }
+          if (!(await startsAsItsKind(upload))) throw ChatErrors.voiceBroken();
         } else if (!(await diskStore.get(diskName(upload)))) {
           throw ChatErrors.uploadNotReady();
         }
