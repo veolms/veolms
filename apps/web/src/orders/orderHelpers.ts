@@ -347,13 +347,20 @@ const REFUNDABLE_ORDER_STATUSES: ReadonlySet<string> = new Set([
 
 /**
  * Whether an order can be refunded. A failed, processing, cancelled or
- * expired order took no payment, and a free one took nothing.
+ * expired order took no payment, and a free one took nothing. One whose
+ * refund is still waiting on the payment provider is not offered again
+ * until that refund completes or fails.
  */
 export function isOrderRefundable(order: {
   status: OrderStatus | string;
   totalAmount: number;
+  admin?: { refundWaiting?: boolean } | null;
 }): boolean {
-  return REFUNDABLE_ORDER_STATUSES.has(order.status) && order.totalAmount > 0;
+  return (
+    REFUNDABLE_ORDER_STATUSES.has(order.status) &&
+    order.totalAmount > 0 &&
+    !order.admin?.refundWaiting
+  );
 }
 
 /**
