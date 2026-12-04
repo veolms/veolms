@@ -836,6 +836,12 @@ export function CurriculumStepPanel({
                     lessonId={activeLesson.id}
                     lessonTitle={activeLesson.title}
                     onQuizDeleted={() => {}}
+                    lessonDetailsVersion={activeLesson.detailsVersion}
+                    onLessonDetailsVersion={(detailsVersion) =>
+                      handleUpdateLesson(activeSection.id, activeLesson.id, {
+                        detailsVersion,
+                      })
+                    }
                   />
                 ) : (
                   <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
@@ -2059,6 +2065,12 @@ export function CurriculumStepPanel({
                                                         les.title
                                                       }
                                                       onQuizDeleted={() => {}}
+                                                      lessonDetailsVersion={les.detailsVersion}
+                                                      onLessonDetailsVersion={(detailsVersion) =>
+                                                        handleUpdateLesson(sec.id, les.id, {
+                                                          detailsVersion,
+                                                        })
+                                                      }
                                                     />
                                                   ) : (
                                                     <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
@@ -2619,6 +2631,12 @@ export function CurriculumStepPanel({
                                                           onQuizDeleted={() => {
                                                             // Quiz deleted, query invalidation in hook updates UI
                                                           }}
+                                                          lessonDetailsVersion={les.detailsVersion}
+                                                          onLessonDetailsVersion={(detailsVersion) =>
+                                                            handleUpdateLesson(sec.id, les.id, {
+                                                              detailsVersion,
+                                                            })
+                                                          }
                                                         />
                                                       ) : (
                                                         <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">

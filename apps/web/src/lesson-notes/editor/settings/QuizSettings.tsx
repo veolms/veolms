@@ -27,7 +27,9 @@ export function QuizSettings({
     quizId,
     ordinalOf(editor, () => target.pos, N.quiz),
   );
-  const count = entry?.questionCount ?? 0;
+  // An unpublished quiz has no questions learners would get: no count.
+  const count =
+    entry?.problem === "unpublished" ? null : (entry?.questionCount ?? null);
   return (
     <SettingsGroup title="Check yourself">
       {entry ? (
@@ -36,7 +38,9 @@ export function QuizSettings({
             {entry.title ?? "Quiz"}
           </p>
           <p className="text-xs text-(--text-secondary)">
-            {count} {count === 1 ? "question" : "questions"}
+            {count === null
+              ? "Not published yet"
+              : `${count} ${count === 1 ? "question" : "questions"}`}
           </p>
         </div>
       ) : (

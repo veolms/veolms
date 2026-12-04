@@ -265,6 +265,7 @@ export function LessonEditWorkspace({
             lessonId={lesson.id}
             lessonTitle={saved.title}
             onQuizDeleted={() => {}}
+            lessonPreviewElsewhere="Free preview is set in the Content part, and saved with Save lesson."
           />
         </Suspense>
       </div>

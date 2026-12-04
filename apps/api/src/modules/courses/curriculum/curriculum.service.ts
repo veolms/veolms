@@ -218,7 +218,7 @@ export function createCurriculumService({
       throw new AppError(
         409,
         "LESSON_CHANGED",
-        "This lesson was saved somewhere else. Reload it before saving.",
+        "This lesson was changed in another tab or by someone else. Reload to see it.",
       );
     }
     return version;

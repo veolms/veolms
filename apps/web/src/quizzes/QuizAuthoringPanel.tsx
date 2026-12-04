@@ -103,7 +103,21 @@ interface Props {
    * on no lesson, so the course assignment card is left out.
    */
   forNote?: boolean;
+  /**
+   * Said in place of the lesson's Free Preview switch when the lesson sets
+   * it somewhere else (the Edit lesson page's Content part), so the lesson
+   * is not saved from two places at once.
+   */
+  lessonPreviewElsewhere?: string;
+  /** The lesson's details version, sent with the Free Preview switch. */
+  lessonDetailsVersion?: number;
+  /** The details version the Free Preview switch's save came back with. */
+  onLessonDetailsVersion?: (version: number) => void;
 }
+
+/** An assigned or note quiz whose edits wait in an unpublished draft. */
+const UNPUBLISHED_CHANGES_NOTICE =
+  "Your changes are saved, but learners still get the version published before. Publish changes to give them this one.";
 
 type OptionDraft = QuizBuilderOptionDraft;
 
@@ -317,6 +331,9 @@ export function QuizAuthoringPanel({
   onBack,
   onQuizDeleted,
   forNote = false,
+  lessonPreviewElsewhere,
+  lessonDetailsVersion,
+  onLessonDetailsVersion,
 }: Props) {
   const isEmbeddedAuthoring = Boolean(courseId && lessonId);
   const quizzes = useMyQuizzes();
@@ -1753,6 +1770,7 @@ export function QuizAuthoringPanel({
     assign.error ||
     updateAssignment.error ||
     updateQuiz.error ||
+    updateLessonMutation.error ||
     quiz.error;
   const errorMessage = quizErrorMessage(anyError);
   const editableQuestions: readonly EditableQuestion[] = quizId
@@ -1794,6 +1812,32 @@ export function QuizAuthoringPanel({
   const mayUpdateLessonVersion = hasUnpublishedChanges
     ? publishesQuizzes && editsSettings
     : editsSettings;
+  // A note's quiz is on no lesson: learners get its latest published
+  // version, so publishing its draft is all its edits need.
+  const noteQuizDraft = forNote && Boolean(version && !version.publishedAt);
+  const noteQuizHasUnpublishedChanges =
+    noteQuizDraft && Boolean(latestPublishedVersion);
+
+  /** Publishes the quiz's saved edits ("Publish changes" and its kin). */
+  const renderPublishChangesButton = (
+    label: string,
+    onClick: () => void = publishChanges,
+  ) => (
+    <Button
+      onClick={onClick}
+      disabled={publishingChanges || !editableQuestions.length}
+      className="h-9.5 sm:h-10 px-4 sm:px-5 font-semibold text-xs sm:text-sm"
+    >
+      {publishingChanges ? (
+        <>
+          <CircleNotch size={15} className="animate-spin" />
+          Publishing...
+        </>
+      ) : (
+        label
+      )}
+    </Button>
+  );
 
   // The question open in the editor, as it stands right now.
   const editingProblem = editingQuestionId
@@ -2089,7 +2133,7 @@ export function QuizAuthoringPanel({
                   total points
                 </span>
                 <span className="rounded-full bg-[color-mix(in_srgb,var(--text)_8%,var(--surface))] px-2.5 py-0.5 sm:py-1 text-[0.7rem] sm:text-[0.72rem] font-semibold text-(--text-secondary)">
-                  {hasUnpublishedChanges
+                  {hasUnpublishedChanges || noteQuizHasUnpublishedChanges
                     ? "Unpublished changes"
                     : version?.publishedAt
                       ? "Published version"
@@ -2736,6 +2780,38 @@ export function QuizAuthoringPanel({
             </div>
           </ElevatedCard>
 
+          {/* A note's quiz: its draft's Publish, without the lesson parts. */}
+          {forNote ? (
+            <ElevatedCard
+              as="div"
+              hidden={!noteQuizDraft || !publishesQuizzes}
+              className="space-y-3 p-2.5 sm:p-6"
+            >
+              {noteQuizHasUnpublishedChanges ? (
+                <div
+                  className={`flex items-start gap-2 rounded-lg border border-[color-mix(in_srgb,#f59e0b_30%,transparent)] bg-[color-mix(in_srgb,#f59e0b_10%,transparent)] px-3 py-2 text-xs font-medium ${CAUTION_TEXT}`}
+                >
+                  <WarningCircle
+                    size={15}
+                    weight="bold"
+                    className="mt-px shrink-0"
+                  />
+                  <span>{UNPUBLISHED_CHANGES_NOTICE}</span>
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                {renderPublishChangesButton(
+                  noteQuizHasUnpublishedChanges ? "Publish changes" : "Publish",
+                )}
+                <p className="max-w-md text-[0.72rem] leading-relaxed text-(--muted)">
+                  {noteQuizHasUnpublishedChanges
+                    ? "Learners checking themselves in the note get the new questions."
+                    : "Learners see the quiz in the note once it is published."}
+                </p>
+              </div>
+            </ElevatedCard>
+          ) : null}
+
           {/* Card 4: Course Assignment & Delivery Rules */}
           <ElevatedCard as="div" hidden={forNote} className="p-2.5 sm:p-6">
             <div className="flex items-center justify-between gap-2 sm:gap-3 mb-3 sm:mb-4">
@@ -2879,7 +2955,7 @@ export function QuizAuthoringPanel({
                             learners went on getting the old questions. */}
                         <span>
                           {hasUnpublishedChanges
-                            ? "Your changes are saved, but learners still get the version published before. Publish changes to give them this one."
+                            ? UNPUBLISHED_CHANGES_NOTICE
                             : lessonOnOlderVersion
                               ? "A newer version of this quiz is published, but this lesson is still on an older one."
                               : "This quiz is assigned to this lesson, and learners get its latest published version."}
@@ -2997,13 +3073,15 @@ export function QuizAuthoringPanel({
                       Free Preview & Access
                     </span>
                     <p className="text-[0.7rem] sm:text-xs text-(--muted) m-0">
-                      Configure whether prospective learners can preview and
-                      take this quiz before purchasing.
+                      {lessonPreviewElsewhere ??
+                        "Configure whether prospective learners can preview and take this quiz before purchasing."}
                     </p>
                   </div>
 
                   <div
-                    hidden={!editsLessonPreview}
+                    hidden={
+                      !editsLessonPreview || Boolean(lessonPreviewElsewhere)
+                    }
                     className="flex items-center justify-between border border-[color-mix(in_srgb,var(--text)_10%,transparent)] rounded-[8px] px-3 py-2 bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]"
                   >
                     <div className="pr-3">
@@ -3019,11 +3097,28 @@ export function QuizAuthoringPanel({
                       checked={Boolean(currentLesson?.isPreview)}
                       onChange={(checked) => {
                         if (effectiveCourseId && effectiveLessonId) {
-                          updateLessonMutation.mutate({
-                            courseId: effectiveCourseId,
-                            lessonId: effectiveLessonId,
-                            payload: { isPreview: checked },
-                          });
+                          // Sent with the version the lesson's card holds,
+                          // and the new one handed back, so the card's next
+                          // save is not refused as a change made elsewhere.
+                          updateLessonMutation.mutate(
+                            {
+                              courseId: effectiveCourseId,
+                              lessonId: effectiveLessonId,
+                              payload: {
+                                isPreview: checked,
+                                ...(lessonDetailsVersion !== undefined
+                                  ? {
+                                      expectedDetailsVersion:
+                                        lessonDetailsVersion,
+                                    }
+                                  : {}),
+                              },
+                            },
+                            {
+                              onSuccess: (result) =>
+                                onLessonDetailsVersion?.(result.detailsVersion),
+                            },
+                          );
                         }
                       }}
                       label="Toggle Free Preview"
@@ -3165,30 +3260,14 @@ export function QuizAuthoringPanel({
                       hidden={!mayUpdateLessonVersion}
                       className="flex flex-wrap items-center gap-x-3 gap-y-2"
                     >
-                      <Button
-                        onClick={
-                          hasUnpublishedChanges
-                            ? publishChanges
-                            : () =>
-                                latestPublishedVersion &&
-                                moveLessonToVersion(latestPublishedVersion.id)
-                        }
-                        disabled={
-                          publishingChanges || !editableQuestions.length
-                        }
-                        className="h-9.5 sm:h-10 px-4 sm:px-5 font-semibold text-xs sm:text-sm"
-                      >
-                        {publishingChanges ? (
-                          <>
-                            <CircleNotch size={15} className="animate-spin" />
-                            Publishing...
-                          </>
-                        ) : hasUnpublishedChanges ? (
-                          "Publish changes"
-                        ) : (
-                          "Use latest version"
-                        )}
-                      </Button>
+                      {hasUnpublishedChanges
+                        ? renderPublishChangesButton("Publish changes")
+                        : renderPublishChangesButton(
+                            "Use latest version",
+                            () =>
+                              latestPublishedVersion &&
+                              moveLessonToVersion(latestPublishedVersion.id),
+                          )}
                       <p className="max-w-md text-[0.72rem] leading-relaxed text-(--muted)">
                         Learners who have not handed the quiz in restart on the
                         new questions. Attempts already handed in keep their

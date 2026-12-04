@@ -366,11 +366,21 @@ export function ThemedSelect<Value extends string>({
       const pos = calculatePosition();
       if (pos) setPosition(pos);
     };
+    // Only a scroll that moves the trigger closes the menu: the page's, or
+    // one of a box the trigger sits in. A scroll inside the menu, or in some
+    // other box (a panel still settling as it opens), leaves it open.
     const handleScroll = (event: Event) => {
       const target = event.target;
       if (target instanceof Node && contentRef.current?.contains(target)) {
         return;
       }
+      const trigger = triggerRef.current;
+      const movesTrigger =
+        target === document ||
+        (target instanceof Node &&
+          trigger !== null &&
+          target.contains(trigger));
+      if (!movesTrigger) return;
       closeMenu();
     };
     document.addEventListener("pointerdown", closeFromOutside, true);
