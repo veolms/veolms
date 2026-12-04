@@ -14,8 +14,12 @@ const DIFFICULTY_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard" };
 function LabStatus({ exercise }: { exercise: CourseCodingExercise }) {
   if (exercise.latestPublishedVersion === null)
     return <StatusWord tone="draft">Draft</StatusWord>;
+  // Learners already have a live lab with edits: it still says Live.
   return exercise.hasUnpublishedChanges ? (
-    <StatusWord tone="changes">Unpublished changes</StatusWord>
+    <>
+      <StatusWord tone="changes">Live</StatusWord>
+      <span>Unpublished changes</span>
+    </>
   ) : (
     <StatusWord tone="live">Live</StatusWord>
   );
@@ -62,8 +66,9 @@ export const renderLabHeading: NonNullable<
         </>
       ) : facts.liveVersionNumber !== null ? (
         <>
-          <StatusWord tone="changes">Unpublished changes</StatusWord>
-          <span>Version {facts.liveVersionNumber} is live</span>
+          <StatusWord tone="changes">Live</StatusWord>
+          <span>Version {facts.liveVersionNumber}</span>
+          <span>Unpublished changes</span>
         </>
       ) : (
         <StatusWord tone="draft">Draft</StatusWord>

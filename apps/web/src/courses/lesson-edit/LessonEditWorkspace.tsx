@@ -54,7 +54,11 @@ import {
 } from "../../ToastNotification";
 import { toLessonResourceItem } from "../lesson-resources/LessonResourceManager";
 import { formatFileSize } from "../lesson-resources/lessonResourceItem";
-import { LessonEditContentPart } from "./LessonEditContentPart";
+import { findLessonContent } from "../course-editor/curriculumItems";
+import {
+  LessonEditContentPart,
+  lessonContentKindOf,
+} from "./LessonEditContentPart";
 import { LessonEditNotices } from "./LessonEditNotices";
 import {
   LessonEditPartMenu,
@@ -160,14 +164,17 @@ export function LessonEditWorkspace({
 
   const lessonFields = useLessonEditFields(course.id, lesson);
   const { fields, saved, update, dirtyParts } = lessonFields;
-  // The kind chosen on screen, as the Content part edits it (a lesson that
-  // was a quiz opens on Video).
-  const contentKind =
-    fields.contentType === "audio" ||
-    fields.contentType === "image" ||
-    fields.contentType === "document"
-      ? fields.contentType
-      : "video";
+  // The kind chosen on screen, as the Content part edits it.
+  const contentKind = lessonContentKindOf(fields.contentType);
+  // Its length: the file of that kind's own, or the lesson's (which is the
+  // saved kind's file) while that kind is the saved one. None for an image
+  // or a document.
+  const contentSeconds =
+    contentKind === "video" || contentKind === "audio"
+      ? findLessonContent(lesson, contentKind)?.media?.durationSeconds ||
+        (contentKind === saved.contentType ? lesson.durationSeconds : 0) ||
+        0
+      : 0;
   const notesUnsaved = useSyncExternalStore(
     subscribeToUnsavedLessonNotes,
     () => hasUnsavedLessonNotes([lesson.id]),
@@ -475,10 +482,7 @@ export function LessonEditWorkspace({
           ) : part.id === "content" ? (
             <>
               <span>{CONTENT_TYPE_LABELS[contentKind]}</span>
-              {(contentKind === "video" || contentKind === "audio") &&
-              lesson.durationSeconds ? (
-                <span>{clockOf(lesson.durationSeconds)}</span>
-              ) : null}
+              {contentSeconds ? <span>{clockOf(contentSeconds)}</span> : null}
               {saved.isPublished ? (
                 <StatusWord tone="live">Published</StatusWord>
               ) : (

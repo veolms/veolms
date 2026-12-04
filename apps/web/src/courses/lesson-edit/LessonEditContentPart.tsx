@@ -19,6 +19,18 @@ import { LessonDocumentPreview } from "./lessonDocumentPreview";
 import { LessonContentPart } from "./parts/LessonContentPart";
 import type { LessonPageFields } from "./useLessonEditDraft";
 
+/**
+ * The kind the Content part edits for a lesson's content type: a lesson
+ * that was a quiz (or anything else) opens on Video.
+ */
+export function lessonContentKindOf(contentType: string): LessonContentKind {
+  return contentType === "document" ||
+    contentType === "audio" ||
+    contentType === "image"
+    ? contentType
+    : "video";
+}
+
 export interface LessonEditContentPartProps {
   courseId: string;
   courseSlug: string;
@@ -82,12 +94,7 @@ export function LessonEditContentPart({
   settingsContainer,
 }: LessonEditContentPartProps) {
   const setContent = useSetLessonContent();
-  const kind: LessonContentKind =
-    fields.contentType === "document" ||
-    fields.contentType === "audio" ||
-    fields.contentType === "image"
-      ? fields.contentType
-      : "video";
+  const kind = lessonContentKindOf(fields.contentType);
   // The course data is asked again after each change; until then the
   // workspace shows what the server last said.
   const mediaLesson = {

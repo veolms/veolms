@@ -1,4 +1,9 @@
 import type { CSSProperties } from "react";
+import type { Icon } from "@phosphor-icons/react";
+import { FileTextIcon } from "@phosphor-icons/react/FileText";
+import { HeadphonesIcon } from "@phosphor-icons/react/Headphones";
+import { ImageIcon } from "@phosphor-icons/react/Image";
+import { VideoCameraIcon } from "@phosphor-icons/react/VideoCamera";
 import audio44 from "../../assets/content-type-icons/audio-44.webp";
 import audio88 from "../../assets/content-type-icons/audio-88.webp";
 import audio132 from "../../assets/content-type-icons/audio-132.webp";
@@ -77,6 +82,14 @@ const CONTENT_TYPES: readonly ContentTypeItem[] = [
   },
 ] as const;
 
+/** Each type's glyph in the compact row. */
+const COMPACT_GLYPHS: Record<StudioLessonContentType, Icon> = {
+  video: VideoCameraIcon,
+  audio: HeadphonesIcon,
+  image: ImageIcon,
+  document: FileTextIcon,
+};
+
 export function LessonContentTypeSelector({
   value,
   onChange,
@@ -94,6 +107,7 @@ export function LessonContentTypeSelector({
         {CONTENT_TYPES.map((type) => {
           const isSelected = value === type.id;
           const isFilled = filledTypes?.has(type.id) ?? false;
+          const Glyph = COMPACT_GLYPHS[type.id];
           return (
             <button
               key={type.id}
@@ -103,12 +117,18 @@ export function LessonContentTypeSelector({
               aria-label={`${type.label}${isFilled ? ", has content" : ""}`}
               disabled={disabled}
               onClick={() => onChange(type.id)}
-              className={`relative inline-flex h-8 min-w-0 cursor-pointer items-center justify-center rounded-[7px] px-2 text-[0.8125rem] font-semibold transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-50 ${
+              className={`relative inline-flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] px-1.5 text-[0.8125rem] font-semibold transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-50 ${
                 isSelected
                   ? "bg-(--surface) text-(--text) shadow-sm"
                   : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
               }`}
             >
+              <Glyph
+                size={14}
+                weight="bold"
+                aria-hidden="true"
+                className="shrink-0"
+              />
               {type.label}
               {isFilled ? (
                 <span
