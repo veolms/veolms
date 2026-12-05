@@ -115,7 +115,10 @@ export function QuestionEditor({
           Question type
         </span>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {QUESTION_TYPES.map((qt) => {
+          {(authoring.forNote && authoring.questionType !== "short_answer"
+            ? QUESTION_TYPES.filter((qt) => qt.type !== "short_answer")
+            : QUESTION_TYPES
+          ).map((qt) => {
             const isSelected = authoring.questionType === qt.type;
             const IconComp = qt.icon;
             return (

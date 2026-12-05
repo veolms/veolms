@@ -79,14 +79,17 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
   );
 
   // The one primary action: publish what waits, or "Publish" before the
-  // first publish. Rests as "Published" while nothing waits.
+  // first publish. Rests as "Published" while nothing waits. Keyed by
+  // quizId so resolving a lesson's quiz after mount does not announce.
   const primaryAction = (() => {
     const cls = authoring.settingsOpen ? "flex-1 justify-center" : "";
+    const key = authoring.quizId ?? "new";
     if (authoring.forNote) {
       if (!authoring.publishesQuizzes) return null;
       const resting = !authoring.noteQuizDraft;
       return (
         <StateButton
+          key={key}
           resting={resting}
           busy={authoring.publishingChanges}
           disabled={!authoring.editableQuestions.length}
@@ -107,6 +110,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       if (!authoring.mayUpdateLessonVersion) return null;
       return (
         <StateButton
+          key={key}
           resting={false}
           busy={authoring.publishingChanges}
           disabled={!authoring.editableQuestions.length}
@@ -132,6 +136,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
     if (assignedHere) {
       return (
         <StateButton
+          key={key}
           resting
           activeLabel="Publish changes"
           restingLabel="Published"
@@ -146,6 +151,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
     if (!authoring.mayPublishAndAssign) return null;
     return (
       <StateButton
+        key={key}
         resting={false}
         busy={
           authoring.create.isPending ||

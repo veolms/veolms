@@ -80,7 +80,7 @@ export function EditorialTab({
         onChange={setView}
         options={VIEW_OPTIONS}
       />
-      {view === "write" ? (
+      <div hidden={view !== "write"}>
         <LessonDescriptionEditor
           id={`practice-editorial-${exerciseId}`}
           label="Editorial"
@@ -90,20 +90,20 @@ export function EditorialTab({
           maxLength={CODING_LIMITS.maxEditorialChars}
           toolsOnTop
         />
-      ) : (
-        <section
-          aria-label="Editorial preview"
-          className="min-h-36 rounded-[10px] border border-(--le-field-line) bg-(--le-field) px-4 py-3.5"
-        >
-          {form.editorial.trim() ? (
-            <PracticeMarkdown text={form.editorial} label="Editorial" />
-          ) : (
-            <p className="text-sm text-(--le-text-3)">
-              Nothing to preview yet. Write the editorial first.
-            </p>
-          )}
-        </section>
-      )}
+      </div>
+      <section
+        hidden={view !== "preview"}
+        aria-label="Editorial preview"
+        className="min-h-36 rounded-[10px] border border-(--le-field-line) bg-(--le-field) px-4 py-3.5"
+      >
+        {form.editorial.trim() ? (
+          <PracticeMarkdown text={form.editorial} label="Editorial" />
+        ) : (
+          <p className="text-sm text-(--le-text-3)">
+            Nothing to preview yet. Write the editorial first.
+          </p>
+        )}
+      </section>
     </div>
   );
 }

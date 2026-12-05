@@ -2,7 +2,9 @@ import { useId } from "react";
 import { ClockIcon } from "@phosphor-icons/react/Clock";
 import { LockKeyOpenIcon } from "@phosphor-icons/react/LockKeyOpen";
 import { TimerIcon } from "@phosphor-icons/react/Timer";
+import { codingTopicSchema } from "@veolms/contracts";
 import type { CodingMode, CodingSolutionPolicy } from "@veolms/contracts";
+import "../../components/lesson-editor/lesson-editor.css";
 import { ChoiceButtons } from "../../components/lesson-editor/ChoiceButtons";
 import { DescribedSelect } from "../../components/lesson-editor/DescribedSelect";
 import {
@@ -127,6 +129,13 @@ export function TopicsRow({
         onChange={(text) => change({ topics: parseTopics(text) })}
         max={MAX_TOPICS}
         maxLength={MAX_TOPIC_CHARS}
+        validate={(topic) => {
+          const parsed = codingTopicSchema.safeParse(topic);
+          return parsed.success
+            ? null
+            : (parsed.error.issues[0]?.message ??
+                "Letters, digits, spaces and . # + / -.");
+        }}
       />
     </SettingRow>
   );

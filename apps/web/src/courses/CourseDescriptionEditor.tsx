@@ -130,7 +130,7 @@ export function CourseDescriptionEditor({
       )}
       <div
         className={`shrink-0 pl-2 text-[0.76rem] font-medium transition-colors ${
-          isOverLimit ? "text-[#ff5252]" : "text-(--muted)"
+          isOverLimit ? "text-(--danger)" : "text-(--muted)"
         }`}
         aria-live="polite"
       >

@@ -165,7 +165,7 @@ export function FilesEditor({
         </form>
       </div>
       {pathError ? (
-        <p role="alert" className="px-3 pt-2 text-xs text-rose-500">
+        <p role="alert" className="px-3 pt-2 text-xs text-(--danger)">
           {pathError}
         </p>
       ) : null}
@@ -223,7 +223,7 @@ export function FilesEditor({
                     onChange(rest);
                     setActive(rest[0]?.path ?? "");
                   }}
-                  className={`ml-auto inline-flex cursor-pointer items-center gap-1 rounded text-xs! font-semibold! text-rose-500 ${FOCUS_RING}`}
+                  className={`ml-auto inline-flex cursor-pointer items-center gap-1 rounded text-xs! font-semibold! text-(--danger) ${FOCUS_RING}`}
                 >
                   <Trash size={13} aria-hidden="true" />
                   Remove {file.path}

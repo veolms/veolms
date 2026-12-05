@@ -279,7 +279,8 @@ export function LessonResourceManager({
           accept={RESOURCE_ACCEPT}
           onChange={(event) => void handleFileChange(event)}
           className="sr-only"
-          aria-label="Choose files"
+          tabIndex={-1}
+          aria-hidden="true"
         />
 
         {uploadProgressNote}

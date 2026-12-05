@@ -124,7 +124,7 @@ function SaveBadge({ state, error }: { state: string; error: string | null }) {
   return (
     <span
       role="status"
-      className={`inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold ${state === "error" ? "text-rose-500" : "text-(--le-text-3)"}`}
+      className={`inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold ${state === "error" ? "text-(--danger)" : "text-(--le-text-3)"}`}
     >
       {state === "saved" ? (
         <Check size={15} weight="bold" aria-hidden="true" />
@@ -486,7 +486,7 @@ export function ExerciseWorkbench({
       className={`@container grid w-full gap-5 ${CODE_TONES}`}
     >
       <div className="flex flex-wrap items-start gap-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[min(100%,15rem)] flex-1">
           {renderHeading ? (
             renderHeading({
               titleId: `${ids}-title`,

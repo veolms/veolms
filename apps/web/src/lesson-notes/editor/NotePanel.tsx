@@ -195,7 +195,7 @@ export function NotePanel({
                 <DropdownMenuItem
                   disabled={actions.busy}
                   onClick={actions.onDelete}
-                  className="text-rose-500 data-highlighted:text-rose-500"
+                  className="text-(--danger) data-highlighted:text-(--danger)"
                 >
                   <Trash size={16} aria-hidden="true" />
                   Delete notes

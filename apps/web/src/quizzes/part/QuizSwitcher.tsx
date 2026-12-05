@@ -111,7 +111,7 @@ export function QuizSwitcher({
           id={popoverId}
           role="region"
           aria-label="Quizzes in this lesson"
-          className="lesson-editor-chrome absolute top-full left-0 z-20 mt-1.5 grid w-84 max-w-[calc(100vw-2.5rem)] gap-1 rounded-xl border border-(--border) bg-(--canvas) p-2 shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
+          className="lesson-editor-chrome absolute top-full left-0 z-20 mt-1.5 grid max-h-80 w-84 max-w-[calc(100vw-2.5rem)] gap-1 overflow-y-auto overscroll-contain rounded-xl border border-(--border) bg-(--canvas) p-2 shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
         >
           {quizzes.map((item, index) => (
             <InnerListItem

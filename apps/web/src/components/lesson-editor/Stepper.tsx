@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { MinusIcon as Minus } from "@phosphor-icons/react/Minus";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import "./lesson-editor.css";
@@ -10,6 +11,8 @@ const STEP_BUTTON =
  * named by `label`, and every value (typed or stepped) is kept between
  * `min` and `max`. At a limit its button says so (`aria-disabled`) and
  * does nothing, but stays focusable, so keyboard focus is not dropped.
+ * While typing, an intermediate empty or partial entry stays as typed
+ * until blur so clearing and typing a new number does not snap to `min`.
  */
 export function Stepper({
   label,
@@ -24,6 +27,7 @@ export function Stepper({
   max: number;
   onChange: (value: number) => void;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
   const clamp = (next: number) =>
     Math.min(max, Math.max(min, Math.round(next)));
   return (
@@ -34,7 +38,10 @@ export function Stepper({
         title="One less"
         aria-disabled={value <= min || undefined}
         onClick={() => {
-          if (value > min) onChange(clamp(value - 1));
+          if (value > min) {
+            setDraft(null);
+            onChange(clamp(value - 1));
+          }
         }}
         className={STEP_BUTTON}
       >
@@ -45,9 +52,27 @@ export function Stepper({
         inputMode="numeric"
         min={min}
         max={max}
-        value={value}
+        value={draft ?? String(value)}
         aria-label={label}
-        onChange={(event) => onChange(clamp(Number(event.target.value) || 0))}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setDraft(raw);
+          const trimmed = raw.trim();
+          if (trimmed === "") return;
+          const parsed = Number(trimmed);
+          if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
+            onChange(clamp(parsed));
+          }
+        }}
+        onBlur={() => {
+          if (draft === null) return;
+          const trimmed = draft.trim();
+          const parsed = Number(trimmed);
+          setDraft(null);
+          if (trimmed !== "" && Number.isFinite(parsed)) {
+            onChange(clamp(parsed));
+          }
+        }}
         className="le-field h-8 w-12 rounded-lg px-1 text-center text-base! text-(--text) tabular-nums outline-none [appearance:textfield] sm:text-[0.8125rem]! [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <button
@@ -56,7 +81,10 @@ export function Stepper({
         title="One more"
         aria-disabled={value >= max || undefined}
         onClick={() => {
-          if (value < max) onChange(clamp(value + 1));
+          if (value < max) {
+            setDraft(null);
+            onChange(clamp(value + 1));
+          }
         }}
         className={STEP_BUTTON}
       >
