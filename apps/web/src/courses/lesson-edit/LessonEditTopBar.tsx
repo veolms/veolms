@@ -126,6 +126,7 @@ export function LessonEditTopBar({
           href={previewHref}
           target="_blank"
           rel="noopener noreferrer"
+          data-control-radius-action
           // On a phone the title being edited takes its room.
           className={buttonClassName({
             variant: "helper",

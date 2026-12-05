@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
-import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { Button } from "./Button";
+import { LoadingSpinnerIcon } from "./LoadingSpinner";
 
 interface StateButtonProps {
   /** Nothing to do: drawn as plain words ("All saved"), still a disabled button. */
@@ -71,12 +71,7 @@ export function StateButton({
         {resting ? (
           <RestingIcon size={16} weight="bold" aria-hidden="true" />
         ) : busy ? (
-          <CircleNotch
-            size={16}
-            weight="bold"
-            aria-hidden="true"
-            className="animate-spin motion-reduce:animate-none"
-          />
+          <LoadingSpinnerIcon size={16} />
         ) : (
           <ActiveIcon size={16} weight="bold" aria-hidden="true" />
         )}

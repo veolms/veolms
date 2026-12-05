@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 /**
  * Checks that the main button's words are readable on its fill in every
  * colour theme: white (or the theme's own) words on `--button-primary` at
- * 4.5:1 or better (WCAG AA for normal text). Exits 1 with one line per
+ * 4.5:1 or better (WCAG AA for normal text), and a helper button's words,
+ * `--text` on `--button-helper`, on every palette. Exits 1 with one line per
  * theme that falls short. The hover's contrast is printed as a note only:
  * the spec keeps ocean dark's hover `#5577ea` at 4.0:1 on purpose.
  *
@@ -244,6 +245,28 @@ for (const theme of themes) {
   if (theme.lesson && !theme.own.has("--button-primary")) {
     failures.push(
       `${theme.label} (${theme.file}): sets --accent but not --button-primary, so the page's button shows through`,
+    );
+  }
+  // A helper button's words are --text on --button-helper. A lesson theme
+  // does not set its own helper (the page's shows through), so only the
+  // palettes are checked.
+  if (theme.lesson) continue;
+  const helper = resolveColor(theme.tokens, "--button-helper");
+  const text = resolveColor(theme.tokens, "--text");
+  if (!helper || !text) {
+    failures.push(
+      `${theme.label} (${theme.file}): the helper button's fill or words are not a plain colour`,
+    );
+    continue;
+  }
+  const helperRatio = contrast(helper, text);
+  const helperPass = helperRatio >= MIN_CONTRAST;
+  console.log(
+    `${helperPass ? "ok  " : "FAIL"} ${theme.label.padEnd(20)} helper ${toHex(text)} on ${toHex(helper)} ${helperRatio.toFixed(2)}:1`,
+  );
+  if (!helperPass) {
+    failures.push(
+      `${theme.label} (${theme.file}): helper words ${toHex(text)} on ${toHex(helper)} are ${helperRatio.toFixed(2)}:1, under ${MIN_CONTRAST}:1`,
     );
   }
 }
