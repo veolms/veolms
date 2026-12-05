@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useMemo } from "react";
 import { getLessonEditPath } from "../../../courses/courseEditorRouting";
 import { CURRICULUM_PERMISSIONS } from "../../../courses/course-editor/curriculumPermissions";
 import { isLearnerView } from "../../../lib/learner-view";
@@ -32,16 +32,17 @@ export function useLessonEditHrefOf({
   const mayEdit =
     !learnerView &&
     course != null &&
-    Boolean(courseId) &&
     CURRICULUM_PERMISSIONS.some((permission) =>
       capabilities.canOnCourse(permission, course),
     );
-  const hrefOf = useCallback(
-    (lessonId: string, part: LessonEditPart) =>
-      getLessonEditPath(courseId ?? "", lessonId, part),
-    [courseId],
+  return useMemo(
+    () =>
+      mayEdit && courseId
+        ? (lessonId: string, part: LessonEditPart) =>
+            getLessonEditPath(courseId, lessonId, part)
+        : null,
+    [mayEdit, courseId],
   );
-  return mayEdit ? hrefOf : null;
 }
 
 /**
@@ -59,10 +60,11 @@ export function useLessonEditPath({
   lessonId: string | undefined;
 }): ((part: LessonEditPart) => string) | null {
   const hrefOf = useLessonEditHrefOf({ user, course });
-  const partHref = useCallback(
-    (part: LessonEditPart) =>
-      hrefOf && lessonId ? hrefOf(lessonId, part) : "",
+  return useMemo(
+    () =>
+      hrefOf && lessonId
+        ? (part: LessonEditPart) => hrefOf(lessonId, part)
+        : null,
     [hrefOf, lessonId],
   );
-  return hrefOf && lessonId ? partHref : null;
 }

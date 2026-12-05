@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { ListIcon as ListGlyph } from "@phosphor-icons/react/List";
 import {
@@ -30,7 +30,10 @@ interface PartListProps {
   onSelect: (part: LessonEditPart) => void;
 }
 
-/** The unsaved dot (amber): appears and goes with a short fade. */
+/**
+ * The unsaved dot (amber): appears and goes with a short fade, or at once
+ * when the system asks for less motion.
+ */
 export function UnsavedDot({
   show,
   className = "",
@@ -38,6 +41,10 @@ export function UnsavedDot({
   show: boolean;
   className?: string;
 }) {
+  const reduced = useReducedMotion();
+  const hidden = reduced
+    ? { opacity: 1, scale: 1 }
+    : { opacity: 0, scale: 0.5 };
   return (
     <AnimatePresence initial={false}>
       {show ? (
@@ -45,10 +52,10 @@ export function UnsavedDot({
           key="unsaved"
           className={`h-1.75 w-1.75 shrink-0 rounded-full bg-(--status-changes) ${className}`}
           title="Not saved"
-          initial={{ opacity: 0, scale: 0.5 }}
+          initial={hidden}
           animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.5 }}
-          transition={{ duration: 0.15 }}
+          exit={hidden}
+          transition={{ duration: reduced ? 0 : 0.15 }}
         >
           <span className="sr-only">, not saved</span>
         </motion.span>
