@@ -329,7 +329,6 @@ export function NotesEditorSession({
     state: saving.state,
     busy,
     dirty: saving.dirty,
-    canSave: !busy && saving.dirty,
     saving: saving.saving,
     onSave: () => void saving.save(),
     canPublish:

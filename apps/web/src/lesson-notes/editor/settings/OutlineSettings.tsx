@@ -72,7 +72,7 @@ export function OutlineSettings({ editor }: { editor: Editor }) {
                 >
                   {entry.kind === "idea" ? (
                     <>
-                      <span className="sr-only">Idea</span>
+                      <span className="sr-only">Idea </span>
                       <NumberTile n={entry.number} />
                     </>
                   ) : (

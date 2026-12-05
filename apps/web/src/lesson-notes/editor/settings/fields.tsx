@@ -7,6 +7,7 @@ import {
 } from "@veolms/contracts";
 import { columnWidths } from "@veolms/lesson-notes";
 import { useEffect, useState, type ReactNode } from "react";
+import { useInLessonEditorDepth } from "../../../components/lesson-editor/LessonEditorDepthContext";
 import { SwatchRow } from "../../../components/lesson-editor/SwatchRow";
 import { noteColorClass } from "../../blocks";
 import { noteColorName } from "../NotesColorPicker";
@@ -152,7 +153,33 @@ export function ColorSelect({
   value: NoteColor | null;
   onChange: (color: NoteColor | null) => void;
 }) {
-  // `lesson-note` gives the swatches the note's own colour values.
+  const onPage = useInLessonEditorDepth();
+  if (!onPage) {
+    return (
+      <label className="flex flex-col gap-1 text-xs font-semibold text-(--muted)">
+        {label}
+        <select
+          value={value ?? "default"}
+          onChange={(event) =>
+            onChange(
+              event.target.value === "default"
+                ? null
+                : (event.target.value as NoteColor),
+            )
+          }
+          className={FIELD_CLASS}
+        >
+          {NOTE_COLORS.map((color) => (
+            <option key={color} value={color}>
+              {color === "default" ? "None" : noteColorName(color)}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  // On the Edit lesson page: swatches. `lesson-note` gives them the
+  // note's own colour values.
   return (
     <div className="lesson-note">
       <SwatchRow

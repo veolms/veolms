@@ -20,6 +20,11 @@ interface StateButtonProps {
   className?: string;
   /** Classes for the visible words (to hide them on a phone, say). */
   labelClassName?: string;
+  /**
+   * Say `restingLabel` when it comes to rest (the default). Off where a
+   * status line beside it already says the same.
+   */
+  announce?: boolean;
 }
 
 /**
@@ -42,6 +47,7 @@ export function StateButton({
   onClick,
   className = "",
   labelClassName = "",
+  announce = true,
 }: StateButtonProps) {
   // Empty on first render, so a page that opens with nothing to save says
   // nothing; filled only when `resting` turns true, emptied when it ends.
@@ -77,9 +83,11 @@ export function StateButton({
         )}
         <span className={labelClassName}>{label}</span>
       </Button>
-      <span role="status" aria-live="polite" className="sr-only">
-        {announcement}
-      </span>
+      {announce ? (
+        <span role="status" aria-live="polite" className="sr-only">
+          {announcement}
+        </span>
+      ) : null}
     </>
   );
 }

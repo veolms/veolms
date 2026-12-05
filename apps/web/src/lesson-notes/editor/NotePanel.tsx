@@ -35,7 +35,6 @@ export interface NoteActionsModel {
   busy: boolean;
   /** Something is not saved yet: "Save" is a button, else "All saved". */
   dirty: boolean;
-  canSave: boolean;
   saving: boolean;
   onSave: () => void;
   canPublish: boolean;
@@ -163,6 +162,8 @@ export function NotePanel({
             restingIcon={Check}
             onClick={actions.onSave}
             className={`flex-1 ${ROW_BUTTON}`}
+            // The status line above already says when the note is saved.
+            announce={false}
           />
           <Button
             variant="helper"
