@@ -113,6 +113,62 @@ export function renderCardBody(card: {
   return compose(card, [], [], card.steps.length).slice(0, CHAT_BODY_MAX_CHARS);
 }
 
+/** Room left for the live line and links under a streamed reply. */
+const REPLY_TAIL_CHARS = 600;
+
+/**
+ * A streamed reply as chat text (push, search, the chat list, older apps):
+ * what Claude has written so far, then, while it works, what it is doing
+ * now, and its links. A reply too long for one message keeps its end.
+ */
+export function renderReplyBody(card: {
+  text: string;
+  state: AssistantCardState;
+  steps: readonly AssistantCardStep[];
+  links: readonly AssistantCardLink[];
+  stopRequested: boolean;
+}): string {
+  const finished = isFinishedState(card.state);
+  const lines: string[] = [];
+  if (!finished) {
+    const active = [...card.steps]
+      .reverse()
+      .find((step) => step.state === "active");
+    const now = card.stopRequested
+      ? "Stopping"
+      : card.state === "queued"
+        ? "Queued"
+        : card.state === "waiting"
+          ? "Waiting for you"
+          : (active?.label ?? "Working");
+    lines.push(`_${now}…_`);
+  }
+  if (card.links.length > 0) {
+    lines.push(
+      card.links
+        .map((link) => `[${escapeLinkLabel(link.label)}](${link.url})`)
+        .join(" · "),
+    );
+  }
+  const tail = lines.join("\n\n");
+  let text = card.text.trim();
+  const room = CHAT_BODY_MAX_CHARS - REPLY_TAIL_CHARS;
+  if (text.length > room) text = `…${text.slice(text.length - room + 1)}`;
+  while (text && Buffer.byteLength(text) > CHAT_BODY_MAX_BYTES - 1500) {
+    text = `…${text.slice(Math.ceil(text.length / 10))}`;
+  }
+  const body = [text, tail].filter(Boolean).join("\n\n");
+  return body || (finished ? CARD_STATE_LABELS[card.state] : "_Working…_");
+}
+
+/** What a card's chat message says: a streamed reply, or the step list. */
+export function renderCardMessage(row: AssistantCardRow): string {
+  const card = presentCard(row);
+  return card.text === null
+    ? renderCardBody(card)
+    : renderReplyBody({ ...card, text: card.text });
+}
+
 export function isFinishedState(state: AssistantCardState): boolean {
   return state === "done" || state === "failed" || state === "stopped";
 }
@@ -128,6 +184,7 @@ export function presentCard(row: AssistantCardRow): AssistantCard {
     state: row.state,
     steps: row.steps,
     links: row.links,
+    text: row.text,
     stopRequested: row.stop_requested_at !== null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),

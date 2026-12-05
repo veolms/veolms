@@ -330,6 +330,86 @@ await test("status cards: posted once, updated after the edit window, Stop deliv
   );
 });
 
+await test("streamed replies: the card keeps the whole text, its message the end; read ticks", async () => {
+  const request = await send(
+    admin,
+    adminRoom,
+    "fix: the player timeline hides",
+  );
+  const requestSeq = request.body.data!.message.seq;
+  // The agent has the message: the person sees it as read.
+  await agentPost("/v1/assistant/agent/inbox/ack", {
+    messages: [{ roomId: adminRoom, seq: requestSeq }],
+  });
+  let readSeq = 0;
+  for (let attempt = 0; attempt < 20 && readSeq < requestSeq; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const row = await sql<{ last_read_seq: string | null }>`
+      select last_read_seq from chat_members
+      where room_id = ${adminRoom}::uuid
+        and user_id = ${CLAUDE_ASSISTANT_USER_ID}::uuid
+    `.execute(flow.database);
+    readSeq = Number(row.rows[0]?.last_read_seq ?? 0);
+  }
+  assert.ok(readSeq >= requestSeq, "Claude has read the message");
+
+  const replyId = crypto.randomUUID();
+  const created = await agentPost<{
+    card: { messageSeq: number; text: string | null };
+  }>("/v1/assistant/agent/cards", {
+    id: replyId,
+    roomId: adminRoom,
+    requestSeq,
+    kind: "fix",
+    title: "The player timeline hides",
+    text: "",
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.data!.card.text, "");
+  const replySeq = created.body.data!.card.messageSeq;
+
+  const long = `${"I looked at the player controls. ".repeat(150)}The end.`;
+  const streamed = await agentPatch<{ card: { text: string } }>(
+    `/v1/assistant/agent/cards/${replyId}`,
+    {
+      state: "running",
+      steps: [{ label: "Running pnpm typecheck", state: "active" }],
+      text: long,
+    },
+  );
+  assert.equal(streamed.status, 200, JSON.stringify(streamed.body));
+
+  const cards = await admin.get<{
+    cards: Array<{ id: string; text: string | null }>;
+  }>(`/v1/assistant/cards?roomId=${adminRoom}`);
+  const card = cards.body.data!.cards.find((c) => c.id === replyId);
+  assert.equal(card!.text, long, "the card has every word");
+
+  const messages = await admin.get<{
+    messages: Array<{ seq: number; body: string }>;
+  }>(`/v1/chat/rooms/${adminRoom}/messages`);
+  const body = messages.body.data!.messages.find(
+    (m) => m.seq === replySeq,
+  )!.body;
+  assert.ok(body.length <= 2000, "the chat message fits");
+  assert.match(body, /The end\./, "the message keeps the end");
+  assert.match(body, /_Running pnpm typecheck…_/, "and what Claude does now");
+
+  const done = await agentPatch(`/v1/assistant/agent/cards/${replyId}`, {
+    state: "done",
+    steps: [{ label: "Running pnpm typecheck", state: "done" }],
+    text: "Fixed: the timeline sits above the bottom edge now.",
+  });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const after = await admin.get<{
+    messages: Array<{ seq: number; body: string }>;
+  }>(`/v1/chat/rooms/${adminRoom}/messages`);
+  assert.equal(
+    after.body.data!.messages.find((m) => m.seq === replySeq)!.body,
+    "Fixed: the timeline sits above the bottom edge now.",
+  );
+});
+
 await test("the agent writes and attaches files as the assistant", async () => {
   const clientId = crypto.randomUUID();
   const reply = await agentPost<{ seq: number; duplicate: boolean }>(
