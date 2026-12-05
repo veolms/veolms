@@ -1,6 +1,6 @@
 # Lesson editor polish — design
 
-Status: the owner approved the mock-ups in three rounds on 2026-12-05 ("Yes, write it up"). This doc writes up what they approved. It builds on `2026-12-04-lesson-editor-redesign-design.md`, which is built on `feat/lesson-edit-page` (tip 7f7333d4) and `feat/curriculum-card-cleanup` (tip b187a6ba) and has not been hand-checked or pushed yet.
+Status: the owner approved the mock-ups in three rounds on 2026-12-05 ("Yes, write it up"), and then approved this doc the same day ("Yes, approve all"): both forced test changes in §9.2 and both offered tests in §9.3. It builds on `2026-12-04-lesson-editor-redesign-design.md`, which is built on `feat/lesson-edit-page` (tip 7f7333d4) and `feat/curriculum-card-cleanup` (tip b187a6ba) and has not been hand-checked or pushed yet.
 
 **Visual source of truth:** the mock-ups in `2026-12-05-lesson-editor-polish/`. Open each file in a browser (they load the Manrope font and Phosphor icons from the web). Where this doc and a mock-up disagree, the mock-up wins for looks and this doc wins for behaviour. Only these parts of each file are approved:
 
@@ -283,7 +283,7 @@ Unchanged from the redesign spec (§8 there). The quiz switcher replaces the inn
 
 ## 9. Tests
 
-Nothing here is decided. Per `AGENTS.md`, each change to a test that guards a feature needs the owner's yes. The owner's approval of this doc is that yes for the items below, and only for them.
+The owner approved everything in this section on 2026-12-05 ("Yes, approve all"): the two forced changes in §9.2 and the two new tests in §9.3. That yes covers these items only. Any other change to a test that guards a feature still needs to be asked, per `AGENTS.md`.
 
 ### 9.1 Built so that these tests need no change
 
