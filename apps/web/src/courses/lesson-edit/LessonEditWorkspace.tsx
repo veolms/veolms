@@ -13,10 +13,9 @@ import {
 } from "react";
 import { useSearchParams } from "react-router";
 import type { Course, CourseLesson, Permission } from "@veolms/contracts";
-import { countWords, walkNoteBlocks } from "@veolms/lesson-notes";
+import { walkNoteBlocks } from "@veolms/lesson-notes";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import "../../components/lesson-editor/lesson-editor.css";
-import { StatusWord } from "../../components/lesson-editor/chips";
 import { InnerListReopenButton } from "../../components/lesson-editor/InnerListItem";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../components/lesson-editor/PartHeader";
@@ -53,7 +52,6 @@ import {
   type ToastType,
 } from "../../ToastNotification";
 import { toLessonResourceItem } from "../lesson-resources/LessonResourceManager";
-import { formatFileSize } from "../lesson-resources/lessonResourceItem";
 import { findLessonContent } from "../course-editor/curriculumItems";
 import {
   LessonEditContentPart,
@@ -66,6 +64,7 @@ import {
   type LessonEditSideListItem,
 } from "./LessonEditSideList";
 import { LessonEditTopBar } from "./LessonEditTopBar";
+import { LessonPartFacts } from "./lessonPartFacts";
 import {
   isLessonEditPart,
   LESSON_EDIT_PARTS,
@@ -83,14 +82,6 @@ const FORM_WIDTH = "w-full max-w-[960px]";
 const RAIL_STATES: readonly RailState[] = ["open", "icons"];
 const PANEL_STATES: readonly PanelState[] = ["open", "closed"];
 const LIST_STATES: readonly ListState[] = ["open", "strip", "closed"];
-
-/** The content types' names, as the Content settings' choices read. */
-const CONTENT_TYPE_LABELS = {
-  video: "Video",
-  audio: "Audio",
-  image: "Image",
-  document: "Doc",
-} as const;
 
 /** Narrower work than this, a part's panel starts closed. */
 const PANEL_ROOM_PX = 960;
@@ -111,20 +102,6 @@ const SidebarRightIcon: Icon = forwardRef((props, ref) => (
   <SidebarSimpleIcon ref={ref} mirrored {...props} />
 ));
 SidebarRightIcon.displayName = "SidebarRightIcon";
-
-const count = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`;
-
-/** A length as a player shows it: "10:00", "1:02:03". */
-function clockOf(seconds: number): string {
-  const whole = Math.round(seconds);
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  const rest = String(whole % 60).padStart(2, "0");
-  return hours
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}`
-    : `${minutes}:${rest}`;
-}
 
 export interface LessonEditWorkspaceProps {
   course: Course;
@@ -252,14 +229,6 @@ export function LessonEditWorkspace({
   const liveLabs = labs.filter(
     (exercise) => exercise.latestPublishedVersion !== null,
   ).length;
-
-  const resourceBytes = (lesson.resources ?? []).reduce<number | null>(
-    (total, resource) =>
-      resource.mediaAsset
-        ? (total ?? 0) + resource.mediaAsset.sizeBytes
-        : total,
-    null,
-  );
 
   const { badges, facts } = useLessonPartBadges({
     courseId: course.id,
@@ -407,6 +376,7 @@ export function LessonEditWorkspace({
         lessonNumber={courseWideNumber}
         lessonTitle={saved.title}
         onOpenNotes={() => selectPart("notes")}
+        shown={active === "quiz"}
       />
     ),
     practice: () => (
@@ -427,29 +397,30 @@ export function LessonEditWorkspace({
   // Closing "This note" first lets a focused settings field apply what was
   // typed (it does so as it loses focus), before the panel goes inert.
   const setNotesPanelOpen = (open: boolean) => {
-    const active = document.activeElement;
+    const focused = document.activeElement;
     if (
       !open &&
-      active instanceof HTMLElement &&
-      document.getElementById(notesPanelId)?.contains(active)
+      focused instanceof HTMLElement &&
+      document.getElementById(notesPanelId)?.contains(focused)
     )
-      active.blur();
+      focused.blur();
     setNotesPanel(open ? "open" : "closed");
   };
   // The same for "Content settings" (the visibility select, say).
   const setContentPanelOpen = (open: boolean) => {
-    const active = document.activeElement;
+    const focused = document.activeElement;
     if (
       !open &&
-      active instanceof HTMLElement &&
-      document.getElementById(contentPanelId)?.contains(active)
+      focused instanceof HTMLElement &&
+      document.getElementById(contentPanelId)?.contains(focused)
     )
-      active.blur();
+      focused.blur();
     setContentPanel(open ? "open" : "closed");
   };
+  const contentHeaderRef = useRef<HTMLDivElement | null>(null);
   const focusContentPanelToggle = () =>
-    document
-      .querySelector<HTMLElement>(
+    contentHeaderRef.current
+      ?.querySelector<HTMLElement>(
         `[aria-controls="${CSS.escape(contentPanelId)}"]`,
       )
       ?.focus();
@@ -466,60 +437,18 @@ export function LessonEditWorkspace({
       part={part.id}
       title={part.label}
       facts={
-        <>
-          {part.id === "notes" ? (
-            <>
-              {noteCounts.idea ? (
-                <span>{count(noteCounts.idea, "idea", "ideas")}</span>
-              ) : null}
-              {noteCounts.quiz ? (
-                <span>{count(noteCounts.quiz, "quiz", "quizzes")}</span>
-              ) : null}
-              {noteCounts.lab ? (
-                <span>{count(noteCounts.lab, "lab", "labs")}</span>
-              ) : null}
-            </>
-          ) : part.id === "content" ? (
-            <>
-              <span>{CONTENT_TYPE_LABELS[contentKind]}</span>
-              {contentSeconds ? <span>{clockOf(contentSeconds)}</span> : null}
-              {saved.isPublished ? (
-                <StatusWord tone="live">Published</StatusWord>
-              ) : (
-                <StatusWord tone="draft">Draft</StatusWord>
-              )}
-            </>
-          ) : part.id === "description" ? (
-            <>
-              <span>
-                {count(countWords(fields.description), "word", "words")}
-              </span>
-              {part.unsaved ? null : <span>Saved</span>}
-            </>
-          ) : part.id === "resources" ? (
-            <>
-              <span>
-                {count(lesson.resources?.length ?? 0, "file", "files")}
-              </span>
-              {resourceBytes !== null ? (
-                <span>{formatFileSize(resourceBytes)}</span>
-              ) : null}
-            </>
-          ) : part.id === "practice" ? (
-            labs.length ? (
-              <>
-                <span>{count(labs.length, "lab", "labs")}</span>
-                <span>{liveLabs} live</span>
-                <span>{labs.length - liveLabs} draft</span>
-              </>
-            ) : null
-          ) : facts[part.id] ? (
-            <span>{facts[part.id]}</span>
-          ) : null}
-          {part.unsaved ? (
-            <StatusWord tone="changes">Unsaved changes</StatusWord>
-          ) : null}
-        </>
+        <LessonPartFacts
+          part={part.id}
+          unsaved={Boolean(part.unsaved)}
+          noteCounts={noteCounts}
+          contentKind={contentKind}
+          contentSeconds={contentSeconds}
+          isPublished={saved.isPublished}
+          description={fields.description}
+          resources={lesson.resources}
+          labs={{ total: labs.length, live: liveLabs }}
+          fact={facts[part.id]}
+        />
       }
       actions={
         part.id === "practice" && practiceList === "closed" ? (
@@ -634,7 +563,15 @@ export function LessonEditWorkspace({
                   partViews[part.id]()
                 ) : (
                   <PartFrame
-                    header={headerOf(part)}
+                    header={
+                      part.id === "content" ? (
+                        <div ref={contentHeaderRef} className="contents">
+                          {headerOf(part)}
+                        </div>
+                      ) : (
+                        headerOf(part)
+                      )
+                    }
                     panel={
                       part.id === "content"
                         ? {

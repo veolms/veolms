@@ -68,6 +68,7 @@ export function LessonQuizPart({
   lessonNumber,
   lessonTitle,
   onOpenNotes,
+  shown,
 }: {
   courseId: string;
   courseSlug: string;
@@ -75,6 +76,8 @@ export function LessonQuizPart({
   lessonNumber: number;
   lessonTitle: string;
   onOpenNotes: () => void;
+  /** The Quiz part is the one on screen. */
+  shown: boolean;
 }) {
   const { items, hasLessonQuiz, isLoading } = useLessonQuizzes(
     courseId,
@@ -157,8 +160,9 @@ export function LessonQuizPart({
 
   const lessonItem = items.find((item) => item.usedIn === "lesson");
   const published = items.filter((item) => item.status === "published").length;
-  // The lesson's quiz being made: a row of its own until it is attached.
-  const making = active === LESSON_QUIZ && !hasLessonQuiz;
+  // The lesson's quiz being made: a row of its own until it is attached,
+  // also while another quiz is chosen.
+  const making = opened.includes(LESSON_QUIZ) && !hasLessonQuiz;
 
   const header = (
     <div ref={headerRef} className="contents">
@@ -234,7 +238,7 @@ export function LessonQuizPart({
             number={1}
             title="New quiz"
             facts={<StatusWord tone="draft">Draft</StatusWord>}
-            selected
+            selected={active === LESSON_QUIZ}
             onSelect={() => select(LESSON_QUIZ)}
           />
         ) : null}
@@ -325,6 +329,7 @@ export function LessonQuizPart({
             {key === LESSON_QUIZ ? (
               <QuizAuthoringPanel
                 look="part"
+                active={shown && key === active}
                 courseId={courseId}
                 lessonId={lessonId}
                 lessonTitle={lessonTitle}
@@ -336,6 +341,7 @@ export function LessonQuizPart({
             ) : (
               <QuizAuthoringPanel
                 look="part"
+                active={shown && key === active}
                 initialQuizId={key}
                 forNote
                 settingsContainer={hosts[key] ?? null}

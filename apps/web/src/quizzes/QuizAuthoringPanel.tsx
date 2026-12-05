@@ -146,6 +146,12 @@ interface Props {
   previewHref?: string | null;
   /** After the quiz was published or its visibility changed. */
   onPublished?: () => void;
+  /**
+   * False while the builder is kept mounted but hidden (another quiz or
+   * part is shown). On turning false, the open question is saved and
+   * closed, so it opens again from the saved quiz, not this copy's values.
+   */
+  active?: boolean;
 }
 
 /** A note's quiz takes choice questions only. */
@@ -200,6 +206,43 @@ type QuestionSave = Parameters<
 >[0];
 
 type SavedQuestion = NonNullable<Quiz["editableVersion"]>["questions"][number];
+
+/** A question's editor values, as a save sends them. */
+function questionSavePayload(fields: {
+  questionType: QuizQuestionType;
+  prompt: string;
+  points: number;
+  explanation: string;
+  importance: number | null;
+  category: QuizQuestionCategory | null;
+  answerLimits: QuizAnswerLimits;
+  options: OptionDraft[];
+}): QuestionSave["payload"] {
+  const points =
+    Number.isFinite(fields.points) && fields.points > 0 ? fields.points : 1;
+  return {
+    questionType: fields.questionType,
+    prompt: fields.prompt.trim(),
+    points,
+    explanation: fields.explanation.trim() || null,
+    importance: fields.importance,
+    category: fields.category,
+    // Limits belong to a short answer only; the API refuses them on a
+    // choice question.
+    ...(fields.questionType === "short_answer"
+      ? { answerLimits: fields.answerLimits }
+      : {}),
+    options: sendableQuizOptions(fields.questionType, fields.options).map(
+      ({ id, text, isCorrect, feedback }, position) => ({
+        ...(id && !id.startsWith("temp-opt-") ? { id } : {}),
+        text: text.trim(),
+        isCorrect,
+        feedback: feedback.trim() || null,
+        position,
+      }),
+    ),
+  };
+}
 
 /** The cached quiz with its editable questions replaced (optimistic edits). */
 function withEditableQuestions(
@@ -390,6 +433,7 @@ export function QuizAuthoringPanel({
   usedIn,
   previewHref = null,
   onPublished,
+  active = true,
 }: Props) {
   const isEmbeddedAuthoring = Boolean(courseId && lessonId);
   const quizzes = useMyQuizzes();
@@ -526,6 +570,11 @@ export function QuizAuthoringPanel({
   // while the server still held the older value.
   const questionSaveInFlightRef = useRef(false);
   const queuedQuestionSavesRef = useRef(new Map<string, QuestionSave>());
+  // The open question's values as it was opened, then as last sent: a save
+  // with these same values is not sent again.
+  const sentQuestionRef = useRef<{ questionId: string; key: string } | null>(
+    null,
+  );
   // Counts each time the saves run out, so the publish steps below look again.
   const [questionSavesSettled, setQuestionSavesSettled] = useState(0);
   const sendQuestionSaveRef = useRef<(save: QuestionSave) => void>(() => {});
@@ -545,6 +594,9 @@ export function QuizAuthoringPanel({
       },
       onError: () => {
         setQuestionSaveStatus("failed");
+        // Not saved: the same values may be sent again.
+        if (sentQuestionRef.current?.questionId === save.questionId)
+          sentQuestionRef.current = null;
       },
       onSettled: () => {
         questionSaveInFlightRef.current = false;
@@ -1095,16 +1147,13 @@ export function QuizAuthoringPanel({
       if (!targetQuestionId) return;
       const qType = overrideType ?? questionType;
       const editedOptions = overrideOptions ?? options;
-      const qOptions = sendableQuizOptions(qType, editedOptions);
       const qPromptValue =
         overridePrompt !== undefined ? overridePrompt : prompt;
-      const qPrompt = qPromptValue.trim();
       const rawPoints = overridePoints !== undefined ? overridePoints : points;
       const qPoints =
         Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : 1;
       const qExplValue =
         overrideExpl !== undefined ? overrideExpl : explanation;
-      const qExpl = qExplValue.trim();
       const qImportance =
         extra?.importance !== undefined ? extra.importance : importance;
       const qCategory =
@@ -1148,26 +1197,27 @@ export function QuizAuthoringPanel({
         })
       )
         return;
-      const payload = {
+      const payload = questionSavePayload({
         questionType: qType,
-        prompt: qPrompt,
+        prompt: qPromptValue,
         points: qPoints,
-        explanation: qExpl || null,
+        explanation: qExplValue,
         importance: qImportance,
         category: qCategory,
-        // Limits belong to a short answer only; the API refuses them on a
-        // choice question.
-        ...(qType === "short_answer" ? { answerLimits: qAnswerLimits } : {}),
-        options: qOptions.map(
-          ({ id, text, isCorrect, feedback }, position) => ({
-            ...(id && !id.startsWith("temp-opt-") ? { id } : {}),
-            text: text.trim(),
-            isCorrect,
-            feedback: feedback.trim() || null,
-            position,
-          }),
-        ),
-      } as const;
+        answerLimits: qAnswerLimits,
+        options: editedOptions,
+      });
+      // Nothing changed since the question was opened (or last sent): sent
+      // as is, it would write this copy's values over a newer edit made
+      // elsewhere (the same quiz open in the notes, say).
+      const payloadKey = JSON.stringify(payload);
+      const sent = sentQuestionRef.current;
+      if (sent?.questionId === targetQuestionId && sent.key === payloadKey)
+        return;
+      sentQuestionRef.current = {
+        questionId: targetQuestionId,
+        key: payloadKey,
+      };
       const save: QuestionSave = {
         quizId,
         questionId: targetQuestionId,
@@ -1332,14 +1382,29 @@ export function QuizAuthoringPanel({
         maxLength: String(limits.maxLength),
       });
       setExplanation(question.explanation ?? "");
-      setOptions(
-        question.options.map((option) => ({
-          id: option.id,
-          text: option.text,
-          isCorrect: option.isCorrect,
-          feedback: option.feedback ?? "",
-        })),
-      );
+      const openedOptions = question.options.map((option) => ({
+        id: option.id,
+        text: option.text,
+        isCorrect: option.isCorrect,
+        feedback: option.feedback ?? "",
+      }));
+      setOptions(openedOptions);
+      // The values as opened: closing the question unchanged sends nothing.
+      sentQuestionRef.current = {
+        questionId: question.id,
+        key: JSON.stringify(
+          questionSavePayload({
+            questionType: question.questionType,
+            prompt: question.prompt,
+            points: question.points,
+            explanation: question.explanation ?? "",
+            importance: question.importance ?? null,
+            category: question.category ?? null,
+            answerLimits: limits,
+            options: openedOptions,
+          }),
+        ),
+      };
     },
     [updateQuestion],
   );
@@ -1357,6 +1422,22 @@ export function QuizAuthoringPanel({
       editQuestion(question);
     }
   };
+
+  // Hidden (another quiz or part shown): the open question is saved and
+  // closed. The same quiz may be edited elsewhere meanwhile; opened again,
+  // it shows the saved quiz instead of this copy's older values.
+  const wasActiveRef = useRef(active);
+  useEffect(() => {
+    const wasActive = wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (active || !wasActive) return;
+    const openId = editingQuestionIdRef.current;
+    if (!openId) return;
+    flushQuestionSaveRef.current();
+    // A question still being added stays open: its save waits for the
+    // server's id, and goes out only while it is the one being edited.
+    if (!openId.startsWith("temp-q-")) setEditingQuestionId(null);
+  }, [active]);
 
   /**
    * Questions AI wrote for this lecture go into the quiz like questions
