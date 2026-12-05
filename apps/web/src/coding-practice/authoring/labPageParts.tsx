@@ -1,50 +1,25 @@
-import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
 import type { CourseCodingExercise } from "@veolms/contracts";
-import { SolidPill, StatusWord } from "../../components/lesson-editor/chips";
+import { StatusWord } from "../../components/lesson-editor/chips";
 import { InnerListItem } from "../../components/lesson-editor/InnerListItem";
 import { KIND_SHORT } from "../shared/ui";
 import type { ExerciseWorkbenchProps } from "./ExerciseWorkbench";
 
 // The Practice part of the Edit lesson page: a lab's row in the lab list
-// and the chosen lab's heading, with the editor's status words and pills.
+// and the chosen lab's heading, with the editor's status words.
 
 const DIFFICULTY_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard" };
 
-/** The page's status of a lab: a dot and a word. */
-function LabStatus({ exercise }: { exercise: CourseCodingExercise }) {
+/** The page's status of a lab, for its row's dot. */
+function labStatus(exercise: CourseCodingExercise): {
+  tone: "live" | "draft" | "changes";
+  label: string;
+} {
   if (exercise.latestPublishedVersion === null)
-    return <StatusWord tone="draft">Draft</StatusWord>;
+    return { tone: "draft", label: "Draft" };
   // Learners already have a live lab with edits: it still says Live.
-  return exercise.hasUnpublishedChanges ? (
-    <>
-      <StatusWord tone="changes">Live</StatusWord>
-      <span>Unpublished changes</span>
-    </>
-  ) : (
-    <StatusWord tone="live">Live</StatusWord>
-  );
-}
-
-/** The page's "Only in notes", with the notes' icon. */
-function OnlyInNotes({
-  lecture,
-}: {
-  lecture: CourseCodingExercise["lectures"][number] | undefined;
-}) {
-  if (!lecture?.noteOnly) return null;
-  return (
-    <span className="inline-flex items-center gap-1.25 text-xs font-semibold text-(--muted)">
-      <Notepad
-        size={13}
-        weight="bold"
-        aria-hidden="true"
-        className="shrink-0 text-(--status-changes)"
-      />
-      {lecture.linkedFromNote
-        ? "Only in notes"
-        : "Only in notes, not in any note yet"}
-    </span>
-  );
+  return exercise.hasUnpublishedChanges
+    ? { tone: "changes", label: "Live, unpublished changes" }
+    : { tone: "live", label: "Live" };
 }
 
 /** The chosen lab's heading on the page: its title, then its facts. */
@@ -79,7 +54,7 @@ export const renderLabHeading: NonNullable<
   </>
 );
 
-/** One lab in the page's lab list: number, title, kind, level, status. */
+/** One lab in the page's lab list: number, title, status, kind and level. */
 export function LabListItem({
   number,
   exercise,
@@ -98,16 +73,22 @@ export function LabListItem({
     <InnerListItem
       number={number}
       title={exercise.title}
-      facts={
+      line={
         <>
-          <span>{KIND_SHORT[exercise.kind]}</span>
-          <SolidPill tone={exercise.difficulty}>
-            {DIFFICULTY_NAMES[exercise.difficulty]}
-          </SolidPill>
-          <LabStatus exercise={exercise} />
+          {KIND_SHORT[exercise.kind]} · {DIFFICULTY_NAMES[exercise.difficulty]}
+          {lecture?.noteOnly ? (
+            <>
+              {" · "}
+              <span className="text-(--status-changes)">
+                {lecture.linkedFromNote
+                  ? "Only in notes"
+                  : "Only in notes, not in any note yet"}
+              </span>
+            </>
+          ) : null}
         </>
       }
-      footnote={<OnlyInNotes lecture={lecture} />}
+      status={labStatus(exercise)}
       selected={selected}
       onSelect={onSelect}
     />

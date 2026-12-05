@@ -44,11 +44,8 @@
   --status-changes: #fbbf24;
   --status-draft: var(--muted);
 
-  /* Solid pills, dark text in both themes (7.9:1 or more). */
+  /* The kind pill, dark text in both themes (7.9:1 or more). */
   --pill-ink: #0d1219;
-  --pill-easy: #62bd82;
-  --pill-medium: #dfb04e;
-  --pill-hard: #ef8b9b;
   --pill-kind: #b4c2d6;
 
   --lesson-editor-ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -321,6 +318,22 @@
   color: var(--accent-ink, var(--accent));
 }
 
+/* A lab tab's body when the tab changes: fades in and rises 3px. */
+.lesson-editor-tab-in {
+  animation: lesson-editor-tab-in 180ms ease-out;
+}
+
+@keyframes lesson-editor-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @keyframes described-select-in {
   from {
     opacity: 0;
@@ -391,7 +404,8 @@
   }
 
   .described-select__content.themed-select__content,
-  .described-select__content.themed-select__content[data-side] {
+  .described-select__content.themed-select__content[data-side],
+  .lesson-editor-tab-in {
     animation: none;
   }
 }

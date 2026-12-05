@@ -8,6 +8,7 @@ import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
 import type { CourseCodingExercise } from "@veolms/contracts";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import { IconTile } from "../../components/lesson-editor/IconTile";
 import { InnerList } from "../../components/lesson-editor/InnerList";
 import { STRIP_HIDDEN } from "../../components/lesson-editor/InnerListItem";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
@@ -108,7 +109,7 @@ function LabPlacementSwitch({
 }: {
   assignmentId: string;
   noteOnly: boolean;
-  /** The Edit lesson page: a full-width row with the list's icon. */
+  /** The Edit lesson page: a card with the list's icon on a green tile. */
   isPage: boolean;
 }) {
   const placement = useUpdateCodingAssignmentPlacement();
@@ -124,23 +125,22 @@ function LabPlacementSwitch({
       <div
         className={
           isPage
-            ? "flex items-center gap-3.5 rounded-xl bg-(--card-surface,var(--surface)) px-4 py-3.5"
+            ? "le-card flex items-center gap-3.25 rounded-xl bg-(--surface) px-3.5 py-2.75"
             : "flex items-center justify-between gap-4 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-4 py-3"
         }
       >
         {isPage ? (
-          <ListDashes
-            size={18}
-            weight="bold"
-            aria-hidden="true"
-            className="shrink-0 text-(--muted)"
-          />
+          <IconTile colour="green" icon={ListDashes} size="md" />
         ) : null}
         <span className={isPage ? "min-w-0 flex-1" : "min-w-0"}>
-          <span className="block text-sm font-semibold text-(--text)">
+          <span
+            className={`block font-semibold text-(--text) ${isPage ? "text-[0.84375rem]" : "text-sm"}`}
+          >
             Show in the lesson&apos;s lab list
           </span>
-          <span className="block text-xs text-(--muted)">
+          <span
+            className={`block text-xs ${isPage ? "mt-px text-(--le-text-3)" : "text-(--muted)"}`}
+          >
             {placement.isPending
               ? "Saving…"
               : shownNoteOnly
@@ -283,19 +283,30 @@ export function LessonPracticePanel({
   );
   const isPage = layout === "page";
 
+  // A lab just deleted: the list may hold it until it is fetched again.
+  const [goneId, setGoneId] = useState<string | null>(null);
+  // On the page, with labs and none chosen or being made, the first lab
+  // opens by itself.
+  const openId =
+    editingId ??
+    (isPage && !creating
+      ? (list.find((exercise) => exercise.id !== goneId)?.id ?? null)
+      : null);
   const editingLecture = (() => {
-    const editing = list.find((exercise) => exercise.id === editingId);
+    const editing = list.find((exercise) => exercise.id === openId);
     return editing ? lectureOf(editing, lessonId) : undefined;
   })();
-  const editor = editingId ? (
+  const editor = openId ? (
     <QuestionEditor
-      key={editingId}
-      exerciseId={editingId}
+      key={openId}
+      exerciseId={openId}
       canManage={canManage}
       fromAi={fromAi}
       showBack={!isPage}
       renderHeading={isPage ? renderLabHeading : undefined}
       onBack={() => {
+        // On the page this is called only once the lab is deleted.
+        if (isPage) setGoneId(openId);
         setEditingId(null);
         setFromAi(false);
       }}
@@ -452,7 +463,7 @@ export function LessonPracticePanel({
   const newLab = canManage ? (
     <div className="grid gap-1.5">
       <Button
-        variant="quiet"
+        variant="helper"
         elevation="flat"
         aria-label="New lab"
         title="New lab"
@@ -514,7 +525,7 @@ export function LessonPracticePanel({
           number={index + 1}
           exercise={exercise}
           lecture={lectureOf(exercise, lessonId)}
-          selected={exercise.id === editingId && !creating}
+          selected={exercise.id === openId && !creating}
           onSelect={() => {
             // The editor sits beside the list: picking a lab leaves a form
             // being filled in.
@@ -551,20 +562,15 @@ export function LessonPracticePanel({
         ) : editor ? (
           editor
         ) : (
+          // Only when the lesson has no labs: with labs, the first opens.
           <div className="grid max-w-230 gap-1 rounded-xl bg-(--track) p-7">
             <strong className="text-[0.94rem] text-(--text)">
-              {list.length
-                ? "Choose a lab"
-                : canManage
-                  ? "No labs yet"
-                  : "This lesson has no labs yet"}
+              {canManage ? "No labs yet" : "This lesson has no labs yet"}
             </strong>
             <span className="text-[0.84rem] text-(--muted)">
-              {list.length
-                ? "Choose a lab in the list to edit it here."
-                : canManage
-                  ? "Make one with New lab, or from a note."
-                  : "Labs made for this lesson show here."}
+              {canManage
+                ? "Make one with New lab, or from a note."
+                : "Labs made for this lesson show here."}
             </span>
           </div>
         )}

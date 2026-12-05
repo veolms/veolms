@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import "./lesson-editor.css";
 
-const STATUS_DOTS = {
+/** A status dot (or ring) of each tone. */
+export const STATUS_DOTS = {
   live: "bg-(--status-live)",
   draft: "shadow-[inset_0_0_0_2px_var(--status-draft)]",
   changes: "bg-(--status-changes)",
@@ -29,25 +30,16 @@ export function StatusWord({
   );
 }
 
-const PILL_FILLS = {
-  easy: "bg-(--pill-easy)",
-  medium: "bg-(--pill-medium)",
-  hard: "bg-(--pill-hard)",
-  kind: "bg-(--pill-kind)",
-} as const;
-
-/** A level (Easy, Medium, Hard) or a kind (a question's type): solid, dark text. */
+/** A kind (a question's type): solid, dark text. */
 export function SolidPill({
-  tone,
   children,
 }: {
-  tone: "easy" | "medium" | "hard" | "kind";
+  /** Kept for its one caller; a kind is the only tone left. */
+  tone: "kind";
   children: ReactNode;
 }) {
   return (
-    <span
-      className={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-xs font-bold whitespace-nowrap text-(--pill-ink) ${PILL_FILLS[tone]}`}
-    >
+    <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-(--pill-kind) px-2 text-xs font-bold whitespace-nowrap text-(--pill-ink)">
       {children}
     </span>
   );

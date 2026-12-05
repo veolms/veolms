@@ -1,27 +1,31 @@
 import type { ReactNode } from "react";
 import { ListDashesIcon as ListDashes } from "@phosphor-icons/react/ListDashes";
+import { STATUS_DOTS } from "./chips";
+import { NumberTile } from "./NumberTile";
 
 /** Hidden while the inner list is a strip (only the numbers show). */
 export const STRIP_HIDDEN =
   "transition-opacity duration-160 motion-reduce:transition-none [:where([data-list-state=strip])_&]:pointer-events-none [:where([data-list-state=strip])_&]:opacity-0";
 
 /**
- * One row of an inner list (a quiz, a lab): its number, its title and a
- * line of facts, with an optional line under them. In the strip only the
- * number shows.
+ * One row of an inner list (a quiz, a lab): its number, its title with a
+ * status dot at the far right, and a plain line of facts under the title.
+ * The status word is there for screen readers only; the dot shows it. In
+ * the strip only the number shows.
  */
 export function InnerListItem({
   number,
   title,
-  facts,
-  footnote,
+  line,
+  status,
   selected,
   onSelect,
 }: {
   number: number;
   title: string;
-  facts: ReactNode;
-  footnote?: ReactNode;
+  /** The second line, in plain words ("Function · Easy"). */
+  line: ReactNode;
+  status?: { tone: "live" | "draft" | "changes"; label: string };
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -31,29 +35,35 @@ export function InnerListItem({
       aria-current={selected ? "true" : undefined}
       title={title}
       onClick={onSelect}
-      className={`flex w-full cursor-pointer items-start gap-3 rounded-xl py-2.5 pr-2.5 pl-0.5 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) [:where([data-list-state=strip])_&]:bg-transparent ${
+      className={`grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl py-2.5 pr-3 pl-0.5 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) [:where([data-list-state=strip])_&]:bg-transparent ${
         selected
           ? "bg-(--selected) text-(--text)"
           : "text-(--text-secondary) hover:bg-(--track)"
       }`}
     >
-      <span
-        className={`grid h-8 w-8 shrink-0 place-items-center rounded-[9px] text-[0.8125rem] font-bold ${
-          selected
-            ? "bg-(--accent) text-(--on-accent)"
-            : "bg-(--surface-strong) text-(--text-secondary)"
-        }`}
-      >
-        {number}
+      <span className="row-span-2 self-start">
+        <NumberTile n={number} selected={selected} size="md" />
       </span>
-      <span className={`grid min-w-0 flex-1 gap-1 ${STRIP_HIDDEN}`}>
-        <strong className="truncate text-sm font-semibold text-(--text)">
-          {title}
-        </strong>
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--muted)">
-          {facts}
+      <strong
+        className={`truncate text-[0.84375rem] leading-snug font-semibold text-(--text) ${STRIP_HIDDEN}`}
+      >
+        {title}
+      </strong>
+      {status ? (
+        <span className={`inline-flex items-center ${STRIP_HIDDEN}`}>
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS[status.tone]}`}
+          />
+          <span className="sr-only">{status.label}</span>
         </span>
-        {footnote}
+      ) : (
+        <span />
+      )}
+      <span
+        className={`col-span-2 col-start-2 min-w-0 text-xs leading-snug text-(--muted) ${STRIP_HIDDEN}`}
+      >
+        {line}
       </span>
     </button>
   );

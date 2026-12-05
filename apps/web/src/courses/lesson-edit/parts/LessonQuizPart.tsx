@@ -1,7 +1,6 @@
 import { lazy, Suspense, useId, useRef, useState } from "react";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
-import { StatusWord } from "../../../components/lesson-editor/chips";
 import { InnerList } from "../../../components/lesson-editor/InnerList";
 import {
   InnerListItem,
@@ -239,7 +238,8 @@ export function LessonQuizPart({
           <InnerListItem
             number={1}
             title="New quiz"
-            facts={<StatusWord tone="draft">Draft</StatusWord>}
+            line="No questions"
+            status={{ tone: "draft", label: "Draft" }}
             selected={active === LESSON_QUIZ}
             onSelect={() => select(LESSON_QUIZ)}
           />
@@ -249,23 +249,19 @@ export function LessonQuizPart({
             key={keyOf(item)}
             number={index + (making ? 2 : 1)}
             title={item.title}
-            facts={
-              <>
-                <span>
-                  {item.questionCount === null
-                    ? item.usedIn === "note"
-                      ? "In a note"
-                      : "In this lesson"
-                    : item.questionCount === 0
-                      ? "No questions"
-                      : count(item.questionCount, "question", "questions")}
-                </span>
-                {item.status === "published" ? (
-                  <StatusWord tone="live">Published</StatusWord>
-                ) : (
-                  <StatusWord tone="draft">Draft</StatusWord>
-                )}
-              </>
+            line={
+              item.questionCount === null
+                ? item.usedIn === "note"
+                  ? "In a note"
+                  : "In this lesson"
+                : item.questionCount === 0
+                  ? "No questions"
+                  : count(item.questionCount, "question", "questions")
+            }
+            status={
+              item.status === "published"
+                ? { tone: "live", label: "Published" }
+                : { tone: "draft", label: "Draft" }
             }
             selected={keyOf(item) === active}
             onSelect={() => select(keyOf(item))}

@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import type { Icon } from "@phosphor-icons/react";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import type { TileColour } from "../../components/lesson-editor/partIdentity";
 
 /**
  * The look coding practice shares with the lesson quiz: no card inside the
@@ -21,14 +24,37 @@ export interface PanelTab<T extends string> {
   id: T;
   label: string;
   icon?: ReactNode;
+  /** Rail look: a small solid tile before the label. */
+  tile?: { colour: TileColour; icon: Icon };
+  /** Rail look: a count after the label, hidden from the tab's name. */
+  count?: number;
   /** A count or status after the label ("3/5"). */
   badge?: ReactNode;
   disabled?: boolean;
 }
 
+const TAB_LOOKS = {
+  underline: {
+    strip: "min-h-11 gap-1 px-2 [scrollbar-width:none]",
+    tab: "h-8 gap-1.5 rounded-md px-2.5",
+    selected:
+      "bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)",
+    resting: "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)",
+  },
+  rail: {
+    strip: "gap-1 overflow-y-hidden p-2 [scrollbar-width:thin]",
+    tab: "h-9 gap-2.25 rounded-[10px] pr-3 pl-1.75 duration-150 motion-reduce:transition-none",
+    selected: "bg-(--selected) text-(--text)",
+    resting: "text-(--le-text-2) hover:bg-(--hover) hover:text-(--text)",
+  },
+} as const;
+
 /**
  * A row of tabs. Arrow keys move between them, as screen-reader users
  * expect of a tablist; the panel it controls is `${idPrefix}-panel`.
+ * "underline" is the learner's look; "rail" draws each tab as a pill with
+ * a small tile, the open one filled like the open part in the left rail,
+ * and scrolls sideways when the strip is too narrow.
  */
 export function PanelTabs<T extends string>({
   tabs,
@@ -38,6 +64,7 @@ export function PanelTabs<T extends string>({
   label,
   className = "",
   trailing,
+  look = "underline",
 }: {
   tabs: PanelTab<T>[];
   active: T;
@@ -46,11 +73,13 @@ export function PanelTabs<T extends string>({
   label: string;
   className?: string;
   trailing?: ReactNode;
+  look?: "underline" | "rail";
 }) {
   const enabled = tabs.filter((tab) => !tab.disabled);
+  const styles = TAB_LOOKS[look];
   return (
     <div
-      className={`flex min-h-11 items-center gap-1 overflow-x-auto border-b px-2 [scrollbar-width:none] ${HAIRLINE} ${className}`}
+      className={`flex items-center overflow-x-auto border-b ${styles.strip} ${HAIRLINE} ${className}`}
     >
       <div
         role="tablist"
@@ -89,14 +118,27 @@ export function PanelTabs<T extends string>({
                     ?.focus();
                 }
               }}
-              className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[0.8125rem]! font-semibold! whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING} ${
-                selected
-                  ? "bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)"
-                  : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
+              className={`inline-flex shrink-0 cursor-pointer items-center text-[0.8125rem]! font-semibold! whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${styles.tab} ${FOCUS_RING} ${
+                selected ? styles.selected : styles.resting
               }`}
             >
+              {tab.tile ? (
+                <IconTile
+                  colour={tab.tile.colour}
+                  icon={tab.tile.icon}
+                  size="xs"
+                />
+              ) : null}
               {tab.icon}
               <span>{tab.label}</span>
+              {tab.count !== undefined ? (
+                <span
+                  aria-hidden="true"
+                  className="rounded-md bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-1.5 py-px text-[0.6875rem] text-(--muted) tabular-nums"
+                >
+                  {tab.count}
+                </span>
+              ) : null}
               {tab.badge}
             </button>
           );
