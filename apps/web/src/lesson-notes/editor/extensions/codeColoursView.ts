@@ -204,6 +204,17 @@ export function colouringView(view: EditorView, delayMs: number) {
   window.addEventListener("scroll", onScroll, { capture: true, passive: true });
   window.addEventListener("resize", onScroll, { passive: true });
   view.dom.addEventListener("compositionend", onCompositionEnd);
+  // While the editor is hidden (another part of the Edit lesson page is
+  // shown), a scroll there leaves no line on screen to paint. Shown again,
+  // the lines on screen are painted.
+  const visibility =
+    typeof IntersectionObserver === "undefined"
+      ? null
+      : new IntersectionObserver((entries) => {
+          if (entries.some((entry) => entry.isIntersecting))
+            requestFrame(false);
+        });
+  visibility?.observe(view.dom);
 
   /**
    * Colours one block step by step. False: stopped, because the text, the
@@ -426,6 +437,7 @@ export function colouringView(view: EditorView, delayMs: number) {
       window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("resize", onScroll);
       view.dom.removeEventListener("compositionend", onCompositionEnd);
+      visibility?.disconnect();
       stopWatching();
       for (const paint of livePaints) clearPaint(paint);
       livePaints.clear();

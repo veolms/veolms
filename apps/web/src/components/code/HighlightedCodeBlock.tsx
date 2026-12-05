@@ -136,8 +136,9 @@ export function HighlightedCodeBlock({
                 key={tokenIndex}
                 style={{
                   color: token.color,
-                  fontStyle: token.fontStyle === 1 ? "italic" : undefined,
-                  fontWeight: token.fontStyle === 2 ? 700 : undefined,
+                  // fontStyle is a set of flags: 1 italic, 2 bold.
+                  fontStyle: (token.fontStyle ?? 0) & 1 ? "italic" : undefined,
+                  fontWeight: (token.fontStyle ?? 0) & 2 ? 700 : undefined,
                 }}
               >
                 {token.content}

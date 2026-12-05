@@ -51,7 +51,11 @@ export default function NotesEditor({
       </NotesPageFrame>
     );
   }
-  if (draft.isError) {
+  // Past loading, no data means the notes never opened. A refetch that
+  // fails later keeps the notes it had: the editor stays, with what is
+  // being written in it.
+  const opened = draft.data;
+  if (opened === undefined) {
     return (
       <NotesPageFrame chrome={chrome}>
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-(--border) p-4 text-sm text-(--muted)">
@@ -70,7 +74,7 @@ export default function NotesEditor({
       key={sitting}
       courseId={courseId}
       lessonId={lessonId}
-      initial={draft.data}
+      initial={opened}
       {...arrangement}
       onReload={() => {
         void draft.refetch().then(() => setSitting((value) => value + 1));

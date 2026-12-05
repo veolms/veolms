@@ -162,9 +162,13 @@ export async function highlighterFor(language: ShikiLanguage) {
   if (!highlighter.getLoadedLanguages().includes(language)) {
     let load = languageLoads.get(language);
     if (!load) {
-      load = LANGUAGE_LOADERS[language]().then(({ default: lang }) =>
-        highlighter.loadLanguage(lang),
-      );
+      load = LANGUAGE_LOADERS[language]()
+        .then(({ default: lang }) => highlighter.loadLanguage(lang))
+        .catch((error: unknown) => {
+          // A failed load (offline, a new build) is tried again next time.
+          languageLoads.delete(language);
+          throw error;
+        });
       languageLoads.set(language, load);
     }
     await load;

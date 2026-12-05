@@ -150,13 +150,15 @@ export function tokenDecorations(tokens: HighlightedToken[][], start: number) {
     for (const token of line) {
       const end = offset + token.content.length;
       // Highlights cannot set the font, so italic and bold (rare: regex
-      // escapes, markdown) stay decorations.
-      const style =
-        token.fontStyle === 1
-          ? "font-style:italic"
-          : token.fontStyle === 2
-            ? "font-weight:700"
-            : "";
+      // escapes, markdown) stay decorations. fontStyle is a set of flags:
+      // 1 italic, 2 bold, both at once possible.
+      const fontStyle = token.fontStyle ?? 0;
+      const style = [
+        fontStyle & 1 ? "font-style:italic" : "",
+        fontStyle & 2 ? "font-weight:700" : "",
+      ]
+        .filter(Boolean)
+        .join(";");
       if (style && token.content.trim()) {
         decorations.push(
           Decoration.inline(start + offset, start + end, { style }, { style }),
