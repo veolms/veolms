@@ -1003,7 +1003,10 @@ export function LessonMediaWorkspace({
                     <FileActionButton
                       onLessonPage={onLessonPage}
                       disabled={disabled || isThumbnailBusy}
-                      onClick={() => void onRemoveThumbnail()}
+                      onClick={() => {
+                        setThumbnailPreviewFile(null);
+                        void onRemoveThumbnail();
+                      }}
                       className="shrink-0 whitespace-nowrap"
                     >
                       <Trash size={15} weight="bold" aria-hidden="true" />

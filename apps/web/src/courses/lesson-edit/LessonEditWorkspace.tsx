@@ -136,6 +136,7 @@ export function LessonEditWorkspace({
   const uploadsLessonMedia = editsLessonContent && may("lesson.video.update");
   const importsFromYoutube =
     uploadsLessonMedia && may("lesson.video.import_youtube");
+  const changesLessonThumbnails = may("lesson.thumbnail.update");
   const opensQuizzes = capabilities.can("quiz.read");
   const opensPractice = capabilities.can("coding.read");
   const managesPractice = capabilities.canOnCourse("coding.manage", course);
@@ -311,6 +312,7 @@ export function LessonEditWorkspace({
         canPublish={publishesLessons}
         uploadsMedia={uploadsLessonMedia}
         importsFromYoutube={importsFromYoutube}
+        changesThumbnails={changesLessonThumbnails}
         onProcessingComplete={onRefetch}
         onNotice={showNotice}
         settingsContainer={contentSettingsHost}

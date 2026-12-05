@@ -5,6 +5,8 @@ import { clearVideoPlaybackBootstrapCache } from "../../learning/videoPlaybackBo
 import { getApiError } from "../../lib/api-error";
 import { useSetLessonContent } from "../../services/courses/courses.mutations";
 import { coursesService } from "../../services/courses/courses.service";
+import { useLessonThumbnail } from "../course-editor/hooks/useLessonThumbnail";
+import { lessonPictureUrl } from "../lessonPicture";
 import {
   findLessonContent,
   getFilledContentTypes,
@@ -57,6 +59,8 @@ export interface LessonEditContentPartProps {
   /** lesson.video.update: files may be uploaded and attached. */
   uploadsMedia: boolean;
   importsFromYoutube: boolean;
+  /** lesson.thumbnail.update: a custom lesson picture may be set or removed. */
+  changesThumbnails: boolean;
   /** A video finished processing: the course data is asked again. */
   onProcessingComplete: () => void;
   /** A message for the author; a file the type does not take is a warning. */
@@ -89,11 +93,17 @@ export function LessonEditContentPart({
   canPublish,
   uploadsMedia,
   importsFromYoutube,
+  changesThumbnails,
   onProcessingComplete,
   onNotice,
   settingsContainer,
 }: LessonEditContentPartProps) {
   const setContent = useSetLessonContent();
+  const lessonThumbnail = useLessonThumbnail(courseId);
+  const thumbnailMediaId = lessonThumbnail.thumbnailIdOf(lesson);
+  const customThumbnailUrl = thumbnailMediaId
+    ? lessonPictureUrl({ thumbnailMediaId })
+    : null;
   const kind = lessonContentKindOf(fields.contentType);
   // The course data is asked again after each change; until then the
   // workspace shows what the server last said.
@@ -200,6 +210,17 @@ export function LessonEditContentPart({
       youtubeImport={
         importsFromYoutube ? getYoutubeImportTarget(courseId, lesson.id) : null
       }
+      onUploadThumbnail={
+        changesThumbnails
+          ? (file) => lessonThumbnail.upload(lesson.id, file)
+          : undefined
+      }
+      onRemoveThumbnail={
+        changesThumbnails ? () => lessonThumbnail.remove(lesson.id) : undefined
+      }
+      customThumbnailUrl={customThumbnailUrl}
+      isThumbnailBusy={lessonThumbnail.busyLessonId === lesson.id}
+      thumbnailError={lessonThumbnail.errorOf(lesson.id)}
       onProcessingComplete={onProcessingComplete}
       onNotice={(message) => onNotice(message, "warning")}
       readingBody={fields.readingBody}
