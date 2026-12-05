@@ -64,20 +64,90 @@ function isLocalCssReference(value: string): boolean {
   );
 }
 
-const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/gi;
+const CSS_SPACE = new Set([" ", "\t", "\n", "\r", "\f"]);
+
+/**
+ * Every `url(...)` in the CSS kept when `keep(target)`, otherwise replaced
+ * by `none`, in one left-to-right pass with plain searches (no pattern that
+ * could backtrack over a long text). `null` when a `url(` cannot be read to
+ * its closing bracket.
+ */
+function replaceCssUrls(
+  css: string,
+  keep: (target: string) => boolean,
+): string | null {
+  const lower = css.toLowerCase();
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const at = lower.indexOf("url(", from);
+    if (at === -1) return out + css.slice(from);
+    let i = at + 4;
+    while (i < css.length && CSS_SPACE.has(css[i]!)) i += 1;
+    let target: string;
+    const quote = css[i];
+    if (quote === '"' || quote === "'") {
+      const close = css.indexOf(quote, i + 1);
+      if (close === -1) return null;
+      target = css.slice(i + 1, close);
+      i = close + 1;
+    } else {
+      const begin = i;
+      while (
+        i < css.length &&
+        css[i] !== ")" &&
+        css[i] !== '"' &&
+        css[i] !== "'" &&
+        !CSS_SPACE.has(css[i]!)
+      ) {
+        i += 1;
+      }
+      target = css.slice(begin, i);
+    }
+    while (i < css.length && CSS_SPACE.has(css[i]!)) i += 1;
+    if (css[i] !== ")") return null;
+    i += 1;
+    out += css.slice(from, at) + (keep(target) ? css.slice(at, i) : "none");
+    from = i;
+  }
+}
+
+/** The CSS with every `@import` rule, up to its `;`, taken out in one pass. */
+function removeCssImports(css: string): string {
+  const lower = css.toLowerCase();
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const at = lower.indexOf("@import", from);
+    if (at === -1) return out + css.slice(from);
+    out += css.slice(from, at);
+    const end = css.indexOf(";", at);
+    if (end === -1) return out;
+    from = end + 1;
+  }
+}
+
+/** A CSS escape's character; zero, a surrogate or past U+10FFFF read as U+FFFD. */
+function cssEscapeChar(hex: string): string {
+  const code = Number.parseInt(hex, 16);
+  const valid =
+    code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+  return String.fromCodePoint(valid ? code : 0xfffd);
+}
 
 /**
  * CSS with nothing that loads from outside the picture: `@import` rules are
  * removed and outside `url(...)` become `none`. CSS written with escapes
  * (`u\72l(`) is not read; it is dropped whole when it hides a load.
+ *
+ * A picture's CSS can be 150,000 characters and the save waits on it, so
+ * every step is a single pass over the text.
  */
 export function cleanSvgCss(css: string): string {
   const unescaped = css.replace(
     /\\([0-9a-f]{1,6})\s?|\\(.)/gi,
     (_, hex: string | undefined, char: string | undefined) =>
-      hex
-        ? String.fromCodePoint(Number.parseInt(hex, 16) || 0xfffd)
-        : (char ?? ""),
+      hex ? cssEscapeChar(hex) : (char ?? ""),
   );
   if (
     unescaped !== css &&
@@ -86,15 +156,8 @@ export function cleanSvgCss(css: string): string {
     return "";
   }
   if (/image-set\(|expression\(/i.test(css)) return "";
-  const cleaned = css
-    .replace(/@import\b[^;]*;?/gi, "")
-    .replace(CSS_URL, (whole, dq?: string, sq?: string, bare?: string) =>
-      isLocalCssReference(dq ?? sq ?? bare ?? "") ? whole : "none",
-    );
-  // A `url(` the pattern could not read is not trusted.
-  const urls = cleaned.match(/url\(/gi)?.length ?? 0;
-  const read = cleaned.match(CSS_URL)?.length ?? 0;
-  return urls === read && !/@import/i.test(cleaned) ? cleaned : "";
+  // A `url(` that cannot be read to its end is not trusted.
+  return replaceCssUrls(removeCssImports(css), isLocalCssReference) ?? "";
 }
 
 function cleanElement(el: Element): void {
@@ -147,6 +210,20 @@ function cleanElement(el: Element): void {
 }
 
 /**
+ * The text with the SVG namespace on its first `<svg` tag when that tag
+ * names none. Found with plain searches: a pattern looking ahead to the
+ * next `>` would rescan the text at every `<svg` of a crafted picture.
+ */
+function withSvgNamespace(svg: string): string {
+  const at = svg.search(/<svg[\s/>]/);
+  if (at === -1) return svg;
+  const end = svg.indexOf(">", at);
+  const tag = svg.slice(at, end === -1 ? undefined : end);
+  if (/\sxmlns=/.test(tag)) return svg;
+  return `${svg.slice(0, at + 4)} xmlns="${SVG_NS}"${svg.slice(at + 4)}`;
+}
+
+/**
  * The SVG with script, event handlers, outside links, outside CSS and
  * foreignObject removed, as XML text; `null` when the text is not an SVG
  * that can be read (not XML, not an `<svg>` root, or declaring entities).
@@ -157,10 +234,7 @@ export function cleanNoteSvg(svg: string): string | null {
   if (/<!ENTITY/i.test(svg)) return null;
   // A root without the SVG namespace is not drawn as an image at all;
   // naming it keeps the picture and lets the cleaner read it.
-  const named = svg.replace(
-    /<svg\b(?![^>]*\sxmlns=)/,
-    `<svg xmlns="${SVG_NS}"`,
-  );
+  const named = withSvgNamespace(svg);
   const doc = parser.parseFromString(named, "image/svg+xml");
   const root = doc.documentElement;
   if (

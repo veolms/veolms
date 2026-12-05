@@ -10,7 +10,11 @@ import type { LessonNoteDoc, NoteBlock } from "@veolms/contracts";
 import { isNoteSvg } from "@veolms/contracts";
 import { JSDOM } from "jsdom";
 
-import { cleanNoteDocSvgs, cleanNoteSvg } from "./note-svg-clean.ts";
+import {
+  cleanNoteDocSvgs,
+  cleanNoteSvg,
+  cleanSvgCss,
+} from "./note-svg-clean.ts";
 
 const NS = 'xmlns="http://www.w3.org/2000/svg"';
 const XLINK = 'xmlns:xlink="http://www.w3.org/1999/xlink"';
@@ -247,4 +251,54 @@ await test("a document with an SVG that cannot be read is refused", () => {
     blocks: [image(`<svg ${NS}><g></svg>`)],
   } as LessonNoteDoc;
   assert.equal(cleanNoteDocSvgs(doc), null);
+});
+
+/** Runs `work` and fails when it takes longer than `ms`. */
+function finishesWithin<T>(ms: number, work: () => T): T {
+  const start = performance.now();
+  const result = work();
+  const took = performance.now() - start;
+  assert.ok(took < ms, `took ${Math.round(took)} ms, more than ${ms} ms`);
+  return result;
+}
+
+const LONGEST = 150_000;
+
+await test("a long run of url( with no closing bracket is dropped quickly", () => {
+  const css = "url(".repeat(LONGEST / 4);
+  assert.equal(
+    finishesWithin(500, () => cleanSvgCss(css)),
+    "",
+  );
+  const svg = `<svg ${NS}><style>${"url(".repeat((LONGEST - 100) / 4)}</style><circle r="4"/></svg>`;
+  const out = finishesWithin(1500, () => clean(svg));
+  assert.doesNotMatch(out, /url\(/);
+  assert.match(out, /<circle r="4"\/>/);
+});
+
+await test("long runs of quotes, spaces or @import inside CSS are read quickly", () => {
+  for (const css of [
+    `url("${"a".repeat(LONGEST - 10)}`,
+    `url('${"'".repeat(LONGEST - 10)}`,
+    `url(${" ".repeat(LONGEST - 10)}`,
+    "url( ".repeat(LONGEST / 5),
+    '"url("'.repeat(LONGEST / 7),
+    "@import ".repeat(LONGEST / 8),
+  ]) {
+    finishesWithin(500, () => cleanSvgCss(css));
+  }
+});
+
+await test("many <svg openings with no end are refused quickly", () => {
+  const svg = `<svg ${"<svg ".repeat((LONGEST - 20) / 5)} xmlns="x"`;
+  assert.equal(
+    finishesWithin(500, () => cleanNoteSvg(svg)),
+    null,
+  );
+});
+
+await test("a CSS escape past the last code point does not break the cleaner", () => {
+  assert.equal(cleanSvgCss(".a{fill:\\FFFFFF url(https://evil.example)}"), "");
+  const out = clean(`<svg ${NS}><style>.a{content:"\\FFFFFF"}</style></svg>`);
+  assert.ok(parses(out));
 });
