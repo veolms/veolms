@@ -5,18 +5,15 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type { CodingHint, CodingMockRoute } from "@veolms/contracts";
 import { CODING_LIMITS } from "@veolms/contracts";
 import { Button } from "../../components/Button";
+import {
+  DescribedSelect,
+  type DescribedSelectOption,
+} from "../../components/lesson-editor/DescribedSelect";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import { OutlinedItem } from "../../components/lesson-editor/OutlinedItem";
+import { SettingRow } from "../../components/lesson-editor/SettingRow";
 import { Stepper } from "../../components/lesson-editor/Stepper";
-import { ThemedSelect } from "../../ThemedSelect";
-import {
-  FIELD,
-  HAIRLINE,
-  IconAction,
-  LAB_FIELD,
-  MONO,
-  SELECT_TRIGGER,
-} from "../shared/ui";
+import { IconAction, LAB_FIELD, MONO } from "../shared/ui";
 
 let counter = 0;
 const newId = (prefix: string) =>
@@ -122,13 +119,9 @@ export function HintsEditor({
   );
 }
 
-const METHODS: CodingMockRoute["method"][] = [
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-];
+const METHOD_OPTIONS: DescribedSelectOption<CodingMockRoute["method"]>[] = (
+  ["GET", "POST", "PUT", "PATCH", "DELETE"] as const
+).map((method) => ({ value: method, label: method }));
 
 function BodyField({
   value,
@@ -159,14 +152,15 @@ function BodyField({
           setInvalid(true);
         }
       }}
-      className={`${FIELD} py-2 ${MONO} sm:text-[0.8125rem]! ${invalid ? "border-rose-500!" : ""}`}
+      className={`${LAB_FIELD} py-2 ${MONO} ${invalid ? "border-(--danger)!" : ""}`}
     />
   );
 }
 
 /**
- * Routes the sandbox's fetch() answers. The sandbox has no network, so an
- * exercise that teaches fetch() lists what its API returns here.
+ * Routes the sandbox's fetch() answers. The sandbox has no network, so a
+ * lab that teaches fetch() lists what its API returns here: the "Allowed
+ * requests" row of the Settings tab, then each route as a numbered block.
  */
 export function MocksEditor({
   mocks,
@@ -180,102 +174,123 @@ export function MocksEditor({
       mocks.map((mock, at) => (at === index ? { ...mock, ...patch } : mock)),
     );
   return (
-    <div className="grid gap-3">
-      <p className="text-sm text-(--text-secondary)">
-        Code in this exercise has no internet. List the requests it may make and
-        what they answer; anything else fails with a clear message.
-      </p>
-      {mocks.map((mock, index) => (
-        <div
-          key={index}
-          className={`grid gap-2 rounded-xl border p-3 ${HAIRLINE}`}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-28">
-              <ThemedSelect<CodingMockRoute["method"]>
-                triggerClassName={SELECT_TRIGGER}
-                value={mock.method}
-                onValueChange={(method) => update(index, { method })}
-                options={METHODS.map(
-                  (method) =>
-                    [method, method] as [CodingMockRoute["method"], string],
-                )}
-                ariaLabel={`Route ${index + 1} method`}
-              />
-            </div>
-            <input
-              value={mock.path}
-              onChange={(event) => update(index, { path: event.target.value })}
-              placeholder="/api/users"
-              aria-label={`Route ${index + 1} path`}
-              className={`${FIELD} h-10 min-w-40 flex-1 font-mono!`}
-            />
-            <label className="flex items-center gap-1.5 text-xs text-(--text-secondary)">
-              Status
-              <input
-                type="number"
-                min={100}
-                max={599}
-                value={mock.status}
-                onChange={(event) =>
-                  update(index, { status: Number(event.target.value) || 200 })
-                }
-                className={`${FIELD} h-10 w-20`}
-              />
-            </label>
-            <label className="flex items-center gap-1.5 text-xs text-(--text-secondary)">
-              Delay ms
-              <input
-                type="number"
-                min={0}
-                max={5000}
-                value={mock.delayMs}
-                onChange={(event) =>
-                  update(index, {
-                    delayMs: Math.min(
-                      5000,
-                      Math.max(0, Number(event.target.value) || 0),
-                    ),
-                  })
-                }
-                className={`${FIELD} h-10 w-20`}
-              />
-            </label>
-            <IconAction
-              label={`Remove route ${index + 1}`}
-              onClick={() => onChange(mocks.filter((_, at) => at !== index))}
-            >
-              <Trash size={15} aria-hidden="true" />
-            </IconAction>
-          </div>
-          <BodyField
-            value={mock.body}
-            label={`Route ${index + 1} response body (JSON)`}
-            onChange={(body) => update(index, { body })}
-          />
-        </div>
-      ))}
-      <Button
-        variant="quiet"
-        elevation="flat"
-        className="justify-self-start"
-        disabled={mocks.length >= CODING_LIMITS.maxMocks}
-        onClick={() =>
-          onChange([
-            ...mocks,
-            {
-              method: "GET",
-              path: "/api/items",
-              status: 200,
-              body: [],
-              delayMs: 300,
-            },
-          ])
+    <>
+      <SettingRow
+        name="Allowed requests"
+        reason={
+          mocks.length === 0
+            ? "None yet. Anything not listed fails with a clear message."
+            : "Anything not listed fails with a clear message."
         }
       >
-        <Plus size={16} weight="bold" aria-hidden="true" />
-        Add a route
-      </Button>
-    </div>
+        <Button
+          variant="helper"
+          elevation="flat"
+          disabled={mocks.length >= CODING_LIMITS.maxMocks}
+          onClick={() =>
+            onChange([
+              ...mocks,
+              {
+                method: "GET",
+                path: "/api/items",
+                status: 200,
+                body: [],
+                delayMs: 300,
+              },
+            ])
+          }
+        >
+          <Plus size={16} weight="bold" aria-hidden="true" />
+          Add a route
+        </Button>
+      </SettingRow>
+      {mocks.length > 0 ? (
+        <ol className="grid gap-3 pb-3.75">
+          {mocks.map((mock, index) => (
+            <li key={index}>
+              <OutlinedItem
+                number={index + 1}
+                title={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="w-32 shrink-0">
+                      <DescribedSelect<CodingMockRoute["method"]>
+                        value={mock.method}
+                        onValueChange={(method) => update(index, { method })}
+                        options={METHOD_OPTIONS}
+                        ariaLabel={`Route ${index + 1} method`}
+                      />
+                    </div>
+                    <input
+                      value={mock.path}
+                      onChange={(event) =>
+                        update(index, { path: event.target.value })
+                      }
+                      placeholder="/api/users"
+                      aria-label={`Route ${index + 1} path`}
+                      className={`${LAB_FIELD} h-9.5 min-w-40 flex-1 font-mono!`}
+                    />
+                  </div>
+                }
+                trailing={
+                  <IconAction
+                    label={`Remove route ${index + 1}`}
+                    onClick={() =>
+                      onChange(mocks.filter((_, at) => at !== index))
+                    }
+                  >
+                    <Trash
+                      size={15}
+                      aria-hidden="true"
+                      className="text-(--danger)"
+                    />
+                  </IconAction>
+                }
+              >
+                <div className="flex flex-wrap items-center gap-3 text-xs text-(--le-text-2)">
+                  <label className="flex items-center gap-1.5">
+                    Status
+                    <input
+                      type="number"
+                      min={100}
+                      max={599}
+                      value={mock.status}
+                      onChange={(event) =>
+                        update(index, {
+                          status: Number(event.target.value) || 200,
+                        })
+                      }
+                      className={`${LAB_FIELD} h-9.5 w-20`}
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    Delay ms
+                    <input
+                      type="number"
+                      min={0}
+                      max={5000}
+                      value={mock.delayMs}
+                      onChange={(event) =>
+                        update(index, {
+                          delayMs: Math.min(
+                            5000,
+                            Math.max(0, Number(event.target.value) || 0),
+                          ),
+                        })
+                      }
+                      className={`${LAB_FIELD} h-9.5 w-20`}
+                    />
+                  </label>
+                </div>
+                <BodyField
+                  value={mock.body}
+                  label={`Route ${index + 1} response body (JSON)`}
+                  onChange={(body) => update(index, { body })}
+                />
+              </OutlinedItem>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </>
   );
 }
