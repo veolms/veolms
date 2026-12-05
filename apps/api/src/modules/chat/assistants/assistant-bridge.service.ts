@@ -148,6 +148,13 @@ export function createChatAssistantBridge(
       return messages.edit(assistantId, roomId, seq, body);
     },
 
+    /** The assistant has read up to `seq`: the person's ticks turn blue. */
+    markRead(assistantId: string, roomId: string, seq: number) {
+      messages.receipts(assistantId, [
+        { roomId, readSeq: seq, deliveredSeq: seq },
+      ]);
+    },
+
     /** Stores a file as the assistant's upload in this chat, ready to attach. */
     async uploadFile(
       assistantId: string,
