@@ -27,9 +27,8 @@ export function AnswerTab({
           aria-hidden="true"
         />
         <span>
-          <strong className="text-(--text)">Only you see this.</strong> Write a
-          correct answer here, not in the starter code. Your tests must pass on
-          it and fail on the starter code; learners never receive it.
+          Write it here, not in the starter code. Your tests must pass on it and
+          fail on the starter code.
         </span>
       </p>
       {form.solutionFiles.length === 0 ? (

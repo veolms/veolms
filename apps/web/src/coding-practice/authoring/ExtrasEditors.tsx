@@ -31,10 +31,6 @@ export function HintsEditor({
     );
   return (
     <div className="grid gap-3">
-      <p className="text-sm text-(--text-secondary)">
-        Learners open hints one at a time. Write them from a nudge to a
-        near-answer. Markdown works.
-      </p>
       {hints.map((hint, index) => (
         <div
           key={hint.id}

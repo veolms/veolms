@@ -538,6 +538,8 @@ export function ExerciseWorkbench({
             restingLabel="Published"
             activeIcon={Rocket}
             restingIcon={Rocket}
+            // "Version N is published" below already says it.
+            announce={false}
             onClick={() => void check(true)}
           />
         </div>

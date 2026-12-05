@@ -9,6 +9,13 @@ import type { ExerciseWorkbenchProps } from "./ExerciseWorkbench";
 
 const DIFFICULTY_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard" };
 
+/** Each level's word colour in a lab row (the word only, no pill). */
+const DIFFICULTY_WORDS = {
+  easy: "text-(--status-live)",
+  medium: "text-(--status-changes)",
+  hard: "text-(--danger)",
+} as const;
+
 /** The page's status of a lab, for its row's dot. */
 function labStatus(exercise: CourseCodingExercise): {
   tone: "live" | "draft" | "changes";
@@ -75,7 +82,12 @@ export function LabListItem({
       title={exercise.title}
       line={
         <>
-          {KIND_SHORT[exercise.kind]} · {DIFFICULTY_NAMES[exercise.difficulty]}
+          {KIND_SHORT[exercise.kind]} ·{" "}
+          <span
+            className={`font-bold ${DIFFICULTY_WORDS[exercise.difficulty]}`}
+          >
+            {DIFFICULTY_NAMES[exercise.difficulty]}
+          </span>
           {lecture?.noteOnly ? (
             <>
               {" · "}
