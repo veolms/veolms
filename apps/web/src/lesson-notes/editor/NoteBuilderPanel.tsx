@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { lazy, Suspense, useId, useState } from "react";
 import { Button } from "../../components/Button";
 import "../../components/lesson-editor/lesson-editor.css";
+import { useInLessonEditorDepth } from "../../components/lesson-editor/LessonEditorDepthContext";
 import type { NoteBuilderTarget } from "./NoteBuilderContext";
 
 /** The note rules a quiz must meet before the note can be published. */
@@ -68,6 +69,9 @@ export function NoteBuilderPanel({
   // Where the quiz draws its settings (the column on the right).
   const [quizSettings, setQuizSettings] = useState<HTMLElement | null>(null);
   const settingsTitleId = useId();
+  // On the Edit lesson page the builder takes the page's depth colours
+  // (it is drawn outside the page's root); elsewhere it keeps the site's.
+  const inLessonEditor = useInLessonEditorDepth();
 
   return (
     <MotionConfig reducedMotion="user">
@@ -104,9 +108,11 @@ export function NoteBuilderPanel({
                     transition={SLIDE}
                   />
                 }
-                // The Edit lesson page's depth colours: the builder is drawn
-                // outside the page, so it takes them on its own root.
-                className={`lesson-editor-depth fixed z-[1200] flex flex-col overflow-hidden border-(--border) bg-(--main-surface) shadow-[0_20px_48px_rgba(0,0,0,0.35)] outline-none ${
+                className={`fixed z-[1200] flex flex-col overflow-hidden border-(--border) shadow-[0_20px_48px_rgba(0,0,0,0.35)] outline-none ${
+                  inLessonEditor
+                    ? "lesson-editor-depth bg-(--main-surface)"
+                    : "bg-(--surface)"
+                } ${
                   isPage
                     ? "inset-y-0 right-0 w-full border-l lg:w-[60vw] lg:min-w-[48rem] lg:rounded-l-[16px]"
                     : "inset-0 m-auto h-[min(90dvh,64rem)] w-[min(72rem,calc(100vw-2rem))] rounded-[16px] border"

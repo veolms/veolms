@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { MotionConfig } from "motion/react";
+import { LessonEditorDepthContext } from "../../components/lesson-editor/LessonEditorDepthContext";
 import { Link, useParams } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import type { CourseSection } from "@veolms/contracts";
@@ -152,9 +153,11 @@ export function LessonEditPage() {
   // lesson-editor-depth: the page's work, card and field colours.
   return createPortal(
     <MotionConfig reducedMotion="user">
-      <div className="lesson-editor-depth fixed inset-0 z-48 flex flex-col bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
-        {body}
-      </div>
+      <LessonEditorDepthContext.Provider value={true}>
+        <div className="lesson-editor-depth fixed inset-0 z-48 flex flex-col bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
+          {body}
+        </div>
+      </LessonEditorDepthContext.Provider>
     </MotionConfig>,
     document.body,
   );

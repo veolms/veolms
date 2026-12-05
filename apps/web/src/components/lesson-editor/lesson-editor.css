@@ -26,7 +26,8 @@
    facts (#93a5c0) 6.6:1 on the work and 5.8:1 on a card; a field value
    (#cdd8ea) 11.3:1 on a field (#1b212a); the changes dot (#fbbf24) 9.9:1 on
    the work. Indigo (#8c9cf7) and red (#e5675f) tiles 6.5:1 and 5.1:1 on the
-   work, the glyph 7.4:1 and 5.8:1 on them. Light (ocean): --text-secondary
+   work, the glyph 7.4:1 and 5.8:1 on them (light values: see below).
+   Light (ocean): --text-secondary
    10.2:1 on a card, --muted 4.7:1 on the work. */
 
 :root {
@@ -104,6 +105,12 @@
 
   --status-live: #15803d;
   --status-changes: #b45309;
+
+  /* The two extra tiles, deeper for the white glyph: 5.0:1 and 5.1:1 for
+     it, 4.6:1 and 4.7:1 against the ocean light work (#f2f6fa), at least
+     4.2:1 against the greyest light work (#ebebee). */
+  --tile-indigo: #5b63d3;
+  --tile-red: #c2413a;
 
   /* Light themes keep their own surfaces on the page. */
   --le-work: var(--main-surface);
