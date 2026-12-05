@@ -56,6 +56,8 @@ export interface AssistantCardTable {
   state: Generated<AssistantCardState>;
   steps: ColumnType<AssistantCardStep[], string | undefined, string>;
   links: ColumnType<AssistantCardLink[], string | undefined, string>;
+  /** The reply being written (null: an older card with steps only). */
+  text: ColumnType<string | null, string | null | undefined, string | null>;
   stop_requested_at: Date | null;
   stop_delivered_at: Date | null;
   created_at: Generated<Date>;

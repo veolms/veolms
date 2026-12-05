@@ -1104,6 +1104,7 @@ export function Conversation({
           onEditLast={editLast}
           onError={onToast}
           mediaSlot={mediaSlot}
+          assistant={isAssistantRoom}
         />
       )}
 

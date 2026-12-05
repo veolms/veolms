@@ -90,6 +90,7 @@ export function createAssistantRepository() {
         kind: AssistantCardKind;
         title: string;
         steps: AssistantCardStep[];
+        text?: string | undefined;
       },
     ) {
       return db
@@ -102,6 +103,7 @@ export function createAssistantRepository() {
           kind: values.kind,
           title: values.title,
           steps: JSON.stringify(values.steps),
+          ...(values.text !== undefined ? { text: values.text } : {}),
         })
         .onConflict((oc) => oc.doNothing())
         .returningAll()
@@ -116,6 +118,7 @@ export function createAssistantRepository() {
         state: AssistantCardState;
         steps: AssistantCardStep[];
         links: AssistantCardLink[];
+        text: string;
         message_seq: number;
         finished: boolean;
       }>,
@@ -131,6 +134,7 @@ export function createAssistantRepository() {
           ...(patch.links !== undefined
             ? { links: JSON.stringify(patch.links) }
             : {}),
+          ...(patch.text !== undefined ? { text: patch.text } : {}),
           ...(patch.message_seq !== undefined
             ? { message_seq: patch.message_seq }
             : {}),

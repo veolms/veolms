@@ -30,6 +30,8 @@ export const ASSISTANT_ERROR_CODES = {
 
 export const ASSISTANT_LIMITS = {
   titleChars: 120,
+  /** A streamed reply on a card (its chat message keeps the end). */
+  replyChars: 12_000,
   steps: 20,
   stepLabelChars: 80,
   links: 10,
@@ -93,6 +95,11 @@ export const assistantCardSchema = z.object({
   state: assistantCardStateSchema,
   steps: z.array(assistantCardStepSchema),
   links: z.array(assistantCardLinkSchema),
+  /**
+   * The reply the assistant is writing, streamed in as it comes (Markdown),
+   * as on Claude.ai. Null: an older card that shows its steps only.
+   */
+  text: z.string().nullable(),
   stopRequested: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -244,6 +251,8 @@ export const assistantCreateCardRequestSchema = z.strictObject({
     .array(assistantCardStepSchema)
     .max(ASSISTANT_LIMITS.steps)
     .optional(),
+  /** Starts the card as a streamed reply (usually empty at first). */
+  text: z.string().max(ASSISTANT_LIMITS.replyChars).optional(),
 });
 export type AssistantCreateCardRequest = z.infer<
   typeof assistantCreateCardRequestSchema
@@ -260,6 +269,8 @@ export const assistantUpdateCardRequestSchema = z.strictObject({
     .array(assistantCardLinkSchema)
     .max(ASSISTANT_LIMITS.links)
     .optional(),
+  /** The reply so far: the whole text each time, not a piece. */
+  text: z.string().max(ASSISTANT_LIMITS.replyChars).optional(),
 });
 export type AssistantUpdateCardRequest = z.infer<
   typeof assistantUpdateCardRequestSchema
