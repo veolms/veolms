@@ -94,3 +94,50 @@ test("staff edit a lesson's description and add a resource on the curriculum car
     page.getByRole("menuitem", { name: `Download ${RESOURCE}` }),
   ).toBeVisible();
 });
+
+test("Cancel on the curriculum card puts the description back and keeps a resource uploaded meanwhile", async ({
+  page,
+  academy,
+}) => {
+  // The course editor is built on first use.
+  test.setTimeout(240_000);
+  const course = await academy.createCourse();
+  await acceptUploads(page.context());
+  await academy.signInAsAdmin();
+
+  // ------------------------------------- a saved description to go back to
+  await page.goto(`/courses/${course.id}/edit/curriculum`);
+  await page.getByText("1. Lesson 1").click({ timeout: 90_000 });
+  const description = page.getByRole("textbox", {
+    name: "Lesson Description",
+  });
+  await expect(description).toBeVisible({ timeout: 90_000 });
+  await description.click();
+  await page.keyboard.type("Steep for three minutes.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    page.getByText("Lesson changes saved successfully."),
+  ).toBeVisible({ timeout: 60_000 });
+
+  // ------------------- a new description and a file, then Cancel
+  await description.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Boil it for ten minutes.");
+  await expect(description).toContainText("Boil it for ten minutes.");
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles({
+    name: RESOURCE,
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4\n%%EOF\n"),
+  });
+  await expect(page.getByText(RESOURCE, { exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  // ------------------- opened again: the old description, the file stays
+  await page.getByText("1. Lesson 1").click();
+  await expect(description).toBeVisible({ timeout: 60_000 });
+  await expect(description).toContainText("Steep for three minutes.");
+  await expect(description).not.toContainText("Boil it for ten minutes.");
+  await expect(page.getByText(RESOURCE, { exact: true })).toBeVisible();
+});
