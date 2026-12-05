@@ -62,7 +62,7 @@ export function AssistantReply({
   return (
     <section
       aria-label={`Claude's reply: ${card.title}`}
-      className="flex w-full min-w-60 flex-col gap-2 py-0.5"
+      className="flex w-full min-w-[min(15rem,100%)] flex-col gap-2 py-0.5"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-(--accent-soft) px-2 py-0.5 text-[0.72rem] font-semibold text-(--accent-ink)">
@@ -87,7 +87,7 @@ export function AssistantReply({
       </div>
 
       {text ? (
-        <div className="break-words whitespace-pre-wrap text-(--text)">
+        <div className="min-w-0 break-words [overflow-wrap:anywhere] whitespace-pre-wrap text-(--text)">
           <MessageText text={text} />
           {working ? (
             <span

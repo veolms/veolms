@@ -59,7 +59,7 @@ import {
   savedSendQuality,
   type SendQuality,
 } from "./mediaQuality";
-import { formatDuration } from "./chatFormat";
+import { formatDuration, plainPreview } from "./chatFormat";
 import { EmojiPanel } from "./EmojiPanel";
 import { EmojiSuggestions } from "./EmojiSuggestions";
 import {
@@ -681,7 +681,7 @@ export const Composer = forwardRef<
         ? {
             seq: replyTo.seq,
             senderName: replyTo.sender?.name ?? null,
-            preview: replyTo.body.slice(0, 120),
+            preview: plainPreview(replyTo.body).slice(0, 120),
             media: quoteMediaOf(replyTo.attachments),
             ...(replyTo.seq === 0 ? { clientId: replyTo.id } : {}),
             ...privateQuote,
@@ -722,7 +722,7 @@ export const Composer = forwardRef<
         ? {
             seq: replyTo.seq,
             senderName: replyTo.sender?.name ?? null,
-            preview: replyTo.body.slice(0, 120),
+            preview: plainPreview(replyTo.body).slice(0, 120),
             media: quoteMediaOf(replyTo.attachments),
             ...(replyTo.seq === 0 ? { clientId: replyTo.id } : {}),
             ...privateQuote,

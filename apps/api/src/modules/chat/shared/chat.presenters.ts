@@ -1,5 +1,6 @@
 import {
   CHAT_RESTORE_DAYS,
+  chatPreviewText,
   type ChatMessage,
   type ChatPerson,
   type ChatSenderRole,
@@ -57,7 +58,7 @@ const PREVIEW_CHARS = 120;
 export function preview(text: string): string {
   // Never cuts an emoji in half: a lone surrogate is refused in jsonb, and
   // would fail the whole chat push.
-  return clampText(text.replace(/\s+/g, " ").trim(), PREVIEW_CHARS);
+  return clampText(chatPreviewText(text), PREVIEW_CHARS);
 }
 
 export function presentPerson(row: PersonRow): ChatPerson {
