@@ -11,9 +11,9 @@ const DIFFICULTY_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard" };
 
 /** Each level's word colour in a lab row (the word only, no pill). */
 const DIFFICULTY_WORDS = {
-  easy: "text-(--status-live)",
-  medium: "text-(--status-changes)",
-  hard: "text-(--danger)",
+  easy: "text-(--level-easy)",
+  medium: "text-(--level-medium)",
+  hard: "text-(--level-hard)",
 } as const;
 
 /** The page's status of a lab, for its row's dot. */
@@ -91,7 +91,7 @@ export function LabListItem({
           {lecture?.noteOnly ? (
             <>
               {" · "}
-              <span className="text-(--status-changes)">
+              <span className="text-(--level-medium)">
                 {lecture.linkedFromNote
                   ? "Only in notes"
                   : "Only in notes, not in any note yet"}

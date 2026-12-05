@@ -44,6 +44,14 @@
   --status-changes: #fbbf24;
   --status-draft: var(--muted);
 
+  /* Level words in a lab row (Easy, Medium, Hard; "Only in notes" uses
+     medium): the status colour mixed toward the theme's text so the word
+     reads at 4.5:1 or more on --canvas, --surface and --selected in every
+     palette, dark and light (scripts/check-button-contrast.mjs). */
+  --level-easy: color-mix(in srgb, var(--status-live) 75%, var(--text));
+  --level-medium: color-mix(in srgb, var(--status-changes) 75%, var(--text));
+  --level-hard: color-mix(in srgb, var(--danger) 50%, var(--text));
+
   /* The kind pill, dark text in both themes (7.9:1 or more). */
   --pill-ink: #0d1219;
   --pill-kind: #b4c2d6;

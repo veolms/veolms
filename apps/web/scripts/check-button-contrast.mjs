@@ -24,6 +24,11 @@ import { fileURLToPath } from "node:url";
  * the fill mixed 8% toward white on a dark theme, 8% toward black on a
  * light one.
  *
+ * It also checks the lab row's level words (`--level-easy`,
+ * `--level-medium`, `--level-hard` in lesson-editor.css: a status colour
+ * mixed with `--text`) at 4.5:1 on `--canvas`, `--surface` and
+ * `--selected` in every palette, dark and light, and prints the lowest.
+ *
  * Usage: node scripts/check-button-contrast.mjs [--suggest]
  */
 
@@ -35,6 +40,23 @@ const stylesDir = path.join(here, "..", "src", "styles");
 const contractFile = path.join(stylesDir, "base", "theme-contract.css");
 const themesDir = path.join(stylesDir, "themes");
 const lessonThemesFile = path.join(stylesDir, "features", "lesson-themes.css");
+const lessonEditorFile = path.join(
+  here,
+  "..",
+  "src",
+  "components",
+  "lesson-editor",
+  "lesson-editor.css",
+);
+
+/**
+ * The lab row's level words (Easy, Medium, Hard; "Only in notes" uses the
+ * medium one): text-safe tokens from lesson-editor.css, checked on the
+ * list's surfaces (a row on `--canvas` or `--surface`, the chosen row on
+ * `--selected`).
+ */
+const LEVEL_WORDS = ["--level-easy", "--level-medium", "--level-hard"];
+const LEVEL_SURFACES = ["--canvas", "--surface", "--selected"];
 
 /** Every `selector { … }` block of a flat stylesheet, comments removed. */
 function readBlocks(css) {
@@ -79,20 +101,63 @@ function parseRgb(value) {
   return found ? found.slice(1, 4).map(Number) : null;
 }
 
-/** A token's colour as `[r, g, b]`, following `var()`; null if it is not a plain colour. */
+/**
+ * A token's colour as `[r, g, b]`, following `var()` and resolving
+ * `color-mix(in srgb, A N%, B)` as the browser does (unrounded); null if
+ * it is not a colour this script can read.
+ */
 function resolveColor(tokens, name, seen = new Set()) {
   if (seen.has(name)) return null;
   seen.add(name);
   const value = tokens.get(name);
   if (!value) return null;
-  const reference = /^var\(\s*(--[\w-]+)\s*(?:,\s*([\s\S]+))?\)$/.exec(value);
+  return resolveValue(tokens, value, seen);
+}
+
+function resolveValue(tokens, value, seen) {
+  const text = value.trim();
+  const reference = /^var\(\s*(--[\w-]+)\s*(?:,\s*([\s\S]+))?\)$/.exec(text);
   if (reference) {
     return (
-      resolveColor(tokens, reference[1], seen) ??
-      (reference[2] ? (parseHex(reference[2]) ?? parseRgb(reference[2])) : null)
+      resolveColor(tokens, reference[1], new Set(seen)) ??
+      (reference[2] ? resolveValue(tokens, reference[2], seen) : null)
     );
   }
-  return parseHex(value) ?? parseRgb(value);
+  const mixed = /^color-mix\(\s*in srgb\s*,([\s\S]+)\)$/i.exec(text);
+  if (mixed) {
+    const parts = splitTopLevel(mixed[1]);
+    if (parts.length !== 2) return null;
+    const [first, second] = parts.map((part) => {
+      const found = /^([\s\S]+?)\s+(\d+(?:\.\d+)?)%$/.exec(part.trim());
+      return found
+        ? { color: found[1], share: Number(found[2]) / 100 }
+        : { color: part.trim(), share: null };
+    });
+    const a = resolveValue(tokens, first.color, new Set(seen));
+    const b = resolveValue(tokens, second.color, new Set(seen));
+    if (!a || !b) return null;
+    const share =
+      first.share ?? (second.share === null ? 0.5 : 1 - second.share);
+    return a.map((channel, index) => channel * share + b[index] * (1 - share));
+  }
+  return parseHex(text) ?? parseRgb(text);
+}
+
+/** Splits `a, b` at the commas outside parentheses. */
+function splitTopLevel(text) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === "(") depth++;
+    else if (text[index] === ")") depth--;
+    else if (text[index] === "," && depth === 0) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
 }
 
 function toHex(rgb) {
@@ -150,7 +215,16 @@ async function loadThemes() {
   const contract = readBlocks(await readFile(contractFile, "utf8")).find(
     (block) => block.selector === ":root",
   );
-  const base = contract?.declarations ?? new Map();
+  const editorBlocks = readBlocks(await readFile(lessonEditorFile, "utf8"));
+  const editorRoot =
+    editorBlocks.find((block) => block.selector === ":root")?.declarations ??
+    new Map();
+  const editorLight =
+    editorBlocks.find((block) => block.selector === ':root[data-theme="light"]')
+      ?.declarations ?? new Map();
+  // The editor's tokens (status colours, level words) set nothing a palette
+  // sets, so they are laid under the palette's own.
+  const base = merge(contract?.declarations ?? new Map(), editorRoot);
   const themes = [];
 
   const darkFiles = (await readdir(path.join(themesDir, "dark")))
@@ -179,7 +253,7 @@ async function loadThemes() {
       label: `${name} light`,
       file: `themes/light/${file}`,
       dark: false,
-      tokens: merge(base, darkTokens, lightTokens),
+      tokens: merge(base, editorLight, darkTokens, lightTokens),
     });
   }
 
@@ -269,6 +343,42 @@ for (const theme of themes) {
       `${theme.label} (${theme.file}): helper words ${toHex(text)} on ${toHex(helper)} are ${helperRatio.toFixed(2)}:1, under ${MIN_CONTRAST}:1`,
     );
   }
+}
+
+// The lab row's level words, on every palette (a lesson theme does not
+// reach the lab list).
+let lowestLevel = null;
+for (const theme of themes) {
+  if (theme.lesson) continue;
+  for (const word of LEVEL_WORDS) {
+    const ink = resolveColor(theme.tokens, word);
+    if (!ink) {
+      failures.push(
+        `${theme.label}: ${word} is not a colour this script can read`,
+      );
+      continue;
+    }
+    for (const surface of LEVEL_SURFACES) {
+      const ground = resolveColor(theme.tokens, surface);
+      if (!ground) {
+        failures.push(`${theme.label}: ${surface} is not a plain colour`);
+        continue;
+      }
+      const ratio = contrast(ink, ground);
+      if (!lowestLevel || ratio < lowestLevel.ratio)
+        lowestLevel = { ratio, theme: theme.label, word, surface };
+      if (ratio < MIN_CONTRAST) {
+        failures.push(
+          `${theme.label} (${theme.file}): ${word} ${toHex(ink)} on ${surface} ${toHex(ground)} is ${ratio.toFixed(2)}:1, under ${MIN_CONTRAST}:1`,
+        );
+      }
+    }
+  }
+}
+if (lowestLevel) {
+  console.log(
+    `\nLevel words (${LEVEL_WORDS.join(", ")}) on ${LEVEL_SURFACES.join(", ")} in ${themes.filter((theme) => !theme.lesson).length} palettes: lowest ${lowestLevel.ratio.toFixed(2)}:1 (${lowestLevel.word} on ${lowestLevel.surface}, ${lowestLevel.theme}).`,
+  );
 }
 
 if (suggest) {
