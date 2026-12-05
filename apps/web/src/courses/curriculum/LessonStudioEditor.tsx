@@ -88,7 +88,14 @@ export interface LessonStudioEditorProps {
   /** Where "Import from YouTube" imports to; null hides the option. */
   youtubeImport?: YoutubeImportTarget | null;
   onChangeVideoClick?: () => void;
+  /** Uploads and saves a picture of the lesson's own; left out, no button. */
   onUploadThumbnail?: (file: File) => void | Promise<void>;
+  /** Removes the lesson's own picture (the video's frame shows again). */
+  onRemoveThumbnail?: () => void | Promise<void>;
+  /** The lesson's own picture, which learners see instead of the frame. */
+  customThumbnailUrl?: string | null;
+  isThumbnailBusy?: boolean;
+  thumbnailError?: string | null;
   onAddResourceFile?: (file: File) => void | Promise<void>;
   onDeleteResource?: (resourceId: string) => void | Promise<void>;
   descriptionSection?: ReactNode;
@@ -181,6 +188,10 @@ export const LessonStudioEditor = forwardRef<
     onProcessingComplete,
     youtubeImport = null,
     onUploadThumbnail,
+    onRemoveThumbnail,
+    customThumbnailUrl,
+    isThumbnailBusy,
+    thumbnailError,
     onAddResourceFile,
     onDeleteResource,
     descriptionSection,
@@ -622,6 +633,10 @@ export const LessonStudioEditor = forwardRef<
         onProcessingComplete={onProcessingComplete}
         youtubeImport={youtubeImport}
         onUploadThumbnail={onUploadThumbnail}
+        onRemoveThumbnail={onRemoveThumbnail}
+        customThumbnailUrl={customThumbnailUrl}
+        isThumbnailBusy={isThumbnailBusy}
+        thumbnailError={thumbnailError}
         onRemoveMedia={onRemoveMedia}
         onNotice={onNotice}
         readingBody={readingBody}

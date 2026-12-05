@@ -9,7 +9,14 @@ import "./flow-env.ts";
 
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { sql } from "kysely";
-import type { AppServices, EmailContent, EmailService } from "@veolms/services";
+import type {
+  AppServices,
+  EmailContent,
+  EmailService,
+  WhatsAppClient,
+  WhatsAppSendResult,
+  WhatsAppTemplate,
+} from "@veolms/services";
 
 import { FakeObjectStorage } from "./fake-object-storage.ts";
 import {
@@ -67,6 +74,8 @@ class CapturingEmailService implements EmailService {
 /** Keeps every text message the API sends; nothing leaves the machine. */
 class CapturingSms {
   readonly sent: { to: string; text: string }[] = [];
+  /** Numbers whose texts fail, as a provider outage would. */
+  readonly failingNumbers = new Set<string>();
 
   /** The six-digit code in the last text sent to `to`. */
   lastCodeFor(to: string): string {
@@ -74,6 +83,57 @@ class CapturingSms {
     const code = sms?.text.match(/\b(\d{6})\b/u)?.[1];
     if (!code) throw new Error(`No code was texted to ${to}`);
     return code;
+  }
+}
+
+/**
+ * Keeps every WhatsApp template the API sends; nothing leaves the machine.
+ * Each gets a message ID, as Meta gives one, so a test can send the
+ * webhook delivery that reports on it.
+ */
+class CapturingWhatsApp implements WhatsAppClient {
+  readonly mode = "cloud" as const;
+  readonly sent: {
+    to: string;
+    template: WhatsAppTemplate;
+    messageId: string;
+  }[] = [];
+  /** Numbers Meta refuses at once as having no WhatsApp. */
+  readonly notOnWhatsApp = new Set<string>();
+  #counter = 0;
+
+  async sendTemplate(
+    to: string,
+    template: WhatsAppTemplate,
+  ): Promise<WhatsAppSendResult> {
+    if (this.notOnWhatsApp.has(to)) {
+      return {
+        status: "failed",
+        code: "NOT_ON_WHATSAPP",
+        message: "Message undeliverable",
+        metaCode: 131026,
+      };
+    }
+    this.#counter += 1;
+    const messageId = `wamid.flow.${process.pid}.${this.#counter}`;
+    this.sent.push({ to, template, messageId });
+    return { status: "sent", messageId };
+  }
+
+  async sendText(): Promise<WhatsAppSendResult> {
+    return { status: "logged" };
+  }
+
+  async markRead() {
+    return true;
+  }
+
+  /** The code in the last template sent to `to`, and its message ID. */
+  lastFor(to: string): { code: string; messageId: string } {
+    const message = this.sent.findLast((entry) => entry.to === to);
+    const code = message?.template.components?.[0]?.parameters[0]?.text;
+    if (!message || !code) throw new Error(`No WhatsApp code went to ${to}`);
+    return { code, messageId: message.messageId };
   }
 }
 
@@ -96,6 +156,7 @@ export interface FlowApp {
   database: ReturnType<typeof createDatabase>;
   email: CapturingEmailService;
   sms: CapturingSms;
+  whatsapp: CapturingWhatsApp;
   gateway: FakePaymentGateway;
   /** Where uploads go: a test sends a file to the link the API signed. */
   storage: FakeObjectStorage;
@@ -123,10 +184,15 @@ export async function startFlowApp(
   // Each test file starts with none, as it did when each file's API counted
   // in its own memory: files reuse visitor addresses and the one admin.
   await sql`delete from rate_limit_counters`.execute(database);
+  // AI is settings in the database too. Each file starts with it off, so
+  // a file that turned it on (with fake keys) does not send the next
+  // file's written quiz answers to an AI. A file that needs AI turns it on.
+  await sql`update ai_settings set enabled = false`.execute(database);
   const email = new CapturingEmailService();
   const gateway = new FakePaymentGateway();
   const storage = new FakeObjectStorage();
   const sms = new CapturingSms();
+  const whatsapp = new CapturingWhatsApp();
   const created = createServices({ config, logger: silentLogger });
   const services = {
     ...created,
@@ -134,10 +200,14 @@ export async function startFlowApp(
     sms: {
       ...created.sms,
       async send(to: string, content: { text: string }) {
+        if (sms.failingNumbers.has(to)) {
+          return { status: "failed" as const, error: new Error("SMS down") };
+        }
         sms.sent.push({ to, text: content.text });
         return { status: "logged" as const };
       },
     },
+    whatsapp,
     paymentGateways: fakePaymentGateways(gateway),
   };
   storage.install(services.storage);
@@ -153,6 +223,7 @@ export async function startFlowApp(
     database,
     email,
     sms,
+    whatsapp,
     gateway,
     storage,
     services: services as AppServices,

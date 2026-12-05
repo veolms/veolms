@@ -94,6 +94,7 @@ export interface UseEditorHydrationArgs {
                 isPublished: boolean;
                 description?: string | null | undefined;
                 contentMediaId?: string | null | undefined;
+                thumbnailMediaId?: string | null | undefined;
                 contents?:
                   import("@veolms/contracts").LessonContent[] | undefined;
                 durationSeconds?: number | undefined;
@@ -562,6 +563,8 @@ export function useEditorHydration({
                   description,
                   contentType,
                   contentMediaId,
+                  // Saved on its own, never part of a draft.
+                  thumbnailMediaId: les.thumbnailMediaId ?? null,
                   durationSeconds,
                   isExpanded: existingLesson
                     ? existingLesson.isExpanded

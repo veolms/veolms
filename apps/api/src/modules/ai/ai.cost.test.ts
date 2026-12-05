@@ -35,3 +35,15 @@ void test("a workspace id is shown by its start and last four characters", () =>
   assert.equal(maskId("wrkspc_016hBr1kMnhtLqRheNR7dQ"), "wrkspc_••••R7dQ");
   assert.equal(maskId("abcdefgh"), "••••efgh");
 });
+
+void test("Jev bills input only: a million tokens each way costs $0.042", () => {
+  assert.equal(
+    estimateCostUsd("jev-1.14.0", {
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    }),
+    0.042,
+  );
+});

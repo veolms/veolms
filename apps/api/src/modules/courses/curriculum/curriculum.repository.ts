@@ -159,6 +159,7 @@ export async function updateLesson(
     description?: string | null;
     content_type?: LessonContentType;
     content_media_id?: string | null;
+    thumbnail_media_id?: string | null;
     is_preview?: boolean;
     is_published?: boolean;
     updated_at: Date;

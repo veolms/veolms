@@ -603,7 +603,7 @@ export default function AcademyLayout() {
 
   useLayoutEffect(() => {
     const pathname = normalizeNavigationPath(location.pathname);
-    if (pathname !== "/home" && pathname !== "/dashboard") return;
+    if (pathname !== "/home") return;
     void navigate(`/${location.search}${location.hash}`, { replace: true });
   }, [location.hash, location.pathname, location.search, navigate]);
 

@@ -116,6 +116,7 @@ const LESSON_DOCUMENT_TYPES: ReadonlyMap<string, number> = new Map([
   ["text/plain", LESSON_TEXT_DOCUMENT_MAX_BYTES],
 ]);
 import { resolveAliasedBasicsUpdate } from "./basics-aliased-field.ts";
+import { ALLOWED_THUMBNAIL_MIME_TYPES } from "../shared/picture-asset.ts";
 import { resolveBasicsCategoryUpdate } from "./basics-category.ts";
 import { resolveDetailsLevelUpdate } from "./details-level.ts";
 import {
@@ -161,14 +162,6 @@ function redactLockedResources<
     return { ...resource, title: `Resource ${position}` };
   });
 }
-
-const ALLOWED_THUMBNAIL_MIME_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-]);
 
 type PublishedCourseSummaryRow = Awaited<
   ReturnType<typeof courseRepo.listPublishedCourses>

@@ -73,6 +73,12 @@ export interface LessonContentPartProps {
   /** Where "Import from YouTube" imports to; null hides the option. */
   youtubeImport?: YoutubeImportTarget | null;
   onUploadThumbnail?: (file: File) => void | Promise<void>;
+  /** Removes the lesson's own picture (the video's frame shows again). */
+  onRemoveThumbnail?: () => void | Promise<void>;
+  /** The lesson's own picture, which learners see instead of the frame. */
+  customThumbnailUrl?: string | null;
+  isThumbnailBusy?: boolean;
+  thumbnailError?: string | null;
   /** Detaches the file of the type being edited. */
   onRemoveMedia?: () => unknown;
   /** A message for the creator (a file the type does not take, say). */
@@ -173,6 +179,10 @@ export function LessonContentPart({
   onProcessingComplete,
   youtubeImport = null,
   onUploadThumbnail,
+  onRemoveThumbnail,
+  customThumbnailUrl,
+  isThumbnailBusy,
+  thumbnailError,
   onRemoveMedia,
   onNotice,
   readingBody,
@@ -201,12 +211,16 @@ export function LessonContentPart({
   }, [attachedMediaId]);
 
   const workspaceMediaInfo = useMemo<AttachedMediaInfo | null>(() => {
-    if (!processingThumbnailMediaId) return mediaInfo ?? null;
-    const thumbnailUrl = mediaService.getVideoThumbnailUrl(
-      processingThumbnailMediaId,
-    );
+    // The lesson's own picture first, then the frame of a video still
+    // processing, then the frame of the one attached.
+    const thumbnailUrl =
+      customThumbnailUrl ??
+      (processingThumbnailMediaId
+        ? mediaService.getVideoThumbnailUrl(processingThumbnailMediaId)
+        : null);
+    if (!thumbnailUrl) return mediaInfo ?? null;
     return mediaInfo ? { ...mediaInfo, thumbnailUrl } : { thumbnailUrl };
-  }, [mediaInfo, processingThumbnailMediaId]);
+  }, [customThumbnailUrl, mediaInfo, processingThumbnailMediaId]);
 
   const isPage = layout === "page";
   // The page's settings in its panel: the media alone fills the work.
@@ -281,6 +295,10 @@ export function LessonContentPart({
             ) : null
           }
           onUploadThumbnail={onUploadThumbnail}
+          onRemoveThumbnail={onRemoveThumbnail}
+          hasCustomThumbnail={Boolean(customThumbnailUrl)}
+          isThumbnailBusy={isThumbnailBusy}
+          thumbnailError={thumbnailError}
           playbackSuspended={playbackSuspended}
           onRemoveMedia={canEditContent ? onRemoveMedia : undefined}
           onInvalidFile={onNotice}

@@ -20,6 +20,8 @@
  *   POST /note-labs                staff write and publish a function lab on a lesson (a note's lab)
  *   POST /payments/pay             the fake gateway takes a payment for an order
  *   GET  /cdn/requests?mediaId=    what the test CDN was asked for that video
+ *   POST /storage/uploads          a browser's upload reached storage (its bytes, optionally)
+ *   GET  /storage/objects?key=     a stored file's bytes (base64)
  *
  * A session is handed back as a cookie, which the test puts in its browser:
  * a learner who is "already signed in" without typing a code every time.
@@ -126,10 +128,29 @@ export function startControlServer(
 
     // A browser sent a file to an upload link the API gave out: the test
     // stands in for storage (see fake-object-storage.ts) and receives it.
+    // With `base64`, the file's bytes are kept (and read back below).
     "POST /storage/uploads": async (_url, request) => {
-      const { url } = (await readJson(request)) as { url: string };
-      flow.storage.upload(url);
+      const { url, base64 } = (await readJson(request)) as {
+        url: string;
+        base64?: string;
+      };
+      flow.storage.upload(
+        url,
+        base64 === undefined ? undefined : Buffer.from(base64, "base64"),
+      );
       return { ok: true };
+    },
+
+    // A stored file's bytes, for a browser test standing in for storage
+    // and the CDN when the page reads a file back.
+    "GET /storage/objects": async (url) => {
+      const found = flow.storage.bytesOf(url.searchParams.get("key") ?? "");
+      return found
+        ? {
+            base64: found.bytes.toString("base64"),
+            contentType: found.contentType,
+          }
+        : { base64: null, contentType: null };
     },
 
     "POST /courses": async (_url, request) =>

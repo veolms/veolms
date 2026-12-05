@@ -861,6 +861,7 @@ export async function listSubmissionAttempts(
       "max_score",
       "score_percentage",
       "is_passed",
+      "grading_next_at",
     ])
     .where("assignment_id", "=", assignmentId)
     .where("user_id", "=", userId)
@@ -989,6 +990,10 @@ export async function listAnswers(
       "response_value",
       "is_correct",
       "points_awarded",
+      "grade_source",
+      "ai_score",
+      "ai_feedback",
+      "ai_unsure",
       "time_spent_seconds",
       "created_at",
     ])
@@ -1022,10 +1027,256 @@ export async function upsertAnswers(
         time_spent_seconds: sql`excluded.time_spent_seconds`,
         is_correct: sql`excluded.is_correct`,
         points_awarded: sql`excluded.points_awarded`,
+        grade_source: sql`excluded.grade_source`,
+        graded_at: sql`excluded.graded_at`,
         updated_at: new Date(),
       }),
     )
     .execute();
+}
+
+/** One written answer's score, as the AI (or the old rule) gave it. */
+export interface AnswerGradeRow {
+  questionId: string;
+  is_correct: boolean;
+  points_awarded: number;
+  /** "key": scored by the quiz's own rules, here an answer under its minimum. */
+  grade_source: "rule" | "ai" | "key";
+  ai_score: number | null;
+  ai_confidence: number | null;
+  ai_feedback: string | null;
+  ai_unsure: boolean;
+}
+
+export async function writeAnswerGrades(
+  database: DatabaseExecutor,
+  attemptId: string,
+  rows: readonly AnswerGradeRow[],
+  now: Date,
+) {
+  for (const row of rows) {
+    await database
+      .updateTable("quiz_attempt_answers")
+      .set({
+        is_correct: row.is_correct,
+        points_awarded: row.points_awarded,
+        grade_source: row.grade_source,
+        ai_score: row.ai_score,
+        ai_confidence: row.ai_confidence,
+        ai_feedback: row.ai_feedback,
+        ai_unsure: row.ai_unsure,
+        graded_at: now,
+        updated_at: now,
+      })
+      .where("attempt_id", "=", attemptId)
+      .where("question_id", "=", row.questionId)
+      .execute();
+  }
+}
+
+/**
+ * The written answers of an attempt that the AI is to score, with what it
+ * may read about each question: `pending` ones (not scored yet), or `rule`
+ * ones (scored without AI, for re-scoring old attempts).
+ */
+export async function listWrittenAnswersToScore(
+  database: DatabaseExecutor,
+  attemptId: string,
+  which: "pending" | "rule",
+) {
+  return await database
+    .selectFrom("quiz_attempt_answers as answer")
+    .innerJoin(
+      "quiz_questions as question",
+      "question.id",
+      "answer.question_id",
+    )
+    .innerJoin("quiz_attempts as attempt", "attempt.id", "answer.attempt_id")
+    .innerJoin(
+      "quiz_assignments as assignment",
+      "assignment.id",
+      "attempt.assignment_id",
+    )
+    .innerJoin("quizzes as quiz", "quiz.id", "assignment.quiz_id")
+    .leftJoin("course_lessons as lesson", "lesson.id", "assignment.lesson_id")
+    .select([
+      "answer.question_id",
+      "answer.response_value",
+      "question.prompt",
+      "question.points",
+      "question.explanation",
+      sql<unknown>`question.configuration->'answerLimits'`.as("answer_limits"),
+      "quiz.title as quiz_title",
+      "lesson.title as lesson_title",
+    ])
+    .where("answer.attempt_id", "=", attemptId)
+    .where("question.question_type", "=", "short_answer")
+    .$if(which === "pending", (qb) =>
+      qb
+        .where("answer.grade_source", "is", null)
+        .where("answer.points_awarded", "is", null),
+    )
+    .$if(which === "rule", (qb) =>
+      qb
+        .where("answer.grade_source", "=", "rule")
+        .where("answer.points_awarded", ">", 0),
+    )
+    .orderBy("question.position", "asc")
+    .execute();
+}
+
+/** An attempt of this learner whose written answers are still being checked. */
+export async function findAttemptBeingChecked(
+  database: DatabaseExecutor,
+  assignmentId: string,
+  userId: string,
+) {
+  return await database
+    .selectFrom("quiz_attempts")
+    .select(["id"])
+    .where("assignment_id", "=", assignmentId)
+    .where("user_id", "=", userId)
+    .where("status", "=", "submitted")
+    .where("grading_next_at", "is not", null)
+    .executeTakeFirst();
+}
+
+/**
+ * Takes the oldest attempt that is being checked and that no server is
+ * working on, for `leaseMs`; undefined when there is none. Attempts that
+ * started waiting after `settledBefore` are left to the request that is
+ * still scoring them. `waiting_since` is when it started waiting for the AI.
+ */
+export async function claimAttemptToScore(
+  database: DatabaseExecutor,
+  input: { now: Date; settledBefore: Date; leaseMs: number },
+) {
+  const { now, settledBefore, leaseMs } = input;
+  const result = await sql<{
+    id: string;
+    waiting_since: Date;
+    grading_tries: number;
+  }>`
+    update quiz_attempts
+    set grading_lease_until = ${new Date(now.getTime() + leaseMs)}
+    where id = (
+      select id from quiz_attempts
+      where status = 'submitted'
+        and coalesce(grading_since, submitted_at) < ${settledBefore}
+        and grading_next_at is not null
+        and grading_next_at <= ${now}
+        and (grading_lease_until is null or grading_lease_until < ${now})
+      order by coalesce(grading_since, submitted_at) asc
+      limit 1
+      for update skip locked
+    )
+    returning id,
+      coalesce(grading_since, submitted_at) as waiting_since,
+      grading_tries
+  `.execute(database);
+  return result.rows[0];
+}
+
+/**
+ * Holds one attempt for the request that just closed it, so the worker
+ * skips it while that request scores it. False when it is no longer
+ * waiting or someone else holds it.
+ */
+export async function holdAttemptForScoring(
+  database: DatabaseExecutor,
+  attemptId: string,
+  input: { now: Date; until: Date },
+) {
+  const held = await database
+    .updateTable("quiz_attempts")
+    .set({ grading_lease_until: input.until })
+    .where("id", "=", attemptId)
+    .where("status", "=", "submitted")
+    .where((eb) =>
+      eb.or([
+        eb("grading_lease_until", "is", null),
+        eb("grading_lease_until", "<", input.now),
+      ]),
+    )
+    .returning("id")
+    .executeTakeFirst();
+  return held !== undefined;
+}
+
+/** The request scoring an attempt stopped: the worker may take it. */
+export async function releaseAttemptHold(
+  database: DatabaseExecutor,
+  attemptId: string,
+) {
+  await database
+    .updateTable("quiz_attempts")
+    .set({ grading_lease_until: null })
+    .where("id", "=", attemptId)
+    .where("status", "=", "submitted")
+    .execute();
+}
+
+/** Scoring failed: try again at `nextAt`. */
+export async function deferAttemptScoring(
+  database: DatabaseExecutor,
+  attemptId: string,
+  nextAt: Date,
+) {
+  await database
+    .updateTable("quiz_attempts")
+    .set((eb) => ({
+      grading_tries: eb("grading_tries", "+", 1),
+      grading_next_at: nextAt,
+      grading_lease_until: null,
+    }))
+    .where("id", "=", attemptId)
+    .where("status", "=", "submitted")
+    .execute();
+}
+
+/** Graded attempts with written answers scored without AI, by id. */
+export async function listRuleScoredAttemptIds(
+  database: DatabaseExecutor,
+  afterId: string | null,
+  limit: number,
+) {
+  const rows = await database
+    .selectFrom("quiz_attempts as attempt")
+    .select("attempt.id")
+    .where("attempt.status", "=", "graded")
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("quiz_attempt_answers as answer")
+          .select("answer.id")
+          .whereRef("answer.attempt_id", "=", "attempt.id")
+          .where("answer.grade_source", "=", "rule")
+          .where("answer.points_awarded", ">", 0),
+      ),
+    )
+    .$if(afterId !== null, (qb) => qb.where("attempt.id", ">", afterId!))
+    .orderBy("attempt.id", "asc")
+    .limit(limit)
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+/** How many old written answers would be re-scored, and their length. */
+export async function countRuleScoredAnswers(database: DatabaseExecutor) {
+  return await database
+    .selectFrom("quiz_attempt_answers as answer")
+    .innerJoin("quiz_attempts as attempt", "attempt.id", "answer.attempt_id")
+    .select(({ fn }) => [
+      fn.count<string>("answer.id").as("answers"),
+      fn.count<string>("answer.attempt_id").distinct().as("attempts"),
+      sql<string>`coalesce(sum(length(answer.response_value->>'textResponse')), 0)`.as(
+        "characters",
+      ),
+    ])
+    .where("attempt.status", "=", "graded")
+    .where("answer.grade_source", "=", "rule")
+    .where("answer.points_awarded", ">", 0)
+    .executeTakeFirstOrThrow();
 }
 
 export async function listAnalyticsAttempts(

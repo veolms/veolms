@@ -4,6 +4,11 @@ import type {
   QuizResponseValue,
   QuizSubmission,
 } from "@veolms/contracts";
+import {
+  isAwaitingScore,
+  presentWrittenGrade,
+  type StoredGrade,
+} from "../grading/written-grade.presenter.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
 
@@ -16,6 +21,8 @@ interface SubmissionAttempt {
   score_obtained: number | null;
   max_score: number | null;
   score_percentage: number | null;
+  /** Set while the AI is to score the written answers. */
+  grading_next_at?: Date | null;
 }
 interface SubmissionQuestion {
   id: string;
@@ -33,25 +40,37 @@ interface SubmissionOption {
   option_text: string;
   is_correct: boolean;
 }
-interface SubmissionAnswer {
+interface SubmissionAnswer extends StoredGrade {
   question_id: string;
   response_value: unknown;
-  is_correct: boolean | null;
-  points_awarded: number | null;
 }
 
 const isClosed = (status: QuizAttemptStatus) => status !== "in_progress";
 
+/** Closed, but its written answers still wait for the AI: no score yet. */
+const isBeingChecked = (
+  attempt: Pick<SubmissionAttempt, "status" | "grading_next_at">,
+) => attempt.status === "submitted" && Boolean(attempt.grading_next_at);
+
+/** Closed and scored: its score, percentage and result can be shown. */
+const isScored = (
+  attempt: Pick<SubmissionAttempt, "status" | "grading_next_at">,
+) => isClosed(attempt.status) && !isBeingChecked(attempt);
+
 /**
  * Passed or failed, by the same rule the assignment's analytics list uses
  * (the recorded percentage against the pass mark), so a submission never
- * disagrees with the row it was opened from. Null while still open.
+ * disagrees with the row it was opened from. Null while still open or
+ * while the AI is still checking it.
  */
 function outcome(
-  attempt: Pick<SubmissionAttempt, "status" | "score_percentage">,
+  attempt: Pick<
+    SubmissionAttempt,
+    "status" | "score_percentage" | "grading_next_at"
+  >,
   passPercentage: number,
 ) {
-  if (!isClosed(attempt.status)) return { percentage: null, passed: null };
+  if (!isScored(attempt)) return { percentage: null, passed: null };
   const percentage = Number(attempt.score_percentage ?? 0);
   return { percentage, passed: percentage >= Number(passPercentage) };
 }
@@ -96,6 +115,7 @@ export function presentQuizSubmission(input: {
     (attempt.status !== "graded" && attempt.status !== "submitted");
   /** Marks per question are shown for a closed attempt whose answers we have. */
   const marked = closed && answersRecorded;
+  const beingChecked = isBeingChecked(attempt);
   const answerByQuestion = new Map(
     answers.map((answer) => [answer.question_id, answer]),
   );
@@ -126,6 +146,9 @@ export function presentQuizSubmission(input: {
       ),
     });
     const answered = hasQuizAnswer(response);
+    // Waiting for the AI: no mark yet, and never the old rule's.
+    const awaiting = isAwaitingScore(beingChecked, answer);
+    const written = presentWrittenGrade(question.question_type, answer, true);
     return {
       id: question.id,
       questionType: question.question_type,
@@ -134,15 +157,21 @@ export function presentQuizSubmission(input: {
       explanation: question.explanation ?? null,
       answered,
       textResponse,
-      isCorrect: marked
-        ? answer
-          ? Boolean(answer.is_correct ?? graded.isCorrect)
-          : false
-        : null,
-      pointsAwarded: marked
-        ? answer
-          ? Number(answer.points_awarded ?? graded.pointsAwarded)
-          : 0
+      isCorrect:
+        marked && !awaiting
+          ? answer
+            ? Boolean(answer.is_correct ?? graded.isCorrect)
+            : false
+          : null,
+      pointsAwarded:
+        marked && !awaiting
+          ? answer
+            ? Number(answer.points_awarded ?? graded.pointsAwarded)
+            : 0
+          : null,
+      // Staff see the AI's reason, and whether it was unsure.
+      writtenGrade: written
+        ? { ...written, unsure: answer?.ai_unsure === true }
         : null,
       options: questionOptions.map((option) => ({
         id: option.id,
@@ -165,7 +194,7 @@ export function presentQuizSubmission(input: {
       id: item.id,
       attemptNumber: item.attempt_number,
       status: item.status,
-      score: isClosed(item.status) ? Number(item.score_obtained ?? 0) : null,
+      score: isScored(item) ? Number(item.score_obtained ?? 0) : null,
       // The caller fills a missing maximum from the attempt's own version;
       // this attempt's questions are only a fallback for the one shown.
       maxScore: Number(
@@ -179,17 +208,19 @@ export function presentQuizSubmission(input: {
       id: attempt.id,
       attemptNumber: attempt.attempt_number,
       status: attempt.status,
+      ...(beingChecked ? { beingChecked: true } : {}),
       startedAt: attempt.started_at.toISOString(),
       submittedAt: attempt.submitted_at?.toISOString() ?? null,
-      score: closed
-        ? Number(
-            attempt.score_obtained ??
-              reviewed.reduce(
-                (sum, question) => sum + (question.pointsAwarded ?? 0),
-                0,
-              ),
-          )
-        : null,
+      score:
+        closed && !beingChecked
+          ? Number(
+              attempt.score_obtained ??
+                reviewed.reduce(
+                  (sum, question) => sum + (question.pointsAwarded ?? 0),
+                  0,
+                ),
+            )
+          : null,
       maxScore,
       ...outcome(attempt, assignment.pass_percentage),
       answersRecorded,

@@ -312,8 +312,18 @@ export function createRefundService({
 
       const maxRefundable = payment.amount - totalRefundedAlready;
       if (maxRefundable <= 0) {
+        // Said as it is: a refund the provider has not finished yet is not
+        // one that went through.
+        const waiting = await trx
+          .selectFrom("refunds")
+          .select("id")
+          .where("order_id", "=", orderId)
+          .where("status", "=", "pending")
+          .executeTakeFirst();
         throw CommerceErrors.REFUND_NOT_ALLOWED(
-          "This order has already been fully refunded.",
+          waiting
+            ? "A refund of this order is already waiting on the payment provider. It completes on its own; if the provider fails it, the order can be refunded again."
+            : "This order has already been fully refunded.",
         );
       }
 
@@ -375,6 +385,12 @@ export function createRefundService({
       totalRefundedAlready,
     } = reservation;
 
+    // Staff see the provider's own words when it refuses; a learner asking
+    // for their own refund does not (see toClientGatewayError).
+    const gatewayErrorOptions = {
+      showProviderText: options.initiatedBy !== "student",
+    };
+
     // 2. Dispatch refund through the PaymentGateway abstraction (outside
     //    the reservation transaction/lock above).
     //
@@ -430,7 +446,7 @@ export function createRefundService({
       // Both branches decide on the gateway's own status first; only what is
       // thrown to the caller is stripped of the provider's status and text.
       if (idempotencyKey && !isDefinitiveGatewayRejection(err)) {
-        throw toClientGatewayError(err);
+        throw toClientGatewayError(err, gatewayErrorOptions);
       }
 
       // Otherwise release the reservation so it doesn't permanently eat into
@@ -442,7 +458,7 @@ export function createRefundService({
         idempotency_key: null,
         updated_at: new Date(),
       });
-      throw toClientGatewayError(err);
+      throw toClientGatewayError(err, gatewayErrorOptions);
     }
 
     const now = new Date();

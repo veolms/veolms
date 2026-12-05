@@ -12,7 +12,11 @@ import {
 import type { AuthUser } from "../../store/auth.store";
 import type { Icon } from "@phosphor-icons/react";
 import { rememberProfileChip } from "../profileHintEarlyState";
-import { useChatStream, useUnreadChatCount } from "../../services/chat";
+import {
+  useChatStream,
+  useResumeChatOutbox,
+  useUnreadChatCount,
+} from "../../services/chat";
 import { scheduleWarmUp } from "../../lib/scheduleWarmUp";
 
 export interface UseShellProfileSummaryArgs {
@@ -81,6 +85,8 @@ export function useShellProfileSummary({
   // (second tick) and you show as online while the app is open, as in
   // WhatsApp. It carries notification changes too (lib/tabLiveStream).
   useChatStream(activeUser?.id ?? null, isAuthenticated);
+  // Messages left on their way on this device go now (chat.outbox.ts).
+  useResumeChatOutbox(activeUser?.id ?? null, isAuthenticated);
   // The Chats page's code, fetched once the app is quiet, so opening Chats
   // from any page draws at once instead of waiting for its chunk.
   useEffect(() => {

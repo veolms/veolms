@@ -202,6 +202,12 @@ export const ChatErrors = {
       "CHAT_UPLOAD_QUOTA",
       "You have uploaded the most allowed today.",
     ),
+  voiceBroken: () =>
+    new AppError(
+      400,
+      "CHAT_VOICE_BROKEN",
+      "That voice message didn’t record properly. Reload the page and record it again.",
+    ),
   uploadMismatch: () =>
     new AppError(
       400,

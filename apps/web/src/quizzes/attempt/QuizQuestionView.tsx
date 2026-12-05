@@ -21,6 +21,8 @@ interface QuizQuestionViewProps {
   selectedOptionIds: readonly string[];
   textResponse: string;
   disabled?: boolean;
+  /** AI scores written answers: the minimum length is only a guide. */
+  aiScoresWritten?: boolean;
   onToggleOption: (optionId: string) => void;
   onTextChange: (value: string) => void;
   /** The heading, for the panel to move the focus to (QuizAttemptPanel). */
@@ -61,6 +63,7 @@ export function QuizQuestionView({
   selectedOptionIds,
   textResponse,
   disabled = false,
+  aiScoresWritten = false,
   onToggleOption,
   onTextChange,
   headingRef,
@@ -115,6 +118,7 @@ export function QuizQuestionView({
           labelledBy={promptId}
           value={textResponse}
           answerLimits={question.answerLimits ?? LEGACY_ANSWER_LIMITS}
+          minIsGuide={aiScoresWritten}
           disabled={disabled}
           onChange={onTextChange}
         />

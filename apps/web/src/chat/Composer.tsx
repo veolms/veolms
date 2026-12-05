@@ -89,7 +89,11 @@ import {
 } from "./MediaSendLoader";
 import { tidyDictation, useDictation } from "./useDictation";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
-import { useVoiceRecorder } from "./useVoiceRecorder";
+import { looksLikeAudioFile, useVoiceRecorder } from "./useVoiceRecorder";
+import {
+  matchAssistantCommands,
+  type AssistantCommand,
+} from "./assistant/assistantCommands";
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void;
@@ -171,6 +175,8 @@ export const Composer = forwardRef<
     onEditLast: () => void;
     onError: (message: string) => void;
     mediaSlot: HTMLElement | null;
+    /** The assistant's chat: "/" offers its commands. */
+    assistant?: boolean;
   }
 >(function Composer(
   {
@@ -184,6 +190,7 @@ export const Composer = forwardRef<
     onEditLast,
     onError,
     mediaSlot,
+    assistant = false,
   },
   ref,
 ) {
@@ -225,6 +232,13 @@ export const Composer = forwardRef<
   const [emojiKeyboardSelected, setEmojiKeyboardSelected] = useState(false);
   const [emojiLoading, setEmojiLoading] = useState(false);
   const emojiListboxId = useId();
+  // The assistant's commands ("/", or the first word being typed).
+  const commandListboxId = useId();
+  const [commandIndex, setCommandIndex] = useState(0);
+  /** The text the command list was closed for (Escape), until it changes. */
+  const [commandsClosedFor, setCommandsClosedFor] = useState<string | null>(
+    null,
+  );
   const [slowUntil, setSlowUntil] = useState(0);
   const [now, setNow] = useState(Date.now());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -304,6 +318,7 @@ export const Composer = forwardRef<
 
   function updateText(value: string, fromTyping = false) {
     setText(value);
+    setCommandIndex(0);
     if (!editing) drafts.set(room.id, value);
     const caret = textareaRef.current?.selectionStart ?? value.length;
 
@@ -659,7 +674,7 @@ export const Composer = forwardRef<
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
       .map(([id, name]) => ({ id, name }));
-    enqueueMessage(client, viewerId, {
+    void enqueueMessage(client, viewerId, {
       roomId: room.id,
       body,
       replyTo: replyTo
@@ -693,7 +708,14 @@ export const Composer = forwardRef<
   async function sendVoice() {
     const recording = await recorder.stop();
     if (!recording) return;
-    enqueueMessage(client, viewerId, {
+    // A broken file is never sent as if it were fine: nobody could play it.
+    if (!(await looksLikeAudioFile(recording.blob, recording.mimeType))) {
+      onError(
+        "That voice message didn’t record properly. Please record it again.",
+      );
+      return;
+    }
+    void enqueueMessage(client, viewerId, {
       roomId: room.id,
       body: "",
       replyTo: replyTo
@@ -780,6 +802,26 @@ export const Composer = forwardRef<
       ? (emojiOptionIds[emojiSuggestionIndex] ?? null)
       : null;
 
+  const commandOptions: readonly AssistantCommand[] =
+    assistant && files.length === 0 && !editing && commandsClosedFor !== text
+      ? matchAssistantCommands(text)
+      : [];
+  const showCommands =
+    commandOptions.length > 0 && !emojiOpen && mentionQuery === null;
+  const activeCommand = showCommands
+    ? (commandOptions[Math.min(commandIndex, commandOptions.length - 1)] ??
+      null)
+    : null;
+  function pickCommand(command: AssistantCommand) {
+    const area = textareaRef.current;
+    updateText(command.insert);
+    setCommandIndex(0);
+    requestAnimationFrame(() => {
+      area?.focus({ preventScroll: true });
+      area?.setSelectionRange(command.insert.length, command.insert.length);
+    });
+  }
+
   const replyBar =
     replyTo || editing ? (
       <div className="mb-2 flex items-center gap-2 rounded-lg border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_6%,transparent)] px-3 py-2">
@@ -825,6 +867,42 @@ export const Composer = forwardRef<
   // What opens over the box: mentions, emoji, formatting.
   const pickers = (
     <>
+      {showCommands ? (
+        <div
+          id={commandListboxId}
+          role="listbox"
+          aria-label="Claude commands"
+          className="absolute right-3 bottom-full left-3 z-40 mb-1 max-h-72 overflow-y-auto rounded-xl border border-(--chat-line) bg-(--chat-in) p-1 shadow-[0_18px_48px_rgb(0_0_0/0.3)]"
+        >
+          {commandOptions.map((command) => (
+            <button
+              key={command.word}
+              id={`${commandListboxId}-${command.word}`}
+              type="button"
+              role="option"
+              aria-selected={command === activeCommand}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pickCommand(command)}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left hover:bg-(--chat-hover)",
+                command === activeCommand && "bg-(--chat-hover)",
+              )}
+            >
+              <code className="shrink-0 rounded-md bg-(--accent-soft) px-1.5 py-0.5 text-[0.8rem] font-semibold text-(--accent-ink)">
+                /{command.word}
+              </code>
+              <span className="min-w-0">
+                <span className="block text-[0.88rem] text-(--text)">
+                  {command.label}
+                </span>
+                <span className="block truncate text-[0.75rem] text-(--muted)">
+                  {command.hint}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       {showMentionPicker ? (
         <div className="absolute right-3 bottom-full left-3 z-40 mb-1 max-h-60 overflow-y-auto rounded-xl border border-(--chat-line) bg-(--chat-in) p-1 shadow-[0_18px_48px_rgb(0_0_0/0.3)]">
           {showMentionEveryone ? (
@@ -917,7 +995,9 @@ export const Composer = forwardRef<
             ? "Listening… speak now"
             : files.length > 0
               ? "Add a caption"
-              : "Type a message"
+              : assistant
+                ? "Message Claude, or type / for commands"
+                : "Type a message"
         }
         onChange={(event) => updateText(event.target.value, true)}
         onPaste={(event) => {
@@ -955,6 +1035,31 @@ export const Composer = forwardRef<
             event.preventDefault();
             applyFormat(format);
             return;
+          }
+          if (activeCommand && !event.nativeEvent.isComposing) {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const at = commandOptions.indexOf(activeCommand);
+              const step = event.key === "ArrowDown" ? 1 : -1;
+              setCommandIndex(
+                (at + step + commandOptions.length) % commandOptions.length,
+              );
+              return;
+            }
+            if (
+              (event.key === "Enter" && !event.shiftKey) ||
+              event.key === "Tab"
+            ) {
+              event.preventDefault();
+              pickCommand(activeCommand);
+              return;
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setCommandsClosedFor(text);
+              return;
+            }
           }
           const area = event.currentTarget;
           const emojiActive =
@@ -1066,7 +1171,7 @@ export const Composer = forwardRef<
             onEditLast();
           }
         }}
-        className="max-h-38 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted)"
+        className="max-h-38 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
       />
       {dictation.supported ? (
         <button

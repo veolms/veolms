@@ -21,6 +21,7 @@ import type {
 import { AcademyPaletteMenu } from "./shell/AcademyPaletteMenu";
 import { useMobileMenuRoleSwitch } from "./shell/hooks/useMobileMenuRoleSwitch";
 import { useAcademyPageContent } from "./shell/hooks/useAcademyPageContent";
+import { useDashboardAddress } from "./shell/hooks/useDashboardAddress";
 import { FloatingScrollbar } from "./shell/FloatingScrollbar";
 import { FrameEdge } from "./shell/FrameEdge";
 import { ShellDragSurface } from "./shell/ShellDragSurface";
@@ -980,6 +981,12 @@ export function CoursesPage({
     dashboardHomeExpected,
     isLearningSurface,
     mobileMenuContentSnapPoint,
+  });
+  useDashboardAddress({
+    page,
+    creatorView: effectiveRole === "creator" || dashboardHomeExpected,
+    isAuthenticated,
+    isWorkspaceRoleHydrated,
   });
 
   const { renderPageContent } = useAcademyPageContent({

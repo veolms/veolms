@@ -74,6 +74,8 @@ export interface CourseLessonTable {
   description: string | null;
   content_type: LessonContentType;
   content_media_id: string | null;
+  /** The picture staff chose; null shows the video's automatic frame. */
+  thumbnail_media_id: Generated<string | null>;
   position: number;
   is_preview: Generated<boolean>;
   is_published: Generated<boolean>;

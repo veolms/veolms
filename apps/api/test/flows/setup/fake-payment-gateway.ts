@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 
+import { AppError } from "@veolms/api-core";
+
 import type {
   CreateGatewayRefundInput,
   GatewayOrderStatus,
@@ -162,18 +164,31 @@ export class FakePaymentGateway implements PaymentGateway {
     const payment = this.#payments.get(gatewayPaymentId);
     if (!payment)
       throw new Error(`No fake gateway payment ${gatewayPaymentId}`);
-    return { ...payment };
+    // As the gateways report it: what has been refunded or is being refunded.
+    const amountRefunded = this.refundsOf(gatewayPaymentId)
+      .filter((refund) => refund.status !== "failed")
+      .reduce((sum, refund) => sum + refund.amount, 0);
+    return { ...payment, amountRefunded };
   }
 
-  readonly #refundOutcomes: ("lost" | "pending")[] = [];
+  readonly #refundOutcomes: ("lost" | "pending" | "unclear")[] = [];
   readonly #refundIdsByKey = new Map<string, string>();
 
   /**
    * How the next refund goes, instead of settling at once: "lost", made
-   * but its answer never arrives (a timeout); "pending", settled later.
+   * but its answer never arrives (a timeout); "pending", settled later;
+   * "unclear", refused with a 409 that does not say whether a refund was
+   * made (none is).
    */
-  nextRefund(outcome: "lost" | "pending"): void {
+  nextRefund(outcome: "lost" | "pending" | "unclear"): void {
     this.#refundOutcomes.push(outcome);
+  }
+
+  /** A pending refund the gateway later completes: the money is sent. */
+  settleRefund(gatewayRefundId: string): void {
+    const refund = this.#refunds.get(gatewayRefundId);
+    if (refund)
+      this.#refunds.set(gatewayRefundId, { ...refund, status: "processed" });
   }
 
   /** A refund the gateway later reports as failed: its money stays paid. */
@@ -215,6 +230,9 @@ export class FakePaymentGateway implements PaymentGateway {
       );
     }
     const outcome = this.#refundOutcomes.shift();
+    if (outcome === "unclear") {
+      throw new AppError(409, "PAYMENT_GATEWAY_ERROR", "Conflict");
+    }
     const refund: GatewayRefundDetails = {
       gatewayRefundId: `rfnd_flow_${this.#run}_${++this.#next}`,
       gatewayPaymentId: input.gatewayPaymentId,
@@ -266,13 +284,35 @@ export class FakePaymentGateway implements PaymentGateway {
     return headers["x-razorpay-event-id"];
   }
 
-  /** Payloads are `{ event: "payment.captured", gatewayPaymentId }`. */
+  /**
+   * Payloads are `{ event: "payment.captured", gatewayPaymentId }`, or
+   * `{ event: "refund.processed", gatewayRefundId }` for a refund the
+   * gateway completed after accepting it (as Dodo Payments reports them).
+   */
   normalizeWebhookEvent(
     rawPayload: unknown,
     eventId?: string,
   ): NormalizedPaymentEvent {
-    const payload = rawPayload as { event: string; gatewayPaymentId: string };
-    const payment = this.#payments.get(payload.gatewayPaymentId);
+    const payload = rawPayload as {
+      event: string;
+      gatewayPaymentId?: string;
+      gatewayRefundId?: string;
+    };
+    if (payload.event === "refund.processed" && payload.gatewayRefundId) {
+      const refund = this.#refunds.get(payload.gatewayRefundId);
+      return {
+        eventId: eventId ?? `evt_flow_${this.#run}_${++this.#next}`,
+        eventType: "refund.succeeded",
+        provider: this.providerName,
+        gatewayPaymentId: refund?.gatewayPaymentId,
+        gatewayRefundId: payload.gatewayRefundId,
+        amount: refund?.amount,
+        currency: refund?.currency,
+        rawPayload,
+        occurredAt: new Date().toISOString(),
+      };
+    }
+    const payment = this.#payments.get(payload.gatewayPaymentId ?? "");
     const eventType =
       payload.event === "payment.captured"
         ? "payment.succeeded"

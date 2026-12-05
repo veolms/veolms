@@ -68,7 +68,12 @@ const creatorNavigation: readonly NavigationItem[] = [
     "/discussions",
   ),
   createNavigationItem("creator-chat", "Chats", ChatsCircle, "/chat"),
-  createNavigationItem("creator-dashboard", "Dashboard", SquaresFour, "/"),
+  createNavigationItem(
+    "creator-dashboard",
+    "Dashboard",
+    SquaresFour,
+    "/dashboard",
+  ),
   createNavigationItem("creator-students", "Students", Users, "/students"),
   createNavigationItem(
     "creator-analytics",
@@ -81,7 +86,7 @@ const creatorNavigation: readonly NavigationItem[] = [
 ];
 
 const adminNavigation: readonly NavigationItem[] = [
-  createNavigationItem("admin-home", "Home", House, "/"),
+  createNavigationItem("admin-home", "Home", House, "/dashboard"),
   createNavigationItem("creator-courses", "Courses", BookOpen, "/courses"),
   createNavigationItem(
     "creator-discussions",

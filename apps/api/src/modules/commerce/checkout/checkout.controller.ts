@@ -65,14 +65,12 @@ export function createCheckoutController({
     request: FastifyRequest<{ Body: CreateCheckoutOrderRequest }>,
   ) {
     // Paid or free, an enrolment needs a verified mobile number when the
-    // academy asks for one (Platform > Security), from accounts opened since
-    // it does. The course page asks for the number when this answers that it
+    // academy asks for one (Platform > Security), whenever the account was
+    // opened. The course page asks for the number when this answers that it
     // is needed.
     if (
       !request.user!.mobileVerified &&
-      (await platformSettings.requiresVerifiedPhoneForEnrollment(
-        request.user!.id,
-      ))
+      (await platformSettings.requiresVerifiedPhoneForEnrollment())
     ) {
       throw new AppError(
         403,

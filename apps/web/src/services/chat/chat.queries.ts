@@ -18,6 +18,7 @@ import { upsertMessages, type ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import {
   getOutboxSnapshot,
+  resumeOutbox,
   subscribeOutbox,
   type OutgoingMessage,
 } from "./chat.outbox";
@@ -54,6 +55,18 @@ function useChatRoomsQuery<T>(
 
 export function useChatRooms(enabled = true) {
   return useChatRoomsQuery<ChatRoomList>(enabled);
+}
+
+/**
+ * Pull to refresh on Chats: asks for the chat list again now. Resolves to
+ * false when that failed (the list on screen stays as it was).
+ */
+export function useRefreshChatRooms() {
+  const client = useQueryClient();
+  return useCallback(async () => {
+    await client.refetchQueries({ queryKey: chatKeys.rooms(), type: "active" });
+    return client.getQueryState(chatKeys.rooms())?.status !== "error";
+  }, [client]);
 }
 
 const unreadTotalOf = (rooms: ChatRoomList) => rooms.unreadTotal;
@@ -203,6 +216,20 @@ export function useOutgoingMessages(roomId: string | null) {
   const messages = () =>
     (roomId ? getOutboxSnapshot().get(roomId) : undefined) ?? NOTHING;
   return useSyncExternalStore(subscribeOutbox, messages, messages);
+}
+
+/**
+ * Sends what this account left on its way on this device (a tab closed
+ * mid-send, a laptop that slept), on whatever page the app opens: kept
+ * there since Send was pressed (chat.outbox.ts). Mounted with the chat
+ * stream, in the shell.
+ */
+export function useResumeChatOutbox(viewerId: string | null, enabled: boolean) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!enabled || !viewerId) return;
+    void resumeOutbox(client, viewerId);
+  }, [client, enabled, viewerId]);
 }
 
 export function useChatMembers(roomId: string | null, search: string) {

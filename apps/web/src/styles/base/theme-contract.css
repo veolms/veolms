@@ -43,4 +43,10 @@
   --button-helper: var(--selected);
   --button-helper-hover: color-mix(in srgb, var(--selected) 82%, var(--accent));
   --button-helper-icon: color-mix(in srgb, var(--accent) 60%, var(--text));
+  --reaction-like: var(--accent);
+  --reaction-celebrate: var(--success);
+  --reaction-support: color-mix(in srgb, var(--accent) 70%, #a855f7);
+  --reaction-love: var(--danger);
+  --reaction-insightful: #f59e0b;
+  --reaction-funny: #06b6d4;
 }

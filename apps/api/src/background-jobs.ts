@@ -29,8 +29,10 @@ import {
   createChatRetention,
 } from "./modules/chat/index.ts";
 import { createStorageService } from "./modules/storage/index.ts";
+import { createWhatsAppService } from "./modules/whatsapp/index.ts";
 import { startYoutubeImportWorker } from "./modules/media/youtube-import/youtube-import.worker.ts";
 import { startQuestionJobsWorker } from "./modules/question-ai/question-jobs.worker.ts";
+import { startWrittenGradingWorker } from "./modules/quizzes/grading/written-grading.worker.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
 import { getHeroVideoReadyWatch } from "./modules/home/home-hero-video-ready.ts";
 import {
@@ -120,6 +122,12 @@ export function registerBackgroundJobs(
       ? startChatRetention(app, database, services)
       : null;
 
+  // WhatsApp webhook deliveries the request path did not finish, and the
+  // 30-day clean-up. Only where Meta can reach us (an app secret is set).
+  const stopWhatsAppSweep = config.WHATSAPP_APP_SECRET
+    ? startWhatsAppSweep(app, database, services)
+    : null;
+
   const stopStorageRecount =
     config.STORAGE_RECOUNT_INTERVAL_MINUTES > 0
       ? startStorageRecount(app, database)
@@ -152,6 +160,13 @@ export function registerBackgroundJobs(
     logger: app.log,
   });
 
+  // Written quiz answers whose AI scoring did not finish with the submit.
+  const stopWrittenGradingWorker = startWrittenGradingWorker({
+    database,
+    services,
+    logger: app.log,
+  });
+
   // The static home page is built again once the video chosen for its hero
   // has been processed; a restart picks that watch up from the settings.
   const heroVideoReadyWatch = getHeroVideoReadyWatch({
@@ -178,12 +193,84 @@ export function registerBackgroundJobs(
     await stopInvoicePdfJob?.();
     await stopChatRetention?.();
     await stopStorageRecount?.();
+    await stopWhatsAppSweep?.();
     await stopYoutubeImportWorker?.();
     await stopQuestionJobsWorker();
+    await stopWrittenGradingWorker();
     stopHeartbeat?.();
   });
 
   return paymentEventQueue;
+}
+
+const WHATSAPP_SWEEP_JOB = "whatsapp-webhook-sweep";
+const WHATSAPP_SWEEP_INTERVAL_MS = 60_000;
+/** Left alone this long: the request that stored it is still on it. */
+const WHATSAPP_SWEEP_GRACE_MS = 30_000;
+const WHATSAPP_PURGE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Every minute, processes stored WhatsApp webhook deliveries that were not
+ * processed right after they arrived (a restart, a failure); once a day,
+ * deletes deliveries past their 30 days. Every API server runs it; rows are
+ * locked, so no delivery is processed twice.
+ */
+function startWhatsAppSweep(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+  services: AppServices,
+): () => Promise<void> {
+  const whatsapp = createWhatsAppService({
+    database,
+    services,
+    logger: app.log,
+  });
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+  let lastPurge = 0;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        const processed = await whatsapp.processPendingEvents({
+          olderThanMs: WHATSAPP_SWEEP_GRACE_MS,
+        });
+        if (processed > 0) {
+          app.log.info(
+            { job: WHATSAPP_SWEEP_JOB, processed },
+            "Processed late WhatsApp webhook deliveries",
+          );
+        }
+        if (Date.now() - lastPurge >= WHATSAPP_PURGE_INTERVAL_MS) {
+          lastPurge = Date.now();
+          const purged = await whatsapp.purgeOldEvents();
+          if (purged.events > 0 || purged.messages > 0) {
+            app.log.info(
+              { job: WHATSAPP_SWEEP_JOB, ...purged },
+              "Deleted old WhatsApp webhook deliveries and message records",
+            );
+          }
+        }
+      } catch (error) {
+        app.log.error(
+          { err: error, job: WHATSAPP_SWEEP_JOB },
+          "WhatsApp webhook sweep failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const timer = setInterval(runCycle, WHATSAPP_SWEEP_INTERVAL_MS);
+  timer.unref();
+
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    await activeCycle;
+  };
 }
 
 const CHAT_RETENTION_JOB = "chat-retention";

@@ -136,11 +136,14 @@ export const routeDescriptors = {
     description:
       "Continue learning and review recent student activity in ProCodrr.",
   },
+  // The team's home: the dashboard, for admins and instructors. "/" is the
+  // guest's and the learner's; it sends a team member in the creator view
+  // here (see useDashboardAddress).
   dashboard: {
     kind: "shell",
     page: "home",
-    title: "Home",
-    description: "Your ProCodrr home screen.",
+    title: "Dashboard",
+    description: "Your ProCodrr dashboard.",
   },
   courses: {
     kind: "shell",
@@ -579,7 +582,7 @@ const courseOverviewDescriptor = {
 
 export const destinationPaths: Readonly<Record<string, string>> = {
   home: "/",
-  dashboard: "/",
+  dashboard: "/dashboard",
   courses: "/courses",
   coupons: "/coupons",
   "home-page-settings": "/platform/home",

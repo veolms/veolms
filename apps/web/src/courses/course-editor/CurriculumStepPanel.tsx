@@ -84,6 +84,8 @@ const LessonPdfReading = lazy(() =>
 );
 import { getYoutubeImportTarget } from "../lesson-video-upload/youtube-import-target";
 import { useCapabilities } from "../../services/authorization";
+import { useLessonThumbnail } from "./hooks/useLessonThumbnail";
+import { lessonPictureUrl } from "../lessonPicture";
 import { useAuthStore } from "../../store/auth.store";
 import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
 
@@ -539,6 +541,31 @@ export function CurriculumStepPanel({
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       value!,
     );
+  // A lesson's own picture, saved on the lesson as soon as it is uploaded.
+  const changesLessonThumbnails = may("lesson.thumbnail.update");
+  const lessonThumbnail = useLessonThumbnail(
+    isSavedId(currentCourseId) ? currentCourseId : null,
+  );
+  const lessonThumbnailProps = (lesson: CurriculumLessonItem) => {
+    const thumbnailMediaId = lessonThumbnail.thumbnailIdOf(lesson);
+    const editable =
+      changesLessonThumbnails &&
+      isSavedId(currentCourseId) &&
+      isSavedId(lesson.id);
+    return {
+      customThumbnailUrl: thumbnailMediaId
+        ? lessonPictureUrl({ thumbnailMediaId })
+        : null,
+      onUploadThumbnail: editable
+        ? (file: File) => lessonThumbnail.upload(lesson.id, file)
+        : undefined,
+      onRemoveThumbnail: editable
+        ? () => lessonThumbnail.remove(lesson.id)
+        : undefined,
+      isThumbnailBusy: lessonThumbnail.busyLessonId === lesson.id,
+      thumbnailError: lessonThumbnail.errorOf(lesson.id),
+    };
+  };
   const practiceSectionFor = (lessonId: string, lessonTitle: string) =>
     !opensPractice ? undefined : isSavedId(currentCourseId) &&
       isSavedId(lessonId) ? (
@@ -615,6 +642,7 @@ export function CurriculumStepPanel({
               isPublished={activeLesson.isPublished !== false}
               isPreview={activeLesson.isPreview === true}
               mediaInfo={getLessonMediaInfo(activeLesson)}
+              {...lessonThumbnailProps(activeLesson)}
               filledContentTypes={getFilledContentTypes(activeLesson)}
               savedContentType={activeLesson.initialState?.contentType ?? activeLesson.contentType}
               onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(activeSection.id, activeLesson.id) : undefined}
@@ -1839,6 +1867,7 @@ export function CurriculumStepPanel({
                                                   !isExpanded
                                                 }
                                                 mediaInfo={getLessonMediaInfo(les)}
+                                                {...lessonThumbnailProps(les)}
                                                 filledContentTypes={getFilledContentTypes(les)}
                                                 savedContentType={les.initialState?.contentType ?? les.contentType}
                                                 onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(sec.id, les.id) : undefined}

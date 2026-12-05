@@ -396,6 +396,29 @@ function onMessage(
   if (isNew) {
     alertFor(message);
     stopTyping(message.roomId, message.sender?.id);
+    if (message.sender && message.sender.id !== viewer) {
+      // In a private chat, the other person writing means they have read
+      // up to here (the server counts it so, without a read event): your
+      // ticks turn blue now, as they would after a reload. Claude replies
+      // within a second of reading, so this is how its ticks show.
+      const room =
+        client.getQueryData<ChatRoomSummary>(chatKeys.room(message.roomId)) ??
+        client
+          .getQueryData<{ rooms: ChatRoomSummary[] }>(chatKeys.rooms())
+          ?.rooms.find((r) => r.id === message.roomId);
+      if (room?.kind === "direct") {
+        applyReceipt(
+          client,
+          {
+            roomId: message.roomId,
+            userId: message.sender.id,
+            readSeq: message.seq,
+            deliveredSeq: message.seq,
+          },
+          viewer,
+        );
+      }
+    }
     if (message.sender?.id !== viewer) {
       queueReceipt(
         message.roomId,

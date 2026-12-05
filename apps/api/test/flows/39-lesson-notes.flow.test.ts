@@ -363,6 +363,58 @@ await test("PUT rejects an image without mediaId or svg", async () => {
   assert.ok(!JSON.stringify(stored.doc).includes("pending:"));
 });
 
+await test("an SVG with script is saved without it, and learners read the clean copy", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const unsafe =
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">' +
+    "<script>alert(1)</script>" +
+    '<a href="javascript:alert(1)"><circle r="4"/></a>' +
+    '<image href="https://evil.example/track.png"/>' +
+    '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>' +
+    "</svg>";
+  const clean =
+    '<svg xmlns="http://www.w3.org/2000/svg"><a><circle r="4"/></a><image/></svg>';
+  const callout = (svg: string) => ({
+    type: "callout",
+    icon: { svg },
+    color: "gray_background",
+    gap: 8,
+    content: [],
+    children: [],
+  });
+
+  const saved = ok(
+    await saveDraft(course, {
+      doc: doc(image({ svg: unsafe }), callout(unsafe), image({ svg: SVG })),
+    }),
+  );
+  const expected = doc(
+    image({ svg: clean }),
+    callout(clean),
+    image({ svg: SVG }),
+  );
+  assert.deepEqual(saved.doc, expected);
+  assert.deepEqual(
+    ok(await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`))
+      .doc,
+    expected,
+  );
+
+  ok(await publish(course));
+  assert.deepEqual(ok(await readNotes(flow.visitor(), course)).doc, expected);
+
+  // SVG that cannot be read as XML is refused, not saved as written.
+  failsWith(
+    await saveDraft(course, {
+      doc: doc(
+        image({ svg: '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>' }),
+      ),
+    }),
+    400,
+    "NOTES_INVALID",
+  );
+});
+
 await test("locked lesson notes are refused", async () => {
   const course = await createCourse(flow, {
     pricing: "paid",

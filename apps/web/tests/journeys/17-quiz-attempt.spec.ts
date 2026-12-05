@@ -19,15 +19,14 @@ import {
   videoPosition,
 } from "./support/test";
 
-/** Opens a lesson's quiz the way a learner does: More, then Quiz. */
+/** Opens a lesson's quiz the way a learner does: its Quiz button on the card. */
 async function openQuizFromMenu(page: Page, lessonNumber: number) {
   await lessonInList(page, lessonNumber).hover();
   await page
     .getByRole("button", {
-      name: new RegExp(`^More for Lesson ${lessonNumber}$`, "u"),
+      name: new RegExp(`^Quiz for lecture ${lessonNumber}: `, "u"),
     })
     .click();
-  await page.getByRole("menuitem", { name: "Quiz" }).click();
 }
 
 test("a learner answers a quiz with the keyboard", async ({
@@ -216,7 +215,7 @@ test("a learner submits a quiz anyway with a written answer too short", async ({
     dialog.getByText("Question 2 needs 46 more characters"),
   ).toBeVisible();
   await expect(
-    dialog.getByText("These questions score 0 if you submit now."),
+    dialog.getByText("This question scores 0 if you submit now."),
   ).toBeVisible();
   await expect(
     dialog.getByRole("button", { name: "Go to question 2" }),

@@ -111,8 +111,13 @@ type LessonRow = Pick<
   | "is_preview"
   | "is_published"
 > &
-  // Only the editor's query selects it.
-  Partial<Pick<Selectable<Database["course_lessons"]>, "details_version">>;
+  // Optional: editor-only details_version; thumbnail_media_id absent on older cached rows.
+  Partial<
+    Pick<
+      Selectable<Database["course_lessons"]>,
+      "details_version" | "thumbnail_media_id"
+    >
+  >;
 
 type ResourceRow = Pick<
   Selectable<Database["lesson_resources"]>,
@@ -198,6 +203,7 @@ export function presentCurriculum({
           : lesson.description,
       contentType: lesson.content_type,
       contentMediaId: lesson.content_media_id,
+      thumbnailMediaId: lesson.thumbnail_media_id ?? null,
       durationSeconds: getLessonDurationSeconds(lesson, mediaById),
       position: lesson.position,
       isPreview: lesson.is_preview,

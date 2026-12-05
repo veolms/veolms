@@ -13,6 +13,7 @@ import {
   type SmsService,
   type SmsTransportConfig,
 } from "./sms/index.ts";
+import { createWhatsAppClient, type WhatsAppClient } from "./whatsapp/index.ts";
 import {
   createVideoDispatchService,
   type VideoDispatchService,
@@ -34,6 +35,7 @@ import {
 export * from "./analytics-events.ts";
 export * from "./email/index.ts";
 export * from "./sms/index.ts";
+export * from "./whatsapp/index.ts";
 export * from "./payment/index.ts";
 export * from "./video/index.ts";
 export * from "./course-static-pages/index.ts";
@@ -45,6 +47,8 @@ export * from "./utils/secure-compare.ts";
 export interface AppServices {
   email: EmailService;
   sms: SmsService;
+  /** WhatsApp Cloud API (console mode when no number ID/token is set). */
+  whatsapp: WhatsAppClient;
   storage: S3StorageService;
   videoDispatch: VideoDispatchService;
   /** Every payment gateway that is set up (see payment/gateway.factory.ts). */
@@ -96,6 +100,14 @@ export function createServices({
       );
     }
   }
+  if (
+    config.WHATSAPP_OTP_ENABLED &&
+    !(config.WHATSAPP_PHONE_NUMBER_ID && config.WHATSAPP_ACCESS_TOKEN)
+  ) {
+    logger.warn(
+      "WHATSAPP_OTP_ENABLED is on but WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN are not set; WhatsApp codes are only logged",
+    );
+  }
 
   const emailConfig: EmailTransportConfig = {
     transport: config.EMAIL_TRANSPORT,
@@ -134,6 +146,15 @@ export function createServices({
     sms: createSmsService({
       logger,
       config: smsConfig,
+    }),
+    whatsapp: createWhatsAppClient({
+      logger,
+      settings: {
+        phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID,
+        accessToken: config.WHATSAPP_ACCESS_TOKEN,
+        graphVersion: config.WHATSAPP_GRAPH_VERSION,
+        graphBaseUrl: config.WHATSAPP_GRAPH_BASE_URL,
+      },
     }),
     storage: new S3StorageService({
       endpoint: config.STORAGE_ENDPOINT,

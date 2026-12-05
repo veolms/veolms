@@ -34,8 +34,8 @@ import {
 } from "../shared/courses.utils.ts";
 
 /**
- * A lesson's PATCH changes up to three things, each its own permission:
- * its details, its content, and whether learners see it.
+ * A lesson's PATCH changes up to four things, each its own permission:
+ * its details, its content, its picture, and whether learners see it.
  */
 export function lessonUpdatePermissions(
   body: UpdateCourseLessonRequest,
@@ -51,10 +51,14 @@ export function lessonUpdatePermissions(
   if (body.contentType !== undefined || body.contentMediaId !== undefined) {
     keys.push("lesson.content.update");
   }
+  if (body.thumbnailMediaId !== undefined) {
+    keys.push("lesson.thumbnail.update");
+  }
   if (body.isPublished !== undefined) keys.push("lesson.publish");
   return keys.length > 0 ? keys : ["lesson.details.update"];
 }
 import { givesLessonItsFirstMedia } from "./lesson-first-media.ts";
+import { isPictureAsset } from "../shared/picture-asset.ts";
 import {
   findLessonContent,
   listLessonContents,
@@ -557,6 +561,24 @@ export function createCurriculumService({
       });
     }
 
+    // Same rule as the course's picture: an image the caller may use. A
+    // media asset attached to a lesson is served publicly from the CDN, so
+    // an unchecked id could expose someone else's file.
+    if (payload.thumbnailMediaId) {
+      const picture = await mediaService.getMediaAsset(
+        payload.thumbnailMediaId,
+        creatorId,
+        userRoles,
+      );
+      if (!isPictureAsset(picture)) {
+        throw new AppError(
+          400,
+          "INVALID_THUMBNAIL",
+          "Thumbnail must be a valid image asset.",
+        );
+      }
+    }
+
     const now = new Date();
     const lessonUpdate = {
       title: payload.title,
@@ -564,6 +586,7 @@ export function createCurriculumService({
       content_type: payload.contentType,
       content_media_id:
         mediaChanged || kind === null ? effectiveMediaId : undefined,
+      thumbnail_media_id: payload.thumbnailMediaId,
       is_preview: payload.isPreview,
       is_published: payload.isPublished,
       updated_at: now,

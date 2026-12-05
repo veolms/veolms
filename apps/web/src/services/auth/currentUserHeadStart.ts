@@ -86,7 +86,7 @@ function startFromHead(config: {
     const home = document.documentElement.getAttribute("data-home-hint");
     if (
       (home === "dashboard" || home === "admin-dashboard") &&
-      /^\/(home\/?)?$/.test(location.pathname)
+      /^\/((home|dashboard)\/?)?$/.test(location.pathname)
     ) {
       started.capabilities = ask("/me/capabilities");
       started.dashboard = ask("/analytics/dashboard?range=30d");

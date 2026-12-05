@@ -126,6 +126,13 @@ export interface LessonMediaWorkspaceProps {
   onChangeVideoClick?: () => void;
   videoUploadSection?: ReactNode;
   onUploadThumbnail?: (file: File) => void | Promise<void>;
+  /** Removes the lesson's own picture; shown only while it has one. */
+  onRemoveThumbnail?: () => void | Promise<void>;
+  /** Whether `mediaInfo.thumbnailUrl` is the lesson's own picture. */
+  hasCustomThumbnail?: boolean;
+  /** A picture being uploaded or removed. */
+  isThumbnailBusy?: boolean;
+  thumbnailError?: string | null;
   playbackSuspended?: boolean;
   /** Detaches this type's file (it stays in the media library). */
   onRemoveMedia?: () => unknown;
@@ -168,6 +175,10 @@ export function LessonMediaWorkspace({
   onUploadFile,
   videoUploadSection,
   onUploadThumbnail,
+  onRemoveThumbnail,
+  hasCustomThumbnail = false,
+  isThumbnailBusy = false,
+  thumbnailError = null,
   playbackSuspended = false,
   onRemoveMedia,
   onInvalidFile,
@@ -432,11 +443,12 @@ export function LessonMediaWorkspace({
 
   const applyThumbnail = useCallback(
     (file: File) => {
-      if (disabled || !isImageFile(file)) return;
+      if (disabled || isThumbnailBusy || !onUploadThumbnail) return;
+      if (!isImageFile(file)) return;
       setThumbnailPreviewFile(file);
       void onUploadThumbnail?.(file);
     },
-    [disabled, onUploadThumbnail],
+    [disabled, isThumbnailBusy, onUploadThumbnail],
   );
 
   const handleFileDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -962,33 +974,61 @@ export function LessonMediaWorkspace({
 
                 <div className="min-w-0">
                   <p className="m-0 truncate text-[0.82rem] sm:text-[0.86rem] font-bold text-(--text)">
-                    {hasPersistedThumbnail
-                      ? "Current thumbnail"
-                      : "No thumbnail"}
+                    {isThumbnailBusy
+                      ? "Saving thumbnail…"
+                      : hasCustomThumbnail
+                        ? "Custom thumbnail"
+                        : hasPersistedThumbnail
+                          ? "Frame from the video"
+                          : "No thumbnail"}
                   </p>
-                  <p className="m-0 mt-0.5 truncate text-[0.70rem] sm:text-[0.74rem] text-(--muted)">
-                    Recommended size: 1280 × 720
-                  </p>
+                  {thumbnailError ? (
+                    <p
+                      role="alert"
+                      className="m-0 mt-0.5 text-[0.70rem] sm:text-[0.74rem] text-(--danger)"
+                    >
+                      {thumbnailError}
+                    </p>
+                  ) : (
+                    <p className="m-0 mt-0.5 truncate text-[0.70rem] sm:text-[0.74rem] text-(--muted)">
+                      Recommended size: 1280 × 720
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <FileActionButton
-                onLessonPage={onLessonPage}
-                disabled={disabled}
-                onClick={() => thumbnailInputRef.current?.click()}
-                className="shrink-0 whitespace-nowrap"
-              >
-                <Image size={15} weight="bold" />
-                <span>
-                  {hasPersistedThumbnail || thumbnailPreviewFile
-                    ? onLessonPage
-                      ? "Change thumbnail"
-                      : "Change Thumbnail"
-                    : onLessonPage
-                      ? "Add thumbnail"
-                      : "Add Thumbnail"}
-                </span>
-              </FileActionButton>
+              {onUploadThumbnail ? (
+                <div className="flex shrink-0 items-center gap-2">
+                  {hasCustomThumbnail && onRemoveThumbnail ? (
+                    <FileActionButton
+                      onLessonPage={onLessonPage}
+                      disabled={disabled || isThumbnailBusy}
+                      onClick={() => void onRemoveThumbnail()}
+                      className="shrink-0 whitespace-nowrap"
+                    >
+                      <Trash size={15} weight="bold" aria-hidden="true" />
+                      <span>Remove</span>
+                    </FileActionButton>
+                  ) : null}
+                  <FileActionButton
+                    onLessonPage={onLessonPage}
+                    disabled={disabled || isThumbnailBusy}
+                    onClick={() => thumbnailInputRef.current?.click()}
+                    className="shrink-0 whitespace-nowrap"
+                  >
+                    <Image size={15} weight="bold" aria-hidden="true" />
+                    <span>
+                      {hasCustomThumbnail || thumbnailPreviewFile
+                        ? onLessonPage
+                          ? "Change thumbnail"
+                          : "Change Thumbnail"
+                        : onLessonPage
+                          ? "Add thumbnail"
+                          : "Add Thumbnail"}
+                    </span>
+                  </FileActionButton>
+                </div>
+              ) : null}
             </div>
           </div>
         ) : (

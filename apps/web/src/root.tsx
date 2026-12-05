@@ -44,6 +44,7 @@ import { getProfileHintBootstrapScript } from "./shell/profileHintEarlyState";
 import { getOutdatedBrowserScript } from "./shell/outdatedBrowser";
 import { getTrailingDotHostRedirectScript } from "./shell/trailingDotHost";
 import { getLegacyBrowserSupportScript } from "./shell/legacyBrowserSupport";
+import { getIosViewportScaleScript } from "./shell/iosViewportScale";
 import { getNavigationOriginBootstrapScript } from "./routing/navigationOriginEarlyState";
 import { getLessonMenuSectionBootstrapScript } from "./shell/lessonMenuEarlyState";
 import { getCourseCardsEarlyStateBootstrapScript } from "./courses/courseCardEarlyState";
@@ -342,6 +343,9 @@ export function Layout({ children }: LayoutProps) {
         />
         <script
           dangerouslySetInnerHTML={{ __html: getScrollbarBootstrapScript() }}
+        />
+        <script
+          dangerouslySetInnerHTML={{ __html: getIosViewportScaleScript() }}
         />
         <script
           dangerouslySetInnerHTML={{

@@ -82,6 +82,51 @@ export function createRefundReconciliationWorker({
       );
     }
 
+    // Sooner than that, the gateway can settle it: a reservation whose
+    // payment, as the gateway reports it, has no refund at all was never
+    // made there (the earlier attempt was refused or never arrived), so it
+    // is released and the order can be refunded again. Anything else (the
+    // gateway reports some refund, or does not say, or cannot be asked)
+    // waits for the 24-hour release above.
+    const unconfirmed = await refundRepo.listUnconfirmedReservations(
+      database,
+      staleAfterMinutes,
+      batchSize,
+    );
+    await mapWithConcurrency(unconfirmed, concurrency, async (reservation) => {
+      const paymentGateway = paymentGateways.get(reservation.gateway_provider);
+      if (!paymentGateway || !reservation.gateway_payment_id) return;
+      try {
+        const payment = await paymentGateway.getPayment(
+          reservation.gateway_payment_id,
+        );
+        if (payment.amountRefunded !== 0 || payment.status === "refunded") {
+          return;
+        }
+        if (
+          await refundRepo.releaseUnconfirmedReservation(
+            database,
+            reservation.id,
+          )
+        ) {
+          log?.warn(
+            {
+              refundId: reservation.id,
+              orderId: reservation.order_id,
+              amount: reservation.amount,
+              currency: reservation.currency,
+            },
+            "Released a refund reservation the gateway never made (the payment has no refund there)",
+          );
+        }
+      } catch (err) {
+        log?.error(
+          { err, refundId: reservation.id },
+          "Could not ask the gateway about an unconfirmed refund reservation",
+        );
+      }
+    });
+
     const staleRefunds = await refundRepo.listStaleRefunds(
       database,
       staleAfterMinutes,
