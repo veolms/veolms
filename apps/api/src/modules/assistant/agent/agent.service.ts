@@ -21,7 +21,7 @@ import { AssistantErrors } from "../shared/assistant.errors.ts";
 import {
   isFinishedState,
   presentCard,
-  renderCardBody,
+  renderCardMessage,
 } from "../shared/assistant.cards.ts";
 import type { AssistantCardRow } from "../shared/assistant.repository.ts";
 import type { AssistantRuntime } from "../shared/assistant.runtime.ts";
@@ -156,7 +156,7 @@ export function createAgentService(runtime: AssistantRuntime) {
   }
 
   async function sendCardMessage(card: AssistantCardRow) {
-    const body = renderCardBody(presentCard(card));
+    const body = renderCardMessage(card);
     const result = await chat.send(assistantId, card.room_id, {
       // The card's id: a retry never posts a second card.
       clientId: card.id,
@@ -204,6 +204,8 @@ export function createAgentService(runtime: AssistantRuntime) {
         );
         if (isValidAck(highest, lastSeqs.get(roomId))) {
           await repository.advanceDelivered(database, roomId, highest);
+          // The person's ticks turn blue: Claude has their message.
+          chat.markRead(assistantId, roomId, highest);
         }
       }
       await repository.markStopsDelivered(database, assistantId, input.stops);
@@ -240,6 +242,7 @@ export function createAgentService(runtime: AssistantRuntime) {
             kind: input.kind,
             title: input.title,
             steps: input.steps ?? DEFAULT_STEPS,
+            text: input.text,
           })) ??
           (await repository.findCardByRequest(
             database,
@@ -265,6 +268,7 @@ export function createAgentService(runtime: AssistantRuntime) {
           (patch.state !== undefined && patch.state !== card.state) ||
           patch.steps !== undefined ||
           patch.links !== undefined ||
+          patch.text !== undefined ||
           patch.title !== undefined;
         if (changes) throw AssistantErrors.cardFinished();
         return { card: presentCard(card) };
@@ -275,6 +279,7 @@ export function createAgentService(runtime: AssistantRuntime) {
           ...(patch.state !== undefined ? { state: patch.state } : {}),
           ...(patch.steps !== undefined ? { steps: patch.steps } : {}),
           ...(patch.links !== undefined ? { links: patch.links } : {}),
+          ...(patch.text !== undefined ? { text: patch.text } : {}),
           finished: patch.state !== undefined && isFinishedState(patch.state),
         })) ?? card;
       if (updated.message_seq === null) {
@@ -284,7 +289,7 @@ export function createAgentService(runtime: AssistantRuntime) {
           assistantId,
           updated.room_id,
           Number(updated.message_seq),
-          renderCardBody(presentCard(updated)),
+          renderCardMessage(updated),
         );
       }
       return { card: presentCard(updated) };
