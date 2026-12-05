@@ -2,15 +2,16 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
-import { Button } from "../../components/Button";
+import { buttonClassName } from "../../components/Button";
 import { StatusWord } from "../../components/lesson-editor/chips";
 import { LESSON_EDITOR_HAIRLINE } from "../../components/lesson-editor/partIdentity";
-import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import { StateButton } from "../../components/StateButton";
 import { UnsavedDot } from "./LessonEditSideList";
 
-/** A top bar action without a fill ("Curriculum", "Preview as learner"). */
+/** A top bar action without a fill ("Curriculum"). */
 const QUIET_ACTION =
   "inline-flex h-8.5 shrink-0 items-center gap-1.75 rounded-lg px-3 text-[0.84rem] font-semibold whitespace-nowrap text-(--text-secondary) no-underline transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
 
@@ -126,27 +127,31 @@ export function LessonEditTopBar({
           target="_blank"
           rel="noopener noreferrer"
           // On a phone the title being edited takes its room.
-          className={`${QUIET_ACTION} ${editingTitle ? "max-sm:hidden" : ""}`}
+          className={buttonClassName({
+            variant: "helper",
+            elevation: "flat",
+            className: `h-8.5 px-3 text-[0.84rem] whitespace-nowrap ${editingTitle ? "max-sm:hidden" : ""}`,
+          })}
         >
           <ArrowSquareOut size={16} weight="bold" aria-hidden="true" />
           <span className="max-md:sr-only">Preview as learner</span>
         </a>
       ) : null}
-      <Button
+      {/* With nothing to save it reads "All saved", still the one button
+          named "Save lesson". */}
+      <StateButton
         className="h-8.5 px-3 text-[0.84rem]"
-        elevation="flat"
-        disabled={!dirty || isSaving}
+        labelClassName="max-sm:sr-only"
+        resting={!dirty && !isSaving}
+        busy={isSaving}
+        activeLabel="Save lesson"
+        restingLabel="All saved"
+        busyLabel="Saving…"
+        name="Save lesson"
+        activeIcon={FloppyDisk}
+        restingIcon={Check}
         onClick={onSave}
-      >
-        {isSaving ? (
-          <LoadingSpinnerIcon size={16} />
-        ) : (
-          <FloppyDisk size={16} weight="bold" aria-hidden="true" />
-        )}
-        <span className="max-sm:sr-only">
-          {isSaving ? "Saving…" : "Save lesson"}
-        </span>
-      </Button>
+      />
     </header>
   );
 }

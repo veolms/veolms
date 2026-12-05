@@ -128,7 +128,8 @@ export const priceBarPaddingClasses =
 /**
  * The bar's main button (Pay Now, Continue Learning, Edit course), on top
  * of the shared `Button`'s own classes: tall, lit from above with a
- * top-to-bottom shade of the accent, and glowing in it. It dims a little
+ * top-to-bottom shade of the main button's colour (`--button-primary`, so its
+ * white words stay readable), and glowing in it. It dims a little
  * under the pointer; it does not move.
  *
  * Its corners are rounder than an ordinary button's (11px). The roundness
@@ -138,7 +139,7 @@ export const priceBarPaddingClasses =
  * preference is set.
  */
 export const priceBarActionClasses =
-  "group/action h-14! min-w-32 rounded-[0.6875rem]! px-8! text-[1.05rem]! font-extrabold! tracking-[-0.01em] [--control-radius-action:0.6875rem] bg-linear-to-b! from-[color-mix(in_srgb,var(--accent)_90%,white)] to-[color-mix(in_srgb,var(--accent)_92%,black)] shadow-[inset_0_1px_0_rgb(255_255_255/0.28),0_8px_20px_-8px_color-mix(in_srgb,var(--accent)_38%,transparent)]! hover:brightness-95";
+  "group/action h-14! min-w-32 rounded-[0.6875rem]! px-8! text-[1.05rem]! font-extrabold! tracking-[-0.01em] [--control-radius-action:0.6875rem] bg-linear-to-b! from-[color-mix(in_srgb,var(--button-primary)_90%,white)] to-[color-mix(in_srgb,var(--button-primary)_92%,black)] shadow-[inset_0_1px_0_rgb(255_255_255/0.28),0_8px_20px_-8px_color-mix(in_srgb,var(--button-primary)_38%,transparent)]! hover:brightness-95";
 
 /**
  * The coupon's place in the bar, whichever of its three forms is in it (the
