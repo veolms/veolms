@@ -1,8 +1,12 @@
+import type { Icon } from "@phosphor-icons/react";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
+import { GiftIcon as Gift } from "@phosphor-icons/react/Gift";
 import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
+import { ShapesIcon as Shapes } from "@phosphor-icons/react/Shapes";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ThemedSelect } from "../../../ThemedSelect";
 import { ElevatedCard } from "../../../components/ElevatedCard";
+import { DescribedSelect } from "../../../components/lesson-editor/DescribedSelect";
 import { LESSON_EDITOR_HAIRLINE } from "../../../components/lesson-editor/partIdentity";
 import { mediaService } from "../../../services/media";
 import { SettingsToggle } from "../../../settings/SettingsControls";
@@ -89,18 +93,51 @@ export interface LessonContentPartProps {
   renderSettings?: (settings: ReactNode) => ReactNode;
 }
 
-/** One group of the page's Content settings, under a hairline. */
+/** The page's Visibility choices, each with the line that explains it. */
+const PAGE_VISIBILITY_OPTIONS = [
+  {
+    value: "published",
+    label: "Published",
+    description: "Learners can open this lesson.",
+    tone: "live",
+  },
+  {
+    value: "draft",
+    label: "Draft",
+    description: "Only staff can see it.",
+    tone: "draft",
+  },
+] as const;
+
+/**
+ * One group of the page's Content settings, under a hairline. Its title
+ * has a small icon in a tile colour (`iconClassName`), as the mock-up
+ * draws it.
+ */
 function SettingsSection({
   title,
+  icon: TitleIcon,
+  iconClassName,
   children,
 }: {
   title?: string;
+  icon?: Icon;
+  iconClassName?: string;
   children: ReactNode;
 }) {
   return (
-    <section className={`border-t px-4.5 py-3.5 ${LESSON_EDITOR_HAIRLINE}`}>
+    <section
+      className={`grid gap-2.75 border-t px-4 py-3.5 ${LESSON_EDITOR_HAIRLINE}`}
+    >
       {title ? (
-        <h3 className="m-0 mb-2.5 text-[0.8125rem] font-bold text-(--text)">
+        <h3 className="m-0 flex items-center gap-2.5 text-[0.8125rem] font-bold text-(--text)">
+          {TitleIcon ? (
+            <TitleIcon
+              size={16}
+              aria-hidden="true"
+              className={`shrink-0 ${iconClassName ?? ""}`}
+            />
+          ) : null}
           {title}
         </h3>
       ) : null}
@@ -279,7 +316,11 @@ export function LessonContentPart({
       {settingsElsewhere ? (
         renderSettings?.(
           <div className="flex flex-col pb-4">
-            <SettingsSection title="Content type">
+            <SettingsSection
+              title="Content type"
+              icon={Shapes}
+              iconClassName="text-(--part-content)"
+            >
               <LessonContentTypeSelector
                 variant="compact"
                 value={contentType}
@@ -287,52 +328,56 @@ export function LessonContentPart({
                 disabled={isSaving || !canEditContent}
                 filledTypes={filledContentTypes}
               />
-              <p className="m-0 mt-2 text-xs text-(--muted)">
+              <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-4)">
                 Add as many types as you like. Learners see the one selected.
               </p>
               {savedTypeNote ? (
                 <p
                   role="status"
-                  className="m-0 mt-2 text-xs font-semibold text-(--text-secondary)"
+                  className="m-0 text-xs font-semibold text-(--text-secondary)"
                 >
                   {savedTypeNote}
                 </p>
               ) : null}
             </SettingsSection>
-            <SettingsSection title="Visibility">
-              <ThemedSelect
+            <SettingsSection
+              title="Visibility"
+              icon={Eye}
+              iconClassName="text-(--part-practice)"
+            >
+              <DescribedSelect
+                ariaLabel="Lesson visibility"
                 value={isPublished ? "published" : "draft"}
                 onValueChange={(val) =>
                   onDraftChange({ isPublished: val === "published" })
                 }
-                options={[
-                  ["published", "Published"],
-                  ["draft", "Draft"],
-                ]}
+                options={PAGE_VISIBILITY_OPTIONS}
                 disabled={isSaving || !canPublish}
-                ariaLabel="Lesson visibility"
-                triggerClassName="!h-9 !w-full !rounded-lg !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-(--surface) !px-3 !text-sm !font-semibold !text-(--text)"
+                onPanel
               />
-              <p className="m-0 mt-2 text-xs text-(--muted)">
+              <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-4)">
                 Learners see the lesson only while it is published.
               </p>
             </SettingsSection>
             <SettingsSection>
-              <div className="flex items-center justify-between gap-3">
-                <div className="grid min-w-0 gap-0.5">
-                  <span className="text-[0.84rem] font-semibold text-(--text)">
-                    Free preview
-                  </span>
-                  <span className="text-xs text-(--muted)">
-                    People can watch it before they join the course.
-                  </span>
-                </div>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5">
+                <Gift
+                  size={16}
+                  aria-hidden="true"
+                  className="text-(--part-notes)"
+                />
+                <span className="text-[0.8125rem] font-bold text-(--text)">
+                  Free preview
+                </span>
                 <SettingsToggle
                   checked={isPreview}
                   onChange={(checked) => onDraftChange({ isPreview: checked })}
                   label="Toggle free preview"
                   disabled={!canEditDetails}
                 />
+                <span className="col-start-2 col-end-4 text-[0.78125rem] leading-normal text-(--le-text-4)">
+                  People can watch it before they join the course.
+                </span>
               </div>
             </SettingsSection>
           </div>,

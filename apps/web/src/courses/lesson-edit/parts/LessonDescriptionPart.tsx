@@ -16,7 +16,8 @@ export interface LessonDescriptionPartProps {
 
 /**
  * A lesson's description editor. Shared by the curriculum's lesson card and
- * the Edit lesson page, where it takes the page's height.
+ * the Edit lesson page, where its formatting tools sit on top and the box
+ * grows with its text.
  */
 export function LessonDescriptionPart({
   layout,
@@ -33,7 +34,8 @@ export function LessonDescriptionPart({
       onChange={(description) => onDraftChange({ description })}
       placeholder="Add a detailed description of what students will learn in this lesson..."
       maxLength={10000}
-      minHeightClassName={layout === "page" ? "min-h-[60vh]" : undefined}
+      // The page: the tools sit on top and the box grows with the text.
+      toolsOnTop={layout === "page"}
     />
   );
 }

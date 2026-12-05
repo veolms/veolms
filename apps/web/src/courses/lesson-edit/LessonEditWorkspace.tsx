@@ -583,6 +583,7 @@ export function LessonEditWorkspace({
                               <SidePanel
                                 id={contentPanelId}
                                 title="Content settings"
+                                tile={{ colour: "sky", icon: SlidersIcon }}
                                 closeLabel="Close settings"
                                 onClose={() => {
                                   setContentPanelOpen(false);

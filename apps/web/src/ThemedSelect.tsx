@@ -6,6 +6,7 @@ import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -32,6 +33,12 @@ export interface ThemedSelectOptionExtra {
   readonly flag?: ReactNode;
   readonly label?: string;
   readonly subtitle?: string;
+  /**
+   * A second line that explains the choice. Unlike `subtitle` it is not part
+   * of the option's name: the option is named by its label alone and the
+   * line is tied to it with `aria-describedby`.
+   */
+  readonly description?: string;
   readonly searchKeywords?: string;
 }
 
@@ -132,6 +139,7 @@ export function ThemedSelect<Value extends string>({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const actionButtonRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const optionIdBase = useId();
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [position, setPosition] = useState<MenuPosition | null>(null);
@@ -209,8 +217,9 @@ export function ThemedSelect<Value extends string>({
       const longestOptionWidth = options.reduce((longest, [, label, extra]) => {
         const visibleLabel = extra?.label ?? label;
         // A second line is drawn smaller (about 0.8 of the label, plus room).
-        const subtitle = extra?.subtitle
-          ? context.measureText(extra.subtitle).width * 0.9
+        const secondLine = extra?.subtitle ?? extra?.description;
+        const subtitle = secondLine
+          ? context.measureText(secondLine).width * 0.9
           : 0;
         return Math.max(
           longest,
@@ -248,7 +257,11 @@ export function ThemedSelect<Value extends string>({
       Math.max(
         48,
         (searchable ? 44 : 0) +
-          filteredOptions.length * 38 +
+          filteredOptions.reduce(
+            // An option with a second line that explains it is taller.
+            (height, [, , extra]) => height + (extra?.description ? 56 : 38),
+            0,
+          ) +
           (action ? 42 : 0) +
           12,
       ),
@@ -293,7 +306,7 @@ export function ThemedSelect<Value extends string>({
     };
   }, [
     action,
-    filteredOptions.length,
+    filteredOptions,
     measureNaturalMenuWidth,
     matchMenuToContainer,
     menuMaxWidth,
@@ -667,6 +680,14 @@ export function ThemedSelect<Value extends string>({
                   ([optionValue, optionLabel, extra], index) => {
                     const isChecked = optionValue === value;
                     const itemLabel = extra?.label ?? optionLabel;
+                    // With a description the option is named by its label
+                    // only; the line under it describes it.
+                    const describedIds = extra?.description
+                      ? {
+                          name: `${optionIdBase}-${index}-name`,
+                          description: `${optionIdBase}-${index}-description`,
+                        }
+                      : null;
                     return (
                       <button
                         ref={(node) => {
@@ -677,6 +698,8 @@ export function ThemedSelect<Value extends string>({
                         aria-selected={isChecked}
                         data-value={optionValue}
                         data-state={isChecked ? "checked" : "unchecked"}
+                        aria-labelledby={describedIds?.name}
+                        aria-describedby={describedIds?.description}
                         className="themed-select__item"
                         key={optionValue}
                         onClick={() => {
@@ -694,7 +717,24 @@ export function ThemedSelect<Value extends string>({
                             </span>
                           )}
                           <span className="themed-select__item-label">
-                            {itemLabel}
+                            {describedIds ? (
+                              <span
+                                id={describedIds.name}
+                                className="themed-select__item-name"
+                              >
+                                {itemLabel}
+                              </span>
+                            ) : (
+                              itemLabel
+                            )}
+                            {describedIds ? (
+                              <span
+                                id={describedIds.description}
+                                className="themed-select__item-description"
+                              >
+                                {extra?.description}
+                              </span>
+                            ) : null}
                             {extra?.subtitle ? (
                               <small className="mt-px block text-[0.72rem] leading-snug font-medium text-(--muted)">
                                 {extra.subtitle}

@@ -31,10 +31,11 @@ export function LessonResourcesPart({
   layout,
   ...managerProps
 }: LessonResourcesPartProps) {
-  const manager = <LessonResourceManager {...managerProps} />;
-  return layout === "page" ? (
-    <div className="flex w-full max-w-3xl flex-col">{manager}</div>
-  ) : (
-    manager
+  // The page: the drop area and the file list take the work's full width.
+  return (
+    <LessonResourceManager
+      {...managerProps}
+      variant={layout === "page" ? "page" : "zone"}
+    />
   );
 }

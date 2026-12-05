@@ -178,6 +178,158 @@
   box-shadow: 0 0 0 3px var(--accent-shadow);
 }
 
+/* The page's dropdown (DescribedSelect, spec 2.11), drawn on ThemedSelect's
+   classes: two classes each, so these win over controls.css. The list is
+   portalled to the body, so it reads only :root tokens. */
+.described-select__trigger.themed-select__trigger {
+  min-height: 38px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--le-field-line);
+  border-radius: 10px;
+  background: var(--le-field);
+  box-shadow: none;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  transition: border-color 150ms linear;
+}
+
+.described-select__trigger--panel.themed-select__trigger {
+  background: var(--le-field-panel);
+}
+
+.described-select__trigger.themed-select__trigger:hover {
+  border-color: var(--le-field-line-hover);
+  background: var(--le-field);
+}
+
+.described-select__trigger--panel.themed-select__trigger:hover {
+  background: var(--le-field-panel);
+}
+
+.described-select__trigger.themed-select__trigger:is(
+    :focus-visible,
+    [data-state="open"]
+  ) {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px var(--accent-shadow);
+}
+
+.described-select__trigger .themed-select__trigger-value {
+  gap: 8px;
+}
+
+/* The chevron chip. */
+.described-select__trigger .themed-select__caret {
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--le-text-4);
+}
+
+.described-select__trigger .themed-select__caret svg {
+  width: 12px;
+  height: 12px;
+}
+
+.described-select__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.described-select__dot[data-tone="live"] {
+  background: var(--status-live);
+}
+
+.described-select__dot[data-tone="changes"] {
+  background: var(--status-changes);
+}
+
+.described-select__dot[data-tone="draft"] {
+  box-shadow: inset 0 0 0 1.5px var(--status-draft);
+}
+
+/* The open list: a raised panel that fades in (opacity only). */
+.described-select__content.themed-select__content,
+.described-select__content.themed-select__content[data-side] {
+  border: 1px solid var(--le-field-line-hover);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--le-field-panel) 70%, var(--le-card));
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  animation: described-select-in 120ms linear;
+}
+
+.described-select__content .themed-select__viewport {
+  gap: 2px;
+  padding: 5px;
+}
+
+.described-select__content .themed-select__item {
+  min-height: 0;
+  padding: 8px 34px 8px 10px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 150ms linear;
+}
+
+.described-select__content .themed-select__item:is(:hover, :focus-visible) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.described-select__content .themed-select__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.described-select__content .themed-select__item[data-state="checked"] {
+  color: var(--text);
+  background: var(--selected);
+  font-weight: 600;
+}
+
+/* The dot sits on the label's line, the description under the label. */
+.described-select__content .themed-select__item-content {
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.described-select__content .themed-select__item-flag {
+  height: 1.25em;
+}
+
+.described-select__content .themed-select__item-description {
+  display: block;
+  margin-top: 1px;
+  color: var(--le-text-4);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.described-select__content .themed-select__indicator {
+  right: 10px;
+  color: var(--accent-ink, var(--accent));
+}
+
+@keyframes described-select-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* The page: the rail (232px, or 64px on icons) and the work. From 1024px;
    below that the rail is the parts menu in the top bar. */
 .lesson-editor-rail-grid {
@@ -232,7 +384,14 @@
   .lesson-editor-panel-content,
   .lesson-editor-list-grid,
   .le-field,
-  .le-field-panel {
+  .le-field-panel,
+  .described-select__trigger.themed-select__trigger,
+  .described-select__content .themed-select__item {
     transition: none;
+  }
+
+  .described-select__content.themed-select__content,
+  .described-select__content.themed-select__content[data-side] {
+    animation: none;
   }
 }

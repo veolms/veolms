@@ -14,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type DragEvent,
   type ReactNode,
 } from "react";
@@ -41,7 +42,9 @@ import {
   mediaService,
   useMediaImageVariantManifest,
 } from "../../services/media";
+import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
+import { useInLessonEditorDepth } from "../../components/lesson-editor/LessonEditorDepthContext";
 import { LessonVideoFileInfo } from "./LessonVideoFileInfo";
 
 export interface AttachedMediaInfo {
@@ -68,6 +71,46 @@ function isImageFile(file: File) {
 function hasDraggedFiles(event: DragEvent) {
   return Array.from(event.dataTransfer?.types ?? []).includes("Files");
 }
+
+const FILE_ACTION_CLASSES =
+  "inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3.5 text-[0.76rem] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer";
+
+/**
+ * A file's action ("Change video", "Add thumbnail"). On the Edit lesson
+ * page it is a helper button (spec 2.5); on the curriculum's lesson card it
+ * keeps its own look.
+ */
+function FileActionButton({
+  onLessonPage,
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { onLessonPage: boolean }) {
+  return onLessonPage ? (
+    <Button
+      variant="helper"
+      motion="static"
+      className={`h-8.5! gap-1.5! px-3.5! text-[0.8125rem]! ${className}`}
+      {...props}
+    />
+  ) : (
+    <button
+      type="button"
+      className={`${FILE_ACTION_CLASSES} ${className}`}
+      {...props}
+    />
+  );
+}
+
+/** Each type's "Change …" words: sentence case on the Edit lesson page. */
+const CHANGE_FILE_LABELS: Record<
+  StudioLessonContentType,
+  { page: string; card: string }
+> = {
+  video: { page: "Change video", card: "Change Video" },
+  audio: { page: "Change audio", card: "Change Audio" },
+  image: { page: "Change image", card: "Change Image" },
+  document: { page: "Change document", card: "Change Document" },
+};
 
 export interface LessonMediaWorkspaceProps {
   contentType: StudioLessonContentType;
@@ -135,6 +178,7 @@ export function LessonMediaWorkspace({
   documentPreview,
   videoPreviewUnavailableText = null,
 }: LessonMediaWorkspaceProps) {
+  const onLessonPage = useInLessonEditorDepth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [documentMode, setDocumentMode] = useState<"pdf" | "text">(
     hasReadingText ? "text" : "pdf",
@@ -639,14 +683,14 @@ export function LessonMediaWorkspace({
                   .join(" • ")}
               </p>
               {documentPreview ? (
-                <button
-                  type="button"
+                <FileActionButton
+                  onLessonPage={onLessonPage}
                   onClick={() => setShowDocumentPreview(true)}
-                  className="mt-4 inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3.5 text-[0.76rem] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer"
+                  className="mt-4"
                 >
                   <Eye size={15} weight="bold" />
                   <span>Preview as students see it</span>
-                </button>
+                </FileActionButton>
               ) : null}
             </div>
           )
@@ -852,23 +896,21 @@ export function LessonMediaWorkspace({
                           <Trash size={15} weight="bold" />
                         </button>
                       ) : null}
-                      <button
-                        type="button"
+                      <FileActionButton
+                        onLessonPage={onLessonPage}
                         disabled={disabled}
                         onClick={handleChooseFile}
-                        className="inline-flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3.5 text-[0.76rem] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer whitespace-nowrap"
+                        className="shrink-0 whitespace-nowrap"
                       >
                         <CloudArrowUp size={15} weight="bold" />
                         <span>
-                          {contentType === "video"
-                            ? "Change Video"
-                            : contentType === "audio"
-                              ? "Change Audio"
-                              : contentType === "image"
-                                ? "Change Image"
-                                : "Change Document"}
+                          {
+                            CHANGE_FILE_LABELS[contentType][
+                              onLessonPage ? "page" : "card"
+                            ]
+                          }
                         </span>
-                      </button>
+                      </FileActionButton>
                     </div>
                   )
                 )}
@@ -930,19 +972,23 @@ export function LessonMediaWorkspace({
                 </div>
               </div>
 
-              <button
-                type="button"
+              <FileActionButton
+                onLessonPage={onLessonPage}
                 disabled={disabled}
                 onClick={() => thumbnailInputRef.current?.click()}
-                className="inline-flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3.5 text-[0.76rem] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer whitespace-nowrap"
+                className="shrink-0 whitespace-nowrap"
               >
                 <Image size={15} weight="bold" />
                 <span>
                   {hasPersistedThumbnail || thumbnailPreviewFile
-                    ? "Change Thumbnail"
-                    : "Add Thumbnail"}
+                    ? onLessonPage
+                      ? "Change thumbnail"
+                      : "Change Thumbnail"
+                    : onLessonPage
+                      ? "Add thumbnail"
+                      : "Add Thumbnail"}
                 </span>
-              </button>
+              </FileActionButton>
             </div>
           </div>
         ) : (
