@@ -23,6 +23,8 @@ export interface CurriculumLessonItem {
   description: string;
   contentType: "video" | "document" | "quiz" | "audio" | "image";
   contentMediaId?: string | null;
+  /** The lesson's own picture, saved as soon as it is uploaded. */
+  thumbnailMediaId?: string | null;
   durationSeconds?: number;
   isExpanded: boolean;
   isPublished?: boolean;
