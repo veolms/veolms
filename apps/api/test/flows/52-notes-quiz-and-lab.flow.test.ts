@@ -269,6 +269,61 @@ await test("checking a wrong option gives its reason, the right one gives the ex
   assert.equal(attemptsAfter.length, attemptsBefore.length);
 });
 
+await test("a learner gets a note quiz's options shuffled, the same way every time", async () => {
+  const { course, learner } = await courseWithLearner();
+  // Eight options: a shuffle that leaves them in saved order is 1 in 40,320.
+  const texts = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const created = ok(
+    await admin.post<Quiz>("/v1/quizzes/complete", {
+      title: "Shuffled",
+      questions: [
+        {
+          questionType: "single_choice",
+          prompt: "Pick c",
+          points: 1,
+          options: texts.map((text) => ({ text, isCorrect: text === "c" })),
+        },
+        {
+          questionType: "true_false",
+          prompt: "Water is wet.",
+          points: 1,
+          options: [
+            { text: "True", isCorrect: true },
+            { text: "False", isCorrect: false },
+          ],
+        },
+      ],
+    }),
+    201,
+  );
+  const { quiz } = await publishQuiz(created.id);
+  await publishNoteWithQuizzes(course, [quiz.id]);
+  const first = ok(await readQuiz(learner, course, quiz.id));
+  const second = ok(await readQuiz(learner, course, quiz.id));
+  const order = (read: NoteQuiz) =>
+    read.questions[0]!.options.map((option) => option.text);
+  assert.deepEqual(order(second), order(first), "the same order on every load");
+  assert.deepEqual(
+    [...order(first)].sort(),
+    texts,
+    "every option exactly once",
+  );
+  assert.notDeepEqual(order(first), texts, "not the saved order");
+  assert.deepEqual(
+    first.questions[1]!.options.map((option) => option.text),
+    ["True", "False"],
+    "true or false keeps its order",
+  );
+  const single = first.questions[0]!;
+  assert.equal(
+    ok(
+      await check(learner, course, quiz.id, single.id, [optionId(single, "c")]),
+    ).correct,
+    true,
+    "an answer picked by id is graded right",
+  );
+});
+
 await test("a learner without access to the lesson gets 403", async () => {
   const course = await createCourse(flow, {
     pricing: "paid",
@@ -347,7 +402,7 @@ await test("a quiz assigned to a lesson after publish gives 409 NOTE_QUIZ_GRADED
   const question = before.questions[0]!;
   failsWith(
     await check(learner, course, quiz.id, question.id, [
-      question.options[0]!.id,
+      optionId(question, "4"),
     ]),
     409,
     "NOTE_QUIZ_GRADED",
@@ -374,7 +429,7 @@ await test("a quiz archived after publish gives 404", async () => {
   const question = before.questions[0]!;
   failsWith(
     await check(learner, course, quiz.id, question.id, [
-      question.options[0]!.id,
+      optionId(question, "4"),
     ]),
     404,
     "NOTE_QUIZ_NOT_FOUND",
@@ -404,13 +459,13 @@ await test("an old question id after the quiz is republished gives 409 NOTE_QUIZ
   const after = ok(await readQuiz(learner, course, quiz.id));
   assert.equal(after.questions.length, 4);
   failsWith(
-    await check(learner, course, quiz.id, old.id, [old.options[0]!.id]),
+    await check(learner, course, quiz.id, old.id, [optionId(old, "4")]),
     409,
     "NOTE_QUIZ_CHANGED",
   );
   // The reloaded quiz checks fine.
   const fresh = after.questions[0]!;
-  ok(await check(learner, course, quiz.id, fresh.id, [fresh.options[0]!.id]));
+  ok(await check(learner, course, quiz.id, fresh.id, [optionId(fresh, "4")]));
 });
 
 await test("option feedback saved by staff comes back in the authoring view and in a graded result", async () => {

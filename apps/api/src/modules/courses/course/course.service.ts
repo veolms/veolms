@@ -2000,7 +2000,11 @@ export function createCourseService({
     user?: OverviewViewer,
   ): Promise<NoteQuiz> {
     await requireLinkedNoteQuiz(courseId, lessonId, quizId, user);
-    return await loadNoteQuiz(database, quizId);
+    return await loadNoteQuiz(
+      database,
+      quizId,
+      user ? `${user.id}:${quizId}` : quizId,
+    );
   }
 
   /** Checks one question of a note's quiz. Stores nothing. */

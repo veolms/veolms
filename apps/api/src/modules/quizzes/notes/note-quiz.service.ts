@@ -7,6 +7,7 @@ import type {
 import type { DatabaseExecutor } from "@veolms/database";
 import { httpError } from "../../../lib/errors.ts";
 import * as repo from "../shared/quiz.repository.ts";
+import { stableShuffle } from "../shared/stable-shuffle.ts";
 import { noteQuestionVerdict } from "./note-quiz.verdict.ts";
 
 export const MAX_NOTE_QUIZ_QUESTIONS = 5;
@@ -41,10 +42,23 @@ function throwForProblem(problem: NoteLinkProblem): never {
   throw httpError(404, "NOTE_QUIZ_NOT_FOUND", "This quiz is not available.");
 }
 
-/** The quiz as a learner sees it in a note: never the answer key. */
+function shuffleUnlessTrueFalse<T extends { id: string }>(
+  questionType: string,
+  items: T[],
+  seed: string,
+) {
+  return questionType === "true_false" ? items : stableShuffle(items, seed);
+}
+
+/**
+ * The quiz as a learner sees it in a note: never the answer key. Options
+ * come in a shuffled order that stays the same for the same seed; true or
+ * false keeps its order.
+ */
 export async function loadNoteQuiz(
   db: DatabaseExecutor,
   quizId: string,
+  shuffleSeed: string,
 ): Promise<NoteQuiz> {
   const problem = await noteQuizProblem(db, quizId);
   if (problem) throwForProblem(problem);
@@ -63,9 +77,11 @@ export async function loadNoteQuiz(
       id: q.id,
       type: q.question_type as NoteQuiz["questions"][number]["type"],
       prompt: q.prompt,
-      options: options
-        .filter((o) => o.question_id === q.id)
-        .map((o) => ({ id: o.id, text: o.option_text })),
+      options: shuffleUnlessTrueFalse(
+        q.question_type,
+        options.filter((o) => o.question_id === q.id),
+        shuffleSeed,
+      ).map((o) => ({ id: o.id, text: o.option_text })),
     })),
   };
 }
