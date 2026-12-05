@@ -16,11 +16,6 @@ const LessonVideoUpload = lazy(() =>
     default: module.LessonVideoUpload,
   })),
 );
-const QuizAuthoringPanel = lazy(() =>
-  import("../quizzes/QuizAuthoringPanel").then((module) => ({
-    default: module.QuizAuthoringPanel,
-  })),
-);
 import { ToastNotification } from "../ToastNotification";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -1615,7 +1610,6 @@ export function CourseCreatePage({
                   handleLessonResourceAdded={handleLessonResourceAdded}
                   handleDeleteLessonResource={handleDeleteLessonResource}
                   handleLessonResourceRemoved={handleLessonResourceRemoved}
-                  QuizAuthoringPanel={QuizAuthoringPanel}
                   isReorderingSections={isReorderingSections}
                   reorderSectionsMutation={reorderSectionsMutation}
                   isCreatingSection={isCreatingSection}

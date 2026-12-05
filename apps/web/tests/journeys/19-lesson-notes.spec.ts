@@ -1,6 +1,6 @@
 /**
- * Lesson notes. A course's owner writes notes for a lesson in the lesson
- * studio's Notes tab, pasting a Notion page into it, and publishes them. A
+ * Lesson notes. A course's owner writes notes for a lesson in Notes on its
+ * Edit lesson page, pasting a Notion page into it, and publishes them. A
  * learner who may open the lesson opens the notes from the lesson card's
  * Notes button and reads them beside the player, at `?view=notes`. Learners
  * only ever read what was published, and a lesson that is locked keeps its
@@ -486,7 +486,7 @@ test("the studio asks before leaving notes that are not saved", async ({
   await page.keyboard.type("Rinse the cup first.");
   await expect(saveStatus(page, "Not saved")).toBeVisible();
 
-  // Leaving the curriculum step asks; the owner stays and loses nothing.
+  // Leaving the Edit lesson page asks; the owner stays and loses nothing.
   const questions: string[] = [];
   const answer = (accept: boolean) => {
     page.once("dialog", (dialog) => {
@@ -495,12 +495,15 @@ test("the studio asks before leaving notes that are not saved", async ({
     });
   };
   answer(false);
-  await page.getByRole("tab", { name: "Pricing", exact: true }).click();
+  await page.getByRole("link", { name: "Curriculum", exact: true }).click();
   await expect
     .poll(() => questions)
     .toEqual(["These notes have changes that are not saved. Leave anyway?"]);
   await expect(page).toHaveURL(
-    new RegExp(`/courses/${course.id}/edit/curriculum`, "u"),
+    new RegExp(
+      `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}`,
+      "u",
+    ),
   );
   await expect(editor.getByText("Rinse the cup first.")).toBeVisible();
   await expect(saveStatus(page, "Not saved")).toBeVisible();

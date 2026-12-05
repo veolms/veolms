@@ -11,8 +11,6 @@ import type { LessonResourceItem } from "../lesson-resources/LessonResourceManag
 import { LessonDescriptionPart } from "../lesson-edit/parts/LessonDescriptionPart";
 import { LessonResourcesPart } from "../lesson-edit/parts/LessonResourcesPart";
 import { EditLessonLink } from "../lesson-edit/EditLessonLink";
-import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
-import { InlineLessonPractice } from "../../coding-practice/authoring/InlineLessonPractice";
 import {
   LessonContentTypeIcon,
   LessonStudioEditor,
@@ -27,7 +25,6 @@ import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
-import { PuzzlePieceIcon as PuzzlePiece } from "@phosphor-icons/react/PuzzlePiece";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { VideoIcon as Video } from "@phosphor-icons/react/Video";
@@ -268,9 +265,6 @@ export interface CurriculumStepPanelProps {
     lessonId: string,
     resource: LessonResourceItem,
   ) => void;
-  QuizAuthoringPanel: LazyExoticComponent<
-    typeof import("../../quizzes/QuizAuthoringPanel").QuizAuthoringPanel
-  >;
   isReorderingSections: boolean;
   reorderSectionsMutation: UseMutationResult<
     { success: boolean },
@@ -451,7 +445,6 @@ export function CurriculumStepPanel({
   handleLessonResourceAdded,
   handleDeleteLessonResource,
   handleLessonResourceRemoved,
-  QuizAuthoringPanel,
   isReorderingSections,
   reorderSectionsMutation,
   isCreatingSection,
@@ -527,16 +520,6 @@ export function CurriculumStepPanel({
   const uploadsLessonMedia = editsLessonContent && may("lesson.video.update");
   const importsFromYoutube =
     uploadsLessonMedia && may("lesson.video.import_youtube");
-  const opensQuizzes = capabilities.can("quiz.read");
-  // A lecture's coding practice, under a lesson that is not open for
-  // editing (the card itself has none: it is on the Edit lesson page's
-  // Practice). Only a saved course and lecture have ids to create
-  // questions on.
-  const opensPractice = capabilities.can("coding.read");
-  const managesPractice = capabilities.canOnCourse(
-    "coding.manage",
-    editedCourse,
-  );
   const isSavedId = (value: string | null | undefined): value is string =>
     Boolean(value) &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -567,20 +550,6 @@ export function CurriculumStepPanel({
       thumbnailError: lessonThumbnail.errorOf(lesson.id),
     };
   };
-  const practiceSectionFor = (lessonId: string, lessonTitle: string) =>
-    !opensPractice ? undefined : isSavedId(currentCourseId) &&
-      isSavedId(lessonId) ? (
-      <LessonPracticePanelLazy
-        courseId={currentCourseId}
-        lessonId={lessonId}
-        lessonTitle={lessonTitle}
-        canManage={managesPractice}
-      />
-    ) : (
-      <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-        Save the course and lesson before adding practice questions.
-      </div>
-    );
 
   // prettier-ignore
   return (
@@ -1337,7 +1306,6 @@ export function CurriculumStepPanel({
                                 setExpanded,
                                 isEditorOpen,
                                 setEditorOpen,
-                                isQuizOpen,
                                 setQuizOpen,
                                 lessonEditorRef,
                                 isLessonEditorMounted,
@@ -2553,101 +2521,6 @@ export function CurriculumStepPanel({
                                                   </div>
                                                 </div>
 
-                                                {/* Quiz authoring stays behind an explicit action so it cannot slow lesson expansion. */}
-                                                <div className="mt-1 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] pt-4">
-                                                  {isQuizOpen ? (
-                                                    <div className="flex flex-col gap-3">
-                                                      <div className="flex items-center justify-between gap-3">
-                                                        <div className="flex items-center gap-2 text-xs font-semibold text-(--text)">
-                                                          <PuzzlePiece
-                                                            size={
-                                                              16
-                                                            }
-                                                            className="text-(--accent)"
-                                                            weight="fill"
-                                                          />
-                                                          <span>
-                                                            Quiz
-                                                            Assessment
-                                                          </span>
-                                                        </div>
-                                                        <button
-                                                          type="button"
-                                                          className="inline-flex min-h-8 items-center rounded-[8px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-transparent px-2.5 text-xs font-semibold text-(--muted) transition-colors hover:border-[color-mix(in_srgb,var(--text)_24%,transparent)] hover:text-(--text)"
-                                                          onClick={() =>
-                                                            setQuizOpen(
-                                                              false,
-                                                            )
-                                                          }
-                                                        >
-                                                          Close
-                                                        </button>
-                                                      </div>
-                                                      {currentCourseId &&
-                                                      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                                                        les.id,
-                                                      ) ? (
-                                                        <QuizAuthoringPanel
-                                                          courseId={
-                                                            currentCourseId
-                                                          }
-                                                          lessonId={
-                                                            les.id
-                                                          }
-                                                          lessonTitle={
-                                                            les.title
-                                                          }
-                                                          onQuizDeleted={() => {
-                                                            // Quiz deleted, query invalidation in hook updates UI
-                                                          }}
-                                                          lessonDetailsVersion={les.detailsVersion}
-                                                          onLessonDetailsVersion={(detailsVersion) =>
-                                                            handleUpdateLesson(sec.id, les.id, {
-                                                              detailsVersion,
-                                                            })
-                                                          }
-                                                        />
-                                                      ) : (
-                                                        <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-                                                          Save the
-                                                          course and
-                                                          lesson
-                                                          before
-                                                          configuring
-                                                          an
-                                                          attached
-                                                          Quiz.
-                                                        </div>
-                                                      )}
-                                                    </div>
-                                                  ) : (
-                                                    <button
-                                                      type="button"
-                                                      hidden={!opensQuizzes}
-                                                      disabled={
-                                                        les.isPendingCreation
-                                                      }
-                                                      className="inline-flex min-h-9 items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] px-3 text-xs font-semibold text-(--accent-ink,var(--accent)) transition-colors hover:bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] disabled:cursor-not-allowed disabled:opacity-50"
-                                                      onClick={() =>
-                                                        setQuizOpen(
-                                                          true,
-                                                        )
-                                                      }
-                                                    >
-                                                      <PuzzlePiece
-                                                        size={15}
-                                                        weight="fill"
-                                                      />
-                                                      Add Quiz
-                                                    </button>
-                                                  )}
-                                                </div>
-                                                {opensPractice ? (
-                                                  <InlineLessonPractice
-                                                    disabled={Boolean(les.isPendingCreation)}
-                                                    panel={practiceSectionFor(les.id, les.title)}
-                                                  />
-                                                ) : null}
                                               </div>
                                             </div>
                                           )}

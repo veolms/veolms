@@ -1,6 +1,6 @@
 /**
- * A one-idea lesson note. A course's owner writes the notes in the lesson
- * studio's Notes tab, one idea at a time: a question, the lines that answer
+ * A one-idea lesson note. A course's owner writes the notes in Notes on the
+ * lesson's Edit lesson page, one idea at a time: a question, the lines that answer
  * it, a quiz inside the idea, and a "Go deeper" fold for the rest. A learner
  * who opens the notes from the lesson card's Notes button sees each idea with its
  * place ("1 of 2"), and the fold stays closed until they open it.
