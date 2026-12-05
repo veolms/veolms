@@ -118,7 +118,7 @@ function TryIt({
     <ElevatedCard
       as="section"
       aria-label="Try it"
-      className={`flex flex-col overflow-hidden ${CODE_TONES}`}
+      className={`le-card flex flex-col overflow-hidden ${CODE_TONES}`}
     >
       <div
         className={`flex flex-wrap items-center gap-2 border-b px-4 py-3 ${HAIRLINE}`}
@@ -536,7 +536,7 @@ export function ExerciseWorkbench({
         <ElevatedCard
           as="section"
           aria-label="Exercise"
-          className="flex min-w-0 flex-col overflow-hidden"
+          className="le-card flex min-w-0 flex-col overflow-hidden"
         >
           <PanelTabs<EditorTab>
             idPrefix={`${ids}-editor`}

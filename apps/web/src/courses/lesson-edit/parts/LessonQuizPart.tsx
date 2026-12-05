@@ -10,6 +10,7 @@ import {
 } from "../../../components/lesson-editor/InnerListItem";
 import { PartFrame } from "../../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../../components/lesson-editor/PartHeader";
+import { PART_PURPOSES } from "../../../components/lesson-editor/partIdentity";
 import { SidePanel } from "../../../components/lesson-editor/SidePanel";
 import {
   LESSON_EDIT_STORAGE,
@@ -169,6 +170,7 @@ export function LessonQuizPart({
       <PartHeader
         part="quiz"
         title="Quiz"
+        purpose={PART_PURPOSES.quiz}
         facts={
           items.length ? (
             <>

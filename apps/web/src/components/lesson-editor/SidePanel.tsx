@@ -32,7 +32,7 @@ export function SidePanel({
       id={id}
       aria-labelledby={titleId}
       inert={!open}
-      className={`min-h-0 min-w-0 overflow-hidden bg-(--canvas) ${
+      className={`lesson-editor-chrome min-h-0 min-w-0 overflow-hidden bg-(--canvas) ${
         open ? `border-l ${LESSON_EDITOR_HAIRLINE}` : ""
       }`}
     >

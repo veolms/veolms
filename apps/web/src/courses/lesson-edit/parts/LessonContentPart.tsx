@@ -346,7 +346,7 @@ export function LessonContentPart({
           }
         >
           {/* Card 1: Content Type */}
-          <ElevatedCard as="div" className="flex flex-col p-4 sm:p-4.5">
+          <ElevatedCard as="div" className="le-card flex flex-col p-4 sm:p-4.5">
             <LessonContentTypeSelector
               value={contentType}
               onChange={(type) => onDraftChange({ contentType: type })}
@@ -366,7 +366,7 @@ export function LessonContentPart({
           {/* Card 2: Visibility Setting */}
           <ElevatedCard
             as="div"
-            className="flex items-center justify-between p-4 sm:p-4.5"
+            className="le-card flex items-center justify-between p-4 sm:p-4.5"
           >
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
@@ -397,7 +397,7 @@ export function LessonContentPart({
           {/* Card 3: Free Preview Toggle */}
           <ElevatedCard
             as="div"
-            className="flex items-center justify-between p-4 sm:p-4.5"
+            className="le-card flex items-center justify-between p-4 sm:p-4.5"
           >
             <div className="flex items-start gap-3 pr-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">

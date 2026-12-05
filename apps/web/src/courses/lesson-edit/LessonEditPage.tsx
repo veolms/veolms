@@ -149,9 +149,10 @@ export function LessonEditPage() {
   if (!hydrated) return null;
   // Above the shell (z-45/46) and under every dialog (z-50 and up), so the
   // quiz builder's and the notes' dialogs still open over the page.
+  // lesson-editor-depth: the page's work, card and field colours.
   return createPortal(
     <MotionConfig reducedMotion="user">
-      <div className="fixed inset-0 z-48 flex flex-col bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
+      <div className="lesson-editor-depth fixed inset-0 z-48 flex flex-col bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
         {body}
       </div>
     </MotionConfig>,

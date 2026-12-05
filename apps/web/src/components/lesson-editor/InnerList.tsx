@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { SidebarToggleIcon } from "../../shell/SidebarToggleIcon";
+import "./lesson-editor.css";
 import {
   LESSON_EDITOR_HAIRLINE,
   LESSON_EDITOR_ICON_BUTTON,
@@ -38,7 +39,7 @@ export function InnerList({
       aria-label={title}
       data-list-state={state}
       inert={state === "closed"}
-      className={`min-h-0 min-w-0 overflow-hidden bg-(--canvas) ${
+      className={`lesson-editor-chrome min-h-0 min-w-0 overflow-hidden bg-(--canvas) ${
         state === "closed" ? "" : `border-r ${LESSON_EDITOR_HAIRLINE}`
       }`}
     >

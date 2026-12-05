@@ -20,23 +20,49 @@ export const PART_ICONS: Record<LessonPartKind, Icon> = {
   practice: CodeIcon,
 };
 
+/** The tile family: the six part colours and two more (spec 2.1). */
+export type TileColour =
+  "sky" | "slate" | "teal" | "amber" | "violet" | "green" | "indigo" | "red";
+
 /**
- * Each part's solid colour (lesson-editor.css holds the values for both
- * themes). Written out in full so Tailwind finds every class.
+ * Each tile colour's solid fill (lesson-editor.css holds the values for
+ * both themes). Written out in full so Tailwind finds every class.
  */
-export const PART_TILE_COLOURS: Record<LessonPartKind, string> = {
-  content: "bg-(--part-content)",
-  description: "bg-(--part-description)",
-  resources: "bg-(--part-resources)",
-  notes: "bg-(--part-notes)",
-  quiz: "bg-(--part-quiz)",
-  practice: "bg-(--part-practice)",
+export const TILE_FILLS: Record<TileColour, string> = {
+  sky: "bg-(--part-content)",
+  slate: "bg-(--part-description)",
+  teal: "bg-(--part-resources)",
+  amber: "bg-(--part-notes)",
+  violet: "bg-(--part-quiz)",
+  green: "bg-(--part-practice)",
+  indigo: "bg-(--tile-indigo)",
+  red: "bg-(--tile-red)",
+};
+
+/** Each part's tile colour. */
+export const PART_TILE_COLOURS: Record<LessonPartKind, TileColour> = {
+  content: "sky",
+  description: "slate",
+  resources: "teal",
+  notes: "amber",
+  quiz: "violet",
+  practice: "green",
+};
+
+/** What each part is for: the line under its name in its header. */
+export const PART_PURPOSES: Record<LessonPartKind, string> = {
+  content: "The video, audio, image or document learners open first.",
+  description: "What learners read under the lesson.",
+  resources: "Files learners can download with this lesson.",
+  notes: "What learners read beside the video.",
+  quiz: "Check what learners understood.",
+  practice: "Coding labs learners solve in this lesson.",
 };
 
 /** The one hairline between the rail, the work and a panel, in both themes. */
 export const LESSON_EDITOR_HAIRLINE =
   "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
 
-/** A 32px icon button of the editor's chrome (panel and list toggles). */
+/** A 34px icon button of the editor's chrome (panel and list toggles). */
 export const LESSON_EDITOR_ICON_BUTTON =
-  "inline-grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-(--text-secondary) transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
+  "inline-grid h-8.5 w-8.5 shrink-0 cursor-pointer place-items-center rounded-lg text-(--text-secondary) transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";

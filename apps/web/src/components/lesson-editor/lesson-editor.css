@@ -13,7 +13,21 @@
    (ocean): each tile at least 5.5:1 against the work area (#1e242d), the
    glyph (#0d1219) at least 6.7:1 on its tile. Light (ocean): each tile at
    least 3.6:1 against --canvas, --header, --main-surface and --selected,
-   the white glyph at least 4.5:1 on its tile. */
+   the white glyph at least 4.5:1 on its tile.
+
+   Depth (spec 2.1): inside the page (`lesson-editor-depth`) the work area,
+   cards and fields take five clear steps instead of the site's near-equal
+   greys. Ocean dark has hand-picked values; other dark themes get the same
+   steps by formula from their own tokens; light themes keep their own
+   surfaces. The rail, inner lists and right panels (`lesson-editor-chrome`)
+   get the site's values back, so they look exactly as before. Contrast,
+   dark (ocean): purpose line (#cdd8ea) 11.5:1 on the work (#1a1f27) and
+   10.1:1 on a card (#232a35); helper text (#a3b3ca) 6.8:1 on a card; quiet
+   facts (#93a5c0) 6.6:1 on the work and 5.8:1 on a card; a field value
+   (#cdd8ea) 11.3:1 on a field (#1b212a); the changes dot (#fbbf24) 9.9:1 on
+   the work. Indigo (#8c9cf7) and red (#e5675f) tiles 6.5:1 and 5.1:1 on the
+   work, the glyph 7.4:1 and 5.8:1 on them. Light (ocean): --text-secondary
+   10.2:1 on a card, --muted 4.7:1 on the work. */
 
 :root {
   --part-content: #6fa6dc;
@@ -26,7 +40,7 @@
 
   /* Status words: a dot (or a ring) beside the word. */
   --status-live: #4ade80;
-  --status-changes: #f6bd5c;
+  --status-changes: #fbbf24;
   --status-draft: var(--muted);
 
   /* Solid pills, dark text in both themes (7.9:1 or more). */
@@ -37,6 +51,46 @@
   --pill-kind: #b4c2d6;
 
   --lesson-editor-ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Two more tile colours of the family (TILE_FILLS in partIdentity.ts). */
+  --tile-indigo: #8c9cf7;
+  --tile-red: var(--danger);
+
+  /* The theme's own surfaces, captured here before the page sets them
+     again: custom properties inherit their computed value, so these hold
+     the theme's colours, not a reference to the page's. */
+  --le-theme-main-surface: var(--main-surface);
+  --le-theme-surface: var(--surface);
+  --le-theme-track: var(--track);
+
+  /* Depth steps, dark themes: the theme's surfaces moved toward black by
+     the same share as ocean's hand-picked values. */
+  --le-work: color-mix(in srgb, var(--main-surface) 86.5%, #000);
+  --le-card: color-mix(in srgb, var(--surface) 89%, #000);
+  --le-card-line: color-mix(in srgb, var(--text) 7%, transparent);
+  --le-field: color-mix(in srgb, var(--track) 94%, #000);
+  --le-field-panel: color-mix(in srgb, var(--canvas) 96%, #000);
+  --le-strip: color-mix(in srgb, var(--surface) 84%, #000);
+  --le-field-line: color-mix(in srgb, var(--text) 13%, var(--le-field));
+  --le-field-line-hover: color-mix(in srgb, var(--text) 20%, var(--le-field));
+  --le-text-2: color-mix(in srgb, var(--text) 80%, var(--muted));
+  --le-text-3: color-mix(in srgb, var(--text) 35%, var(--muted));
+  --le-text-4: var(--muted);
+}
+
+/* Ocean dark, the owner's theme: the hand-picked values of spec 2.1. */
+:root[data-palette="ocean"]:not([data-theme="light"]) {
+  --le-work: #1a1f27;
+  --le-card: #232a35;
+  --le-card-line: rgba(255, 255, 255, 0.07);
+  --le-field: #1b212a;
+  --le-field-panel: #161b22;
+  --le-strip: #202733;
+  --le-field-line: #2d3644;
+  --le-field-line-hover: #3b4759;
+  --le-text-2: #cdd8ea;
+  --le-text-3: #a3b3ca;
+  --le-text-4: #93a5c0;
 }
 
 :root[data-theme="light"] {
@@ -50,6 +104,71 @@
 
   --status-live: #15803d;
   --status-changes: #b45309;
+
+  /* Light themes keep their own surfaces on the page. */
+  --le-work: var(--main-surface);
+  --le-card: var(--surface);
+  --le-field: var(--track);
+  --le-field-panel: var(--track);
+  --le-strip: var(--surface-strong);
+  --le-card-line: color-mix(in srgb, var(--text) 14%, transparent);
+  --le-field-line: color-mix(in srgb, var(--text) 14%, transparent);
+  --le-field-line-hover: color-mix(in srgb, var(--text) 24%, transparent);
+  --le-text-2: var(--text-secondary);
+  --le-text-3: var(--muted);
+  --le-text-4: var(--muted);
+}
+
+/* The page's depth: on its root (and the note builder's), every shared
+   piece drawn inside reads the work, card and field colours through the
+   site's own tokens. */
+.lesson-editor-depth {
+  --main-surface: var(--le-work);
+  --surface: var(--le-card);
+  --track: var(--le-field);
+}
+
+/* The chrome (the rail, inner lists, right panels) keeps the site's. */
+.lesson-editor-chrome {
+  --main-surface: var(--le-theme-main-surface);
+  --surface: var(--le-theme-surface);
+  --track: var(--le-theme-track);
+}
+
+/* A card on the page: its 1px outline. Only inside the page, so a shared
+   card drawn elsewhere (the quiz or lab builder) is unchanged. */
+.lesson-editor-depth .le-card {
+  outline: 1px solid var(--le-card-line);
+  outline-offset: -1px;
+}
+
+/* A field on a card (le-field) or on a rail or panel (le-field-panel):
+   one small step darker than what it sits on. */
+.le-field,
+.le-field-panel {
+  border: 1px solid var(--le-field-line);
+  transition: border-color 150ms linear;
+}
+
+.le-field {
+  background-color: var(--le-field);
+}
+
+.le-field-panel {
+  background-color: var(--le-field-panel);
+}
+
+.le-field:hover,
+.le-field-panel:hover {
+  border-color: var(--le-field-line-hover);
+}
+
+.le-field:is(:focus-visible, :has(:focus-visible)),
+.le-field-panel:is(:focus-visible, :has(:focus-visible)) {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px var(--accent-shadow);
 }
 
 /* The page: the rail (232px, or 64px on icons) and the work. From 1024px;
@@ -104,7 +223,9 @@
   .lesson-editor-rail-grid,
   .lesson-editor-panel-grid,
   .lesson-editor-panel-content,
-  .lesson-editor-list-grid {
+  .lesson-editor-list-grid,
+  .le-field,
+  .le-field-panel {
     transition: none;
   }
 }

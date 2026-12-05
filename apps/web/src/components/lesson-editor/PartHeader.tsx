@@ -40,18 +40,22 @@ function PanelToggle({
 }
 
 /**
- * The top of every part: its tile, its name, one line of facts, then the
- * part's own actions and, last, the button for its panel.
+ * The top of every part: its tile, its name, one line that says what the
+ * part is for followed by its facts, then the part's own actions and,
+ * last, the button for its panel, all on one line.
  */
 export function PartHeader({
   part,
   title,
+  purpose,
   facts,
   actions,
   panelToggle,
 }: {
   part: LessonPartKind;
   title: string;
+  /** What the part is for, in one plain line (PART_PURPOSES). */
+  purpose: string;
   facts: ReactNode;
   actions?: ReactNode;
   panelToggle?: PanelToggleProps;
@@ -65,12 +69,13 @@ export function PartHeader({
         <h2 className="m-0 truncate text-lg leading-tight font-bold tracking-[-0.01em] text-(--text)">
           {title}
         </h2>
-        <div className="mt-0.75 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] text-(--muted)">
+        <div className="mt-0.75 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] text-(--le-text-4)">
+          <span className="text-(--le-text-2)">{purpose}</span>
           {facts}
         </div>
       </div>
       {actions || panelToggle ? (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-nowrap items-center gap-2">
           {actions}
           {panelToggle ? <PanelToggle {...panelToggle} /> : null}
         </div>

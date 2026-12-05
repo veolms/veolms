@@ -3192,7 +3192,7 @@ export function QuizAuthoringPanel({
   return (
     <div data-quiz-surface="" className="space-y-3 sm:space-y-5 text-(--text)">
       {/* Top Header Card with Quiz Selector and Back Action */}
-      <ElevatedCard as="div" className="px-2.5 py-2 sm:p-5">
+      <ElevatedCard as="div" className="le-card px-2.5 py-2 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             {onBack ? (
@@ -3343,7 +3343,7 @@ export function QuizAuthoringPanel({
       {!quizId || quiz.data || lastLoadedQuizIdRef.current ? (
         <div className="space-y-3 sm:space-y-5">
           {/* Card 1: Quiz Details */}
-          <ElevatedCard as="div" className="p-2.5 sm:p-6">
+          <ElevatedCard as="div" className="le-card p-2.5 sm:p-6">
             <div className="flex items-center justify-between gap-2 sm:gap-3 mb-3 sm:mb-4">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-(--text) tracking-tight">
@@ -3446,7 +3446,7 @@ export function QuizAuthoringPanel({
           </ElevatedCard>
 
           {/* Card 2: Questions with In-Place Curriculum-Style Accordion Authoring */}
-          <ElevatedCard as="div" className="p-2.5 sm:p-6">
+          <ElevatedCard as="div" className="le-card p-2.5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-(--text) tracking-tight">
@@ -3613,7 +3613,7 @@ export function QuizAuthoringPanel({
             <ElevatedCard
               as="div"
               hidden={!noteQuizDraft || !publishesQuizzes}
-              className="space-y-3 p-2.5 sm:p-6"
+              className="le-card space-y-3 p-2.5 sm:p-6"
             >
               {noteQuizHasUnpublishedChanges ? (
                 <div
@@ -3641,7 +3641,11 @@ export function QuizAuthoringPanel({
           ) : null}
 
           {/* Card 4: Course Assignment & Delivery Rules */}
-          <ElevatedCard as="div" hidden={forNote} className="p-2.5 sm:p-6">
+          <ElevatedCard
+            as="div"
+            hidden={forNote}
+            className="le-card p-2.5 sm:p-6"
+          >
             <div className="flex items-center justify-between gap-2 sm:gap-3 mb-3 sm:mb-4">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-(--text) tracking-tight">

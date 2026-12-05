@@ -221,7 +221,7 @@ export function LessonEditSideList({
     <nav
       id={navId}
       aria-label="Lesson parts"
-      className={`hidden min-w-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-r bg-(--header) p-2.5 lg:flex ${LESSON_EDITOR_HAIRLINE}`}
+      className={`lesson-editor-chrome hidden min-w-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-r bg-(--header) p-2.5 lg:flex ${LESSON_EDITOR_HAIRLINE}`}
     >
       <div className="mb-1.5 flex h-9 shrink-0 items-center gap-2">
         <button

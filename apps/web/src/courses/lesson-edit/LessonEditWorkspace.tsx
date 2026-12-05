@@ -19,6 +19,7 @@ import "../../components/lesson-editor/lesson-editor.css";
 import { InnerListReopenButton } from "../../components/lesson-editor/InnerListItem";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../components/lesson-editor/PartHeader";
+import { PART_PURPOSES } from "../../components/lesson-editor/partIdentity";
 import { SidePanel } from "../../components/lesson-editor/SidePanel";
 import {
   LESSON_EDIT_STORAGE,
@@ -436,6 +437,7 @@ export function LessonEditWorkspace({
     <PartHeader
       part={part.id}
       title={part.label}
+      purpose={PART_PURPOSES[part.id]}
       facts={
         <LessonPartFacts
           part={part.id}

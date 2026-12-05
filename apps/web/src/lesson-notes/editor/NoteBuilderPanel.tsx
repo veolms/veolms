@@ -2,6 +2,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { lazy, Suspense, useId, useState } from "react";
 import { Button } from "../../components/Button";
+import "../../components/lesson-editor/lesson-editor.css";
 import type { NoteBuilderTarget } from "./NoteBuilderContext";
 
 /** The note rules a quiz must meet before the note can be published. */
@@ -103,7 +104,9 @@ export function NoteBuilderPanel({
                     transition={SLIDE}
                   />
                 }
-                className={`fixed z-[1200] flex flex-col overflow-hidden border-(--border) bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.35)] outline-none ${
+                // The Edit lesson page's depth colours: the builder is drawn
+                // outside the page, so it takes them on its own root.
+                className={`lesson-editor-depth fixed z-[1200] flex flex-col overflow-hidden border-(--border) bg-(--main-surface) shadow-[0_20px_48px_rgba(0,0,0,0.35)] outline-none ${
                   isPage
                     ? "inset-y-0 right-0 w-full border-l lg:w-[60vw] lg:min-w-[48rem] lg:rounded-l-[16px]"
                     : "inset-0 m-auto h-[min(90dvh,64rem)] w-[min(72rem,calc(100vw-2rem))] rounded-[16px] border"
