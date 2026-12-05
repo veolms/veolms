@@ -14,19 +14,15 @@ const FALLBACK = (
 /**
  * A lecture's coding practice, loaded only when it is opened: the question
  * editor (CodeMirror, the runner) is never in the course editor's first
- * bundle. On the Edit lesson page the part header shows while it loads.
+ * bundle. The part header shows while it loads.
  */
 export function LessonPracticePanelLazy(props: LessonPracticePanelProps) {
   return (
     <Suspense
       fallback={
-        props.layout === "page" ? (
-          <PartFrame header={props.header}>
-            <div className="px-5 py-5 xl:px-7">{FALLBACK}</div>
-          </PartFrame>
-        ) : (
-          FALLBACK
-        )
+        <PartFrame header={props.header}>
+          <div className="px-5 py-5 xl:px-7">{FALLBACK}</div>
+        </PartFrame>
       }
     >
       <Panel {...props} />

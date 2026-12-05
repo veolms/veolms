@@ -7,16 +7,14 @@ export { OpenPracticeProvider } from "./OpenPracticeContext";
 const NotesEditor = lazy(() => import("./NotesEditor"));
 
 /**
- * A lesson's Notes tab, loaded only when it is opened: the editor
- * (Tiptap and ProseMirror) is never in the course editor's first bundle.
+ * The Edit lesson page's Notes part, loaded only when it is opened: the
+ * editor (Tiptap and ProseMirror) is never in the page's first bundle.
  */
 export function NotesEditorLazy(props: NotesEditorProps) {
   return (
     <Suspense
       fallback={
-        <NotesPageFrame
-          chrome={props.layout === "page" ? props.pageChrome : undefined}
-        >
+        <NotesPageFrame chrome={props.pageChrome}>
           <div
             className="h-64 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)]"
             aria-hidden="true"

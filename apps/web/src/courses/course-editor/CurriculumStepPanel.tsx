@@ -1306,7 +1306,6 @@ export function CurriculumStepPanel({
                                 setExpanded,
                                 isEditorOpen,
                                 setEditorOpen,
-                                setQuizOpen,
                                 lessonEditorRef,
                                 isLessonEditorMounted,
                                 onLessonEditorOpen,
@@ -1334,7 +1333,6 @@ export function CurriculumStepPanel({
                                   } else if (!nextExpanded) {
                                     setExpanded(false);
                                     setEditorOpen(false);
-                                    setQuizOpen(false);
                                   }
                                   if (canToggle) {
                                     navigateToCurriculumFocus(
@@ -1837,9 +1835,6 @@ export function CurriculumStepPanel({
                                                     false,
                                                   );
                                                   setEditorOpen(
-                                                    false,
-                                                  );
-                                                  setQuizOpen(
                                                     false,
                                                   );
                                                 }}
@@ -2403,7 +2398,7 @@ export function CurriculumStepPanel({
                                                             ],
                                                             [
                                                               "draft",
-                                                              "Draft (Hidden)",
+                                                              "Draft",
                                                             ],
                                                           ]}
                                                           disabled={
