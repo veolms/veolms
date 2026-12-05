@@ -336,3 +336,144 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
   });
   await expect(page.getByText(LAB_TITLE)).toHaveCount(0);
 });
+
+/**
+ * One note quiz open in two places: a question left open in the Quiz part,
+ * then the same question changed from the note's "Edit quiz here". Back on
+ * Quiz, the question shows the change, and the copy that stayed open does
+ * not write its old text back over it.
+ */
+test("a quiz question changed from the note is not undone by the copy left open in the Quiz part", async ({
+  page,
+  academy,
+}) => {
+  // The Edit lesson page, the notes editor and the quiz builders are each
+  // built on first use.
+  test.setTimeout(480_000);
+  const course = await academy.createCourse();
+  const lesson = course.lessons[0]!;
+  const QUIZ_TITLE = "Servers in one question";
+  const OLD_PROMPT = "Who answers a request?";
+  const NEW_PROMPT = "Who answers a request first?";
+
+  // A published one-question quiz inside lesson 1's note, in an idea.
+  const madeQuiz = await fetch(`${CONTROL_URL}/note-quizzes`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: QUIZ_TITLE,
+      questions: [
+        {
+          questionType: "single_choice",
+          prompt: OLD_PROMPT,
+          points: 1,
+          options: [
+            { text: "A server", isCorrect: true },
+            { text: "A client", isCorrect: false },
+          ],
+        },
+      ],
+    }),
+  });
+  if (!madeQuiz.ok) throw new Error(`Note quiz: ${await madeQuiz.text()}`);
+  const { quizId } = (await madeQuiz.json()) as { quizId: string };
+  const madeNotes = await fetch(`${CONTROL_URL}/lesson-notes`, {
+    method: "POST",
+    body: JSON.stringify({
+      courseId: course.id,
+      lessonId: lesson.id,
+      doc: {
+        schemaVersion: 1,
+        blocks: [
+          {
+            type: "idea",
+            id: "what-is-a-server",
+            question: [{ type: "text", text: QUESTION }],
+            children: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "It answers requests." }],
+              },
+              { type: "quiz", quizId },
+            ],
+          },
+        ],
+      },
+      publish: true,
+    }),
+  });
+  if (!madeNotes.ok) {
+    throw new Error(`Lesson notes: ${await madeNotes.text()}`);
+  }
+  await academy.signInAsAdmin();
+
+  const crashes: string[] = [];
+  page.on("pageerror", (error) => crashes.push(error.message));
+  const parts = page.getByRole("navigation", { name: "Lesson parts" });
+
+  // ------------------------------- Quiz: open question 1 and leave it open
+  await page.goto(`/courses/${course.id}/edit/lessons/${lesson.id}?part=quiz`);
+  await page
+    .getByRole("button", { name: new RegExp(QUIZ_TITLE, "u") })
+    .first()
+    .click({ timeout: 90_000 });
+  // A first change here starts the quiz's unpublished changes, so both
+  // places then edit the same copy of the question. Starting that copy
+  // folds the question.
+  await page
+    .getByRole("button", { name: OLD_PROMPT })
+    .click({ timeout: 60_000 });
+  await page
+    .getByRole("textbox", { name: "Option 2", exact: true })
+    .fill("A browser");
+  await expect(page.getByText("Unpublished changes")).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: OLD_PROMPT }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Question prompt" }),
+  ).toBeVisible();
+
+  // ----------------------- Notes: change question 1 from "Edit quiz here"
+  await parts.getByRole("button", { name: /^Notes/u }).click();
+  const notes = page.getByRole("textbox", { name: "Lesson notes" });
+  await expect(notes).toBeVisible({ timeout: 90_000 });
+  await notes.getByText(QUESTION).first().click();
+  await page.getByRole("button", { name: "Edit quiz here" }).first().click();
+  const quizPanel = page.getByRole("dialog", { name: "Edit quiz" });
+  await expect(quizPanel).toBeVisible();
+  await quizPanel
+    .getByRole("button", { name: OLD_PROMPT })
+    .click({ timeout: 60_000 });
+  await quizPanel.getByRole("textbox", { name: "Question prompt" }).click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type(NEW_PROMPT);
+  await quizPanel
+    .getByRole("button", { name: "Done editing question" })
+    .click();
+  await expect(quizPanel.getByText(NEW_PROMPT)).toBeVisible();
+  await expect(
+    quizPanel.getByRole("status").filter({ hasText: "Saving…" }),
+  ).toHaveCount(0);
+  await quizPanel.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(quizPanel).toBeHidden();
+
+  // ------------- Quiz again: the change shows, and survives a fold + reload
+  await parts.getByRole("button", { name: /^Quiz/u }).click();
+  const changed = page.getByRole("button", { name: NEW_PROMPT });
+  await expect(changed).toBeVisible({ timeout: 30_000 });
+  // A press on the question: it opens fresh, and sends nothing old.
+  await changed.click();
+  // Whatever the fold sends must reach the server before the reload.
+  await page.waitForLoadState("networkidle");
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: NEW_PROMPT })).toBeVisible({
+    timeout: 90_000,
+  });
+  await expect(page.getByRole("button", { name: OLD_PROMPT })).toHaveCount(0);
+
+  expect(crashes, "The Edit lesson page threw errors nobody caught").toEqual(
+    [],
+  );
+});
