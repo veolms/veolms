@@ -106,6 +106,12 @@ export interface QuizAuthoringProps {
    * settings" panel); none are drawn while it is null.
    */
   settingsContainer?: HTMLElement | null;
+  /**
+   * Whether the right-hand "Quiz settings" column is open (default true).
+   * When false (closed or absent, as in NoteBuilderPanel), status and the
+   * publish button move to the sheet's header instead.
+   */
+  settingsOpen?: boolean;
   /** Where the quiz is used, said in the part look's settings. */
   usedIn?: QuizUsedIn;
   /** The quiz as learners open it ("Preview"); left out when null. */
@@ -134,6 +140,7 @@ export function useQuizAuthoring({
   onLessonDetailsVersion,
   look = "classic",
   settingsContainer = null,
+  settingsOpen = true,
   usedIn,
   previewHref = null,
   onPublished,
@@ -210,6 +217,11 @@ export function useQuizAuthoring({
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(
     null,
   );
+  const editingQuestionIdRef = useRef(editingQuestionId);
+  editingQuestionIdRef.current = editingQuestionId;
+  // Kept stable across ID swaps (temp-q-* -> real id, or published -> cloned
+  // draft id on first edit) so the open question stays mounted with its cursor.
+  const [editingStableKey, setEditingStableKey] = useState<string | null>(null);
   const [explanation, setExplanation] = useState("");
   const [passPercentage, setPassPercentage] = useState(70);
   const [maxAttempts, setMaxAttempts] = useState(1);
@@ -287,9 +299,43 @@ export function useQuizAuthoring({
     if (updateQuestion.error) {
       updateQuestion.reset();
     }
+    const prevQuestions =
+      qc.getQueryData<Quiz>(quizKeys.detail(save.quizId))?.editableVersion
+        ?.questions ?? [];
+    const prevIndex = prevQuestions.findIndex((q) => q.id === save.questionId);
     setQuestionSaveStatus("saving");
     updateQuestion.mutate(save, {
-      onSuccess: () => {
+      onSuccess: (updatedQuiz) => {
+        // When the first edit on a published quiz clones it into a draft,
+        // the server gives every question a new id. Remap the open id to
+        // its clone so the question stays open in edit mode.
+        const nextQuestions = updatedQuiz.editableVersion?.questions ?? [];
+        if (
+          prevIndex >= 0 &&
+          !nextQuestions.some((q) => q.id === save.questionId)
+        ) {
+          const cloned = nextQuestions[prevIndex];
+          if (cloned) {
+            if (editingQuestionIdRef.current === save.questionId) {
+              editingQuestionIdRef.current = cloned.id;
+              setEditingQuestionId(cloned.id);
+            }
+            if (sentQuestionRef.current?.questionId === save.questionId) {
+              sentQuestionRef.current = {
+                questionId: cloned.id,
+                key: sentQuestionRef.current.key,
+              };
+            }
+            const queued = queuedQuestionSavesRef.current.get(save.questionId);
+            if (queued) {
+              queuedQuestionSavesRef.current.delete(save.questionId);
+              queuedQuestionSavesRef.current.set(cloned.id, {
+                ...queued,
+                questionId: cloned.id,
+              });
+            }
+          }
+        }
         if (queuedQuestionSavesRef.current.size > 0) return;
         setQuestionSaveStatus("saved");
         setTimeout(() => {
@@ -790,6 +836,13 @@ export function useQuizAuthoring({
         detailsTimerRef.current = null;
       }
 
+      const prevQuestions =
+        qc.getQueryData<Quiz>(quizKeys.detail(quizId))?.editableVersion
+          ?.questions ?? [];
+      const openId = editingQuestionIdRef.current;
+      const openIndex = openId
+        ? prevQuestions.findIndex((q) => q.id === openId)
+        : -1;
       setDetailsSaveStatus("saving");
       updateQuiz.mutate(
         {
@@ -801,7 +854,27 @@ export function useQuizAuthoring({
           },
         },
         {
-          onSuccess: () => {
+          onSuccess: (updatedQuiz) => {
+            const nextQuestions = updatedQuiz.editableVersion?.questions ?? [];
+            if (
+              openId &&
+              openIndex >= 0 &&
+              !nextQuestions.some((q) => q.id === openId)
+            ) {
+              const cloned = nextQuestions[openIndex];
+              if (cloned) {
+                if (editingQuestionIdRef.current === openId) {
+                  editingQuestionIdRef.current = cloned.id;
+                  setEditingQuestionId(cloned.id);
+                }
+                if (sentQuestionRef.current?.questionId === openId) {
+                  sentQuestionRef.current = {
+                    questionId: cloned.id,
+                    key: sentQuestionRef.current.key,
+                  };
+                }
+              }
+            }
             lastSavedDetailsRef.current = {
               title: t,
               description: d,
@@ -818,7 +891,15 @@ export function useQuizAuthoring({
         },
       );
     },
-    [quizId, editsSettings, quizTitle, description, instructions, updateQuiz],
+    [
+      quizId,
+      editsSettings,
+      quizTitle,
+      description,
+      instructions,
+      updateQuiz,
+      qc,
+    ],
   );
 
   const scheduleAutoSaveDetails = useCallback(
@@ -953,8 +1034,6 @@ export function useQuizAuthoring({
   // outlives the render it was made in (the save after Add question).
   const flushQuestionSaveRef = useRef(flushQuestionSave);
   flushQuestionSaveRef.current = flushQuestionSave;
-  const editingQuestionIdRef = useRef(editingQuestionId);
-  editingQuestionIdRef.current = editingQuestionId;
 
   const scheduleAutoSaveQuestion = useCallback(
     (
@@ -1064,6 +1143,7 @@ export function useQuizAuthoring({
         updateQuestion.reset();
       }
       setEditingQuestionId(question.id);
+      setEditingStableKey(question.id);
       setPrompt(question.prompt);
       setQuestionType(question.questionType);
       setPoints(question.points);
@@ -1119,6 +1199,7 @@ export function useQuizAuthoring({
     if (editingQuestionId === question.id) {
       flushQuestionSave();
       setEditingQuestionId(null);
+      setEditingStableKey(null);
     } else {
       if (editingQuestionId) {
         flushQuestionSave();
@@ -1126,6 +1207,16 @@ export function useQuizAuthoring({
       editQuestion(question);
     }
   };
+
+  const leaveQuestionEdit = () => {
+    if (!editingQuestionId) return;
+    flushQuestionSave();
+    setEditingQuestionId(null);
+    setEditingStableKey(null);
+  };
+
+  const questionStableKey = (id: string) =>
+    id === editingQuestionId && editingStableKey ? editingStableKey : id;
 
   // Hidden (another quiz or part shown): the open question is saved and
   // closed. The same quiz may be edited elsewhere meanwhile; opened again,
@@ -1754,6 +1845,7 @@ export function useQuizAuthoring({
     onLessonDetailsVersion,
     look,
     settingsContainer,
+    settingsOpen,
     usedIn,
     previewHref,
     onPublished,
@@ -1807,6 +1899,9 @@ export function useQuizAuthoring({
     setOptions,
     editingQuestionId,
     setEditingQuestionId,
+    editingStableKey,
+    questionStableKey,
+    leaveQuestionEdit,
     explanation,
     setExplanation,
     passPercentage,

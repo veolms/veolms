@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { QUIZ_TEXT_RESPONSE_MAX_LENGTH } from "@veolms/contracts";
 import { Check } from "@phosphor-icons/react/Check";
 import { FileText } from "@phosphor-icons/react/FileText";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { Trash } from "@phosphor-icons/react/Trash";
+import { Button } from "../../components/Button";
 import { QuizRichTextField } from "../QuizRichTextField";
 import { ImportancePicker } from "../ImportancePicker";
 import { CategoryPicker } from "../QuestionCategory";
@@ -27,11 +29,19 @@ export function QuestionEditor({
   question: EditableQuestion;
   embedded: boolean;
 }) {
+  const [showExplanation, setShowExplanation] = useState(() =>
+    Boolean(authoring.explanation.trim()),
+  );
+  const explanationOpen =
+    !partLook || showExplanation || Boolean(authoring.explanation.trim());
+  const stableQuestionKey = authoring.questionStableKey(question.id);
+  const shuffled = Boolean(authoring.forNote || authoring.shuffleOptions);
+
   return (
     <div
       className={
         partLook
-          ? "space-y-4 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] px-4 pt-4 pb-5 sm:px-5"
+          ? "space-y-4 px-4 pt-3 pb-4"
           : "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] p-3 sm:p-5 space-y-3.5 sm:space-y-4"
       }
     >
@@ -94,7 +104,7 @@ export function QuestionEditor({
             authoring.setPrompt(val);
             authoring.scheduleAutoSaveQuestion(undefined, undefined, val);
           }}
-          documentId={`quiz-${authoring.quizId}-question-${question.id}-${authoring.aiRevision}`}
+          documentId={`quiz-${authoring.quizId}-question-${stableQuestionKey}-${authoring.aiRevision}`}
           placeholder="Write a clear, unambiguous question..."
         />
       </div>
@@ -245,29 +255,31 @@ export function QuestionEditor({
       </div>
 
       {/* Explanation */}
-      <div>
-        <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-          Explanation shown in feedback{" "}
-          <span className="text-(--muted) font-normal">(optional)</span>
-        </span>
-        <QuizRichTextField
-          label="Answer explanation"
-          value={authoring.explanation}
-          onChange={(val) => {
-            authoring.setExplanation(val);
-            authoring.scheduleAutoSaveQuestion(
-              undefined,
-              undefined,
-              undefined,
-              undefined,
-              val,
-            );
-          }}
-          documentId={`quiz-${authoring.quizId}-explanation-${question.id}-${authoring.aiRevision}`}
-          placeholder="Explain why the correct answer is right..."
-          minHeight="min-h-20"
-        />
-      </div>
+      {explanationOpen ? (
+        <div>
+          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
+            Explanation shown in feedback{" "}
+            <span className="text-(--muted) font-normal">(optional)</span>
+          </span>
+          <QuizRichTextField
+            label="Answer explanation"
+            value={authoring.explanation}
+            onChange={(val) => {
+              authoring.setExplanation(val);
+              authoring.scheduleAutoSaveQuestion(
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                val,
+              );
+            }}
+            documentId={`quiz-${authoring.quizId}-explanation-${stableQuestionKey}-${authoring.aiRevision}`}
+            placeholder="Explain why the correct answer is right..."
+            minHeight="min-h-20"
+          />
+        </div>
+      ) : null}
 
       {/* Short Answer (Input Box Question) vs Multiple Choice Options */}
       {authoring.questionType === "short_answer" ? (
@@ -353,124 +365,300 @@ export function QuestionEditor({
           </div>
 
           <div className="space-y-2 sm:space-y-2.5">
-            {authoring.options.map((option, optIndex) => (
-              <div
-                key={option.id ?? optIndex}
-                className="flex items-center gap-1.5 sm:gap-2.5 min-w-0"
-              >
-                <label className="flex items-center cursor-pointer p-0.5 sm:p-1">
-                  <input
-                    type={
-                      authoring.questionType === "multiple_choice"
-                        ? "checkbox"
-                        : "radio"
-                    }
-                    name={`correct-${authoring.quizId}-${question.id}`}
-                    checked={option.isCorrect}
-                    onChange={(event) =>
-                      authoring.setCorrect(optIndex, event.target.checked)
-                    }
-                    aria-label={`Mark option ${optIndex + 1} as correct`}
-                    className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
-                  />
-                </label>
-                <div className="flex flex-1 min-w-0 flex-col gap-1">
-                  <input
-                    value={option.text}
-                    onChange={(event) => {
-                      const nextOpts = authoring.options.map(
-                        (item, itemIndex) =>
-                          itemIndex === optIndex
-                            ? {
-                                ...item,
-                                text: event.target.value,
-                              }
-                            : item,
-                      );
-                      authoring.setOptions(nextOpts);
-                      authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
-                    }}
-                    onBlur={() => authoring.flushQuestionSave()}
-                    className={`${inputClass} w-full min-w-0 !h-9 sm:!h-10`}
-                    aria-label={`Option ${optIndex + 1}`}
-                    placeholder={`Option ${optIndex + 1}`}
-                  />
-                  <input
-                    value={option.feedback}
-                    maxLength={300}
-                    onChange={(event) => {
-                      const nextOpts = authoring.options.map(
-                        (item, itemIndex) =>
-                          itemIndex === optIndex
-                            ? {
-                                ...item,
-                                feedback: event.target.value,
-                              }
-                            : item,
-                      );
-                      authoring.setOptions(nextOpts);
-                      authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
-                    }}
-                    onBlur={() => authoring.flushQuestionSave()}
-                    className={`${inputClass} w-full min-w-0 !h-8 text-xs`}
-                    aria-label={`Why option ${optIndex + 1} is wrong / right`}
-                    placeholder="Why this is wrong / right"
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={
-                    authoring.options.length <= 2 ||
-                    authoring.questionType === "true_false"
-                  }
-                  onClick={() => {
-                    const nextOpts = authoring.options.filter(
-                      (_, itemIndex) => itemIndex !== optIndex,
-                    );
-                    authoring.setOptions(nextOpts);
-                    authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
-                  }}
-                  title={`Remove option ${optIndex + 1}`}
-                  aria-label={`Remove option ${optIndex + 1}`}
-                  className="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-lg text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            {authoring.options.map((option, optIndex) =>
+              partLook ? (
+                <div
+                  key={option.id ?? optIndex}
+                  className={`flex min-w-0 items-stretch overflow-hidden rounded-lg border transition-colors motion-reduce:transition-none ${
+                    option.isCorrect
+                      ? "border-[color-mix(in_srgb,var(--status-live)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-live)_10%,transparent)]"
+                      : "border-(--le-field-line) bg-(--track)"
+                  }`}
                 >
-                  <Trash size={15} />
-                </button>
-              </div>
-            ))}
+                  <label
+                    title={`Mark option ${optIndex + 1} as correct`}
+                    className={`relative flex w-10 shrink-0 cursor-pointer items-center justify-center self-stretch border-r transition-colors motion-reduce:transition-none hover:bg-(--hover) ${
+                      option.isCorrect
+                        ? "border-[color-mix(in_srgb,var(--status-live)_35%,transparent)]"
+                        : "border-(--le-field-line)"
+                    }`}
+                  >
+                    <input
+                      type={
+                        authoring.questionType === "multiple_choice"
+                          ? "checkbox"
+                          : "radio"
+                      }
+                      name={`correct-${authoring.quizId}-${question.id}`}
+                      checked={option.isCorrect}
+                      onChange={(event) =>
+                        authoring.setCorrect(optIndex, event.target.checked)
+                      }
+                      aria-label={`Mark option ${optIndex + 1} as correct`}
+                      className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`inline-grid h-4.5 w-4.5 place-items-center peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--accent) ${
+                        authoring.questionType === "multiple_choice"
+                          ? "rounded-[5px]"
+                          : "rounded-full"
+                      } ${
+                        option.isCorrect
+                          ? "bg-(--status-live) text-(--part-glyph)"
+                          : "border-[1.5px] border-(--le-field-line-hover) bg-transparent"
+                      }`}
+                    >
+                      {option.isCorrect ? (
+                        <Check size={11} weight="bold" />
+                      ) : null}
+                    </span>
+                  </label>
+                  <div className="flex min-w-0 flex-1 flex-col gap-1 px-2.5 py-2">
+                    <input
+                      value={option.text}
+                      onChange={(event) => {
+                        const nextOpts = authoring.options.map(
+                          (item, itemIndex) =>
+                            itemIndex === optIndex
+                              ? {
+                                  ...item,
+                                  text: event.target.value,
+                                }
+                              : item,
+                        );
+                        authoring.setOptions(nextOpts);
+                        authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
+                      }}
+                      onBlur={() => authoring.flushQuestionSave()}
+                      className="w-full min-w-0 rounded-md bg-transparent px-1.5 py-0.5 text-sm font-medium text-(--text) outline-none placeholder:text-(--muted) focus:bg-(--track) focus:ring-1 focus:ring-(--accent)"
+                      aria-label={`Option ${optIndex + 1}`}
+                      placeholder={`Option ${optIndex + 1}`}
+                    />
+                    <input
+                      value={option.feedback}
+                      maxLength={300}
+                      onChange={(event) => {
+                        const nextOpts = authoring.options.map(
+                          (item, itemIndex) =>
+                            itemIndex === optIndex
+                              ? {
+                                  ...item,
+                                  feedback: event.target.value,
+                                }
+                              : item,
+                        );
+                        authoring.setOptions(nextOpts);
+                        authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
+                      }}
+                      onBlur={() => authoring.flushQuestionSave()}
+                      className="w-full min-w-0 rounded-md bg-transparent px-1.5 py-0.5 text-xs text-(--le-text-3) outline-none placeholder:text-(--le-text-4) focus:bg-(--track) focus:ring-1 focus:ring-(--accent)"
+                      aria-label={`Why option ${optIndex + 1} is wrong / right`}
+                      placeholder="Why this is wrong / right"
+                    />
+                  </div>
+                  <div className="flex shrink-0 items-center pr-1.5">
+                    <button
+                      type="button"
+                      disabled={
+                        authoring.options.length <= 2 ||
+                        authoring.questionType === "true_false"
+                      }
+                      onClick={() => {
+                        const nextOpts = authoring.options.filter(
+                          (_, itemIndex) => itemIndex !== optIndex,
+                        );
+                        authoring.setOptions(nextOpts);
+                        authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
+                      }}
+                      title={`Remove option ${optIndex + 1}`}
+                      aria-label={`Remove option ${optIndex + 1}`}
+                      className="flex h-8.5 w-8.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--danger) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-30"
+                    >
+                      <Trash size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  key={option.id ?? optIndex}
+                  className="flex items-center gap-1.5 sm:gap-2.5 min-w-0"
+                >
+                  <label className="flex items-center cursor-pointer p-0.5 sm:p-1">
+                    <input
+                      type={
+                        authoring.questionType === "multiple_choice"
+                          ? "checkbox"
+                          : "radio"
+                      }
+                      name={`correct-${authoring.quizId}-${question.id}`}
+                      checked={option.isCorrect}
+                      onChange={(event) =>
+                        authoring.setCorrect(optIndex, event.target.checked)
+                      }
+                      aria-label={`Mark option ${optIndex + 1} as correct`}
+                      className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
+                    />
+                  </label>
+                  <div className="flex flex-1 min-w-0 flex-col gap-1">
+                    <input
+                      value={option.text}
+                      onChange={(event) => {
+                        const nextOpts = authoring.options.map(
+                          (item, itemIndex) =>
+                            itemIndex === optIndex
+                              ? {
+                                  ...item,
+                                  text: event.target.value,
+                                }
+                              : item,
+                        );
+                        authoring.setOptions(nextOpts);
+                        authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
+                      }}
+                      onBlur={() => authoring.flushQuestionSave()}
+                      className={`${inputClass} w-full min-w-0 !h-9 sm:!h-10`}
+                      aria-label={`Option ${optIndex + 1}`}
+                      placeholder={`Option ${optIndex + 1}`}
+                    />
+                    <input
+                      value={option.feedback}
+                      maxLength={300}
+                      onChange={(event) => {
+                        const nextOpts = authoring.options.map(
+                          (item, itemIndex) =>
+                            itemIndex === optIndex
+                              ? {
+                                  ...item,
+                                  feedback: event.target.value,
+                                }
+                              : item,
+                        );
+                        authoring.setOptions(nextOpts);
+                        authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
+                      }}
+                      onBlur={() => authoring.flushQuestionSave()}
+                      className={`${inputClass} w-full min-w-0 !h-8 text-xs`}
+                      aria-label={`Why option ${optIndex + 1} is wrong / right`}
+                      placeholder="Why this is wrong / right"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      authoring.options.length <= 2 ||
+                      authoring.questionType === "true_false"
+                    }
+                    onClick={() => {
+                      const nextOpts = authoring.options.filter(
+                        (_, itemIndex) => itemIndex !== optIndex,
+                      );
+                      authoring.setOptions(nextOpts);
+                      authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
+                    }}
+                    title={`Remove option ${optIndex + 1}`}
+                    aria-label={`Remove option ${optIndex + 1}`}
+                    className="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-lg text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    <Trash size={15} />
+                  </button>
+                </div>
+              ),
+            )}
           </div>
+          {partLook ? (
+            <p className="m-0 mt-2.5 text-xs text-(--le-text-3)">
+              {shuffled
+                ? "Click an option to make it the right answer. Order does not matter: learners see the options shuffled."
+                : "Click an option to make it the right answer. Learners see the options in this order."}
+            </p>
+          ) : null}
         </div>
       )}
 
       {/* Footer / Done editing / Auto-save indicator */}
-      <div className="pt-2 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              authoring.flushQuestionSave();
-              authoring.setEditingQuestionId(null);
-            }}
-            className="inline-flex items-center gap-1.5 h-8 sm:h-8.5 px-3 sm:px-3.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_32%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] text-xs font-semibold text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))] hover:border-(--accent) transition-all duration-150 cursor-pointer"
-            title="Finish editing and collapse this question"
-            aria-label="Done editing question"
-          >
-            <Check size={14} weight="bold" />
-            <span>Done Editing</span>
-          </button>
+      {partLook ? (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {!explanationOpen ? (
+              <Button
+                variant="quiet"
+                elevation="flat"
+                onClick={() => setShowExplanation(true)}
+                className="h-8.5! px-3! text-xs!"
+              >
+                Add explanation
+              </Button>
+            ) : null}
+            {authoring.editingProblem ? (
+              <p
+                role="status"
+                className={`text-xs font-semibold ${CAUTION_TEXT}`}
+              >
+                {authoring.quizId ? "Not saved yet" : "Not finished"}:{" "}
+                {authoring.editingProblem}.
+              </p>
+            ) : (
+              <AutoSaveIndicator status={authoring.questionSaveStatus} />
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="dangerOutline"
+              elevation="flat"
+              disabled={authoring.deleteQuestion.isPending}
+              onClick={() => authoring.removeQuestion(question)}
+              className="h-8.5! gap-1.5! px-3! text-xs!"
+            >
+              <Trash size={14} weight="bold" aria-hidden="true" />
+              Delete
+            </Button>
+            <Button
+              variant="helper"
+              elevation="flat"
+              aria-label="Done editing question"
+              title="Finish editing and collapse this question"
+              onClick={authoring.leaveQuestionEdit}
+              className="h-8.5! gap-1.5! px-3.5! text-xs!"
+            >
+              <Check size={14} weight="bold" aria-hidden="true" />
+              Done
+            </Button>
+          </div>
         </div>
-        {/* An unfinished question is not saved. Saying
-                              so here beats a save indicator that stays
-                              silent while nothing is being saved. */}
-        {authoring.editingProblem ? (
-          <p role="status" className={`text-xs font-semibold ${CAUTION_TEXT}`}>
-            {authoring.quizId ? "Not saved yet" : "Not finished"}:{" "}
-            {authoring.editingProblem}.
-          </p>
-        ) : (
-          <AutoSaveIndicator status={authoring.questionSaveStatus} />
-        )}
-      </div>
+      ) : (
+        <div className="pt-2 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                authoring.flushQuestionSave();
+                authoring.setEditingQuestionId(null);
+              }}
+              className="inline-flex items-center gap-1.5 h-8 sm:h-8.5 px-3 sm:px-3.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_32%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] text-xs font-semibold text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))] hover:border-(--accent) transition-all duration-150 cursor-pointer"
+              title="Finish editing and collapse this question"
+              aria-label="Done editing question"
+            >
+              <Check size={14} weight="bold" />
+              <span>Done Editing</span>
+            </button>
+          </div>
+          {/* An unfinished question is not saved. Saying
+                                so here beats a save indicator that stays
+                                silent while nothing is being saved. */}
+          {authoring.editingProblem ? (
+            <p
+              role="status"
+              className={`text-xs font-semibold ${CAUTION_TEXT}`}
+            >
+              {authoring.quizId ? "Not saved yet" : "Not finished"}:{" "}
+              {authoring.editingProblem}.
+            </p>
+          ) : (
+            <AutoSaveIndicator status={authoring.questionSaveStatus} />
+          )}
+        </div>
+      )}
     </div>
   );
 }

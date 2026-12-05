@@ -418,7 +418,7 @@ test("a quiz question changed from the note is not undone by the copy left open 
     .click({ timeout: 90_000 });
   // A first change here starts the quiz's unpublished changes, so both
   // places then edit the same copy of the question. Starting that copy
-  // folds the question.
+  // keeps the question in edit mode.
   await page
     .getByRole("button", { name: OLD_PROMPT })
     .click({ timeout: 60_000 });
@@ -429,7 +429,6 @@ test("a quiz question changed from the note is not undone by the copy left open 
     timeout: 30_000,
   });
   await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: OLD_PROMPT }).click();
   await expect(
     page.getByRole("textbox", { name: "Question prompt" }),
   ).toBeVisible();
@@ -472,6 +471,100 @@ test("a quiz question changed from the note is not undone by the copy left open 
     timeout: 90_000,
   });
   await expect(page.getByRole("button", { name: OLD_PROMPT })).toHaveCount(0);
+
+  expect(crashes, "The Edit lesson page threw errors nobody caught").toEqual(
+    [],
+  );
+});
+
+test("staff change a quiz's right answer on the Quiz part, and a learner who picks it is told it is right", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(480_000);
+  const course = await academy.createCourse();
+  const lesson = course.lessons[0]!;
+  const QUIZ_TITLE = "Answers check";
+  const PROMPT = "Which port answers HTTP by default?";
+  const OPTION_1 = "Port 22";
+  const OPTION_2 = "Port 80";
+
+  const madeQuiz = await fetch(`${CONTROL_URL}/note-quizzes`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: QUIZ_TITLE,
+      questions: [
+        {
+          questionType: "single_choice",
+          prompt: PROMPT,
+          points: 1,
+          options: [
+            { text: OPTION_1, isCorrect: true },
+            { text: OPTION_2, isCorrect: false },
+          ],
+        },
+      ],
+    }),
+  });
+  if (!madeQuiz.ok) throw new Error(`Note quiz: ${await madeQuiz.text()}`);
+  const { quizId } = (await madeQuiz.json()) as { quizId: string };
+  const madeNotes = await fetch(`${CONTROL_URL}/lesson-notes`, {
+    method: "POST",
+    body: JSON.stringify({
+      courseId: course.id,
+      lessonId: lesson.id,
+      doc: {
+        schemaVersion: 1,
+        blocks: [
+          {
+            type: "idea",
+            id: "http-port",
+            question: [{ type: "text", text: "What port does HTTP use?" }],
+            children: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Servers listen on a port." }],
+              },
+              { type: "quiz", quizId },
+            ],
+          },
+        ],
+      },
+      publish: true,
+    }),
+  });
+  if (!madeNotes.ok) {
+    throw new Error(`Lesson notes: ${await madeNotes.text()}`);
+  }
+
+  await academy.signInAsAdmin();
+  const crashes: string[] = [];
+  page.on("pageerror", (error) => crashes.push(error.message));
+
+  await page.goto(`/courses/${course.id}/edit/lessons/${lesson.id}?part=quiz`);
+  await page.getByRole("button", { name: PROMPT }).click({ timeout: 90_000 });
+  await page.getByRole("radio", { name: "Mark option 2 as correct" }).click();
+  await page.getByRole("button", { name: "Done editing question" }).click();
+  await page.getByRole("button", { name: "Publish changes" }).click();
+  await expect(page.getByText("Unpublished changes")).toHaveCount(0, {
+    timeout: 30_000,
+  });
+
+  const learner = await academy.signedInLearner("quizanswer");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 1);
+  await lessonInList(page, 1).hover();
+  await page
+    .getByRole("button", { name: "More for Lesson 1", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Notes" }).click();
+  await expect(page).toHaveURL(/view=notes/u);
+
+  const quiz = page.getByRole("region", { name: `Quiz: ${QUIZ_TITLE}` });
+  await expect(quiz).toBeVisible({ timeout: 60_000 });
+  await quiz.getByText(OPTION_2, { exact: true }).click();
+  await quiz.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(quiz.getByRole("status")).toContainText("Right");
 
   expect(crashes, "The Edit lesson page threw errors nobody caught").toEqual(
     [],

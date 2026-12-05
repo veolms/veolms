@@ -1,12 +1,5 @@
 import { lazy, Suspense, useId, useRef, useState } from "react";
-import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
-import { InnerList } from "../../../components/lesson-editor/InnerList";
-import {
-  InnerListItem,
-  InnerListReopenButton,
-  STRIP_HIDDEN,
-} from "../../../components/lesson-editor/InnerListItem";
 import { PartFrame } from "../../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../../components/lesson-editor/PartHeader";
 import { PART_PURPOSES } from "../../../components/lesson-editor/partIdentity";
@@ -14,10 +7,10 @@ import { SidePanel } from "../../../components/lesson-editor/SidePanel";
 import {
   LESSON_EDIT_STORAGE,
   useStoredLayoutState,
-  type ListState,
   type PanelState,
 } from "../../../components/lesson-editor/useStoredLayoutState";
 import { getCoursePlayerPath } from "../../../learning/coursePlayerNavigation";
+import { QuizSwitcher } from "../../../quizzes/part/QuizSwitcher";
 import { useRefreshNoteLinks } from "../../../services/lesson-notes";
 import { useLessonQuizzes, type LessonQuizItem } from "../useLessonQuizzes";
 
@@ -28,7 +21,6 @@ const QuizAuthoringPanel = lazy(() =>
   })),
 );
 
-const LIST_STATES: readonly ListState[] = ["open", "strip", "closed"];
 const PANEL_STATES: readonly PanelState[] = ["open", "closed"];
 
 /** Narrower window than this, "Quiz settings" starts closed. */
@@ -36,9 +28,6 @@ const SETTINGS_ROOM_PX = 1200;
 
 /** The lesson's own quiz, also while it is being made (it has no id yet). */
 const LESSON_QUIZ = "lesson";
-
-const NO_NEW_QUIZ =
-  "This lesson has its quiz. Make more quizzes from a note's Check yourself.";
 
 const FALLBACK = (
   <div className="px-5 py-6 xl:px-7">
@@ -56,10 +45,10 @@ const keyOf = (item: LessonQuizItem) =>
   item.usedIn === "lesson" ? LESSON_QUIZ : item.quizId;
 
 /**
- * The Edit lesson page's Quiz part: the lesson's quizzes in a list (its own
- * quiz, then the quizzes its notes use), the chosen one in the part look,
- * and its "Quiz settings" panel. A quiz opened once stays mounted (hidden),
- * so switching quizzes never drops an edit.
+ * The Edit lesson page's Quiz part: a switcher above the reading sheet
+ * (the lesson's quiz first, then the quizzes its notes use), the chosen
+ * one in the part look, and its "Quiz settings" panel. A quiz opened once
+ * stays mounted (hidden), so switching quizzes never drops an edit.
  */
 export function LessonQuizPart({
   courseId,
@@ -86,11 +75,6 @@ export function LessonQuizPart({
   );
   const refreshNoteLinks = useRefreshNoteLinks(courseId, lessonId);
 
-  const [list, setList] = useStoredLayoutState(
-    LESSON_EDIT_STORAGE.list("quiz"),
-    LIST_STATES,
-    "open",
-  );
   // "Quiz settings": remembered, but closed when the page opens narrow
   // (until it is toggled). One instance: the first-load rule is its own.
   const [narrow] = useState(
@@ -104,9 +88,6 @@ export function LessonQuizPart({
   );
   const panelId = useId();
   const panelOpen = panel === "open";
-
-  // The inner list's id, for the "Quiz list" button that opens it again.
-  const listId = useId();
 
   const keys = items.map(keyOf);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -160,9 +141,37 @@ export function LessonQuizPart({
 
   const lessonItem = items.find((item) => item.usedIn === "lesson");
   const published = items.filter((item) => item.status === "published").length;
-  // The lesson's quiz being made: a row of its own until it is attached,
-  // also while another quiz is chosen.
+  // The lesson's quiz being made: a row in the switcher until attached.
   const making = opened.includes(LESSON_QUIZ) && !hasLessonQuiz;
+
+  const switcherItems = [
+    ...(making
+      ? [
+          {
+            id: LESSON_QUIZ,
+            title: "New quiz",
+            status: { tone: "draft" as const, label: "Draft" },
+            line: "No questions",
+          },
+        ]
+      : []),
+    ...items.map((item) => ({
+      id: keyOf(item),
+      title: item.title,
+      status:
+        item.status === "published"
+          ? { tone: "live" as const, label: "Published" }
+          : { tone: "draft" as const, label: "Draft" },
+      line:
+        item.questionCount === null
+          ? item.usedIn === "note"
+            ? "In a note"
+            : "In this lesson"
+          : item.questionCount === 0
+            ? "No questions"
+            : count(item.questionCount, "question", "questions"),
+    })),
+  ];
 
   const header = (
     <div ref={headerRef} className="contents">
@@ -178,16 +187,6 @@ export function LessonQuizPart({
             </>
           ) : null
         }
-        actions={
-          list === "closed" ? (
-            <InnerListReopenButton
-              listId={listId}
-              onOpen={() => setList("open")}
-            >
-              Quiz list
-            </InnerListReopenButton>
-          ) : null
-        }
         panelToggle={{
           panelId,
           open: panelOpen,
@@ -197,78 +196,6 @@ export function LessonQuizPart({
         }}
       />
     </div>
-  );
-
-  const newQuizLineId = useId();
-  const newQuiz = (
-    <div className="grid gap-1.5">
-      <button
-        type="button"
-        aria-label="New quiz"
-        aria-describedby={hasLessonQuiz ? newQuizLineId : undefined}
-        title={hasLessonQuiz ? NO_NEW_QUIZ : "New quiz"}
-        disabled={hasLessonQuiz}
-        onClick={() => select(LESSON_QUIZ)}
-        className="inline-flex h-9 w-full shrink-0 cursor-pointer items-center gap-2.25 overflow-hidden rounded-lg bg-(--surface-strong) pl-2.25 text-sm font-semibold whitespace-nowrap text-(--text) transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-55 [:where([data-list-state=strip])_&]:w-9"
-      >
-        <Plus size={18} weight="bold" aria-hidden="true" className="shrink-0" />
-        <span className={STRIP_HIDDEN}>New quiz</span>
-      </button>
-      {hasLessonQuiz ? (
-        <p
-          id={newQuizLineId}
-          className={`m-0 text-xs leading-snug text-(--muted) ${STRIP_HIDDEN}`}
-        >
-          {NO_NEW_QUIZ}
-        </p>
-      ) : null}
-    </div>
-  );
-
-  const listNode = (
-    <InnerList
-      id={listId}
-      title="Quizzes in this lesson"
-      state={list}
-      onStateChange={setList}
-      newAction={newQuiz}
-    >
-      <div className="grid gap-1">
-        {making ? (
-          <InnerListItem
-            number={1}
-            title="New quiz"
-            line="No questions"
-            status={{ tone: "draft", label: "Draft" }}
-            selected={active === LESSON_QUIZ}
-            onSelect={() => select(LESSON_QUIZ)}
-          />
-        ) : null}
-        {items.map((item, index) => (
-          <InnerListItem
-            key={keyOf(item)}
-            number={index + (making ? 2 : 1)}
-            title={item.title}
-            line={
-              item.questionCount === null
-                ? item.usedIn === "note"
-                  ? "In a note"
-                  : "In this lesson"
-                : item.questionCount === 0
-                  ? "No questions"
-                  : count(item.questionCount, "question", "questions")
-            }
-            status={
-              item.status === "published"
-                ? { tone: "live", label: "Published" }
-                : { tone: "draft", label: "Draft" }
-            }
-            selected={keyOf(item) === active}
-            onSelect={() => select(keyOf(item))}
-          />
-        ))}
-      </div>
-    </InnerList>
   );
 
   const lessonPreview = getCoursePlayerPath(courseSlug, lessonNumber, {
@@ -281,7 +208,6 @@ export function LessonQuizPart({
   return (
     <PartFrame
       header={header}
-      list={{ state: list, node: listNode }}
       panel={{
         open: panelOpen,
         width: 320,
@@ -308,6 +234,17 @@ export function LessonQuizPart({
         ),
       }}
     >
+      {!isLoading ? (
+        <div className="max-w-230 px-5 pt-4.5 xl:px-7">
+          <QuizSwitcher
+            quizzes={switcherItems}
+            currentId={active}
+            onSelect={select}
+            onNew={() => select(LESSON_QUIZ)}
+            canCreate={!hasLessonQuiz}
+          />
+        </div>
+      ) : null}
       {isLoading && !active ? FALLBACK : null}
       {!isLoading && !active ? (
         <div className="px-5 py-6 xl:px-7">
@@ -333,6 +270,7 @@ export function LessonQuizPart({
                 lessonTitle={lessonTitle}
                 lessonPreviewElsewhere="Free preview is set in the Content part, and saved with Save lesson."
                 settingsContainer={hosts[key] ?? null}
+                settingsOpen={panelOpen}
                 usedIn={{ kind: "lesson" }}
                 previewHref={lessonItem ? lessonPreview : null}
               />
@@ -343,6 +281,7 @@ export function LessonQuizPart({
                 initialQuizId={key}
                 forNote
                 settingsContainer={hosts[key] ?? null}
+                settingsOpen={panelOpen}
                 usedIn={{ kind: "note", onOpenNote: onOpenNotes }}
                 onPublished={refreshNoteLinks}
                 previewHref={notePreview}

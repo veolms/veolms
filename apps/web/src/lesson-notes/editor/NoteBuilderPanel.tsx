@@ -150,13 +150,16 @@ export function NoteBuilderPanel({
                           forNote
                           onQuizDeleted={onDone}
                           settingsContainer={quizSettings}
+                          settingsOpen={false}
                           previewHref={null}
                         />
                       </Suspense>
                     </div>
                     <aside
                       aria-labelledby={settingsTitleId}
-                      className="shrink-0 border-t border-(--border) bg-(--canvas) lg:w-80 lg:overflow-y-auto lg:overscroll-contain lg:border-t-0 lg:border-l"
+                      className={`shrink-0 border-t border-(--border) bg-(--canvas) lg:w-80 lg:overflow-y-auto lg:overscroll-contain lg:border-t-0 lg:border-l ${
+                        inLessonEditor ? "lesson-editor-chrome" : ""
+                      }`}
                     >
                       <h2
                         id={settingsTitleId}

@@ -1,18 +1,22 @@
 import type { ReactNode } from "react";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
+import { buttonClassName } from "../../components/Button";
 import { StatusWord } from "../../components/lesson-editor/chips";
 
 const count = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
-/** "Preview": a plain secondary action beside the primary one. */
-const PREVIEW_LINK =
-  "inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-(--surface-strong) px-4 text-sm font-semibold text-(--text-secondary) no-underline transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
+/** "Preview": a helper action beside Publish when shown in the header. */
+const PREVIEW_LINK = buttonClassName({
+  variant: "helper",
+  elevation: "flat",
+  className: "h-9! gap-1.5! px-3.5! text-[0.8125rem]!",
+});
 
 /**
  * The top of a quiz in the part look: its title (edited in place), its
- * status, how many questions and points it has, "Unpublished changes" while
- * a draft waits, then Preview and the one primary action.
+ * counts and "Quiz details" toggle, and — when the right-hand settings
+ * column is closed or absent — its status, Preview and primary action.
  */
 export function QuizPartHeader({
   title,
@@ -26,6 +30,8 @@ export function QuizPartHeader({
   unpublishedChanges,
   saveStatus,
   previewHref,
+  detailsToggle,
+  showPublishControls = true,
   secondaryAction,
   primaryAction,
 }: {
@@ -42,11 +48,15 @@ export function QuizPartHeader({
   saveStatus?: ReactNode;
   /** The quiz as learners open it; left out when null. */
   previewHref: string | null;
+  /** Toggle at the top of the sheet for Description & Instructions. */
+  detailsToggle?: ReactNode;
+  /** True when the right column is closed/absent, so status & Publish live here. */
+  showPublishControls?: boolean;
   secondaryAction?: ReactNode;
   primaryAction: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start gap-4 px-5 pt-5.5 pb-4.5 xl:flex-nowrap xl:px-7">
+    <div className="flex flex-wrap items-start gap-3 px-5 pt-4.5 pb-3.5 xl:flex-nowrap xl:px-7">
       <div className="min-w-0 flex-1">
         <input
           value={title}
@@ -62,36 +72,43 @@ export function QuizPartHeader({
               event.currentTarget.blur();
             }
           }}
-          className="-mx-2 -mt-0.5 block w-[calc(100%+1rem)] max-w-180 truncate rounded-lg border-0 bg-transparent px-2 py-0.5 text-[1.375rem] leading-snug font-bold text-(--text) outline-none placeholder:text-(--muted) read-only:cursor-default enabled:hover:bg-(--track) focus-visible:bg-(--track) focus-visible:outline-2 focus-visible:outline-(--accent)"
+          className="-mx-2 -mt-0.5 block w-[calc(100%+1rem)] max-w-180 truncate rounded-lg border-0 bg-transparent px-2 py-0.5 text-[1.1875rem] leading-snug font-bold text-(--text) outline-none placeholder:text-(--muted) read-only:cursor-default enabled:hover:bg-(--track) focus-visible:bg-(--track) focus-visible:outline-2 focus-visible:outline-(--accent)"
         />
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] text-(--muted)">
-          {published ? (
-            <StatusWord tone="live">Published</StatusWord>
-          ) : (
-            <StatusWord tone="draft">Draft</StatusWord>
-          )}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[0.8125rem] text-(--le-text-4)">
+          {showPublishControls ? (
+            published ? (
+              <StatusWord tone="live">Published</StatusWord>
+            ) : (
+              <StatusWord tone="draft">Draft</StatusWord>
+            )
+          ) : null}
           <span>{count(questionCount, "question", "questions")}</span>
           <span>{count(points, "point", "points")}</span>
-          {unpublishedChanges ? (
+          {showPublishControls && unpublishedChanges ? (
             <StatusWord tone="changes">Unpublished changes</StatusWord>
           ) : null}
           {saveStatus}
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2 pt-0.5">
-        {previewHref ? (
-          <a
-            href={previewHref}
-            target="_blank"
-            rel="noreferrer"
-            className={PREVIEW_LINK}
-          >
-            <Eye size={16} weight="bold" aria-hidden="true" />
-            Preview
-          </a>
+        {detailsToggle}
+        {showPublishControls ? (
+          <>
+            {previewHref ? (
+              <a
+                href={previewHref}
+                target="_blank"
+                rel="noreferrer"
+                className={PREVIEW_LINK}
+              >
+                <Eye size={15} weight="bold" aria-hidden="true" />
+                Preview
+              </a>
+            ) : null}
+            {secondaryAction}
+            {primaryAction}
+          </>
         ) : null}
-        {secondaryAction}
-        {primaryAction}
       </div>
     </div>
   );

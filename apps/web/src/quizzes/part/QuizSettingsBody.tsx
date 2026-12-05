@@ -32,11 +32,12 @@ function Section({
 }
 
 /**
- * "Quiz settings", the part look's panel: visibility, free preview, the
- * lesson quiz's delivery rules, and where the quiz is used. Each part is
- * left out when null.
+ * "Quiz settings", the part look's panel: four headed blocks in order:
+ * Where it stands (when the column is open), Who sees it, How it runs,
+ * and Where it is used. Each block is left out when null.
  */
 export function QuizSettingsBody({
+  whereItStands,
   visibility,
   freePreview,
   rules,
@@ -44,6 +45,8 @@ export function QuizSettingsBody({
   usedIn,
   actions,
 }: {
+  /** Status, Preview and Publish changes while the right column is open. */
+  whereItStands?: ReactNode;
   /** The "Quiz visibility" select. */
   visibility: ReactNode;
   freePreview: ReactNode;
@@ -57,12 +60,22 @@ export function QuizSettingsBody({
 }) {
   return (
     <div className="flex flex-col pb-4">
-      {visibility ? <Section title="Visibility">{visibility}</Section> : null}
-      {freePreview ? (
-        <Section title="Free preview">{freePreview}</Section>
+      {whereItStands ? (
+        <Section title="Where it stands">{whereItStands}</Section>
+      ) : null}
+      {visibility || freePreview ? (
+        <Section title="Who sees it">
+          <div className="grid gap-3">
+            {visibility}
+            {freePreview}
+            <p className="m-0 text-xs text-(--muted)">
+              Learners see the quiz only while it is published.
+            </p>
+          </div>
+        </Section>
       ) : null}
       {rules ? (
-        <Section title="Delivery" aside={rulesStatus}>
+        <Section title="How it runs" aside={rulesStatus}>
           {rules}
         </Section>
       ) : null}

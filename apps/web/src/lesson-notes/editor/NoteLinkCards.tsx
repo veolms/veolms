@@ -16,6 +16,7 @@ import {
   useNoteLinkContext,
   type NoteLinkContextValue,
 } from "./NoteLinkContext";
+import { useNoteBuilder } from "./NoteBuilderContext";
 import { useOpenPractice } from "./OpenPracticeContext";
 import { NOTE_LAB_KIND_WORDS, noteLinkProblemReason } from "./noteLinkProblems";
 
@@ -175,6 +176,7 @@ function QuizCardBody({
   ordinal: number;
 }) {
   const onPage = useInLessonEditorDepth();
+  const builder = useNoteBuilder();
   const entry = entryFor(
     context?.links?.quizzes,
     (item) => item.quizId,
@@ -209,17 +211,30 @@ function QuizCardBody({
       }
       actions={
         entry.canOpenInBuilder ? (
-          <a
-            href={`/quizzes/${quizId}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={onPage ? PAGE_ACTION_CLASS : ACTION_CLASS}
-          >
-            {onPage ? (
-              <PencilSimple size={16} weight="bold" aria-hidden="true" />
-            ) : null}
-            Edit quiz
-          </a>
+          builder ? (
+            <button
+              type="button"
+              onClick={() => builder.open({ kind: "quiz", quizId })}
+              className={`${onPage ? PAGE_ACTION_CLASS : ACTION_CLASS} cursor-pointer`}
+            >
+              {onPage ? (
+                <PencilSimple size={16} weight="bold" aria-hidden="true" />
+              ) : null}
+              Edit quiz
+            </button>
+          ) : (
+            <a
+              href={`/quizzes/${quizId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={onPage ? PAGE_ACTION_CLASS : ACTION_CLASS}
+            >
+              {onPage ? (
+                <PencilSimple size={16} weight="bold" aria-hidden="true" />
+              ) : null}
+              Edit quiz
+            </a>
+          )
         ) : null
       }
     >

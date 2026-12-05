@@ -8,6 +8,8 @@ interface StateButtonProps {
   resting: boolean;
   /** The action is running: disabled, with `busyLabel`. */
   busy?: boolean;
+  /** Held back while active (e.g. a new quiz has no questions yet). */
+  disabled?: boolean;
   activeLabel: string;
   restingLabel: string;
   busyLabel?: string;
@@ -37,6 +39,7 @@ interface StateButtonProps {
 export function StateButton({
   resting,
   busy = false,
+  disabled = false,
   activeLabel,
   restingLabel,
   busyLabel,
@@ -70,7 +73,7 @@ export function StateButton({
         className={className}
         variant={resting ? "resting" : activeVariant}
         elevation="flat"
-        disabled={resting || busy}
+        disabled={resting || busy || disabled}
         aria-label={name}
         onClick={onClick}
       >

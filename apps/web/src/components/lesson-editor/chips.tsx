@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import "./lesson-editor.css";
 
 /** A status dot (or ring) of each tone. */
@@ -25,21 +24,6 @@ export function StatusWord({
         aria-hidden="true"
         className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS[tone]}`}
       />
-      {children}
-    </span>
-  );
-}
-
-/** A kind (a question's type): solid, dark text. */
-export function SolidPill({
-  children,
-}: {
-  /** Kept for its one caller; a kind is the only tone left. */
-  tone: "kind";
-  children: ReactNode;
-}) {
-  return (
-    <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-(--pill-kind) px-2 text-xs font-bold whitespace-nowrap text-(--pill-ink)">
       {children}
     </span>
   );
