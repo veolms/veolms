@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { ThemedSelect, type ThemedSelectOption } from "../../ThemedSelect";
 import "./lesson-editor.css";
 
@@ -11,6 +11,8 @@ export interface DescribedSelectOption<T extends string> {
   /** A second line under the label that explains the choice. */
   description?: string;
   tone?: DescribedSelectTone;
+  /** A small decorative icon before the label, when it has no status dot. */
+  icon?: ReactNode;
 }
 
 export interface DescribedSelectProps<T extends string> {
@@ -45,7 +47,7 @@ export function DescribedSelect<T extends string>({
   const themedOptions = useMemo(
     () =>
       options.map(
-        ({ value: optionValue, label, description, tone }) =>
+        ({ value: optionValue, label, description, tone, icon }) =>
           [
             optionValue,
             label,
@@ -53,7 +55,9 @@ export function DescribedSelect<T extends string>({
               description,
               flag: tone ? (
                 <span className="described-select__dot" data-tone={tone} />
-              ) : undefined,
+              ) : (
+                icon
+              ),
             },
           ] as ThemedSelectOption<T>,
       ),

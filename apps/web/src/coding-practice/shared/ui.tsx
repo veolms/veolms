@@ -205,6 +205,18 @@ export function DifficultyLabel({
 export const FIELD =
   "w-full rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] px-3 text-base! sm:text-sm! text-(--text) outline-none transition-[border-color,box-shadow] placeholder:text-(--muted) focus:border-(--accent) focus:ring-2 focus:ring-(--accent)/20 disabled:opacity-60";
 
+/**
+ * A text field of the lab editor (tests, hints, the starter's function):
+ * the field colours of the Edit lesson page, one step darker than the card,
+ * with their outline, hover and focus ring (`le-field`).
+ */
+export const LAB_FIELD =
+  "le-field w-full rounded-[10px] px-3 text-base! text-(--text) outline-none placeholder:text-(--le-text-4) sm:text-[0.8125rem]!";
+
+/** The words over a field of the lab editor. */
+export const LAB_LABEL =
+  "grid gap-1.5 text-xs font-semibold text-(--le-text-2)";
+
 /** Trigger of a ThemedSelect, matching FIELD (it otherwise takes the font of its parent). */
 export const SELECT_TRIGGER =
   "h-10! rounded-[10px]! border! border-[color-mix(in_srgb,var(--text)_12%,transparent)]! bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))]! px-3! text-sm! font-medium! text-(--text)! focus:border-(--accent)!";

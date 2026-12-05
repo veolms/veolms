@@ -13,6 +13,7 @@ import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
 import { CodeIcon } from "@phosphor-icons/react/Code";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
+import { FunctionIcon } from "@phosphor-icons/react/Function";
 import { KeyIcon } from "@phosphor-icons/react/Key";
 import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
@@ -27,6 +28,7 @@ import {
 import { Button } from "../../components/Button";
 import { Checkbox } from "../../components/Checkbox";
 import { ElevatedCard } from "../../components/ElevatedCard";
+import { DescribedSelect } from "../../components/lesson-editor/DescribedSelect";
 import type { TileColour } from "../../components/lesson-editor/partIdentity";
 import { SectionBar } from "../../components/lesson-editor/SectionBar";
 import { StateButton } from "../../components/StateButton";
@@ -47,6 +49,8 @@ import {
   FIELD,
   HAIRLINE,
   KIND_LABELS,
+  LAB_FIELD,
+  LAB_LABEL,
   languageOf,
   MONO,
   PanelTabs,
@@ -61,7 +65,8 @@ import { AnswerTab } from "./AnswerTab";
 import { CasesTable } from "./CasesTable";
 import { CheckSummary } from "./CheckSummary";
 import { HintsEditor, MocksEditor } from "./ExtrasEditors";
-import { FilesEditor } from "./FilesEditor";
+import { EditorialTab } from "./EditorialTab";
+import { FileGlyph, FilesEditor } from "./FilesEditor";
 import { useExerciseForm, type ExerciseForm } from "./useExerciseForm";
 
 type EditorTab =
@@ -337,6 +342,15 @@ export function ExerciseWorkbench({
   const runner = useMemo(() => createRunner(), []);
   useEffect(() => () => runner.dispose(), [runner]);
   const [tab, setTab] = useState<EditorTab>("statement");
+  const entryOptions = useMemo(
+    () =>
+      form.starterFiles.map((file) => ({
+        value: file.path,
+        label: file.path,
+        icon: <FileGlyph path={file.path} />,
+      })),
+    [form.starterFiles],
+  );
   // The tab body fades in only after a change, never when the lab opens.
   const [tabChanged, setTabChanged] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -666,6 +680,7 @@ export function ExerciseWorkbench({
                     value={form.statement}
                     onChange={(statement) => change({ statement })}
                     maxLength={CODING_LIMITS.maxStatementChars}
+                    toolsOnTop
                   />
                 ) : null}
                 {tab === "starter" ? (
@@ -675,42 +690,48 @@ export function ExerciseWorkbench({
                         CSS and JS files are added to the page for you.
                       </p>
                     ) : null}
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)">
+                    <div className="grid gap-3.5 sm:grid-cols-2">
+                      <label className={LAB_LABEL}>
                         {exercise.kind === "web"
                           ? "Page (HTML file)"
                           : exercise.kind === "react"
                             ? "File that exports App"
                             : "File with the function"}
-                        <ThemedSelect<string>
-                          triggerClassName={SELECT_TRIGGER}
+                        <DescribedSelect<string>
                           value={form.entry.file}
                           onValueChange={(file) =>
                             change({ entry: { ...form.entry, file } })
                           }
-                          options={form.starterFiles.map(
-                            (file) =>
-                              [file.path, file.path] as [string, string],
-                          )}
+                          options={entryOptions}
                           ariaLabel="Entry file"
                         />
                       </label>
                       {exercise.kind === "function" ? (
-                        <label className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)">
+                        <label className={LAB_LABEL}>
                           Function the tests call
-                          <input
-                            value={form.entry.name ?? ""}
-                            onChange={(event) =>
-                              change({
-                                entry: {
-                                  ...form.entry,
-                                  name: event.target.value.trim() || undefined,
-                                },
-                              })
-                            }
-                            className={`${FIELD} h-10 font-mono!`}
-                            placeholder="sum"
-                          />
+                          <span
+                            className={`${LAB_FIELD} flex h-9.5 items-center gap-2`}
+                          >
+                            <FunctionIcon
+                              size={15}
+                              aria-hidden="true"
+                              className="shrink-0 text-(--accent)"
+                            />
+                            <input
+                              value={form.entry.name ?? ""}
+                              onChange={(event) =>
+                                change({
+                                  entry: {
+                                    ...form.entry,
+                                    name:
+                                      event.target.value.trim() || undefined,
+                                  },
+                                })
+                              }
+                              className="h-full min-w-0 flex-1 bg-transparent font-mono! text-(--text) outline-none placeholder:text-(--le-text-4)"
+                              placeholder="sum"
+                            />
+                          </span>
                         </label>
                       ) : null}
                     </div>
@@ -719,6 +740,7 @@ export function ExerciseWorkbench({
                       onChange={(starterFiles) => change({ starterFiles })}
                       withFlags
                       label="Starter code"
+                      accent="teal"
                     />
                   </>
                 ) : null}
@@ -732,7 +754,6 @@ export function ExerciseWorkbench({
                   form.tests.format === "cases" ? (
                     <CasesTable
                       cases={form.tests.cases}
-                      functionName={form.entry.name ?? ""}
                       onChange={(cases) =>
                         change({ tests: { format: "cases", cases } })
                       }
@@ -778,20 +799,18 @@ export function ExerciseWorkbench({
                   />
                 ) : null}
                 {tab === "editorial" ? (
-                  <>
-                    <p className="text-sm text-(--text-secondary)">
-                      Learners see it with your answer when the rule in Settings
-                      allows.
-                    </p>
-                    <LessonDescriptionEditor
-                      id={`practice-editorial-${exercise.id}`}
-                      label="Editorial"
-                      placeholder="## Approach&#10;Explain the idea step by step, then show the code."
-                      value={form.editorial}
-                      onChange={(editorial) => change({ editorial })}
-                      maxLength={CODING_LIMITS.maxEditorialChars}
-                    />
-                  </>
+                  <EditorialTab
+                    exerciseId={exercise.id}
+                    form={form}
+                    change={change}
+                    onOpenSettings={() => {
+                      setTabChanged(true);
+                      setTab("details");
+                      document
+                        .getElementById(`${ids}-editor-tab-details`)
+                        ?.focus();
+                    }}
+                  />
                 ) : null}
                 {tab === "details" ? (
                   <div className="grid gap-5">

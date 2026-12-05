@@ -1,14 +1,19 @@
 import { useState } from "react";
+import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type { CodingHint, CodingMockRoute } from "@veolms/contracts";
 import { CODING_LIMITS } from "@veolms/contracts";
 import { Button } from "../../components/Button";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import { OutlinedItem } from "../../components/lesson-editor/OutlinedItem";
+import { Stepper } from "../../components/lesson-editor/Stepper";
 import { ThemedSelect } from "../../ThemedSelect";
 import {
   FIELD,
   HAIRLINE,
   IconAction,
+  LAB_FIELD,
   MONO,
   SELECT_TRIGGER,
 } from "../shared/ui";
@@ -29,75 +34,90 @@ export function HintsEditor({
     onChange(
       hints.map((hint) => (hint.id === id ? { ...hint, ...patch } : hint)),
     );
+  const addHint = (place: string) => (
+    <Button
+      variant="helper"
+      elevation="flat"
+      className={place}
+      disabled={hints.length >= CODING_LIMITS.maxHints}
+      onClick={() =>
+        onChange([
+          ...hints,
+          {
+            id: newId("h"),
+            body: "",
+            unlockAfterFailedSubmits: hints.length,
+          },
+        ])
+      }
+    >
+      <Plus size={16} weight="bold" aria-hidden="true" />
+      Add a hint
+    </Button>
+  );
+  if (hints.length === 0) {
+    return (
+      <div className="grid justify-items-center gap-3 rounded-xl border border-dashed border-(--le-field-line) px-4 py-8 text-center">
+        <IconTile colour="amber" icon={LightbulbIcon} size="lg" />
+        <p className="text-sm text-(--le-text-2)">
+          No hints yet. Learners open them one at a time when they are stuck.
+        </p>
+        {addHint("justify-self-center")}
+      </div>
+    );
+  }
   return (
     <div className="grid gap-3">
-      {hints.map((hint, index) => (
-        <div
-          key={hint.id}
-          className={`grid gap-2 rounded-xl border p-3 ${HAIRLINE}`}
-        >
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-bold text-(--text)">
-              Hint {index + 1}
-            </span>
-            <label className="ml-auto flex items-center gap-2 text-xs text-(--text-secondary)">
-              Opens after
-              <input
-                type="number"
-                min={0}
-                max={50}
-                value={hint.unlockAfterFailedSubmits}
-                onChange={(event) =>
-                  update(hint.id, {
-                    unlockAfterFailedSubmits: Math.min(
-                      50,
-                      Math.max(0, Number(event.target.value) || 0),
-                    ),
-                  })
-                }
-                className={`${FIELD} h-8 w-16`}
-                aria-label={`Hint ${index + 1}: failed submits before it opens`}
-              />
-              failed submits
-            </label>
-            <IconAction
-              label={`Remove hint ${index + 1}`}
-              onClick={() =>
-                onChange(hints.filter((item) => item.id !== hint.id))
+      <ol className="grid gap-3">
+        {hints.map((hint, index) => (
+          <li key={hint.id}>
+            <OutlinedItem
+              number={index + 1}
+              title={
+                <textarea
+                  value={hint.body}
+                  onChange={(event) =>
+                    update(hint.id, { body: event.target.value })
+                  }
+                  rows={3}
+                  aria-label={`Hint ${index + 1}`}
+                  placeholder="Think about what happens when the array is empty."
+                  className={`${LAB_FIELD} resize-y py-2 leading-normal`}
+                />
+              }
+              trailing={
+                <IconAction
+                  label={`Remove hint ${index + 1}`}
+                  onClick={() =>
+                    onChange(hints.filter((item) => item.id !== hint.id))
+                  }
+                >
+                  <Trash
+                    size={15}
+                    aria-hidden="true"
+                    className="text-(--danger)"
+                  />
+                </IconAction>
               }
             >
-              <Trash size={15} aria-hidden="true" />
-            </IconAction>
-          </div>
-          <textarea
-            value={hint.body}
-            onChange={(event) => update(hint.id, { body: event.target.value })}
-            rows={3}
-            aria-label={`Hint ${index + 1}`}
-            placeholder="Think about what happens when the array is empty."
-            className={`${FIELD} py-2`}
-          />
-        </div>
-      ))}
-      <Button
-        variant="quiet"
-        elevation="flat"
-        className="justify-self-start"
-        disabled={hints.length >= CODING_LIMITS.maxHints}
-        onClick={() =>
-          onChange([
-            ...hints,
-            {
-              id: newId("h"),
-              body: "",
-              unlockAfterFailedSubmits: hints.length,
-            },
-          ])
-        }
-      >
-        <Plus size={16} weight="bold" aria-hidden="true" />
-        Add a hint
-      </Button>
+              <div className="flex flex-wrap items-center gap-2 pl-9 text-[0.8125rem] text-(--le-text-2)">
+                <span aria-hidden="true">Opens after</span>
+                <Stepper
+                  label={`Hint ${index + 1}: failed submits before it opens`}
+                  value={hint.unlockAfterFailedSubmits}
+                  min={0}
+                  max={50}
+                  onChange={(unlockAfterFailedSubmits) =>
+                    update(hint.id, { unlockAfterFailedSubmits })
+                  }
+                />
+                <span aria-hidden="true">failed submits</span>
+              </div>
+            </OutlinedItem>
+          </li>
+        ))}
+      </ol>
+      {addHint("justify-self-start")}
     </div>
   );
 }
