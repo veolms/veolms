@@ -136,6 +136,13 @@
   --track: var(--le-field);
 }
 
+/* On light themes, the contract's --danger (#e5675f) reads 3.3:1 on white;
+   darkening it inside the page keeps error copy and dangerOutline buttons
+   at 4.5:1+ without changing the rest of the site. */
+:root[data-theme="light"] .lesson-editor-depth {
+  --danger: #b8322b;
+}
+
 /* The chrome (the rail, inner lists, right panels) keeps the site's. */
 .lesson-editor-chrome {
   --main-surface: var(--le-theme-main-surface);
