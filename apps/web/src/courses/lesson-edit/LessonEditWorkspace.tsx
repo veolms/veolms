@@ -433,7 +433,7 @@ export function LessonEditWorkspace({
       )
       ?.focus();
 
-  const headerOf = (part: LessonEditSideListItem) => (
+  const headerOf = (part: LessonEditSideListItem, ownActions?: ReactNode) => (
     <PartHeader
       part={part.id}
       title={part.label}
@@ -453,14 +453,15 @@ export function LessonEditWorkspace({
         />
       }
       actions={
-        part.id === "practice" && practiceList === "closed" ? (
+        ownActions ??
+        (part.id === "practice" && practiceList === "closed" ? (
           <InnerListReopenButton
             listId={practiceListId}
             onOpen={() => setPracticeList("open")}
           >
             Lab list
           </InnerListReopenButton>
-        ) : undefined
+        ) : undefined)
       }
       {...(part.id === "notes"
         ? {
@@ -489,9 +490,9 @@ export function LessonEditWorkspace({
   const notesPart = parts.find((part) => part.id === "notes");
   const notesChrome: NotesPageChrome | undefined = notesPart
     ? {
-        header: (
+        header: (noteActions) => (
           <div ref={notesHeaderRef} className="contents">
-            {headerOf(notesPart)}
+            {headerOf(notesPart, noteActions)}
           </div>
         ),
         panelId: notesPanelId,

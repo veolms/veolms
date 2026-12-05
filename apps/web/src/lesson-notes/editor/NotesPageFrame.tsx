@@ -6,7 +6,8 @@ import { PartFrame } from "../../components/lesson-editor/PartFrame";
  * the "This note" panel's id and whether it is open (the page remembers it).
  */
 export interface NotesPageChrome {
-  header: ReactNode;
+  /** The Notes part header, with the note's own actions (its state and "Publish note") when ready. */
+  header: (noteActions?: ReactNode) => ReactNode;
   panelId: string;
   panelOpen: boolean;
   /** Closing first blurs a focused field in the panel, so it keeps what was typed. */
@@ -33,7 +34,7 @@ export function NotesPageFrame({
 }) {
   if (!chrome) return <>{children}</>;
   return (
-    <PartFrame header={chrome.header}>
+    <PartFrame header={chrome.header()}>
       <div className={NOTES_PAGE_BODY}>{children}</div>
     </PartFrame>
   );

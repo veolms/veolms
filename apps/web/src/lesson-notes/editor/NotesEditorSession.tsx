@@ -323,11 +323,12 @@ export function NotesEditorSession({
 
   const togglePreview = () =>
     setPreview((current) => (current ? null : currentNote(editor)));
-  // One set of the note's actions, for the page's panel and its pill.
+  // One set of the note's actions, for the page's panel and its part header.
   const noteActions: NoteActionsModel = {
     stateWords: NOTES_SAVE_STATE_WORDS[saving.state],
     state: saving.state,
     busy,
+    dirty: saving.dirty,
     canSave: !busy && saving.dirty,
     saving: saving.saving,
     onSave: () => void saving.save(),

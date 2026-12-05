@@ -1,10 +1,16 @@
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CodeIcon as Code } from "@phosphor-icons/react/Code";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
+import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { WarningCircleIcon as Warning } from "@phosphor-icons/react/WarningCircle";
 import type { ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import type { NoteLabBlock, NoteQuizBlock } from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
+import { buttonClassName } from "../../components/Button";
+import { StatusWord } from "../../components/lesson-editor/chips";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import { useInLessonEditorDepth } from "../../components/lesson-editor/LessonEditorDepthContext";
 import { NOTE_CARD_CLASS } from "../blocks";
 import {
   useNoteLinkContext,
@@ -13,8 +19,34 @@ import {
 import { useOpenPractice } from "./OpenPracticeContext";
 import { NOTE_LAB_KIND_WORDS, noteLinkProblemReason } from "./noteLinkProblems";
 
+/** The card's action outside the Edit lesson page: a text link, as before. */
 const ACTION_CLASS =
   "inline-flex h-8 items-center rounded-md px-2.5 text-[0.8125rem] font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)";
+
+/** On the Edit lesson page: a helper button with its icon. */
+const PAGE_ACTION_CLASS = buttonClassName({
+  variant: "helper",
+  elevation: "flat",
+  className: "h-8.5! gap-1.75! rounded-[10px]! px-3! text-[0.8125rem]!",
+});
+
+/**
+ * Each card's part colour on the page: the fill is 7% of it over the card,
+ * the outline 35%, the label a light mix of it. Written out in full so
+ * Tailwind finds every class.
+ */
+const PAGE_CARD = {
+  quiz: {
+    frame:
+      "bg-[color-mix(in_srgb,var(--part-quiz)_7%,var(--surface))] ring-[color-mix(in_srgb,var(--part-quiz)_35%,transparent)]",
+    label: "text-[color-mix(in_srgb,var(--part-quiz)_75%,var(--text))]",
+  },
+  lab: {
+    frame:
+      "bg-[color-mix(in_srgb,var(--part-practice)_7%,var(--surface))] ring-[color-mix(in_srgb,var(--part-practice)_35%,transparent)]",
+    label: "text-[color-mix(in_srgb,var(--part-practice)_75%,var(--text))]",
+  },
+} as const;
 
 /** Where a block sits among the same kind in the note (0 for the first). */
 export function ordinalOf(
@@ -49,14 +81,44 @@ function CardFrame({
   icon,
   label,
   children,
+  facts,
   actions,
 }: {
   icon: "quiz" | "lab";
   label: string;
   children: ReactNode;
+  /** On the Edit lesson page: the second line (the facts and the status). */
+  facts?: ReactNode;
   actions?: ReactNode;
 }) {
+  const onPage = useInLessonEditorDepth();
   const Icon = icon === "quiz" ? ListChecks : Code;
+  if (onPage) {
+    const tone = PAGE_CARD[icon];
+    return (
+      <div
+        className={`my-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.25 rounded-[13px] px-3.5 py-3 ring-1 ring-inset ${tone.frame}`}
+      >
+        <IconTile
+          colour={icon === "quiz" ? "violet" : "green"}
+          icon={Icon}
+          size="md"
+        />
+        <div className="min-w-0">
+          <p className={`m-0 text-[0.71875rem] font-bold ${tone.label}`}>
+            {label}
+          </p>
+          <div className="text-[0.875rem] text-(--text)">{children}</div>
+          {facts ? (
+            <div className="mt-px flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-(--le-text-4)">
+              {facts}
+            </div>
+          ) : null}
+        </div>
+        {actions}
+      </div>
+    );
+  }
   return (
     <div
       className={`my-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 ${NOTE_CARD_CLASS}`}
@@ -112,6 +174,7 @@ function QuizCardBody({
   quizId: string;
   ordinal: number;
 }) {
+  const onPage = useInLessonEditorDepth();
   const entry = entryFor(
     context?.links?.quizzes,
     (item) => item.quizId,
@@ -131,28 +194,39 @@ function QuizCardBody({
   }
   if (entry.problem) return <WarningCard what="quiz" problem={entry.problem} />;
   const count = entry.questionCount ?? 0;
+  const countWords = `${count} ${count === 1 ? "question" : "questions"}`;
   return (
     <CardFrame
       icon="quiz"
       label="Check yourself"
+      facts={
+        onPage ? (
+          <>
+            <span>{countWords}</span>
+            <StatusWord tone="live">Published</StatusWord>
+          </>
+        ) : undefined
+      }
       actions={
         entry.canOpenInBuilder ? (
           <a
             href={`/quizzes/${quizId}`}
             target="_blank"
             rel="noopener noreferrer"
-            className={ACTION_CLASS}
+            className={onPage ? PAGE_ACTION_CLASS : ACTION_CLASS}
           >
-            Open in quiz builder
+            {onPage ? (
+              <PencilSimple size={16} weight="bold" aria-hidden="true" />
+            ) : null}
+            Edit quiz
           </a>
         ) : null
       }
     >
       <span className="font-semibold">{entry.title ?? "Quiz"}</span>
-      <span className="text-(--text-secondary)">
-        {" "}
-        · {count} {count === 1 ? "question" : "questions"}
-      </span>
+      {onPage ? null : (
+        <span className="text-(--text-secondary)"> · {countWords}</span>
+      )}
     </CardFrame>
   );
 }
@@ -166,6 +240,7 @@ function LabCardBody({
   assignmentId: string;
   ordinal: number;
 }) {
+  const onPage = useInLessonEditorDepth();
   const openPractice = useOpenPractice();
   const entry = entryFor(
     context?.links?.labs,
@@ -183,24 +258,37 @@ function LabCardBody({
     );
   }
   if (entry.problem) return <WarningCard what="lab" problem={entry.problem} />;
+  const kindWords = entry.kind ? NOTE_LAB_KIND_WORDS[entry.kind] : null;
   return (
     <CardFrame
       icon="lab"
       label="Lab"
+      facts={
+        onPage ? (
+          <>
+            {kindWords ? <span>{kindWords}</span> : null}
+            <StatusWord tone="live">Published</StatusWord>
+          </>
+        ) : undefined
+      }
       actions={
         openPractice ? (
-          <button type="button" onClick={openPractice} className={ACTION_CLASS}>
+          <button
+            type="button"
+            onClick={openPractice}
+            className={onPage ? PAGE_ACTION_CLASS : ACTION_CLASS}
+          >
+            {onPage ? (
+              <ArrowRight size={16} weight="bold" aria-hidden="true" />
+            ) : null}
             Open in Practice
           </button>
         ) : null
       }
     >
       <span className="font-semibold">{entry.title ?? "Lab"}</span>
-      {entry.kind ? (
-        <span className="text-(--text-secondary)">
-          {" "}
-          · {NOTE_LAB_KIND_WORDS[entry.kind]}
-        </span>
+      {!onPage && kindWords ? (
+        <span className="text-(--text-secondary)"> · {kindWords}</span>
       ) : null}
     </CardFrame>
   );

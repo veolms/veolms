@@ -7,6 +7,8 @@ import {
 } from "@veolms/contracts";
 import { columnWidths } from "@veolms/lesson-notes";
 import { useEffect, useState, type ReactNode } from "react";
+import { SwatchRow } from "../../../components/lesson-editor/SwatchRow";
+import { noteColorClass } from "../../blocks";
 import { noteColorName } from "../NotesColorPicker";
 
 /*
@@ -150,29 +152,28 @@ export function ColorSelect({
   value: NoteColor | null;
   onChange: (color: NoteColor | null) => void;
 }) {
+  // `lesson-note` gives the swatches the note's own colour values.
   return (
-    <label className="flex flex-col gap-1 text-xs font-semibold text-(--muted)">
-      {label}
-      <select
-        value={value ?? "default"}
-        onChange={(event) =>
-          onChange(
-            event.target.value === "default"
-              ? null
-              : (event.target.value as NoteColor),
-          )
-        }
-        className={FIELD_CLASS}
-      >
-        {NOTE_COLORS.map((color) => (
-          <option key={color} value={color}>
-            {color === "default" ? "None" : noteColorName(color)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="lesson-note">
+      <SwatchRow
+        label={label}
+        value={value === "default" ? null : value}
+        onChange={onChange}
+        options={COLOR_SWATCHES}
+      />
+    </div>
   );
 }
+
+/** Every block colour but "default" (that is "None"): text colours, then backgrounds. */
+const COLOR_SWATCHES = NOTE_COLORS.filter((color) => color !== "default").map(
+  (color) => ({
+    value: color,
+    name: noteColorName(color),
+    fill: noteColorClass(color),
+    mark: color.endsWith("_background") ? undefined : "A",
+  }),
+);
 
 /**
  * A text field kept as typed and handed on only when it is left or Enter

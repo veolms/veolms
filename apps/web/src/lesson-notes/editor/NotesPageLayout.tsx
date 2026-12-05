@@ -1,9 +1,13 @@
 import { EditorContent, type Editor } from "@tiptap/react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import { NOTE_HAIRLINE_COLOR } from "../blocks";
-import { NoteActionsPill } from "./NoteActionsPill";
-import { NotePanel, type NoteActionsModel } from "./NotePanel";
+import {
+  NotePanel,
+  NoteStateWord,
+  PublishNoteButton,
+  type NoteActionsModel,
+} from "./NotePanel";
 import { NOTES_PAGE_BODY, type NotesPageChrome } from "./NotesPageFrame";
 import { NotesUndoRedo } from "./NotesToolbar";
 import type { NotesSettingsPanelProps } from "./settings/NotesSettingsPanel";
@@ -16,9 +20,9 @@ const SIDE_HEIGHT = "max-h-[calc(100dvh-10rem)]";
  * on top, the tools as a slim rail on the left, the note in the middle at
  * the width learners read it, and "This note" on the right: the note's
  * state and actions, then the chosen block's settings or the outline.
- * The panel closes fully; a pill at the top right then keeps the state,
- * "Publish note" and "Open panel" in reach. Undo and redo sit above the
- * note.
+ * The part header always shows the note's state and "Publish note" beside
+ * the panel's button, all one height, so they stay in reach while the
+ * panel is closed. Undo and redo sit above the note.
  */
 export function NotesPageLayout({
   chrome,
@@ -43,28 +47,30 @@ export function NotesPageLayout({
   tools: ReactNode;
 }) {
   const { panelId, panelOpen, onPanelOpenChange, focusPanelToggle } = chrome;
-  // The pill moves in only when the person has just closed the panel: not
-  // when the page opens with it closed.
-  const [shownOpen, setShownOpen] = useState(panelOpen);
-  const [pillMoves, setPillMoves] = useState(false);
-  if (shownOpen !== panelOpen) {
-    setShownOpen(panelOpen);
-    setPillMoves(!panelOpen);
-  }
 
-  // Focus goes to the part header's panel button either way.
+  // Focus goes to the part header's panel button.
   const closePanel = () => {
     onPanelOpenChange(false);
     focusPanelToggle();
   };
-  const openPanel = () => {
-    onPanelOpenChange(true);
-    focusPanelToggle();
-  };
+
+  const headerActions = (
+    <>
+      {/* Saves and publishes are spoken from here only while the panel
+          (and its status line) is closed. Not a second role="status". */}
+      <span aria-live={panelOpen ? "off" : "polite"} className="inline-flex">
+        <NoteStateWord actions={actions} />
+      </span>
+      <PublishNoteButton
+        actions={actions}
+        className="h-8.5! rounded-[10px]! px-3.25! text-[0.8125rem]!"
+      />
+    </>
+  );
 
   return (
     <PartFrame
-      header={chrome.header}
+      header={chrome.header(headerActions)}
       panel={{
         open: panelOpen,
         width: 340,
@@ -83,16 +89,6 @@ export function NotesPageLayout({
       }}
     >
       <div className={NOTES_PAGE_BODY}>
-        {panelOpen ? null : (
-          <div className="pointer-events-none sticky top-3 z-20 -mb-4 flex h-0 justify-end">
-            <NoteActionsPill
-              panelId={panelId}
-              actions={actions}
-              onOpenPanel={openPanel}
-              animate={pillMoves}
-            />
-          </div>
-        )}
         <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-start gap-x-6">
           <div
             className={`sticky top-0 flex justify-center overflow-y-auto rounded-lg border py-1.5 ${NOTE_HAIRLINE_COLOR} [scrollbar-width:thin] ${SIDE_HEIGHT} ${previewing ? "invisible" : ""}`}
