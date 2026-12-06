@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import type { AdminOrder, OrderCourseOption } from "@veolms/contracts";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
@@ -21,11 +21,8 @@ import { RowsPerPageControl } from "./RowsPerPageControl";
 
 /** Cap skeleton rows so large page sizes keep loading fast and bounded. */
 const MAX_SKELETON_ROWS = 12;
-/** Collapse middle rows once a single page displays more than 50 orders. */
-const COLLAPSED_ORDER_THRESHOLD = 50;
-const COLLAPSED_HEAD_COUNT = 5;
-const COLLAPSED_TAIL_COUNT = 15;
 const ORDERS_LIST_SCROLL_MARGIN_PX = 16;
+const MIDDLE_LOAD_INCREMENTS = [5, 10, 20] as const;
 
 function scrollOrdersListIntoView(section: HTMLElement | null): void {
   if (!section || typeof window === "undefined") return;
@@ -50,46 +47,86 @@ function scrollOrdersListIntoView(section: HTMLElement | null): void {
   window.scrollTo({ top: targetTop, behavior: "smooth" });
 }
 
-interface ExpandMiddleRowButtonProps {
-  hiddenCount: number;
+interface ExpandMiddleOrdersBarProps {
+  remainingCount: number;
   startIndex: number;
   endIndex: number;
-  onExpand: () => void;
+  isLoading: boolean;
+  hasError: boolean;
+  onLoadMore: (count: number | "all") => void;
 }
 
-function ExpandMiddleOrdersButton({
-  hiddenCount,
+function ExpandMiddleOrdersBar({
+  remainingCount,
   startIndex,
   endIndex,
-  onExpand,
-}: ExpandMiddleRowButtonProps) {
+  isLoading,
+  hasError,
+  onLoadMore,
+}: ExpandMiddleOrdersBarProps) {
+  const increments = MIDDLE_LOAD_INCREMENTS.filter(
+    (step) => remainingCount > step,
+  );
+
   return (
-    <button
-      type="button"
-      onClick={onExpand}
-      aria-expanded={false}
-      className="group flex w-full cursor-pointer items-center justify-center gap-3 px-4 py-3 text-xs font-semibold text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
+    <div
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 bg-[color-mix(in_srgb,var(--canvas)_55%,transparent)] px-4 py-3 text-xs"
+      aria-busy={isLoading || undefined}
     >
-      <span className="h-px flex-1 bg-(--border)" aria-hidden="true" />
-      <span className="inline-flex items-center gap-2 rounded-full border border-(--border) bg-(--canvas) px-3.5 py-1 text-(--text-secondary) transition-colors group-hover:border-(--accent) group-hover:text-(--text)">
+      <div className="flex flex-wrap items-center gap-2 text-(--text-secondary)">
         <DotsThree
           size={18}
           weight="bold"
           aria-hidden="true"
           className="text-(--accent)"
         />
-        <span>Show {formatNumber(hiddenCount)} more orders</span>
-        <span className="font-mono text-[0.6875rem] text-(--muted) tabular-nums">
-          ({formatNumber(startIndex)}–{formatNumber(endIndex)})
+        <span className="font-semibold text-(--text)">
+          {formatNumber(remainingCount)}{" "}
+          {remainingCount === 1 ? "order" : "more orders"} hidden
         </span>
-      </span>
-      <span className="h-px flex-1 bg-(--border)" aria-hidden="true" />
-    </button>
+        <span className="font-mono text-[0.6875rem] text-(--muted) tabular-nums">
+          (rows {formatNumber(startIndex)}–{formatNumber(endIndex)})
+        </span>
+        {hasError && (
+          <span role="status" className="font-medium text-rose-500">
+            Could not load rows. Try again.
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {increments.map((step) => (
+          <button
+            key={step}
+            type="button"
+            disabled={isLoading}
+            onClick={() => onLoadMore(step)}
+            className="inline-flex h-8 cursor-pointer items-center rounded-full border border-(--border) bg-(--canvas) px-3 text-xs font-semibold text-(--text-secondary) tabular-nums transition-colors hover:border-(--accent) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-wait disabled:opacity-55"
+          >
+            +{step} more
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={isLoading}
+          onClick={() => onLoadMore("all")}
+          className="inline-flex h-8 cursor-pointer items-center rounded-full border border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3.5 text-xs font-semibold text-(--accent) tabular-nums transition-colors hover:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-wait disabled:opacity-55"
+        >
+          {isLoading ? "Loading…" : "List all"}
+        </button>
+      </div>
+    </div>
   );
 }
 
 export interface OrdersTableProps {
   orders: readonly AdminOrder[];
+  headOrders?: readonly AdminOrder[];
+  tailOrders?: readonly AdminOrder[];
+  remainingMiddleCount?: number;
+  onLoadMore?: (count: number | "all") => void;
+  isLoadingMore?: boolean;
+  loadMoreError?: boolean;
   courses: readonly OrderCourseOption[];
   total: number;
   page: number;
@@ -120,6 +157,12 @@ const headCell =
 export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
   const {
     orders,
+    headOrders: propHeadOrders,
+    tailOrders: propTailOrders,
+    remainingMiddleCount = 0,
+    onLoadMore,
+    isLoadingMore = false,
+    loadMoreError = false,
     courses,
     total,
     page,
@@ -139,44 +182,14 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
   } = props;
   const sectionRef = useRef<HTMLElement>(null);
   const pendingScrollToListRef = useRef(false);
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
-
-  const collapseKey = `${page}:${pageSize}:${orders.length}:${orders[0]?.id ?? ""}`;
-  const isSelectedInMiddle = useMemo(() => {
-    if (
-      !selectedOrderId ||
-      orders.length <= COLLAPSED_ORDER_THRESHOLD ||
-      orders.length <= COLLAPSED_HEAD_COUNT + COLLAPSED_TAIL_COUNT
-    ) {
-      return false;
-    }
-    const index = orders.findIndex((order) => order.id === selectedOrderId);
-    return (
-      index >= COLLAPSED_HEAD_COUNT &&
-      index < orders.length - COLLAPSED_TAIL_COUNT
-    );
-  }, [orders, selectedOrderId]);
 
   const showSkeleton = isLoading || (isFetching && orders.length === 0);
-
+  const headOrders = propHeadOrders ?? orders;
+  const tailOrders = propTailOrders ?? [];
   const isCollapsed =
-    !showSkeleton &&
-    orders.length > COLLAPSED_ORDER_THRESHOLD &&
-    orders.length > COLLAPSED_HEAD_COUNT + COLLAPSED_TAIL_COUNT &&
-    expandedKey !== collapseKey &&
-    !isSelectedInMiddle;
-
-  const headOrders = useMemo(
-    () => (isCollapsed ? orders.slice(0, COLLAPSED_HEAD_COUNT) : orders),
-    [isCollapsed, orders],
-  );
-  const tailOrders = useMemo(
-    () => (isCollapsed ? orders.slice(-COLLAPSED_TAIL_COUNT) : []),
-    [isCollapsed, orders],
-  );
-  const hiddenCount = isCollapsed
-    ? orders.length - COLLAPSED_HEAD_COUNT - COLLAPSED_TAIL_COUNT
-    : 0;
+    !showSkeleton && remainingMiddleCount > 0 && Boolean(onLoadMore);
+  const hiddenStartIndex = headOrders.length + 1;
+  const hiddenEndIndex = headOrders.length + remainingMiddleCount;
 
   const handlePageChange = useCallback(
     (nextPage: number) => {
@@ -286,7 +299,14 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
   }
 
   const first = (page - 1) * pageSize + 1;
-  const last = Math.min(total, first + orders.length - 1);
+  const pageRowsTotal = Math.max(
+    0,
+    Math.min(pageSize, total - (page - 1) * pageSize),
+  );
+  const last =
+    total > 0
+      ? Math.min(total, first + Math.max(0, pageRowsTotal - 1))
+      : first + Math.max(0, orders.length - 1);
   const rowProps = (order: AdminOrder) => ({
     order,
     courses: courseLookup,
@@ -357,14 +377,16 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
                     {headOrders.map((order) => (
                       <OrderTableRow key={order.id} {...rowProps(order)} />
                     ))}
-                    {isCollapsed && (
-                      <tr className="border-t border-(--border) bg-(--surface-subtle,transparent)">
+                    {isCollapsed && onLoadMore && (
+                      <tr className="border-t border-(--border)">
                         <td colSpan={freeOnly ? 5 : 7} className="p-0">
-                          <ExpandMiddleOrdersButton
-                            hiddenCount={hiddenCount}
-                            startIndex={COLLAPSED_HEAD_COUNT + 1}
-                            endIndex={orders.length - COLLAPSED_TAIL_COUNT}
-                            onExpand={() => setExpandedKey(collapseKey)}
+                          <ExpandMiddleOrdersBar
+                            remainingCount={remainingMiddleCount}
+                            startIndex={hiddenStartIndex}
+                            endIndex={hiddenEndIndex}
+                            isLoading={isLoadingMore}
+                            hasError={loadMoreError}
+                            onLoadMore={onLoadMore}
                           />
                         </td>
                       </tr>
@@ -384,13 +406,15 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
                   {headOrders.map((order) => (
                     <OrderListCard key={order.id} {...rowProps(order)} />
                   ))}
-                  {isCollapsed && (
+                  {isCollapsed && onLoadMore && (
                     <li>
-                      <ExpandMiddleOrdersButton
-                        hiddenCount={hiddenCount}
-                        startIndex={COLLAPSED_HEAD_COUNT + 1}
-                        endIndex={orders.length - COLLAPSED_TAIL_COUNT}
-                        onExpand={() => setExpandedKey(collapseKey)}
+                      <ExpandMiddleOrdersBar
+                        remainingCount={remainingMiddleCount}
+                        startIndex={hiddenStartIndex}
+                        endIndex={hiddenEndIndex}
+                        isLoading={isLoadingMore}
+                        hasError={loadMoreError}
+                        onLoadMore={onLoadMore}
                       />
                     </li>
                   )}

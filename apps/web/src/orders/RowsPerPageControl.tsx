@@ -16,7 +16,7 @@ const PRESET_SET = new Set<number>(ORDERS_PAGE_SIZE_PRESETS);
 
 /**
  * YouTube-Studio-inspired "Rows per page" selector for the Orders footer:
- * presets (10, 30, 50, 100) plus an inline custom row-count option.
+ * presets (10, 20, 30, 50, 100) plus an inline custom row-count option.
  */
 export function RowsPerPageControl({
   value,

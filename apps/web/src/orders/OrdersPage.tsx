@@ -200,6 +200,12 @@ export function OrdersPage({
 
       <OrdersTable
         orders={filters.orders}
+        headOrders={filters.headOrders}
+        tailOrders={filters.tailOrders}
+        remainingMiddleCount={filters.remainingMiddleCount}
+        onLoadMore={filters.loadMoreOrders}
+        isLoadingMore={filters.isLoadingMore}
+        loadMoreError={filters.loadMoreError}
         courses={filters.courses}
         total={filters.total}
         page={filters.state.page}

@@ -94,7 +94,7 @@ await test("anything unreadable in the URL falls back to the default", () => {
   assert.deepEqual(state.coupons, []);
   assert.deepEqual(state.countries, ["IN", "unknown"]);
   assert.equal(state.page, 1);
-  assert.equal(state.pageSize, 10);
+  assert.equal(state.pageSize, 20);
   assert.equal(state.orderId, null);
 });
 
@@ -105,9 +105,9 @@ await test("limit param supports presets, custom counts, and upper bound clampin
     parseFilterState(new URLSearchParams("limit=999")).pageSize,
     500,
   );
-  assert.equal(parseFilterState(new URLSearchParams("limit=abc")).pageSize, 10);
+  assert.equal(parseFilterState(new URLSearchParams("limit=abc")).pageSize, 20);
   assert.equal(normalizeOrderPageSize("75"), 75);
-  assert.equal(normalizeOrderPageSize(0), 10);
+  assert.equal(normalizeOrderPageSize(0), 20);
 });
 
 await test("a custom range missing a day is the default range", () => {
