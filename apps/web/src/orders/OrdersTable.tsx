@@ -1,13 +1,15 @@
-import { memo, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AdminOrder, OrderCourseOption } from "@veolms/contracts";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretLineLeftIcon as CaretLineLeft } from "@phosphor-icons/react/CaretLineLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
+import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { OctopusIllustration } from "../components/OctopusIllustration";
+import { getApplicationScrollElement } from "../shell/applicationScroll";
 import { formatNumber } from "./orderHelpers";
 import {
   OrderListCard,
@@ -19,6 +21,72 @@ import { RowsPerPageControl } from "./RowsPerPageControl";
 
 /** Cap skeleton rows so large page sizes keep loading fast and bounded. */
 const MAX_SKELETON_ROWS = 12;
+/** Collapse middle rows once a single page displays more than 50 orders. */
+const COLLAPSED_ORDER_THRESHOLD = 50;
+const COLLAPSED_HEAD_COUNT = 5;
+const COLLAPSED_TAIL_COUNT = 15;
+const ORDERS_LIST_SCROLL_MARGIN_PX = 16;
+
+function scrollOrdersListIntoView(section: HTMLElement | null): void {
+  if (!section || typeof window === "undefined") return;
+  const scroller = getApplicationScrollElement();
+  if (scroller) {
+    const targetTop = Math.max(
+      0,
+      scroller.scrollTop +
+        section.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top -
+        ORDERS_LIST_SCROLL_MARGIN_PX,
+    );
+    scroller.scrollTo({ top: targetTop, behavior: "smooth" });
+    return;
+  }
+  const targetTop = Math.max(
+    0,
+    window.scrollY +
+      section.getBoundingClientRect().top -
+      ORDERS_LIST_SCROLL_MARGIN_PX,
+  );
+  window.scrollTo({ top: targetTop, behavior: "smooth" });
+}
+
+interface ExpandMiddleRowButtonProps {
+  hiddenCount: number;
+  startIndex: number;
+  endIndex: number;
+  onExpand: () => void;
+}
+
+function ExpandMiddleOrdersButton({
+  hiddenCount,
+  startIndex,
+  endIndex,
+  onExpand,
+}: ExpandMiddleRowButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onExpand}
+      aria-expanded={false}
+      className="group flex w-full cursor-pointer items-center justify-center gap-3 px-4 py-3 text-xs font-semibold text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
+    >
+      <span className="h-px flex-1 bg-(--border)" aria-hidden="true" />
+      <span className="inline-flex items-center gap-2 rounded-full border border-(--border) bg-(--canvas) px-3.5 py-1 text-(--text-secondary) transition-colors group-hover:border-(--accent) group-hover:text-(--text)">
+        <DotsThree
+          size={18}
+          weight="bold"
+          aria-hidden="true"
+          className="text-(--accent)"
+        />
+        <span>Show {formatNumber(hiddenCount)} more orders</span>
+        <span className="font-mono text-[0.6875rem] text-(--muted) tabular-nums">
+          ({formatNumber(startIndex)}–{formatNumber(endIndex)})
+        </span>
+      </span>
+      <span className="h-px flex-1 bg-(--border)" aria-hidden="true" />
+    </button>
+  );
+}
 
 export interface OrdersTableProps {
   orders: readonly AdminOrder[];
@@ -69,6 +137,74 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
     loadError,
     onRetry,
   } = props;
+  const sectionRef = useRef<HTMLElement>(null);
+  const pendingScrollToListRef = useRef(false);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+
+  const collapseKey = `${page}:${pageSize}:${orders.length}:${orders[0]?.id ?? ""}`;
+  const isSelectedInMiddle = useMemo(() => {
+    if (
+      !selectedOrderId ||
+      orders.length <= COLLAPSED_ORDER_THRESHOLD ||
+      orders.length <= COLLAPSED_HEAD_COUNT + COLLAPSED_TAIL_COUNT
+    ) {
+      return false;
+    }
+    const index = orders.findIndex((order) => order.id === selectedOrderId);
+    return (
+      index >= COLLAPSED_HEAD_COUNT &&
+      index < orders.length - COLLAPSED_TAIL_COUNT
+    );
+  }, [orders, selectedOrderId]);
+
+  const showSkeleton = isLoading || (isFetching && orders.length === 0);
+
+  const isCollapsed =
+    !showSkeleton &&
+    orders.length > COLLAPSED_ORDER_THRESHOLD &&
+    orders.length > COLLAPSED_HEAD_COUNT + COLLAPSED_TAIL_COUNT &&
+    expandedKey !== collapseKey &&
+    !isSelectedInMiddle;
+
+  const headOrders = useMemo(
+    () => (isCollapsed ? orders.slice(0, COLLAPSED_HEAD_COUNT) : orders),
+    [isCollapsed, orders],
+  );
+  const tailOrders = useMemo(
+    () => (isCollapsed ? orders.slice(-COLLAPSED_TAIL_COUNT) : []),
+    [isCollapsed, orders],
+  );
+  const hiddenCount = isCollapsed
+    ? orders.length - COLLAPSED_HEAD_COUNT - COLLAPSED_TAIL_COUNT
+    : 0;
+
+  const handlePageChange = useCallback(
+    (nextPage: number) => {
+      pendingScrollToListRef.current = true;
+      onPageChange(nextPage);
+    },
+    [onPageChange],
+  );
+
+  const handlePageSizeChange = useCallback(
+    (nextPageSize: number) => {
+      pendingScrollToListRef.current = true;
+      onPageSizeChange(nextPageSize);
+    },
+    [onPageSizeChange],
+  );
+
+  // When changing page or rows per page from the footer, scroll back to the
+  // start of the orders list rather than top of the page or staying at the foot.
+  useEffect(() => {
+    if (!pendingScrollToListRef.current) return;
+    if (!showSkeleton) pendingScrollToListRef.current = false;
+    const frame = window.requestAnimationFrame(() => {
+      scrollOrdersListIntoView(sectionRef.current);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [page, pageSize, showSkeleton]);
+
   const courseLookup = useMemo(
     () => new Map(courses.map((course) => [course.id, course])),
     [courses],
@@ -118,8 +254,6 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
   }
 
   // Rows still on their way are drawn as rows, never as "nothing found".
-  const showSkeleton = isLoading || (isFetching && orders.length === 0);
-
   if (!showSkeleton && orders.length === 0) {
     return (
       <ElevatedCard
@@ -164,6 +298,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
   return (
     <ElevatedCard
       as="section"
+      ref={sectionRef}
       aria-label="Orders"
       className="@container overflow-hidden p-0"
     >
@@ -213,21 +348,57 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
                 </tr>
               </thead>
               <tbody>
-                {showSkeleton
-                  ? skeletonRows.map((row) => (
-                      <SkeletonTableRow key={row} freeOnly={freeOnly} />
-                    ))
-                  : orders.map((order) => (
+                {showSkeleton ? (
+                  skeletonRows.map((row) => (
+                    <SkeletonTableRow key={row} freeOnly={freeOnly} />
+                  ))
+                ) : (
+                  <>
+                    {headOrders.map((order) => (
                       <OrderTableRow key={order.id} {...rowProps(order)} />
                     ))}
+                    {isCollapsed && (
+                      <tr className="border-t border-(--border) bg-(--surface-subtle,transparent)">
+                        <td colSpan={freeOnly ? 5 : 7} className="p-0">
+                          <ExpandMiddleOrdersButton
+                            hiddenCount={hiddenCount}
+                            startIndex={COLLAPSED_HEAD_COUNT + 1}
+                            endIndex={orders.length - COLLAPSED_TAIL_COUNT}
+                            onExpand={() => setExpandedKey(collapseKey)}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                    {tailOrders.map((order) => (
+                      <OrderTableRow key={order.id} {...rowProps(order)} />
+                    ))}
+                  </>
+                )}
               </tbody>
             </table>
             <ul className="m-0 list-none divide-y divide-(--border) p-0 @3xl:hidden">
-              {showSkeleton
-                ? skeletonRows.map((row) => <SkeletonListCard key={row} />)
-                : orders.map((order) => (
+              {showSkeleton ? (
+                skeletonRows.map((row) => <SkeletonListCard key={row} />)
+              ) : (
+                <>
+                  {headOrders.map((order) => (
                     <OrderListCard key={order.id} {...rowProps(order)} />
                   ))}
+                  {isCollapsed && (
+                    <li>
+                      <ExpandMiddleOrdersButton
+                        hiddenCount={hiddenCount}
+                        startIndex={COLLAPSED_HEAD_COUNT + 1}
+                        endIndex={orders.length - COLLAPSED_TAIL_COUNT}
+                        onExpand={() => setExpandedKey(collapseKey)}
+                      />
+                    </li>
+                  )}
+                  {tailOrders.map((order) => (
+                    <OrderListCard key={order.id} {...rowProps(order)} />
+                  ))}
+                </>
+              )}
             </ul>
           </>
         }
@@ -257,7 +428,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
           <RowsPerPageControl
             value={pageSize}
             disabled={showSkeleton}
-            onChange={onPageSizeChange}
+            onChange={handlePageSizeChange}
           />
           <nav aria-label="Pages" className="flex items-center gap-1.5">
             <span className="mr-1 text-sm whitespace-nowrap text-(--muted) tabular-nums">
@@ -268,7 +439,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
               aria-label="First page"
               title="First page"
               disabled={page <= 1 || showSkeleton}
-              onClick={() => onPageChange(1)}
+              onClick={() => handlePageChange(1)}
               className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text) hover:bg-(--hover) disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <CaretLineLeft size={14} weight="bold" aria-hidden="true" />
@@ -278,7 +449,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
               aria-label="Previous page"
               title="Previous page"
               disabled={page <= 1 || showSkeleton}
-              onClick={() => onPageChange(page - 1)}
+              onClick={() => handlePageChange(page - 1)}
               className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text) hover:bg-(--hover) disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <CaretLeft size={14} weight="bold" aria-hidden="true" />
@@ -288,7 +459,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
               aria-label="Next page"
               title="Next page"
               disabled={page >= pageCount || showSkeleton}
-              onClick={() => onPageChange(page + 1)}
+              onClick={() => handlePageChange(page + 1)}
               className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text) hover:bg-(--hover) disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <CaretRight size={14} weight="bold" aria-hidden="true" />
