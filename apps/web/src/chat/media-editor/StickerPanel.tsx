@@ -132,7 +132,7 @@ export function StickerPanel({
                   : "text-(--muted) opacity-0 transition-opacity group-hover/sticker:opacity-100 [@media(hover:none)]:opacity-70",
               )}
             >
-              <Heart size={13} weight={favourite ? "fill" : "regular"} />
+              <Heart size={13} weight={favourite ? "fill" : "light"} />
             </button>
           </div>
         );

@@ -3,6 +3,7 @@ import type { S3StorageService } from "@veolms/storage";
 import type { FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 
+import { createAuthService, type AuthService } from "../../auth/index.ts";
 import {
   createChatAssistantBridge,
   type ChatAssistantBridge,
@@ -17,6 +18,7 @@ export interface AssistantRuntime {
   database: Kysely<Database>;
   repository: AssistantRepository;
   chat: ChatAssistantBridge;
+  auth: AuthService;
 }
 
 const runtimes = new WeakMap<Kysely<Database>, AssistantRuntime>();
@@ -32,6 +34,7 @@ export function getAssistantRuntime(
     database,
     repository: createAssistantRepository(),
     chat: createChatAssistantBridge(app, database, storage),
+    auth: createAuthService({ database, storage }),
   };
   runtimes.set(database, runtime);
   app.addHook("onClose", async () => {

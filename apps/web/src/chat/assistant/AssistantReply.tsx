@@ -106,8 +106,7 @@ export function AssistantReply({
         <details className="group rounded-xl border border-(--chat-line) px-2.5 py-1.5">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[0.8rem] font-medium text-(--muted) select-none [&::-webkit-details-marker]:hidden">
             <CaretRight
-              size={12}
-              weight="bold"
+              size={13}
               className="transition-transform group-open:rotate-90 motion-reduce:transition-none"
               aria-hidden="true"
             />

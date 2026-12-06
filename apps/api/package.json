@@ -22,6 +22,7 @@
     "import:youtube": "node --env-file-if-exists=../../.env src/cli/import-youtube.ts",
     "import:course-manifest": "node --env-file-if-exists=../../.env src/cli/import-course-manifest.ts",
     "chat:backfill-course-members": "node --env-file-if-exists=../../.env src/cli/backfill-chat-course-members.ts",
+    "assistant:avatar": "node --env-file-if-exists=../../.env src/cli/assistant-avatar.ts",
     "international-prices:fill": "node --env-file-if-exists=../../.env src/cli/fill-international-prices.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",

@@ -1,11 +1,18 @@
 import type {
+  AssistantAvatarResponse,
   AssistantCardListResponse,
   AssistantCardResponse,
   AssistantConversationResponse,
   AssistantInfoResponse,
+  AvatarUploadPresignRequest,
+  AvatarUploadPresignResponse,
 } from "@veolms/contracts";
 
 import api from "../../lib/api-client";
+import {
+  resolveAvatarUploadContentType,
+  uploadToPresignedAvatarUrl,
+} from "../auth/auth.service";
 
 /** The chat assistant ("Claude") for admins and instructors. */
 export const assistantService = {
@@ -21,4 +28,27 @@ export const assistantService = {
 
   stopCard: (cardId: string) =>
     api.post<AssistantCardResponse>(`/assistant/cards/${cardId}/stop`, {}),
+
+  uploadAvatarPhoto: async (file: File): Promise<AssistantAvatarResponse> => {
+    const contentType = resolveAvatarUploadContentType(file);
+    if (!contentType) {
+      throw new Error("Choose a JPEG, PNG, WebP, or GIF image.");
+    }
+    const payload: AvatarUploadPresignRequest = {
+      contentType,
+      fileSize: file.size,
+    };
+    const { uploadId, uploadUrl } = await api.post<AvatarUploadPresignResponse>(
+      "/assistant/avatar/presign",
+      payload,
+    );
+    await uploadToPresignedAvatarUrl(uploadUrl, file, contentType);
+    return api.post<AssistantAvatarResponse>("/assistant/avatar/complete", {
+      ...payload,
+      uploadId,
+    });
+  },
+
+  removeAvatarPhoto: (): Promise<AssistantAvatarResponse> =>
+    api.delete<AssistantAvatarResponse>("/assistant/avatar"),
 };

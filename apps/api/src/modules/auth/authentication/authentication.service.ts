@@ -1803,7 +1803,11 @@ export function createAuthService({
     });
   }
 
-  async function deleteUploadedAvatars(userId: string) {
+  async function deleteUploadedAvatars(
+    userId: string,
+    options?: { fallbackToDefault?: boolean },
+  ) {
+    const fallbackToDefault = options?.fallbackToDefault ?? true;
     return withAvatarLock(userId, async () => {
       let deletedPrefixes: string[] = [];
       const user = await withAvatarDatabaseLock(userId, async (trx) => {
@@ -1823,13 +1827,15 @@ export function createAuthService({
         );
         let avatarDataUrl = currentUser.avatar_data_url;
 
-        if (currentUpload) {
+        if (currentUpload || !fallbackToDefault) {
           const providerAvatar = avatars.find(
             (avatar) => avatar.source === "google",
           );
           avatarDataUrl =
             providerAvatar?.avatar_data_url ??
-            defaultAvatarUrl(currentUser.display_name.trim() || userId);
+            (fallbackToDefault
+              ? defaultAvatarUrl(currentUser.display_name.trim() || userId)
+              : null);
         }
 
         const updated = await userRepository.updateUserProfile(
