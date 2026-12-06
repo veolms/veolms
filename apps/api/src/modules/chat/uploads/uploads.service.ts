@@ -2,6 +2,8 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 
 import {
+  CHAT_PREVIEW_MAX_BYTES,
+  CHAT_PREVIEW_MIME_TYPES,
   CHAT_RESTORE_DAYS,
   CHAT_UPLOAD_DAILY_BYTES,
   CHAT_UPLOAD_MULTIPART_FROM_BYTES,
@@ -10,7 +12,10 @@ import {
   type ChatAttachment,
   type ChatUploadKind,
 } from "@veolms/contracts";
-import { isAssistantUserId } from "@veolms/database";
+import {
+  isAssistantUserId,
+  type ChatUploadPreviewState,
+} from "@veolms/database";
 import type { S3StorageService } from "@veolms/storage";
 
 import { createDiscussionUploadStore } from "../../discussion-uploads/discussion-upload.storage.ts";
@@ -19,7 +24,11 @@ import type { MessagesService } from "../messages/messages.service.ts";
 import { ROLE_LEVEL } from "../shared/chat.access.ts";
 import { hasObjectStorage, thumbnailKey } from "../shared/chat.direct-links.ts";
 import { ChatErrors } from "../shared/chat.errors.ts";
-import { chatUploadUrl } from "../shared/chat.presenters.ts";
+import {
+  chatUploadPreviewUrl,
+  chatUploadUrl,
+} from "../shared/chat.presenters.ts";
+import { canHaveChatPreview, chatPreviewKey } from "../shared/chat.previews.ts";
 import { createRoomViews } from "../shared/chat.room-views.ts";
 import type { ChatRuntime } from "../shared/chat.runtime.ts";
 
@@ -217,6 +226,7 @@ export function createUploadsService(
     height: number | null;
     duration_ms: number | null;
     waveform: number[] | null;
+    preview_state: ChatUploadPreviewState;
   }): ChatAttachment {
     return {
       id: upload.id,
@@ -229,6 +239,12 @@ export function createUploadsService(
       durationMs: upload.duration_ms,
       waveform: upload.waveform,
       url: chatUploadUrl(upload.id),
+      // A preview that could not be stored still names its URL: the chat
+      // then shows the kind's icon rather than the whole file. Files from
+      // before previews (`none`) keep showing the file.
+      ...(upload.preview_state !== "none"
+        ? { previewUrl: chatUploadPreviewUrl(upload.id) }
+        : {}),
     };
   }
 
@@ -249,6 +265,8 @@ export function createUploadsService(
         height?: number | undefined;
         durationMs?: number | undefined;
         waveform?: number[] | undefined;
+        preview?: { mimeType: string; size: number } | undefined;
+        previewUnavailable?: boolean | undefined;
       },
       roles: readonly string[] = [],
     ) {
@@ -259,6 +277,30 @@ export function createUploadsService(
       const mimeType = baseMime(input.mimeType);
       const allowed = CHAT_UPLOAD_MIME_TYPES[input.kind] as readonly string[];
       if (!allowed.includes(mimeType)) throw ChatErrors.uploadType();
+
+      // The bubble picture, made by the sending browser (images, videos,
+      // PDFs). "Unavailable" records that it could not be made, so the
+      // chat shows the kind's icon instead of the whole file.
+      const wantsPreview = canHaveChatPreview(input.kind, mimeType);
+      if ((input.preview || input.previewUnavailable) && !wantsPreview) {
+        throw ChatErrors.uploadType();
+      }
+      if (input.preview && input.previewUnavailable) {
+        throw ChatErrors.uploadType();
+      }
+      const previewMime = input.preview
+        ? baseMime(input.preview.mimeType)
+        : null;
+      if (
+        input.preview &&
+        (!(CHAT_PREVIEW_MIME_TYPES as readonly string[]).includes(
+          previewMime!,
+        ) ||
+          input.preview.size > CHAT_PREVIEW_MAX_BYTES)
+      ) {
+        throw ChatErrors.uploadType();
+      }
+      const previewBytes = input.preview?.size ?? 0;
       // Learners up to 200 MB a file; staff as much as storage takes.
       // An assistant's files (screenshots, reports) count like staff files.
       const isStaff =
@@ -272,7 +314,7 @@ export function createUploadsService(
           userId,
           new Date(Date.now() - DAY_MS),
         );
-        if (used + input.size > CHAT_UPLOAD_DAILY_BYTES) {
+        if (used + input.size + previewBytes > CHAT_UPLOAD_DAILY_BYTES) {
           throw ChatErrors.uploadQuota();
         }
       }
@@ -281,11 +323,23 @@ export function createUploadsService(
       const month = new Date().toISOString().slice(0, 7);
       // A month prefix lets a storage lifecycle rule expire old chat files.
       const storageKey = `protected/chat/${month}/${roomId}/${id}${EXTENSIONS[mimeType] ?? ".bin"}`;
+      const previewKey = input.preview
+        ? chatPreviewKey(storageKey, previewMime!)
+        : null;
+      const previewState: ChatUploadPreviewState = input.preview
+        ? "pending"
+        : input.previewUnavailable
+          ? "failed"
+          : "none";
       const name = input.name.replace(/[\\/\r\n"]/g, "_").slice(0, 200);
       // The file must fit in the uploader's space, checked and recorded in
       // one transaction (two uploads at once take turns).
       await database.transaction().execute(async (trx) => {
-        await space.assertCanStore(trx, { userId, roles, bytes: input.size });
+        await space.assertCanStore(trx, {
+          userId,
+          roles,
+          bytes: input.size + previewBytes,
+        });
         await repository.insertUpload(trx, {
           id,
           owner_id: userId,
@@ -299,8 +353,41 @@ export function createUploadsService(
           duration_ms: input.durationMs ?? null,
           waveform: input.waveform ?? null,
           storage_key: storageKey,
+          preview_storage_key: previewKey,
+          preview_size_bytes: input.preview?.size ?? null,
+          preview_mime_type: input.preview ? previewMime : null,
+          preview_state: previewState,
         });
       });
+
+      // Where to PUT the bubble picture: the API in development, a signed
+      // storage URL otherwise. None when the app could not make one.
+      let previewTarget:
+        | {
+            uploadUrl: string;
+            headers: Record<string, string>;
+            viaApi: boolean;
+          }
+        | undefined;
+      if (input.preview) {
+        previewTarget = hasObjectStorage()
+          ? {
+              uploadUrl: await storage.getPresignedPutUrl(
+                previewKey!,
+                previewMime!,
+                input.preview.size,
+                PUT_EXPIRES_SECONDS,
+                { bindContentType: true },
+              ),
+              headers: { "Content-Type": previewMime! },
+              viaApi: false,
+            }
+          : {
+              uploadUrl: `/v1/chat/uploads/${id}/preview`,
+              headers: { "Content-Type": previewMime! },
+              viaApi: true,
+            };
+      }
 
       if (!hasObjectStorage()) {
         return {
@@ -308,6 +395,7 @@ export function createUploadsService(
           uploadUrl: `/v1/chat/uploads/${id}/content`,
           headers: { "Content-Type": mimeType },
           viaApi: true,
+          ...(previewTarget ? { preview: previewTarget } : {}),
         };
       }
       // A large file (staff only: learners stop at 200 MB) goes up in
@@ -335,6 +423,7 @@ export function createUploadsService(
           headers: {} as Record<string, string>,
           viaApi: false,
           multipart: { storageUploadId, partSize, partUrls },
+          ...(previewTarget ? { preview: previewTarget } : {}),
         };
       }
       const uploadUrl = await storage.getPresignedPutUrl(
@@ -349,6 +438,7 @@ export function createUploadsService(
         uploadUrl,
         headers: { "Content-Type": mimeType },
         viaApi: false,
+        ...(previewTarget ? { preview: previewTarget } : {}),
       };
     },
 
@@ -375,11 +465,44 @@ export function createUploadsService(
       return { ok: true as const };
     },
 
+    /** Development only: the bubble picture's bytes, after the file's. */
+    async putPreview(userId: string, uploadId: string, stream: Readable) {
+      if (hasObjectStorage()) throw ChatErrors.uploadNotFound();
+      const upload = await repository.findUpload(database, uploadId);
+      if (
+        !upload ||
+        upload.owner_id !== userId ||
+        upload.status !== "pending" ||
+        upload.preview_state !== "pending" ||
+        !upload.preview_storage_key ||
+        !upload.preview_mime_type ||
+        upload.preview_size_bytes === null
+      ) {
+        throw ChatErrors.uploadNotFound();
+      }
+      const name = diskName({
+        id: upload.id,
+        mime_type: upload.preview_mime_type,
+        storage_key: upload.preview_storage_key,
+      });
+      const stored = await diskStore.putNamedFromStream({
+        fileName: name,
+        mimeType: upload.preview_mime_type,
+        stream,
+      });
+      if (stored.size !== Number(upload.preview_size_bytes)) {
+        await diskStore.remove(name);
+        throw ChatErrors.uploadMismatch();
+      }
+      return { ok: true as const };
+    },
+
     /** Checks what storage holds against what was announced, then marks it ready. */
     async complete(userId: string, uploadId: string, storageUploadId?: string) {
       const upload = await repository.findUpload(database, uploadId);
       if (!upload || upload.owner_id !== userId)
         throw ChatErrors.uploadNotFound();
+      let previewState = upload.preview_state;
       if (upload.status === "pending") {
         if (hasObjectStorage()) {
           if (storageUploadId) {
@@ -397,9 +520,57 @@ export function createUploadsService(
         } else if (!(await diskStore.get(diskName(upload)))) {
           throw ChatErrors.uploadNotReady();
         }
+        // The bubble picture is best-effort: the message still sends
+        // without it, and the chat shows the kind's icon.
+        if (upload.preview_state === "pending") {
+          let previewOk = false;
+          if (
+            upload.preview_storage_key &&
+            upload.preview_mime_type &&
+            upload.preview_size_bytes !== null
+          ) {
+            try {
+              if (hasObjectStorage()) {
+                const previewHead = await storage.headObject(
+                  upload.preview_storage_key,
+                );
+                previewOk =
+                  previewHead !== null &&
+                  previewHead !== undefined &&
+                  previewHead.contentLength ===
+                    Number(upload.preview_size_bytes) &&
+                  baseMime(previewHead.contentType ?? "") ===
+                    upload.preview_mime_type;
+              } else {
+                const preview = await diskStore.get(
+                  diskName({
+                    id: upload.id,
+                    mime_type: upload.preview_mime_type,
+                    storage_key: upload.preview_storage_key,
+                  }),
+                );
+                previewOk =
+                  preview !== null &&
+                  preview !== undefined &&
+                  preview.size === Number(upload.preview_size_bytes);
+              }
+            } catch {
+              // A storage hiccup must not stop the message sending.
+              previewOk = false;
+            }
+          }
+          previewState = previewOk ? "ready" : "failed";
+          await repository.setUploadPreviewState(
+            database,
+            uploadId,
+            previewState,
+          );
+        }
         await repository.markUploadReady(database, uploadId);
       }
-      return { attachment: present(upload) };
+      return {
+        attachment: present({ ...upload, preview_state: previewState }),
+      };
     },
 
     /**
@@ -407,7 +578,12 @@ export function createUploadsService(
      * (development). Only for people who can read the chat, and never for a
      * deleted message's files.
      */
-    async read(userId: string, uploadId: string, download: boolean) {
+    async read(
+      userId: string,
+      uploadId: string,
+      download: boolean,
+      preview = false,
+    ) {
       const upload = await repository.findUpload(database, uploadId);
       // Deleted by its sender to free space: gone for everyone.
       if (!upload || upload.removed_at) throw ChatErrors.uploadNotFound();
@@ -434,6 +610,17 @@ export function createUploadsService(
           throw ChatErrors.uploadNotFound();
         }
       }
+      if (preview) {
+        // A preview that was never stored (or could not be) is not there:
+        // the chat shows the kind's icon.
+        if (
+          upload.preview_state !== "ready" ||
+          !upload.preview_storage_key ||
+          !upload.preview_mime_type
+        ) {
+          throw ChatErrors.uploadNotFound();
+        }
+      }
       // Shown in the page: photos, videos, voice, and documents the app can
       // preview (PDF, plain text, Markdown, CSV, JSON). Everything else is
       // only ever downloaded.
@@ -443,20 +630,26 @@ export function createUploadsService(
           upload.kind === "video" ||
           upload.kind === "audio" ||
           PREVIEWABLE_DOCUMENTS.has(upload.mime_type));
-      const disposition = `${inline ? "inline" : "attachment"}; filename="${upload.file_name.replace(/[^\x20-\x7e]/g, "_")}"`;
+      const disposition = preview
+        ? "inline"
+        : `${inline ? "inline" : "attachment"}; filename="${upload.file_name.replace(/[^\x20-\x7e]/g, "_")}"`;
+      const key = preview ? upload.preview_storage_key! : upload.storage_key;
+      const mimeType = preview ? upload.preview_mime_type! : upload.mime_type;
 
       if (!hasObjectStorage()) {
-        const file = await diskStore.get(diskName(upload));
+        const file = await diskStore.get(
+          diskName({ id: upload.id, mime_type: mimeType, storage_key: key }),
+        );
         if (!file) throw ChatErrors.uploadNotFound();
         return {
           kind: "stream" as const,
           stream: file.stream,
-          mimeType: upload.mime_type,
+          mimeType,
           size: file.size,
           disposition,
         };
       }
-      return signedRedirect(upload.storage_key, disposition);
+      return signedRedirect(key, disposition);
     },
 
     /**

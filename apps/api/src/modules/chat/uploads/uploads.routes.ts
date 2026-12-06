@@ -84,6 +84,8 @@ const uploadsRoutes: RoutePlugin = async (app, options) => {
           height?: number;
           durationMs?: number;
           waveform?: number[];
+          preview?: { mimeType: string; size: number };
+          previewUnavailable?: boolean;
         };
       }>,
     ) =>
@@ -114,6 +116,31 @@ const uploadsRoutes: RoutePlugin = async (app, options) => {
     },
     async (request: FastifyRequest<{ Params: { uploadId: string } }>) =>
       service.putContent(
+        request.user!.id,
+        request.params.uploadId,
+        request.body as Readable,
+      ),
+  );
+
+  app.put(
+    "/chat/uploads/:uploadId/preview",
+    {
+      bodyLimit: 2 * 1024 * 1024,
+      preHandler,
+      schema: {
+        operationId: "putChatUploadPreview",
+        tags,
+        summary:
+          "Development only: upload the bubble picture (no object storage)",
+        params: chatUploadParamsSchema,
+        response: {
+          200: jsonResponse("Stored", chatOkResponseSchema),
+          ...common,
+        },
+      },
+    },
+    async (request: FastifyRequest<{ Params: { uploadId: string } }>) =>
+      service.putPreview(
         request.user!.id,
         request.params.uploadId,
         request.body as Readable,
@@ -176,6 +203,44 @@ const uploadsRoutes: RoutePlugin = async (app, options) => {
       const result = await service.icon(
         request.user!.id,
         request.params.roomId,
+      );
+      reply.header("X-Content-Type-Options", "nosniff");
+      if (result.kind === "redirect") {
+        reply.header("Cache-Control", `private, max-age=${result.maxAge}`);
+        return reply.redirect(result.url, 302);
+      }
+      reply
+        .header("Content-Type", result.mimeType)
+        .header("Content-Length", String(result.size))
+        .header("Content-Disposition", result.disposition)
+        .header("Cache-Control", "private, max-age=3600")
+        .header("Content-Security-Policy", "default-src 'none'; sandbox");
+      return reply.send(result.stream);
+    },
+  );
+
+  app.get(
+    "/chat/uploads/:uploadId/preview",
+    {
+      preHandler,
+      schema: {
+        operationId: "readChatUploadPreview",
+        tags,
+        summary:
+          "A file's small bubble picture (redirects to a short-lived link)",
+        params: chatUploadParamsSchema,
+        response: { ...common },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Params: { uploadId: string } }>,
+      reply: FastifyReply,
+    ) => {
+      const result = await service.read(
+        request.user!.id,
+        request.params.uploadId,
+        false,
+        true,
       );
       reply.header("X-Content-Type-Options", "nosniff");
       if (result.kind === "redirect") {

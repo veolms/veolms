@@ -115,6 +115,21 @@ export function chatUploadMaxBytes(isStaff: boolean): number {
 /** What one learner may upload per day across all chats. */
 export const CHAT_UPLOAD_DAILY_BYTES = 300 * 1024 * 1024;
 export const CHAT_VOICE_MAX_SECONDS = 15 * 60;
+/**
+ * A chat bubble's picture: twice the 288 px a single file is shown at, so
+ * it stays sharp on a high-density screen. Images, videos (a still) and
+ * PDFs (their first page) carry one, made by the sending browser, so the
+ * chat does not download the whole file to draw a small bubble.
+ */
+export const CHAT_PREVIEW_WIDTH = 576;
+export const CHAT_PREVIEW_MAX_BYTES = 1024 * 1024;
+export const CHAT_PREVIEW_MIME_TYPES = [
+  "image/webp",
+  "image/jpeg",
+  "image/png",
+] as const;
+export const chatPreviewMimeSchema = z.enum(CHAT_PREVIEW_MIME_TYPES);
+export type ChatPreviewMime = z.infer<typeof chatPreviewMimeSchema>;
 /** Types a browser may upload, by kind. No SVG/HTML: they can run script. */
 export const CHAT_UPLOAD_MIME_TYPES = {
   image: ["image/jpeg", "image/png", "image/webp", "image/gif"],
@@ -151,6 +166,13 @@ export const chatAttachmentSchema = z.object({
   /** Read with the session cookie (redirects to a signed URL). */
   url: z.string(),
   /**
+   * A small picture for the bubble (`CHAT_PREVIEW_WIDTH` wide), made by
+   * the sender's browser. Absent on files sent before it was added, which
+   * the app keeps showing from `url`. When it cannot be read, the chat
+   * shows the kind's icon (ReplyQuote's).
+   */
+  previewUrl: z.string().optional(),
+  /**
    * The file on the CDN with this viewer's own token (`?t=`), valid for
    * hours. Only in answers to one person (never in the live stream); the
    * app falls back to `url` when it is missing or stops loading.
@@ -173,6 +195,21 @@ export const chatCreateUploadRequestSchema = z.strictObject({
     .max(60 * 60 * 1000)
     .optional(),
   waveform: z.array(z.number().int().min(0).max(100)).max(128).optional(),
+  /**
+   * The small bubble picture the app made (images, videos, PDFs): the API
+   * answers where to PUT it in `preview`.
+   */
+  preview: z
+    .object({
+      mimeType: chatPreviewMimeSchema,
+      size: z.number().int().min(1).max(CHAT_PREVIEW_MAX_BYTES),
+    })
+    .optional(),
+  /**
+   * The app could not make a preview: the chat shows the kind's icon
+   * rather than reading the whole file.
+   */
+  previewUnavailable: z.boolean().optional(),
 });
 export const chatCreateUploadResponseSchema = z.object({
   uploadId: z.uuid(),
@@ -191,6 +228,14 @@ export const chatCreateUploadResponseSchema = z.object({
       storageUploadId: z.string(),
       partSize: z.number().int().min(1),
       partUrls: z.array(z.string()).min(1),
+    })
+    .optional(),
+  /** Where to PUT the small bubble picture (same shape as the file's). */
+  preview: z
+    .object({
+      uploadUrl: z.string(),
+      headers: z.record(z.string(), z.string()),
+      viaApi: z.boolean(),
     })
     .optional(),
 });
@@ -270,6 +315,8 @@ export const chatMessageSchema = z.object({
         .object({
           kind: chatUploadKindSchema,
           url: z.string(),
+          /** As on an attachment: the bubble's small picture. */
+          previewUrl: z.string().optional(),
           /** As on an attachment: the CDN link with this viewer's token. */
           directUrl: z.string().optional(),
           name: z.string(),

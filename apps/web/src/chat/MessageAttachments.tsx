@@ -10,7 +10,9 @@ import { fileTone } from "../lib/fileTone";
 import { cn } from "../lib/utils";
 import { formatBytes, formatDuration } from "./chatFormat";
 import { ChatImage } from "./ChatImage";
+import { ChatPreviewImage } from "./ChatPreviewImage";
 import { previewKind } from "./FilePreview";
+import { KIND_ICONS } from "./kindIcons";
 import { PdfFirstPage } from "./PdfFirstPage";
 import { VoiceMessage } from "./VoiceMessage";
 import { VideoThumb } from "./VideoThumb";
@@ -126,6 +128,27 @@ export function MessageAttachments({
   );
 }
 
+/** The kind's icon, where a photo or video's small picture could not load. */
+function KindIcon({
+  kind,
+  className,
+}: {
+  kind: "image" | "video";
+  className?: string;
+}) {
+  const Icon = KIND_ICONS[kind];
+  return (
+    <span
+      className={cn(
+        "flex size-full items-center justify-center text-(--muted)",
+        className,
+      )}
+    >
+      <Icon size={28} weight="fill" aria-hidden="true" />
+    </span>
+  );
+}
+
 function MediaTile({
   attachment,
   single = false,
@@ -165,16 +188,38 @@ function MediaTile({
         className="relative block size-full cursor-pointer overflow-hidden rounded-lg border-0 bg-(--chat-input) p-0"
       >
         {attachment.kind === "image" ? (
-          <ChatImage
-            src={url}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="size-full object-cover"
-          />
+          attachment.previewUrl ? (
+            <ChatPreviewImage
+              previewUrl={attachment.previewUrl}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              fallback={<KindIcon kind="image" />}
+              className="size-full object-cover"
+            />
+          ) : (
+            <ChatImage
+              src={url}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className="size-full object-cover"
+            />
+          )
         ) : (
           <>
-            <VideoThumb src={url} className="size-full object-cover" />
+            {attachment.previewUrl ? (
+              <ChatPreviewImage
+                previewUrl={attachment.previewUrl}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                fallback={<KindIcon kind="video" />}
+                className="size-full object-cover"
+              />
+            ) : (
+              <VideoThumb src={url} className="size-full object-cover" />
+            )}
             <span className="absolute inset-0 flex items-center justify-center">
               <span className="flex size-12 items-center justify-center rounded-full bg-black/55 text-white">
                 <Play size={22} weight="fill" />
@@ -226,7 +271,8 @@ function FileTile({
   return (
     <div className="w-72 max-w-full overflow-hidden rounded-lg bg-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_11%,transparent)]">
       {isPdf ? (
-        // WhatsApp: the top of the first page, tap to read it.
+        // WhatsApp: the top of the first page, tap to read it. A file sent
+        // with a preview shows it without downloading the whole PDF.
         <button
           type="button"
           tabIndex={-1}
@@ -234,7 +280,20 @@ function FileTile({
           onClick={onOpen}
           className="block w-full cursor-pointer border-0 bg-transparent p-0"
         >
-          <PdfFirstPage attachment={attachment} onPages={onPages} />
+          {attachment.previewUrl ? (
+            <div className="aspect-[5/3] w-full overflow-hidden rounded-t-lg bg-white">
+              <ChatPreviewImage
+                previewUrl={attachment.previewUrl}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                fallback={null}
+                className="size-full object-cover object-top"
+              />
+            </div>
+          ) : (
+            <PdfFirstPage attachment={attachment} onPages={onPages} />
+          )}
         </button>
       ) : null}
       <div className="flex items-center">

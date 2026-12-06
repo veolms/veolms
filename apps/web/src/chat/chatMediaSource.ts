@@ -127,6 +127,29 @@ function adopt(key: string, blob: Blob): MediaHandle {
   return retain(entry);
 }
 
+/**
+ * Keeps the bytes this page just uploaded under the upload's id, so the
+ * saved message is shown from them instead of downloading the file back.
+ * Called before the message is sent, so its first draw already finds them.
+ * A photo is kept on the device as a downloaded one would be; a video is
+ * held for this page (and its still made) as when it is played.
+ */
+export function keepSentCopy(
+  kind: ChatMediaKind,
+  uploadId: string,
+  blob: Blob,
+  type: string,
+): void {
+  if (!canKeepChatMedia() || (kind !== "image" && kind !== "video")) return;
+  const handle = adopt(chatMediaKey(kind, uploadId), blob);
+  handle.release();
+  if (kind === "image") {
+    void keepChatMedia("image", uploadId, blob, type);
+  } else {
+    void makePoster(uploadId);
+  }
+}
+
 /** A file that could not be shown: forgotten here and on the device. */
 export function discardShown(kind: ChatMediaKind, uploadId: string): void {
   const key = chatMediaKey(kind, uploadId);

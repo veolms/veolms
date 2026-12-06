@@ -105,7 +105,15 @@ export interface ChatAttachmentRef {
   waveform: number[] | null;
   /** The sender deleted the file to free space: "This file was deleted". */
   removed?: boolean;
+  /**
+   * The bubble picture was announced (images, videos, PDFs): use its URL.
+   * If it could not be stored, that URL answers 404 and the chat shows the
+   * kind's icon. Absent on files from before previews (show the file).
+   */
+  preview?: boolean;
 }
+
+export type ChatUploadPreviewState = "none" | "pending" | "ready" | "failed";
 
 export interface ChatUploadTable {
   id: string;
@@ -120,6 +128,21 @@ export interface ChatUploadTable {
   duration_ms: number | null;
   waveform: JSONColumnType<number[] | null, string | null, string | null>;
   storage_key: string;
+  /** The bubble picture (a small image), when one was made. */
+  preview_storage_key: string | null;
+  preview_size_bytes: ColumnType<
+    string | null,
+    number | string | null | undefined,
+    number | string | null
+  >;
+  preview_mime_type: string | null;
+  /**
+   * `none`    = a file from before previews (the chat shows the file).
+   * `pending` = a preview was announced; not confirmed stored yet.
+   * `ready`   = the preview is stored (use `previewUrl`).
+   * `failed`  = no preview (the chat shows the kind's icon).
+   */
+  preview_state: ChatUploadPreviewState;
   status: Generated<"pending" | "ready" | "attached">;
   /** A forwarded copy: shares another upload's stored file (no new space). */
   is_copy: Generated<boolean>;

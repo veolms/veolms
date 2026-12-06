@@ -23,8 +23,14 @@ const CORS = {
 export interface ChatFileStore {
   /** Uploads wait (never answered) while this is on: a tab closed mid-upload. */
   holdUploads: boolean;
+  /** Preview uploads are refused: the chat should fall back to the icon. */
+  failPreviewUploads: boolean;
   /** How many uploads reached storage. */
   uploads: number;
+  /** The addresses of files read back (downloads of sent files). */
+  readUrls: string[];
+  /** The small pictures the bubbles asked for (the API sends their bytes). */
+  previewReads: string[];
 }
 
 async function serveStored(route: Route, key: string) {
@@ -50,7 +56,13 @@ async function serveStored(route: Route, key: string) {
 export async function keepChatFiles(
   context: BrowserContext,
 ): Promise<ChatFileStore> {
-  const store: ChatFileStore = { holdUploads: false, uploads: 0 };
+  const store: ChatFileStore = {
+    holdUploads: false,
+    failPreviewUploads: false,
+    uploads: 0,
+    readUrls: [],
+    previewReads: [],
+  };
   await context.route(`${STORAGE}/**`, async (route) => {
     const request = route.request();
     if (request.method() === "OPTIONS") {
@@ -59,6 +71,10 @@ export async function keepChatFiles(
     }
     if (request.method() === "PUT") {
       if (store.holdUploads) return; // never answered
+      if (store.failPreviewUploads && request.url().includes("-preview.")) {
+        await route.fulfill({ status: 500, headers: CORS });
+        return;
+      }
       const received = await fetch(`${CONTROL_URL}/storage/uploads`, {
         method: "POST",
         body: JSON.stringify({
@@ -71,6 +87,9 @@ export async function keepChatFiles(
       if (received.ok) store.uploads += 1;
       await route.fulfill({ status: received.ok ? 200 : 500, headers: CORS });
       return;
+    }
+    if (request.method() === "GET") {
+      store.readUrls.push(request.url());
     }
     const path = new URL(request.url()).pathname;
     await serveStored(
@@ -85,12 +104,50 @@ export async function keepChatFiles(
   // Chat photos, videos and voice messages also load straight from the CDN.
   await context.route(
     `http://127.0.0.1:${PORTS.cdn}/protected/chat/**`,
-    async (route) =>
-      serveStored(
+    async (route) => {
+      store.readUrls.push(route.request().url());
+      await serveStored(
         route,
         decodeURIComponent(new URL(route.request().url()).pathname.slice(1)),
-      ),
+      );
+    },
   );
+  // A bubble picture is a link on the API that points at storage. Chrome
+  // refuses to follow a redirect to port 9 (an unsafe port), so the test
+  // reads what the API points at and answers with those bytes: the browser
+  // shows the small picture, and a read of the whole file would still fail.
+  await context.route(`${API}/chat/uploads/*/preview`, async (route) => {
+    store.previewReads.push(route.request().url());
+    const answer = await route.fetch({ maxRedirects: 0 });
+    const location = answer.headers()["location"];
+    if (answer.status() !== 302 || !location) {
+      await route.fulfill({ response: answer });
+      return;
+    }
+    const key = decodeURIComponent(new URL(location).pathname).slice(
+      BUCKET_PREFIX.length,
+    );
+    if (!key.includes("-preview.")) {
+      await route.fulfill({ status: 500, headers: CORS, body: "" });
+      return;
+    }
+    const stored = await fetch(
+      `${CONTROL_URL}/storage/objects?key=${encodeURIComponent(key)}`,
+    );
+    const { base64, contentType } = (await stored.json()) as {
+      base64: string | null;
+      contentType: string | null;
+    };
+    if (!base64) {
+      await route.fulfill({ status: 404, headers: CORS, body: "" });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: { ...CORS, "content-type": contentType ?? "" },
+      body: Buffer.from(base64, "base64"),
+    });
+  });
   return store;
 }
 
@@ -99,6 +156,8 @@ export interface SentAttachment {
   kind: string;
   mimeType: string;
   durationMs: number | null;
+  /** The bubble picture's address, when the upload has one. */
+  previewUrl?: string;
 }
 
 export interface SentMessage {

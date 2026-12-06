@@ -22,6 +22,7 @@ import type {
 } from "@veolms/contracts";
 
 import api, { getApiRequestUrl } from "../../lib/api-client";
+import { sentFileUrl } from "../../lib/chatSentFiles";
 
 /**
  * CDN links (`?t=` token) the API sent for chat files and group pictures,
@@ -68,6 +69,10 @@ async function readFile(
   /** "low" for a copy kept for later, behind what is on screen. */
   priority?: "high" | "low" | "auto",
 ): Promise<Response> {
+  // A document or voice message this page just sent: read from its bytes,
+  // not back from the server.
+  const local = sentFileUrl(attachment.url);
+  if (local) return fetch(local);
   if (attachment.url.startsWith("blob:")) return fetch(attachment.url);
   // The CDN link the API sent (its own token): no API call first.
   const link = directLink(attachment.url);
@@ -175,6 +180,12 @@ export interface ChatUploadStart {
     storageUploadId: string;
     partSize: number;
     partUrls: string[];
+  };
+  /** Where to PUT the small bubble picture (see `putFile`). */
+  preview?: {
+    uploadUrl: string;
+    headers: Record<string, string>;
+    viaApi: boolean;
   };
 }
 
@@ -479,6 +490,8 @@ export const chatService = {
       height?: number;
       durationMs?: number;
       waveform?: number[];
+      preview?: { mimeType: string; size: number };
+      previewUnavailable?: boolean;
     },
   ) => api.post<ChatUploadStart>(`/chat/rooms/${roomId}/uploads`, input),
   /** `storageUploadId`: a file sent in parts, joined first. */
@@ -548,6 +561,9 @@ export const chatService = {
   ) => {
     // A file still on its way is shown from this browser's copy.
     if (attachment.url.startsWith("blob:")) return attachment.url;
+    // A document or voice message just sent is read from its bytes too.
+    const local = sentFileUrl(attachment.url);
+    if (local) return local;
     if (!download) {
       const link = directLink(attachment.url, attachment.directUrl);
       if (link) {
