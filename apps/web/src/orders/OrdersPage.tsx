@@ -9,7 +9,7 @@ import { useCapabilities } from "../services/authorization";
 import { useFetchOrder, useOrdersNeedingRefund } from "../services/orders";
 import { useAuthStore } from "../store/auth.store";
 import { getWorkspaceRoleStorageKey } from "../shell/workspaceRole";
-import { ORDERS_PAGE_SIZE, useOrdersFilter } from "./useOrdersFilter";
+import { useOrdersFilter } from "./useOrdersFilter";
 import { DateRangeControl } from "./filters/DateRangeControl";
 import { OrderSummaryCards } from "./OrderSummaryCards";
 import { OrderFiltersBar } from "./OrderFiltersBar";
@@ -178,11 +178,14 @@ export function OrdersPage({
         state={filters.state}
         courses={filters.courses}
         coursesLoading={filters.courses.length === 0 && filters.isLoading}
+        countries={filters.countryOptions}
+        countriesLoading={filters.countriesLoading}
         searchText={filters.searchText}
         onSearchChange={filters.setSearchText}
         onStatusesChange={filters.setStatuses}
         onCoursesChange={filters.setCourses}
         onCouponsChange={filters.setCoupons}
+        onCountriesChange={filters.setCountries}
       />
 
       {/* Left out when the list was refused or failed: a row of zeros
@@ -201,8 +204,9 @@ export function OrdersPage({
         total={filters.total}
         page={filters.state.page}
         pageCount={filters.pageCount}
-        pageSize={ORDERS_PAGE_SIZE}
+        pageSize={filters.state.pageSize}
         onPageChange={filters.setPage}
+        onPageSizeChange={filters.setPageSize}
         isLoading={filters.isLoading}
         isFetching={filters.isFetching}
         freeOnly={filters.freeOnly}

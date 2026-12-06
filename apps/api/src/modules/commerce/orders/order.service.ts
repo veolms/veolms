@@ -1,5 +1,6 @@
 import type {
   LearnerOrder,
+  OrderCountryOptionsResponse,
   OrderCourseOptionsResponse,
   OrderItemSummary,
   OrderResponse,
@@ -30,6 +31,7 @@ import {
 import {
   adminFiltersKey,
   getAdminStatsAdditions,
+  listOrderCountryOptions,
   listOrderCourseOptions,
   toAdminOrderFilters,
   type AdminOrderFilterQuery,
@@ -87,6 +89,8 @@ export interface OrderService {
   getAcademyScope(): Promise<OrderScope>;
   /** The courses the academy Orders screen filters by. */
   listCourseOptions(): Promise<OrderCourseOptionsResponse>;
+  /** The buyer countries represented in the academy's orders. */
+  listCountryOptions(): Promise<OrderCountryOptionsResponse>;
   /**
    * Every order matching the filters as CSV lines (header first), newest
    * first, at most ORDERS_CSV_MAX_ROWS of them.
@@ -326,6 +330,8 @@ export function createOrderService({
           courseMode: options.courseMode,
           couponIds: options.couponIds,
           couponMode: options.couponMode,
+          countries: options.countries,
+          countryMode: options.countryMode,
           kind: options.kind,
           ...(exclusiveStatuses
             ? { statuses: options.statuses, statusMode: "exclude" as const }
@@ -588,6 +594,7 @@ export function createOrderService({
 
   return {
     listCourseOptions: () => listOrderCourseOptions(database, courseCards),
+    listCountryOptions: () => listOrderCountryOptions(database),
     exportOrdersCsv,
     getOrderById,
     listOrders,

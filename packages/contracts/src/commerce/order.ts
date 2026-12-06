@@ -6,6 +6,7 @@ import {
   refundSchema,
 } from "./refund.ts";
 import {
+  ORDERS_MAX_PAGE_SIZE,
   freeOrderStatsSchema,
   orderFilterFieldsShape,
 } from "./order-filters.ts";
@@ -672,6 +673,8 @@ export const adminOrderSchema = z.strictObject({
   invoiceNumber: z.string().nullable(),
   status: orderStatusSchema,
   currency: z.string().length(3),
+  /** ISO 3166-1 alpha-2 country code from checkout; null when unknown. */
+  country: z.string().length(2).nullable().optional(),
   subtotalAmount: z.number().int().nonnegative(),
   discountAmount: z.number().int().nonnegative(),
   taxAmount: z.number().int().nonnegative(),
@@ -830,7 +833,7 @@ export type Invoice = z.infer<typeof invoiceSchema>;
 
 export const ordersListQuerySchema = z.object({
   cursor: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  limit: z.coerce.number().int().min(1).max(ORDERS_MAX_PAGE_SIZE).default(20),
   search: z.string().max(100).optional(),
   courseId: z.string().uuid().optional(),
   couponId: z.string().uuid().optional(),

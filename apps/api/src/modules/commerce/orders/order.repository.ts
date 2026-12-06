@@ -155,6 +155,7 @@ const orderColumns = [
   "o.user_id",
   "o.status",
   "o.currency",
+  "o.country",
   "o.subtotal_amount",
   "o.discount_amount",
   "o.tax_amount",
@@ -219,6 +220,7 @@ export async function listOrders(
       "o.user_id",
       "o.status",
       "o.currency",
+      "o.country",
       "o.subtotal_amount",
       "o.discount_amount",
       "o.tax_amount",
@@ -920,6 +922,7 @@ export async function insertOrder(
     user_id: string;
     status: OrderStatus;
     currency: string;
+    country?: string | null;
     subtotal_amount: number;
     discount_amount?: number;
     tax_amount?: number;

@@ -1,12 +1,14 @@
-import type {
-  OrderCourseOptionsResponse,
-  OrderFilterMode,
-  OrderKind,
-  OrderScope,
-  OrderStatsResponse,
-  OrderStatus,
+import {
+  ORDER_COUNTRY_UNKNOWN,
+  toMinorUnits,
+  type OrderCountryOptionsResponse,
+  type OrderCourseOptionsResponse,
+  type OrderFilterMode,
+  type OrderKind,
+  type OrderScope,
+  type OrderStatsResponse,
+  type OrderStatus,
 } from "@veolms/contracts";
-import { toMinorUnits } from "@veolms/contracts";
 import type { Executor } from "../shared/repository.types.ts";
 import type { AdminOrderFilters } from "./order-filters.sql.ts";
 import * as adminRepo from "./admin-orders.repository.ts";
@@ -22,6 +24,8 @@ export interface AdminOrderFilterQuery {
   couponId?: string;
   couponIds?: string[];
   couponMode?: OrderFilterMode;
+  countries?: string[];
+  countryMode?: OrderFilterMode;
   kind?: OrderKind;
   from?: Date;
   to?: Date;
@@ -56,6 +60,8 @@ export function toAdminOrderFilters(
     courseMode: query.courseMode ?? "include",
     couponIds: merge(query.couponId, query.couponIds),
     couponMode: query.couponMode ?? "include",
+    countries: query.countries,
+    countryMode: query.countryMode ?? "include",
     kind: query.kind,
     from: query.from,
     to: query.to,
@@ -73,6 +79,8 @@ export function adminFiltersKey(filters: AdminOrderFilters): string {
     filters.courseMode,
     filters.couponIds ? [...filters.couponIds].sort() : null,
     filters.couponMode,
+    filters.countries ? [...filters.countries].sort() : null,
+    filters.countryMode,
     filters.kind,
     filters.from?.toISOString(),
     filters.to?.toISOString(),
@@ -145,5 +153,18 @@ export async function listOrderCourseOptions(
         thumbnailUrl: pictures.get(row.id) ?? row.thumbnail_url ?? null,
       };
     }),
+  };
+}
+
+/** The buyer countries seen across the academy's orders, most common first. */
+export async function listOrderCountryOptions(
+  database: Executor,
+): Promise<OrderCountryOptionsResponse> {
+  const rows = await adminRepo.listOrderCountryOptions(database);
+  return {
+    countries: rows.map((row) => ({
+      code: row.country ?? ORDER_COUNTRY_UNKNOWN,
+      orderCount: Number(row.order_count),
+    })),
   };
 }

@@ -35,6 +35,7 @@ export async function listAdminOrdersPage(
       "o.user_id",
       "o.status",
       "o.currency",
+      "o.country",
       "o.subtotal_amount",
       "o.discount_amount",
       "o.tax_amount",
@@ -254,5 +255,20 @@ export async function listOrderCourseOptions(database: Executor) {
     .orderBy("c.sort_position", (order) => order.asc().nullsLast())
     .orderBy("c.created_at", "asc")
     .orderBy("c.id", "asc")
+    .execute();
+}
+
+/**
+ * The buyer countries seen across the academy's orders, ordered by volume with
+ * unknown (`null`) orders listed last so the Country filter shows actual data.
+ */
+export async function listOrderCountryOptions(database: Executor) {
+  return await database
+    .selectFrom("orders as o")
+    .select(["o.country", sql<number>`count(*)::int`.as("order_count")])
+    .groupBy("o.country")
+    .orderBy(sql`o.country is null asc`)
+    .orderBy(sql`count(*) desc`)
+    .orderBy("o.country", "asc")
     .execute();
 }

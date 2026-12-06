@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 import type { AdminOrder, OrderCourseOption } from "@veolms/contracts";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
+import { CaretLineLeftIcon as CaretLineLeft } from "@phosphor-icons/react/CaretLineLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -14,9 +15,10 @@ import {
   SkeletonListCard,
   SkeletonTableRow,
 } from "./OrdersTableRows";
+import { RowsPerPageControl } from "./RowsPerPageControl";
 
-/** A full page of placeholder rows, so the table keeps its height. */
-const SKELETON_ROWS = Array.from({ length: 10 }, (_, row) => row);
+/** Cap skeleton rows so large page sizes keep loading fast and bounded. */
+const MAX_SKELETON_ROWS = 12;
 
 export interface OrdersTableProps {
   orders: readonly AdminOrder[];
@@ -26,6 +28,7 @@ export interface OrdersTableProps {
   pageCount: number;
   pageSize: number;
   onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
   isLoading: boolean;
   isFetching: boolean;
   freeOnly: boolean;
@@ -43,8 +46,8 @@ const headCell =
 /**
  * A page of the orders the filters select: a table where there is room for
  * one, a list of cards where there is not (a phone, or the list beside an
- * open order). Ten to a page, with the range shown, Export CSV, and the
- * page buttons at the foot.
+ * open order). Configurable rows per page, with the range shown, Export CSV,
+ * and pagination controls at the foot.
  */
 export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
   const {
@@ -55,6 +58,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
     pageCount,
     pageSize,
     onPageChange,
+    onPageSizeChange,
     isLoading,
     isFetching,
     freeOnly,
@@ -68,6 +72,14 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
   const courseLookup = useMemo(
     () => new Map(courses.map((course) => [course.id, course])),
     [courses],
+  );
+  const skeletonRows = useMemo(
+    () =>
+      Array.from(
+        { length: Math.max(1, Math.min(pageSize, MAX_SKELETON_ROWS)) },
+        (_, row) => row,
+      ),
+    [pageSize],
   );
 
   if (loadError) {
@@ -202,7 +214,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
               </thead>
               <tbody>
                 {showSkeleton
-                  ? SKELETON_ROWS.map((row) => (
+                  ? skeletonRows.map((row) => (
                       <SkeletonTableRow key={row} freeOnly={freeOnly} />
                     ))
                   : orders.map((order) => (
@@ -212,7 +224,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
             </table>
             <ul className="m-0 list-none divide-y divide-(--border) p-0 @3xl:hidden">
               {showSkeleton
-                ? SKELETON_ROWS.map((row) => <SkeletonListCard key={row} />)
+                ? skeletonRows.map((row) => <SkeletonListCard key={row} />)
                 : orders.map((order) => (
                     <OrderListCard key={order.id} {...rowProps(order)} />
                   ))}
@@ -221,46 +233,68 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
         }
       </div>
 
-      <footer className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-(--border) px-4 py-3">
-        <p
-          className="m-0 text-sm text-(--muted) tabular-nums"
-          aria-live="polite"
-        >
-          {showSkeleton
-            ? "Loading orders…"
-            : `${formatNumber(first)}–${formatNumber(last)} of ${formatNumber(total)} ${total === 1 ? "order" : "orders"}`}
-        </p>
-        <a
-          href={exportUrl}
-          download
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-(--accent) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
-        >
-          <DownloadSimple size={15} weight="bold" aria-hidden="true" />
-          Export CSV
-        </a>
-        <nav aria-label="Pages" className="ml-auto flex items-center gap-2">
-          <span className="text-sm text-(--muted) tabular-nums">
-            Page {page} of {pageCount}
-          </span>
-          <button
-            type="button"
-            aria-label="Previous page"
-            disabled={page <= 1 || showSkeleton}
-            onClick={() => onPageChange(page - 1)}
-            className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text) hover:bg-(--hover) disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-(--accent)"
+      <footer className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-(--border) px-4 py-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <p
+            className="m-0 text-sm text-(--muted) tabular-nums"
+            aria-live="polite"
           >
-            <CaretLeft size={14} weight="bold" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label="Next page"
-            disabled={page >= pageCount || showSkeleton}
-            onClick={() => onPageChange(page + 1)}
-            className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text) hover:bg-(--hover) disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-(--accent)"
+            {showSkeleton
+              ? "Loading orders…"
+              : `${formatNumber(first)}–${formatNumber(last)} of ${formatNumber(total)} ${total === 1 ? "order" : "orders"}`}
+          </p>
+          <a
+            href={exportUrl}
+            download
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-(--accent) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
           >
-            <CaretRight size={14} weight="bold" aria-hidden="true" />
-          </button>
-        </nav>
+            <DownloadSimple size={15} weight="bold" aria-hidden="true" />
+            Export CSV
+          </a>
+        </div>
+
+        <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 @3xl:ml-auto @3xl:w-auto @3xl:justify-end">
+          <RowsPerPageControl
+            value={pageSize}
+            disabled={showSkeleton}
+            onChange={onPageSizeChange}
+          />
+          <nav aria-label="Pages" className="flex items-center gap-1.5">
+            <span className="mr-1 text-sm whitespace-nowrap text-(--muted) tabular-nums">
+              Page {formatNumber(page)} of {formatNumber(pageCount)}
+            </span>
+            <button
+              type="button"
+              aria-label="First page"
+              title="First page"
+              disabled={page <= 1 || showSkeleton}
+              onClick={() => onPageChange(1)}
+              className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text) hover:bg-(--hover) disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-(--accent)"
+            >
+              <CaretLineLeft size={14} weight="bold" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Previous page"
+              title="Previous page"
+              disabled={page <= 1 || showSkeleton}
+              onClick={() => onPageChange(page - 1)}
+              className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text) hover:bg-(--hover) disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-(--accent)"
+            >
+              <CaretLeft size={14} weight="bold" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next page"
+              title="Next page"
+              disabled={page >= pageCount || showSkeleton}
+              onClick={() => onPageChange(page + 1)}
+              className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text) hover:bg-(--hover) disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-(--accent)"
+            >
+              <CaretRight size={14} weight="bold" aria-hidden="true" />
+            </button>
+          </nav>
+        </div>
       </footer>
     </ElevatedCard>
   );

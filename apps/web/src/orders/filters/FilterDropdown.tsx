@@ -21,6 +21,8 @@ export interface FilterDropdownProps {
   triggerClassName?: string;
   /** Hide the ▾ (for an icon-only button). */
   hideCaret?: boolean;
+  disabled?: boolean;
+  side?: "top" | "bottom";
   align?: "start" | "center" | "end";
   contentClassName?: string;
   children: ReactNode;
@@ -38,6 +40,8 @@ export function FilterDropdown({
   label,
   triggerClassName = "",
   hideCaret = false,
+  disabled = false,
+  side = "bottom",
   align = "start",
   contentClassName = "",
   children,
@@ -62,12 +66,13 @@ export function FilterDropdown({
       <>
         <button
           type="button"
+          disabled={disabled}
           aria-label={label}
           aria-haspopup="dialog"
           aria-expanded={open}
           data-open={open ? "" : undefined}
           onClick={() => onOpenChange(true)}
-          className={`${filterTriggerClasses} ${triggerClassName}`}
+          className={`${filterTriggerClasses} disabled:pointer-events-none disabled:opacity-45 ${triggerClassName}`}
         >
           {buttonContent}
         </button>
@@ -89,12 +94,14 @@ export function FilterDropdown({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
+        disabled={disabled}
         aria-label={label}
-        className={`${filterTriggerClasses} ${triggerClassName}`}
+        className={`${filterTriggerClasses} disabled:pointer-events-none disabled:opacity-45 ${triggerClassName}`}
       >
         {buttonContent}
       </PopoverTrigger>
       <PopoverContent
+        side={side}
         align={align}
         // Clipped, not `overflow: hidden`: a hidden box can still be scrolled
         // by focus (a checkbox low in the list, ticked), and stayed shifted

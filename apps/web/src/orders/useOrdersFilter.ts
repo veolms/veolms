@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import type {
-  AdminOrder,
-  OrderCourseOption,
-  OrderFilterMode,
-  OrderStatsResponse,
+import {
+  ORDERS_DEFAULT_PAGE_SIZE,
+  ORDERS_MAX_PAGE_SIZE,
+  type AdminOrder,
+  type OrderCountryOption,
+  type OrderCourseOption,
+  type OrderFilterMode,
+  type OrderStatsResponse,
 } from "@veolms/contracts";
 import { useDebounceValue } from "../hooks/useDebounce";
 import {
   ordersService,
   useAdminOrdersPage,
   useOrder,
+  useOrderCountryOptions,
   useOrderCourseOptions,
   useOrderStats,
 } from "../services/orders";
 import {
   DEFAULT_FILTER_STATE,
   isFreeOnlyView,
+  normalizeOrderPageSize,
   parseFilterState,
   serializeFilterState,
   toFilterParams,
@@ -26,13 +31,46 @@ import {
 } from "./ordersFilterModel";
 import type { DateRangeKey } from "./ordersDateRange";
 
-export const ORDERS_PAGE_SIZE = 10;
+export const ORDERS_PAGE_SIZE = ORDERS_DEFAULT_PAGE_SIZE;
+const ORDERS_PAGE_SIZE_STORAGE_KEY = "veolms-orders-page-size";
+
+function readStoredPageSize(): number | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(ORDERS_PAGE_SIZE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    if (
+      !Number.isInteger(parsed) ||
+      parsed < 1 ||
+      parsed > ORDERS_MAX_PAGE_SIZE
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPageSize(size: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ORDERS_PAGE_SIZE_STORAGE_KEY, String(size));
+  } catch {
+    // Storage unavailable (private mode / quota).
+  }
+}
+
 const NO_COURSES: readonly OrderCourseOption[] = [];
+const NO_COUNTRIES: readonly OrderCountryOption[] = [];
 const NO_ORDERS: readonly AdminOrder[] = [];
 
 export interface UseOrdersFilterReturn {
   state: OrdersFilterState;
   courses: readonly OrderCourseOption[];
+  countryOptions: readonly OrderCountryOption[];
+  countriesLoading: boolean;
   freeOnly: boolean;
   /** The search box's text, ahead of the URL while typing. */
   searchText: string;
@@ -42,6 +80,7 @@ export interface UseOrdersFilterReturn {
   setStatuses: (keys: readonly StatusKey[], mode: OrderFilterMode) => void;
   setCourses: (selection: CourseSelection, mode: OrderFilterMode) => void;
   setCoupons: (ids: readonly string[], mode: OrderFilterMode) => void;
+  setCountries: (codes: readonly string[], mode: OrderFilterMode) => void;
   resetFilters: () => void;
   isFiltered: boolean;
 
@@ -49,6 +88,7 @@ export interface UseOrdersFilterReturn {
   total: number;
   pageCount: number;
   setPage: (page: number) => void;
+  setPageSize: (size: number) => void;
   isLoading: boolean;
   isFetching: boolean;
   loadError: "forbidden" | "rate_limited" | "failed" | null;
@@ -98,6 +138,18 @@ export function useOrdersFilter(options?: {
     [setSearchParams],
   );
 
+  // Restore the admin's saved page size once when opened without `?limit=`.
+  const restoredPageSizeRef = useRef(false);
+  useEffect(() => {
+    if (restoredPageSizeRef.current) return;
+    restoredPageSizeRef.current = true;
+    if (searchParams.has("limit")) return;
+    const stored = readStoredPageSize();
+    if (stored && stored !== ORDERS_DEFAULT_PAGE_SIZE) {
+      update({ pageSize: stored }, true);
+    }
+  }, [searchParams, update]);
+
   // Search: typed text shows at once, the URL (and the request) follow.
   const [searchText, setSearchText] = useState(state.search);
   const [debouncedSearch] = useDebounceValue(searchText.trim(), 300);
@@ -110,6 +162,8 @@ export function useOrdersFilter(options?: {
 
   const courseOptions = useOrderCourseOptions({ enabled });
   const courses = courseOptions.data?.courses ?? NO_COURSES;
+  const countryOptionsQuery = useOrderCountryOptions({ enabled });
+  const countryOptions = countryOptionsQuery.data?.countries ?? NO_COUNTRIES;
 
   // Recomputed with the filters, so "today" moves on with the day.
   const filterParams = useMemo(
@@ -125,6 +179,8 @@ export function useOrdersFilter(options?: {
       state.courseMode,
       state.coupons,
       state.couponMode,
+      state.countries,
+      state.countryMode,
       state.search,
       courses,
     ],
@@ -135,14 +191,14 @@ export function useOrdersFilter(options?: {
     enabled && (state.courses === "default" || courseOptions.isFetched);
 
   const list = useAdminOrdersPage(
-    { ...filterParams, page: state.page, limit: ORDERS_PAGE_SIZE },
+    { ...filterParams, page: state.page, limit: state.pageSize },
     { enabled: ready },
   );
   const statsQuery = useOrderStats(filterParams, { enabled: ready });
 
   const orders = list.data?.orders ?? NO_ORDERS;
   const total = list.data?.total ?? 0;
-  const pageCount = Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / state.pageSize));
   const loadError =
     list.isError && !list.data
       ? list.error?.status === 403
@@ -154,6 +210,15 @@ export function useOrdersFilter(options?: {
 
   const setPage = useCallback(
     (page: number) => update({ page, orderId: null }, true),
+    [update],
+  );
+
+  const setPageSize = useCallback(
+    (size: number) => {
+      const normalized = normalizeOrderPageSize(size);
+      writeStoredPageSize(normalized);
+      update({ pageSize: normalized, orderId: null });
+    },
     [update],
   );
 
@@ -171,7 +236,7 @@ export function useOrdersFilter(options?: {
     selectedIndex >= 0 ? orders[selectedIndex]! : looseOrder;
   const selectedPosition =
     selectedIndex >= 0
-      ? (state.page - 1) * ORDERS_PAGE_SIZE + selectedIndex + 1
+      ? (state.page - 1) * state.pageSize + selectedIndex + 1
       : null;
 
   const selectOrder = useCallback(
@@ -221,19 +286,31 @@ export function useOrdersFilter(options?: {
 
   const resetFilters = useCallback(() => {
     setSearchText("");
-    setSearchParams(serializeFilterState(DEFAULT_FILTER_STATE), {
-      replace: true,
-      preventScrollReset: true,
-    });
-  }, [setSearchParams]);
+    setSearchParams(
+      serializeFilterState({
+        ...DEFAULT_FILTER_STATE,
+        pageSize: state.pageSize,
+      }),
+      {
+        replace: true,
+        preventScrollReset: true,
+      },
+    );
+  }, [setSearchParams, state.pageSize]);
 
   const isFiltered =
-    serializeFilterState({ ...state, page: 1, orderId: null }).toString() !==
-    "";
+    serializeFilterState({
+      ...state,
+      page: 1,
+      pageSize: ORDERS_DEFAULT_PAGE_SIZE,
+      orderId: null,
+    }).toString() !== "";
 
   return {
     state,
     courses,
+    countryOptions,
+    countriesLoading: countryOptionsQuery.isLoading,
     freeOnly: isFreeOnlyView(state, courses),
     searchText,
     setSearchText,
@@ -266,12 +343,18 @@ export function useOrdersFilter(options?: {
       (ids, mode) => update({ coupons: ids, couponMode: mode, orderId: null }),
       [update],
     ),
+    setCountries: useCallback(
+      (codes, mode) =>
+        update({ countries: codes, countryMode: mode, orderId: null }),
+      [update],
+    ),
     resetFilters,
     isFiltered,
     orders,
     total,
     pageCount,
     setPage,
+    setPageSize,
     // Loading too while the previous filters' rows stand in for the new
     // ones (a filter, the range or the page changed): those rows are not
     // the answer, so the skeleton shows instead of them. A refresh of the

@@ -108,6 +108,15 @@ export function createOrderController({
     return await service.listCourseOptions();
   }
 
+  async function listCountryOptions(request: FastifyRequest) {
+    await requireBillingPermission(
+      request,
+      "billing.read",
+      "view the orders' countries",
+    );
+    return await service.listCountryOptions();
+  }
+
   async function exportOrdersCsv(
     request: FastifyRequest<{ Querystring: OrdersExportQuery }>,
     reply: FastifyReply,
@@ -228,6 +237,7 @@ export function createOrderController({
 
   return {
     listCourseOptions,
+    listCountryOptions,
     exportOrdersCsv,
     listOrders,
     getOrderStats,
