@@ -155,3 +155,55 @@ await test("text the built-in font cannot draw is replaced, not garbled", () => 
   assert.equal(pdfText("Zoë — ₹799"), "Zoë — Rs.799");
   assert.equal(pdfText("राम"), "???");
 });
+
+await test("handles multi-page orders and missing optional text safely", async () => {
+  const items = Array.from({ length: 60 }, (_, index) => ({
+    ...invoice.items[0]!,
+    title: `Course ${index + 1}`,
+  }));
+  const pdf = await renderInvoicePdf(
+    {
+      ...invoice,
+      buyer: { ...invoice.buyer, name: "राम — Zoë", email: null, phone: null },
+      items,
+    },
+    {
+      ...DEFAULT_PLATFORM_INVOICE_SETTINGS,
+      signatoryLabel: "",
+      footerNote: "",
+    },
+    null,
+  );
+  const pages = pdf.toString("latin1").match(/\/Type \/Page\b/g) ?? [];
+  assert.ok(pages.length >= 2, `expected 2+ pages, got ${pages.length}`);
+});
+
+await test("gstEnabled renders distinct PDFs with and without GST details", async () => {
+  const gstInvoice: Invoice = {
+    ...invoice,
+    seller: { ...invoice.seller, gstin: "29ABCDE1234F1Z5" },
+    items: [{ ...invoice.items[0]!, taxRatePercent: 18 }],
+  };
+  const withoutGst = await renderInvoicePdf(
+    gstInvoice,
+    { ...DEFAULT_PLATFORM_INVOICE_SETTINGS, gstEnabled: false },
+    null,
+  );
+  const withGst = await renderInvoicePdf(
+    gstInvoice,
+    {
+      ...DEFAULT_PLATFORM_INVOICE_SETTINGS,
+      gstEnabled: true,
+      gstRatePercent: 18,
+      gstin: "29ABCDE1234F1Z5",
+    },
+    null,
+  );
+  assert.equal(withoutGst.subarray(0, 5).toString("latin1"), "%PDF-");
+  assert.equal(withGst.subarray(0, 5).toString("latin1"), "%PDF-");
+  assert.notEqual(
+    Buffer.compare(withoutGst, withGst),
+    0,
+    "enabling GST should change the rendered PDF",
+  );
+});
