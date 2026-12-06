@@ -10,6 +10,7 @@ import {
   type OrderStatsResponse,
 } from "@veolms/contracts";
 import { useDebounceValue } from "../hooks/useDebounce";
+import { withKeepScroll } from "../shell/applicationScroll";
 import {
   ordersService,
   useAdminOrdersPage,
@@ -132,7 +133,11 @@ export function useOrdersFilter(options?: {
             page: keepPage ? (change.page ?? previous.page) : 1,
           });
         },
-        { replace: true, preventScrollReset: true },
+        {
+          replace: true,
+          preventScrollReset: true,
+          state: withKeepScroll(null),
+        },
       );
     },
     [setSearchParams],
@@ -294,6 +299,7 @@ export function useOrdersFilter(options?: {
       {
         replace: true,
         preventScrollReset: true,
+        state: withKeepScroll(null),
       },
     );
   }, [setSearchParams, state.pageSize]);
