@@ -201,7 +201,7 @@ function MediaTile({
           title={`Download (${formatBytes(attachment.size)})`}
           className="absolute top-1.5 right-1.5 inline-flex size-8 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-white"
         >
-          <DownloadSimple size={17} weight="bold" />
+          <DownloadSimple size={20} />
         </a>
       ) : null}
     </div>
@@ -274,7 +274,7 @@ function FileTile({
           aria-label={`Download ${attachment.name}`}
           className="flex size-11 shrink-0 items-center justify-center text-(--muted) hover:text-(--text)"
         >
-          <DownloadSimple size={20} />
+          <DownloadSimple size={22} />
         </a>
       </div>
     </div>

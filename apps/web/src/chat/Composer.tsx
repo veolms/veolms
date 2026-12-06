@@ -59,7 +59,7 @@ import {
   savedSendQuality,
   type SendQuality,
 } from "./mediaQuality";
-import { formatDuration } from "./chatFormat";
+import { formatDuration, plainPreview } from "./chatFormat";
 import { EmojiPanel } from "./EmojiPanel";
 import { EmojiSuggestions } from "./EmojiSuggestions";
 import {
@@ -681,7 +681,7 @@ export const Composer = forwardRef<
         ? {
             seq: replyTo.seq,
             senderName: replyTo.sender?.name ?? null,
-            preview: replyTo.body.slice(0, 120),
+            preview: plainPreview(replyTo.body).slice(0, 120),
             media: quoteMediaOf(replyTo.attachments),
             ...(replyTo.seq === 0 ? { clientId: replyTo.id } : {}),
             ...privateQuote,
@@ -722,7 +722,7 @@ export const Composer = forwardRef<
         ? {
             seq: replyTo.seq,
             senderName: replyTo.sender?.name ?? null,
-            preview: replyTo.body.slice(0, 120),
+            preview: plainPreview(replyTo.body).slice(0, 120),
             media: quoteMediaOf(replyTo.attachments),
             ...(replyTo.seq === 0 ? { clientId: replyTo.id } : {}),
             ...privateQuote,
@@ -859,7 +859,7 @@ export const Composer = forwardRef<
             } else onCancelReply();
           }}
         >
-          <X size={18} />
+          <X size={20} />
         </button>
       </div>
     ) : null;
@@ -976,7 +976,7 @@ export const Composer = forwardRef<
         setEmojiOpen((open) => !open);
       }}
     >
-      <Smiley size={22} />
+      <Smiley size={24} />
     </button>
   );
   const messageBox = (
@@ -1202,7 +1202,7 @@ export const Composer = forwardRef<
               <Stop size={14} weight="fill" className="relative" />
             </>
           ) : (
-            <Waveform size={19} />
+            <Waveform size={22} />
           )}
         </button>
       ) : null}
@@ -1230,7 +1230,7 @@ export const Composer = forwardRef<
           {slowLeft}
         </span>
       ) : (
-        <PaperPlaneRight size={staged ? 22 : 19} weight="fill" />
+        <PaperPlaneRight size={staged ? 24 : 20} weight="fill" />
       )}
     </button>
   );
@@ -1307,7 +1307,7 @@ export const Composer = forwardRef<
             aria-label="Cancel recording"
             onClick={recorder.cancel}
           >
-            <Trash size={20} />
+            <Trash size={22} />
           </button>
           <span
             className="size-2.5 animate-pulse rounded-full bg-red-500"
@@ -1351,7 +1351,7 @@ export const Composer = forwardRef<
             }}
           >
             <DropdownMenuTrigger className={iconButton} aria-label="Attach">
-              <Plus size={22} />
+              <Plus size={24} />
             </DropdownMenuTrigger>
             <DropdownMenuContent
               side="top"
@@ -1400,7 +1400,7 @@ export const Composer = forwardRef<
                 });
               }}
             >
-              <Microphone size={22} />
+              <Microphone size={24} />
             </button>
           )}
         </div>

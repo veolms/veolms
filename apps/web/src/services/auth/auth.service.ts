@@ -78,7 +78,7 @@ export function resolveAvatarUploadContentType(
   return AVATAR_CONTENT_TYPE_BY_EXTENSION[extension] ?? null;
 }
 
-async function uploadToPresignedAvatarUrl(
+export async function uploadToPresignedAvatarUrl(
   uploadUrl: string,
   file: File,
   contentType: AvatarUploadContentType,

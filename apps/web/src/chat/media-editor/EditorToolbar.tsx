@@ -105,7 +105,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
         disabled={!props.canUndo}
         onClick={props.onUndo}
       >
-        <ArrowUUpLeft size={20} />
+        <ArrowUUpLeft size={22} />
       </ToolButton>
       <ToolButton
         label="Redo"
@@ -113,7 +113,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
         disabled={!props.canRedo}
         onClick={props.onRedo}
       >
-        <ArrowUUpRight size={20} />
+        <ArrowUUpRight size={22} />
       </ToolButton>
     </>
   ) : null;
@@ -127,7 +127,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             pressed={tool === id}
             onClick={() => onTool(tool === id ? null : id)}
           >
-            <Icon size={20} />
+            <Icon size={22} />
           </ToolButton>
         ),
       )
@@ -168,7 +168,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
           {busy === "copy" ? (
             <LoadingSpinnerIcon size={18} />
           ) : (
-            <Copy size={20} />
+            <Copy size={22} />
           )}
         </ToolButton>
       ) : null}
@@ -180,7 +180,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
         {busy === "download" ? (
           <LoadingSpinnerIcon size={18} />
         ) : (
-          <DownloadSimple size={20} />
+          <DownloadSimple size={22} />
         )}
       </ToolButton>
     </>
@@ -197,13 +197,13 @@ export function EditorToolbar(props: EditorToolbarProps) {
         props.compact ? "ml-0.5 w-9" : "mx-1 px-4.5",
       )}
     >
-      {props.compact ? <Check size={18} weight="bold" /> : "Done"}
+      {props.compact ? <Check size={19} /> : "Done"}
     </button>
   ) : null;
 
   const close = (
     <ToolButton label="Close" onClick={props.onClose}>
-      <X size={21} />
+      <X size={24} />
     </ToolButton>
   );
 

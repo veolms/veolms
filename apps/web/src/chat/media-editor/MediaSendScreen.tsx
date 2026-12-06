@@ -9,6 +9,7 @@ import { useBackDismiss } from "../../navigation/useBackDismiss";
 import type { OutgoingFile } from "../../services/chat";
 import { useMediaEdits } from "../../store/chatMediaEdits.store";
 import { DiscardFilesDialog } from "../ChatDialogs";
+import { ChatIconTheme } from "../ChatControls";
 import { formatBytes } from "../chatFormat";
 import { canCopyImages } from "../copyImage";
 import { LocalPdfPreview } from "../LocalPdfPreview";
@@ -319,144 +320,146 @@ export function MediaSendScreen({
   );
 
   return (
-    <div
-      ref={rootRef}
-      className="pointer-events-auto absolute inset-0 flex flex-col bg-(--chat-panel)"
-      role="region"
-      aria-label="Files to send"
-    >
-      <EditorRoom.Provider value={barRoom}>
-        <EditorToolbar
-          compact={tight}
-          narrow={narrow && !(veryLow && root.width >= LOW_ROW_WIDTH)}
-          oneRow={veryLow && root.width >= LOW_ROW_WIDTH}
-          tool={tool}
-          editable={editable}
-          stickers={stickers !== null}
-          hasHistory={editable || isVideo}
-          canUndo={history.canUndo}
-          canRedo={history.canRedo}
-          quality={qualityApplies ? quality : null}
-          canCopy={editable && canCopyImages()}
-          busy={busy}
-          title={title}
-          onClose={() => setConfirmDiscard(true)}
-          onUndo={undo}
-          onRedo={redo}
-          onTool={openTool}
-          onQuality={() =>
-            onQualityChange(quality === "hd" ? "standard" : "hd")
-          }
-          onCopy={() => void copy()}
-          onDownload={() => void download()}
-          onNear={() => {
-            if (editable) {
-              void loadPreview(active.localId, active.file, source).catch(
-                () => {},
-              );
-            }
-          }}
-        />
-      </EditorRoom.Provider>
-
-      {editable ? (
-        <EditorRoom.Provider value={roomValue}>
-          <PhotoEditor
-            key={active.localId}
-            ref={editorRef}
-            file={active}
-            source={source}
-            edits={image.edits}
-            editedPreview={editedPreview}
+    <ChatIconTheme>
+      <div
+        ref={rootRef}
+        className="pointer-events-auto absolute inset-0 flex flex-col bg-(--chat-panel)"
+        role="region"
+        aria-label="Files to send"
+      >
+        <EditorRoom.Provider value={barRoom}>
+          <EditorToolbar
+            compact={tight}
+            narrow={narrow && !(veryLow && root.width >= LOW_ROW_WIDTH)}
+            oneRow={veryLow && root.width >= LOW_ROW_WIDTH}
             tool={tool}
-            stickerSource={stickers}
-            narrow={narrow}
-            onTool={setTool}
-            onCommit={image.commit}
-            onSeal={image.seal}
-            onDrop={image.drop}
-            onNotice={onNotice}
+            editable={editable}
+            stickers={stickers !== null}
+            hasHistory={editable || isVideo}
+            canUndo={history.canUndo}
+            canRedo={history.canRedo}
+            quality={qualityApplies ? quality : null}
+            canCopy={editable && canCopyImages()}
+            busy={busy}
+            title={title}
+            onClose={() => setConfirmDiscard(true)}
+            onUndo={undo}
+            onRedo={redo}
+            onTool={openTool}
+            onQuality={() =>
+              onQualityChange(quality === "hd" ? "standard" : "hd")
+            }
+            onCopy={() => void copy()}
+            onDownload={() => void download()}
+            onNear={() => {
+              if (editable) {
+                void loadPreview(active.localId, active.file, source).catch(
+                  () => {},
+                );
+              }
+            }}
           />
         </EditorRoom.Provider>
-      ) : (
-        <div
-          ref={stageRef}
-          className={cn(
-            "flex min-h-0 flex-1 items-center justify-center px-4 py-3",
-            !narrow && "px-8",
-          )}
-        >
-          {isPhoto ? (
-            <img
-              src={active.previewUrl!}
-              alt={active.name}
-              className="max-h-full max-w-full rounded-lg object-contain shadow-[0_8px_30px_rgb(0_0_0/0.25)]"
-              style={{ maxHeight: stage.height || undefined }}
-            />
-          ) : isVideo ? (
-            <VideoStage
-              key={active.localId}
-              file={active}
-              edits={video.edits}
-              onCommit={video.commit}
-              onSeal={video.seal}
-            />
-          ) : isPdf(active) ? (
-            // WhatsApp shows a PDF's first page before it is sent.
-            <LocalPdfPreview
-              key={active.localId}
-              file={active.file}
-              fallback={<DocumentCard file={active} />}
-            />
-          ) : (
-            <DocumentCard file={active} />
-          )}
-        </div>
-      )}
 
-      {/* Hidden, not removed: the caption keeps its text and place. */}
-      <div
-        className={cn("shrink-0", hideFoot && "hidden")}
-        data-testid="media-send-foot"
-      >
-        <div
-          className={cn(
-            "mx-auto flex w-full items-end gap-2 px-3 pt-1",
-            veryLow
-              ? "pb-[max(0.375rem,env(safe-area-inset-bottom))]"
-              : "max-w-3xl pb-2",
-          )}
-        >
-          {veryLow && !slim ? (
-            <div className="flex max-w-2/5 min-w-0">{strip}</div>
-          ) : null}
-          <div className={cn("min-w-0 flex-1", veryLow && "self-center")}>
-            {caption}
-          </div>
-          {veryLow ? <div className="self-center">{sendButton}</div> : null}
-        </div>
-        {veryLow ? null : (
-          <div className="flex items-center gap-2 border-t border-solid border-(--chat-line) px-3 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
-            {strip}
-            {sendButton}
+        {editable ? (
+          <EditorRoom.Provider value={roomValue}>
+            <PhotoEditor
+              key={active.localId}
+              ref={editorRef}
+              file={active}
+              source={source}
+              edits={image.edits}
+              editedPreview={editedPreview}
+              tool={tool}
+              stickerSource={stickers}
+              narrow={narrow}
+              onTool={setTool}
+              onCommit={image.commit}
+              onSeal={image.seal}
+              onDrop={image.drop}
+              onNotice={onNotice}
+            />
+          </EditorRoom.Provider>
+        ) : (
+          <div
+            ref={stageRef}
+            className={cn(
+              "flex min-h-0 flex-1 items-center justify-center px-4 py-3",
+              !narrow && "px-8",
+            )}
+          >
+            {isPhoto ? (
+              <img
+                src={active.previewUrl!}
+                alt={active.name}
+                className="max-h-full max-w-full rounded-lg object-contain shadow-[0_8px_30px_rgb(0_0_0/0.25)]"
+                style={{ maxHeight: stage.height || undefined }}
+              />
+            ) : isVideo ? (
+              <VideoStage
+                key={active.localId}
+                file={active}
+                edits={video.edits}
+                onCommit={video.commit}
+                onSeal={video.seal}
+              />
+            ) : isPdf(active) ? (
+              // WhatsApp shows a PDF's first page before it is sent.
+              <LocalPdfPreview
+                key={active.localId}
+                file={active.file}
+                fallback={<DocumentCard file={active} />}
+              />
+            ) : (
+              <DocumentCard file={active} />
+            )}
           </div>
         )}
-      </div>
 
-      <span className="sr-only" role="status" aria-live="polite">
-        {said}
-      </span>
-      {confirmDiscard ? (
-        <DiscardFilesDialog
-          count={files.length}
-          onDiscard={() => {
-            setConfirmDiscard(false);
-            onClear();
-          }}
-          onClose={() => setConfirmDiscard(false)}
-        />
-      ) : null}
-    </div>
+        {/* Hidden, not removed: the caption keeps its text and place. */}
+        <div
+          className={cn("shrink-0", hideFoot && "hidden")}
+          data-testid="media-send-foot"
+        >
+          <div
+            className={cn(
+              "mx-auto flex w-full items-end gap-2 px-3 pt-1",
+              veryLow
+                ? "pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+                : "max-w-3xl pb-2",
+            )}
+          >
+            {veryLow && !slim ? (
+              <div className="flex max-w-2/5 min-w-0">{strip}</div>
+            ) : null}
+            <div className={cn("min-w-0 flex-1", veryLow && "self-center")}>
+              {caption}
+            </div>
+            {veryLow ? <div className="self-center">{sendButton}</div> : null}
+          </div>
+          {veryLow ? null : (
+            <div className="flex items-center gap-2 border-t border-solid border-(--chat-line) px-3 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+              {strip}
+              {sendButton}
+            </div>
+          )}
+        </div>
+
+        <span className="sr-only" role="status" aria-live="polite">
+          {said}
+        </span>
+        {confirmDiscard ? (
+          <DiscardFilesDialog
+            count={files.length}
+            onDiscard={() => {
+              setConfirmDiscard(false);
+              onClear();
+            }}
+            onClose={() => setConfirmDiscard(false)}
+          />
+        ) : null}
+      </div>
+    </ChatIconTheme>
   );
 }
 

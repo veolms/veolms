@@ -9,6 +9,14 @@ import {
 
 await test("a chat push line says what was sent", () => {
   assert.equal(messagePushText("See you  in\nclass", []), "See you in class");
+  assert.equal(
+    messagePushText("_Getting the code ready…_", []),
+    "Getting the code ready…",
+  );
+  assert.equal(
+    messagePushText("**Done.** Check [PR](https://github.com/x/y/pull/1)", []),
+    "Done. Check PR",
+  );
   assert.equal(messagePushText("", [{ kind: "image" }]), "📷 Photo");
   assert.equal(messagePushText("", [{ kind: "audio" }]), "🎤 Voice message");
   assert.equal(

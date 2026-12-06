@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { ChatIconTheme } from "./ChatControls";
 import { CHAT_THEME } from "./chatTheme";
 
 /** A centred dialog in WhatsApp's shape: title, text, actions right-aligned. */
@@ -38,25 +39,27 @@ export function ChatDialog({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return createPortal(
-    <div
-      className={cn(
-        "fixed inset-0 z-250 flex items-center justify-center bg-black/50 p-4",
-        CHAT_THEME,
-      )}
-      onClick={onClose}
-    >
+    <ChatIconTheme>
       <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="w-full max-w-md rounded-2xl bg-(--surface) p-6 text-(--text) shadow-[0_24px_60px_rgb(0_0_0/0.45)]"
-        onClick={(event) => event.stopPropagation()}
+        className={cn(
+          "fixed inset-0 z-250 flex items-center justify-center bg-black/50 p-4",
+          CHAT_THEME,
+        )}
+        onClick={onClose}
       >
-        <h2 className="m-0 mb-3 text-lg font-semibold">{title}</h2>
-        {children}
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          className="w-full max-w-md rounded-2xl bg-(--surface) p-6 text-(--text) shadow-[0_24px_60px_rgb(0_0_0/0.45)]"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <h2 className="m-0 mb-3 text-lg font-semibold">{title}</h2>
+          {children}
+        </div>
       </div>
-    </div>,
+    </ChatIconTheme>,
     document.body,
   );
 }

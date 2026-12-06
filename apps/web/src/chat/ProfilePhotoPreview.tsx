@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { ChatAvatar } from "./ChatAvatar";
+import { ChatIconTheme } from "./ChatControls";
 import { CHAT_THEME } from "./chatTheme";
 
 /**
@@ -18,6 +19,7 @@ export function ProfilePhotoPreview({
   name,
   url,
   group,
+  assistant = false,
   onMessage,
   onInfo,
   onClose,
@@ -25,6 +27,7 @@ export function ProfilePhotoPreview({
   name: string;
   url: string | null;
   group: boolean;
+  assistant?: boolean;
   onMessage: () => void;
   onInfo: () => void;
   onClose: () => void;
@@ -45,49 +48,52 @@ export function ProfilePhotoPreview({
     "flex flex-1 cursor-pointer items-center justify-center gap-2 border-0 bg-transparent py-3.5 text-[0.88rem] font-semibold text-(--accent-ink) hover:bg-(--chat-hover)";
 
   return createPortal(
-    <div
-      className={cn(
-        CHAT_THEME,
-        "fixed inset-0 z-250 flex justify-center bg-black/55 px-6 pt-[12vh]",
-      )}
-      onClick={onClose}
-    >
+    <ChatIconTheme>
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${name}’s photo`}
-        className="h-fit w-full max-w-72 overflow-hidden rounded-2xl bg-(--chat-panel) shadow-[0_24px_60px_rgb(0_0_0/0.45)]"
-        onClick={(event) => event.stopPropagation()}
+        className={cn(
+          CHAT_THEME,
+          "fixed inset-0 z-250 flex justify-center bg-black/55 px-6 pt-[12vh]",
+        )}
+        onClick={onClose}
       >
-        <div className="relative aspect-square w-full bg-(--chat-input)">
-          {url ? (
-            <img src={url} alt={name} className="size-full object-cover" />
-          ) : (
-            <div className="flex size-full items-center justify-center">
-              <ChatAvatar
-                name={name}
-                group={group}
-                className="size-40 text-[3.2rem]"
-              />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${name}’s photo`}
+          className="h-fit w-full max-w-72 overflow-hidden rounded-2xl bg-(--chat-panel) shadow-[0_24px_60px_rgb(0_0_0/0.45)]"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="relative aspect-square w-full bg-(--chat-input)">
+            {url ? (
+              <img src={url} alt={name} className="size-full object-cover" />
+            ) : (
+              <div className="flex size-full items-center justify-center">
+                <ChatAvatar
+                  name={name}
+                  group={group}
+                  assistant={assistant}
+                  className="size-40 text-[3.2rem]"
+                />
+              </div>
+            )}
+            <div className="absolute inset-x-0 top-0 bg-linear-to-b from-black/55 to-transparent px-4 pt-3 pb-8">
+              <span className="block truncate text-[1rem] font-semibold text-white">
+                {name}
+              </span>
             </div>
-          )}
-          <div className="absolute inset-x-0 top-0 bg-linear-to-b from-black/55 to-transparent px-4 pt-3 pb-8">
-            <span className="block truncate text-[1rem] font-semibold text-white">
-              {name}
-            </span>
+          </div>
+          <div className="flex border-t border-solid border-(--chat-line)">
+            <button type="button" className={action} onClick={onMessage}>
+              <ChatCircleText size={22} aria-hidden="true" /> Message
+            </button>
+            <span className="w-px bg-(--chat-line)" aria-hidden="true" />
+            <button type="button" className={action} onClick={onInfo}>
+              <Info size={22} aria-hidden="true" /> Info
+            </button>
           </div>
         </div>
-        <div className="flex border-t border-solid border-(--chat-line)">
-          <button type="button" className={action} onClick={onMessage}>
-            <ChatCircleText size={20} aria-hidden="true" /> Message
-          </button>
-          <span className="w-px bg-(--chat-line)" aria-hidden="true" />
-          <button type="button" className={action} onClick={onInfo}>
-            <Info size={20} aria-hidden="true" /> Info
-          </button>
-        </div>
       </div>
-    </div>,
+    </ChatIconTheme>,
     document.body,
   );
 }

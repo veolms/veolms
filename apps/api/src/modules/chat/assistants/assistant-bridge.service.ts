@@ -194,6 +194,20 @@ export function createChatAssistantBridge(
       if (!row || row.room_id !== roomId) throw ChatErrors.uploadNotFound();
       return uploads.read(assistantId, uploadId, true);
     },
+
+    /** Asks open chat tabs to reload room metadata (e.g. assistant avatar changes). */
+    async notifyRoomsChanged(roomIds: readonly string[]) {
+      await Promise.all(
+        roomIds.map((roomId) =>
+          repository
+            .publish(
+              database,
+              encodeChatEvent({ type: "room", roomId, eventSeq: 0 }),
+            )
+            .catch(() => undefined),
+        ),
+      );
+    },
   };
 }
 

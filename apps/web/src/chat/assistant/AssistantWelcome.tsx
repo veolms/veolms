@@ -7,16 +7,18 @@ import { JOB_TYPES } from "./assistantCommands";
  */
 export function AssistantWelcome({
   name,
+  avatarUrl,
   online,
   onPick,
 }: {
   name: string;
+  avatarUrl?: string | null;
   online: boolean;
   onPick: (prefix: string) => void;
 }) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-8 text-center">
-      <ChatAvatar name={name} assistant size="xl" />
+      <ChatAvatar name={name} url={avatarUrl ?? null} assistant size="xl" />
       <h2 className="m-0 text-[1.1rem] font-semibold text-(--text)">{name}</h2>
       <p className="m-0 text-[0.88rem] text-(--muted)">
         Tell {name} what you need. Start with one of these, attach files if they
