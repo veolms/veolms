@@ -57,6 +57,16 @@ export const learningHistoryDaySchema = z.strictObject({
   completions: z.number().int().nonnegative(),
   /** The learner's goal as it stood that day, in minutes. */
   goalMinutes: z.number().int().positive(),
+  /** Whether the day counted towards the streak. */
+  qualified: z.boolean(),
+  /** What the day had to reach; null for a legacy day. */
+  requiredSeconds: z.number().int().nonnegative().nullable(),
+  /** The threshold the day was judged by; null for a legacy day. */
+  thresholdPercent: z.number().int().min(1).max(100).nullable(),
+  /** When the day first qualified; null for legacy days. */
+  qualifiedAt: z.string().nullable(),
+  /** Which rule decided the day. */
+  qualificationRule: z.enum(["legacy_v1", "percentage_v1"]),
   /**
    * What the day went to, longest first. Empty for a day recorded before
    * courses were kept (only its total is known).

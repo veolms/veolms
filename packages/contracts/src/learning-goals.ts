@@ -81,9 +81,12 @@ export type LearningGoalSettingsResponse = z.infer<
 
 /**
  * What the home goal/streak widget shows, in one call.
- * Streak rule (PRD §9): a learning day is a local-timezone calendar day
- * with >= 60 credited seconds OR >= 1 lesson/quiz completion. The streak
- * is independent of the goal, so goal changes never rewrite history.
+ *
+ * A learning day is a local-timezone calendar day whose credited time reached
+ * the admin's percentage of the goal that was in force when the day began.
+ * Days recorded before this rule keep their original ">= 60 seconds or >= 1
+ * completion" result. The streak is independent of a later goal change, so
+ * changing the goal never rewrites history.
  */
 export const learningSummaryResponseSchema = z.strictObject({
   /** Whether the goal is one the learner chose, rather than the default. */
@@ -101,8 +104,38 @@ export const learningSummaryResponseSchema = z.strictObject({
   weekSeconds: z.number().int().nonnegative(),
   /** dailyGoal x 7, in seconds; 0 when no goal is configured. */
   weekTargetSeconds: z.number().int().nonnegative(),
+  /** The current run, with today's in-progress day given until local midnight. */
   currentStreakDays: z.number().int().nonnegative(),
   bestStreakDays: z.number().int().nonnegative(),
+  /** The first day of the current run. */
+  currentStreakStartDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable(),
+  /** The first and last days of the best run. */
+  bestStreakStartDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable(),
+  bestStreakEndDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable(),
+  /** The last day that qualified; null when none ever has. */
+  lastQualifiedDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable(),
+  /** Every day that qualified under its own rule. */
+  totalQualifiedDays: z.number().int().nonnegative(),
+  /** Today's preserved goal, or the current goal when today has no row. */
+  todayGoalMinutes: z.number().int().positive(),
+  /** What today must reach to qualify; null for a legacy day. */
+  todayRequiredSeconds: z.number().int().nonnegative().nullable(),
+  /** Whether today has qualified yet. */
+  todayQualified: z.boolean(),
+  /** The threshold today is judged by; null for a legacy day. */
+  streakThresholdPercent: z.number().int().min(1).max(100).nullable(),
 });
 export type LearningSummaryResponse = z.infer<
   typeof learningSummaryResponseSchema

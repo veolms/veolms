@@ -4,6 +4,7 @@ import { z } from "zod";
 const PLAYER_THEME_ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 import {
   DEFAULT_PLATFORM_APPEARANCE_SETTINGS,
+  DEFAULT_PLATFORM_LEARNING_SETTINGS,
   MAX_MAX_DEVICES_PER_STUDENT,
   MAX_MAX_SIMULTANEOUS_STREAMS,
   MIN_MAX_DEVICES_PER_STUDENT,
@@ -11,6 +12,7 @@ import {
   PLATFORM_DISPLAY_MODES,
   type PlatformAppearanceSettings,
   type PlatformInvoiceSettings,
+  type PlatformLearningSettings,
   type PlatformSecuritySettings,
   type PlatformSettings,
   type PublicPlatformSettings,
@@ -88,10 +90,21 @@ export const platformInvoiceSettingsSchema = z.strictObject({
   logoUrl: z.url().nullable(),
 }) satisfies z.ZodType<PlatformInvoiceSettings>;
 
+export const platformLearningSettingsSchema = z.strictObject({
+  /** 1-100: the share of the day's goal that qualifies the day. */
+  streakThresholdPercent: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(DEFAULT_PLATFORM_LEARNING_SETTINGS.streakThresholdPercent),
+}) satisfies z.ZodType<PlatformLearningSettings>;
+
 export const platformSettingsSchema = z.strictObject({
   appearance: platformAppearanceSettingsSchema,
   security: platformSecuritySettingsSchema,
   invoice: platformInvoiceSettingsSchema,
+  learning: platformLearningSettingsSchema,
 }) satisfies z.ZodType<PlatformSettings>;
 
 export const platformSettingsResponseSchema = z.strictObject({
@@ -128,12 +141,14 @@ export const updatePlatformSettingsRequestSchema = z
       .omit({ logoUrl: true })
       .partial()
       .optional(),
+    learning: platformLearningSettingsSchema.partial().optional(),
   })
   .refine(
     (value) =>
       Object.keys(value.appearance ?? {}).length > 0 ||
       Object.keys(value.security ?? {}).length > 0 ||
-      Object.keys(value.invoice ?? {}).length > 0,
+      Object.keys(value.invoice ?? {}).length > 0 ||
+      Object.keys(value.learning ?? {}).length > 0,
     "Nothing to change",
   );
 export type UpdatePlatformSettingsRequest = z.input<

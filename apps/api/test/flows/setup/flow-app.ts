@@ -24,7 +24,10 @@ import {
   fakePaymentGateways,
 } from "./fake-payment-gateway.ts";
 import { FLOW_ADMIN } from "./flow-fixtures.ts";
+import type { TestClock } from "./test-clock.ts";
+import type { Clock } from "../../../src/lib/clock.ts";
 
+const { systemClock } = await import("../../../src/lib/clock.ts");
 const { createDatabase } = await import("@veolms/database");
 const { createServices } = await import("@veolms/services");
 const { config } = await import("../../../src/config.ts");
@@ -162,6 +165,11 @@ export interface FlowApp {
   storage: FakeObjectStorage;
   /** The services the API runs with (email, storage, gateways replaced). */
   services: AppServices;
+  /**
+   * The learning clock the API reads. Move it to stand on another learning
+   * day; sign-in and sessions keep the real time they run in.
+   */
+  clock: Clock;
   /** A new visitor with an address of their own (rate limits are per address). */
   visitor(): FlowClient;
   close(): Promise<void>;
@@ -172,6 +180,12 @@ let addressCounter = 0;
 export interface FlowAppOptions {
   /** Print the API's errors (the browser tests' server does); silent by default. */
   logErrors?: boolean;
+  /**
+   * The learning clock. A file that moves learning days passes its own, so
+   * it can reset it between tests. Defaults to the system clock, so ordinary
+   * files see the same moving time production does.
+   */
+  clock?: TestClock;
 }
 
 export async function startFlowApp(
@@ -211,10 +225,12 @@ export async function startFlowApp(
     paymentGateways: fakePaymentGateways(gateway),
   };
   storage.install(services.storage);
+  const clock = options.clock ?? systemClock;
   const app = await createApp({
     database,
     logger: options.logErrors ? { level: "error" } : false,
     services,
+    clock,
   });
   await app.ready();
 
@@ -227,6 +243,7 @@ export async function startFlowApp(
     gateway,
     storage,
     services: services as AppServices,
+    clock,
     visitor: () => {
       addressCounter += 1;
       // A documentation range (TEST-NET-2), one address per visitor.

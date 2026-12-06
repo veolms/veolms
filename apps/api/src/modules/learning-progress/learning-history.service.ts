@@ -14,6 +14,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { AppError } from "../../lib/errors.ts";
+import { systemClock, type Clock } from "../../lib/clock.ts";
 import type { AppServices } from "../../services/index.ts";
 import { ADMIN_ROLE, createAuthService } from "../auth/index.ts";
 import { hasAcademyPermission } from "../authorization/index.ts";
@@ -73,12 +74,18 @@ function presentLearner(user: UserCard): LearningHistoryLearner {
 export function createLearningHistoryService({
   database,
   services,
+  clock = systemClock,
   authService = createAuthService({ database }),
   courseService = createCourseService({ database, services }),
-  progressService = createLearningProgressService({ database, services }),
+  progressService = createLearningProgressService({
+    database,
+    services,
+    clock,
+  }),
 }: {
   database: Kysely<Database>;
   services: AppServices;
+  clock?: Clock;
   authService?: AuthService;
   courseService?: CourseService;
   progressService?: Pick<LearningProgressService, "resolveSupportedTimeZone">;
@@ -119,6 +126,7 @@ export function createLearningHistoryService({
     const calendar = await historyRepository.findLearnerCalendar(
       database,
       learnerId,
+      clock.now(),
     );
     // Staff who see every student (admin, or student.read for every course)
     // see their progress whether or not it is shared.
@@ -136,7 +144,13 @@ export function createLearningHistoryService({
       );
     }
 
-    const range = { userId: learnerId, from: query.from, to: query.to };
+    const goalMinutes = calendar.dailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES;
+    const range = {
+      userId: learnerId,
+      from: query.from,
+      to: query.to,
+      defaultGoalMinutes: goalMinutes,
+    };
     const [dayRows, courseRows] = await Promise.all([
       historyRepository.listDailyActivity(database, range),
       historyRepository.listDailyCourseActivity(database, range),
@@ -152,7 +166,6 @@ export function createLearningHistoryService({
     );
     const shownCourseIds = new Set(shownCourses.map((course) => course.id));
 
-    const goalMinutes = calendar.dailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES;
     const sharesByDay = new Map<
       string,
       LearningHistoryResponse["days"][number]["courses"]
@@ -180,6 +193,12 @@ export function createLearningHistoryService({
         completions: row.completions,
         // A row from before the day's goal was kept has the present one.
         goalMinutes: row.goal_minutes ?? goalMinutes,
+        qualified: row.qualified,
+        requiredSeconds: row.required_seconds,
+        thresholdPercent: row.threshold_percent,
+        qualifiedAt: row.qualified_at,
+        qualificationRule: row.qualification_rule as
+          "legacy_v1" | "percentage_v1",
         courses: sharesByDay.get(row.activity_date) ?? [],
       })),
       courses: shownCourses.map((course) => ({
@@ -203,6 +222,7 @@ export function createLearningHistoryService({
     const rows = await historyRepository.listSharingLearners(database, {
       defaultGoalMinutes: DEFAULT_DAILY_GOAL_MINUTES,
       limit: COMMUNITY_LIMIT,
+      now: clock.now(),
     });
     const users = await authService.listUserCardsByIds(
       rows.map((row) => row.user_id),

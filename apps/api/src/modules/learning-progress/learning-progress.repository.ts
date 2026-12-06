@@ -305,6 +305,15 @@ export async function getEstimatedWatchHours(
 // Learning goals & daily activity (approved PRD, 2026-10)
 // ---------------------------------------------------------------------------
 
+export interface AccrualThresholdPolicy {
+  currentPercent: number;
+  history: ReadonlyArray<{
+    seq: number;
+    percent: number;
+    changedAt: Date | string;
+  }>;
+}
+
 export interface DailyActivityAccrual {
   /** Learner-local day credited (YYYY-MM-DD). */
   activity_date: string;
@@ -314,6 +323,15 @@ export interface DailyActivityAccrual {
   /** Day totals BEFORE this batch (0 on the day's first credit). */
   previous_seconds: number;
   previous_completions: number;
+  /** Whether the day qualifies after this batch. */
+  qualified: boolean;
+  /** Whether it qualified before this batch. */
+  previous_qualified: boolean;
+  qualification_rule: string;
+  /** The day's preserved goal, in minutes. */
+  goal_minutes: number | null;
+  /** The day's frozen threshold; null for a legacy day. */
+  streak_threshold_percent: number | null;
 }
 
 /**
@@ -389,7 +407,11 @@ export async function upsertProgressAndAccrueActivity(
    * older one that does not measure it, and the day is credited from the
    * progress gained, as before. Either way the allowance below caps it.
    */
-  watchedSeconds?: number,
+  watchedSeconds: number | undefined,
+  /** The admin threshold in force, and its history for the day's start. */
+  thresholdPolicy: AccrualThresholdPolicy,
+  /** The instant the request is handled; day buckets and allowances use it. */
+  now: Date,
 ): Promise<DailyActivityAccrual | null> {
   const reportsWatchTime = watchedSeconds !== undefined;
   if (values.length === 0 && !(reportsWatchTime && watchedSeconds >= 1)) {
@@ -446,7 +468,47 @@ export async function upsertProgressAndAccrueActivity(
           ), 0)`;
 
   const result = await sql<DailyActivityAccrual>`
-    with previous as (
+    with settings as (
+      select s.time_zone, s.daily_goal_minutes, s.accrual_floor_date
+      from user_learning_settings s
+      where s.user_id = ${userId}::uuid
+    ),
+    day as (
+      select
+        -- The learner's local day, but never one before the day it was
+        -- when they last changed time zone (see accrual_floor_date). With no
+        -- settings row yet, the day is UTC's.
+        greatest(
+          (${now}::timestamptz at time zone coalesce(settings.time_zone, 'UTC'))::date,
+          coalesce(settings.accrual_floor_date, '-infinity'::date)
+        ) as activity_date,
+        coalesce(
+          settings.daily_goal_minutes,
+          ${defaultGoalMinutes}::int
+        ) as goal_minutes,
+        coalesce(settings.time_zone, 'UTC') as time_zone
+      from (select 1) one
+      left join settings on true
+    ),
+    day_threshold as (
+      -- The threshold in force at the day's local midnight. A change later
+      -- in the day applies from the learner's next local day.
+      select coalesce(
+        (
+          select h.percent
+          from jsonb_to_recordset(
+            ${JSON.stringify(thresholdPolicy.history)}::jsonb
+          ) as h(seq int, percent int, changed_at timestamptz)
+          where h.changed_at <=
+            (day.activity_date::timestamp at time zone day.time_zone)
+          order by h.changed_at desc, h.seq desc
+          limit 1
+        ),
+        ${thresholdPolicy.currentPercent}::int
+      ) as percent
+      from day
+    ),
+    previous as (
       -- Read before the upsert below takes effect: every part of one
       -- statement sees the same snapshot.
       select max(updated_at) as last_at
@@ -457,7 +519,7 @@ export async function upsertProgressAndAccrueActivity(
       select case
         when last_at is null then ${ACCRUAL_FIRST_HEARTBEAT_SECONDS}::numeric
         else least(
-          greatest(extract(epoch from (now() - last_at)), 0),
+          greatest(extract(epoch from (${now}::timestamptz - last_at)), 0),
           ${ACCRUAL_MAX_GAP_SECONDS}
         ) * ${ACCRUAL_MAX_PLAYBACK_RATE} + ${ACCRUAL_SLACK_SECONDS}
       end as seconds
@@ -478,45 +540,115 @@ export async function upsertProgressAndAccrueActivity(
       left join course_lessons cl on cl.id = u.lesson_id
       left join media_assets ma on ma.id = cl.content_media_id
     ),
+    target as (
+      select
+        day.activity_date,
+        day.goal_minutes,
+        day_threshold.percent as threshold_percent,
+        floor(credit.earned_seconds)::int as earned_seconds,
+        credit.completions::int as completions
+      from credit, day, day_threshold
+      where credit.earned_seconds >= 1 or credit.completions > 0
+    ),
     accrued as (
     insert into learning_daily_activity
-      (user_id, activity_date, seconds, completions, goal_minutes)
+      (user_id, activity_date, seconds, completions, goal_minutes,
+       streak_threshold_percent, qualification_rule, qualified, qualified_at)
     select
       ${userId}::uuid,
-      -- The learner's local day, but never one before the day it was when
-      -- they last changed time zone (see accrual_floor_date).
-      coalesce(
-        (
-          select greatest(
-            (now() at time zone s.time_zone)::date,
-            coalesce(s.accrual_floor_date, '-infinity'::date)
-          )
-          from user_learning_settings s where s.user_id = ${userId}::uuid
-        ),
-        (now() at time zone 'UTC')::date
-      ),
-      floor(credit.earned_seconds)::int,
-      credit.completions::int,
-      coalesce(
-        (
-          select s.daily_goal_minutes
-          from user_learning_settings s where s.user_id = ${userId}::uuid
-        ),
-        ${defaultGoalMinutes}::int
-      )
-    from credit
-    where credit.earned_seconds >= 1 or credit.completions > 0
+      t.activity_date,
+      t.earned_seconds,
+      t.completions,
+      t.goal_minutes,
+      t.threshold_percent,
+      'percentage_v1',
+      t.earned_seconds >= ceil(t.goal_minutes * 60 * t.threshold_percent / 100.0),
+      case
+        when t.earned_seconds >= ceil(
+          t.goal_minutes * 60 * t.threshold_percent / 100.0
+        ) then ${now}::timestamptz
+        else null
+      end
+    from target t
     on conflict (user_id, activity_date) do update set
       seconds = learning_daily_activity.seconds + EXCLUDED.seconds,
-      completions = learning_daily_activity.completions + EXCLUDED.completions,
-      -- The goal the day ends with is the one it is remembered by.
-      goal_minutes = EXCLUDED.goal_minutes
+      completions =
+        learning_daily_activity.completions + EXCLUDED.completions,
+      -- The goal the day began with is the one it is judged by; a later
+      -- change does not move it.
+      goal_minutes = coalesce(
+        learning_daily_activity.goal_minutes,
+        EXCLUDED.goal_minutes
+      ),
+      -- A legacy day keeps its null threshold and its rule forever.
+      streak_threshold_percent = case
+        when learning_daily_activity.qualification_rule = 'legacy_v1'
+          then learning_daily_activity.streak_threshold_percent
+        else coalesce(
+          learning_daily_activity.streak_threshold_percent,
+          EXCLUDED.streak_threshold_percent
+        )
+      end,
+      qualified = case
+        when learning_daily_activity.qualification_rule = 'legacy_v1'
+          then (
+            learning_daily_activity.seconds + EXCLUDED.seconds >= 60
+            or learning_daily_activity.completions + EXCLUDED.completions >= 1
+          )
+        else (
+          learning_daily_activity.seconds + EXCLUDED.seconds
+        ) >= ceil(
+          coalesce(
+            learning_daily_activity.goal_minutes,
+            EXCLUDED.goal_minutes
+          ) * 60 * coalesce(
+            learning_daily_activity.streak_threshold_percent,
+            EXCLUDED.streak_threshold_percent
+          ) / 100.0
+        )
+      end,
+      qualified_at = case
+        when not learning_daily_activity.qualified and (
+          case
+            when learning_daily_activity.qualification_rule = 'legacy_v1'
+              then (
+                learning_daily_activity.seconds + EXCLUDED.seconds >= 60
+                or learning_daily_activity.completions
+                  + EXCLUDED.completions >= 1
+              )
+            else (
+              learning_daily_activity.seconds + EXCLUDED.seconds
+            ) >= ceil(
+              coalesce(
+                learning_daily_activity.goal_minutes,
+                EXCLUDED.goal_minutes
+              ) * 60 * coalesce(
+                learning_daily_activity.streak_threshold_percent,
+                EXCLUDED.streak_threshold_percent
+              ) / 100.0
+            )
+          end
+        ) then ${now}::timestamptz
+        else learning_daily_activity.qualified_at
+      end
     returning
       to_char(new.activity_date, 'YYYY-MM-DD') as activity_date,
       new.seconds as seconds,
       new.completions as completions,
       coalesce(old.seconds, 0) as previous_seconds,
-      coalesce(old.completions, 0) as previous_completions
+      coalesce(old.completions, 0) as previous_completions,
+      new.qualified as qualified,
+      case
+        when old.qualification_rule = 'legacy_v1'
+          then (
+            coalesce(old.seconds, 0) >= 60
+            or coalesce(old.completions, 0) >= 1
+          )
+        else coalesce(old.qualified, false)
+      end as previous_qualified,
+      new.qualification_rule as qualification_rule,
+      new.goal_minutes as goal_minutes,
+      new.streak_threshold_percent as streak_threshold_percent
     ),
     course_accrued as (
       -- The same credit, filed under its course. It follows the accrual
@@ -538,7 +670,8 @@ export async function upsertProgressAndAccrueActivity(
     ),
     goal_event as (
       -- Same row shape as the outbox's own createEvent; the dedupe key
-      -- makes it once per learner per local day.
+      -- makes it once per learner per local day. The day's preserved goal
+      -- is the one the event names.
       insert into outbox_events
         (id, event_type, event_version, dedupe_key, payload, occurred_at)
       select
@@ -548,24 +681,13 @@ export async function upsertProgressAndAccrueActivity(
         'learning.goal_completed:' || ${userId}::text || ':' || a.activity_date,
         jsonb_build_object(
           'recipientUserId', ${userId}::text,
-          'dailyGoalMinutes', goal.minutes,
+          'dailyGoalMinutes', coalesce(a.goal_minutes, ${defaultGoalMinutes}::int),
           'localDate', a.activity_date
         ),
-        now()
+        ${now}::timestamptz
       from accrued a
-      -- A learner who has chosen no goal has the default one, and is told
-      -- when they meet it like anyone else.
-      cross join lateral (
-        select coalesce(
-          (
-            select s.daily_goal_minutes
-            from user_learning_settings s where s.user_id = ${userId}::uuid
-          ),
-          ${defaultGoalMinutes}::int
-        ) as minutes
-      ) goal
-      where a.previous_seconds < goal.minutes * 60
-        and a.seconds >= goal.minutes * 60
+      where a.previous_seconds < coalesce(a.goal_minutes, ${defaultGoalMinutes}::int) * 60
+        and a.seconds >= coalesce(a.goal_minutes, ${defaultGoalMinutes}::int) * 60
       on conflict (dedupe_key) do nothing
     )
     select * from accrued
@@ -579,6 +701,27 @@ export async function upsertProgressAndAccrueActivity(
     completions: Number(accrual.completions),
     previous_seconds: Number(accrual.previous_seconds),
     previous_completions: Number(accrual.previous_completions),
+    qualified: accrual.qualified === true,
+    previous_qualified:
+      (accrual as { previous_qualified?: boolean }).previous_qualified === true,
+    qualification_rule:
+      (accrual as { qualification_rule?: string }).qualification_rule ??
+      "percentage_v1",
+    goal_minutes:
+      (accrual as { goal_minutes?: number | null }).goal_minutes === null ||
+      (accrual as { goal_minutes?: number | null }).goal_minutes === undefined
+        ? null
+        : Number((accrual as { goal_minutes?: number | null }).goal_minutes),
+    streak_threshold_percent:
+      (accrual as { streak_threshold_percent?: number | null })
+        .streak_threshold_percent === null ||
+      (accrual as { streak_threshold_percent?: number | null })
+        .streak_threshold_percent === undefined
+        ? null
+        : Number(
+            (accrual as { streak_threshold_percent?: number | null })
+              .streak_threshold_percent,
+          ),
   };
 }
 
@@ -614,6 +757,7 @@ export async function upsertUserLearningSettings(
     reminder_time: string;
     time_zone: string;
   },
+  now: Date,
 ) {
   return database
     .insertInto("user_learning_settings")
@@ -632,11 +776,11 @@ export async function upsertUserLearningSettings(
             when user_learning_settings.time_zone is distinct from excluded.time_zone
             then greatest(
               coalesce(user_learning_settings.accrual_floor_date, '-infinity'::date),
-              (now() at time zone user_learning_settings.time_zone)::date
+              (${now}::timestamptz at time zone user_learning_settings.time_zone)::date
             )
             else user_learning_settings.accrual_floor_date
           end`,
-        updated_at: new Date(),
+        updated_at: now,
       }),
     )
     .returning(USER_LEARNING_SETTINGS_COLUMNS)
@@ -656,13 +800,14 @@ export async function stampTodayGoal(
     timeZone: string;
     floorDate?: Date | null;
   },
+  now: Date,
 ) {
   await sql`
     update learning_daily_activity
-    set goal_minutes = ${input.goalMinutes}::int
+    set goal_minutes = coalesce(goal_minutes, ${input.goalMinutes}::int)
     where user_id = ${input.userId}::uuid
       and activity_date = greatest(
-        (now() at time zone ${input.timeZone})::date,
+        (${now}::timestamptz at time zone ${input.timeZone})::date,
         coalesce(${input.floorDate ?? null}::date, '-infinity'::date)
       )
   `.execute(database);
@@ -703,11 +848,10 @@ export async function listSupportedTimeZones(
 }
 
 /**
- * Today's and the last seven days' totals, and the current and best streak,
- * in ONE round trip, in the user's local calendar (PRD §9). Streak days are
- * days with >= 60 seconds or >= 1 completion; the current streak counts
- * back from today or yesterday (today is not over yet). Gaps-and-islands
- * over the user's own rows — bounded by days of history, PK-indexed.
+ * Today's and the last seven days' totals, and what today is judged by, in
+ * ONE round trip, in the user's local calendar. The streak itself comes from
+ * the durable `user_learning_streaks` row; this query supplies the day's
+ * preserved goal and frozen threshold.
  */
 export async function getLearningSummaryAggregates(
   database: LearningProgressExecutor,
@@ -716,78 +860,140 @@ export async function getLearningSummaryAggregates(
     timeZone: string;
     /** `accrual_floor_date` — "today" is never before it. */
     floorDate?: Date | null;
+    /** The learner's current goal, used when today has no row yet. */
+    goalMinutesFallback: number;
+    thresholdPolicy: AccrualThresholdPolicy;
+    /** The instant the request is handled. */
+    now: Date;
   },
 ): Promise<{
+  /** Today in the learner's calendar, `YYYY-MM-DD`. */
+  today: string;
   todaySeconds: number;
   /** Lessons and quizzes that reached 100% today. */
   todayCompletions: number;
   weekSeconds: number;
-  currentStreakDays: number;
-  bestStreakDays: number;
+  /** The day's preserved goal, or null when today has no row. */
+  todayGoalMinutes: number | null;
+  todayThresholdPercent: number | null;
+  todayQualificationRule: string | null;
+  todayQualified: boolean;
+  todayRequiredSeconds: number | null;
 }> {
   const result = await sql<{
+    today: string;
     today_seconds: number;
     today_completions: number;
     week_seconds: number;
-    current_streak: number;
-    best_streak: number;
+    today_goal_minutes: number | null;
+    today_threshold_percent: number | null;
+    today_qualification_rule: string | null;
+    today_qualified: boolean;
+    today_required_seconds: number | null;
   }>`
     with local_today as (
       -- Same day the accrual credits to, so today's ring shows it.
-      select greatest(
-        (now() at time zone ${input.timeZone})::date,
-        coalesce(${input.floorDate ?? null}::date, '-infinity'::date)
-      ) as today
-    ),
-    qualifying as (
-      select activity_date
-      from learning_daily_activity
-      where user_id = ${input.userId}::uuid
-        and (seconds >= 60 or completions >= 1)
-    ),
-    islands as (
       select
-        activity_date,
-        activity_date
-          - (row_number() over (order by activity_date))::int as grp
-      from qualifying
+        greatest(
+          (${input.now}::timestamptz at time zone ${input.timeZone})::date,
+          coalesce(${input.floorDate ?? null}::date, '-infinity'::date)
+        ) as today,
+        ${input.timeZone}::text as zone
     ),
-    streaks as (
-      select max(activity_date) as end_date,
-             count(*)::int as len
-      from islands
-      group by grp
+    day_threshold as (
+      select coalesce(
+        (
+          select h.percent
+          from jsonb_to_recordset(
+            ${JSON.stringify(input.thresholdPolicy.history)}::jsonb
+          ) as h(seq int, percent int, changed_at timestamptz)
+          where h.changed_at <= (lt.today::timestamp at time zone lt.zone)
+          order by h.changed_at desc, h.seq desc
+          limit 1
+        ),
+        ${input.thresholdPolicy.currentPercent}::int
+      ) as percent
+      from local_today lt
+    ),
+    today_row as (
+      select a.*
+      from learning_daily_activity a, local_today lt
+      where a.user_id = ${input.userId}::uuid
+        and a.activity_date = lt.today
     )
     select
+      to_char(lt.today, 'YYYY-MM-DD') as today,
+      coalesce((select seconds from today_row), 0)::int as today_seconds,
+      coalesce((select completions from today_row), 0)::int as today_completions,
       coalesce((
-        select seconds from learning_daily_activity, local_today
-        where user_id = ${input.userId}::uuid and activity_date = today
-      ), 0)::int as today_seconds,
-      coalesce((
-        select completions from learning_daily_activity, local_today
-        where user_id = ${input.userId}::uuid and activity_date = today
-      ), 0)::int as today_completions,
-      coalesce((
-        select sum(seconds) from learning_daily_activity, local_today
+        select sum(seconds) from learning_daily_activity
         where user_id = ${input.userId}::uuid
-          and activity_date >= today - 6
-          and activity_date <= today
+          and activity_date >= lt.today - 6
+          and activity_date <= lt.today
       ), 0)::int as week_seconds,
+      (select goal_minutes from today_row) as today_goal_minutes,
+      case
+        when exists(
+          select 1 from today_row where qualification_rule = 'legacy_v1'
+        ) then null
+        when exists(select 1 from today_row) then
+          (select streak_threshold_percent from today_row)
+        else (select percent from day_threshold)
+      end as today_threshold_percent,
+      (select qualification_rule from today_row) as today_qualification_rule,
       coalesce((
-        select len from streaks, local_today
-        where end_date >= today - 1
-        order by end_date desc limit 1
-      ), 0)::int as current_streak,
-      coalesce((select max(len) from streaks), 0)::int as best_streak
+        select case
+          when qualification_rule = 'legacy_v1'
+            then (seconds >= 60 or completions >= 1)
+          else qualified
+        end
+        from today_row
+      ), false) as today_qualified,
+      case
+        when exists(
+          select 1 from today_row where qualification_rule = 'legacy_v1'
+        ) then null
+        when exists(select 1 from today_row) then
+          ceil(
+            coalesce(
+              (select goal_minutes from today_row),
+              ${input.goalMinutesFallback}::int
+            ) * 60 * coalesce(
+              (select streak_threshold_percent from today_row),
+              (select percent from day_threshold)
+            ) / 100.0
+          )::int
+        else
+          ceil(
+            ${input.goalMinutesFallback}::int * 60
+            * (select percent from day_threshold) / 100.0
+          )::int
+      end as today_required_seconds
+    from local_today lt
   `.execute(database);
 
   const row = result.rows[0];
   return {
+    today: row?.today ?? "",
     todaySeconds: Number(row?.today_seconds ?? 0),
     todayCompletions: Number(row?.today_completions ?? 0),
     weekSeconds: Number(row?.week_seconds ?? 0),
-    currentStreakDays: Number(row?.current_streak ?? 0),
-    bestStreakDays: Number(row?.best_streak ?? 0),
+    todayGoalMinutes:
+      row?.today_goal_minutes === null || row?.today_goal_minutes === undefined
+        ? null
+        : Number(row.today_goal_minutes),
+    todayThresholdPercent:
+      row?.today_threshold_percent === null ||
+      row?.today_threshold_percent === undefined
+        ? null
+        : Number(row.today_threshold_percent),
+    todayQualificationRule: row?.today_qualification_rule ?? null,
+    todayQualified: row?.today_qualified === true,
+    todayRequiredSeconds:
+      row?.today_required_seconds === null ||
+      row?.today_required_seconds === undefined
+        ? null
+        : Number(row.today_required_seconds),
   };
 }
 
@@ -807,53 +1013,158 @@ export async function accrueDailyActivity(
     seconds: number;
     completions: number;
     defaultGoalMinutes: number;
+    /** The admin threshold in force, and its history for the day's start. */
+    thresholdPolicy: AccrualThresholdPolicy;
+    /** The instant the credit is handled. */
+    now: Date;
   },
 ): Promise<DailyActivityAccrual | null> {
   const seconds = Math.max(0, Math.floor(input.seconds));
   const completions = Math.max(0, Math.floor(input.completions));
   if (seconds < 1 && completions < 1) return null;
-  const { userId, courseId, defaultGoalMinutes } = input;
-  const result = await sql<{
-    activity_date: string;
-    seconds: number | string;
-    completions: number | string;
-    previous_seconds: number | string;
-    previous_completions: number | string;
-  }>`
-    with accrued as (
+  const { userId, courseId, defaultGoalMinutes, now } = input;
+  const result = await sql<DailyActivityAccrual>`
+    with settings as (
+      select s.time_zone, s.daily_goal_minutes, s.accrual_floor_date
+      from user_learning_settings s
+      where s.user_id = ${userId}::uuid
+    ),
+    day as (
+      select
+        -- With no settings row yet, the day is UTC's.
+        greatest(
+          (${now}::timestamptz at time zone coalesce(settings.time_zone, 'UTC'))::date,
+          coalesce(settings.accrual_floor_date, '-infinity'::date)
+        ) as activity_date,
+        coalesce(
+          settings.daily_goal_minutes,
+          ${defaultGoalMinutes}::int
+        ) as goal_minutes,
+        coalesce(settings.time_zone, 'UTC') as time_zone
+      from (select 1) one
+      left join settings on true
+    ),
+    day_threshold as (
+      select coalesce(
+        (
+          select h.percent
+          from jsonb_to_recordset(
+            ${JSON.stringify(input.thresholdPolicy.history)}::jsonb
+          ) as h(seq int, percent int, changed_at timestamptz)
+          where h.changed_at <=
+            (day.activity_date::timestamp at time zone day.time_zone)
+          order by h.changed_at desc, h.seq desc
+          limit 1
+        ),
+        ${input.thresholdPolicy.currentPercent}::int
+      ) as percent
+      from day
+    ),
+    target as (
+      select
+        day.activity_date,
+        day.goal_minutes,
+        day_threshold.percent as threshold_percent,
+        ${seconds}::int as earned_seconds,
+        ${completions}::int as completions
+      from day, day_threshold
+    ),
+    accrued as (
     insert into learning_daily_activity
-      (user_id, activity_date, seconds, completions, goal_minutes)
+      (user_id, activity_date, seconds, completions, goal_minutes,
+       streak_threshold_percent, qualification_rule, qualified, qualified_at)
     select
       ${userId}::uuid,
-      coalesce(
-        (
-          select greatest(
-            (now() at time zone s.time_zone)::date,
-            coalesce(s.accrual_floor_date, '-infinity'::date)
-          )
-          from user_learning_settings s where s.user_id = ${userId}::uuid
-        ),
-        (now() at time zone 'UTC')::date
-      ),
-      ${seconds}::int,
-      ${completions}::int,
-      coalesce(
-        (
-          select s.daily_goal_minutes
-          from user_learning_settings s where s.user_id = ${userId}::uuid
-        ),
-        ${defaultGoalMinutes}::int
-      )
+      t.activity_date,
+      t.earned_seconds,
+      t.completions,
+      t.goal_minutes,
+      t.threshold_percent,
+      'percentage_v1',
+      t.earned_seconds >= ceil(t.goal_minutes * 60 * t.threshold_percent / 100.0),
+      case
+        when t.earned_seconds >= ceil(
+          t.goal_minutes * 60 * t.threshold_percent / 100.0
+        ) then ${now}::timestamptz
+        else null
+      end
+    from target t
     on conflict (user_id, activity_date) do update set
       seconds = learning_daily_activity.seconds + EXCLUDED.seconds,
-      completions = learning_daily_activity.completions + EXCLUDED.completions,
-      goal_minutes = EXCLUDED.goal_minutes
+      completions =
+        learning_daily_activity.completions + EXCLUDED.completions,
+      goal_minutes = coalesce(
+        learning_daily_activity.goal_minutes,
+        EXCLUDED.goal_minutes
+      ),
+      streak_threshold_percent = case
+        when learning_daily_activity.qualification_rule = 'legacy_v1'
+          then learning_daily_activity.streak_threshold_percent
+        else coalesce(
+          learning_daily_activity.streak_threshold_percent,
+          EXCLUDED.streak_threshold_percent
+        )
+      end,
+      qualified = case
+        when learning_daily_activity.qualification_rule = 'legacy_v1'
+          then (
+            learning_daily_activity.seconds + EXCLUDED.seconds >= 60
+            or learning_daily_activity.completions + EXCLUDED.completions >= 1
+          )
+        else (
+          learning_daily_activity.seconds + EXCLUDED.seconds
+        ) >= ceil(
+          coalesce(
+            learning_daily_activity.goal_minutes,
+            EXCLUDED.goal_minutes
+          ) * 60 * coalesce(
+            learning_daily_activity.streak_threshold_percent,
+            EXCLUDED.streak_threshold_percent
+          ) / 100.0
+        )
+      end,
+      qualified_at = case
+        when not learning_daily_activity.qualified and (
+          case
+            when learning_daily_activity.qualification_rule = 'legacy_v1'
+              then (
+                learning_daily_activity.seconds + EXCLUDED.seconds >= 60
+                or learning_daily_activity.completions
+                  + EXCLUDED.completions >= 1
+              )
+            else (
+              learning_daily_activity.seconds + EXCLUDED.seconds
+            ) >= ceil(
+              coalesce(
+                learning_daily_activity.goal_minutes,
+                EXCLUDED.goal_minutes
+              ) * 60 * coalesce(
+                learning_daily_activity.streak_threshold_percent,
+                EXCLUDED.streak_threshold_percent
+              ) / 100.0
+            )
+          end
+        ) then ${now}::timestamptz
+        else learning_daily_activity.qualified_at
+      end
     returning
       to_char(new.activity_date, 'YYYY-MM-DD') as activity_date,
       new.seconds as seconds,
       new.completions as completions,
       coalesce(old.seconds, 0) as previous_seconds,
-      coalesce(old.completions, 0) as previous_completions
+      coalesce(old.completions, 0) as previous_completions,
+      new.qualified as qualified,
+      case
+        when old.qualification_rule = 'legacy_v1'
+          then (
+            coalesce(old.seconds, 0) >= 60
+            or coalesce(old.completions, 0) >= 1
+          )
+        else coalesce(old.qualified, false)
+      end as previous_qualified,
+      new.qualification_rule as qualification_rule,
+      new.goal_minutes as goal_minutes,
+      new.streak_threshold_percent as streak_threshold_percent
     ),
     course_accrued as (
       insert into learning_daily_course_activity
@@ -880,22 +1191,13 @@ export async function accrueDailyActivity(
         'learning.goal_completed:' || ${userId}::text || ':' || a.activity_date,
         jsonb_build_object(
           'recipientUserId', ${userId}::text,
-          'dailyGoalMinutes', goal.minutes,
+          'dailyGoalMinutes', coalesce(a.goal_minutes, ${defaultGoalMinutes}::int),
           'localDate', a.activity_date
         ),
-        now()
+        ${now}::timestamptz
       from accrued a
-      cross join lateral (
-        select coalesce(
-          (
-            select s.daily_goal_minutes
-            from user_learning_settings s where s.user_id = ${userId}::uuid
-          ),
-          ${defaultGoalMinutes}::int
-        ) as minutes
-      ) goal
-      where a.previous_seconds < goal.minutes * 60
-        and a.seconds >= goal.minutes * 60
+      where a.previous_seconds < coalesce(a.goal_minutes, ${defaultGoalMinutes}::int) * 60
+        and a.seconds >= coalesce(a.goal_minutes, ${defaultGoalMinutes}::int) * 60
       on conflict (dedupe_key) do nothing
     )
     select * from accrued
@@ -908,6 +1210,15 @@ export async function accrueDailyActivity(
     completions: Number(accrual.completions),
     previous_seconds: Number(accrual.previous_seconds),
     previous_completions: Number(accrual.previous_completions),
+    qualified: accrual.qualified === true,
+    previous_qualified: accrual.previous_qualified === true,
+    qualification_rule: accrual.qualification_rule,
+    goal_minutes:
+      accrual.goal_minutes === null ? null : Number(accrual.goal_minutes),
+    streak_threshold_percent:
+      accrual.streak_threshold_percent === null
+        ? null
+        : Number(accrual.streak_threshold_percent),
   };
 }
 

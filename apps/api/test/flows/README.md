@@ -45,6 +45,8 @@ app does; nothing is mocked inside the API.
 | `47-account-and-money-guards.flow.test.ts`          | Changed or added sign-in details told and signed out, sign-in limits without the database, navigation before the second step, invitations, own transfers, draft bundles                                                                              |
 | `48-media-guards.flow.test.ts`                      | Transcode callbacks: own output only, no other video, no old events; protected uploads that are not what they were declared as; signed links' types                                                                                                  |
 | `49-money-guards.flow.test.ts`                      | Upgrade credit (no tip credit, a refunded part buys no upgrade by any path); refunds per paid course, held while at the gateway, reviewed again after a failed one; certificates and renewals after a refund; own requests                           |
+| `56-learning-streak.flow.test.ts`                   | A learning day counts at the admin's share of the day's goal; yesterday's run shows until a missed day; a mid-day goal change keeps the day's goal; legacy days keep the old rule                                                                    |
+| `57-learning-streak-threshold.flow.test.ts`         | An admin's threshold change applies from the learner's next local day, never to a day in progress; 1-100, staff only                                                                                                                                 |
 | File                                                | What it covers                                                                                                                                                                                                                                       |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------                                                                          |
 | `01-sign-in.flow.test.ts`                           | Emailed codes, wrong/used/expired codes, sign-out, the device limit                                                                                                                                                                                  |
@@ -126,6 +128,13 @@ Only what lies outside the API:
   signs upload links as usual; `flow.storage.upload(uploadUrl)` stands for
   the browser sending the file, and the API's check that the file arrived
   answers from it.
+- **The learning clock**: the API reads the current instant through a clock
+  (`setup/test-clock.ts`). A file that moves learning days creates its own
+  with `createTestClock(...)`, passes it to `startFlowApp({ clock })`, and
+  moves it with `clock.set(localInstant("2026-12-13"))` to stand on another
+  learning day. That touches neither the machine's clock, the database's
+  `now()`, nor `Date` anywhere else. Other files get the system clock. Sign-in
+  codes, sessions and rate limits keep the real time they run in.
 
 The same setup (this folder's `setup/`) also runs the API for the browser
 tests in `apps/web/tests/journeys/`, on a database of their own

@@ -67,6 +67,7 @@ await test("before anything is saved, the defaults apply and the phone rule foll
         maxSimultaneousStreams: 1,
       },
       invoice: DEFAULT_PLATFORM_INVOICE_SETTINGS,
+      learning: { streakThresholdPercent: 80 },
     },
     updatedAt: null,
   });
@@ -199,6 +200,7 @@ await test("visitors are not sent the invoice details", async () => {
   // phoneCodes (how codes are sent) is public by design; invoice is not.
   assert.deepEqual(Object.keys(publicSettings).sort(), [
     "appearance",
+    "learning",
     "phoneCodes",
     "security",
   ]);
@@ -302,4 +304,98 @@ await test("a stream limit: 1 until set, null for no limit, and a stray value fa
   );
   assert.equal(await read({ security: { maxSimultaneousStreams: 0 } }), 1);
   assert.equal(await read({ security: { maxSimultaneousStreams: "many" } }), 1);
+});
+
+await test("an unreadable streak threshold falls back to 80, alone", async () => {
+  const read = async (stored: unknown) =>
+    (
+      await createPlatformSettingsService({
+        database: fakeDatabase(stored).database,
+      }).getSettings()
+    ).settings.learning.streakThresholdPercent;
+  assert.equal(await read(undefined), 80);
+  assert.equal(await read({ learning: { streakThresholdPercent: 55 } }), 55);
+  assert.equal(await read({ learning: { streakThresholdPercent: 0 } }), 80);
+  assert.equal(await read({ learning: { streakThresholdPercent: 101 } }), 80);
+  assert.equal(
+    await read({ learning: { streakThresholdPercent: "high" } }),
+    80,
+  );
+});
+
+await test("a threshold change is recorded with the moment it was saved", async () => {
+  const { database, writes } = fakeDatabase();
+  let instant = new Date("2026-12-02T10:00:00Z");
+  const service = createPlatformSettingsService({
+    database,
+    clock: { now: () => instant },
+  });
+
+  const before = await service.getStreakThresholdPolicy();
+  assert.equal(before.currentPercent, 80);
+  assert.deepEqual(
+    before.history.map((change) => [change.seq, change.percent]),
+    [[1, 80]],
+  );
+
+  instant = new Date("2026-12-03T06:30:00Z");
+  await service.updateSettings(
+    { learning: { streakThresholdPercent: 90 } },
+    null,
+  );
+
+  const after = await service.getStreakThresholdPolicy();
+  assert.equal(after.currentPercent, 90);
+  assert.deepEqual(
+    after.history.map((change) => [change.seq, change.percent]),
+    [
+      [1, 80],
+      [2, 90],
+    ],
+  );
+  assert.equal(
+    after.history[1]!.changedAt.toISOString(),
+    "2026-12-03T06:30:00.000Z",
+  );
+
+  // The history lives in the same document, so a day start can always
+  // resolve against the current value and its changes atomically.
+  const saved = writes.at(-1) as {
+    learning: {
+      streakThresholdPercent: number;
+      streakThresholdHistory: Array<{ seq: number; percent: number }>;
+    };
+  };
+  assert.equal(saved.learning.streakThresholdPercent, 90);
+  assert.deepEqual(
+    saved.learning.streakThresholdHistory.map((change) => [
+      change.seq,
+      change.percent,
+    ]),
+    [
+      [1, 80],
+      [2, 90],
+    ],
+  );
+});
+
+await test("saving the same threshold again does not add a change", async () => {
+  const { database, writes } = fakeDatabase();
+  const service = createPlatformSettingsService({
+    database,
+    clock: { now: () => new Date("2026-12-03T06:30:00Z") },
+  });
+
+  await service.updateSettings(
+    { learning: { streakThresholdPercent: 80 } },
+    null,
+  );
+  assert.equal(writes.length, 1);
+  const saved = writes.at(-1) as {
+    learning: { streakThresholdHistory: Array<{ percent: number }> };
+  };
+  assert.deepEqual(
+    saved.learning.streakThresholdHistory.map((change) => change.percent),
+    [80],
+  );
 });

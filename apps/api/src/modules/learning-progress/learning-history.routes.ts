@@ -25,6 +25,7 @@ const learningHistoryRoutes: RoutePlugin = async (app, options) => {
   const service = createLearningHistoryService({
     database: options.database,
     services: options.services,
+    clock: options.clock,
   });
   const controller = createLearningHistoryController({ service });
 
