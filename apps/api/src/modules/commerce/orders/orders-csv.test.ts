@@ -10,6 +10,7 @@ function order(overrides: Partial<AdminOrder> = {}): AdminOrder {
     invoiceNumber: "INV/2026/000001",
     status: "paid",
     currency: "INR",
+    country: "IN",
     subtotalAmount: 79900,
     discountAmount: 30000,
     taxAmount: 0,
@@ -61,9 +62,13 @@ await test("an order line has a cell for every header, amounts in major units", 
   assert.equal(cells[3], "Success");
   assert.equal(cells[8], "799.00");
   assert.equal(cells[12], "499.00");
+  assert.equal(cells[18], "India");
 });
 
 await test("a partially refunded order says so", () => {
-  const cells = orderCsvRow(order({ status: "partially_refunded" })).split(",");
+  const cells = orderCsvRow(
+    order({ status: "partially_refunded", country: null }),
+  ).split(",");
   assert.equal(cells[3], "Partially refunded");
+  assert.equal(cells[18], "");
 });

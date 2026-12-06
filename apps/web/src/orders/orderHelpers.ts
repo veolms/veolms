@@ -364,12 +364,18 @@ export function isOrderRefundable(order: {
 }
 
 /**
- * Whether an order has an invoice to download: one is issued only for a
- * payment that went through.
+ * Whether an order has an invoice to download: one is available for every
+ * paid, non-free order — even when an invoice number has not been pre-assigned
+ * yet (the download endpoint assigns the next invoice number on demand).
  */
 export function hasOrderInvoice(order: {
   status: OrderStatus | string;
   invoiceNumber?: string | null;
+  subtotalAmount?: number;
 }): boolean {
-  return PAID_ORDER_STATUSES.has(order.status) && Boolean(order.invoiceNumber);
+  if (!PAID_ORDER_STATUSES.has(order.status)) return false;
+  if (order.subtotalAmount !== undefined && order.subtotalAmount <= 0) {
+    return Boolean(order.invoiceNumber);
+  }
+  return true;
 }

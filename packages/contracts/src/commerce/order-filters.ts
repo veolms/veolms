@@ -1,14 +1,37 @@
 import { z } from "zod";
 
 /**
- * The filters the academy's Orders screen combines: several courses, coupons
- * or statuses at once, each either kept (include) or left out (exclude).
+ * The filters the academy's Orders screen combines: several courses, coupons,
+ * countries or statuses at once, each either kept (include) or left out (exclude).
  * Shared by the orders list, its statistics and its CSV export, so the three
  * always describe the same orders.
  */
 
 /** Most ids one filter may name; more is refused rather than truncated. */
 export const ORDER_FILTER_MAX_IDS = 200;
+
+/** Default page size for the admin Orders screen. */
+export const ORDERS_DEFAULT_PAGE_SIZE = 10;
+
+/** Quick row-count presets shown by the Orders "Rows per page" menu. */
+export const ORDERS_PAGE_SIZE_PRESETS = [10, 30, 50, 100] as const;
+
+/** Maximum rows per page accepted for admin orders pagination (presets + custom). */
+export const ORDERS_MAX_PAGE_SIZE = 500;
+
+/** Sentinel filter value matching orders whose country is unknown (`null`). */
+export const ORDER_COUNTRY_UNKNOWN = "unknown" as const;
+
+/**
+ * Normalizes a two-letter country code to uppercase ISO 3166-1 alpha-2, or
+ * `null` when missing or unknown (`"XX"`, Tor `"T1"`, etc.).
+ */
+export function normalizeOrderCountry(
+  country: string | null | undefined,
+): string | null {
+  const code = country?.trim().toUpperCase();
+  return code && /^[A-Z]{2}$/.test(code) && code !== "XX" ? code : null;
+}
 
 /** `include` keeps orders with any named value; `exclude` keeps every other. */
 export const orderFilterModeSchema = z.enum(["include", "exclude"]);
@@ -20,6 +43,47 @@ export type OrderFilterMode = z.infer<typeof orderFilterModeSchema>;
  */
 export const orderKindSchema = z.enum(["paid", "free"]);
 export type OrderKind = z.infer<typeof orderKindSchema>;
+
+/**
+ * A country filter value: uppercase ISO 3166-1 alpha-2 code (excluding
+ * unknown placeholders) or `"unknown"` for orders without a recorded country.
+ */
+export const orderCountryFilterCodeSchema = z
+  .string()
+  .trim()
+  .transform((value) =>
+    value.toLowerCase() === ORDER_COUNTRY_UNKNOWN
+      ? ORDER_COUNTRY_UNKNOWN
+      : value.toUpperCase(),
+  )
+  .pipe(
+    z
+      .string()
+      .refine(
+        (code) =>
+          code === ORDER_COUNTRY_UNKNOWN ||
+          (/^[A-Z]{2}$/.test(code) && code !== "XX"),
+        { message: "Invalid country filter code" },
+      ),
+  );
+
+/** Country filter values separated by commas, as a query string carries a list. */
+export const countryListSchema = z
+  .string()
+  .max(ORDER_FILTER_MAX_IDS * 10)
+  .transform((value) =>
+    value
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean),
+  )
+  .pipe(
+    z
+      .array(orderCountryFilterCodeSchema)
+      .min(1)
+      .max(ORDER_FILTER_MAX_IDS)
+      .transform((codes) => [...new Set(codes)]),
+  );
 
 /** Ids separated by commas, as a query string carries a list. */
 export const uuidListSchema = z
@@ -39,9 +103,28 @@ export const orderFilterFieldsShape = {
   courseMode: orderFilterModeSchema.default("include"),
   couponIds: uuidListSchema.optional(),
   couponMode: orderFilterModeSchema.default("include"),
+  countries: countryListSchema.optional(),
+  countryMode: orderFilterModeSchema.default("include"),
   statusMode: orderFilterModeSchema.default("include"),
   kind: orderKindSchema.optional(),
 };
+
+/**
+ * A country represented in the academy's orders (`"unknown"` stands in for
+ * orders where no country was recorded).
+ */
+export const orderCountryOptionSchema = z.strictObject({
+  code: orderCountryFilterCodeSchema,
+  orderCount: z.number().int().nonnegative(),
+});
+export type OrderCountryOption = z.infer<typeof orderCountryOptionSchema>;
+
+export const orderCountryOptionsResponseSchema = z.strictObject({
+  countries: z.array(orderCountryOptionSchema),
+});
+export type OrderCountryOptionsResponse = z.infer<
+  typeof orderCountryOptionsResponseSchema
+>;
 
 /**
  * A course the Orders screen can filter by: the published ones and any other

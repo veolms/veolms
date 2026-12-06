@@ -1,7 +1,14 @@
 import { memo, useMemo } from "react";
-import type { OrderCourseOption, OrderFilterMode } from "@veolms/contracts";
+import {
+  ORDER_COUNTRY_UNKNOWN,
+  type OrderCountryOption,
+  type OrderCourseOption,
+  type OrderFilterMode,
+} from "@veolms/contracts";
+import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { XIcon as X } from "@phosphor-icons/react/X";
+import { CountryFlag } from "../auth/CountryFlag";
 import { useCouponsList } from "../services/coupons";
 import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
@@ -11,6 +18,8 @@ import { CourseThumb } from "./CourseThumb";
 import {
   DEFAULT_STATUSES,
   STATUS_OPTIONS,
+  countryDisplayName,
+  countryFilterLabel,
   courseFilterLabel,
   couponFilterLabel,
   selectedCourseIds,
@@ -29,11 +38,14 @@ export interface OrderFiltersBarProps {
   state: OrdersFilterState;
   courses: readonly OrderCourseOption[];
   coursesLoading: boolean;
+  countries: readonly OrderCountryOption[];
+  countriesLoading: boolean;
   searchText: string;
   onSearchChange: (text: string) => void;
   onStatusesChange: (keys: readonly StatusKey[], mode: OrderFilterMode) => void;
   onCoursesChange: (selection: CourseSelection, mode: OrderFilterMode) => void;
   onCouponsChange: (ids: readonly string[], mode: OrderFilterMode) => void;
+  onCountriesChange: (codes: readonly string[], mode: OrderFilterMode) => void;
 }
 
 const STATUS_GROUPS: readonly MultiSelectGroup[] = [
@@ -54,19 +66,34 @@ const STATUS_GROUPS: readonly MultiSelectGroup[] = [
 
 const filterButtonWidth = "w-full @lg/orders:w-auto @lg/orders:max-w-[15rem]";
 
+function countryLeadingIcon(code: string, width = 18, height = 13) {
+  return code === ORDER_COUNTRY_UNKNOWN ? (
+    <Globe
+      size={width - 2}
+      className="shrink-0 text-(--muted)"
+      aria-hidden="true"
+    />
+  ) : (
+    <CountryFlag code={code} width={width} height={height} />
+  );
+}
+
 /**
- * Status, Course and Coupon, then a search box taking the rest of the row.
- * On a phone the three filters share a row and the search sits under them.
+ * Status, Course, Coupon and Country, then a search box taking the rest of
+ * the row. On a phone the four filters form a 2x2 grid above the search box.
  */
 export const OrderFiltersBar = memo(function OrderFiltersBar({
   state,
   courses,
   coursesLoading,
+  countries,
+  countriesLoading,
   searchText,
   onSearchChange,
   onStatusesChange,
   onCoursesChange,
   onCouponsChange,
+  onCountriesChange,
 }: OrderFiltersBarProps) {
   const { data: couponsData, isLoading: couponsLoading } = useCouponsList({
     limit: 100,
@@ -108,14 +135,44 @@ export const OrderFiltersBar = memo(function OrderFiltersBar({
     [courses],
   );
 
+  // Include any country codes from a shared URL even if no order currently
+  // carries them, so they stay visible and toggleable inside the dropdown.
+  const countryGroups = useMemo<MultiSelectGroup[]>(() => {
+    const listedCodes = new Set(countries.map((item) => item.code));
+    const missingFromUrl = state.countries.filter(
+      (code) => !listedCodes.has(code),
+    );
+    const allCodes = [...countries.map((item) => item.code), ...missingFromUrl];
+    if (allCodes.length === 0) return [];
+    return [
+      {
+        id: "countries",
+        options: allCodes.map((code) => {
+          const name = countryDisplayName(code);
+          return {
+            id: code,
+            label: name,
+            searchText: `${name} ${code}`,
+            leading: countryLeadingIcon(code),
+          };
+        }),
+      },
+    ];
+  }, [countries, state.countries]);
+
   const statusLabel = statusFilterLabel(state.statuses, state.statusMode);
   const firstStatus = STATUS_OPTIONS.find(
     (option) => option.key === state.statuses[0],
   );
+  const countryLabel = countryFilterLabel(state.countries, state.countryMode);
+  const singleCountry =
+    state.countries.length === 1 && state.countryMode === "include"
+      ? state.countries[0]
+      : undefined;
 
   return (
-    <div className="flex flex-col gap-2.5 @3xl/orders:flex-row @3xl/orders:items-center">
-      <div className="grid grid-cols-3 gap-2 @lg/orders:flex @3xl/orders:shrink-0">
+    <div className="flex flex-col gap-2.5 @4xl/orders:flex-row @4xl/orders:items-center">
+      <div className="grid grid-cols-2 gap-2 @lg/orders:flex @lg/orders:flex-wrap @4xl/orders:flex-nowrap @4xl/orders:shrink-0">
         <MultiSelectFilter
           name="Status"
           noun="statuses"
@@ -189,6 +246,25 @@ export const OrderFiltersBar = memo(function OrderFiltersBar({
           defaultValue={{ selected: [], mode: "include" }}
           onChange={({ selected, mode }) => onCouponsChange(selected, mode)}
           searchPlaceholder="Find a coupon"
+          triggerClassName={filterButtonWidth}
+          contentClassName="w-[20rem]"
+        />
+        <MultiSelectFilter
+          name="Country"
+          noun="countries"
+          buttonLabel={countryLabel}
+          buttonLeading={
+            singleCountry
+              ? countryLeadingIcon(singleCountry, 16, 12)
+              : undefined
+          }
+          groups={countryGroups}
+          isLoading={countriesLoading}
+          emptyText="No countries recorded yet."
+          value={{ selected: state.countries, mode: state.countryMode }}
+          defaultValue={{ selected: [], mode: "include" }}
+          onChange={({ selected, mode }) => onCountriesChange(selected, mode)}
+          searchPlaceholder="Find a country"
           triggerClassName={filterButtonWidth}
           contentClassName="w-[20rem]"
         />
