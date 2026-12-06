@@ -850,6 +850,38 @@ export class S3StorageService {
   }
 
   /**
+   * Lists every object key under `prefix` along with its byte size (`Size`).
+   * Used to sum segment sizes in a single paginated `ListObjectsV2` scan.
+   */
+  async listObjectSizes(prefix: string): Promise<Map<string, number>> {
+    const sizes = new Map<string, number>();
+    if (!prefix) {
+      return sizes;
+    }
+
+    let continuationToken: string | undefined;
+    do {
+      const response = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: prefix,
+          ContinuationToken: continuationToken,
+        }),
+      );
+      for (const object of response.Contents ?? []) {
+        if (object.Key && typeof object.Size === "number") {
+          sizes.set(object.Key, object.Size);
+        }
+      }
+      continuationToken = response.IsTruncated
+        ? response.NextContinuationToken
+        : undefined;
+    } while (continuationToken);
+
+    return sizes;
+  }
+
+  /**
    * Deletes every object below a prefix, paging through object storage and
    * batching deletes so large HLS outputs do not require one API call each.
    */

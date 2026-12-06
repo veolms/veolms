@@ -865,6 +865,39 @@ export const ordersListQuerySchema = z.object({
    * by cursor (`cursor` is ignored) and the response carries `total`.
    */
   page: z.coerce.number().int().min(1).max(10_000).optional(),
+  /**
+   * Optional progressive window (only with `page`): when a page holds more
+   * than `ORDERS_COLLAPSE_THRESHOLD` rows, return only the first `windowHead`
+   * and last `windowTail` rows plus `window` counts.
+   */
+  windowHead: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ORDERS_MAX_PAGE_SIZE)
+    .optional(),
+  windowTail: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ORDERS_MAX_PAGE_SIZE)
+    .optional(),
+  /**
+   * Optional 0-based slice within `page` (only with `page`): return rows
+   * starting `sliceOffset` into the page up to `sliceLimit` rows.
+   */
+  sliceOffset: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(ORDERS_MAX_PAGE_SIZE - 1)
+    .optional(),
+  sliceLimit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ORDERS_MAX_PAGE_SIZE)
+    .optional(),
 });
 export type OrdersListQueryInput = z.input<typeof ordersListQuerySchema>;
 export type OrdersListQueryOutput = z.output<typeof ordersListQuerySchema>;
@@ -885,6 +918,13 @@ export const adminOrdersListResponseSchema = z.strictObject({
   nextCursor: z.string().nullable(),
   /** Every order matching the filters; sent when paged by number. */
   total: z.number().int().nonnegative().optional(),
+  /** Present when a large page was collapsed to top and bottom rows on the server. */
+  window: z
+    .strictObject({
+      headCount: z.number().int().nonnegative(),
+      tailCount: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type AdminOrdersListResponse = z.infer<
   typeof adminOrdersListResponseSchema
