@@ -68,6 +68,12 @@ interface MemoizedLessonCardProps {
   isSectionReordering: boolean;
   isReorderPending: boolean;
   isResourceBusy: boolean;
+  /**
+   * The lesson picture as the card shows it: saved id, upload in progress,
+   * last error. The card draws only when a compared prop changes, so this
+   * must change whenever the picture's state does.
+   */
+  thumbnailState: string;
   isLessonEditorMounted: boolean;
   isUrlFocused: boolean;
   onLessonEditorOpen: (lessonId: string) => void;
@@ -141,6 +147,7 @@ export const MemoizedLessonCard = memo(
     previous.isSectionReordering === next.isSectionReordering &&
     previous.isReorderPending === next.isReorderPending &&
     previous.isResourceBusy === next.isResourceBusy &&
+    previous.thumbnailState === next.thumbnailState &&
     previous.isLessonEditorMounted === next.isLessonEditorMounted &&
     previous.isUrlFocused === next.isUrlFocused &&
     previous.onLessonEditorOpen === next.onLessonEditorOpen,
