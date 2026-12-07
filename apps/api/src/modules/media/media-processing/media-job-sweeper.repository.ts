@@ -1,0 +1,242 @@
+import type { Database } from "@veolms/database";
+import { sql, type Kysely, type Transaction } from "kysely";
+
+/**
+ * Persistence for the lease sweeper of the built-in media worker: jobs
+ * whose worker stopped renewing its lease, and stale worker heartbeats.
+ */
+
+/** At most this many expired jobs are handled per run and table. */
+const SWEEP_BATCH = 200;
+
+export interface ExpiredVideoJob {
+  id: string;
+  video_id: string;
+  kind: "video" | "audio";
+  attempts: number;
+  max_attempts: number;
+}
+
+/** Running video/audio jobs whose lease has expired, locked for this run. */
+export async function lockExpiredVideoJobs(
+  trx: Transaction<Database>,
+  now: Date,
+): Promise<ExpiredVideoJob[]> {
+  return await trx
+    .selectFrom("video_jobs")
+    .select(["id", "video_id", "kind", "attempts", "max_attempts"])
+    .where("status", "in", ["provisioning", "processing"])
+    .where("lease_expires_at", "<", now)
+    .orderBy("lease_expires_at", "asc")
+    .limit(SWEEP_BATCH)
+    .forUpdate()
+    .skipLocked()
+    .execute();
+}
+
+/** Back to the queue: no worker, no lease; unfinished renditions pending. */
+export async function requeueVideoJobs(
+  trx: Transaction<Database>,
+  jobIds: string[],
+): Promise<void> {
+  if (jobIds.length === 0) return;
+  await trx
+    .updateTable("video_jobs")
+    .set({
+      status: "queued",
+      worker_id: null,
+      lease_expires_at: null,
+      heartbeat_at: null,
+      stage: null,
+      updated_at: new Date(),
+    })
+    .where("id", "in", jobIds)
+    .execute();
+  await trx
+    .updateTable("video_renditions")
+    .set({ status: "pending", updated_at: new Date() })
+    .where("job_id", "in", jobIds)
+    .where("status", "=", "processing")
+    .execute();
+}
+
+export async function failVideoJobs(
+  trx: Transaction<Database>,
+  jobIds: string[],
+  errorCode: string,
+): Promise<void> {
+  if (jobIds.length === 0) return;
+  const now = new Date();
+  await trx
+    .updateTable("video_jobs")
+    .set({
+      status: "failed",
+      error_code: errorCode,
+      error_message: "The media worker stopped renewing its lease.",
+      failed_at: now,
+      worker_id: null,
+      lease_expires_at: null,
+      stage: null,
+      updated_at: now,
+    })
+    .where("id", "in", jobIds)
+    .execute();
+  await trx
+    .updateTable("video_renditions")
+    .set({ status: "failed", error_code: errorCode, updated_at: now })
+    .where("job_id", "in", jobIds)
+    .where("status", "in", ["pending", "processing"])
+    .execute();
+}
+
+/**
+ * Marks videos failed after their job failed, except a video that is
+ * already ready (a re-process failed: the current output stays playable).
+ */
+export async function markVideoAssetsFailed(
+  trx: Transaction<Database>,
+  mediaIds: string[],
+): Promise<void> {
+  if (mediaIds.length === 0) return;
+  await trx
+    .updateTable("media_assets")
+    .set({ status: "failed", updated_at: new Date() })
+    .where("id", "in", mediaIds)
+    .where("type", "=", "video")
+    .where("status", "!=", "ready")
+    .execute();
+}
+
+export interface ExpiredImageJob {
+  id: string;
+  media_id: string;
+  attempts: number;
+  max_attempts: number;
+}
+
+export async function lockExpiredImageJobs(
+  trx: Transaction<Database>,
+  now: Date,
+): Promise<ExpiredImageJob[]> {
+  return await trx
+    .selectFrom("image_jobs")
+    .select(["id", "media_id", "attempts", "max_attempts"])
+    .where("status", "=", "processing")
+    .where("lease_expires_at", "<", now)
+    .orderBy("lease_expires_at", "asc")
+    .limit(SWEEP_BATCH)
+    .forUpdate()
+    .skipLocked()
+    .execute();
+}
+
+export async function requeueImageJobs(
+  trx: Transaction<Database>,
+  jobIds: string[],
+): Promise<void> {
+  if (jobIds.length === 0) return;
+  await trx
+    .updateTable("image_jobs")
+    .set({
+      status: "queued",
+      worker_id: null,
+      lease_expires_at: null,
+      updated_at: new Date(),
+    })
+    .where("id", "in", jobIds)
+    .execute();
+}
+
+export async function failImageJobs(
+  trx: Transaction<Database>,
+  jobIds: string[],
+  errorCode: string,
+): Promise<void> {
+  if (jobIds.length === 0) return;
+  await trx
+    .updateTable("image_jobs")
+    .set({
+      status: "failed",
+      error_message: errorCode,
+      worker_id: null,
+      lease_expires_at: null,
+      updated_at: new Date(),
+    })
+    .where("id", "in", jobIds)
+    .execute();
+}
+
+/** Forgets workers not seen since `before`. */
+export async function deleteStaleMediaWorkers(
+  database: Kysely<Database>,
+  before: Date,
+): Promise<number> {
+  const result = await database
+    .deleteFrom("media_workers")
+    .where("last_seen_at", "<", before)
+    .executeTakeFirst();
+  return Number(result.numDeletedRows);
+}
+
+/** The latest worker heartbeat and how many video/audio jobs wait. */
+export async function readMediaWorkerHealth(
+  database: Kysely<Database>,
+): Promise<{ lastSeenAt: Date | null; queued: number }> {
+  const [worker, queue] = await Promise.all([
+    database
+      .selectFrom("media_workers")
+      .select(sql<Date | null>`max(last_seen_at)`.as("last_seen_at"))
+      .executeTakeFirst(),
+    database
+      .selectFrom("video_jobs")
+      .select(sql<string>`count(*)`.as("queued"))
+      .where("status", "=", "queued")
+      .executeTakeFirst(),
+  ]);
+  return {
+    lastSeenAt: worker?.last_seen_at ? new Date(worker.last_seen_at) : null,
+    queued: Number(queue?.queued ?? 0),
+  };
+}
+
+/** At most this many completed jobs are post-processed per run. */
+const POST_PROCESS_BATCH = 20;
+
+export interface UnprocessedCompletedJob {
+  id: string;
+  video_id: string;
+}
+
+/**
+ * Completed worker video jobs whose after-publish side effects have not
+ * run, locked for this transaction and marked processed: another API
+ * server skips them, and a failure afterwards is not retried forever.
+ */
+export async function claimUnprocessedCompletedJobs(
+  trx: Transaction<Database>,
+  now: Date,
+): Promise<UnprocessedCompletedJob[]> {
+  const jobs = await trx
+    .selectFrom("video_jobs")
+    .select(["id", "video_id"])
+    .where("kind", "=", "video")
+    .where("profile_snapshot", "is not", null)
+    .where("status", "=", "completed")
+    .where("post_processed_at", "is", null)
+    .orderBy("updated_at", "asc")
+    .limit(POST_PROCESS_BATCH)
+    .forUpdate()
+    .skipLocked()
+    .execute();
+  if (jobs.length === 0) return jobs;
+  await trx
+    .updateTable("video_jobs")
+    .set({ post_processed_at: now })
+    .where(
+      "id",
+      "in",
+      jobs.map((job) => job.id),
+    )
+    .execute();
+  return jobs;
+}

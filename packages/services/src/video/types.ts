@@ -1,8 +1,11 @@
 import type { VideoJobEvent } from "@veolms/contracts";
 import type { ServerConfig } from "@veolms/config";
+import type { Database } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
+import type { Kysely } from "kysely";
 
 export type VideoDispatchStrategy =
+  | "worker"
   | "mediaconvert"
   | "inbuilt"
   | "direct"
@@ -27,4 +30,9 @@ export interface VideoDispatchOptions {
   logger: FastifyBaseLogger;
   triggerUrl?: string;
   lambdaName?: string;
+  /**
+   * The API's database, for the "worker" strategy's NOTIFY. Without it the
+   * built-in workers still find queued jobs by polling.
+   */
+  database?: Kysely<Database>;
 }

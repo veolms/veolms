@@ -901,8 +901,11 @@ const serverConfigSchema = z.object({
   // 1. "mediaconvert" (inbuilt): Direct AWS MediaConvert SDK client
   // 2. "direct": Processed directly on API server (stubbed for future extension)
   // 3. "distributed": External worker VM / Lambda / Fleet Manager trigger
+  // 4. "worker": the built-in media worker (apps/media-worker) claims jobs
+  //    from Postgres; see docs/media-worker-prd.md
   VIDEO_DISPATCH_STRATEGY: z
     .enum([
+      "worker",
       "mediaconvert",
       "inbuilt",
       "direct",

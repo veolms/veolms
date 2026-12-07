@@ -2,17 +2,21 @@ import type { VideoDispatchOptions, VideoDispatchService } from "./types.ts";
 import { createMediaConvertDispatcher } from "./mediaconvert.dispatcher.ts";
 import { createDirectDispatcher } from "./direct.dispatcher.ts";
 import { createDistributedDispatcher } from "./distributed.dispatcher.ts";
+import { createWorkerDispatcher } from "./worker.dispatcher.ts";
 
 export * from "./types.ts";
 export * from "./mediaconvert.dispatcher.ts";
 export * from "./direct.dispatcher.ts";
 export * from "./distributed.dispatcher.ts";
+export * from "./worker.dispatcher.ts";
 
 /**
  * Creates the VideoDispatchService based on configured strategy:
  * 1. "mediaconvert" (inbuilt): Direct AWS MediaConvert SDK client integration.
  * 2. "direct" (api-server): In-process direct HLS on this API server instance (stubbed).
  * 3. "distributed" (worker-vm / lambda): External worker VMs, Lambda, or Fleet Manager trigger.
+ * 4. "worker": the built-in media worker (apps/media-worker) claims queued
+ *    jobs from Postgres; dispatch only sends NOTIFY veolms_media_jobs.
  */
 export function createVideoDispatchService(
   options: VideoDispatchOptions,
@@ -25,6 +29,18 @@ export function createVideoDispatchService(
   const strategy = strategyRaw.toLowerCase();
 
   switch (strategy) {
+    case "worker": {
+      options.logger.info(
+        { strategy: "worker", notify: Boolean(options.database) },
+        "Initializing VideoDispatchService with Strategy 4: built-in media worker",
+      );
+      return createWorkerDispatcher({
+        config: options.config,
+        logger: options.logger,
+        database: options.database,
+      });
+    }
+
     case "mediaconvert":
     case "inbuilt": {
       options.logger.info(

@@ -1,0 +1,611 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+import {
+  mediaJobSnapshotSchema,
+  type AudioProfileSnapshot,
+  type MediaJobStage,
+  type VideoProfileSnapshot,
+} from "@veolms/contracts/media-processing";
+import type { VideoQualityLevel } from "@veolms/contracts/media";
+import {
+  audioRenditionName,
+  buildAudioEncodePlan,
+  buildVideoEncodeArgs,
+  buildVideoEncodePlan,
+  listMasterPlaylistUris,
+  mergeMasterPlaylists,
+  probeSource,
+  toFfmpegPath,
+  MASTER_PLAYLIST_NAME,
+  RENDITION_PLAYLIST_NAME,
+  type SourceProbe,
+} from "@veolms/media-tools";
+import {
+  assertFfmpegSucceeded,
+  listFiles,
+  runFfmpeg,
+  uploadTree,
+  type JobContext,
+} from "./context.ts";
+import {
+  classifyError,
+  encodeTimeoutMs,
+  JobError,
+  LeaseLostError,
+  type JobFence,
+} from "./fencing.ts";
+import {
+  attemptOutputPrefix,
+  contentTypeFor,
+  versionedManifestPath,
+  videoPosterKey,
+} from "./keys.ts";
+import {
+  effectiveHwaccel,
+  encodeRuns,
+  runWeights,
+  validateAudioSource,
+  validateVideoSource,
+} from "./plan.ts";
+import { createProgressParser, overallPercent } from "./progress.ts";
+import {
+  failJob,
+  failOpenRenditions,
+  publishOutput,
+  releaseJob,
+  setRenditionStatus,
+  updateJob,
+  upsertRenditions,
+  type VideoJobRow,
+} from "./repository.ts";
+
+const HEARTBEAT_MS = 10_000;
+
+export type JobOutcome =
+  "completed" | "requeued" | "failed" | "released" | "lease_lost";
+
+/** Live state the heartbeat writes every 10 s. */
+interface Progress {
+  stage: MediaJobStage;
+  percent: number;
+}
+
+/**
+ * Runs one claimed video/audio job to the end: completion, a failure
+ * recorded on the job, or (on shutdown) the job given back to the queue.
+ */
+export async function runVideoJob(
+  context: JobContext,
+  job: VideoJobRow,
+): Promise<JobOutcome> {
+  const fence: JobFence = {
+    id: job.id,
+    workerId: context.workerId,
+    attempts: job.attempts,
+  };
+  const logger = context.logger.child({
+    jobId: job.id,
+    mediaId: job.video_id,
+    attempt: job.attempts,
+    kind: job.kind,
+  });
+  const workDir = path.join(context.scratchRoot, `${job.id}-a${job.attempts}`);
+  const abort = new AbortController();
+  const onShutdown = () => abort.abort(context.shutdown.reason);
+  context.shutdown.addEventListener("abort", onShutdown, { once: true });
+  let leaseLost = false;
+  const progress: Progress = { stage: "probing", percent: 2 };
+
+  const heartbeat = setInterval(() => {
+    updateJob(context.db, fence, {
+      stage: progress.stage,
+      progressPercent: progress.percent,
+      renewLease: true,
+    }).catch((error: unknown) => {
+      if (error instanceof LeaseLostError) {
+        leaseLost = true;
+        logger.warn("Lease lost; stopping the job");
+        abort.abort(error);
+      } else {
+        logger.warn("Heartbeat failed", { err: error });
+      }
+    });
+  }, HEARTBEAT_MS);
+
+  const startedAt = Date.now();
+  try {
+    await fsp.mkdir(workDir, { recursive: true });
+    logger.info("Job started");
+    await run(context, job, fence, workDir, progress, abort.signal, logger);
+    logger.info("Job completed", { seconds: (Date.now() - startedAt) / 1000 });
+    return "completed";
+  } catch (error) {
+    if (leaseLost || error instanceof LeaseLostError) {
+      logger.warn("Job abandoned: the lease belongs to another attempt");
+      return "lease_lost";
+    }
+    if (context.shutdown.aborted) {
+      const released = await releaseJob(context.db, fence).catch(
+        (releaseError: unknown) => {
+          logger.error("Could not release the job", { err: releaseError });
+          return false;
+        },
+      );
+      logger.info(
+        released ? "Job released to the queue" : "Job was no longer ours",
+      );
+      return released ? "released" : "lease_lost";
+    }
+    const { code, message } = classifyError(error);
+    logger.error("Job failed", { code, error: message });
+    try {
+      if (job.kind === "video")
+        await failOpenRenditions(context.db, job.id, code);
+      const outcome = await failJob(context.db, fence, { code, message });
+      if (outcome === null) return "lease_lost";
+      logger.info(
+        outcome === "queued" ? "Job queued for retry" : "Job failed for good",
+      );
+      return outcome === "queued" ? "requeued" : "failed";
+    } catch (writeError) {
+      logger.error("Could not record the failure", { err: writeError });
+      return "failed";
+    }
+  } finally {
+    clearInterval(heartbeat);
+    context.shutdown.removeEventListener("abort", onShutdown);
+    await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (signal.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new Error("The job was stopped.");
+  }
+}
+
+async function run(
+  context: JobContext,
+  job: VideoJobRow,
+  fence: JobFence,
+  workDir: string,
+  progress: Progress,
+  signal: AbortSignal,
+  logger: JobContext["logger"],
+): Promise<void> {
+  const parsed = mediaJobSnapshotSchema.safeParse(job.profile_snapshot);
+  if (!parsed.success) {
+    throw new JobError(
+      "invalid_snapshot",
+      `The job's profile snapshot is invalid: ${parsed.error.issues[0]?.message ?? "unknown"}`,
+    );
+  }
+  const snapshot = parsed.data;
+  if (snapshot.kind !== job.kind) {
+    throw new JobError(
+      "invalid_snapshot",
+      `The job is a ${job.kind} job but its snapshot is for ${snapshot.kind}.`,
+    );
+  }
+
+  await updateJob(context.db, fence, {
+    stage: "probing",
+    progressPercent: 2,
+    renewLease: true,
+  });
+
+  const source = await context.storage.headObject(job.video_key);
+  if (!source) {
+    throw new JobError(
+      "source_missing",
+      `The uploaded file is not in storage (${job.video_key}).`,
+    );
+  }
+  const extension = path.extname(job.video_key).replace(/[^.a-z0-9]/gi, "");
+  const sourcePath = path.join(workDir, `source${extension || ".bin"}`);
+  try {
+    await context.storage.downloadObject(job.video_key, sourcePath, {
+      signal,
+    });
+  } catch (error) {
+    throwIfAborted(signal);
+    throw error;
+  }
+  throwIfAborted(signal);
+
+  const probe = await probeSource(context.ffprobePath, sourcePath, { signal });
+  throwIfAborted(signal);
+  logger.info("Source probed", { ...probe });
+
+  if (snapshot.kind === "video") {
+    await runVideo(context, job, fence, {
+      snapshot,
+      probe,
+      sourcePath,
+      workDir,
+      progress,
+      signal,
+      logger,
+    });
+  } else {
+    await runAudio(context, job, fence, {
+      snapshot,
+      probe,
+      sourcePath,
+      workDir,
+      progress,
+      signal,
+    });
+  }
+}
+
+interface RunInput<S> {
+  snapshot: S;
+  probe: SourceProbe;
+  sourcePath: string;
+  workDir: string;
+  progress: Progress;
+  signal: AbortSignal;
+}
+
+async function encode(
+  context: JobContext,
+  input: {
+    args: string[];
+    probe: SourceProbe;
+    progress: Progress;
+    signal: AbortSignal;
+    what: string;
+    /** Maps this run's 0..1 to the job's 0..1 of encoding. */
+    toJobFraction: (fraction: number) => number;
+  },
+): Promise<void> {
+  const parser = createProgressParser(input.probe.durationSeconds, (update) => {
+    if (update.fraction === null) return;
+    input.progress.percent = Math.max(
+      input.progress.percent,
+      overallPercent("encoding", input.toJobFraction(update.fraction)),
+    );
+  });
+  const result = await runFfmpeg(context, input.args, {
+    timeoutMs: encodeTimeoutMs(input.probe.durationSeconds),
+    signal: input.signal,
+    onStdout: parser,
+  });
+  throwIfAborted(input.signal);
+  assertFfmpegSucceeded(result, input.what);
+}
+
+/** Checks every playlist of a master (and the master) is in storage. */
+async function verifyPublished(
+  context: JobContext,
+  prefix: string,
+  master: string,
+): Promise<void> {
+  const keys = [
+    `${prefix}/${MASTER_PLAYLIST_NAME}`,
+    ...listMasterPlaylistUris(master).map((uri) => `${prefix}/${uri}`),
+  ];
+  if (keys.length < 2) {
+    throw new JobError("verify_failed", "The master playlist lists nothing.");
+  }
+  for (const key of keys) {
+    const head = await context.storage.headObject(key).catch(() => null);
+    if (!head) {
+      throw new JobError("verify_failed", `${key} is missing from storage.`);
+    }
+  }
+}
+
+async function uploadMaster(
+  context: JobContext,
+  prefix: string,
+  workDir: string,
+  master: string,
+): Promise<void> {
+  const file = path.join(workDir, MASTER_PLAYLIST_NAME);
+  await fsp.writeFile(file, master, "utf8");
+  try {
+    await context.storage.uploadFile(
+      `${prefix}/${MASTER_PLAYLIST_NAME}`,
+      file,
+      contentTypeFor(file),
+    );
+  } catch (error) {
+    throw new JobError(
+      "upload_failed",
+      `Uploading the master playlist failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+async function runVideo(
+  context: JobContext,
+  job: VideoJobRow,
+  fence: JobFence,
+  input: RunInput<VideoProfileSnapshot> & { logger: JobContext["logger"] },
+): Promise<void> {
+  const { snapshot, probe, progress, signal } = input;
+  validateVideoSource(probe, snapshot.encoder);
+
+  const hw = effectiveHwaccel(snapshot.encoder.hwaccel, context.config.hwaccel);
+  if (hw.fellBack) {
+    input.logger.warn(
+      "The profile asks for a hardware encoder this worker lacks; encoding in software",
+      { wanted: snapshot.encoder.hwaccel, worker: context.config.hwaccel },
+    );
+  }
+  const allowExtraArgs =
+    context.config.allowRawArgs && snapshot.extraArgs.length > 0;
+  if (snapshot.extraArgs.length > 0) {
+    input.logger.info(
+      allowExtraArgs
+        ? "Using the profile's extra FFmpeg arguments"
+        : "Ignoring the profile's extra FFmpeg arguments (MEDIA_WORKER_ALLOW_RAW_ARGS is off)",
+      { extraArgs: snapshot.extraArgs },
+    );
+  }
+  const common = {
+    snapshot,
+    probe,
+    inputPath: input.sourcePath,
+    threads: context.config.threads,
+    hwaccel: hw.hwaccel,
+    allowExtraArgs,
+  };
+  const plan = buildVideoEncodePlan({
+    ...common,
+    outputDir: path.join(input.workDir, "out"),
+  });
+  const pending = plan.renditions.filter((r) => r.status === "pending");
+  if (pending.length === 0) {
+    throw new JobError(
+      "invalid_snapshot",
+      "The profile has no quality to make.",
+    );
+  }
+  await upsertRenditions(context.db, job.id, plan.renditions);
+
+  const prefix = attemptOutputPrefix(job.output_prefix, job.attempts);
+  const masterKey = `${prefix}/${MASTER_PLAYLIST_NAME}`;
+  const runs = encodeRuns(pending, snapshot.playableWhen);
+  const weights = runWeights(runs);
+  const masters: string[] = [];
+  let doneWeight = 0;
+
+  progress.stage = "encoding";
+  progress.percent = overallPercent("encoding", 0);
+  await updateJob(context.db, fence, {
+    status: "processing",
+    stage: "encoding",
+    progressPercent: progress.percent,
+    renewLease: true,
+  });
+
+  for (const [index, renditions] of runs.entries()) {
+    const qualities = renditions.map((r) => r.quality);
+    const runDir = path.join(input.workDir, `out${index}`);
+    await Promise.all(
+      qualities.map((quality) =>
+        fsp.mkdir(path.join(runDir, quality), { recursive: true }),
+      ),
+    );
+    const args = buildVideoEncodeArgs({
+      ...common,
+      outputDir: runDir,
+      renditions,
+    });
+    input.logger.info("Encoding", { qualities, args });
+    await setRenditionStatus(context.db, job.id, qualities, "processing");
+    progress.stage = "encoding";
+    const weight = weights[index] ?? 1;
+    const before = doneWeight;
+    await encode(context, {
+      args,
+      probe,
+      progress,
+      signal,
+      what: `Encoding ${qualities.join(", ")}`,
+      toJobFraction: (fraction) => before + fraction * weight,
+    });
+    doneWeight += weight;
+
+    // Upload the renditions, then the (merged) master last.
+    progress.stage = "uploading";
+    progress.percent = Math.max(progress.percent, overallPercent("uploading"));
+    await updateJob(context.db, fence, {
+      stage: "uploading",
+      progressPercent: progress.percent,
+      renewLease: true,
+    });
+    const runMasterPath = path.join(runDir, MASTER_PLAYLIST_NAME);
+    const runMaster = await fsp.readFile(runMasterPath, "utf8").catch(() => {
+      throw new JobError("ffmpeg_failed", "FFmpeg wrote no master playlist.");
+    });
+    masters.push(runMaster);
+    const files = (await listFiles(runDir)).filter(
+      (file) => file !== runMasterPath,
+    );
+    await uploadTree(context, { localRoot: runDir, prefix, files, signal });
+    throwIfAborted(signal);
+    const master = mergeMasterPlaylists(masters);
+    await uploadMaster(context, prefix, input.workDir, master);
+
+    progress.stage = "verifying";
+    progress.percent = Math.max(progress.percent, overallPercent("verifying"));
+    await updateJob(context.db, fence, {
+      stage: "verifying",
+      progressPercent: progress.percent,
+      renewLease: true,
+    });
+    await verifyPublished(context, prefix, master);
+
+    if (index === 0 && snapshot.encoder.thumbnails) {
+      await makePoster(context, {
+        mediaId: job.video_id,
+        sourcePath: input.sourcePath,
+        probe,
+        workDir: input.workDir,
+        signal,
+      }).catch((error: unknown) => {
+        throwIfAborted(signal);
+        input.logger.warn("Could not make the poster", { err: error });
+      });
+    }
+
+    const final = index === runs.length - 1;
+    await setRenditionStatus(context.db, job.id, qualities, "ready", {
+      playlistPaths: Object.fromEntries(
+        qualities.map((quality) => [
+          quality,
+          `${prefix}/${quality}/${RENDITION_PLAYLIST_NAME}`,
+        ]),
+      ) as Partial<Record<VideoQualityLevel, string>>,
+    });
+    await publishOutput(context.db, fence, {
+      videoId: job.video_id,
+      kind: "video",
+      manifestPath: versionedManifestPath(masterKey, job.id, index + 1),
+      final,
+      durationSeconds: probe.durationSeconds,
+      width: probe.width,
+      height: probe.height,
+    });
+    input.logger.info(final ? "Video ready" : "Video playable", {
+      master: masterKey,
+      qualities: listMasterPlaylistUris(master),
+    });
+    if (!final) {
+      progress.stage = "encoding";
+    }
+  }
+}
+
+async function runAudio(
+  context: JobContext,
+  job: VideoJobRow,
+  fence: JobFence,
+  input: RunInput<AudioProfileSnapshot>,
+): Promise<void> {
+  const { snapshot, probe, progress, signal } = input;
+  validateAudioSource(probe);
+  const outDir = path.join(input.workDir, "out");
+  const { args } = buildAudioEncodePlan({
+    snapshot,
+    probe,
+    inputPath: input.sourcePath,
+    outputDir: outDir,
+    threads: context.config.threads,
+  });
+  const names = [...new Set(snapshot.bitratesKbps)].map(audioRenditionName);
+  await Promise.all(
+    names.map((name) =>
+      fsp.mkdir(path.join(outDir, name), { recursive: true }),
+    ),
+  );
+
+  progress.stage = "encoding";
+  progress.percent = overallPercent("encoding", 0);
+  await updateJob(context.db, fence, {
+    status: "processing",
+    stage: "encoding",
+    progressPercent: progress.percent,
+    renewLease: true,
+  });
+  await encode(context, {
+    args,
+    probe,
+    progress,
+    signal,
+    what: "Encoding the audio",
+    toJobFraction: (fraction) => fraction,
+  });
+
+  const prefix = attemptOutputPrefix(job.output_prefix, job.attempts);
+  progress.stage = "uploading";
+  progress.percent = overallPercent("uploading");
+  await updateJob(context.db, fence, {
+    stage: "uploading",
+    progressPercent: progress.percent,
+    renewLease: true,
+  });
+  const masterPath = path.join(outDir, MASTER_PLAYLIST_NAME);
+  const master = await fsp.readFile(masterPath, "utf8").catch(() => {
+    throw new JobError("ffmpeg_failed", "FFmpeg wrote no master playlist.");
+  });
+  const files = (await listFiles(outDir)).filter((file) => file !== masterPath);
+  await uploadTree(context, { localRoot: outDir, prefix, files, signal });
+  throwIfAborted(signal);
+  await uploadMaster(context, prefix, input.workDir, master);
+
+  progress.stage = "verifying";
+  progress.percent = overallPercent("verifying");
+  await updateJob(context.db, fence, {
+    stage: "verifying",
+    progressPercent: progress.percent,
+    renewLease: true,
+  });
+  await verifyPublished(context, prefix, master);
+
+  await publishOutput(context.db, fence, {
+    videoId: job.video_id,
+    kind: "audio",
+    manifestPath: versionedManifestPath(
+      `${prefix}/${MASTER_PLAYLIST_NAME}`,
+      job.id,
+      1,
+    ),
+    final: true,
+    durationSeconds: probe.durationSeconds,
+    width: null,
+    height: null,
+  });
+}
+
+/** One frame (10% in, at most 60 s) as the poster, WebP, max 1280 wide. */
+async function makePoster(
+  context: JobContext,
+  input: {
+    mediaId: string;
+    sourcePath: string;
+    probe: SourceProbe;
+    workDir: string;
+    signal: AbortSignal;
+  },
+): Promise<void> {
+  const at = Math.min(60, Math.max(0, input.probe.durationSeconds * 0.1));
+  const framePath = path.join(input.workDir, "poster.png");
+  const result = await runFfmpeg(
+    context,
+    [
+      "-hide_banner",
+      "-nostdin",
+      "-y",
+      "-loglevel",
+      "error",
+      "-ss",
+      at.toFixed(2),
+      "-protocol_whitelist",
+      "file,pipe",
+      "-i",
+      toFfmpegPath(input.sourcePath),
+      "-frames:v",
+      "1",
+      "-vf",
+      "scale='min(1280,iw)':-2",
+      toFfmpegPath(framePath),
+    ],
+    { timeoutMs: 2 * 60_000, signal: input.signal },
+  );
+  assertFfmpegSucceeded(result, "Making the poster");
+  const webp = await sharp(framePath).webp({ quality: 80 }).toBuffer();
+  await context.storage.putObject(
+    videoPosterKey(input.mediaId),
+    webp,
+    "image/webp",
+    webp.byteLength,
+  );
+}

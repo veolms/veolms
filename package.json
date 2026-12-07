@@ -17,6 +17,8 @@
     "dev:api": "pnpm --filter @veolms/api dev",
     "start:api": "pnpm --filter @veolms/api start",
     "purge:course-deletions": "pnpm --filter @veolms/api purge:course-deletions",
+    "media-worker:start": "pnpm --filter @veolms/media-worker start",
+    "media-worker:dev": "pnpm --filter @veolms/media-worker dev",
     "notifications:process": "pnpm --filter @veolms/api notifications:process",
     "notifications:watch": "pnpm --filter @veolms/api notifications:watch",
     "user:cli": "pnpm --filter @veolms/api user:cli",
@@ -38,7 +40,8 @@
     "test:browser": "pnpm --filter @veolms/web test:browser",
     "test:notes": "pnpm --filter @veolms/lesson-notes test",
     "test:image-editor": "pnpm --filter @veolms/image-editor test",
-    "test:all": "pnpm test:api && pnpm test:notes && pnpm test:image-editor && pnpm test:flows && pnpm test:browser",
+    "test:media-worker": "pnpm --filter @veolms/media-tools test && pnpm --filter @veolms/media-worker test",
+    "test:all": "pnpm test:api && pnpm test:notes && pnpm test:image-editor && pnpm test:media-worker && pnpm test:flows && pnpm test:browser",
     "migration:create": "pnpm --filter @veolms/database migration:create",
     "prepare": "husky"
   },

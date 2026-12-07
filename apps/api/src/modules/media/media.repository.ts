@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import type {
   Database,
@@ -7,7 +8,13 @@ import type {
   MediaSourceProvider,
   MediaSourceRecordedVia,
 } from "@veolms/database";
-import type { VideoJobStatus, VideoQualityLevel } from "@veolms/contracts";
+import { enqueueImageJob as enqueueImageJobRow } from "@veolms/database";
+import type {
+  MediaJobKind,
+  RenditionStatus,
+  VideoJobStatus,
+  VideoQualityLevel,
+} from "@veolms/contracts";
 
 export async function findMediaAssetById(
   database: Kysely<Database>,
@@ -323,9 +330,14 @@ export async function insertVideoJob(
     error_message?: string | null;
     video_metadata?: Record<string, unknown> | null;
     created_at?: Date;
+    /** Built-in media worker jobs only (docs/media-worker-prd.md). */
+    kind?: MediaJobKind;
+    profile_id?: string | null;
+    profile_snapshot?: Record<string, unknown> | null;
+    required_tag?: string | null;
   },
 ) {
-  const { video_metadata, ...rest } = values;
+  const { video_metadata, profile_snapshot, ...rest } = values;
   await database
     .insertInto("video_jobs")
     .values({
@@ -334,8 +346,103 @@ export async function insertVideoJob(
       video_metadata: video_metadata
         ? JSON.stringify(video_metadata)
         : undefined,
+      ...(profile_snapshot
+        ? { profile_snapshot: JSON.stringify(profile_snapshot) }
+        : {}),
     })
     .execute();
+}
+
+/** One row per quality of a built-in media worker job. */
+export async function insertVideoRenditions(
+  database: Kysely<Database>,
+  jobId: string,
+  renditions: readonly {
+    quality: VideoQualityLevel;
+    status: RenditionStatus;
+  }[],
+) {
+  if (renditions.length === 0) return;
+  await database
+    .insertInto("video_renditions")
+    .values(
+      renditions.map((rendition) => ({
+        id: crypto.randomUUID(),
+        job_id: jobId,
+        quality: rendition.quality,
+        status: rendition.status,
+      })),
+    )
+    .onConflict((conflict) =>
+      conflict.columns(["job_id", "quality"]).doNothing(),
+    )
+    .execute();
+}
+
+/** Per-quality status of a job, for the progress stream. */
+export async function findVideoRenditionsByJobId(
+  database: Kysely<Database>,
+  jobId: string,
+) {
+  return await database
+    .selectFrom("video_renditions")
+    .select(["quality", "status"])
+    .where("job_id", "=", jobId)
+    .execute();
+}
+
+/**
+ * Puts a built-in media worker job back in the queue for a retry: a fresh
+ * set of attempts, no worker or lease, and its unfinished renditions
+ * pending again. `profile_snapshot` is set only for a job that has none
+ * (one queued under another strategy).
+ */
+export async function requeueWorkerVideoJob(
+  database: Kysely<Database>,
+  jobId: string,
+  values: {
+    profile_id?: string | null;
+    profile_snapshot?: Record<string, unknown>;
+    required_tag?: string | null;
+    qualities?: VideoQualityLevel[];
+  },
+) {
+  const { profile_snapshot, ...rest } = values;
+  await database
+    .updateTable("video_jobs")
+    .set({
+      ...rest,
+      ...(profile_snapshot
+        ? { profile_snapshot: JSON.stringify(profile_snapshot) }
+        : {}),
+      status: "queued",
+      progress_percent: 0,
+      attempts: 0,
+      worker_id: null,
+      lease_expires_at: null,
+      heartbeat_at: null,
+      stage: null,
+      error_code: null,
+      error_message: null,
+      failed_at: null,
+      updated_at: new Date(),
+    })
+    .where("id", "=", jobId)
+    .execute();
+  await database
+    .updateTable("video_renditions")
+    .set({ status: "pending", error_code: null, updated_at: new Date() })
+    .where("job_id", "=", jobId)
+    .where("status", "in", ["processing", "failed"])
+    .execute();
+}
+
+/** Queues an image for the built-in media worker's variants. */
+export async function enqueueImageJob(
+  database: DatabaseExecutor,
+  values: { id: string; media_id: string },
+) {
+  await enqueueImageJobRow(database, values);
 }
 
 export async function updateVideoJobStatus(
@@ -467,6 +574,8 @@ export async function findVideoJobByVideoId(
       "qualities",
       "video_metadata",
       "provider_job_id",
+      "kind",
+      "profile_snapshot",
     ])
     .where("video_id", "=", videoId)
     .orderBy("created_at", "desc")
@@ -489,10 +598,12 @@ export async function findVideoJobProgress(
     .leftJoin("video_jobs", "video_jobs.video_id", "media_assets.id")
     .select([
       "media_assets.status as media_status",
+      "media_assets.type as media_type",
       "video_jobs.id as job_id",
       "video_jobs.status as job_status",
       "video_jobs.progress_percent as progress_percent",
       "video_jobs.error_message as error_message",
+      "video_jobs.stage as stage",
     ])
     .where("media_assets.id", "=", videoId);
 

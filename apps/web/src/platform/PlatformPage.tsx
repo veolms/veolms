@@ -22,6 +22,9 @@ import { PlatformAiTab } from "./PlatformAiTab";
 import { PlatformAppearanceTab } from "./PlatformAppearanceTab";
 import { PlatformInvoiceTab } from "./PlatformInvoiceTab";
 import { PlatformLegalPagesTab } from "./legal-pages/PlatformLegalPagesTab";
+import { PlatformMediaWorkersTab } from "./video/PlatformMediaWorkersTab";
+import { PlatformTranscodingTab } from "./video/PlatformTranscodingTab";
+import { PlatformVideoTab } from "./video/PlatformVideoTab";
 import { PlatformSecurityTab } from "./PlatformSecurityTab";
 import { StaticSiteRebuildSection } from "./StaticSiteRebuildSection";
 import {
@@ -88,6 +91,12 @@ const PlatformTabContent = memo(function PlatformTabContent({
       return <PlatformLegalPagesTab setNotice={setNotice} />;
     case "ai":
       return <PlatformAiTab setNotice={setNotice} />;
+    case "video":
+      return <PlatformVideoTab setNotice={setNotice} />;
+    case "transcoding":
+      return <PlatformTranscodingTab setNotice={setNotice} />;
+    case "workers":
+      return <PlatformMediaWorkersTab />;
   }
 });
 
@@ -142,7 +151,7 @@ function PlatformSettings({
   const visibleTabs = useMemo(() => {
     const held = new Set(capabilities?.permissions ?? []);
     const tabs = PLATFORM_TABS.filter((id) =>
-      held.has(PLATFORM_TAB_PERMISSIONS[id]),
+      [PLATFORM_TAB_PERMISSIONS[id]].flat().some((key) => held.has(key)),
     );
     // Someone here for one tab (a custom role) sees only it.
     return tabs.length ? tabs : PLATFORM_TABS;

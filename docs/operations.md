@@ -107,6 +107,32 @@ claimed before its file is removed). In production the purge does not start
 without `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY`, and says so
 in the log, for the same reason the script refuses `--apply` without them.
 
+## Media worker
+
+With `VIDEO_DISPATCH_STRATEGY=worker` the API only queues `video_jobs`
+(and `image_jobs`) rows and sends `NOTIFY veolms_media_jobs`; the media
+worker (`apps/media-worker`) claims and processes them with FFmpeg. Nothing
+encodes until a worker runs. See `apps/media-worker/README.md` for setup.
+
+- **Same VPS (pm2):** not started with the API. Start it once with
+  `pm2 start ecosystem.config.cjs --only veolms-media-worker && pm2 save`;
+  after a deploy run `pm2 restart veolms-media-worker --update-env`
+  (`pm2 reload --only veolms-api` does not touch it).
+- **Other machines:** the `veolms/media-worker` Docker image or
+  `pnpm media-worker:start`, with `DATABASE_URL` (the restricted
+  `veolms_media_worker` role from `scripts/media-worker-role.sql`) and the
+  `STORAGE_*` credentials.
+- On SIGTERM a worker stops claiming, lets running jobs finish for
+  `MEDIA_WORKER_DRAIN_SECONDS` (60), then gives them back to the queue
+  without counting the attempt. A crashed worker's jobs return to the queue
+  when their 2-minute lease expires.
+- Workers report every 10 s in `media_workers` (staff: Settings → Video
+  processing). Each job uses up to `MEDIA_WORKER_CONCURRENCY` FFmpeg
+  processes at `MEDIA_WORKER_NICE` priority; keep concurrency at 1 on a VPS
+  that also serves the API.
+- Database connections: a worker opens up to `2 × concurrency + 3` pool
+  connections plus one for LISTEN; count them in the database's limit.
+
 ## Two-factor lockout (break-glass reset)
 
 Someone who has lost their passkey or authenticator app signs in with one of

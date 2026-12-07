@@ -1,6 +1,10 @@
 import type { Generated, JSONColumnType } from "kysely";
 import type { Json } from "./json.schema.ts";
 import type {
+  MediaJobKind,
+  RenditionStatus,
+  TranscodingProfileBase,
+  TranscodingProfileKind,
   VideoJobStatus,
   VideoQualityLevel,
   YoutubeImportStatus,
@@ -72,11 +76,91 @@ export interface VideoJobTable {
   > | null;
   /** Provider-assigned job id (e.g. MediaConvert's) — required to cancel. */
   provider_job_id: string | null;
+  /** `video` or `audio` (audio lessons use the same queue). */
+  kind: Generated<MediaJobKind>;
+  /** The site profile when the job was queued (null for audio/legacy). */
+  profile_id: string | null;
+  /** What the job is encoded from: `mediaJobSnapshotSchema`. */
+  profile_snapshot: JSONColumnType<
+    Record<string, unknown>,
+    Record<string, unknown> | string,
+    Record<string, unknown> | string
+  > | null;
+  /** When the API ran the after-publish side effects (worker jobs only). */
+  post_processed_at: Date | null;
+  /** The built-in worker's lease; expired leases are swept back to queued. */
+  lease_expires_at: Date | null;
+  heartbeat_at: Date | null;
+  /** `MediaJobStage` while the built-in worker runs it. */
+  stage: string | null;
+  /** `MediaJobErrorCode` of the last failure. */
+  error_code: string | null;
+  /** Only a worker reporting this tag may claim the job. */
+  required_tag: string | null;
   created_at: Generated<Date>;
   started_at: Date | null;
   completed_at: Date | null;
   failed_at: Date | null;
   updated_at: Generated<Date>;
+}
+
+export interface VideoRenditionTable {
+  id: string;
+  job_id: string;
+  quality: VideoQualityLevel;
+  status: Generated<RenditionStatus>;
+  playlist_path: string | null;
+  bitrate_kbps: number | null;
+  width: number | null;
+  height: number | null;
+  error_code: string | null;
+  completed_at: Date | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface TranscodingProfileTable {
+  id: string;
+  name: string;
+  kind: TranscodingProfileKind;
+  base: TranscodingProfileBase;
+  /** `transcodingLadderSchema`. */
+  ladder: JSONColumnType<unknown[], unknown[] | string, unknown[] | string>;
+  /** `transcodingEncoderSettingsSchema`. */
+  encoder: JSONColumnType<
+    Record<string, unknown>,
+    Record<string, unknown> | string,
+    Record<string, unknown> | string
+  >;
+  extra_args: Generated<string[]>;
+  is_hidden: Generated<boolean>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** Single row; `settings` follows `mediaProcessingSettingsSchema`. */
+export interface MediaProcessingSettingsTable {
+  id: Generated<boolean>;
+  settings: unknown;
+  updated_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** One running media worker; refreshed by its heartbeat. */
+export interface MediaWorkerTable {
+  id: string;
+  name: string;
+  version: string;
+  ffmpeg_version: string | null;
+  encoders: Generated<string[]>;
+  hwaccel: Generated<string[]>;
+  tags: Generated<string[]>;
+  concurrency: Generated<number>;
+  running_jobs: Generated<number>;
+  started_at: Generated<Date>;
+  last_seen_at: Generated<Date>;
 }
 
 export type ImageJobStatus = "queued" | "processing" | "completed" | "failed";
@@ -87,6 +171,9 @@ export interface ImageJobTable {
   status: ImageJobStatus;
   attempts: number;
   error_message: string | null;
+  worker_id: string | null;
+  lease_expires_at: Date | null;
+  max_attempts: Generated<number>;
   started_at: Date | null;
   completed_at: Date | null;
   created_at: Generated<Date>;

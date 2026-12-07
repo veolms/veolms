@@ -225,6 +225,18 @@ export function createMediaController({ service }: { service: MediaService }) {
     return { queued: result.should202 };
   }
 
+  async function reprocessVideoJob(
+    request: FastifyRequest<{ Params: { mediaId: string } }>,
+  ): Promise<VideoTranscodeRetryResponse> {
+    const result = await service.reprocessTranscodeJob(
+      request.params.mediaId,
+      request.user!.id,
+      request.log,
+      request.user?.roles,
+    );
+    return { queued: result.should202 };
+  }
+
   async function cancelVideoJob(
     request: FastifyRequest<{ Params: { mediaId: string } }>,
   ): Promise<VideoTranscodeCancelResponse> {
@@ -422,6 +434,7 @@ export function createMediaController({ service }: { service: MediaService }) {
     getLessonResourceDownload,
     getMediaDelivery,
     retryVideoJob,
+    reprocessVideoJob,
     cancelVideoJob,
     streamVideoJobProgress,
     getImageVariantManifest,

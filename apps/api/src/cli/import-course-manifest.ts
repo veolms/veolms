@@ -118,7 +118,11 @@ async function main() {
   }
 
   const database = createDatabase(config.DATABASE_URL);
-  const services = createServices({ config, logger: cliLogger as never });
+  const services = createServices({
+    config,
+    logger: cliLogger as never,
+    database,
+  });
 
   try {
     const instructor = await database

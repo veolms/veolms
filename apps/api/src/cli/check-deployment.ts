@@ -27,6 +27,13 @@ try {
       "note: TRUST_PROXY=true accepts any X-Forwarded-For; use the number of proxies instead.",
     );
   }
+  if (config.VIDEO_DISPATCH_STRATEGY === "worker") {
+    // This check reads settings only; the API logs a warning at run time
+    // when jobs wait and no worker has been seen for 5 minutes.
+    console.log(
+      "note: VIDEO_DISPATCH_STRATEGY=worker needs a running media worker (pm2 start ecosystem.config.cjs --only veolms-media-worker, or the veolms/media-worker image).",
+    );
+  }
   process.exit(0);
 } catch (error) {
   console.error(

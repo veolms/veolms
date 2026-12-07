@@ -1,0 +1,105 @@
+import type {
+  Hwaccel,
+  PlannedRendition,
+  VideoProfileSnapshot,
+} from "@veolms/contracts/media-processing";
+import type { SourceProbe } from "@veolms/media-tools";
+import { JobError } from "./fencing.ts";
+
+/**
+ * Pure job-planning decisions: which hardware encoder to use, how the
+ * renditions are split into FFmpeg runs, and whether a source is accepted.
+ */
+
+/**
+ * The profile chooses the encoder; the worker says what it has. A profile
+ * asking for hardware this worker lacks is encoded in software (slower,
+ * same output) rather than failed.
+ */
+export function effectiveHwaccel(
+  profile: Hwaccel,
+  worker: Hwaccel,
+): { hwaccel: Hwaccel; fellBack: boolean } {
+  if (profile === "none") return { hwaccel: "none", fellBack: false };
+  if (profile === worker) return { hwaccel: profile, fellBack: false };
+  return { hwaccel: "none", fellBack: true };
+}
+
+/**
+ * FFmpeg runs for the pending renditions. `first_ready` encodes the lowest
+ * rung on its own first (so the lesson plays sooner), then the rest.
+ */
+export function encodeRuns(
+  pending: readonly PlannedRendition[],
+  playableWhen: VideoProfileSnapshot["playableWhen"],
+): PlannedRendition[][] {
+  const tallestFirst = [...pending].sort((a, b) => b.height - a.height);
+  if (playableWhen !== "first_ready" || tallestFirst.length < 2) {
+    return tallestFirst.length > 0 ? [tallestFirst] : [];
+  }
+  const lowest = tallestFirst.at(-1)!;
+  return [[lowest], tallestFirst.slice(0, -1)];
+}
+
+/** Share of the encoding work in each run, by output pixels per second. */
+export function runWeights(runs: readonly PlannedRendition[][]): number[] {
+  const cost = (run: readonly PlannedRendition[]) =>
+    run.reduce(
+      (sum, rendition) =>
+        sum + rendition.width * rendition.height * Math.max(rendition.fps, 1),
+      0,
+    );
+  const total = runs.reduce((sum, run) => sum + cost(run), 0);
+  if (total <= 0) return runs.map(() => 1 / Math.max(runs.length, 1));
+  return runs.map((run) => cost(run) / total);
+}
+
+/** Rejects a video source the profile does not accept. */
+export function validateVideoSource(
+  probe: SourceProbe,
+  encoder: Pick<
+    VideoProfileSnapshot["encoder"],
+    "maxDurationMinutes" | "maxSourceHeight"
+  >,
+): void {
+  if (!probe.hasVideo || probe.width <= 0 || probe.height <= 0) {
+    throw new JobError("no_video_stream", "The file has no video stream.");
+  }
+  if (probe.durationSeconds > encoder.maxDurationMinutes * 60) {
+    throw new JobError(
+      "source_too_long",
+      `The video is ${Math.ceil(probe.durationSeconds / 60)} minutes long; the limit is ${encoder.maxDurationMinutes}.`,
+    );
+  }
+  if (probe.height > encoder.maxSourceHeight) {
+    throw new JobError(
+      "source_too_large",
+      `The video is ${probe.width}x${probe.height}; the limit is ${encoder.maxSourceHeight}p.`,
+    );
+  }
+}
+
+export function validateAudioSource(probe: SourceProbe): void {
+  if (!probe.hasAudio) {
+    throw new JobError("no_audio_stream", "The file has no audio stream.");
+  }
+}
+
+/** `ffmpeg -version` first line → the version token. */
+export function parseFfmpegVersion(output: string): string | null {
+  const match = /ffmpeg version (\S+)/i.exec(output);
+  return match?.[1] ?? null;
+}
+
+/** Encoder names from `ffmpeg -encoders`, limited to the ones we use. */
+export function parseEncoders(
+  output: string,
+  known: readonly string[],
+): string[] {
+  const found = new Set<string>();
+  for (const line of output.split(/\r?\n/)) {
+    const match = /^\s*[VAS][.A-Z]{5}\s+(\S+)/.exec(line);
+    if (match?.[1] && known.includes(match[1])) found.add(match[1]);
+  }
+  return [...found].sort();
+}

@@ -83,6 +83,10 @@ import type {
   MediaAssetTable,
   MediaSourceTable,
   VideoJobTable,
+  VideoRenditionTable,
+  TranscodingProfileTable,
+  MediaProcessingSettingsTable,
+  MediaWorkerTable,
   VideoOutputTable,
   YoutubeImportJobTable,
 } from "./media.schema.ts";
@@ -276,6 +280,10 @@ export interface Database {
   image_jobs: ImageJobTable;
   video_outputs: VideoOutputTable;
   video_jobs: VideoJobTable;
+  video_renditions: VideoRenditionTable;
+  transcoding_profiles: TranscodingProfileTable;
+  media_processing_settings: MediaProcessingSettingsTable;
+  media_workers: MediaWorkerTable;
   youtube_import_jobs: YoutubeImportJobTable;
   media_sources: MediaSourceTable;
 

@@ -46,7 +46,8 @@ export async function createApp({
     database,
     logger,
     registerHooks: registerAppHooks,
-    services: (app) => services ?? createServices({ config, logger: app.log }),
+    services: (app) =>
+      services ?? createServices({ config, logger: app.log, database }),
     config,
     modulesDir: fileURLToPath(new URL("./modules", import.meta.url)),
     registerJobs: (app, opts) =>

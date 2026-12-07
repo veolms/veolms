@@ -1,0 +1,524 @@
+import path from "node:path";
+import {
+  planRenditions,
+  type AudioProfileSnapshot,
+  type Hwaccel,
+  type PlannedRendition,
+  type TranscodingEncoderSettings,
+  type VideoProfileSnapshot,
+} from "@veolms/contracts/media-processing";
+import { toFfmpegPath } from "./fmp4.ts";
+
+/**
+ * Pure FFmpeg command builders for the built-in media worker
+ * (docs/media-worker-prd.md). They only turn a job snapshot and a probed
+ * source into arguments; running them is the worker's job. The API uses
+ * the same builders to preview a profile's command.
+ */
+
+/** What ffprobe said about a source, as the builders need it. */
+export interface SourceProbe {
+  width: number;
+  height: number;
+  fps: number;
+  durationSeconds: number;
+  hasVideo: boolean;
+  hasAudio: boolean;
+  interlaced?: boolean;
+}
+
+export interface VideoEncodeInput {
+  snapshot: VideoProfileSnapshot;
+  probe: SourceProbe;
+  inputPath: string;
+  outputDir: string;
+  /** FFmpeg `-threads`; 0 or unset leaves it to FFmpeg. */
+  threads?: number;
+  /** The hardware encoder to use; unset = the profile's. */
+  hwaccel?: Hwaccel;
+  /** Honour the profile's extra arguments (MEDIA_WORKER_ALLOW_RAW_ARGS). */
+  allowExtraArgs?: boolean;
+}
+
+export interface AudioEncodeInput {
+  snapshot: AudioProfileSnapshot;
+  probe: SourceProbe;
+  inputPath: string;
+  outputDir: string;
+  threads?: number;
+}
+
+/** Name of the master playlist every plan writes into `outputDir`. */
+export const MASTER_PLAYLIST_NAME = "master.m3u8";
+/** Name of each rendition's playlist inside its own folder. */
+export const RENDITION_PLAYLIST_NAME = "index.m3u8";
+/** EBU R128 target used when loudness normalisation is on. */
+export const LOUDNORM_FILTER = "loudnorm=I=-16:TP=-1.5:LRA=11";
+
+type VideoCodec = TranscodingEncoderSettings["videoCodec"];
+
+const VIDEO_ENCODERS: Readonly<
+  Record<VideoCodec, Readonly<Record<Hwaccel, string>>>
+> = {
+  h264: {
+    none: "libx264",
+    nvenc: "h264_nvenc",
+    qsv: "h264_qsv",
+    vaapi: "h264_vaapi",
+  },
+  hevc: {
+    none: "libx265",
+    nvenc: "hevc_nvenc",
+    qsv: "hevc_qsv",
+    vaapi: "hevc_vaapi",
+  },
+  av1: {
+    none: "libsvtav1",
+    nvenc: "av1_nvenc",
+    qsv: "av1_qsv",
+    vaapi: "av1_vaapi",
+  },
+};
+
+/** Every encoder the builders may name (the worker reports which it has). */
+export const KNOWN_ENCODERS: readonly string[] = [
+  ...new Set([
+    ...Object.values(VIDEO_ENCODERS).flatMap((byHw) => Object.values(byHw)),
+    "aac",
+    "libopus",
+    "libwebp",
+  ]),
+];
+
+export function videoEncoderFor(codec: VideoCodec, hwaccel: Hwaccel): string {
+  return VIDEO_ENCODERS[codec][hwaccel];
+}
+
+type Preset = TranscodingEncoderSettings["preset"];
+
+const SVT_AV1_PRESETS: Readonly<Record<Preset, string>> = {
+  ultrafast: "12",
+  superfast: "11",
+  veryfast: "10",
+  faster: "9",
+  fast: "8",
+  medium: "6",
+  slow: "5",
+  slower: "4",
+  veryslow: "2",
+};
+
+const NVENC_PRESETS: Readonly<Record<Preset, string>> = {
+  ultrafast: "p1",
+  superfast: "p2",
+  veryfast: "p3",
+  faster: "p3",
+  fast: "p4",
+  medium: "p5",
+  slow: "p6",
+  slower: "p7",
+  veryslow: "p7",
+};
+
+function presetArgs(encoder: string, preset: Preset): string[] {
+  if (encoder === "libx264" || encoder === "libx265")
+    return ["-preset", preset];
+  if (encoder === "libsvtav1") return ["-preset", SVT_AV1_PRESETS[preset]];
+  if (encoder.endsWith("_nvenc")) return ["-preset", NVENC_PRESETS[preset]];
+  if (encoder.endsWith("_qsv"))
+    return [
+      "-preset",
+      preset === "ultrafast" || preset === "superfast" ? "veryfast" : preset,
+    ];
+  return [];
+}
+
+/** x264 knows every tune we offer; x265 only `animation`; others none. */
+function tuneArgs(encoder: string, tune: TranscodingEncoderSettings["tune"]) {
+  if (tune === "none") return [];
+  if (encoder === "libx264") return ["-tune", tune];
+  if (encoder === "libx265" && tune === "animation") return ["-tune", tune];
+  return [];
+}
+
+function kbps(value: number): string {
+  return `${Math.round(value)}k`;
+}
+
+/** Keyframe spacing that divides the segment length, so segments align. */
+export function keyframeIntervalFor(
+  encoder: Pick<
+    TranscodingEncoderSettings,
+    "keyframeIntervalSeconds" | "segmentSeconds"
+  >,
+): number {
+  const segment = encoder.segmentSeconds;
+  const wanted = Math.max(
+    1,
+    Math.min(encoder.keyframeIntervalSeconds, segment),
+  );
+  return segment % wanted === 0 ? wanted : segment;
+}
+
+function rateControlArgs(
+  encoder: string,
+  settings: TranscodingEncoderSettings,
+  rendition: PlannedRendition,
+  index: number,
+): string[] {
+  const v = `:v:${index}`;
+  const bitrate = kbps(rendition.videoBitrateKbps);
+  const maxrate = kbps(rendition.maxBitrateKbps);
+  const bufsize = kbps(rendition.bufferSizeKbps);
+  const software =
+    encoder === "libx264" || encoder === "libx265" || encoder === "libsvtav1";
+  const isNvenc = encoder.endsWith("_nvenc");
+
+  if (settings.rateControl === "cbr") {
+    return [
+      `-b${v}`,
+      bitrate,
+      `-minrate${v}`,
+      bitrate,
+      `-maxrate${v}`,
+      bitrate,
+      `-bufsize${v}`,
+      bufsize,
+    ];
+  }
+  if (settings.rateControl === "capped_crf" && (software || isNvenc)) {
+    // CRF (or NVENC's constant quality) with a peak-rate cap. The quality
+    // value itself is shared by every rendition (see the global args).
+    return [
+      ...(isNvenc ? [`-b${v}`, bitrate] : []),
+      `-maxrate${v}`,
+      maxrate,
+      `-bufsize${v}`,
+      bufsize,
+    ];
+  }
+  // vbr, and capped_crf on QSV/VAAPI (whose quality modes ignore a cap).
+  return [`-b${v}`, bitrate, `-maxrate${v}`, maxrate, `-bufsize${v}`, bufsize];
+}
+
+function globalRateControlArgs(
+  encoder: string,
+  settings: TranscodingEncoderSettings,
+): string[] {
+  const software =
+    encoder === "libx264" || encoder === "libx265" || encoder === "libsvtav1";
+  if (encoder.endsWith("_nvenc")) {
+    if (settings.rateControl === "cbr") return ["-rc", "cbr"];
+    if (settings.rateControl === "capped_crf")
+      return ["-rc", "vbr", "-cq", String(settings.crf)];
+    return ["-rc", "vbr"];
+  }
+  if (encoder.endsWith("_vaapi"))
+    return ["-rc_mode", settings.rateControl === "cbr" ? "CBR" : "VBR"];
+  if (software && settings.rateControl === "capped_crf")
+    return ["-crf", String(settings.crf)];
+  if (encoder === "libx264" && settings.rateControl === "cbr")
+    return ["-x264-params", "nal-hrd=cbr"];
+  return [];
+}
+
+function hwInputArgs(hwaccel: Hwaccel): string[] {
+  if (hwaccel === "vaapi")
+    return [
+      "-init_hw_device",
+      "vaapi=va:/dev/dri/renderD128",
+      "-filter_hw_device",
+      "va",
+    ];
+  if (hwaccel === "qsv")
+    return ["-init_hw_device", "qsv=qs", "-filter_hw_device", "qs"];
+  return [];
+}
+
+/** The pixel-format step at the end of each rendition's filter chain. */
+function pixelFormatFilter(
+  hwaccel: Hwaccel,
+  pixelFormat: TranscodingEncoderSettings["pixelFormat"],
+): string {
+  const tenBit = pixelFormat === "yuv420p10le";
+  if (hwaccel === "vaapi")
+    return `format=${tenBit ? "p010le" : "nv12"},hwupload`;
+  if (hwaccel === "qsv")
+    return `format=${tenBit ? "p010le" : "nv12"},hwupload=extra_hw_frames=64`;
+  if (hwaccel === "nvenc") return `format=${tenBit ? "p010le" : "yuv420p"}`;
+  return `format=${pixelFormat}`;
+}
+
+function commonPrefix(): string[] {
+  return [
+    "-hide_banner",
+    "-nostdin",
+    "-y",
+    "-loglevel",
+    "error",
+    "-progress",
+    "pipe:1",
+    "-nostats",
+  ];
+}
+
+function inputArgs(inputPath: string): string[] {
+  return ["-protocol_whitelist", "file,pipe", "-i", toFfmpegPath(inputPath)];
+}
+
+function threadArgs(threads: number | undefined): string[] {
+  return threads && threads > 0
+    ? ["-threads", String(Math.floor(threads))]
+    : [];
+}
+
+function hlsMuxerArgs(input: {
+  outputDir: string;
+  segmentSeconds: number;
+  segmentFormat: "fmp4" | "ts";
+  varStreamMap: string;
+}): string[] {
+  const fmp4 = input.segmentFormat === "fmp4";
+  const variantDir = path.join(input.outputDir, "%v");
+  return [
+    "-f",
+    "hls",
+    "-hls_time",
+    String(input.segmentSeconds),
+    "-hls_playlist_type",
+    "vod",
+    "-hls_flags",
+    "independent_segments",
+    "-hls_segment_type",
+    fmp4 ? "fmp4" : "mpegts",
+    ...(fmp4 ? ["-hls_fmp4_init_filename", "init.mp4"] : []),
+    "-hls_segment_filename",
+    toFfmpegPath(path.join(variantDir, `segment_%05d.${fmp4 ? "m4s" : "ts"}`)),
+    "-master_pl_name",
+    MASTER_PLAYLIST_NAME,
+    "-var_stream_map",
+    input.varStreamMap,
+    toFfmpegPath(path.join(variantDir, RENDITION_PLAYLIST_NAME)),
+  ];
+}
+
+function audioChannelArgs(
+  channels: "mono" | "stereo" | "source",
+  index: number,
+): string[] {
+  if (channels === "mono") return [`-ac:a:${index}`, "1"];
+  if (channels === "stereo") return [`-ac:a:${index}`, "2"];
+  return [];
+}
+
+/**
+ * The audio half of the filter graph: one labelled output per rendition,
+ * or null when the source audio can be mapped as it is.
+ */
+function audioFilter(count: number, normalize: boolean): string | null {
+  if (!normalize && count === 1) return null;
+  const chain = normalize ? `${LOUDNORM_FILTER},aresample=48000` : "anull";
+  if (count === 1) return `[0:a:0]${chain}[aout0]`;
+  const labels = Array.from({ length: count }, (_, i) => `[aout${i}]`).join("");
+  return `[0:a:0]${chain},asplit=${count}${labels}`;
+}
+
+/**
+ * Plans a video job: fits the ladder to the source and builds one FFmpeg run
+ * that writes an HLS rendition per pending quality (in `<outputDir>/<quality>/`)
+ * and `<outputDir>/master.m3u8`.
+ */
+export function buildVideoEncodePlan(input: VideoEncodeInput): {
+  renditions: PlannedRendition[];
+  args: string[];
+} {
+  const renditions = planRenditions({
+    ladder: input.snapshot.ladder,
+    encoder: input.snapshot.encoder,
+    sourceWidth: input.probe.width,
+    sourceHeight: input.probe.height,
+    sourceFps: input.probe.fps,
+  });
+  const pending = renditions.filter(
+    (rendition) => rendition.status === "pending",
+  );
+  return {
+    renditions,
+    args: buildVideoEncodeArgs({ ...input, renditions: pending }),
+  };
+}
+
+/**
+ * The FFmpeg arguments for a chosen subset of renditions (the worker encodes
+ * the lowest rung on its own first when `playableWhen` is `first_ready`).
+ */
+export function buildVideoEncodeArgs(
+  input: VideoEncodeInput & { renditions: readonly PlannedRendition[] },
+): string[] {
+  const settings = input.snapshot.encoder;
+  const renditions = input.renditions;
+  if (renditions.length === 0) {
+    throw new Error("Nothing to encode: no rendition fits this source.");
+  }
+  const hwaccel = input.hwaccel ?? settings.hwaccel;
+  const encoder = videoEncoderFor(settings.videoCodec, hwaccel);
+  // HEVC and AV1 are only playable from fMP4 segments in HLS.
+  const segmentFormat =
+    settings.videoCodec === "h264" ? settings.segmentFormat : "fmp4";
+  const audioCodec =
+    settings.audioCodec === "opus" && segmentFormat === "fmp4"
+      ? "libopus"
+      : "aac";
+  const hasAudio = input.probe.hasAudio;
+  const count = renditions.length;
+  const keyframeSeconds = keyframeIntervalFor(settings);
+
+  // Video filter graph: optional deinterlace, then one chain per rendition.
+  const deinterlace =
+    settings.deinterlace === "auto" && input.probe.interlaced
+      ? "yadif=deint=interlaced"
+      : null;
+  const graph: string[] = [];
+  const splitInputs = renditions.map((_, i) => `[vsrc${i}]`).join("");
+  graph.push(
+    count === 1
+      ? `[0:v:0]${deinterlace ?? "null"}[vsrc0]`
+      : `[0:v:0]${deinterlace ? `${deinterlace},` : ""}split=${count}${splitInputs}`,
+  );
+  renditions.forEach((rendition, i) => {
+    const steps: string[] = [];
+    if (rendition.fps > 0 && rendition.fps < input.probe.fps - 0.01) {
+      steps.push(`fps=${rendition.fps}`);
+    }
+    steps.push(`scale=${rendition.width}:${rendition.height}:flags=bicubic`);
+    steps.push("setsar=1");
+    steps.push(pixelFormatFilter(hwaccel, settings.pixelFormat));
+    graph.push(`[vsrc${i}]${steps.join(",")}[vout${i}]`);
+  });
+  const audioGraph = hasAudio
+    ? audioFilter(count, settings.loudnessNormalize)
+    : null;
+  if (audioGraph) graph.push(audioGraph);
+
+  const args: string[] = [
+    ...commonPrefix(),
+    ...hwInputArgs(hwaccel),
+    ...inputArgs(input.inputPath),
+    ...threadArgs(input.threads),
+    "-filter_complex",
+    graph.join(";"),
+  ];
+
+  renditions.forEach((_, i) => args.push("-map", `[vout${i}]`));
+  if (hasAudio) {
+    renditions.forEach((_, i) =>
+      args.push("-map", audioGraph ? `[aout${i}]` : "0:a:0"),
+    );
+  }
+
+  args.push(
+    "-c:v",
+    encoder,
+    ...presetArgs(encoder, settings.preset),
+    ...tuneArgs(encoder, settings.tune),
+    ...globalRateControlArgs(encoder, settings),
+  );
+  if (encoder === "libx264") args.push("-sc_threshold", "0");
+  if (encoder === "libx265") args.push("-x265-params", "scenecut=0:open-gop=0");
+  if (encoder.endsWith("_nvenc")) args.push("-forced-idr", "1");
+  if (settings.videoCodec === "hevc") args.push("-tag:v", "hvc1");
+  args.push("-force_key_frames", `expr:gte(t,n_forced*${keyframeSeconds})`);
+
+  renditions.forEach((rendition, i) => {
+    const gop = String(
+      Math.max(1, Math.round(rendition.fps * keyframeSeconds)),
+    );
+    args.push(
+      ...rateControlArgs(encoder, settings, rendition, i),
+      `-g:v:${i}`,
+      gop,
+      `-keyint_min:v:${i}`,
+      gop,
+    );
+  });
+
+  if (hasAudio) {
+    args.push("-c:a", audioCodec);
+    renditions.forEach((rendition, i) => {
+      args.push(
+        `-b:a:${i}`,
+        kbps(rendition.audioBitrateKbps),
+        ...audioChannelArgs(settings.audioChannels, i),
+      );
+    });
+  }
+
+  if (input.allowExtraArgs && input.snapshot.extraArgs.length > 0) {
+    args.push(...input.snapshot.extraArgs);
+  }
+
+  const varStreamMap = renditions
+    .map(
+      (rendition, i) =>
+        `v:${i}${hasAudio ? `,a:${i}` : ""},name:${rendition.quality}`,
+    )
+    .join(" ");
+  args.push(
+    ...hlsMuxerArgs({
+      outputDir: input.outputDir,
+      segmentSeconds: settings.segmentSeconds,
+      segmentFormat,
+      varStreamMap,
+    }),
+  );
+  return args;
+}
+
+/** Folder (and variant name) of an audio rendition: `64k`, `128k`. */
+export function audioRenditionName(bitrateKbps: number): string {
+  return `${Math.round(bitrateKbps)}k`;
+}
+
+/**
+ * Audio lessons: one AAC fMP4 HLS rendition per bitrate (in
+ * `<outputDir>/<bitrate>k/`) and `<outputDir>/master.m3u8`.
+ */
+export function buildAudioEncodePlan(input: AudioEncodeInput): {
+  args: string[];
+} {
+  const snapshot = input.snapshot;
+  const bitrates = [...new Set(snapshot.bitratesKbps)].sort((a, b) => b - a);
+  if (!input.probe.hasAudio) {
+    throw new Error("The source has no audio stream.");
+  }
+  const count = bitrates.length;
+  const audioGraph = audioFilter(count, snapshot.normalize);
+  const args: string[] = [
+    ...commonPrefix(),
+    ...inputArgs(input.inputPath),
+    ...threadArgs(input.threads),
+  ];
+  if (audioGraph) args.push("-filter_complex", audioGraph);
+  bitrates.forEach((_, i) =>
+    args.push("-map", audioGraph ? `[aout${i}]` : "0:a:0"),
+  );
+  args.push("-c:a", "aac");
+  bitrates.forEach((bitrate, i) => {
+    args.push(
+      `-b:a:${i}`,
+      kbps(bitrate),
+      ...audioChannelArgs(snapshot.channels, i),
+    );
+  });
+  args.push(
+    ...hlsMuxerArgs({
+      outputDir: input.outputDir,
+      segmentSeconds: snapshot.segmentSeconds,
+      segmentFormat: "fmp4",
+      varStreamMap: bitrates
+        .map((bitrate, i) => `a:${i},name:${audioRenditionName(bitrate)}`)
+        .join(" "),
+    }),
+  );
+  return { args };
+}

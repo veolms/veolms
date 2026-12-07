@@ -31,6 +31,13 @@ import {
 import { createStorageService } from "./modules/storage/index.ts";
 import { createWhatsAppService } from "./modules/whatsapp/index.ts";
 import { startYoutubeImportWorker } from "./modules/media/youtube-import/youtube-import.worker.ts";
+import { createChapterSyncService } from "./modules/courses/chapters/chapters.service.ts";
+import * as mediaRepo from "./modules/media/media.repository.ts";
+import {
+  manifestKeyOf,
+  runAfterVideoPublished,
+} from "./modules/media/media-processing/video-published.effects.ts";
+import { createMediaJobSweeper } from "./modules/media/media-processing/media-job-sweeper.service.ts";
 import { startQuestionJobsWorker } from "./modules/question-ai/question-jobs.worker.ts";
 import { startWrittenGradingWorker } from "./modules/quizzes/grading/written-grading.worker.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
@@ -128,6 +135,13 @@ export function registerBackgroundJobs(
     ? startWhatsAppSweep(app, database, services)
     : null;
 
+  // The built-in media worker's lease sweeper. Only with that strategy:
+  // nothing else sets a lease.
+  const stopMediaJobSweeper =
+    config.VIDEO_DISPATCH_STRATEGY === "worker"
+      ? startMediaJobSweeper(app, database, services)
+      : null;
+
   const stopStorageRecount =
     config.STORAGE_RECOUNT_INTERVAL_MINUTES > 0
       ? startStorageRecount(app, database)
@@ -193,6 +207,7 @@ export function registerBackgroundJobs(
     await stopInvoicePdfJob?.();
     await stopChatRetention?.();
     await stopStorageRecount?.();
+    await stopMediaJobSweeper?.();
     await stopWhatsAppSweep?.();
     await stopYoutubeImportWorker?.();
     await stopQuestionJobsWorker();
@@ -381,6 +396,99 @@ function startStorageRecount(
   return async () => {
     stopped = true;
     clearTimeout(first);
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const MEDIA_JOB_SWEEP_JOB = "media-job-sweeper";
+const MEDIA_JOB_SWEEP_INTERVAL_MS = 30_000;
+/** How often "no media worker is running" may be logged. */
+const MEDIA_WORKER_WARNING_INTERVAL_MS = 10 * 60 * 1000;
+
+/**
+ * Every 30 s, returns built-in media worker jobs whose lease expired to the
+ * queue (or fails them once their attempts are used up), forgets workers
+ * not seen for an hour, and warns when jobs wait with no worker running.
+ * Every API server runs it; expired rows are locked with SKIP LOCKED, so
+ * two servers never handle the same job.
+ */
+function startMediaJobSweeper(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+  services: AppServices,
+): () => Promise<void> {
+  const chapterSyncService = createChapterSyncService({ database, services });
+  const sweeper = createMediaJobSweeper({
+    database,
+    logger: app.log,
+    // The worker writes straight to Postgres, so what the MediaConvert
+    // webhook does after publishing (analytics, chapters) happens here.
+    afterPublish: async (job) => {
+      const output = await mediaRepo.findLatestVideoOutput(
+        database,
+        job.video_id,
+      );
+      if (!output) return;
+      await runAfterVideoPublished({
+        database,
+        services,
+        chapterSyncService,
+        logger: app.log,
+        mediaId: job.video_id,
+        manifestKey: manifestKeyOf(output.master_playlist_path),
+        outputId: output.id,
+        emitReady: true,
+        chapterWarning: "[media-job-sweeper] Failed to sync lesson chapters",
+      });
+    },
+  });
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+  let lastNoWorkerWarning = 0;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        const result = await sweeper.sweep();
+        const changed =
+          result.videoRequeued +
+            result.videoFailed +
+            result.imageRequeued +
+            result.imageFailed +
+            result.postProcessed >
+          0;
+        app.log[changed ? "info" : "debug"](
+          { job: MEDIA_JOB_SWEEP_JOB, ...result },
+          "Media job lease sweep complete",
+        );
+        if (
+          result.noWorker &&
+          Date.now() - lastNoWorkerWarning >= MEDIA_WORKER_WARNING_INTERVAL_MS
+        ) {
+          lastNoWorkerWarning = Date.now();
+          app.log.warn(
+            { job: MEDIA_JOB_SWEEP_JOB },
+            "Media jobs are waiting but no media worker has been seen for 5 minutes. Start one: pm2 start ecosystem.config.cjs --only veolms-media-worker",
+          );
+        }
+      } catch (error) {
+        app.log.error(
+          { err: error, job: MEDIA_JOB_SWEEP_JOB },
+          "Media job lease sweep failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const timer = setInterval(runCycle, MEDIA_JOB_SWEEP_INTERVAL_MS);
+  timer.unref();
+
+  return async () => {
+    stopped = true;
     clearInterval(timer);
     await activeCycle;
   };

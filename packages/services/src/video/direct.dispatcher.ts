@@ -5,6 +5,9 @@ import type { VideoDispatchService } from "./types.ts";
 
 /**
  * Strategy 2: Direct API Server Transcoding (stubbed/placeholder)
+ *
+ * It processes nothing. A self-hosted install that wants its videos
+ * transcoded without AWS uses the "worker" strategy (worker.dispatcher.ts).
  */
 export function createDirectDispatcher(options: {
   config: ServerConfig;

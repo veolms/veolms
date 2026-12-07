@@ -1,0 +1,581 @@
+import { sql, type Kysely, type Selectable } from "kysely";
+import type {
+  Database,
+  ImageJobTable,
+  Json,
+  VideoJobTable,
+} from "@veolms/database";
+import {
+  resolveMediaProcessingSettings,
+  type MediaJobErrorCode,
+  type MediaJobStage,
+  type MediaProcessingSettings,
+  type PlannedRendition,
+  type RenditionStatus,
+} from "@veolms/contracts/media-processing";
+import type { VideoQualityLevel } from "@veolms/contracts/media";
+import {
+  failureStatus,
+  fenceHeld,
+  LeaseLostError,
+  releasedAttempts,
+  shouldFailMedia,
+  type JobFence,
+} from "./fencing.ts";
+
+/**
+ * Every query the worker makes. Writes to a claimed job are fenced on
+ * `id + worker_id + attempts` (and an active status): when the fence does
+ * not match, another attempt owns the job and LeaseLostError is thrown.
+ */
+
+export type Db = Kysely<Database>;
+export type VideoJobRow = Selectable<VideoJobTable>;
+export type ImageJobRow = Selectable<ImageJobTable>;
+
+/** How long a claim or renewal holds a job. */
+export const LEASE_SECONDS = 120;
+
+const ACTIVE_STATUSES = ["provisioning", "processing", "ready"] as const;
+
+// --- Workers ------------------------------------------------------------------
+
+export interface WorkerRow {
+  id: string;
+  name: string;
+  version: string;
+  ffmpegVersion: string | null;
+  encoders: string[];
+  hwaccel: string[];
+  tags: string[];
+  concurrency: number;
+}
+
+/** Inserts or refreshes the worker's row (also recreates it if removed). */
+export async function upsertWorker(
+  db: Db,
+  worker: WorkerRow,
+  runningJobs: number,
+): Promise<void> {
+  await sql`
+    insert into media_workers
+      (id, name, version, ffmpeg_version, encoders, hwaccel, tags,
+       concurrency, running_jobs, started_at, last_seen_at)
+    values (
+      ${worker.id}, ${worker.name}, ${worker.version}, ${worker.ffmpegVersion},
+      ${worker.encoders}::text[], ${worker.hwaccel}::text[], ${worker.tags}::text[],
+      ${worker.concurrency}, ${runningJobs}, now(), now()
+    )
+    on conflict (id) do update set
+      running_jobs = excluded.running_jobs,
+      last_seen_at = now()
+  `.execute(db);
+}
+
+export async function deleteWorker(db: Db, id: string): Promise<void> {
+  await db.deleteFrom("media_workers").where("id", "=", id).execute();
+}
+
+// --- Settings -----------------------------------------------------------------
+
+export async function loadProcessingSettings(
+  db: Db,
+): Promise<MediaProcessingSettings> {
+  const row = await db
+    .selectFrom("media_processing_settings")
+    .select("settings")
+    .limit(1)
+    .executeTakeFirst();
+  return resolveMediaProcessingSettings(row?.settings);
+}
+
+// --- Video jobs ---------------------------------------------------------------
+
+/**
+ * Claims the oldest queued job this worker may take: one with a snapshot
+ * (jobs without one belong to other dispatch strategies), whose required
+ * tag the worker has, and whose source fits the free scratch space.
+ */
+export async function claimVideoJob(
+  db: Db,
+  input: {
+    workerId: string;
+    tags: readonly string[];
+    freeBytes: number | null;
+  },
+): Promise<VideoJobRow | null> {
+  const fitsDisk =
+    input.freeBytes === null
+      ? sql`true`
+      : sql`coalesce(video_size, 0) * 3 + 536870912 <= ${input.freeBytes}`;
+  const result = await sql<VideoJobRow>`
+    with next as (
+      select id from video_jobs
+      where status = 'queued'
+        and profile_snapshot is not null
+        and (required_tag is null or required_tag = any(${[...input.tags]}::text[]))
+        and ${fitsDisk}
+      order by created_at asc
+      limit 1
+      for update skip locked
+    )
+    update video_jobs as job set
+      status = 'provisioning',
+      worker_id = ${input.workerId},
+      attempts = job.attempts + 1,
+      lease_expires_at = now() + make_interval(secs => ${LEASE_SECONDS}),
+      heartbeat_at = now(),
+      started_at = now(),
+      stage = 'probing',
+      progress_percent = 0,
+      error_code = null,
+      error_message = null,
+      completed_at = null,
+      failed_at = null,
+      updated_at = now()
+    from next
+    where job.id = next.id
+    returning job.*
+  `.execute(db);
+  return result.rows[0] ?? null;
+}
+
+/** Applies a fenced update to the job; throws LeaseLostError when not ours. */
+export async function updateJob(
+  db: Db,
+  fence: JobFence,
+  values: {
+    status?: "provisioning" | "processing" | "ready";
+    stage?: MediaJobStage;
+    progressPercent?: number;
+    renewLease?: boolean;
+  },
+): Promise<void> {
+  const result = await db
+    .updateTable("video_jobs")
+    .set({
+      ...(values.status ? { status: values.status } : {}),
+      ...(values.stage ? { stage: values.stage } : {}),
+      ...(values.progressPercent !== undefined
+        ? {
+            progress_percent: sql<number>`greatest(progress_percent, ${Math.max(
+              0,
+              Math.min(100, Math.floor(values.progressPercent)),
+            )})`,
+          }
+        : {}),
+      ...(values.renewLease
+        ? {
+            lease_expires_at: sql<Date>`now() + make_interval(secs => ${LEASE_SECONDS})`,
+            heartbeat_at: sql<Date>`now()`,
+          }
+        : {}),
+      updated_at: new Date(),
+    })
+    .where("id", "=", fence.id)
+    .where("worker_id", "=", fence.workerId)
+    .where("attempts", "=", fence.attempts)
+    .where("status", "in", [...ACTIVE_STATUSES])
+    .executeTakeFirst();
+  if (!fenceHeld(result.numUpdatedRows)) throw new LeaseLostError();
+}
+
+/** Writes the planned renditions (pending / not_applicable) for the job. */
+export async function upsertRenditions(
+  db: Db,
+  jobId: string,
+  renditions: readonly PlannedRendition[],
+): Promise<void> {
+  for (const rendition of renditions) {
+    await sql`
+      insert into video_renditions
+        (id, job_id, quality, status, playlist_path, bitrate_kbps, width, height,
+         error_code, completed_at, created_at, updated_at)
+      values (
+        ${crypto.randomUUID()}::uuid, ${jobId}::uuid, ${rendition.quality},
+        ${rendition.status}, null, ${rendition.videoBitrateKbps},
+        ${rendition.width}, ${rendition.height}, null, null, now(), now()
+      )
+      on conflict (job_id, quality) do update set
+        status = excluded.status,
+        playlist_path = null,
+        bitrate_kbps = excluded.bitrate_kbps,
+        width = excluded.width,
+        height = excluded.height,
+        error_code = null,
+        completed_at = null,
+        updated_at = now()
+    `.execute(db);
+  }
+}
+
+export async function setRenditionStatus(
+  db: Db,
+  jobId: string,
+  qualities: readonly VideoQualityLevel[],
+  status: RenditionStatus,
+  extra: {
+    playlistPaths?: Partial<Record<VideoQualityLevel, string>>;
+    errorCode?: MediaJobErrorCode;
+  } = {},
+): Promise<void> {
+  for (const quality of qualities) {
+    await db
+      .updateTable("video_renditions")
+      .set({
+        status,
+        ...(extra.playlistPaths?.[quality]
+          ? { playlist_path: extra.playlistPaths[quality] }
+          : {}),
+        ...(status === "ready" ? { completed_at: new Date() } : {}),
+        ...(extra.errorCode ? { error_code: extra.errorCode } : {}),
+        updated_at: new Date(),
+      })
+      .where("job_id", "=", jobId)
+      .where("quality", "=", quality)
+      .execute();
+  }
+}
+
+/** Marks every rendition of the job not yet ready as failed. */
+export async function failOpenRenditions(
+  db: Db,
+  jobId: string,
+  code: MediaJobErrorCode,
+): Promise<void> {
+  await db
+    .updateTable("video_renditions")
+    .set({ status: "failed", error_code: code, updated_at: new Date() })
+    .where("job_id", "=", jobId)
+    .where("status", "in", ["pending", "processing"])
+    .execute();
+}
+
+/**
+ * Publishes a verified master: inserts a `video_outputs` row and marks the
+ * (video) media ready, as the MediaConvert completion path does. `final`
+ * completes the job; otherwise the job stays `processing` while the
+ * remaining renditions encode.
+ */
+export async function publishOutput(
+  db: Db,
+  fence: JobFence,
+  input: {
+    videoId: string;
+    manifestPath: string;
+    final: boolean;
+    /** Audio media keeps its status (lessons play the original file). */
+    kind: "video" | "audio";
+    durationSeconds: number | null;
+    width: number | null;
+    height: number | null;
+  },
+): Promise<string> {
+  return await db.transaction().execute(async (trx) => {
+    const locked = await trx
+      .selectFrom("video_jobs")
+      .select(["id"])
+      .where("id", "=", fence.id)
+      .where("worker_id", "=", fence.workerId)
+      .where("attempts", "=", fence.attempts)
+      .where("status", "in", [...ACTIVE_STATUSES])
+      .forUpdate()
+      .executeTakeFirst();
+    if (!locked) throw new LeaseLostError();
+
+    // Always a new row: playback reads the newest output of the video.
+    const outputId = crypto.randomUUID();
+    await trx
+      .insertInto("video_outputs")
+      .values({
+        id: outputId,
+        video_id: input.videoId,
+        master_playlist_path: input.manifestPath,
+        created_at: new Date(),
+      })
+      .execute();
+
+    await trx
+      .updateTable("video_jobs")
+      .set({
+        // While higher rungs still encode the job stays `processing` (the
+        // API's lease sweeper reclaims only provisioning/processing jobs).
+        status: input.final ? "completed" : "processing",
+        ...(input.final
+          ? {
+              progress_percent: 100,
+              stage: "completed",
+              completed_at: new Date(),
+              lease_expires_at: null,
+            }
+          : {}),
+        error_message: null,
+        error_code: null,
+        updated_at: new Date(),
+      })
+      .where("id", "=", fence.id)
+      .execute();
+
+    await trx
+      .updateTable("media_assets")
+      .set({
+        ...(input.kind === "video" ? { status: "ready" as const } : {}),
+        ...(input.durationSeconds
+          ? { duration_seconds: Math.round(input.durationSeconds) }
+          : {}),
+        ...(input.width
+          ? { width: sql<number>`coalesce(width, ${input.width})` }
+          : {}),
+        ...(input.height
+          ? { height: sql<number>`coalesce(height, ${input.height})` }
+          : {}),
+        updated_at: new Date(),
+      })
+      .where("id", "=", input.videoId)
+      .execute();
+    return outputId;
+  });
+}
+
+/**
+ * Records a failed attempt (fenced): back to `queued` while attempts remain,
+ * else `failed` with the media failed unless it is already playable.
+ * Returns the outcome, or null when the lease was already lost.
+ */
+export async function failJob(
+  db: Db,
+  fence: JobFence,
+  input: { code: MediaJobErrorCode; message: string },
+): Promise<"queued" | "failed" | null> {
+  return await db.transaction().execute(async (trx) => {
+    const job = await trx
+      .selectFrom("video_jobs")
+      .select(["id", "video_id", "kind", "attempts", "max_attempts"])
+      .where("id", "=", fence.id)
+      .where("worker_id", "=", fence.workerId)
+      .where("attempts", "=", fence.attempts)
+      .where("status", "in", [...ACTIVE_STATUSES])
+      .forUpdate()
+      .executeTakeFirst();
+    if (!job) return null;
+    const outcome = failureStatus({
+      code: input.code,
+      attempts: job.attempts,
+      maxAttempts: job.max_attempts,
+    });
+    await trx
+      .updateTable("video_jobs")
+      .set({
+        status: outcome,
+        worker_id: null,
+        lease_expires_at: null,
+        stage: outcome === "queued" ? "queued" : null,
+        error_code: input.code,
+        error_message: input.message.slice(0, 2000),
+        ...(outcome === "failed" ? { failed_at: new Date() } : {}),
+        updated_at: new Date(),
+      })
+      .where("id", "=", fence.id)
+      .execute();
+    // Audio media never changes status: its lesson plays the original.
+    if (outcome === "failed" && job.kind === "video") {
+      const media = await trx
+        .selectFrom("media_assets")
+        .select("status")
+        .where("id", "=", job.video_id)
+        .forUpdate()
+        .executeTakeFirst();
+      if (shouldFailMedia(outcome, media?.status)) {
+        await trx
+          .updateTable("media_assets")
+          .set({ status: "failed", updated_at: new Date() })
+          .where("id", "=", job.video_id)
+          .execute();
+      }
+    }
+    return outcome;
+  });
+}
+
+/** Gives a job back on shutdown; the attempt does not count. */
+export async function releaseJob(db: Db, fence: JobFence): Promise<boolean> {
+  const result = await db
+    .updateTable("video_jobs")
+    .set({
+      status: "queued",
+      worker_id: null,
+      attempts: releasedAttempts(fence.attempts),
+      lease_expires_at: null,
+      heartbeat_at: null,
+      stage: "queued",
+      updated_at: new Date(),
+    })
+    .where("id", "=", fence.id)
+    .where("worker_id", "=", fence.workerId)
+    .where("attempts", "=", fence.attempts)
+    // A first_ready job already playable is released too: the next attempt
+    // writes a new folder and output, and the media stays ready meanwhile.
+    .where("status", "in", [...ACTIVE_STATUSES])
+    .executeTakeFirst();
+  return fenceHeld(result.numUpdatedRows);
+}
+
+export async function findMediaForJob(
+  db: Db,
+  mediaId: string,
+): Promise<{ id: string; status: string; storage_key: string } | undefined> {
+  return await db
+    .selectFrom("media_assets")
+    .select(["id", "status", "storage_key"])
+    .where("id", "=", mediaId)
+    .executeTakeFirst();
+}
+
+// --- Image jobs ---------------------------------------------------------------
+
+export async function claimImageJob(
+  db: Db,
+  workerId: string,
+): Promise<ImageJobRow | null> {
+  const result = await sql<ImageJobRow>`
+    with next as (
+      select id from image_jobs
+      where status = 'queued'
+      order by created_at asc
+      limit 1
+      for update skip locked
+    )
+    update image_jobs as job set
+      status = 'processing',
+      worker_id = ${workerId},
+      attempts = job.attempts + 1,
+      lease_expires_at = now() + make_interval(secs => ${LEASE_SECONDS}),
+      started_at = now(),
+      error_message = null,
+      updated_at = now()
+    from next
+    where job.id = next.id
+    returning job.*
+  `.execute(db);
+  return result.rows[0] ?? null;
+}
+
+export async function findImageMedia(db: Db, mediaId: string) {
+  return await db
+    .selectFrom("media_assets")
+    .select([
+      "id",
+      "type",
+      "status",
+      "storage_key",
+      "original_filename",
+      "mime_type",
+      "size_bytes",
+      "metadata",
+    ])
+    .where("id", "=", mediaId)
+    .executeTakeFirst();
+}
+
+/** Records the variants; the image keeps its status (it is ready already). */
+export async function completeImageJob(
+  db: Db,
+  fence: JobFence,
+  input: { mediaId: string; metadata: Json; width: number; height: number },
+): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const result = await trx
+      .updateTable("image_jobs")
+      .set({
+        status: "completed",
+        completed_at: new Date(),
+        lease_expires_at: null,
+        updated_at: new Date(),
+      })
+      .where("id", "=", fence.id)
+      .where("worker_id", "=", fence.workerId)
+      .where("attempts", "=", fence.attempts)
+      .where("status", "=", "processing")
+      .executeTakeFirst();
+    if (!fenceHeld(result.numUpdatedRows)) throw new LeaseLostError();
+    await trx
+      .updateTable("media_assets")
+      .set({
+        metadata: input.metadata,
+        width: sql<number>`coalesce(width, ${input.width})`,
+        height: sql<number>`coalesce(height, ${input.height})`,
+        updated_at: new Date(),
+      })
+      .where("id", "=", input.mediaId)
+      .execute();
+  });
+}
+
+export async function failImageJob(
+  db: Db,
+  fence: JobFence,
+  input: { message: string; permanent: boolean },
+): Promise<"queued" | "failed" | null> {
+  const job = await db
+    .selectFrom("image_jobs")
+    .select(["attempts", "max_attempts"])
+    .where("id", "=", fence.id)
+    .executeTakeFirst();
+  if (!job) return null;
+  const outcome =
+    !input.permanent && job.attempts < job.max_attempts ? "queued" : "failed";
+  const result = await db
+    .updateTable("image_jobs")
+    .set({
+      status: outcome,
+      worker_id: null,
+      lease_expires_at: null,
+      error_message: input.message.slice(0, 2000),
+      updated_at: new Date(),
+    })
+    .where("id", "=", fence.id)
+    .where("worker_id", "=", fence.workerId)
+    .where("attempts", "=", fence.attempts)
+    .where("status", "=", "processing")
+    .executeTakeFirst();
+  return fenceHeld(result.numUpdatedRows) ? outcome : null;
+}
+
+export async function releaseImageJob(
+  db: Db,
+  fence: JobFence,
+): Promise<boolean> {
+  const result = await db
+    .updateTable("image_jobs")
+    .set({
+      status: "queued",
+      worker_id: null,
+      attempts: releasedAttempts(fence.attempts),
+      lease_expires_at: null,
+      updated_at: new Date(),
+    })
+    .where("id", "=", fence.id)
+    .where("worker_id", "=", fence.workerId)
+    .where("attempts", "=", fence.attempts)
+    .where("status", "=", "processing")
+    .executeTakeFirst();
+  return fenceHeld(result.numUpdatedRows);
+}
+
+export async function renewImageLease(
+  db: Db,
+  fence: JobFence,
+): Promise<boolean> {
+  const result = await db
+    .updateTable("image_jobs")
+    .set({
+      lease_expires_at: sql<Date>`now() + make_interval(secs => ${LEASE_SECONDS})`,
+      updated_at: new Date(),
+    })
+    .where("id", "=", fence.id)
+    .where("worker_id", "=", fence.workerId)
+    .where("attempts", "=", fence.attempts)
+    .where("status", "=", "processing")
+    .executeTakeFirst();
+  return fenceHeld(result.numUpdatedRows);
+}

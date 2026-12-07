@@ -1,0 +1,10 @@
+# Used by `docker build -f apps/media-worker/Dockerfile .` (BuildKit).
+**/node_modules
+**/.turbo
+**/dist
+**/build
+.git
+.env
+.env.*
+apps/web/tests
+safari-audit-screenshots

@@ -1,0 +1,331 @@
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import pg from "pg";
+import { createDatabase } from "@veolms/database";
+import { S3StorageService } from "@veolms/storage";
+import {
+  ensureFfmpegBinary,
+  getAvailableBytes,
+  killAllActiveChildren,
+  KNOWN_ENCODERS,
+  QUICK_PROCESS_TIMEOUT_MS,
+  resolveFfprobeBinary,
+  runProcess,
+} from "@veolms/media-tools";
+import type { WorkerConfig } from "./config.ts";
+import type { JobContext } from "./context.ts";
+import type { Logger } from "./logger.ts";
+import { parseEncoders, parseFfmpegVersion } from "./plan.ts";
+import {
+  claimImageJob,
+  claimVideoJob,
+  deleteWorker,
+  upsertWorker,
+  type WorkerRow,
+} from "./repository.ts";
+import { runImageJob } from "./image-job.ts";
+import { runVideoJob, type JobOutcome } from "./video-job.ts";
+
+/** The channel the API's `worker` dispatch strategy notifies. */
+export const MEDIA_JOBS_CHANNEL = "veolms_media_jobs";
+const HEARTBEAT_MS = 10_000;
+/** Below this much free scratch space no new video job is taken. */
+const MIN_FREE_BYTES = 1024 ** 3;
+
+function readPackageVersion(): string {
+  try {
+    const file = new URL("../package.json", import.meta.url);
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      version?: string;
+    };
+    return parsed.version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+/** A stable-looking id: the name, slugged, plus a random suffix. */
+export function workerIdFor(
+  name: string,
+  suffix = randomBytes(4).toString("hex"),
+) {
+  const slug =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48) || "worker";
+  return `${slug}-${suffix}`;
+}
+
+interface Running {
+  kind: "video" | "image";
+  promise: Promise<JobOutcome>;
+}
+
+export interface MediaWorker {
+  id: string;
+  /** Stops claiming, drains, gives back what is left, removes the row. */
+  stop(reason: string): Promise<void>;
+}
+
+export async function startMediaWorker(
+  config: WorkerConfig,
+  rootLogger: Logger,
+): Promise<MediaWorker> {
+  const ffmpegPath = await ensureFfmpegBinary(
+    config.ffmpegPath,
+    (level, message) => rootLogger[level](message),
+  );
+  if (!ffmpegPath) {
+    throw new Error(
+      "FFmpeg was not found and could not be downloaded. Install ffmpeg or set MEDIA_WORKER_FFMPEG_PATH.",
+    );
+  }
+  const ffprobePath = await resolveFfprobeBinary(ffmpegPath);
+  if (!ffprobePath) {
+    throw new Error("ffprobe was not found next to ffmpeg or on PATH.");
+  }
+  const versionResult = await runProcess(ffmpegPath, ["-version"], {
+    timeoutMs: QUICK_PROCESS_TIMEOUT_MS,
+  });
+  const encodersResult = await runProcess(
+    ffmpegPath,
+    ["-hide_banner", "-encoders"],
+    { timeoutMs: QUICK_PROCESS_TIMEOUT_MS },
+  );
+
+  const id = workerIdFor(config.name);
+  const logger = rootLogger.child({ workerId: id });
+  const worker: WorkerRow = {
+    id,
+    name: config.name,
+    version: readPackageVersion(),
+    ffmpegVersion: parseFfmpegVersion(versionResult.stdout),
+    encoders: parseEncoders(encodersResult.stdout, KNOWN_ENCODERS),
+    hwaccel: [config.hwaccel],
+    tags: config.tags,
+    concurrency: config.concurrency,
+  };
+
+  const db = createDatabase(config.databaseUrl, {
+    applicationName: "veolms-media-worker",
+    // Always the primary: a job's reads and writes must see each other.
+    readUrl: "",
+    max: config.concurrency * 2 + 3,
+  });
+  const storage = new S3StorageService({
+    endpoint: config.storage.endpoint,
+    requireVisibilityPrefix: true,
+    region: config.storage.region,
+    accessKeyId: config.storage.accessKeyId,
+    secretAccessKey: config.storage.secretAccessKey,
+    bucket: config.storage.bucket,
+    forcePathStyle: config.storage.forcePathStyle,
+  });
+
+  const scratchRoot = path.join(config.tmpDir, "veolms-media-worker", id);
+  await fsp.mkdir(scratchRoot, { recursive: true });
+
+  const shutdown = new AbortController();
+  const context: JobContext = {
+    db,
+    storage,
+    config,
+    logger,
+    ffmpegPath,
+    ffprobePath,
+    workerId: id,
+    scratchRoot,
+    shutdown: shutdown.signal,
+  };
+
+  const running = new Map<string, Running>();
+  let draining = false;
+  let filling = false;
+  let refillRequested = false;
+
+  await upsertWorker(db, worker, 0);
+  logger.info("Media worker started", {
+    name: config.name,
+    ffmpeg: ffmpegPath,
+    ffmpegVersion: worker.ffmpegVersion,
+    encoders: worker.encoders,
+    hwaccel: config.hwaccel,
+    tags: config.tags,
+    concurrency: config.concurrency,
+    scratch: scratchRoot,
+  });
+
+  const heartbeat = setInterval(() => {
+    upsertWorker(db, worker, running.size).catch((error: unknown) =>
+      logger.warn("Worker heartbeat failed", { err: error }),
+    );
+  }, HEARTBEAT_MS);
+
+  function track(
+    key: string,
+    kind: Running["kind"],
+    promise: Promise<JobOutcome>,
+  ) {
+    const entry: Running = {
+      kind,
+      promise: promise
+        .catch((error: unknown) => {
+          logger.error("Job handler crashed", { err: error, key });
+          return "failed" as const;
+        })
+        .finally(() => {
+          running.delete(key);
+          upsertWorker(db, worker, running.size).catch(() => {});
+          void fill();
+        }),
+    };
+    running.set(key, entry);
+  }
+
+  /** Claims jobs until every slot is busy or the queue is empty. */
+  async function fill(): Promise<void> {
+    if (draining) return;
+    if (filling) {
+      refillRequested = true;
+      return;
+    }
+    filling = true;
+    try {
+      do {
+        refillRequested = false;
+        while (!draining && running.size < config.concurrency) {
+          const freeBytes = await getAvailableBytes(scratchRoot);
+          if (freeBytes === null || freeBytes >= MIN_FREE_BYTES) {
+            const job = await claimVideoJob(db, {
+              workerId: id,
+              tags: config.tags,
+              freeBytes,
+            });
+            if (job) {
+              logger.info("Claimed a media job", {
+                jobId: job.id,
+                mediaId: job.video_id,
+                kind: job.kind,
+                attempt: job.attempts,
+              });
+              track(`video:${job.id}`, "video", runVideoJob(context, job));
+              continue;
+            }
+          } else {
+            logger.warn("Not enough free scratch space to take a video job", {
+              freeBytes,
+            });
+          }
+          const image = await claimImageJob(db, id);
+          if (image) {
+            track(`image:${image.id}`, "image", runImageJob(context, image));
+            continue;
+          }
+          break;
+        }
+      } while (refillRequested && !draining);
+    } catch (error) {
+      logger.warn("Claiming jobs failed", { err: error });
+    } finally {
+      filling = false;
+    }
+  }
+
+  // LISTEN on a dedicated connection; reconnects after a drop.
+  let listener: pg.Client | null = null;
+  let listenRetry: NodeJS.Timeout | null = null;
+  async function listen(): Promise<void> {
+    if (draining) return;
+    const client = new pg.Client({
+      connectionString: config.databaseUrl,
+      application_name: "veolms-media-worker-listen",
+    });
+    const retry = () => {
+      if (listener === client) listener = null;
+      client.end().catch(() => {});
+      if (!draining && !listenRetry) {
+        listenRetry = setTimeout(() => {
+          listenRetry = null;
+          void listen();
+        }, 5_000);
+      }
+    };
+    client.on("error", (error) => {
+      logger.warn("LISTEN connection error; reconnecting", { err: error });
+      retry();
+    });
+    client.on("notification", () => void fill());
+    try {
+      await client.connect();
+      await client.query(`LISTEN ${MEDIA_JOBS_CHANNEL}`);
+      listener = client;
+    } catch (error) {
+      logger.warn("Could not LISTEN; relying on polling", { err: error });
+      retry();
+    }
+  }
+  await listen();
+
+  const poll = setInterval(() => void fill(), config.pollSeconds * 1000);
+  void fill();
+
+  let stopping: Promise<void> | null = null;
+  async function stop(reason: string): Promise<void> {
+    stopping ??= (async () => {
+      draining = true;
+      clearInterval(poll);
+      if (listenRetry) clearTimeout(listenRetry);
+      await listener?.end().catch(() => {});
+      logger.info("Stopping: no new jobs", {
+        reason,
+        running: running.size,
+        drainSeconds: config.drainSeconds,
+      });
+
+      const all = () =>
+        Promise.all([...running.values()].map((r) => r.promise));
+      if (running.size > 0) {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          all(),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, config.drainSeconds * 1000);
+          }),
+        ]);
+        clearTimeout(timer);
+      }
+      if (running.size > 0) {
+        logger.info("Drain time over; giving running jobs back", {
+          running: running.size,
+        });
+        shutdown.abort(new Error("The media worker is shutting down."));
+        killAllActiveChildren();
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          all(),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, 8_000);
+          }),
+        ]);
+        clearTimeout(timer);
+      }
+
+      clearInterval(heartbeat);
+      await fsp
+        .rm(scratchRoot, { recursive: true, force: true })
+        .catch(() => {});
+      await deleteWorker(db, id).catch((error: unknown) =>
+        logger.warn("Could not remove the worker row", { err: error }),
+      );
+      await db.destroy().catch(() => {});
+      logger.info("Media worker stopped");
+    })();
+    return stopping;
+  }
+
+  return { id, stop };
+}
