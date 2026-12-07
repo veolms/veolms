@@ -25,6 +25,7 @@ import type {
 import type { ApiError } from "../../lib/api-error";
 import { courseKeys } from "./courses.keys";
 import { coursesService } from "./courses.service";
+import { hasValidCourseCurriculum } from "../../courses/staticCurriculum";
 import { withOfflineFallback } from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
 import { readAccountCopy } from "../accountSessionCopies";
@@ -92,24 +93,36 @@ export function useCourseOverview(
     initialData?: CourseOverviewResponse;
   },
 ) {
+  const initialOverview = hasValidCourseCurriculum(options?.initialData)
+    ? options?.initialData
+    : undefined;
   return useQuery<CourseOverviewResponse, ApiError>({
     queryKey: idOrSlug
       ? courseKeys.overview(idOrSlug)
       : ["courses", "overview", null],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const overview = await withOfflineFallback(
         () => coursesService.getOverview(idOrSlug!),
         (offline) => offline.courseOverview(idOrSlug!),
-      ),
+      );
+      if (!hasValidCourseCurriculum(overview)) {
+        throw {
+          status: 502,
+          code: "INVALID_COURSE_OVERVIEW",
+          message: "Course details could not be loaded.",
+        } satisfies ApiError;
+      }
+      return overview;
+    },
     enabled: Boolean(idOrSlug && (options?.enabled ?? true)),
     // Offline, the course of a downloaded lesson comes from the download.
     networkMode: "offlineFirst",
-    initialData: options?.initialData,
+    initialData: initialOverview,
     // Seeded data is the course as it was when the page was prerendered.
     // Dating it at zero has it checked against the API once after load, so
     // a price, curriculum or publish change since that build shows up —
     // the same rule the guest home page follows.
-    initialDataUpdatedAt: options?.initialData ? 0 : undefined,
+    initialDataUpdatedAt: initialOverview ? 0 : undefined,
     staleTime: 60 * 1000,
     retry: false,
   });
@@ -163,7 +176,17 @@ export function useCoursePublicCurriculum(
     queryKey: idOrSlug
       ? courseKeys.publicCurriculum(idOrSlug)
       : ["courses", "overview", null, "public-curriculum"],
-    queryFn: () => coursesService.getPublicCurriculum(idOrSlug!),
+    queryFn: async () => {
+      const curriculum = await coursesService.getPublicCurriculum(idOrSlug!);
+      if (!hasValidCourseCurriculum(curriculum)) {
+        throw {
+          status: 502,
+          code: "INVALID_COURSE_CURRICULUM",
+          message: "Course curriculum could not be loaded.",
+        } satisfies ApiError;
+      }
+      return curriculum;
+    },
     enabled: Boolean(idOrSlug && (options?.enabled ?? true)),
     staleTime: 60 * 1000,
     retry: false,
@@ -445,7 +468,10 @@ export function useCourseValidation(
 export function useCategories(options?: { enabled?: boolean }) {
   return useQuery<Category[], ApiError>({
     queryKey: courseKeys.categories(),
-    queryFn: () => coursesService.listCategories(),
+    queryFn: async () => {
+      const categories = await coursesService.listCategories();
+      return Array.isArray(categories) ? categories : [];
+    },
     // On by default like every other query here: the default used to be
     // off, and the course editor (the only caller) never turned it on, so
     // its category list stayed empty.

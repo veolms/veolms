@@ -46,9 +46,11 @@ export function useThreadStaffActions({
   const { id, courseId } = thread;
   const canMark = canModerate && Boolean(id && courseId) && thread.isPublic;
   const isPinned = Boolean(thread.pinnedAt);
-  const onHomePage = Boolean(id && homeList.data?.pinnedThreadIds.includes(id));
+  const onHomePage = Boolean(
+    id && homeList.data?.pinnedThreadIds?.includes(id),
+  );
   const hiddenOnHome = Boolean(
-    id && homeList.data?.hiddenThreadIds.includes(id),
+    id && homeList.data?.hiddenThreadIds?.includes(id),
   );
 
   const mark = (action: "pin" | "unpin" | "heart" | "unheart") => {
