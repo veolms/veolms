@@ -71,7 +71,7 @@ export function MessageSearchPanel({
       <DrawerHeader title="Search messages" onClose={onClose} />
       <label className="mx-3 my-2 flex h-10 shrink-0 items-center gap-3 rounded-full bg-(--chat-input) px-4 focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-(--accent)">
         <MagnifyingGlass
-          size={17}
+          size={18}
           className="shrink-0 text-(--muted)"
           aria-hidden="true"
         />
@@ -98,7 +98,7 @@ export function MessageSearchPanel({
             aria-label="Clear search"
             className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         ) : null}
       </label>

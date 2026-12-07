@@ -116,8 +116,11 @@ export const assistantInfoResponseSchema = z.object({
     .object({
       userId: z.uuid(),
       name: z.string(),
+      avatarUrl: z.string().nullable().optional(),
     })
     .nullable(),
+  /** Whether the signed-in person may change the assistant's profile image. */
+  canEditAvatar: z.boolean().optional(),
   /** The person's chat with the assistant, once opened. */
   roomId: z.uuid().nullable(),
   /** The agent checked in within the last 2 minutes. */
@@ -127,6 +130,13 @@ export const assistantInfoResponseSchema = z.object({
   problem: z.string().nullable(),
 });
 export type AssistantInfoResponse = z.infer<typeof assistantInfoResponseSchema>;
+
+export const assistantAvatarResponseSchema = z.object({
+  avatarUrl: z.string().nullable(),
+});
+export type AssistantAvatarResponse = z.infer<
+  typeof assistantAvatarResponseSchema
+>;
 
 export const assistantConversationResponseSchema = z.object({
   roomId: z.uuid(),

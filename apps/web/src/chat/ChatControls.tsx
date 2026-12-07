@@ -1,10 +1,26 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import { IconContext } from "@phosphor-icons/react/dist/lib/context";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { ReactNode } from "react";
 
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 
 import { cn } from "../lib/utils";
+
+const CHAT_ICON_CONTEXT = { weight: "light" } as const;
+
+/**
+ * Default weight for chat icons ("light"): matches WhatsApp's clean outline
+ * chrome across toolbars, headers, drawers and menus while keeping explicit
+ * `weight="fill"` glyphs solid.
+ */
+export function ChatIconTheme({ children }: { children: ReactNode }) {
+  return (
+    <IconContext.Provider value={CHAT_ICON_CONTEXT}>
+      {children}
+    </IconContext.Provider>
+  );
+}
 
 /** A round 40 px icon button (WhatsApp's header and panel icons). */
 export const chatIconButton =
@@ -66,7 +82,7 @@ export function ListPanelHeader({
         onClick={onBack}
         aria-label="Back"
       >
-        <ArrowLeft size={21} />
+        <ArrowLeft size={24} />
       </button>
       <h2 className="m-0 min-w-0 flex-1 truncate text-[1.15rem] font-semibold text-(--text)">
         {title}
@@ -92,7 +108,7 @@ export function DrawerHeader({
         onClick={onClose}
         aria-label="Close"
       >
-        <X size={20} />
+        <X size={24} />
       </button>
       <h2 className="m-0 text-[1.05rem] font-semibold text-(--text)">
         {title}

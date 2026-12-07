@@ -14,6 +14,11 @@ interface QuizWrittenAnswerProps {
   value: string;
   /** The question's own limits, or the legacy ones when it has none. */
   answerLimits: QuizAnswerLimits;
+  /**
+   * AI scores the answer: under the minimum it can still be handed in, and
+   * the meter says writing more earns more instead of counting down.
+   */
+  minIsGuide?: boolean;
   disabled?: boolean;
   onChange: (value: string) => void;
 }
@@ -41,7 +46,17 @@ const METER_TONE_CLASS: Record<MeterTone, string> = {
 function describeLength(
   count: number,
   { minLength, maxLength }: QuizAnswerLimits,
+  minIsGuide: boolean,
 ): { text: string; tone: MeterTone } {
+  if (minIsGuide && count < minLength) {
+    return {
+      text:
+        count === 0
+          ? "Write your answer"
+          : "Explain in your own words for full marks",
+      tone: "neutral",
+    };
+  }
   if (count < minLength) {
     const short = minLength - count;
     return {
@@ -85,6 +100,7 @@ export function QuizWrittenAnswer({
   labelledBy,
   value,
   answerLimits,
+  minIsGuide = false,
   disabled = false,
   onChange,
 }: QuizWrittenAnswerProps) {
@@ -101,7 +117,7 @@ export function QuizWrittenAnswer({
   const meterId = `question-meter-${questionId}`;
   // Counted as the server counts: an emoji or a Hindi syllable is one.
   const count = countAnswerCharacters(value);
-  const meter = describeLength(count, answerLimits);
+  const meter = describeLength(count, answerLimits, minIsGuide);
   // Said here, next to the answer and in plain words, as it is typed. The
   // server makes the same check and would refuse the save with the same
   // sentence; the learner should not have to find that out from a failed

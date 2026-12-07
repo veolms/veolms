@@ -27,6 +27,7 @@ import {
   useUpdateMyChatState,
 } from "../services/chat";
 import { ShortcutsDialog } from "./ChatExtras";
+import { ChatIconTheme } from "./ChatControls";
 import { ChatHome } from "./ChatHome";
 import { ChatList, type ListPanel } from "./ChatList";
 import { ChatSettingsPanel } from "./ChatSettingsPanel";
@@ -400,150 +401,152 @@ export function ChatPage() {
     );
 
   return (
-    <div
-      ref={areaRef}
-      className={cn(
-        CHAT_THEME,
-        "@container/chat relative flex overflow-hidden bg-(--chat-panel) text-(--text)",
-        // Fills the shell's main area (its padding is off, see chat.css).
-        "min-[641px]:absolute min-[641px]:inset-0",
-        // Phones: a fixed screen down to the bottom bar (58 px + the safe
-        // area), so nothing scrolls behind it, as in WhatsApp.
-        "max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:top-0 max-[640px]:bottom-[calc(58px+var(--app-viewport-safe-area-max-bottom,0px))]",
-        // An open chat covers the bar too (the bar is z-140): this screen is
-        // a stacking context of its own, so its full-screen chat and drawers
-        // only rise above the bar when the screen does.
-        roomId && "max-[640px]:z-150",
-      )}
-      // On a phone this screen stops at the bottom menu's top edge (or an
-      // open chat covers it), so its scrolling must not hide the menu: that
-      // left an empty band under the list once a chat was closed.
-      {...{ [MOBILE_NAV_KEEP_ATTRIBUTE]: "" }}
-      // Settings › Chats: wallpaper, its pattern and the text size.
-      data-chat-pattern={prefs.pattern}
-      style={
-        {
-          "--chat-list-w": `${listWidth}px`,
-          "--chat-wall": CHAT_WALLPAPERS[prefs.wallpaper].value,
-          "--chat-text": CHAT_TEXT_SIZES[prefs.textSize].size,
-        } as React.CSSProperties
-      }
-    >
+    <ChatIconTheme>
       <div
+        ref={areaRef}
         className={cn(
-          "relative h-full w-full shrink-0 flex-col border-solid border-(--chat-line) bg-(--chat-panel) @[720px]/chat:flex @[720px]/chat:w-(--chat-list-w) @[720px]/chat:border-r",
-          roomId ? "hidden" : "flex",
+          CHAT_THEME,
+          "@container/chat relative flex overflow-hidden bg-(--chat-panel) text-(--text)",
+          // Fills the shell's main area (its padding is off, see chat.css).
+          "min-[641px]:absolute min-[641px]:inset-0",
+          // Phones: a fixed screen down to the bottom bar (58 px + the safe
+          // area), so nothing scrolls behind it, as in WhatsApp.
+          "max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:top-0 max-[640px]:bottom-[calc(58px+var(--app-viewport-safe-area-max-bottom,0px))]",
+          // An open chat covers the bar too (the bar is z-140): this screen is
+          // a stacking context of its own, so its full-screen chat and drawers
+          // only rise above the bar when the screen does.
+          roomId && "max-[640px]:z-150",
         )}
+        // On a phone this screen stops at the bottom menu's top edge (or an
+        // open chat covers it), so its scrolling must not hide the menu: that
+        // left an empty band under the list once a chat was closed.
+        {...{ [MOBILE_NAV_KEEP_ATTRIBUTE]: "" }}
+        // Settings › Chats: wallpaper, its pattern and the text size.
+        data-chat-pattern={prefs.pattern}
+        style={
+          {
+            "--chat-list-w": `${listWidth}px`,
+            "--chat-wall": CHAT_WALLPAPERS[prefs.wallpaper].value,
+            "--chat-text": CHAT_TEXT_SIZES[prefs.textSize].size,
+          } as React.CSSProperties
+        }
       >
-        {listPanel}
-        <div
-          {...handleProps}
-          title="Drag to resize · double-click to reset"
-          className="absolute inset-y-0 -right-1.5 z-20 hidden w-3 cursor-col-resize touch-none outline-none @[720px]/chat:block [&:focus-visible>span]:bg-(--accent) [&:hover>span]:bg-(--accent)"
-        >
-          <span
-            aria-hidden="true"
-            className="absolute inset-y-0 left-1.25 w-0.5 bg-transparent transition-colors"
-          />
-        </div>
-      </div>
-
-      <div
-        className={cn(
-          "min-w-0 flex-1",
-          roomId ? "flex" : "hidden @[720px]/chat:flex",
-          // Phones: the open chat covers the screen, as in WhatsApp's app.
-          roomId && "max-[640px]:fixed max-[640px]:inset-0 max-[640px]:z-200",
-        )}
-      >
-        {roomId && current ? (
-          <Conversation
-            key={current.id}
-            room={current}
-            viewerId={viewerId}
-            onBack={backToList}
-            onOpenInfo={() => setDrawer({ kind: "info" })}
-            onOpenMessageInfo={(message) =>
-              setDrawer({ kind: "message", message })
-            }
-            onOpenSearch={() => setDrawer({ kind: "search" })}
-            jumpRequest={jump?.roomId === current.id ? jump : null}
-            mediaRequest={mediaRequest}
-            onOpenChat={(id) => open(id)}
-            onToast={setToast}
-            focusComposerToken={focusComposer}
-          />
-        ) : roomId && room.isError ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-(--chat-bg) p-8 text-center text-(--muted)">
-            <p className="m-0">{getApiError(room.error).message}</p>
-            <button
-              type="button"
-              onClick={() => open(null)}
-              className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
-            >
-              Back to chats
-            </button>
-          </div>
-        ) : roomId ? (
-          <div className="relative flex flex-1 flex-col bg-(--chat-bg)">
-            <div className="h-16 border-b border-solid border-(--chat-line) bg-(--chat-panel)" />
-            <ChatThreadSkeleton />
-          </div>
-        ) : (
-          <ChatHome
-            isStaff={isStaff}
-            onNewChat={() => setPanel("new")}
-            onStarred={() => setPanel("starred")}
-            onSettings={() => setPanel("settings")}
-            onCourseGroups={() => setPanel("groups")}
-          />
-        )}
-      </div>
-
-      {roomId && current && drawer ? (
         <div
           className={cn(
-            "absolute inset-y-0 right-0 z-30 flex w-full border-l border-solid border-(--chat-line) shadow-[-8px_0_24px_rgb(0_0_0/0.18)]",
-            "@[720px]/chat:w-95 @[1180px]/chat:static @[1180px]/chat:w-[clamp(340px,30%,440px)] @[1180px]/chat:shrink-0 @[1180px]/chat:shadow-none",
-            "max-[640px]:fixed max-[640px]:z-210",
+            "relative h-full w-full shrink-0 flex-col border-solid border-(--chat-line) bg-(--chat-panel) @[720px]/chat:flex @[720px]/chat:w-(--chat-list-w) @[720px]/chat:border-r",
+            roomId ? "hidden" : "flex",
           )}
         >
-          {drawer.kind === "info" ? (
-            <RoomInfoPanel
+          {listPanel}
+          <div
+            {...handleProps}
+            title="Drag to resize · double-click to reset"
+            className="absolute inset-y-0 -right-1.5 z-20 hidden w-3 cursor-col-resize touch-none outline-none @[720px]/chat:block [&:focus-visible>span]:bg-(--accent) [&:hover>span]:bg-(--accent)"
+          >
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-0 left-1.25 w-0.5 bg-transparent transition-colors"
+            />
+          </div>
+        </div>
+
+        <div
+          className={cn(
+            "min-w-0 flex-1",
+            roomId ? "flex" : "hidden @[720px]/chat:flex",
+            // Phones: the open chat covers the screen, as in WhatsApp's app.
+            roomId && "max-[640px]:fixed max-[640px]:inset-0 max-[640px]:z-200",
+          )}
+        >
+          {roomId && current ? (
+            <Conversation
+              key={current.id}
               room={current}
               viewerId={viewerId}
-              onClose={() => setDrawer(null)}
+              onBack={backToList}
+              onOpenInfo={() => setDrawer({ kind: "info" })}
+              onOpenMessageInfo={(message) =>
+                setDrawer({ kind: "message", message })
+              }
+              onOpenSearch={() => setDrawer({ kind: "search" })}
+              jumpRequest={jump?.roomId === current.id ? jump : null}
+              mediaRequest={mediaRequest}
               onOpenChat={(id) => open(id)}
               onToast={setToast}
-              onJumpTo={jumpTo}
-              onOpenMedia={(url) =>
-                setMediaRequest((current) => ({
-                  url,
-                  token: (current?.token ?? 0) + 1,
-                }))
-              }
+              focusComposerToken={focusComposer}
             />
-          ) : drawer.kind === "search" ? (
-            <MessageSearchPanel
-              roomId={current.id}
-              onClose={() => setDrawer(null)}
-              onJumpTo={jumpTo}
-            />
+          ) : roomId && room.isError ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-(--chat-bg) p-8 text-center text-(--muted)">
+              <p className="m-0">{getApiError(room.error).message}</p>
+              <button
+                type="button"
+                onClick={() => open(null)}
+                className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
+              >
+                Back to chats
+              </button>
+            </div>
+          ) : roomId ? (
+            <div className="relative flex flex-1 flex-col bg-(--chat-bg)">
+              <div className="h-16 border-b border-solid border-(--chat-line) bg-(--chat-panel)" />
+              <ChatThreadSkeleton />
+            </div>
           ) : (
-            <MessageInfoPanel
-              roomId={current.id}
-              message={drawer.message}
-              isDirect={current.kind === "direct"}
-              onClose={() => setDrawer(null)}
+            <ChatHome
+              isStaff={isStaff}
+              onNewChat={() => setPanel("new")}
+              onStarred={() => setPanel("starred")}
+              onSettings={() => setPanel("settings")}
+              onCourseGroups={() => setPanel("groups")}
             />
           )}
         </div>
-      ) : null}
 
-      {shortcutsOpen ? (
-        <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />
-      ) : null}
-      <ToastNotification message={toast} onDismiss={() => setToast(null)} />
-    </div>
+        {roomId && current && drawer ? (
+          <div
+            className={cn(
+              "absolute inset-y-0 right-0 z-30 flex w-full border-l border-solid border-(--chat-line) shadow-[-8px_0_24px_rgb(0_0_0/0.18)]",
+              "@[720px]/chat:w-95 @[1180px]/chat:static @[1180px]/chat:w-[clamp(340px,30%,440px)] @[1180px]/chat:shrink-0 @[1180px]/chat:shadow-none",
+              "max-[640px]:fixed max-[640px]:z-210",
+            )}
+          >
+            {drawer.kind === "info" ? (
+              <RoomInfoPanel
+                room={current}
+                viewerId={viewerId}
+                onClose={() => setDrawer(null)}
+                onOpenChat={(id) => open(id)}
+                onToast={setToast}
+                onJumpTo={jumpTo}
+                onOpenMedia={(url) =>
+                  setMediaRequest((current) => ({
+                    url,
+                    token: (current?.token ?? 0) + 1,
+                  }))
+                }
+              />
+            ) : drawer.kind === "search" ? (
+              <MessageSearchPanel
+                roomId={current.id}
+                onClose={() => setDrawer(null)}
+                onJumpTo={jumpTo}
+              />
+            ) : (
+              <MessageInfoPanel
+                roomId={current.id}
+                message={drawer.message}
+                isDirect={current.kind === "direct"}
+                onClose={() => setDrawer(null)}
+              />
+            )}
+          </div>
+        ) : null}
+
+        {shortcutsOpen ? (
+          <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />
+        ) : null}
+        <ToastNotification message={toast} onDismiss={() => setToast(null)} />
+      </div>
+    </ChatIconTheme>
   );
 }

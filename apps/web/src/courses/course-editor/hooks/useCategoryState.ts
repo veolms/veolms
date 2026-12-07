@@ -125,9 +125,12 @@ export function useCategoryState({
   ]);
 
   const {
-    data: serverCategories = EMPTY_CATEGORIES,
+    data: rawServerCategories = EMPTY_CATEGORIES,
     isLoading: isLoadingCategories,
   } = useCategories();
+  const serverCategories = Array.isArray(rawServerCategories)
+    ? rawServerCategories
+    : EMPTY_CATEGORIES;
   return {
     isAddCategoryModalOpen,
     setIsAddCategoryModalOpen,

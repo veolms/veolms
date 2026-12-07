@@ -12,10 +12,13 @@ export function LessonAudioArtwork({
   lessonTitle,
   courseTitle,
   src,
+  pictureSrc,
   analysable = false,
 }: {
   lessonTitle: string;
   courseTitle?: string;
+  /** The lesson's own picture, in place of the headphones. */
+  pictureSrc?: string;
   /** The file playing: which of the player's media elements to listen to. */
   src: string;
   /** Storage lets the file be read across origins: the sound is analysed. */
@@ -37,7 +40,18 @@ export function LessonAudioArtwork({
             <span className="absolute -inset-3 rounded-[30%] bg-(--accent) opacity-15 blur-xl" />
           ) : null}
           <div className="relative flex size-full items-center justify-center rounded-[28%] border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[radial-gradient(ellipse_at_top,color-mix(in_srgb,var(--accent)_45%,#0c122c)_0%,#0b0e1f_100%)] shadow-[0_10px_30px_rgba(0,0,0,0.55)]">
-            <Headphones weight="fill" className="size-[45%] text-(--accent)" />
+            {pictureSrc ? (
+              <img
+                src={pictureSrc}
+                alt=""
+                className="size-full rounded-[28%] object-cover"
+              />
+            ) : (
+              <Headphones
+                weight="fill"
+                className="size-[45%] text-(--accent)"
+              />
+            )}
           </div>
         </div>
         <LessonAudioWaveform

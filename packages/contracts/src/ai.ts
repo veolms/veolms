@@ -20,6 +20,7 @@ export const aiProviderSchema = z.enum([
   "openai",
   "gemini",
   "xai",
+  "typesafe",
 ]);
 export type AiProvider = z.infer<typeof aiProviderSchema>;
 
@@ -56,6 +57,14 @@ export const AI_PROVIDERS = [
     company: "xAI",
     keyPlaceholder: "xai-…",
     keyHelp: "console.x.ai → API keys",
+    hasWorkspace: false,
+  },
+  {
+    id: "typesafe",
+    label: "Jev",
+    company: "TypeSafe",
+    keyPlaceholder: "ts-…",
+    keyHelp: "console.typesafe.ai → API keys",
     hasWorkspace: false,
   },
 ] as const satisfies readonly {
@@ -118,7 +127,16 @@ export interface AiModelInfo {
   cacheReadUsdPerMillion: number;
   /** The model takes an effort / thinking setting. */
   effort: boolean;
+  /**
+   * "score": the model only scores text against levels and writes none
+   * (Jev). It can sit only in the Written answers slot. Missing: "text".
+   */
+  kind?: AiModelKind;
 }
+
+/** What a model can do: write text (JSON), or only score (Jev). */
+export const aiModelKindSchema = z.enum(["text", "score"]);
+export type AiModelKind = z.infer<typeof aiModelKindSchema>;
 
 /**
  * Models offered without setup, with the list price used for estimates.
@@ -258,6 +276,28 @@ export const AI_MODELS = [
     cacheReadUsdPerMillion: 0.2,
     effort: false,
   },
+  {
+    id: "jev-1.14.0",
+    provider: "typesafe",
+    label: "Jev 1.14",
+    note: "Scores written quiz answers, with a confidence. Writes no text; output is free.",
+    inputUsdPerMillion: 0.042,
+    outputUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0,
+    effort: false,
+    kind: "score",
+  },
+  {
+    id: "jev-1.13.0",
+    provider: "typesafe",
+    label: "Jev 1.13",
+    note: "The previous Jev. Scores only.",
+    inputUsdPerMillion: 0.042,
+    outputUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0,
+    effort: false,
+    kind: "score",
+  },
 ] as const satisfies readonly AiModelInfo[];
 
 export const DEFAULT_AI_MODEL = "claude-opus-5-5";
@@ -267,6 +307,12 @@ export const DEFAULT_AI_TIER_MODELS: Record<AiTier, string> = {
   balanced: "claude-sonnet-5-5",
   best: "claude-opus-5-5",
 };
+/**
+ * The model that scores learners' written quiz answers (Platform → AI,
+ * "Written answers"), until an admin picks another. While its provider has
+ * no key, the Economy model scores instead.
+ */
+export const DEFAULT_GRADING_MODEL = "jev-1.14.0";
 
 /** A model an admin added (a newer model, or another price). */
 export const aiCustomModelRequestSchema = z.strictObject({
@@ -289,6 +335,7 @@ export const aiModelSchema = z.strictObject({
   outputUsdPerMillion: z.number(),
   cacheReadUsdPerMillion: z.number(),
   effort: z.boolean(),
+  kind: aiModelKindSchema,
   /** Added by an admin (can be removed). */
   custom: z.boolean(),
   /** Its provider has a key, so it can be used now. */
@@ -336,6 +383,7 @@ export const aiFeatureSchema = z.enum([
   "quiz.generate",
   "quiz.revise",
   "course.questions",
+  "quiz.grade",
 ]);
 
 export const aiSettingsSchema = z.strictObject({
@@ -350,6 +398,8 @@ export const aiSettingsSchema = z.strictObject({
     balanced: z.string(),
     best: z.string(),
   }),
+  /** The model that scores learners' written quiz answers. */
+  gradingModel: z.string(),
   /** Thinking effort for every call, or "auto" (each feature decides). */
   effort: aiEffortSettingSchema,
   /**
@@ -419,6 +469,8 @@ export const updateAiSettingsRequestSchema = z.strictObject({
       best: aiModelIdSchema.optional(),
     })
     .optional(),
+  /** The Written answers slot: a scoring model (Jev) or a text model. */
+  gradingModel: aiModelIdSchema.optional(),
   effort: aiEffortSettingSchema.optional(),
   /** Anthropic's key (as before). `null` removes it; leave out to keep it. */
   apiKey: z.string().trim().min(20).max(400).nullable().optional(),

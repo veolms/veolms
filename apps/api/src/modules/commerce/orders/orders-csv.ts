@@ -25,7 +25,19 @@ export const ORDERS_CSV_HEADER = [
   "Transaction ID",
   "Paid at (UTC)",
   "Failure reason",
+  "Country",
 ];
+
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+
+function csvCountryLabel(code: string | null | undefined): string {
+  if (!code) return "";
+  try {
+    return regionNames.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
 
 const STATUS_LABELS: Record<AdminOrder["status"], string> = {
   pending: "Pending",
@@ -84,6 +96,7 @@ export function orderCsvRow(order: AdminOrder): string {
     payment?.gatewayPaymentId ?? "",
     isoOrEmpty(order.paidAt),
     payment?.failureReason ?? "",
+    csvCountryLabel(order.country),
   ]
     .map(csvCell)
     .join(",");

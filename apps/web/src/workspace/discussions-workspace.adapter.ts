@@ -1,4 +1,7 @@
-import type { WorkspaceDiscussionItem } from "@veolms/contracts";
+import type {
+  DiscussionReactionType,
+  WorkspaceDiscussionItem,
+} from "@veolms/contracts";
 import { formatTimeAgo } from "../lib/timeAgo";
 
 export type DiscussionWorkspaceStatus =
@@ -32,6 +35,8 @@ export interface DiscussionWorkspaceCard {
   isBookmarked?: boolean;
   isFollowing?: boolean;
   isLiked?: boolean;
+  userReaction?: DiscussionReactionType | null;
+  topReactions?: DiscussionReactionType[];
   /** When `activity` happened, for its exact-time tooltip. */
   activityAt: string;
   activity: string;
@@ -53,9 +58,9 @@ function formatRelativeTime(dateValue: string): string {
 }
 
 function getExcerpt(item: WorkspaceDiscussionItem): string {
-  const plainText = item.plainText.trim();
+  const plainText = (item.plainText ?? "").trim();
   if (plainText) return plainText;
-  return item.content.replace(/\s+/g, " ").trim();
+  return (item.content ?? "").replace(/\s+/g, " ").trim();
 }
 
 export function adaptDiscussionWorkspaceItem(
@@ -94,10 +99,10 @@ export function adaptDiscussionWorkspaceItem(
     id: item.id,
     title: item.title?.trim() || undefined,
     excerpt,
-    content: item.content,
+    content: item.content ?? "",
     plainText:
       isNote || isMention || isFollowing || isBookmark
-        ? item.plainText
+        ? (item.plainText ?? "")
         : excerpt,
     courseId: item.courseId,
     course: item.courseTitle?.trim() || "",
@@ -112,9 +117,9 @@ export function adaptDiscussionWorkspaceItem(
     parentThreadId: item.parentThreadId ?? null,
     parentThreadTitle: item.parentThreadTitle?.trim() || null,
     timestampSeconds: item.timestampSeconds ?? null,
-    author: item.author.displayName || item.author.username || "",
-    authorUsername: item.author.username?.trim() || "",
-    avatar: item.author.avatarUrl ?? "",
+    author: item.author?.displayName || item.author?.username || "",
+    authorUsername: item.author?.username?.trim() || "",
+    avatar: item.author?.avatarUrl ?? "",
     isOwn: item.isOwn === true,
     status,
     visibility: item.visibility,
@@ -123,6 +128,8 @@ export function adaptDiscussionWorkspaceItem(
     likes: item.likesCount,
     isBookmarked: item.isBookmarked,
     isLiked: item.isLiked,
+    userReaction: item.userReaction ?? (item.isLiked ? "like" : null),
+    topReactions: item.topReactions ?? (item.likesCount ? ["like"] : []),
     isFollowing: item.isFollowing,
     // When the post was written, as its lesson shows it; only Following
     // shows the last activity on what is followed.

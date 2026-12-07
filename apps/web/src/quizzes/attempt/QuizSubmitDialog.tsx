@@ -108,7 +108,9 @@ export function QuizSubmitDialog({
             <p className="mt-2 shrink-0 text-sm leading-relaxed text-(--text-secondary)">
               {mustChange
                 ? "An answer needs changing before you can submit."
-                : "These questions score 0 if you submit now."}
+                : incomplete.length === 1
+                  ? "This question scores 0 if you submit now."
+                  : "These questions score 0 if you submit now."}
             </p>
           </div>
         ) : (

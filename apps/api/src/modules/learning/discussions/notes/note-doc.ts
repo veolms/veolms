@@ -12,6 +12,7 @@ import {
   notePlainText,
 } from "@veolms/lesson-notes";
 import { httpError } from "../../../../lib/errors.ts";
+import { cleanNoteDocSvgs } from "../../../../lib/note-svg-clean.ts";
 
 /**
  * A learner's note document from the client, checked in the order a hostile
@@ -20,7 +21,16 @@ import { httpError } from "../../../../lib/errors.ts";
  */
 export function parseLearnerNoteDoc(input: unknown): LessonNoteDoc {
   const check = checkNoteDoc(input, LEARNING_NOTE_DOC_MAX_BYTES);
-  if (check.ok) return check.doc;
+  if (check.ok) {
+    // SVG pictures lose script, handlers and outside links before saving.
+    const doc = cleanNoteDocSvgs(check.doc);
+    if (doc) return doc;
+    throw httpError(
+      400,
+      "NOTES_INVALID",
+      "A picture in this note is not an SVG that can be read.",
+    );
+  }
   switch (check.problem) {
     case "too-deep":
       throw httpError(

@@ -110,7 +110,9 @@ type LessonRow = Pick<
   | "position"
   | "is_preview"
   | "is_published"
->;
+> &
+  // Optional: rows read before the column existed in a cache still present.
+  Partial<Pick<Selectable<Database["course_lessons"]>, "thumbnail_media_id">>;
 
 type ResourceRow = Pick<
   Selectable<Database["lesson_resources"]>,
@@ -196,6 +198,7 @@ export function presentCurriculum({
           : lesson.description,
       contentType: lesson.content_type,
       contentMediaId: lesson.content_media_id,
+      thumbnailMediaId: lesson.thumbnail_media_id ?? null,
       durationSeconds: getLessonDurationSeconds(lesson, mediaById),
       position: lesson.position,
       isPreview: lesson.is_preview,

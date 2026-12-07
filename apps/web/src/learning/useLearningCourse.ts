@@ -52,7 +52,7 @@ export function useLessonPageSeed(
   const pageData = useRouteLoaderData("root") as
     AcademyStaticPageData | null | undefined;
   const seed = pageData?.lessonPage;
-  return matchesCourse(seed?.curriculum.course, courseSlug) ? seed : undefined;
+  return matchesCourse(seed?.curriculum?.course, courseSlug) ? seed : undefined;
 }
 
 /**
@@ -85,13 +85,13 @@ export function useLearningCourse(
     AcademyStaticPageData | null | undefined;
   const seed = useLessonPageSeed(courseSlug);
   const coursePage = matchesCourse(
-    pageData?.courseCurriculum?.curriculum.course,
+    pageData?.courseCurriculum?.curriculum?.course,
     courseSlug,
   )
     ? pageData?.courseCurriculum
     : undefined;
   const knownVersion =
-    seed?.curriculum.version ?? coursePage?.curriculum.version ?? null;
+    seed?.curriculum?.version ?? coursePage?.curriculum?.version ?? null;
 
   // From this tab's copy while the server's answer is on its way: the
   // lesson page is drawn from that copy before its scripts run (see
@@ -110,8 +110,8 @@ export function useLearningCourse(
     !seed && coursePage?.complete ? coursePage.curriculum : undefined;
 
   const fileQuery = useStaticCurriculum(
-    seed?.curriculum.course.slug ??
-      coursePage?.curriculum.course.slug ??
+    seed?.curriculum?.course?.slug ??
+      coursePage?.curriculum?.course?.slug ??
       courseSlug,
     knownVersion,
     {

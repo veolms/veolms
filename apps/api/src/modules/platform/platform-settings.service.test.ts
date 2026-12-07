@@ -7,10 +7,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely, RawBuilder } from "kysely";
 
 import { config } from "../../config.ts";
-import {
-  createPlatformSettingsService,
-  PHONE_VERIFICATION_NEW_ACCOUNTS_FROM,
-} from "./platform-settings.service.ts";
+import { createPlatformSettingsService } from "./platform-settings.service.ts";
 
 /**
  * Stands in for the database the repository talks to: the single settings
@@ -165,17 +162,29 @@ await test("a save writes only what was set, so the phone rule keeps following t
 
 await test("invoice details are saved field by field, and a field that no longer reads falls back alone", async () => {
   const { database, writes } = fakeDatabase({
-    invoice: { companyName: "PROCODRR LABS LLP", gstin: "not a gstin" },
+    invoice: {
+      companyName: "PROCODRR LABS LLP",
+      gstin: "not a gstin",
+    },
   });
   const service = createPlatformSettingsService({ database });
 
   const before = await service.getInvoiceSettings();
   assert.equal(before.companyName, "PROCODRR LABS LLP");
   assert.equal(before.gstin, "", "an unreadable GSTIN is left off");
+  assert.equal(before.gstEnabled, false);
+  assert.equal(before.gstRatePercent, 18);
   assert.equal(before.numberPrefix, "INV");
 
   const saved = await service.updateSettings(
-    { invoice: { numberPrefix: "2e50", showLogo: false } },
+    {
+      invoice: {
+        numberPrefix: "2e50",
+        showLogo: false,
+        gstEnabled: true,
+        gstRatePercent: 12,
+      },
+    },
     null,
   );
   assert.deepEqual(writes, [
@@ -185,11 +194,21 @@ await test("invoice details are saved field by field, and a field that no longer
         gstin: "not a gstin",
         numberPrefix: "2e50",
         showLogo: false,
+        gstEnabled: true,
+        gstRatePercent: 12,
       },
     },
   ]);
   assert.equal(saved.settings.invoice.numberPrefix, "2e50");
   assert.equal(saved.settings.invoice.showLogo, false);
+  assert.equal(saved.settings.invoice.gstEnabled, true);
+  assert.equal(saved.settings.invoice.gstRatePercent, 12);
+
+  // Older settings with a valid GSTIN infer GST enabled unless toggled off.
+  const legacyWithGstin = createPlatformSettingsService({
+    database: fakeDatabase({ invoice: { gstin: "29ABCDE1234F1Z5" } }).database,
+  });
+  assert.equal((await legacyWithGstin.getInvoiceSettings()).gstEnabled, true);
 });
 
 await test("visitors are not sent the invoice details", async () => {
@@ -199,8 +218,10 @@ await test("visitors are not sent the invoice details", async () => {
   const service = createPlatformSettingsService({ database });
 
   const publicSettings = await service.getPublicSettings();
+  // phoneCodes (how codes are sent) is public by design; invoice is not.
   assert.deepEqual(Object.keys(publicSettings).sort(), [
     "appearance",
+    "phoneCodes",
     "security",
   ]);
 });
@@ -242,55 +263,36 @@ await test("only a change to a security setting drops the cached sign-in answers
   assert.equal(dropped, 1);
 });
 
-/** The settings row, and one account opened at `createdAt` (if any). */
-function fakeDatabaseWithAccount(
-  requireVerifiedPhoneForEnrollment: boolean,
-  createdAt: Date | null,
-) {
+/** The settings row, with the academy's phone rule on or off. */
+function fakeDatabaseWithPhoneRule(requireVerifiedPhoneForEnrollment: boolean) {
   clearAllCaches();
   const settings = { security: { requireVerifiedPhoneForEnrollment } };
   return {
-    selectFrom: (table: string) => ({
+    selectFrom: () => ({
       select: () => ({
         where: () => ({
-          executeTakeFirst: async () =>
-            table === "users"
-              ? createdAt
-                ? { created_at: createdAt }
-                : undefined
-              : { settings, updated_at: new Date("2026-10-01T00:00:00Z") },
+          executeTakeFirst: async () => ({
+            settings,
+            updated_at: new Date("2026-10-01T00:00:00Z"),
+          }),
         }),
       }),
     }),
   } as unknown as Kysely<Database>;
 }
 
-await test("only accounts opened since the phone rule began are asked for a verified number", async () => {
-  const before = new Date(PHONE_VERIFICATION_NEW_ACCOUNTS_FROM.getTime() - 1);
-  const since = PHONE_VERIFICATION_NEW_ACCOUNTS_FROM;
-
-  const existing = createPlatformSettingsService({
-    database: fakeDatabaseWithAccount(true, before),
+await test("with the phone rule on, every account is asked for a verified number, old or new", async () => {
+  const service = createPlatformSettingsService({
+    database: fakeDatabaseWithPhoneRule(true),
   });
-  assert.equal(await existing.requiresVerifiedPhoneForEnrollment("u1"), false);
-
-  const fresh = createPlatformSettingsService({
-    database: fakeDatabaseWithAccount(true, since),
-  });
-  assert.equal(await fresh.requiresVerifiedPhoneForEnrollment("u1"), true);
-
-  // The academy-wide answer, with no learner, is the setting itself.
-  assert.equal(await existing.requiresVerifiedPhoneForEnrollment(), true);
+  assert.equal(await service.requiresVerifiedPhoneForEnrollment(), true);
 });
 
 await test("with the phone rule off, no account is asked", async () => {
   const service = createPlatformSettingsService({
-    database: fakeDatabaseWithAccount(
-      false,
-      new Date(PHONE_VERIFICATION_NEW_ACCOUNTS_FROM.getTime() + 1),
-    ),
+    database: fakeDatabaseWithPhoneRule(false),
   });
-  assert.equal(await service.requiresVerifiedPhoneForEnrollment("u1"), false);
+  assert.equal(await service.requiresVerifiedPhoneForEnrollment(), false);
 });
 
 await test("a student device limit: 3 until set, null for no limit, and a stray value falls back to 3", async () => {

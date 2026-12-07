@@ -2448,6 +2448,7 @@ export function LessonVideoPlayer({
               lessonTitle={lessonTitle}
               courseTitle={courseTitle}
               src={media.src}
+              pictureSrc={media.thumbnailSrc}
               analysable={audioAnalysable}
             />
           ) : null}

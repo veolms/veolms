@@ -66,7 +66,7 @@ export function FormatBar({
           onClick={() => onFormat(mark)}
           className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--text-secondary) transition-colors hover:bg-(--chat-hover) hover:text-(--text)"
         >
-          <Icon size={17} weight="bold" />
+          <Icon size={18} />
         </button>
       ))}
     </div>

@@ -20,6 +20,7 @@ import { maskIdentifier } from "../auth/authFlow";
 import { loginQuietLinkClasses } from "../auth/LoginCardParts";
 import type { AuthIdentifier } from "../auth/authFlow";
 import { OtpForm } from "../auth/OtpForm";
+import { usePhoneCodeWords } from "../auth/usePhoneCodeWords";
 import {
   authKeys,
   useRevokeAllOtherSessions,
@@ -52,6 +53,7 @@ function ActiveSessionsVerificationDialog({
   onClose: () => void;
   onVerified: (state: ActiveSessionsVerificationState) => void;
 }) {
+  const phoneWords = usePhoneCodeWords();
   const [channel, setChannel] = useState<"email" | "phone">(() =>
     hasUsableEmail ? "email" : "phone",
   );
@@ -190,13 +192,14 @@ function ActiveSessionsVerificationDialog({
         subtitle={
           sendCode.isPending ? (
             `Sending a verification code to your ${
-              channel === "email" ? "email address" : "phone number"
+              channel === "email" ? "email address" : phoneWords.number
             }.`
           ) : sendCode.isError ? (
             "We couldn't send a code. Please try again."
           ) : (
             <>
-              We sent a 6-digit code to{" "}
+              We sent a 6-digit code
+              {channel === "email" ? "" : phoneWords.onWhatsApp} to{" "}
               <span className="font-semibold text-(--text)">
                 {maskedDestination ?? maskIdentifier(identifier)}
               </span>

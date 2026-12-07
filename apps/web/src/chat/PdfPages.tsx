@@ -248,7 +248,7 @@ export function PdfPages({ attachment }: { attachment: ChatAttachment }) {
             disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]!}
             aria-label="Zoom in"
           >
-            <ZoomIn size={19} />
+            <ZoomIn size={20} />
           </button>
           <button
             type="button"
@@ -257,7 +257,7 @@ export function PdfPages({ attachment }: { attachment: ChatAttachment }) {
             disabled={zoom <= ZOOM_STEPS[0]}
             aria-label="Zoom out"
           >
-            <ZoomOut size={19} />
+            <ZoomOut size={20} />
           </button>
         </div>
       ) : null}

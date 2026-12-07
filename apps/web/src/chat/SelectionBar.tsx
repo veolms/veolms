@@ -62,7 +62,7 @@ export function SelectionBar({
         aria-label="Cancel selection"
         onClick={onCancel}
       >
-        <X size={20} />
+        <X size={24} />
       </button>
       <span className="min-w-0 flex-1 truncate pl-1 text-[0.98rem] font-medium text-(--text)">
         {/* WhatsApp: just the number on a phone, where the actions need
@@ -78,7 +78,7 @@ export function SelectionBar({
           title="Reply"
           onClick={single.onReply}
         >
-          <ArrowBendUpLeft size={20} />
+          <ArrowBendUpLeft size={24} />
         </button>
       ) : null}
       {single ? (
@@ -90,7 +90,7 @@ export function SelectionBar({
           title={single.starred ? "Unstar" : "Star"}
           onClick={single.onStar}
         >
-          <Star size={20} weight={single.starred ? "fill" : "regular"} />
+          <Star size={24} weight={single.starred ? "fill" : undefined} />
         </button>
       ) : null}
       <button
@@ -100,7 +100,7 @@ export function SelectionBar({
         title="Copy text"
         onClick={onCopy}
       >
-        <Copy size={20} />
+        <Copy size={24} />
       </button>
       <button
         type="button"
@@ -114,7 +114,7 @@ export function SelectionBar({
         disabled={tooMany}
         onClick={onForward}
       >
-        <ShareFat size={20} />
+        <ShareFat size={24} />
       </button>
       <button
         type="button"
@@ -123,7 +123,7 @@ export function SelectionBar({
         title="Delete"
         onClick={onDelete}
       >
-        <Trash size={20} />
+        <Trash size={24} />
       </button>
       {single?.more}
     </div>

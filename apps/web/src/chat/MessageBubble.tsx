@@ -243,7 +243,7 @@ export const MessageBubble = memo(function MessageBubble({
           : "bg-[radial-gradient(at_top_right,var(--chat-in)_55%,transparent_75%)]",
       )}
     >
-      <CaretDown size={14} weight="bold" />
+      <CaretDown size={16} />
     </span>
   );
   const ticks =
@@ -433,9 +433,9 @@ export const MessageBubble = memo(function MessageBubble({
           style={{ left: swipe.icon.left, top: swipe.icon.top }}
         >
           {swipe.icon.action === "reply" ? (
-            <ArrowBendUpLeft size={17} weight="bold" />
+            <ArrowBendUpLeft size={18} />
           ) : (
-            <Info size={17} weight="bold" />
+            <Info size={18} />
           )}
         </span>
       ) : null}

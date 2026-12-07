@@ -55,6 +55,9 @@ export interface AttachedMediaInfo {
   thumbnailUrl?: string | null;
 }
 
+const THUMBNAIL_BUTTON_CLASS =
+  "inline-flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3.5 text-[0.76rem] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50";
+
 function isVideoFile(file: File) {
   if (file.type.toLowerCase().startsWith("video/")) return true;
   return /\.(mp4|m4v|mov|webm|avi|mkv|mpeg|mpg)$/i.test(file.name);
@@ -83,6 +86,13 @@ export interface LessonMediaWorkspaceProps {
   onChangeVideoClick?: () => void;
   videoUploadSection?: ReactNode;
   onUploadThumbnail?: (file: File) => void | Promise<void>;
+  /** Removes the lesson's own picture; shown only while it has one. */
+  onRemoveThumbnail?: () => void | Promise<void>;
+  /** Whether `mediaInfo.thumbnailUrl` is the lesson's own picture. */
+  hasCustomThumbnail?: boolean;
+  /** A picture being uploaded or removed. */
+  isThumbnailBusy?: boolean;
+  thumbnailError?: string | null;
   playbackSuspended?: boolean;
   /** Detaches this type's file (it stays in the media library). */
   onRemoveMedia?: () => unknown;
@@ -125,6 +135,10 @@ export function LessonMediaWorkspace({
   onUploadFile,
   videoUploadSection,
   onUploadThumbnail,
+  onRemoveThumbnail,
+  hasCustomThumbnail = false,
+  isThumbnailBusy = false,
+  thumbnailError = null,
   playbackSuspended = false,
   onRemoveMedia,
   onInvalidFile,
@@ -388,11 +402,12 @@ export function LessonMediaWorkspace({
 
   const applyThumbnail = useCallback(
     (file: File) => {
-      if (disabled || !isImageFile(file)) return;
+      if (disabled || isThumbnailBusy || !onUploadThumbnail) return;
+      if (!isImageFile(file)) return;
       setThumbnailPreviewFile(file);
       void onUploadThumbnail?.(file);
     },
-    [disabled, onUploadThumbnail],
+    [disabled, isThumbnailBusy, onUploadThumbnail],
   );
 
   const handleFileDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -920,29 +935,57 @@ export function LessonMediaWorkspace({
 
                 <div className="min-w-0">
                   <p className="m-0 truncate text-[0.82rem] sm:text-[0.86rem] font-bold text-(--text)">
-                    {hasPersistedThumbnail
-                      ? "Current thumbnail"
-                      : "No thumbnail"}
+                    {isThumbnailBusy
+                      ? "Saving thumbnail…"
+                      : hasCustomThumbnail
+                        ? "Custom thumbnail"
+                        : hasPersistedThumbnail
+                          ? "Frame from the video"
+                          : "No thumbnail"}
                   </p>
-                  <p className="m-0 mt-0.5 truncate text-[0.70rem] sm:text-[0.74rem] text-(--muted)">
-                    Recommended size: 1280 × 720
-                  </p>
+                  {thumbnailError ? (
+                    <p
+                      role="alert"
+                      className="m-0 mt-0.5 text-[0.70rem] sm:text-[0.74rem] text-(--danger)"
+                    >
+                      {thumbnailError}
+                    </p>
+                  ) : (
+                    <p className="m-0 mt-0.5 truncate text-[0.70rem] sm:text-[0.74rem] text-(--muted)">
+                      Recommended size: 1280 × 720
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => thumbnailInputRef.current?.click()}
-                className="inline-flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3.5 text-[0.76rem] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer whitespace-nowrap"
-              >
-                <Image size={15} weight="bold" />
-                <span>
-                  {hasPersistedThumbnail || thumbnailPreviewFile
-                    ? "Change Thumbnail"
-                    : "Add Thumbnail"}
-                </span>
-              </button>
+              {onUploadThumbnail ? (
+                <div className="flex shrink-0 items-center gap-2">
+                  {hasCustomThumbnail && onRemoveThumbnail ? (
+                    <button
+                      type="button"
+                      disabled={disabled || isThumbnailBusy}
+                      onClick={() => void onRemoveThumbnail()}
+                      className={THUMBNAIL_BUTTON_CLASS}
+                    >
+                      <Trash size={15} weight="bold" />
+                      <span>Remove</span>
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={disabled || isThumbnailBusy}
+                    onClick={() => thumbnailInputRef.current?.click()}
+                    className={THUMBNAIL_BUTTON_CLASS}
+                  >
+                    <Image size={15} weight="bold" />
+                    <span>
+                      {hasCustomThumbnail || thumbnailPreviewFile
+                        ? "Change Thumbnail"
+                        : "Add Thumbnail"}
+                    </span>
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
         ) : (

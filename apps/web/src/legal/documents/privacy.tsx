@@ -8,7 +8,7 @@ export const privacyDocument: LegalDocument = {
     "Privacy Policy for the ProCodrr website, learning platform, and Android app, published by ProCodrr Labs LLP. Learn what we collect, why, how long we keep it, and how to delete your account.",
   heading: "Privacy Policy",
   effective:
-    "Effective date: October 18, 2026 · Last updated: October 18, 2026",
+    "Effective date: October 18, 2026 · Last updated: December 4, 2026",
   intro: (
     <>
       <p>
@@ -98,12 +98,17 @@ export const privacyDocument: LegalDocument = {
           </li>
           <li>
             <strong>Mobile number:</strong> before your first purchase or
-            enrolment we ask you to verify a mobile number with a code sent by
-            SMS. We use the country calling code of that number to determine
-            your country for pricing, tax, and invoicing. A verified number can
-            also receive a one-time code to sign you in; if your account has an
-            email address, an unverified number is never used to sign you in. We
-            do not collect your precise location.
+            enrolment we ask you to verify a mobile number with a one-time code
+            sent on WhatsApp, so the number must be able to receive WhatsApp
+            messages (where we cannot use WhatsApp, the code may be sent by SMS
+            instead). We keep a record of each code message we send: the number,
+            why it was sent, and whether it was delivered, read, or failed. The
+            code itself is never stored in that record. We use the country
+            calling code of that number to determine your country for pricing,
+            tax, and invoicing. A verified number can also receive a one-time
+            code to sign you in; if your account has an email address, an
+            unverified number is never used to sign you in. We do not collect
+            your precise location.
           </li>
           <li>
             <strong>Purchase details:</strong> the courses you order, the amount
@@ -353,8 +358,17 @@ export const privacyDocument: LegalDocument = {
                 </td>
               </tr>
               <tr>
+                <td>Meta Platforms (WhatsApp Business Platform)</td>
+                <td>Sending one-time codes on WhatsApp</td>
+                <td>
+                  Mobile number, the code, and the message’s delivery status
+                </td>
+              </tr>
+              <tr>
                 <td>MSG91, and Vonage or Twilio as backup</td>
-                <td>Sending one-time codes by SMS</td>
+                <td>
+                  Sending one-time codes by SMS, where WhatsApp is not used
+                </td>
                 <td>Mobile number and the code</td>
               </tr>
               <tr>
@@ -430,11 +444,12 @@ export const privacyDocument: LegalDocument = {
           Our main database and application servers are hosted in India.
           Encrypted database backups and course media are stored with Cloudflare
           in the Asia-Pacific region. Some of our providers, such as Google,
-          Cloudflare’s global network, and SMS carriers, may process information
-          in other countries, including the United States, where data protection
-          laws may differ from those in India. When that happens we rely on the
-          provider’s contractual commitments to protect your information to a
-          standard consistent with this policy.
+          Cloudflare’s global network, Meta (for WhatsApp messages), and SMS
+          carriers, may process information in other countries, including the
+          United States, where data protection laws may differ from those in
+          India. When that happens we rely on the provider’s contractual
+          commitments to protect your information to a standard consistent with
+          this policy.
         </p>
       </section>
       <section id="retention">
@@ -472,6 +487,16 @@ export const privacyDocument: LegalDocument = {
                 <td>
                   Codes expire within 10 minutes; counters are cleared within 24
                   hours
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Records of code messages sent on WhatsApp (number, purpose,
+                  delivery status; never the code)
+                </td>
+                <td>
+                  Delivery receipts from WhatsApp are deleted after 30 days; the
+                  record of each message is deleted after 1 year
                 </td>
               </tr>
               <tr>

@@ -179,7 +179,7 @@ export async function listCourseMediaAssetIds(
     .executeTakeFirst();
   const lessons = await database
     .selectFrom("course_lessons")
-    .select("content_media_id")
+    .select(["content_media_id", "thumbnail_media_id"])
     .where("course_id", "=", courseId)
     .execute();
   // Every kind's file of the lessons, not only the one learners are shown.
@@ -210,6 +210,7 @@ export async function listCourseMediaAssetIds(
     course?.trailer_media_id,
     course?.banner_media_id,
     ...lessons.map((lesson) => lesson.content_media_id),
+    ...lessons.map((lesson) => lesson.thumbnail_media_id),
     ...lessonContents.map((content) => content.media_id),
     ...resources.map((resource) => resource.media_asset_id),
   ]
@@ -245,9 +246,14 @@ export async function findMediaAssetIdsReferencedByOtherCourses(
     .execute();
   const lessonReferences = await database
     .selectFrom("course_lessons")
-    .select("content_media_id")
+    .select(["content_media_id", "thumbnail_media_id"])
     .where("course_id", "!=", excludedCourseId)
-    .where("content_media_id", "in", mediaIds)
+    .where((eb) =>
+      eb.or([
+        eb("content_media_id", "in", mediaIds),
+        eb("thumbnail_media_id", "in", mediaIds),
+      ]),
+    )
     .execute();
   const lessonContentReferences = await database
     .selectFrom("course_lesson_contents")
@@ -279,6 +285,7 @@ export async function findMediaAssetIdsReferencedByOtherCourses(
   }
   for (const row of lessonReferences) {
     if (row.content_media_id) referenced.add(row.content_media_id);
+    if (row.thumbnail_media_id) referenced.add(row.thumbnail_media_id);
   }
   for (const row of lessonContentReferences) {
     if (row.media_id) referenced.add(row.media_id);

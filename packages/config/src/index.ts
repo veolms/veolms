@@ -4,6 +4,26 @@ const booleanEnvironmentValueSchema = z
   .enum(["true", "false"])
   .transform((value) => value === "true");
 
+/** A comma-separated list of country calling codes, such as "+91,+1". */
+const countryCallingCodesSchema = z
+  .string()
+  .optional()
+  .transform((value, context) => {
+    const codes = (value ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (codes.some((code) => !/^\+[1-9]\d{0,3}$/u.test(code))) {
+      context.addIssue({
+        code: "custom",
+        message:
+          'Expected a comma-separated list of country calling codes such as "+91,+1".',
+      });
+      return z.NEVER;
+    }
+    return codes;
+  });
+
 const notificationRetryScheduleSchema = z
   .string()
   .default("60,300,1800,7200")
@@ -733,6 +753,12 @@ const serverConfigSchema = z.object({
       typeof value === "string" && value.trim() === "" ? undefined : value,
     z.string().trim().min(20).optional(),
   ),
+  /** TypeSafe's key for Jev, which scores written quiz answers. */
+  TYPESAFE_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
 
   // Chat assistants ("Claude" in chat; PRD "Claude Assistant in VeoLMS Chat")
   /**
@@ -785,24 +811,7 @@ const serverConfigSchema = z.object({
    * per message and some destinations are premium-rate, so set this to the
    * countries the academy actually serves.
    */
-  SMS_ALLOWED_COUNTRY_CODES: z
-    .string()
-    .optional()
-    .transform((value, context) => {
-      const codes = (value ?? "")
-        .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean);
-      if (codes.some((code) => !/^\+[1-9]\d{0,3}$/u.test(code))) {
-        context.addIssue({
-          code: "custom",
-          message:
-            'Expected a comma-separated list of country calling codes such as "+91,+1".',
-        });
-        return z.NEVER;
-      }
-      return codes;
-    }),
+  SMS_ALLOWED_COUNTRY_CODES: countryCallingCodesSchema,
   SMS_PROVIDER: z
     .enum(["auto", "msg91", "vonage", "twilio", "console"])
     .default("auto"),
@@ -816,6 +825,42 @@ const serverConfigSchema = z.object({
   SMS_BACKUP_SID: z.string().optional(),
   SMS_BACKUP_TOKEN: z.string().optional(),
   SMS_BACKUP_FROM: z.string().default("+1234567890"),
+
+  // WhatsApp (Meta Cloud API)
+  /**
+   * Sends phone verification codes on WhatsApp to numbers outside India,
+   * and to Indian numbers when SMS fails. Off: every code goes by SMS, as
+   * before. Without a number ID and token, WhatsApp runs in console mode
+   * (the message is logged, nothing is sent).
+   */
+  WHATSAPP_OTP_ENABLED: booleanEnvironmentValueSchema.default(false),
+  /**
+   * With WhatsApp on, also send Indian (+91) numbers their code on WhatsApp
+   * instead of SMS: every country gets WhatsApp. The SMS route (MSG91) stays
+   * in place for when this is switched off again.
+   */
+  WHATSAPP_OTP_FOR_ALL_COUNTRIES: booleanEnvironmentValueSchema.default(false),
+  /** Pinned Graph API version; Meta retires each about two years after release. */
+  WHATSAPP_GRAPH_VERSION: z
+    .string()
+    .regex(/^v\d+\.\d+$/u, 'Expected a version such as "v24.0".')
+    .default("v24.0"),
+  WHATSAPP_GRAPH_BASE_URL: z.url().default("https://graph.facebook.com"),
+  /** The sending number's ID in Meta (WhatsApp Manager > Phone numbers). */
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  /** The messaging account (WABA) ID, for template management. */
+  WHATSAPP_BUSINESS_ACCOUNT_ID: z.string().optional(),
+  /** System-user token (secret). */
+  WHATSAPP_ACCESS_TOKEN: z.string().optional(),
+  /** The Meta app's secret, to check webhook signatures (secret). */
+  WHATSAPP_APP_SECRET: z.string().optional(),
+  /** A random string we choose and also enter in the Meta app's webhook setup. */
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
+  /** The approved authentication template for verification codes. */
+  WHATSAPP_OTP_TEMPLATE_NAME: z.string().default("procodrr_verification_code"),
+  WHATSAPP_OTP_TEMPLATE_LANGUAGE: z.string().default("en"),
+  /** Countries never sent a WhatsApp code (paid per message). Unset: none. */
+  WHATSAPP_BLOCKED_COUNTRY_CODES: countryCallingCodesSchema,
 
   // Storage Configs
   STORAGE_ENDPOINT: z.string().optional(),

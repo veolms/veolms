@@ -1,5 +1,6 @@
 import type {
   LearnerOrder,
+  OrderCountryOptionsResponse,
   OrderCourseOptionsResponse,
   OrderItemSummary,
   OrderResponse,
@@ -21,6 +22,10 @@ import { createCache } from "@veolms/api-core";
 import { getAcademyId } from "../../auth/index.ts";
 import * as orderRepo from "./order.repository.ts";
 import * as adminRepo from "./admin-orders.repository.ts";
+import {
+  planAdminOrderPageFetch,
+  validatePagedOrderSliceOptions,
+} from "./admin-orders-pagination.ts";
 import { listOrderIdsWithPendingRefund } from "../refunds/refund.repository.ts";
 import {
   adminOrderConditions,
@@ -30,6 +35,7 @@ import {
 import {
   adminFiltersKey,
   getAdminStatsAdditions,
+  listOrderCountryOptions,
   listOrderCourseOptions,
   toAdminOrderFilters,
   type AdminOrderFilterQuery,
@@ -87,6 +93,8 @@ export interface OrderService {
   getAcademyScope(): Promise<OrderScope>;
   /** The courses the academy Orders screen filters by. */
   listCourseOptions(): Promise<OrderCourseOptionsResponse>;
+  /** The buyer countries represented in the academy's orders. */
+  listCountryOptions(): Promise<OrderCountryOptionsResponse>;
   /**
    * Every order matching the filters as CSV lines (header first), newest
    * first, at most ORDERS_CSV_MAX_ROWS of them.
@@ -292,17 +300,57 @@ export function createOrderService({
       }
     }
 
+    validatePagedOrderSliceOptions(scope, options);
+
     // Paged by number (the academy Orders screen): every filter, plus a total.
     if (options.page && scope.type === "academy") {
       const filters = toAdminOrderFilters(options);
-      const [rows, total] = await Promise.all([
-        adminRepo.listAdminOrdersPage(database, scope, filters, {
-          number: options.page,
-          size: limit,
+      const total = await adminRepo.countAdminOrders(database, scope, filters);
+      const plan = planAdminOrderPageFetch({
+        page: options.page,
+        pageSize: limit,
+        total,
+        windowHead: options.windowHead,
+        windowTail: options.windowTail,
+        sliceOffset: options.sliceOffset,
+        sliceLimit: options.sliceLimit,
+      });
+
+      if (plan.kind === "empty") {
+        return { orders: [], nextCursor: null, total };
+      }
+
+      if (plan.kind === "window") {
+        const [headRows, tailRows] = await Promise.all([
+          adminRepo.listAdminOrdersSlice(database, scope, filters, {
+            ...plan.head,
+            sortOrder,
+          }),
+          adminRepo.listAdminOrdersSlice(database, scope, filters, {
+            ...plan.tail,
+            sortOrder,
+          }),
+        ]);
+        const page = await toListPage(scope, [...headRows, ...tailRows], null);
+        return {
+          ...page,
+          total,
+          window: {
+            headCount: headRows.length,
+            tailCount: tailRows.length,
+          },
+        };
+      }
+
+      const rows = await adminRepo.listAdminOrdersSlice(
+        database,
+        scope,
+        filters,
+        {
+          ...plan,
           sortOrder,
-        }),
-        adminRepo.countAdminOrders(database, scope, filters),
-      ]);
+        },
+      );
       const page = await toListPage(scope, rows, null);
       return { ...page, total };
     }
@@ -326,6 +374,8 @@ export function createOrderService({
           courseMode: options.courseMode,
           couponIds: options.couponIds,
           couponMode: options.couponMode,
+          countries: options.countries,
+          countryMode: options.countryMode,
           kind: options.kind,
           ...(exclusiveStatuses
             ? { statuses: options.statuses, statusMode: "exclude" as const }
@@ -588,6 +638,7 @@ export function createOrderService({
 
   return {
     listCourseOptions: () => listOrderCourseOptions(database, courseCards),
+    listCountryOptions: () => listOrderCountryOptions(database),
     exportOrdersCsv,
     getOrderById,
     listOrders,

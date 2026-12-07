@@ -20,6 +20,7 @@ import {
 import type { Kysely } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
+import { cleanNoteDocSvgs } from "../../../lib/note-svg-clean.ts";
 import type { AppServices } from "../../../services/index.ts";
 import { createMediaService, inlineLinkOptions } from "../../media/index.ts";
 import type { CurriculumService } from "../curriculum/curriculum.service.ts";
@@ -66,7 +67,14 @@ function notesInvalid(message: string, issues?: ValidationIssue[]) {
  */
 export function parseNoteDoc(input: unknown): LessonNoteDoc {
   const check = checkNoteDoc(input, LESSON_NOTE_MAX_BYTES);
-  if (check.ok) return check.doc;
+  if (check.ok) {
+    // SVG pictures lose script, handlers and outside links before saving.
+    const doc = cleanNoteDocSvgs(check.doc);
+    if (doc) return doc;
+    throw notesInvalid(
+      "A picture in these notes is not an SVG that can be read.",
+    );
+  }
   switch (check.problem) {
     case "too-deep":
       throw notesInvalid(

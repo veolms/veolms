@@ -25,7 +25,8 @@ export function StatusTicks({
   if (seq <= 0) {
     return (
       <Clock
-        size={13}
+        size={14}
+        weight="regular"
         className={cn("shrink-0", className)}
         aria-label="Sending"
       />
@@ -34,8 +35,8 @@ export function StatusTicks({
   if (readSeq !== null && readSeq >= seq) {
     return (
       <Checks
-        size={16}
-        weight="bold"
+        size={17}
+        weight="regular"
         className={cn("shrink-0 text-(--chat-read)", className)}
         aria-label="Read"
       />
@@ -44,8 +45,8 @@ export function StatusTicks({
   if (deliveredSeq !== null && deliveredSeq >= seq) {
     return (
       <Checks
-        size={16}
-        weight="bold"
+        size={17}
+        weight="regular"
         className={cn("shrink-0", className)}
         aria-label="Delivered"
       />
@@ -53,8 +54,8 @@ export function StatusTicks({
   }
   return (
     <Check
-      size={14}
-      weight="bold"
+      size={15}
+      weight="regular"
       className={cn("shrink-0", className)}
       aria-label="Sent"
     />

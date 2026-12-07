@@ -89,6 +89,7 @@ function DropdownMenuContent({
   align = "end",
   alignOffset = 0,
   portalContainer,
+  keepMounted,
   side = "bottom",
   sideOffset = 6,
   ...props
@@ -98,6 +99,8 @@ function DropdownMenuContent({
     "align" | "alignOffset" | "side" | "sideOffset"
   > & {
     portalContainer?: MenuPrimitive.Portal.Props["container"];
+    /** Keeps the items in the page while the menu is closed (and hidden). */
+    keepMounted?: MenuPrimitive.Portal.Props["keepMounted"];
   }) {
   return (
     // While the menu is open Base UI lays a backdrop over the page (a sibling
@@ -108,6 +111,7 @@ function DropdownMenuContent({
     // menu.
     <MenuPrimitive.Portal
       container={portalContainer}
+      keepMounted={keepMounted}
       data-slot="dropdown-menu-portal"
       className="[&>[data-base-ui-inert]]:z-219"
     >

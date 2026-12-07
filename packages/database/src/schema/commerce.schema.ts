@@ -115,6 +115,12 @@ export interface OrderTable {
   user_id: string;
   status: OrderStatus;
   currency: string;
+  /**
+   * ISO 3166-1 alpha-2 country code from checkout (Cloudflare's country
+   * header), or backfilled from buyer session/phone/INR history; null when
+   * unknown.
+   */
+  country: Generated<string | null>;
   subtotal_amount: number;
   discount_amount: Generated<number>;
   tax_amount: Generated<number>;

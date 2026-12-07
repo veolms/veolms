@@ -1,6 +1,11 @@
 import { sql, type RawBuilder } from "kysely";
 import type { OrderStatus } from "@veolms/database";
-import type { OrderFilterMode, OrderKind, OrderScope } from "@veolms/contracts";
+import {
+  ORDER_COUNTRY_UNKNOWN,
+  type OrderFilterMode,
+  type OrderKind,
+  type OrderScope,
+} from "@veolms/contracts";
 import { escapeLikePattern } from "../../../lib/like-pattern.ts";
 import { fuzzyMatchesAny } from "../../../lib/fuzzy-search.ts";
 
@@ -16,6 +21,8 @@ export interface AdminOrderFilters {
   courseMode?: OrderFilterMode;
   couponIds?: readonly string[];
   couponMode?: OrderFilterMode;
+  countries?: readonly string[];
+  countryMode?: OrderFilterMode;
   kind?: OrderKind;
   from?: Date;
   to?: Date;
@@ -73,6 +80,35 @@ export function adminOrderConditions(
         ? sql<boolean>`(o.coupon_id is null or not (o.coupon_id = any(${[...couponIds]}::uuid[])))`
         : sql<boolean>`o.coupon_id = any(${[...couponIds]}::uuid[])`,
     );
+  }
+
+  const countries = filters.countries ?? [];
+  if (countries.length > 0) {
+    const hasUnknown = countries.includes(ORDER_COUNTRY_UNKNOWN);
+    const codes = countries.filter(
+      (country) => country !== ORDER_COUNTRY_UNKNOWN,
+    );
+    if (filters.countryMode === "exclude") {
+      if (codes.length > 0 && hasUnknown) {
+        conditions.push(
+          sql<boolean>`(o.country is not null and not (o.country = any(${codes}::text[])))`,
+        );
+      } else if (codes.length > 0) {
+        conditions.push(
+          sql<boolean>`(o.country is null or not (o.country = any(${codes}::text[])))`,
+        );
+      } else {
+        conditions.push(sql<boolean>`o.country is not null`);
+      }
+    } else if (codes.length > 0 && hasUnknown) {
+      conditions.push(
+        sql<boolean>`(o.country is null or o.country = any(${codes}::text[]))`,
+      );
+    } else if (codes.length > 0) {
+      conditions.push(sql<boolean>`o.country = any(${codes}::text[])`);
+    } else {
+      conditions.push(sql<boolean>`o.country is null`);
+    }
   }
 
   // A coupon taking the whole price off still leaves a paid order: what was

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BrainIcon as Brain } from "@phosphor-icons/react/Brain";
 import { BuildingsIcon as Buildings } from "@phosphor-icons/react/Buildings";
 import { CoinsIcon as Coins } from "@phosphor-icons/react/Coins";
+import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import { GaugeIcon as Gauge } from "@phosphor-icons/react/Gauge";
 import { KeyIcon as Key } from "@phosphor-icons/react/Key";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
@@ -121,7 +122,12 @@ export function PlatformAiTab({
   const models = settings.models;
   const model = models.find((entry) => entry.id === settings.model);
   const anyKey = settings.providers.some((provider) => provider.connected);
-  const options = modelOptions(models);
+  // Jev only scores: it is offered only for written quiz answers.
+  const options = modelOptions(models.filter((entry) => entry.kind === "text"));
+  const gradingOptions = modelOptions(models);
+  const gradingModel = models.find(
+    (entry) => entry.id === settings.gradingModel,
+  );
 
   const save = (payload: UpdateAiSettingsRequest, message: string) =>
     update.mutate(payload, {
@@ -149,9 +155,10 @@ export function PlatformAiTab({
         <div>
           <h2>AI</h2>
           <p>
-            AI that helps your team write course content: quizzes and coding
+            AI that helps your team write course content (quizzes and coding
             questions written from a lecture, checked by you before learners see
-            them. Connect one provider or several.
+            them) and scores learners&rsquo; written quiz answers. Connect one
+            provider or several.
           </p>
         </div>
       </header>
@@ -164,7 +171,9 @@ export function PlatformAiTab({
             <p>
               When on, the titles and text of a course are sent to the AI
               provider of the model in use when someone on your team asks AI to
-              write for it. Learners&rsquo; data is never sent.
+              write for it. When a learner submits a quiz, each written answer
+              is sent with its question to be scored. Learners&rsquo; names,
+              emails and other details are never sent.
             </p>
           </div>
         </header>
@@ -173,9 +182,11 @@ export function PlatformAiTab({
             icon={Power}
             label="Use AI"
             note={
-              anyKey
-                ? "Admins and instructors see the AI buttons in quizzes, Practice and the curriculum."
-                : "Add a provider's API key below first."
+              !anyKey
+                ? "Add a provider's API key below first."
+                : settings.enabled
+                  ? "Admins and instructors see the AI buttons in quizzes, Practice and the curriculum."
+                  : "Off. Turn this on to start using AI. Until then, written quiz answers are scored without AI."
             }
           >
             <SettingsToggle
@@ -212,6 +223,7 @@ export function PlatformAiTab({
             <ProviderRows
               key={provider.id}
               provider={provider}
+              aiEnabled={settings.enabled}
               setNotice={setNotice}
             />
           ))}
@@ -274,6 +286,32 @@ export function PlatformAiTab({
                 save(
                   { tierModels: { balanced: value } },
                   `Whole-course AI now uses ${models.find((entry) => entry.id === value)?.label ?? value}.`,
+                )
+              }
+            />
+          </SettingRow>
+          <SettingRow
+            className={ROW_CLASS}
+            icon={Exam}
+            label="Written quiz answers"
+            note={
+              gradingModel && !gradingModel.available
+                ? `${modelNote(gradingModel)} Until then the Economy model scores them.`
+                : gradingModel?.kind === "score"
+                  ? "Scores learners' written answers, with a confidence. Jev only scores; a chat model also writes a short reason."
+                  : "Scores learners' written answers and writes a short reason."
+            }
+          >
+            <ThemedSelect
+              triggerClassName={SETTINGS_SELECT_TRIGGER}
+              id="platform-ai-grading-model"
+              ariaLabel="Model for written quiz answers"
+              value={settings.gradingModel}
+              options={gradingOptions}
+              onValueChange={(value) =>
+                save(
+                  { gradingModel: value },
+                  `Written answers are now scored by ${models.find((entry) => entry.id === value)?.label ?? value}.`,
                 )
               }
             />
@@ -416,9 +454,12 @@ export function PlatformAiTab({
  */
 function ProviderRows({
   provider,
+  aiEnabled,
   setNotice,
 }: {
   provider: AiProviderStatus;
+  /** Off, a working key does nothing yet: the test result says so. */
+  aiEnabled: boolean;
   setNotice?: (message: string) => void;
 }) {
   const meta = AI_PROVIDERS.find((entry) => entry.id === provider.id)!;
@@ -445,7 +486,7 @@ function ProviderRows({
 
   const status = test.data
     ? test.data.ok
-      ? `Connected to ${test.data.model} in ${(test.data.ms / 1000).toFixed(1)} s.`
+      ? `Connected to ${test.data.model} in ${(test.data.ms / 1000).toFixed(1)} s.${aiEnabled ? "" : " AI is still off: turn on Use AI above."}`
       : test.data.message
     : provider.hasApiKey
       ? `Saved, ending in ${provider.apiKeyLast4 ?? "····"}. Paste a new one to replace it.`
@@ -581,8 +622,12 @@ function ProviderRows({
   );
 }
 
+// An added model writes text; Jev (TypeSafe) only scores, so it is not offered.
 const PROVIDER_OPTIONS: readonly ThemedSelectOption<AiProvider>[] =
-  AI_PROVIDERS.map((entry) => [entry.id, entry.label]);
+  AI_PROVIDERS.filter((entry) => entry.id !== "typesafe").map((entry) => [
+    entry.id,
+    entry.label,
+  ]);
 
 const EMPTY_MODEL = {
   provider: "gemini" as AiProvider,

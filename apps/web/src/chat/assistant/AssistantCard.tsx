@@ -48,7 +48,7 @@ export function AssistantCard({
   return (
     <section
       aria-label={`${KIND_LABELS[card.kind]}: ${card.title}`}
-      className="flex min-w-60 flex-col gap-2 py-0.5"
+      className="flex w-full min-w-[min(15rem,100%)] flex-col gap-2 py-0.5"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-(--accent-soft) px-2 py-0.5 text-[0.72rem] font-semibold text-(--accent-ink)">
@@ -71,7 +71,7 @@ export function AssistantCard({
           {stopping ? "Stopping…" : STATE_LABELS[card.state]}
         </span>
       </div>
-      <p className="m-0 text-[0.92rem] font-semibold text-(--text)">
+      <p className="m-0 min-w-0 break-words text-[0.92rem] font-semibold text-(--text)">
         {card.title}
       </p>
       {card.steps.length > 0 ? (
@@ -90,7 +90,7 @@ export function AssistantCard({
               )}
             >
               <StepIcon state={step.state} />
-              <span>{step.label}</span>
+              <span className="min-w-0 break-words">{step.label}</span>
               <span className="sr-only">, {STEP_STATE_NAMES[step.state]}</span>
             </li>
           ))}

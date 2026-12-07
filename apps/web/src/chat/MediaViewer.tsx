@@ -17,6 +17,7 @@ import { chatService } from "../services/chat";
 import { ChatVideoFrame } from "./ChatVideoFrame";
 import { cn } from "../lib/utils";
 import { ChatAvatar } from "./ChatAvatar";
+import { ChatIconTheme } from "./ChatControls";
 import { dayLabel, formatBytes, messageTime } from "./chatFormat";
 import { CHAT_THEME } from "./chatTheme";
 import { ChatImage } from "./ChatImage";
@@ -159,158 +160,163 @@ export function MediaViewer({
   const caption = item.message?.body.trim() ? item.message.body : null;
 
   return createPortal(
-    <div
-      ref={setRootRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label={item.name}
-      tabIndex={-1}
-      className={cn(
-        "fixed inset-0 z-240 flex flex-col bg-black/92 outline-none",
-        CHAT_THEME,
-      )}
-      onClick={onClose}
-    >
+    <ChatIconTheme>
       <div
-        className="flex items-center gap-2 py-2 pr-2 pl-3 text-white sm:gap-3 sm:py-3 sm:pr-3 sm:pl-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {sender ? (
-          <ChatAvatar
-            name={item.senderAvatarName ?? sender}
-            url={item.senderAvatarUrl}
-            size={phone ? "sm" : "md"}
-            className="text-white"
-          />
-        ) : null}
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[15px] font-semibold">{title}</span>
-          <span className="truncate text-xs text-white/70">
-            {[when, items.length > 1 ? `${index + 1} of ${items.length}` : null]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-        </span>
-        <MediaViewerBar
-          item={item}
-          ctx={ctx}
-          phone={phone}
-          zoom={item.kind === "image" ? zoom : null}
-          menuContainer={root}
-          onAction={(action) => onAction?.(action, item)}
-          onClose={onClose}
-        />
-      </div>
-      <div
-        ref={stageRef}
+        ref={setRootRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={item.name}
+        tabIndex={-1}
         className={cn(
-          "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden",
-          // The photo takes pinches and drags itself: the browser must not
-          // zoom or scroll the page under it. A document scrolls as usual.
-          item.kind === "image" ? "touch-none p-4" : "",
-          // Up and down stay the page's (a document scrolls); sideways is
-          // the swipe to the next file.
-          item.kind === "video" ? "touch-pan-y p-4" : "",
-          item.kind === "file" ? "touch-pan-y" : "",
+          "fixed inset-0 z-240 flex flex-col bg-black/92 outline-none",
+          CHAT_THEME,
         )}
+        onClick={onClose}
       >
-        {index > 0 ? (
-          <button
-            type="button"
-            className={`${arrow} left-3 sm:left-4`}
-            aria-label="Previous"
-            onClick={(e) => {
-              e.stopPropagation();
-              onIndex(index - 1);
-            }}
-          >
-            <CaretLeft size={22} />
-          </button>
-        ) : null}
         <div
-          ref={slideRef}
-          className="flex size-full items-center justify-center"
-        >
-          {item.kind === "image" ? (
-            <div
-              ref={photoRef}
-              key={item.url}
-              className="flex size-full items-center justify-center"
-              // The photo's own clicks stay here; one on the space around it
-              // closes the viewer, as before.
-              onClick={(e) => {
-                if (e.target !== e.currentTarget) e.stopPropagation();
-              }}
-            >
-              <ChatImage
-                src={item.url}
-                alt={item.name}
-                className="max-h-full max-w-full object-contain select-none"
-                draggable={false}
-              />
-            </div>
-          ) : item.kind === "video" ? (
-            // The app's player (download is in the bar above), as large as
-            // the room allows at the video's own shape.
-            <ChatVideoFrame
-              key={item.url}
-              src={item.url}
-              mimeType={item.mimeType}
-              title={item.name}
-              width={item.width}
-              height={item.height}
-              autoPlay
-              downloadUrl={chatService.fileUrl(item.attachment, true)}
-            />
-          ) : (
-            // A document stays open whatever is clicked on it (WhatsApp).
-            <div
-              key={item.url}
-              className="size-full"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <DocumentView attachment={item.attachment} />
-            </div>
-          )}
-        </div>
-        {index < items.length - 1 ? (
-          <button
-            type="button"
-            className={`${arrow} right-3 sm:right-4`}
-            aria-label="Next"
-            onClick={(e) => {
-              e.stopPropagation();
-              onIndex(index + 1);
-            }}
-          >
-            <CaretRight size={22} />
-          </button>
-        ) : null}
-      </div>
-      {caption ? (
-        // The message's text under the file, as WhatsApp shows a caption.
-        <div
-          className="max-h-24 shrink-0 overflow-y-auto px-4 pb-3 text-center text-[0.92rem] leading-snug break-words whitespace-pre-wrap text-white/90 [scrollbar-width:thin]"
+          className="flex items-center gap-2 py-2 pr-2 pl-3 text-white sm:gap-3 sm:py-3 sm:pr-3 sm:pl-4"
           onClick={(e) => e.stopPropagation()}
         >
-          <MessageText
-            text={caption}
-            mentions={{
-              people: item.message?.mentioned ?? [],
-              everyone: item.message?.mentionAll ?? false,
-            }}
+          {sender ? (
+            <ChatAvatar
+              name={item.senderAvatarName ?? sender}
+              url={item.senderAvatarUrl}
+              size={phone ? "sm" : "md"}
+              className="text-white"
+            />
+          ) : null}
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-[15px] font-semibold">{title}</span>
+            <span className="truncate text-xs text-white/70">
+              {[
+                when,
+                items.length > 1 ? `${index + 1} of ${items.length}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </span>
+          <MediaViewerBar
+            item={item}
+            ctx={ctx}
+            phone={phone}
+            zoom={item.kind === "image" ? zoom : null}
+            menuContainer={root}
+            onAction={(action) => onAction?.(action, item)}
+            onClose={onClose}
           />
         </div>
-      ) : null}
-      {items.length > 1 || onNearStart ? (
-        <MediaStrip
-          items={items}
-          index={index}
-          onIndex={onIndex}
-          onNearStart={onNearStart}
-        />
-      ) : null}
-    </div>,
+        <div
+          ref={stageRef}
+          className={cn(
+            "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden",
+            // The photo takes pinches and drags itself: the browser must not
+            // zoom or scroll the page under it. A document scrolls as usual.
+            item.kind === "image" ? "touch-none p-4" : "",
+            // Up and down stay the page's (a document scrolls); sideways is
+            // the swipe to the next file.
+            item.kind === "video" ? "touch-pan-y p-4" : "",
+            item.kind === "file" ? "touch-pan-y" : "",
+          )}
+        >
+          {index > 0 ? (
+            <button
+              type="button"
+              className={`${arrow} left-3 sm:left-4`}
+              aria-label="Previous"
+              onClick={(e) => {
+                e.stopPropagation();
+                onIndex(index - 1);
+              }}
+            >
+              <CaretLeft size={24} />
+            </button>
+          ) : null}
+          <div
+            ref={slideRef}
+            className="flex size-full items-center justify-center"
+          >
+            {item.kind === "image" ? (
+              <div
+                ref={photoRef}
+                key={item.url}
+                className="flex size-full items-center justify-center"
+                // The photo's own clicks stay here; one on the space around it
+                // closes the viewer, as before.
+                onClick={(e) => {
+                  if (e.target !== e.currentTarget) e.stopPropagation();
+                }}
+              >
+                <ChatImage
+                  src={item.url}
+                  alt={item.name}
+                  className="max-h-full max-w-full object-contain select-none"
+                  draggable={false}
+                />
+              </div>
+            ) : item.kind === "video" ? (
+              // The app's player (download is in the bar above), as large as
+              // the room allows at the video's own shape.
+              <ChatVideoFrame
+                key={item.url}
+                src={item.url}
+                mimeType={item.mimeType}
+                title={item.name}
+                width={item.width}
+                height={item.height}
+                autoPlay
+                downloadUrl={chatService.fileUrl(item.attachment, true)}
+              />
+            ) : (
+              // A document stays open whatever is clicked on it (WhatsApp).
+              <div
+                key={item.url}
+                className="size-full"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <DocumentView attachment={item.attachment} />
+              </div>
+            )}
+          </div>
+          {index < items.length - 1 ? (
+            <button
+              type="button"
+              className={`${arrow} right-3 sm:right-4`}
+              aria-label="Next"
+              onClick={(e) => {
+                e.stopPropagation();
+                onIndex(index + 1);
+              }}
+            >
+              <CaretRight size={24} />
+            </button>
+          ) : null}
+        </div>
+        {caption ? (
+          // The message's text under the file, as WhatsApp shows a caption.
+          <div
+            className="max-h-24 shrink-0 overflow-y-auto px-4 pb-3 text-center text-[0.92rem] leading-snug break-words whitespace-pre-wrap text-white/90 [scrollbar-width:thin]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <MessageText
+              text={caption}
+              mentions={{
+                people: item.message?.mentioned ?? [],
+                everyone: item.message?.mentionAll ?? false,
+              }}
+            />
+          </div>
+        ) : null}
+        {items.length > 1 || onNearStart ? (
+          <MediaStrip
+            items={items}
+            index={index}
+            onIndex={onIndex}
+            onNearStart={onNearStart}
+          />
+        ) : null}
+      </div>
+    </ChatIconTheme>,
     document.body,
   );
 }

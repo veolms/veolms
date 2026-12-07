@@ -22,6 +22,7 @@ import type {
   OauthUrlResponse,
   OtpSendRequest,
   OtpSendResponse,
+  PhoneCodeStatusResponse,
   PhoneVerificationSendRequest,
   PhoneVerificationVerifyRequest,
   PasskeyAuthenticationOptionsResponse,
@@ -77,7 +78,7 @@ export function resolveAvatarUploadContentType(
   return AVATAR_CONTENT_TYPE_BY_EXTENSION[extension] ?? null;
 }
 
-async function uploadToPresignedAvatarUrl(
+export async function uploadToPresignedAvatarUrl(
   uploadUrl: string,
   file: File,
   contentType: AvatarUploadContentType,
@@ -203,6 +204,13 @@ export const authService = {
     payload: PhoneVerificationSendRequest,
   ): Promise<OtpSendResponse> => {
     return api.post<OtpSendResponse>("/auth/me/phone/otp/send", payload);
+  },
+
+  /** How the last WhatsApp code to this number is doing (delivered, failed). */
+  getPhoneCodeStatus: (phoneNo: string): Promise<PhoneCodeStatusResponse> => {
+    return api.get<PhoneCodeStatusResponse>(
+      `/auth/me/phone/otp/status?phoneNo=${encodeURIComponent(phoneNo)}`,
+    );
   },
 
   sendEmailVerificationOtp: (

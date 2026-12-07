@@ -67,6 +67,44 @@ await test("excluding a coupon keeps orders that used no coupon", () => {
   assert.doesNotMatch(kept.sql, /is null/);
 });
 
+await test("countries filter known codes, unknown null rows, and exclusions accurately", () => {
+  const onlyIn = compile({ countries: ["IN"] });
+  assert.match(onlyIn.sql, /^\(o\.country = any\(\$1::text\[\]\)\)$/);
+  assert.deepEqual(onlyIn.parameters, [["IN"]]);
+
+  const inOrUnknown = compile({ countries: ["IN", "unknown"] });
+  assert.match(
+    inOrUnknown.sql,
+    /\(o\.country is null or o\.country = any\(\$1::text\[\]\)\)/,
+  );
+  assert.deepEqual(inOrUnknown.parameters, [["IN"]]);
+
+  const onlyUnknown = compile({ countries: ["unknown"] });
+  assert.match(onlyUnknown.sql, /o\.country is null/);
+
+  const exceptIn = compile({ countries: ["IN"], countryMode: "exclude" });
+  assert.match(
+    exceptIn.sql,
+    /\(o\.country is null or not \(o\.country = any\(\$1::text\[\]\)\)\)/,
+  );
+  assert.deepEqual(exceptIn.parameters, [["IN"]]);
+
+  const exceptInAndUnknown = compile({
+    countries: ["IN", "unknown"],
+    countryMode: "exclude",
+  });
+  assert.match(
+    exceptInAndUnknown.sql,
+    /\(o\.country is not null and not \(o\.country = any\(\$1::text\[\]\)\)\)/,
+  );
+
+  const exceptUnknown = compile({
+    countries: ["unknown"],
+    countryMode: "exclude",
+  });
+  assert.match(exceptUnknown.sql, /o\.country is not null/);
+});
+
 await test("paid means a price before discounts; free means none", () => {
   assert.match(compile({ kind: "paid" }).sql, /o\.subtotal_amount > 0/);
   assert.match(compile({ kind: "free" }).sql, /o\.subtotal_amount = 0/);
@@ -100,18 +138,41 @@ await test("the list query reads comma lists and defaults modes to include", () 
     courseIds: `${courseA}, ${courseB}`,
     couponIds: couponA,
     couponMode: "exclude",
+    countries: "in, US, unknown, in",
+    countryMode: "exclude",
     kind: "free",
     page: "2",
   });
   assert.deepEqual(parsed.courseIds, [courseA, courseB]);
   assert.equal(parsed.courseMode, "include");
   assert.equal(parsed.couponMode, "exclude");
+  assert.deepEqual(parsed.countries, ["IN", "US", "unknown"]);
+  assert.equal(parsed.countryMode, "exclude");
   assert.equal(parsed.page, 2);
 });
 
-await test("the list query refuses ids that are not uuids", () => {
+await test("the list query refuses ids that are not uuids or invalid country codes", () => {
   assert.equal(
     ordersListQuerySchema.safeParse({ courseIds: "not-a-uuid" }).success,
+    false,
+  );
+  assert.equal(
+    ordersListQuerySchema.safeParse({ countries: "USA" }).success,
+    false,
+  );
+  assert.equal(
+    ordersListQuerySchema.safeParse({ countries: "XX" }).success,
+    false,
+  );
+});
+
+await test("the list query accepts preset and custom row limits up to 500", () => {
+  assert.equal(ordersListQuerySchema.parse({ limit: "30" }).limit, 30);
+  assert.equal(ordersListQuerySchema.parse({ limit: "250" }).limit, 250);
+  assert.equal(ordersListQuerySchema.parse({ limit: "500" }).limit, 500);
+  assert.equal(ordersListQuerySchema.safeParse({ limit: "0" }).success, false);
+  assert.equal(
+    ordersListQuerySchema.safeParse({ limit: "501" }).success,
     false,
   );
 });

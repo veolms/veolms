@@ -166,11 +166,21 @@ export function QuizSubmissionPanel({
   );
 }
 
-function ResultPill({ passed }: { passed: boolean | null }) {
+/** No score yet: still being answered, or closed and waiting for the AI. */
+const pendingLabel = (status: QuizSubmission["attempt"]["status"]) =>
+  status === "submitted" ? "Being checked" : "In progress";
+
+function ResultPill({
+  passed,
+  status,
+}: {
+  passed: boolean | null;
+  status: QuizSubmission["attempt"]["status"];
+}) {
   const [label, className] =
     passed === null
       ? [
-          "In progress",
+          pendingLabel(status),
           "bg-[color-mix(in_srgb,var(--text)_7%,transparent)] text-(--muted)",
         ]
       : passed
@@ -197,7 +207,7 @@ function SubmissionHeader({
     () =>
       attempts.map((item) => [
         item.id,
-        `Attempt ${item.attemptNumber} · ${item.score === null ? "In progress" : formatMarksOutOf(item.score, item.maxScore)}`,
+        `Attempt ${item.attemptNumber} · ${item.score === null ? pendingLabel(item.status) : formatMarksOutOf(item.score, item.maxScore)}`,
         { subtitle: formatDate(item.submittedAt) },
       ]),
     [attempts],
@@ -214,7 +224,7 @@ function SubmissionHeader({
         ) : null}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <ResultPill passed={attempt.passed} />
+        <ResultPill passed={attempt.passed} status={attempt.status} />
         <span className="text-xs text-(--muted)">
           Pass mark {percent(submission.passPercentage)}
         </span>

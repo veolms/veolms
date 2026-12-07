@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import {
   Popover,
@@ -21,8 +21,11 @@ export interface FilterDropdownProps {
   triggerClassName?: string;
   /** Hide the ▾ (for an icon-only button). */
   hideCaret?: boolean;
+  disabled?: boolean;
+  side?: "top" | "bottom";
   align?: "start" | "center" | "end";
   contentClassName?: string;
+  finalFocus?: ComponentProps<typeof PopoverContent>["finalFocus"];
   children: ReactNode;
 }
 
@@ -38,8 +41,11 @@ export function FilterDropdown({
   label,
   triggerClassName = "",
   hideCaret = false,
+  disabled = false,
+  side = "bottom",
   align = "start",
   contentClassName = "",
+  finalFocus,
   children,
 }: FilterDropdownProps) {
   const phone = useSidePanelVariant() === "phone";
@@ -62,18 +68,20 @@ export function FilterDropdown({
       <>
         <button
           type="button"
+          disabled={disabled}
           aria-label={label}
           aria-haspopup="dialog"
           aria-expanded={open}
           data-open={open ? "" : undefined}
           onClick={() => onOpenChange(true)}
-          className={`${filterTriggerClasses} ${triggerClassName}`}
+          className={`${filterTriggerClasses} disabled:pointer-events-none disabled:opacity-45 ${triggerClassName}`}
         >
           {buttonContent}
         </button>
         <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
           <DrawerContent
             aria-label={label}
+            finalFocus={finalFocus}
             className="bg-(--surface) data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)]"
           >
             <DrawerTitle className="sr-only">{label}</DrawerTitle>
@@ -89,13 +97,16 @@ export function FilterDropdown({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
+        disabled={disabled}
         aria-label={label}
-        className={`${filterTriggerClasses} ${triggerClassName}`}
+        className={`${filterTriggerClasses} disabled:pointer-events-none disabled:opacity-45 ${triggerClassName}`}
       >
         {buttonContent}
       </PopoverTrigger>
       <PopoverContent
+        side={side}
         align={align}
+        finalFocus={finalFocus}
         // Clipped, not `overflow: hidden`: a hidden box can still be scrolled
         // by focus (a checkbox low in the list, ticked), and stayed shifted
         // with its search box off the top, out of the user's reach.

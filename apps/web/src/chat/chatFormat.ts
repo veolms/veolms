@@ -1,4 +1,5 @@
 /** Time and label helpers for chat, shaped like WhatsApp's. */
+import { chatPreviewText } from "@veolms/contracts";
 
 // A 12-hour clock with am/pm everywhere in chat (last seen, messages, the
 // list), as WhatsApp shows it in India: left to the device, a phone set to
@@ -175,4 +176,9 @@ export function copiedMessagesText(messages: readonly CopiedMessage[]): string {
       return `${stamp} ${m.sender?.name ?? "Unknown"}: ${m.body}`;
     })
     .join("\n");
+}
+
+/** Single-line plain text for chat list rows, quotes, and desktop alerts. */
+export function plainPreview(text: string): string {
+  return chatPreviewText(text);
 }

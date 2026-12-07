@@ -3,6 +3,7 @@ import { z } from "zod";
 /** The form of a player theme id (see `@veolms/video-player`). */
 const PLAYER_THEME_ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 import {
+  DEFAULT_INVOICE_GST_RATE_PERCENT,
   DEFAULT_PLATFORM_APPEARANCE_SETTINGS,
   MAX_MAX_DEVICES_PER_STUDENT,
   MAX_MAX_SIMULTANEOUS_STREAMS,
@@ -63,6 +64,12 @@ const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const platformInvoiceSettingsSchema = z.strictObject({
   companyName: z.string().trim().max(120),
   address: z.string().trim().max(400),
+  gstEnabled: z.boolean().default(false),
+  gstRatePercent: z
+    .number()
+    .min(0, "GST rate must be between 0% and 28%")
+    .max(28, "GST rate must be between 0% and 28%")
+    .default(DEFAULT_INVOICE_GST_RATE_PERCENT),
   gstin: z
     .string()
     .trim()
@@ -145,9 +152,11 @@ export type UpdatePlatformSettingsRequest = z.input<
  * and the student rules the screens follow. Nothing in it is private; the
  * invoice details are not part of it.
  */
-export const publicPlatformSettingsResponseSchema = platformSettingsSchema.omit(
-  { invoice: true },
-) satisfies z.ZodType<PublicPlatformSettings>;
+export const publicPlatformSettingsResponseSchema = platformSettingsSchema
+  .omit({ invoice: true })
+  .extend({
+    phoneCodes: z.enum(["whatsapp", "sms", "mixed"]).optional(),
+  }) satisfies z.ZodType<PublicPlatformSettings>;
 export type PublicPlatformSettingsResponse = PublicPlatformSettings;
 
 /**

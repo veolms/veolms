@@ -10,6 +10,7 @@ import {
 import type { ChangeEvent, Dispatch, ReactNode, SetStateAction } from "react";
 import type { ContactChannel } from "@veolms/contracts";
 import { ContactChangeDialog } from "./ContactChangeDialog";
+import { usePhoneCodeWords } from "../auth/usePhoneCodeWords";
 import { createPortal } from "react-dom";
 import { AtIcon as At } from "@phosphor-icons/react/At";
 import { CameraIcon as Camera } from "@phosphor-icons/react/Camera";
@@ -399,6 +400,7 @@ export function ProfileSettings({
   isAuthenticated = true,
   onProfileSaved,
 }: ProfileSettingsProps) {
+  const phoneWords = usePhoneCodeWords();
   const {
     data: userProfile,
     isError: userProfileError,
@@ -477,13 +479,13 @@ export function ProfileSettings({
       return {
         valid: Boolean(payload) && !hasInvalidFields,
         message: awaitingMobileVerification
-          ? "Verify your mobile number to save your changes."
+          ? `Verify your ${phoneWords.number} to save your changes.`
           : hasInvalidFields
             ? "Enter a display name and a valid username to save your changes."
             : "No changes to save.",
       };
     },
-    [],
+    [phoneWords.number],
   );
   const [nameError, setNameError] = useState("");
   const [usernameError, setUsernameError] = useState("");
@@ -963,7 +965,9 @@ export function ProfileSettings({
       return;
     }
     if (!draftProfile.mobileVerified) {
-      setMobileError("Verify your mobile number before showing it publicly.");
+      setMobileError(
+        `Verify your ${phoneWords.number} before showing it publicly.`,
+      );
       return;
     }
     setMobileError("");
@@ -980,11 +984,11 @@ export function ProfileSettings({
   const requestMobileVerification = async () => {
     const phoneNo = draftProfile.mobileNumber?.trim() ?? "";
     if (!canEdit) {
-      setMobileError("Sign in before verifying a mobile number.");
+      setMobileError(`Sign in before verifying a ${phoneWords.number}.`);
       return;
     }
     if (!phoneNo) {
-      setMobileError("Enter a mobile number first.");
+      setMobileError(`Enter a ${phoneWords.number} first.`);
       return;
     }
 
@@ -1036,11 +1040,13 @@ export function ProfileSettings({
     const phoneNo = verificationPhone.trim();
     const code = verificationCode.trim();
     if (!phoneNo) {
-      setMobileError("Enter a mobile number first.");
+      setMobileError(`Enter a ${phoneWords.number} first.`);
       return;
     }
     if (!/^\d{6}$/.test(code)) {
-      setMobileError("Enter the 6-digit code sent to your mobile number.");
+      setMobileError(
+        `Enter the 6-digit code sent${phoneWords.onWhatsApp} to your ${phoneWords.number}.`,
+      );
       return;
     }
 
@@ -1586,7 +1592,7 @@ export function ProfileSettings({
                 </div>
                 <div className="settings-profile__field">
                   <div className="settings-profile__field-heading">
-                    <label htmlFor="profile-mobile">Mobile number</label>
+                    <label htmlFor="profile-mobile">{phoneWords.Number}</label>
                     <LockedProfileControl
                       label="mobile visibility"
                       locked={!canEdit}
@@ -1597,13 +1603,13 @@ export function ProfileSettings({
                         id="profile-mobile-public"
                         checked={draftProfile.mobilePublic}
                         onChange={requestMobileVisibilityChange}
-                        label="Show mobile number on your public profile"
+                        label={`Show ${phoneWords.number} on your public profile`}
                         disabled={!canEdit}
                       />
                     </LockedProfileControl>
                   </div>
                   <LockedProfileControl
-                    label="mobile number"
+                    label={phoneWords.number}
                     locked={!canEdit}
                     onBlocked={showBlockedControlFeedback}
                     className="block w-full"
@@ -1943,10 +1949,14 @@ export function ProfileSettings({
                     <h3 id="profile-verification-dialog-title">
                       {verificationChannel === "email"
                         ? "Verify your email"
-                        : "Verify your mobile number"}
+                        : `Verify your ${phoneWords.number}`}
                     </h3>
                     <p id="profile-verification-dialog-description">
-                      We sent a 6-digit code to{" "}
+                      We sent a 6-digit code
+                      {verificationChannel === "email"
+                        ? ""
+                        : phoneWords.onWhatsApp}{" "}
+                      to{" "}
                       <strong>
                         {verificationChannel === "email"
                           ? activeEmail
@@ -2101,7 +2111,7 @@ export function ProfileSettings({
             </div>
             <div className="settings-profile__privacy-dialog-copy">
               <h2 id="mobile-visibility-dialog-title">
-                Show your mobile number publicly?
+                Show your {phoneWords.number} publicly?
               </h2>
               <p id="mobile-visibility-dialog-description">
                 Anyone who can view your profile will be able to see this

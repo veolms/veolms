@@ -55,7 +55,7 @@ export function useAcademyPlayerTheme(): string {
     readPrerenderedTheme,
   );
   const { data } = usePublicPlatformSettings();
-  return data?.appearance.defaultVideoPlayerTheme ?? cached;
+  return data?.appearance?.defaultVideoPlayerTheme ?? cached;
 }
 
 const subscribeToThemeChoice = (onChange: () => void) => {

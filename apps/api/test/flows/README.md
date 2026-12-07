@@ -86,6 +86,7 @@ app does; nothing is mocked inside the API.
 | `48-media-guards.flow.test.ts`                      | Transcode callbacks: own output only, no other video, no old events; protected uploads that are not what they were declared as; signed links' types                                                                                                  |
 | `50-nuclei-access-fixes.flow.test.ts`               | Second-step tries counted before checking, team joiners owe the second step, removed instructors keep nothing, email change unlinks Google, notes overview, null characters                                                                          |
 | `51-chat-voice-forward.flow.test.ts`                | Forwarded chat files: a forward of a forward still plays after the first sender deletes the file and message and the clean-up runs; a stored file goes once nothing shows it; a deleted file is never copied on; one upload is never in two messages |
+| `51-quiz-written-ai-grading.flow.test.ts`           | Written quiz answers scored by AI: gibberish scores 0, partial credit, unsure re-check, being checked and the worker, AI off keeps the old rule, Economy fallback, a re-score below the pass mark drops the pass, the AI never sees who wrote it     |
 
 ## Running them
 

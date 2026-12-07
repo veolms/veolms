@@ -626,6 +626,11 @@ export const courseLessonSchema = z.object({
   description: z.string().nullable().optional(),
   contentType: lessonContentTypeSchema,
   contentMediaId: z.uuid().nullable().optional(),
+  /**
+   * The picture staff chose for the lesson (a public image). Null or left
+   * out: the video's automatic frame is shown.
+   */
+  thumbnailMediaId: z.uuid().nullable().optional(),
   durationSeconds: z.number().int().nonnegative().optional(),
   position: z.number().int().nonnegative(),
   isPreview: z.boolean(),
@@ -672,6 +677,8 @@ export const updateCourseLessonRequestSchema = z.object({
   description: z.string().max(10000).nullable().optional(),
   contentType: lessonContentTypeSchema.optional(),
   contentMediaId: z.uuid().nullable().optional(),
+  /** An image the caller may use as the lesson's picture; null removes it. */
+  thumbnailMediaId: z.uuid().nullable().optional(),
   isPreview: z.boolean().optional(),
   isPublished: z.boolean().optional(),
 });

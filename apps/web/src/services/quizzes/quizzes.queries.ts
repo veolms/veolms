@@ -48,6 +48,9 @@ export function useQuizResult(id: string | null | undefined) {
     queryFn: () => quizzesService.getResult(id!),
     enabled: Boolean(id),
     staleTime: 60_000,
+    // The AI is still scoring the written answers: ask again shortly.
+    refetchInterval: (query) =>
+      query.state.data?.beingChecked ? 3_000 : false,
   });
 }
 export function useCourseQuizPricing(courseId: string | null | undefined) {
