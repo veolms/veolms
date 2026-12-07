@@ -221,6 +221,25 @@
   will-change: opacity, transform;
 }
 
+[data-video-player-root],
+[data-video-player-root] *,
+[data-video-player-root] *::before,
+[data-video-player-root] *::after,
+[data-video-player-shell-overlay-host],
+[data-video-player-shell-overlay-host] * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+[data-video-player-root]::selection,
+[data-video-player-root] *::selection,
+[data-video-player-shell-overlay-host]::selection,
+[data-video-player-shell-overlay-host] *::selection {
+  background: transparent;
+  color: inherit;
+}
+
 [data-video-player-root] video::-webkit-media-controls-enclosure {
   display: none !important;
 }
