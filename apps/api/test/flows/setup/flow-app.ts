@@ -198,6 +198,10 @@ export async function startFlowApp(
   // Each test file starts with none, as it did when each file's API counted
   // in its own memory: files reuse visitor addresses and the one admin.
   await sql`delete from rate_limit_counters`.execute(database);
+  // Some limits are counted from the stored codes themselves (the per-IP
+  // OTP window). Clearing them too means a file does not inherit the codes
+  // earlier files sent from the same reused visitor addresses.
+  await sql`delete from otp_codes`.execute(database);
   // AI is settings in the database too. Each file starts with it off, so
   // a file that turned it on (with fake keys) does not send the next
   // file's written quiz answers to an AI. A file that needs AI turns it on.
@@ -448,9 +452,9 @@ export async function signedUpLearner(
 
 /** The academy's administrator, signed in. */
 export async function signedInAdmin(flow: FlowApp): Promise<FlowClient> {
-  // Every test file signs the one administrator in, and a day allows an
-  // address only so many codes: the codes of files run before are cleared,
-  // so a file does not fail for how many came before it.
+  // A file may sign the one administrator in more than once; clear their
+  // earlier codes so the resend wait and per-destination allowance do not
+  // stand in the way.
   await flow.database
     .deleteFrom("otp_codes")
     .where("identifier", "=", FLOW_ADMIN.email.toLowerCase())
