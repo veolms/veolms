@@ -218,7 +218,7 @@ export default function LearningRoute() {
   const requestedLessonView = getCoursePlayerView(location.search);
   const hasDiscussionReturnPath = isDiscussionsReturnPath(playerReturnPath);
 
-  const canonicalCourseSlug = courseOverview?.course.slug;
+  const canonicalCourseSlug = courseOverview?.course?.slug;
   const hasExplicitLectureSlug = lectureSlug !== undefined;
   const resolvedExplicitLessonId = hasExplicitLectureSlug
     ? resolveLessonIdentifier(lectureSlug)
@@ -295,16 +295,18 @@ export default function LearningRoute() {
       location.pathname,
       matches,
       {
-        courseTitle: courseOverview?.course.title,
+        courseTitle: courseOverview?.course?.title,
         lessonTitle: apiLesson?.title,
       },
     ),
   );
-  const quizAssignment = myQuizAssignments?.assignments.find(
-    (assignment) =>
-      assignment.courseId === courseOverview?.course.id &&
-      assignment.lessonId === apiLesson?.id,
-  );
+  const quizAssignment = Array.isArray(myQuizAssignments?.assignments)
+    ? myQuizAssignments.assignments.find(
+        (assignment) =>
+          assignment.courseId === courseOverview?.course?.id &&
+          assignment.lessonId === apiLesson?.id,
+      )
+    : undefined;
 
   useLayoutEffect(() => {
     if (!courseSlug) return;

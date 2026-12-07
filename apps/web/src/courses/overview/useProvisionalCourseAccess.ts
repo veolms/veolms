@@ -88,10 +88,12 @@ export function useProvisionalCourseAccess(
   if (viewer === "learner" && !enrolments) return undefined;
   const pricing = prices.prices?.[listed.id];
 
-  const held = enrolments?.courses.find(
-    (course) =>
-      course.courseId === listed.id || course.courseSlug === listed.slug,
-  );
+  const held = Array.isArray(enrolments?.courses)
+    ? enrolments.courses.find(
+        (course) =>
+          course.courseId === listed.id || course.courseSlug === listed.slug,
+      )
+    : undefined;
   const enrolled = viewer === "learner" && Boolean(held);
   const lastAccessedAt = held?.lastAccessedAt;
   return {

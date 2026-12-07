@@ -58,9 +58,9 @@ function formatRelativeTime(dateValue: string): string {
 }
 
 function getExcerpt(item: WorkspaceDiscussionItem): string {
-  const plainText = item.plainText.trim();
+  const plainText = (item.plainText ?? "").trim();
   if (plainText) return plainText;
-  return item.content.replace(/\s+/g, " ").trim();
+  return (item.content ?? "").replace(/\s+/g, " ").trim();
 }
 
 export function adaptDiscussionWorkspaceItem(
@@ -99,10 +99,10 @@ export function adaptDiscussionWorkspaceItem(
     id: item.id,
     title: item.title?.trim() || undefined,
     excerpt,
-    content: item.content,
+    content: item.content ?? "",
     plainText:
       isNote || isMention || isFollowing || isBookmark
-        ? item.plainText
+        ? (item.plainText ?? "")
         : excerpt,
     courseId: item.courseId,
     course: item.courseTitle?.trim() || "",
@@ -117,9 +117,9 @@ export function adaptDiscussionWorkspaceItem(
     parentThreadId: item.parentThreadId ?? null,
     parentThreadTitle: item.parentThreadTitle?.trim() || null,
     timestampSeconds: item.timestampSeconds ?? null,
-    author: item.author.displayName || item.author.username || "",
-    authorUsername: item.author.username?.trim() || "",
-    avatar: item.author.avatarUrl ?? "",
+    author: item.author?.displayName || item.author?.username || "",
+    authorUsername: item.author?.username?.trim() || "",
+    avatar: item.author?.avatarUrl ?? "",
     isOwn: item.isOwn === true,
     status,
     visibility: item.visibility,

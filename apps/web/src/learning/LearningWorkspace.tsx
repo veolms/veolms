@@ -1088,8 +1088,8 @@ export function LearningWorkspace({
       {upgradeOpen && courseOverview ? (
         <Suspense fallback={null}>
           <UpgradeCourseDialog
-            courseId={courseOverview.course.id}
-            courseTitle={courseOverview.course.title}
+            courseId={courseOverview.course?.id ?? ""}
+            courseTitle={courseOverview.course?.title ?? "this course"}
             onClose={() => setUpgradeOpen(false)}
             onUnlocked={() => {
               setUpgradeOpen(false);

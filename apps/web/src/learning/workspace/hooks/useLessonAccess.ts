@@ -70,7 +70,7 @@ export function useLessonAccess({
     // they load alongside the rest of the lesson. Taking part is another
     // matter (`lessonParticipationState`).
     const isPublicLesson =
-      courseOverview.course.status === "published" && lesson.isPublished;
+      courseOverview.course?.status === "published" && lesson.isPublished;
     if (isPublicLesson) return "granted";
     if (isAuthResolutionPending) return "pending";
     if (!isAuthenticated) return "denied";

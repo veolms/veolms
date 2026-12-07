@@ -100,7 +100,7 @@ export function useLessonDescriptionState({
     !overviewLesson.description,
   );
   const lessonDescriptionQuery = useLessonDescription(
-    courseOverview?.course.id,
+    courseOverview?.course?.id,
     overviewLesson?.id,
     { enabled: asksForDescription },
   );
@@ -144,7 +144,7 @@ export function useLessonDescriptionState({
   const lessonDescriptionState = resolveLessonDescriptionState({
     overviewHasDescription: overviewHasLessonDescription,
     request: !(
-      courseOverview?.course.id &&
+      courseOverview?.course?.id &&
       overviewLesson?.id &&
       asksForDescription
     )

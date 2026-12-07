@@ -180,7 +180,7 @@ export function useLessonStagePlan({
   const requestsLessonPlayback = lessonStagePlan.requestsPlayback;
   const requestsLessonAudio = lessonStagePlan.requestsAudio;
   const audioLink = useLessonAudioLink(
-    requestsLessonAudio ? courseOverview?.course.id : undefined,
+    requestsLessonAudio ? courseOverview?.course?.id : undefined,
     requestsLessonAudio ? stageLesson?.id : undefined,
   );
 
@@ -352,7 +352,7 @@ export function useLessonStagePlan({
       const stage = noVideoStageFor(
         stageLesson,
         lessonDescriptionState,
-        courseOverview?.course.id,
+        courseOverview?.course?.id,
       );
       // The loader stands in meanwhile; see `lessonTextPending`.
       if (stage.kind === "pending") return null;
@@ -409,7 +409,7 @@ export function useLessonStagePlan({
     // took to arrive (production, 20 Nov), or for good when it never did.
     if (playbackBootstrapError.code === "MEDIA_NOT_FOUND") {
       if (!stageLesson || isPlaceholderLesson(stageLesson)) return null;
-      return noVideoNoticeFor(stageLesson, courseOverview?.course.id);
+      return noVideoNoticeFor(stageLesson, courseOverview?.course?.id);
     }
 
     return {
@@ -419,7 +419,7 @@ export function useLessonStagePlan({
   }, [
     cannotStream,
     courseAccessQuery.data?.openSectionIds,
-    courseOverview?.course.id,
+    courseOverview?.course?.id,
     courseUnavailable,
     lessonDescriptionState,
     onUnlockCourse,

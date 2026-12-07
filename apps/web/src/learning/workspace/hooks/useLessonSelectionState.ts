@@ -64,8 +64,8 @@ export function useLessonSelectionState({
     DEFAULT_LEARNING_PLAYER_PREFERENCES.autoplay,
   );
   const courseTitle = useMemo(() => {
-    if (courseOverview?.course.title) {
-      return courseOverview.course.title;
+    if (courseOverview?.course?.title) {
+      return courseOverview.course?.title;
     }
     // A course that did not load has no name to show. The address's slug
     // used to stand in, and for a discussion link that is the course's id.
@@ -74,7 +74,7 @@ export function useLessonSelectionState({
     }
     return isApiRoute ? courseSlug || "" : getCourseTitle(courseSlug);
   }, [
-    courseOverview?.course.title,
+    courseOverview?.course?.title,
     courseSlug,
     isApiRoute,
     isCourseOverviewError,
