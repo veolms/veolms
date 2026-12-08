@@ -12,7 +12,12 @@ import {
   Track,
   VideoPresets,
 } from "livekit-client";
-import type { LiveRole, LiveSeat } from "@veolms/contracts";
+import type {
+  LiveClientEvent,
+  LiveLocks,
+  LiveRole,
+  LiveSeat,
+} from "@veolms/contracts";
 
 import {
   decodeLiveMessage,
@@ -20,6 +25,7 @@ import {
   LIVE_CHAT_MAX_LENGTH,
   LIVE_DATA_TOPIC,
   type LiveChatLine,
+  type LiveDevice,
   type LiveMessage,
   type LiveReaction,
 } from "./liveMessages";
@@ -75,11 +81,14 @@ export interface LiveSelf {
 export function participantInfo(participant: Participant): {
   userId: string;
   role: LiveRole;
+  /** Their profile picture's link, signed into the token by the API. */
+  avatar: string | null;
 } {
   try {
     const meta = JSON.parse(participant.metadata || "{}") as {
       userId?: unknown;
       role?: unknown;
+      avatar?: unknown;
     };
     const role =
       meta.role === "host" || meta.role === "cohost"
@@ -89,9 +98,13 @@ export function participantInfo(participant: Participant): {
       userId:
         typeof meta.userId === "string" ? meta.userId : participant.identity,
       role,
+      avatar:
+        typeof meta.avatar === "string" && meta.avatar.startsWith("https://")
+          ? meta.avatar
+          : null,
     };
   } catch {
-    return { userId: participant.identity, role: "participant" };
+    return { userId: participant.identity, role: "participant", avatar: null };
   }
 }
 
@@ -222,6 +235,110 @@ export class LiveRoomController {
     return this.self.role !== "participant";
   }
 
+  /**
+   * What learners may use, as the host set it (kept on the room). Hosts
+   * are never held back by it.
+   */
+  /**
+   * Changes when the API starts the class stream afresh (new delay, or the
+   * first viewer of a class without a replay): watchers reload their player.
+   */
+  get streamRun(): number {
+    try {
+      const run = (
+        JSON.parse(this.room.metadata || "{}") as {
+          streamRun?: unknown;
+        }
+      ).streamRun;
+      return typeof run === "number" ? run : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  get locks(): LiveLocks {
+    try {
+      const parsed = JSON.parse(this.room.metadata || "{}") as {
+        locks?: Partial<Record<keyof LiveLocks, unknown>>;
+      };
+      const locks = parsed.locks ?? {};
+      return {
+        microphone: locks.microphone !== false,
+        camera: locks.camera !== false,
+        chat: locks.chat !== false,
+      };
+    } catch {
+      return { microphone: true, camera: true, chat: true };
+    }
+  }
+
+  /** Whether this person may use the mic, camera or chat right now. */
+  allowed(what: keyof LiveLocks): boolean {
+    return this.isHost || this.locks[what];
+  }
+
+  /** A host asked this person to turn their mic or camera on. */
+  prompt: { what: LiveDevice; by: string } | null = null;
+
+  dismissPrompt(): void {
+    this.prompt = null;
+    this.bump();
+  }
+
+  private reporter: ((events: LiveClientEvent[]) => Promise<unknown>) | null =
+    null;
+  private reports: LiveClientEvent[] = [];
+  private reportTimer: number | undefined;
+
+  /** Where problems on this page are sent (the server log). */
+  setReporter(send: (events: LiveClientEvent[]) => Promise<unknown>): void {
+    this.reporter = send;
+  }
+
+  /**
+   * Notes a problem for the server log. Sent in batches a few seconds
+   * apart, so a flapping connection doesn't send a request per event.
+   */
+  report(kind: LiveClientEvent["kind"], detail?: string, ms?: number): void {
+    if (this.reports.length >= 20) return;
+    this.reports.push({
+      kind,
+      ...(detail ? { detail: detail.slice(0, 300) } : {}),
+      ...(ms !== undefined ? { ms: Math.max(0, Math.round(ms)) } : {}),
+    });
+    if (this.reportTimer !== undefined) return;
+    this.reportTimer = window.setTimeout(() => this.flushReports(), 4_000);
+  }
+
+  private flushReports(): void {
+    window.clearTimeout(this.reportTimer);
+    this.reportTimer = undefined;
+    const events = this.reports.splice(0);
+    if (events.length === 0 || !this.reporter) return;
+    void this.reporter(events).catch(() => undefined);
+  }
+
+  /** Pictures seen on the call, kept for chat lines of people who left. */
+  private readonly avatars = new Map<string, string>();
+
+  /**
+   * Someone's profile picture, from the signed details of whoever is on
+   * the call; viewers aren't, so their chat lines show initials.
+   */
+  avatarOf(userId: string): string | null {
+    const known = this.avatars.get(userId);
+    if (known) return known;
+    const people = [
+      this.room.localParticipant,
+      ...this.room.remoteParticipants.values(),
+    ];
+    for (const person of people) {
+      const info = participantInfo(person);
+      if (info.avatar) this.avatars.set(info.userId, info.avatar);
+    }
+    return this.avatars.get(userId) ?? null;
+  }
+
   /** The mic as the person last set it (before the device has caught up). */
   get micOn(): boolean {
     return (
@@ -289,6 +406,7 @@ export class LiveRoomController {
     this.room.prepareConnection(url, token);
     await this.room.connect(url, token, { autoSubscribe: true });
     this.connection = "connected";
+    this.lastLocks = this.locks;
     this.loadChat();
     // The call shows as soon as the room answers; camera and mic go out
     // together in the background (one after the other added ~1-2 s).
@@ -362,6 +480,8 @@ export class LiveRoomController {
       this.writeChat();
     }
     window.clearTimeout(this.notifyTimer);
+    window.clearTimeout(this.previewTimer);
+    this.flushReports();
     this.listeners.clear();
     this.disposed = true;
   }
@@ -383,10 +503,32 @@ export class LiveRoomController {
     on: boolean,
   ): Promise<void> {
     if (this.seat !== "live") return;
+    if (on && !this.allowed(device)) {
+      this.tell(
+        device === "microphone"
+          ? "The host has turned off microphones for learners."
+          : "The host has turned off cameras for learners.",
+      );
+      return;
+    }
     const local = this.room.localParticipant;
     // The button changes now; opening a camera can take a second.
     this.pendingDevice[device] = on;
+    if (on && this.prompt?.what === device) this.prompt = null;
     this.bump();
+    const started = performance.now();
+    // A browser still asking for permission (or a device another app
+    // holds) can leave this waiting with no answer: say what to look for
+    // instead of a button that seems to do nothing.
+    const slow = on
+      ? window.setTimeout(() => {
+          if (this.pendingDevice[device] !== on) return;
+          this.tell(
+            `Waiting for your ${device}. If your browser asks, allow it (look near the address bar).`,
+          );
+          this.report("device-slow", device, performance.now() - started);
+        }, 3_000)
+      : undefined;
     try {
       if (device === "microphone") await local.setMicrophoneEnabled(on);
       else await local.setCameraEnabled(on);
@@ -396,7 +538,13 @@ export class LiveRoomController {
       const issue = describeDeviceError(error);
       this.deviceIssues[device] = issue;
       this.notice = issue.message(device);
+      this.report(
+        "device-failed",
+        `${device} ${on ? "on" : "off"}: ${error instanceof Error ? `${error.name} ${error.message}` : String(error)}`,
+        performance.now() - started,
+      );
     } finally {
+      window.clearTimeout(slow);
       // A later press may already be on its way: only clear our own.
       if (this.pendingDevice[device] === on) delete this.pendingDevice[device];
       this.bump();
@@ -475,13 +623,20 @@ export class LiveRoomController {
 
   setChatVisible(visible: boolean): void {
     this.chatVisible = visible;
-    if (visible) this.unreadChat = 0;
+    if (visible) {
+      this.unreadChat = 0;
+      this.chatPreview = null;
+    }
     this.bump();
   }
 
   async sendChat(text: string): Promise<boolean> {
     const trimmed = text.trim().slice(0, LIVE_CHAT_MAX_LENGTH);
     if (!trimmed) return false;
+    if (!this.allowed("chat")) {
+      this.tell("The host has turned off chat for learners.");
+      return false;
+    }
     const message = {
       t: "chat" as const,
       id: crypto.randomUUID(),
@@ -789,8 +944,27 @@ export class LiveRoomController {
   private addChat(message: LiveChatMessage): void {
     if (this.chat.some((item) => item.id === message.id)) return;
     this.chat = [...this.chat, message].slice(-CHAT_KEEP);
-    if (!this.chatVisible && !message.mine) this.unreadChat += 1;
+    if (!this.chatVisible && !message.mine) {
+      this.unreadChat += 1;
+      // Meet shows the newest message for a few seconds by the chat button.
+      this.chatPreview = message;
+      window.clearTimeout(this.previewTimer);
+      this.previewTimer = window.setTimeout(() => {
+        this.chatPreview = null;
+        this.bump();
+      }, 6_000);
+    }
     this.saveChat();
+    this.bump();
+  }
+
+  /** The newest message from someone else while chat is closed. */
+  chatPreview: LiveChatMessage | null = null;
+  private previewTimer: number | undefined;
+
+  dismissChatPreview(): void {
+    window.clearTimeout(this.previewTimer);
+    this.chatPreview = null;
     this.bump();
   }
 
@@ -835,6 +1009,8 @@ export class LiveRoomController {
       : false;
     switch (message.t) {
       case "chat":
+        // Chat is off for learners: a page that still sends is ignored.
+        if (!fromHost && !this.locks.chat) return;
         this.addChat({
           id: message.id,
           userId: message.userId,
@@ -900,6 +1076,32 @@ export class LiveRoomController {
       case "reaction":
         this.addReaction(message.userId, message.name, message.emoji);
         return;
+      case "host-muted": {
+        if (!fromHost) return;
+        const forMe =
+          message.userId === this.self.userId ||
+          (message.userId === undefined && !this.isHost);
+        if (!forMe) return;
+        this.wants[message.what] = false;
+        this.notice =
+          message.what === "microphone"
+            ? `${message.by} muted you`
+            : `${message.by} turned off your camera`;
+        this.bump();
+        return;
+      }
+      case "ask-unmute": {
+        if (!fromHost || this.seat !== "live") return;
+        const forMe =
+          message.userId === this.self.userId ||
+          (message.userId === undefined && !this.isHost);
+        if (!forMe) return;
+        const already = message.what === "microphone" ? this.micOn : this.camOn;
+        if (already) return;
+        this.prompt = { what: message.what, by: message.by };
+        this.bump();
+        return;
+      }
       case "sync": {
         // Answer only for ourselves, and only to the one who asked (a
         // hidden viewer is not in the room's list, so their id is used).
@@ -924,6 +1126,56 @@ export class LiveRoomController {
         return;
       }
     }
+  }
+
+  private reconnectingSince = 0;
+  private lastLocks: LiveLocks | null = null;
+
+  /** The host changed what learners may use: say so, once per change. */
+  private onLocksChanged(): void {
+    const locks = this.locks;
+    const before = this.lastLocks ?? {
+      microphone: true,
+      camera: true,
+      chat: true,
+    };
+    this.lastLocks = locks;
+    if (!this.isHost) {
+      const words: string[] = [];
+      for (const key of ["microphone", "camera", "chat"] as const) {
+        if (locks[key] === before[key]) continue;
+        const thing =
+          key === "chat" ? "Chat" : `${key[0]!.toUpperCase()}${key.slice(1)}s`;
+        words.push(`${thing} ${locks[key] ? "turned back on" : "turned off"}`);
+      }
+      if (words.length > 0) this.notice = `The host: ${words.join(", ")}`;
+    }
+    this.bump();
+  }
+
+  /** Host: tell the people whose mic or camera was turned off who did it. */
+  async announceHostMuted(what: LiveDevice, userId?: string): Promise<void> {
+    await this.send({
+      t: "host-muted",
+      what,
+      by: this.self.name,
+      ...(userId ? { userId } : {}),
+    });
+  }
+
+  /** Host: ask someone (or every learner) to turn their mic or camera on. */
+  async askToTurnOn(what: LiveDevice, userId?: string): Promise<void> {
+    await this.send({
+      t: "ask-unmute",
+      what,
+      by: this.self.name,
+      ...(userId ? { userId } : {}),
+    });
+    this.tell(
+      userId
+        ? `Asked to turn on their ${what}`
+        : `Asked everyone to turn on their ${what}`,
+    );
   }
 
   /** The host moved this person between the call and watching. */
@@ -1057,10 +1309,18 @@ export class LiveRoomController {
       })
       .on(RoomEvent.Reconnecting, () => {
         this.connection = "reconnecting";
+        this.reconnectingSince = performance.now();
+        this.report("reconnecting");
         this.bump();
       })
+      .on(RoomEvent.RoomMetadataChanged, () => this.onLocksChanged())
       .on(RoomEvent.Reconnected, () => {
         this.connection = "connected";
+        this.report(
+          "reconnected",
+          undefined,
+          performance.now() - this.reconnectingSince,
+        );
         // Anything sent while the line was down is asked for again.
         void this.send({ t: "sync", userId: this.self.userId });
         this.bump();
@@ -1081,6 +1341,9 @@ export class LiveRoomController {
         }
         for (const element of this.audioElements.values()) element.remove();
         this.audioElements.clear();
+        if (this.leaveReason === "lost") {
+          this.report("disconnected", `reason ${reason ?? "unknown"}`);
+        }
         this.bump();
       })
       .on(RoomEvent.DataReceived, (payload, participant, _kind, topic) => {

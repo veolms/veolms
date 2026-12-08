@@ -107,6 +107,15 @@ export type WorkshopSessionDelivery = z.infer<
   typeof workshopSessionDeliverySchema
 >;
 export const liveSessionStates = ["idle", "live", "ended"] as const;
+
+/**
+ * How learners who watch (not on the call) get the class: 'low-delay'
+ * (about 6 s behind) or 'standard' (about 20 s behind, a third of the
+ * stream requests and storage writes: cheaper for big classes).
+ */
+export const liveStreamModes = ["low-delay", "standard"] as const;
+export const liveStreamModeSchema = z.enum(liveStreamModes);
+export type LiveStreamMode = z.infer<typeof liveStreamModeSchema>;
 export const liveSessionStateSchema = z.enum(liveSessionStates);
 export type LiveSessionState = z.infer<typeof liveSessionStateSchema>;
 
@@ -125,6 +134,10 @@ export const workshopSessionInputSchema = z
     delivery: z.enum(workshopSessionDeliveries).optional(),
     /** Live seats (camera/mic); null: the school default. Others watch. */
     liveSeatCap: z.number().int().min(1).max(1000).nullable().optional(),
+    /** How watchers get the class (default low-delay). */
+    liveStreamMode: liveStreamModeSchema.optional(),
+    /** Keep a replay (default yes). No: the stream runs only while watched. */
+    liveRecord: z.boolean().optional(),
   })
   .refine(
     (session) =>
@@ -145,6 +158,8 @@ export const workshopSessionAdminSchema = z.strictObject({
   passcode: z.string().nullable(),
   delivery: workshopSessionDeliverySchema,
   liveSeatCap: z.number().int().nullable(),
+  liveStreamMode: liveStreamModeSchema,
+  liveRecord: z.boolean(),
   liveState: liveSessionStateSchema,
   recordingMediaId: z.uuid().nullable(),
   recordingReadyAt: z.iso.datetime().nullable(),
@@ -561,8 +576,31 @@ export type WorkshopHomeCard = z.infer<typeof workshopHomeCardSchema>;
  * workshop always tells its course's learners on its first publish.
  */
 export const publishWorkshopRequestSchema = z.strictObject({
+  /**
+   * Email the details (with the calendar invitation) on this first publish.
+   * Left out: course and free workshops are emailed, paid ones are not.
+   */
   announce: z.boolean().optional(),
 });
+
+/**
+ * Staff: email a published workshop's details to learners now (after a
+ * change, or as a nudge). 'registered': everyone in it (a course
+ * workshop's learners); 'all': every learner on the platform.
+ */
+export const emailWorkshopLearnersRequestSchema = z.strictObject({
+  audience: z.enum(["registered", "all"]),
+});
+export type EmailWorkshopLearnersRequest = z.infer<
+  typeof emailWorkshopLearnersRequestSchema
+>;
+export const emailWorkshopLearnersResponseSchema = z.strictObject({
+  /** False when the same email went out in the last 10 minutes. */
+  queued: z.boolean(),
+});
+export type EmailWorkshopLearnersResponse = z.infer<
+  typeof emailWorkshopLearnersResponseSchema
+>;
 export type PublishWorkshopRequest = z.infer<
   typeof publishWorkshopRequestSchema
 >;

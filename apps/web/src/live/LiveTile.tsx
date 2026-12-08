@@ -6,6 +6,9 @@ import { MicrophoneSlashIcon as MicrophoneSlash } from "@phosphor-icons/react/Mi
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { PushPinSlashIcon as PushPinSlash } from "@phosphor-icons/react/PushPinSlash";
 import { WifiSlashIcon as WifiSlash } from "@phosphor-icons/react/WifiSlash";
+import type { AvatarImageVariant } from "@veolms/contracts";
+
+import { ResponsiveAvatar } from "../components/ResponsiveAvatar";
 
 import {
   DropdownMenu,
@@ -99,16 +102,49 @@ function colourOf(key: string): string {
   return AVATAR_COLOURS[Math.abs(hash) % AVATAR_COLOURS.length]!;
 }
 
+/**
+ * A person's picture, round: their profile photo when they have one, else
+ * their initials on a colour of their own (also when the photo won't load).
+ */
 export function LiveInitials({
   name,
   colourKey,
+  src,
+  srcSet,
+  pixels = 40,
   className = "",
 }: {
   name: string;
   /** What picks the colour (the user id); the name when not given. */
   colourKey?: string;
+  /** Their profile photo. */
+  src?: string | null;
+  srcSet?: readonly AvatarImageVariant[] | null;
+  /** About how big it is drawn, so the smallest fitting copy loads. */
+  pixels?: number;
   className?: string;
 }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (src && failed !== src) {
+    return (
+      <span
+        aria-hidden
+        className={`inline-flex shrink-0 overflow-hidden rounded-full bg-(--surface-strong) select-none ${className}`}
+      >
+        <ResponsiveAvatar
+          src={src}
+          srcSet={srcSet ?? null}
+          sizes={`${pixels}px`}
+          width={pixels}
+          height={pixels}
+          alt=""
+          draggable={false}
+          onError={() => setFailed(src)}
+          className="size-full object-cover"
+        />
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden
@@ -198,6 +234,8 @@ export function LiveTile({
         <LiveInitials
           name={name}
           colourKey={info.userId}
+          src={info.avatar}
+          pixels={small ? 64 : 160}
           // Small tiles lift the circle clear of the name below it.
           className={`aspect-square h-[min(38cqh,30cqw,7rem)] text-[min(14cqh,11cqw,2.6rem)] ${small ? "-mt-4 min-h-6" : "min-h-8"}`}
         />
@@ -231,7 +269,7 @@ export function LiveTile({
         {reaction ? (
           <span
             aria-label={`${name} reacted ${reaction}`}
-            className="inline-flex size-8 items-center justify-center rounded-full bg-[#202124]/70 text-lg"
+            className={`inline-flex items-center justify-center rounded-full bg-[#202124]/70 leading-none backdrop-blur-sm ${small ? "size-9 text-[22px]" : "size-12 text-[30px]"}`}
           >
             {reaction}
           </span>

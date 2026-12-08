@@ -1,5 +1,8 @@
 import type {
+  LiveClientEvent,
   LiveJoinResponse,
+  LiveLocks,
+  LiveModerateRequest,
   LiveRole,
   LiveRoomStatus,
   LiveSeat,
@@ -56,6 +59,8 @@ interface Logger {
 type Session = Awaited<ReturnType<WorkshopsService["liveAccess"]>>["session"];
 
 const LIVE_PLAYLIST = "live.m3u8";
+/** Piece length of the 'standard' stream (about 20 s behind the call). */
+const STANDARD_SEGMENT_SECONDS = 6;
 const REPLAY_PLAYLIST = "index.m3u8";
 
 /** Who is on the live call (not viewers, not the Egress recorder). */
@@ -63,6 +68,55 @@ function isLiveSeat(participant: ParticipantInfo): boolean {
   if (participant.permission?.hidden) return false;
   if (participant.permission?.recorder) return false;
   return participant.permission?.canPublish === true;
+}
+
+/** Nothing locked: learners on the call may use mic, camera and chat. */
+const OPEN_LOCKS: LiveLocks = { microphone: true, camera: true, chat: true };
+
+/** The locks kept in the room's metadata (set by the host). */
+function locksIn(metadata: string | undefined): LiveLocks {
+  try {
+    const parsed = JSON.parse(metadata || "{}") as {
+      locks?: Partial<Record<keyof LiveLocks, unknown>>;
+    };
+    const locks = parsed.locks ?? {};
+    return {
+      microphone: locks.microphone !== false,
+      camera: locks.camera !== false,
+      chat: locks.chat !== false,
+    };
+  } catch {
+    return OPEN_LOCKS;
+  }
+}
+
+/** The role a participant joined with, from the metadata the API signed. */
+function roleIn(participant: ParticipantInfo): LiveRole {
+  try {
+    const role = (
+      JSON.parse(participant.metadata || "{}") as { role?: unknown }
+    ).role;
+    return role === "host" || role === "cohost" ? role : "participant";
+  } catch {
+    return "participant";
+  }
+}
+
+/** What someone may publish: hosts everything, learners as the locks allow. */
+function sourcesFor(role: LiveRole, onCall: boolean, locks: LiveLocks) {
+  if (!onCall) return [];
+  if (role !== "participant") {
+    return [
+      TrackSource.CAMERA,
+      TrackSource.MICROPHONE,
+      TrackSource.SCREEN_SHARE,
+      TrackSource.SCREEN_SHARE_AUDIO,
+    ];
+  }
+  return [
+    ...(locks.camera ? [TrackSource.CAMERA] : []),
+    ...(locks.microphone ? [TrackSource.MICROPHONE] : []),
+  ];
 }
 
 function iso(value: Date | null): string | null {
@@ -178,6 +232,73 @@ export function createLiveService(dependencies: {
   }
 
   /**
+   * Live seats handed out in the last few seconds to people who haven't
+   * reached the room yet. Without them, a hundred people pressing Join at
+   * the start of a class all saw an empty call and all got a seat, however
+   * low the cap. Per API server: with several servers behind the balancer,
+   * a burst can overshoot by what the others hand out in the same seconds.
+   */
+  const SEAT_HOLD_MS = 20_000;
+  const heldSeats = new Map<string, Map<string, number>>();
+  function heldBy(room: string, inRoom: Set<string>, self: string): number {
+    const held = heldSeats.get(room);
+    if (!held) return 0;
+    const now = Date.now();
+    let count = 0;
+    for (const [identity, at] of held) {
+      if (now - at > SEAT_HOLD_MS || inRoom.has(identity)) {
+        held.delete(identity);
+      } else if (identity !== self) {
+        count += 1;
+      }
+    }
+    if (held.size === 0) heldSeats.delete(room);
+    return count;
+  }
+  function holdSeat(room: string, identity: string): void {
+    if (heldSeats.size > 200) {
+      for (const [name, held] of heldSeats)
+        if (held.size === 0) heldSeats.delete(name);
+    }
+    const held = heldSeats.get(room) ?? new Map<string, number>();
+    held.set(identity, Date.now());
+    heldSeats.set(room, held);
+  }
+
+  /** The room's locks; open when the room can't be read. */
+  /**
+   * Changes part of the room's metadata ({workshopId, sessionId, locks,
+   * streamRun}) and keeps the rest. Everyone in the room sees the change.
+   */
+  async function patchRoomMetadata(
+    node: LiveNode,
+    room: string,
+    patch: Record<string, unknown>,
+  ): Promise<void> {
+    const [info] = await node.rooms.listRooms([room]);
+    let current: Record<string, unknown> = {};
+    try {
+      current = JSON.parse(info?.metadata || "{}") as Record<string, unknown>;
+    } catch {
+      current = {};
+    }
+    await node.rooms.updateRoomMetadata(
+      room,
+      JSON.stringify({ ...current, ...patch }),
+    );
+  }
+
+  async function roomLocks(node: LiveNode, room: string): Promise<LiveLocks> {
+    try {
+      const [info] = await node.rooms.listRooms([room]);
+      return locksIn(info?.metadata);
+    } catch (error) {
+      log.warn({ err: error, room }, "live: could not read the room's locks");
+      return OPEN_LOCKS;
+    }
+  }
+
+  /**
    * Seat counts for the waiting page, shared for 2 s per room: when a class
    * starts, hundreds of waiting pages ask at once and LiveKit gets one
    * request instead of hundreds. Joining always counts afresh.
@@ -224,13 +345,25 @@ export function createLiveService(dependencies: {
     };
   }
 
-  async function displayName(userId: string): Promise<string> {
+  /** The name and picture others see on the call. */
+  async function profileOf(
+    userId: string,
+  ): Promise<{ name: string; avatar: string | null }> {
     const user = await database
       .selectFrom("users")
-      .select(["display_name", "username"])
+      .select(["display_name", "username", "avatar_data_url"])
       .where("id", "=", userId)
       .executeTakeFirst();
-    return user?.display_name || user?.username || "Learner";
+    const avatar = user?.avatar_data_url ?? null;
+    return {
+      name: user?.display_name || user?.username || "Learner",
+      // Only a link (the CDN copy) travels in the token; an inline picture
+      // would make every join message too big.
+      avatar:
+        avatar && avatar.startsWith("https://") && avatar.length <= 500
+          ? avatar
+          : null,
+    };
   }
 
   async function tokenFor(
@@ -239,12 +372,19 @@ export function createLiveService(dependencies: {
     userId: string,
     role: LiveRole,
     seat: LiveSeat,
+    locks: LiveLocks,
   ): Promise<string> {
+    const profile = await profileOf(userId);
     const token = new AccessToken(node.apiKey, node.apiSecret, {
       identity: liveIdentity(userId),
-      name: await displayName(userId),
+      name: profile.name,
       ttl: config.tokenTtlSeconds,
-      metadata: JSON.stringify({ role, seat, userId }),
+      metadata: JSON.stringify({
+        role,
+        seat,
+        userId,
+        ...(profile.avatar ? { avatar: profile.avatar } : {}),
+      }),
     });
     const onCall = seat === "live";
     token.addGrant({
@@ -256,16 +396,7 @@ export function createLiveService(dependencies: {
       hidden: !onCall,
       canUpdateOwnMetadata: false,
       roomAdmin: role !== "participant",
-      canPublishSources: onCall
-        ? role === "participant"
-          ? [TrackSource.CAMERA, TrackSource.MICROPHONE]
-          : [
-              TrackSource.CAMERA,
-              TrackSource.MICROPHONE,
-              TrackSource.SCREEN_SHARE,
-              TrackSource.SCREEN_SHARE_AUDIO,
-            ]
-        : [],
+      canPublishSources: sourcesFor(role, onCall, locks),
     });
     return await token.toJwt();
   }
@@ -307,6 +438,8 @@ export function createLiveService(dependencies: {
    */
   async function ensureStream(session: Session, node: LiveNode): Promise<void> {
     if (!session.live_room || !session.live_stream_prefix) return;
+    // Without a replay the stream runs only while someone watches it: a
+    // viewer joining starts it (see join), the last one leaving stops it.
     const now = Date.now();
     if (now - (lastStreamCheck.get(session.id) ?? 0) < STREAM_CHECK_MS) return;
     lastStreamCheck.set(session.id, now);
@@ -327,6 +460,7 @@ export function createLiveService(dependencies: {
       node,
       session.live_room,
       session.live_stream_prefix,
+      session.live_stream_mode,
     );
     if (!egressId) return;
     await database
@@ -336,16 +470,58 @@ export function createLiveService(dependencies: {
       .where("live_state", "=", "live")
       .execute();
     log.info(
-      { sessionId: session.id, egressId },
-      "live: class stream restarted",
+      { sessionId: session.id, egressId, mode: session.live_stream_mode },
+      session.live_egress_id
+        ? "live: class stream restarted"
+        : "live: class stream started for a viewer",
     );
   }
 
+  /** Stops the class stream (nobody watching, or the class settings changed). */
+  async function stopStream(session: Session, node: LiveNode): Promise<void> {
+    if (!session.live_egress_id) return;
+    await node.egress
+      .stopEgress(session.live_egress_id)
+      .catch((error: unknown) => {
+        // Already over (it gave up, or ended): nothing to stop.
+        if ((error as { status?: number }).status === 412) return;
+        log.warn({ err: error }, "live: stopping the class stream failed");
+      });
+    await database
+      .updateTable("workshop_sessions")
+      .set({ live_egress_id: null })
+      .where("id", "=", session.id)
+      .where("live_egress_id", "=", session.live_egress_id)
+      .execute();
+    lastStreamCheck.delete(session.id);
+  }
+
   /** Starts the Egress that writes the class stream (and replay) to storage. */
+  /**
+   * Stream changes for one class run one after another on this API server,
+   * so two quick clicks never start two streams.
+   */
+  const streamQueue = new Map<string, Promise<unknown>>();
+  function oneAtATime<T>(
+    sessionId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const before = streamQueue.get(sessionId) ?? Promise.resolve();
+    const next = before.catch(() => undefined).then(work);
+    streamQueue.set(sessionId, next);
+    void next
+      .catch(() => undefined)
+      .finally(() => {
+        if (streamQueue.get(sessionId) === next) streamQueue.delete(sessionId);
+      });
+    return next;
+  }
+
   async function startStream(
     node: LiveNode,
     room: string,
     prefix: string,
+    mode: "low-delay" | "standard",
   ): Promise<string | null> {
     const s3 = config.streamStorage;
     if (!s3.accessKey || !s3.secret) {
@@ -360,7 +536,10 @@ export function createLiveService(dependencies: {
         filenamePrefix: `${prefix}/piece-${Date.now().toString(36)}`,
         playlistName: REPLAY_PLAYLIST,
         livePlaylistName: LIVE_PLAYLIST,
-        segmentDuration: config.segmentSeconds,
+        segmentDuration:
+          mode === "low-delay"
+            ? config.segmentSeconds
+            : STANDARD_SEGMENT_SECONDS,
         output: {
           case: "s3",
           value: new S3Upload({
@@ -377,6 +556,11 @@ export function createLiveService(dependencies: {
         layout: "speaker",
         encodingOptions: EncodingOptionsPreset.H264_720P_30,
       });
+      // Watchers' players start over on the new run's playlist.
+      await patchRoomMetadata(node, room, { streamRun: Date.now() }).catch(
+        (error: unknown) =>
+          log.warn({ err: error, room }, "live: could not mark the stream run"),
+      );
       return info.egressId;
     } catch (error) {
       log.error({ err: error, room }, "live: class stream did not start");
@@ -387,12 +571,15 @@ export function createLiveService(dependencies: {
   async function status(session: Session): Promise<LiveRoomStatus> {
     let liveSeatsUsed = 0;
     let viewers = 0;
+    let locks = OPEN_LOCKS;
     const node = nodes.get(session.live_node);
     if (session.live_state === "live" && node && session.live_room) {
-      for (const participant of await listParticipants(
-        node,
-        session.live_room,
-      )) {
+      const [participants, roomLocksNow] = await Promise.all([
+        listParticipants(node, session.live_room),
+        roomLocks(node, session.live_room),
+      ]);
+      locks = roomLocksNow;
+      for (const participant of participants) {
         if (participant.permission?.recorder) continue;
         if (isLiveSeat(participant)) liveSeatsUsed += 1;
         else viewers += 1;
@@ -408,6 +595,9 @@ export function createLiveService(dependencies: {
       streaming: session.live_egress_id !== null,
       startedAt: iso(session.live_started_at),
       endedAt: iso(session.live_ended_at),
+      locks,
+      streamMode: session.live_stream_mode,
+      record: session.live_record,
     };
   }
 
@@ -468,7 +658,9 @@ export function createLiveService(dependencies: {
         })
         .where("id", "=", sessionId)
         .execute();
-      const egressId = await startStream(node, room, prefix);
+      const egressId = session.live_record
+        ? await startStream(node, room, prefix, session.live_stream_mode)
+        : null;
       if (egressId) {
         await database
           .updateTable("workshop_sessions")
@@ -476,7 +668,16 @@ export function createLiveService(dependencies: {
           .where("id", "=", sessionId)
           .execute();
       }
-      log.info({ sessionId, node: node.id, egressId }, "live: class started");
+      log.info(
+        {
+          sessionId,
+          node: node.id,
+          egressId,
+          mode: session.live_stream_mode,
+          record: session.live_record,
+        },
+        "live: class started",
+      );
       return await status(await reload(sessionId));
     },
 
@@ -491,6 +692,7 @@ export function createLiveService(dependencies: {
       userId: string,
       options: { peek?: boolean } = {},
     ): Promise<LiveJoinResponse> {
+      const startedAt = Date.now();
       const { workshop, session, role } = await access(
         workshopId,
         sessionId,
@@ -513,7 +715,7 @@ export function createLiveService(dependencies: {
           serverUrl: null,
           token: null,
           stream:
-            session.live_state === "ended"
+            session.live_state === "ended" && session.live_record
               ? streamFor(session.live_stream_prefix, REPLAY_PLAYLIST)
               : null,
           liveSeatsUsed: 0,
@@ -522,7 +724,7 @@ export function createLiveService(dependencies: {
       // The seat count, the earlier-seat lookup and (on a real join) the
       // class stream check run side by side: joining waits for the slowest,
       // not for all three in turn.
-      const [participants, hadSeat] = await Promise.all([
+      const [participants, hadSeat, , locks] = await Promise.all([
         (options.peek ? cachedParticipants : listParticipants)(
           node,
           session.live_room,
@@ -539,21 +741,36 @@ export function createLiveService(dependencies: {
               .executeTakeFirst()
               .then((row) => row !== undefined)
           : false,
-        options.peek
+        options.peek || !session.live_record
           ? null
           : ensureStream(session as Session, node).catch((error: unknown) =>
               log.warn({ err: error }, "live: stream check failed"),
             ),
+        options.peek ? OPEN_LOCKS : roomLocks(node, session.live_room),
       ]);
       const identity = liveIdentity(userId);
-      const used = participants.filter(
-        (participant) =>
-          isLiveSeat(participant) && participant.identity !== identity,
-      ).length;
+      // From here to holding the seat there is no await: joins arriving
+      // together are counted one after another, each seeing the last.
+      const inRoom = new Set(
+        participants
+          .filter((participant) => isLiveSeat(participant))
+          .map((participant) => participant.identity),
+      );
+      inRoom.delete(identity);
+      const used = inRoom.size + heldBy(session.live_room, inRoom, identity);
       const seat: LiveSeat =
         role !== "participant" || hadSeat || used < seatCapOf(session)
           ? "live"
           : "viewer";
+      if (!options.peek && seat === "live") {
+        holdSeat(session.live_room, identity);
+      }
+      // No replay kept: the first viewer starts the stream.
+      if (!options.peek && seat === "viewer" && !session.live_record) {
+        void ensureStream(session as Session, node).catch((error: unknown) =>
+          log.warn({ err: error }, "live: stream check failed"),
+        );
+      }
       if (options.peek) {
         // The address (no token) lets the page warm its connection to the
         // live server while the person is still in the lobby.
@@ -569,8 +786,23 @@ export function createLiveService(dependencies: {
       }
       const [, token] = await Promise.all([
         openAttendance(sessionId, userId, seat, role),
-        tokenFor(node, session.live_room, userId, role, seat),
+        tokenFor(node, session.live_room, userId, role, seat, locks),
       ]);
+      // One line per join: with a full class, the log shows who got a
+      // seat, who was sent to watch, and how long joining took.
+      log.info(
+        {
+          sessionId,
+          userId,
+          role,
+          seat,
+          liveSeatsUsed: used,
+          seatCap: seatCapOf(session),
+          inRoom: participants.length,
+          ms: Date.now() - startedAt,
+        },
+        seat === "live" ? "live: joined the call" : "live: joined as a viewer",
+      );
       return {
         ...base,
         state: "live",
@@ -589,10 +821,13 @@ export function createLiveService(dependencies: {
       userId: string,
     ): Promise<LiveStream> {
       const { session } = await access(workshopId, sessionId, userId);
-      const stream = streamFor(
-        session.live_stream_prefix,
-        session.live_state === "live" ? LIVE_PLAYLIST : REPLAY_PLAYLIST,
-      );
+      const stream =
+        session.live_state === "live" || session.live_record
+          ? streamFor(
+              session.live_stream_prefix,
+              session.live_state === "live" ? LIVE_PLAYLIST : REPLAY_PLAYLIST,
+            )
+          : null;
       if (!stream) {
         throw new AppError(404, "LIVE_NO_STREAM", "No class stream yet.");
       }
@@ -607,6 +842,56 @@ export function createLiveService(dependencies: {
       const { session, role } = await access(workshopId, sessionId, userId);
       requireHost(role);
       return await status(session);
+    },
+
+    /**
+     * Host: how watchers get the class and whether a replay is kept. A new
+     * delay restarts a running stream at once (watchers reload on their
+     * own); turning the replay off stops the stream while nobody watches.
+     */
+    async setStreamSettings(
+      workshopId: string,
+      sessionId: string,
+      userId: string,
+      change: { mode?: "low-delay" | "standard"; record?: boolean },
+    ): Promise<LiveRoomStatus> {
+      const { role } = await access(workshopId, sessionId, userId);
+      requireHost(role);
+      return await oneAtATime(sessionId, async () => {
+        const session = await reload(sessionId);
+        const mode = change.mode ?? session.live_stream_mode;
+        const record = change.record ?? session.live_record;
+        await database
+          .updateTable("workshop_sessions")
+          .set({
+            live_stream_mode: mode,
+            live_record: record,
+            updated_at: new Date(),
+          })
+          .where("id", "=", sessionId)
+          .execute();
+        const next = await reload(sessionId);
+        const node = nodes.get(session.live_node);
+        if (session.live_state === "live" && node && session.live_room) {
+          const viewers = (
+            await listParticipants(node, session.live_room)
+          ).some(
+            (participant) =>
+              !participant.permission?.recorder && !isLiveSeat(participant),
+          );
+          const restart = mode !== session.live_stream_mode;
+          if (restart || (!record && !viewers)) await stopStream(next, node);
+          if ((record || viewers) && (restart || !next.live_egress_id)) {
+            lastStreamCheck.delete(sessionId);
+            await ensureStream(await reload(sessionId), node);
+          }
+        }
+        log.info(
+          { sessionId, userId, mode, record, live: session.live_state },
+          "live: stream settings changed",
+        );
+        return await status(await reload(sessionId));
+      });
     },
 
     /** Host: change the live seat cap, even mid-class. Nobody is removed. */
@@ -641,20 +926,31 @@ export function createLiveService(dependencies: {
       }
       const node = nodeOf(session);
       const onCall = seat === "live";
+      const [locks, profile] = await Promise.all([
+        roomLocks(node, session.live_room),
+        profileOf(targetUserId),
+      ]);
       try {
         await node.rooms.updateParticipant(
           session.live_room,
           liveIdentity(targetUserId),
-          JSON.stringify({ role: "participant", seat, userId: targetUserId }),
+          JSON.stringify({
+            role: "participant",
+            seat,
+            userId: targetUserId,
+            ...(profile.avatar ? { avatar: profile.avatar } : {}),
+          }),
           {
             canPublish: onCall,
             canSubscribe: onCall,
             canPublishData: true,
             hidden: !onCall,
-            canPublishSources: onCall
-              ? [TrackSource.CAMERA, TrackSource.MICROPHONE]
-              : [],
+            canPublishSources: sourcesFor("participant", onCall, locks),
           },
+        );
+        log.info(
+          { sessionId, by: hostUserId, userId: targetUserId, seat },
+          onCall ? "live: let onto the call" : "live: moved to watching",
         );
       } catch (error) {
         log.warn({ err: error, targetUserId }, "live: seat change failed");
@@ -690,7 +986,154 @@ export function createLiveService(dependencies: {
       await node.rooms
         .removeParticipant(session.live_room, liveIdentity(targetUserId))
         .catch(() => undefined);
+      log.info(
+        { sessionId, by: hostUserId, userId: targetUserId },
+        "live: removed from the class",
+      );
       return await status(session);
+    },
+
+    /**
+     * Host: turn off one person's mic or camera, or every learner's. LiveKit
+     * mutes the track on their device; only they can turn it back on.
+     */
+    async moderate(
+      workshopId: string,
+      sessionId: string,
+      hostUserId: string,
+      request: LiveModerateRequest,
+    ): Promise<{ affected: number }> {
+      const { session, role } = await access(workshopId, sessionId, hostUserId);
+      requireHost(role);
+      if (session.live_state !== "live" || !session.live_room) {
+        throw new AppError(409, "LIVE_NOT_RUNNING", "The class is not live.");
+      }
+      const node = nodeOf(session);
+      const room = session.live_room;
+      const source =
+        request.action === "mute" ? TrackSource.MICROPHONE : TrackSource.CAMERA;
+      const self = liveIdentity(hostUserId);
+      const target = request.userId ? liveIdentity(request.userId) : null;
+      const people = (await listParticipants(node, room)).filter(
+        (participant) =>
+          participant.identity !== self &&
+          (target
+            ? participant.identity === target
+            : roleIn(participant) === "participant"),
+      );
+      if (target && people.length === 0) {
+        throw new AppError(
+          404,
+          "LIVE_PARTICIPANT_NOT_FOUND",
+          "That person is not in the class right now.",
+        );
+      }
+      const tracks = people.flatMap((participant) =>
+        participant.tracks
+          .filter((track) => track.source === source && !track.muted)
+          .map((track) => ({ identity: participant.identity, sid: track.sid })),
+      );
+      const results = await Promise.allSettled(
+        tracks.map((track) =>
+          node.rooms.mutePublishedTrack(room, track.identity, track.sid, true),
+        ),
+      );
+      const failed = results.filter((result) => result.status === "rejected");
+      log.info(
+        {
+          sessionId,
+          by: hostUserId,
+          action: request.action,
+          userId: request.userId ?? "everyone",
+          affected: tracks.length - failed.length,
+          failed: failed.length,
+        },
+        "live: host turned off devices",
+      );
+      return { affected: tracks.length - failed.length };
+    },
+
+    /**
+     * Host: what learners on the call may use. Kept on the room, applied to
+     * everyone there now, and to whoever joins later through their token.
+     */
+    async setLocks(
+      workshopId: string,
+      sessionId: string,
+      hostUserId: string,
+      locks: LiveLocks,
+    ): Promise<LiveRoomStatus> {
+      const { session, role } = await access(workshopId, sessionId, hostUserId);
+      requireHost(role);
+      if (session.live_state !== "live" || !session.live_room) {
+        throw new AppError(409, "LIVE_NOT_RUNNING", "The class is not live.");
+      }
+      const node = nodeOf(session);
+      const room = session.live_room;
+      await patchRoomMetadata(node, room, { workshopId, sessionId, locks });
+      const learners = (await listParticipants(node, room)).filter(
+        (participant) =>
+          isLiveSeat(participant) && roleIn(participant) === "participant",
+      );
+      // In small groups, so a class of hundreds doesn't flood LiveKit.
+      let failed = 0;
+      for (let index = 0; index < learners.length; index += 20) {
+        const results = await Promise.allSettled(
+          learners.slice(index, index + 20).map((participant) =>
+            node.rooms.updateParticipant(room, participant.identity, {
+              permission: {
+                canPublish: true,
+                canSubscribe: true,
+                canPublishData: true,
+                hidden: false,
+                canPublishSources: sourcesFor("participant", true, locks),
+              },
+            }),
+          ),
+        );
+        failed += results.filter(
+          (result) => result.status === "rejected",
+        ).length;
+      }
+      log.info(
+        {
+          sessionId,
+          by: hostUserId,
+          locks,
+          learners: learners.length,
+          failed,
+        },
+        "live: host changed what learners may use",
+      );
+      return await status(await reload(sessionId));
+    },
+
+    /**
+     * What went wrong on someone's page (a device that wouldn't open, a
+     * dropped line): written to the server log, nothing stored.
+     */
+    report(
+      sessionId: string,
+      userId: string,
+      events: LiveClientEvent[],
+      userAgent: string | undefined,
+    ): { ok: true } {
+      for (const event of events) {
+        const fields = {
+          sessionId,
+          userId,
+          kind: event.kind,
+          detail: event.detail,
+          ms: event.ms,
+          userAgent: userAgent?.slice(0, 200),
+        };
+        if (event.kind === "reconnected" || event.kind === "device-slow") {
+          log.info(fields, "live: page reported");
+        } else {
+          log.warn(fields, "live: page reported a problem");
+        }
+      }
+      return { ok: true };
     },
 
     /** Host: end the class for everyone; the stream becomes the replay. */
@@ -728,6 +1171,14 @@ export function createLiveService(dependencies: {
       if (!session) return { ok: true };
 
       if (event.event === "participant_left" && event.participant) {
+        log.info(
+          {
+            sessionId: session.id,
+            identity: event.participant.identity,
+            inRoom: event.room?.numParticipants,
+          },
+          "live: left the room",
+        );
         await database
           .updateTable("live_attendance")
           .set({ left_at: new Date() })
@@ -735,8 +1186,40 @@ export function createLiveService(dependencies: {
           .where("identity", "=", event.participant.identity)
           .where("left_at", "is", null)
           .execute();
+        const node = nodes.get(session.live_node);
+        if (
+          !session.live_record &&
+          session.live_egress_id &&
+          session.live_state === "live" &&
+          node &&
+          !isLiveSeat(event.participant)
+        ) {
+          const watching = (await listParticipants(node, roomName)).some(
+            (participant) =>
+              !participant.permission?.recorder &&
+              !isLiveSeat(participant) &&
+              participant.identity !== event.participant!.identity,
+          );
+          if (!watching) {
+            await oneAtATime(session.id, () =>
+              stopStream(session as Session, node),
+            );
+            log.info(
+              { sessionId: session.id },
+              "live: nobody watching, class stream stopped",
+            );
+          }
+        }
       } else if (event.event === "participant_joined") {
         const count = event.room?.numParticipants ?? 0;
+        log.info(
+          {
+            sessionId: session.id,
+            identity: event.participant?.identity,
+            inRoom: count,
+          },
+          "live: entered the room",
+        );
         if (count > session.live_peak_participants) {
           await database
             .updateTable("workshop_sessions")
@@ -786,6 +1269,14 @@ export function createLiveService(dependencies: {
       .where("session_id", "=", session.id)
       .where("left_at", "is", null)
       .execute();
+    if (!session.live_record && session.live_stream_prefix) {
+      // No replay wanted: the stream pieces are not kept.
+      await storage
+        .deletePrefix(`${session.live_stream_prefix}/`)
+        .catch((error: unknown) =>
+          log.warn({ err: error }, "live: removing the stream pieces failed"),
+        );
+    }
     log.info({ sessionId: session.id }, "live: class ended");
   }
 }

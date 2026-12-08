@@ -217,6 +217,8 @@ export interface SessionWrite {
   passcode: string | null;
   delivery: "external" | "live";
   live_seat_cap: number | null;
+  live_stream_mode: "low-delay" | "standard";
+  live_record: boolean;
 }
 
 /**
@@ -252,6 +254,8 @@ export async function replaceSessions(
         passcode: session.passcode,
         delivery: session.delivery,
         live_seat_cap: session.live_seat_cap,
+        live_stream_mode: session.live_stream_mode,
+        live_record: session.live_record,
         recording_media_id: null,
         recording_ready_at: null,
       })
@@ -266,6 +270,8 @@ export async function replaceSessions(
           passcode: session.passcode,
           delivery: session.delivery,
           live_seat_cap: session.live_seat_cap,
+          live_stream_mode: session.live_stream_mode,
+          live_record: session.live_record,
           updated_at: now,
         }),
       )

@@ -12,7 +12,7 @@ import { workshopJoinUrl } from "./workshopHelpers";
  * never reaches the page and the click counts as attendance.
  *
  * A session held in our own live room (`liveHref`) opens the class in a
- * window of its own (the same tab on a phone, or if pop-ups are blocked).
+ * tab of its own (the same tab on a phone, or if pop-ups are blocked).
  */
 export function WorkshopJoinButton({
   workshopId,
@@ -23,21 +23,26 @@ export function WorkshopJoinButton({
 }: {
   workshopId: string;
   joinable: Pick<WorkshopJoinableSession, "sessionId" | "passcode">;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   label?: string;
   liveHref?: string;
 }) {
   const navigate = useNavigate();
-  const sizing = size === "sm" ? "h-9 px-3.5 text-[13px]" : "h-11 px-4 text-sm";
+  const sizing =
+    size === "sm"
+      ? "h-9 px-3.5 text-[13px]"
+      : size === "lg"
+        ? "h-13 w-full px-5 text-base"
+        : "h-11 px-4 text-sm";
   const look = `inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 font-semibold text-white shadow-sm transition hover:bg-emerald-700 ${sizing}`;
   if (liveHref) {
     return (
       <button
         type="button"
         onClick={() => openLiveClass(liveHref, (path) => void navigate(path))}
-        className={`${look} cursor-pointer self-start`}
+        className={`${look} cursor-pointer ${size === "lg" ? "" : "self-start"}`}
       >
-        <VideoCamera size={16} weight="fill" />
+        <VideoCamera size={size === "lg" ? 20 : 16} weight="fill" />
         {label}
       </button>
     );

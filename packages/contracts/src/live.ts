@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { liveSessionStateSchema } from "./workshop.ts";
+import { liveSessionStateSchema, liveStreamModeSchema } from "./workshop.ts";
 
 /**
  * Live classes in our own room (live-classes/prd-v2/15).
@@ -51,6 +51,17 @@ export const liveJoinResponseSchema = z.strictObject({
 });
 export type LiveJoinResponse = z.infer<typeof liveJoinResponseSchema>;
 
+/**
+ * What learners on the call may do; hosts and co-hosts always can. Kept on
+ * the room, so a learner who joins later gets the same rules.
+ */
+export const liveLocksSchema = z.strictObject({
+  microphone: z.boolean(),
+  camera: z.boolean(),
+  chat: z.boolean(),
+});
+export type LiveLocks = z.infer<typeof liveLocksSchema>;
+
 /** The host's view of a running class. */
 export const liveRoomStatusSchema = z.strictObject({
   sessionId: z.uuid(),
@@ -62,6 +73,10 @@ export const liveRoomStatusSchema = z.strictObject({
   streaming: z.boolean(),
   startedAt: z.iso.datetime().nullable(),
   endedAt: z.iso.datetime().nullable(),
+  locks: liveLocksSchema,
+  streamMode: liveStreamModeSchema,
+  /** A replay is kept; off: the stream runs only while someone watches. */
+  record: z.boolean(),
 });
 export type LiveRoomStatus = z.infer<typeof liveRoomStatusSchema>;
 
@@ -70,6 +85,70 @@ export const liveSeatCapRequestSchema = z.strictObject({
   seatCap: z.number().int().min(1).max(1000).nullable(),
 });
 export type LiveSeatCapRequest = z.infer<typeof liveSeatCapRequestSchema>;
+
+/** Host: how watchers get the class, and whether a replay is kept. */
+export const liveStreamSettingsRequestSchema = z
+  .strictObject({
+    mode: liveStreamModeSchema.optional(),
+    record: z.boolean().optional(),
+  })
+  .refine((body) => body.mode !== undefined || body.record !== undefined, {
+    message: "Nothing to change",
+  });
+export type LiveStreamSettingsRequest = z.infer<
+  typeof liveStreamSettingsRequestSchema
+>;
+
+/**
+ * Host: turn off someone's mic or camera, or everyone's (learners only:
+ * other hosts keep theirs). Only they can turn it back on.
+ */
+export const liveModerateRequestSchema = z.strictObject({
+  action: z.enum(["mute", "camera-off"]),
+  /** One person; everyone on the call when left out. */
+  userId: z.uuid().optional(),
+});
+export type LiveModerateRequest = z.infer<typeof liveModerateRequestSchema>;
+
+export const liveModerateResponseSchema = z.strictObject({
+  /** How many mics or cameras were turned off. */
+  affected: z.number().int(),
+});
+export type LiveModerateResponse = z.infer<typeof liveModerateResponseSchema>;
+
+/**
+ * Things that went wrong (or slowly) on someone's page during a class,
+ * sent in small batches so the server log shows what learners hit.
+ */
+export const liveClientEventKinds = [
+  "join-failed",
+  "connect-failed",
+  "reconnecting",
+  "reconnected",
+  "rejoin",
+  "disconnected",
+  "device-failed",
+  "device-slow",
+  "publish-failed",
+  "audio-blocked",
+] as const;
+export const liveClientEventsRequestSchema = z.strictObject({
+  events: z
+    .array(
+      z.strictObject({
+        kind: z.enum(liveClientEventKinds),
+        detail: z.string().max(300).optional(),
+        /** How long it took, when that is the point. */
+        ms: z.number().int().min(0).max(600_000).optional(),
+      }),
+    )
+    .min(1)
+    .max(20),
+});
+export type LiveClientEventsRequest = z.infer<
+  typeof liveClientEventsRequestSchema
+>;
+export type LiveClientEvent = LiveClientEventsRequest["events"][number];
 
 export const liveParticipantParamsSchema = z.strictObject({
   workshopId: z.uuid(),

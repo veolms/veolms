@@ -257,6 +257,79 @@ function workshopRegisteredEmail(
   return { subject, text, html };
 }
 
+/**
+ * A workshop announced (on publish) or sent again by staff: what it is,
+ * when, how to join, and "Add to Google Calendar".
+ */
+function workshopAnnouncedEmail(
+  data: NotificationTemplateData,
+  deepLink: string | null,
+): EmailContent {
+  const title = stringValue(data, "workshopTitle");
+  const summary = optionalString(data, "summary");
+  const when = workshopWhenLabel(data);
+  const startsAt = optionalString(data, "startsAt");
+  const endsAt = optionalString(data, "endsAt");
+  const sessionCount = numberValue(data, "sessionCount");
+  const viaCourse = optionalString(data, "audience") === "course";
+  const courseTitle = optionalString(data, "courseTitle");
+  const live = optionalString(data, "delivery") === "live";
+  const resend = optionalString(data, "resend") === "yes";
+  const pageUrl = absoluteUrl(deepLink);
+  const calendarUrl =
+    startsAt && endsAt
+      ? googleCalendarUrl({
+          title,
+          startsAt,
+          endsAt,
+          ...(pageUrl
+            ? { details: `Join from ${pageUrl}`, location: pageUrl }
+            : {}),
+        })
+      : null;
+  const subject = resend
+    ? `Workshop details: ${title}`
+    : `New workshop: ${title}`;
+  const lines = [
+    summary,
+    when
+      ? sessionCount > 1
+        ? `First session: ${when} (${sessionCount} sessions in all).`
+        : `When: ${when}.`
+      : null,
+    viaCourse
+      ? `It is included with ${courseTitle || "your course"}: no sign-up needed.`
+      : optionalString(data, "free") === "yes"
+        ? "It is free."
+        : "Get your seat on the workshop page.",
+    live
+      ? "How to join: open the workshop page and press Join. The class runs right in your browser, in a new tab; no app to install. Your camera and mic stay off until you turn them on. If the call is full you watch it live and can raise your hand to join."
+      : "How to join: the Join button appears on the workshop page 15 minutes before the start.",
+    "We'll remind you a day before and an hour before.",
+  ].filter((line): line is string => Boolean(line));
+  const settingsUrl = settingsPageUrl();
+  const text = [
+    ...lines,
+    pageUrl ? `\nOpen the workshop: ${pageUrl}` : null,
+    calendarUrl ? `Add to Google Calendar: ${calendarUrl}` : null,
+    `\nManage which emails you receive: ${settingsUrl}`,
+  ]
+    .filter((line): line is string => Boolean(line))
+    .join("\n");
+  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join("")}${
+    pageUrl
+      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">Open the workshop</a></p>`
+      : ""
+  }${
+    calendarUrl
+      ? `<p><a href="${escapeHtml(calendarUrl)}">Add to Google Calendar</a></p>`
+      : ""
+  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
+  return { subject, text, html };
+}
+
 /** The three reminders: a day before, an hour before, and when it starts. */
 function workshopReminderEmail(
   data: NotificationTemplateData,
@@ -560,7 +633,10 @@ export function renderNotificationTemplate(
       const viaCourse = optionalString(data, "audience") === "course";
       const courseTitle = optionalString(data, "courseTitle");
       inApp = {
-        title: "New workshop",
+        title:
+          optionalString(data, "resend") === "yes"
+            ? "Workshop details"
+            : "New workshop",
         body: [
           when ? `${workshopTitle} · ${when}.` : `${workshopTitle}.`,
           viaCourse
@@ -652,6 +728,8 @@ export function renderNotificationTemplate(
           ? workshopRegisteredEmail(data, deepLink, brand)
           : templateKey === "workshop.reminder"
             ? workshopReminderEmail(data, deepLink, brand)
-            : emailContent(inApp.title, inApp.body, deepLink, brand),
+            : templateKey === "workshop.announced"
+              ? workshopAnnouncedEmail(data, deepLink)
+              : emailContent(inApp.title, inApp.body, deepLink, brand),
   };
 }

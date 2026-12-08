@@ -51,6 +51,8 @@ export function presentSession(
     passcode: row.passcode,
     delivery: row.delivery,
     liveSeatCap: row.live_seat_cap,
+    liveStreamMode: row.live_stream_mode,
+    liveRecord: row.live_record,
     liveState: row.live_state,
     recordingMediaId: row.recording_media_id,
     recordingReadyAt: isoOrNull(row.recording_ready_at),

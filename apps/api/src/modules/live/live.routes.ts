@@ -1,8 +1,13 @@
 import {
+  liveClientEventsRequestSchema,
   liveJoinResponseSchema,
+  liveLocksSchema,
+  liveModerateRequestSchema,
+  liveModerateResponseSchema,
   liveParticipantParamsSchema,
   liveRoomStatusSchema,
   liveSeatCapRequestSchema,
+  liveStreamSettingsRequestSchema,
   liveStreamTokenResponseSchema,
   workshopSessionParamsSchema,
 } from "@veolms/contracts";
@@ -243,6 +248,32 @@ const liveRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.put(
+    `${base}/stream`,
+    {
+      preHandler: signedIn,
+      schema: {
+        operationId: "setLiveStreamSettings",
+        tags,
+        summary:
+          "Host: how watchers get the class (low delay or standard) and whether a replay is kept; changes a running stream at once",
+        params: workshopSessionParamsSchema,
+        body: liveStreamSettingsRequestSchema,
+        response: {
+          200: jsonResponse("Room status.", liveRoomStatusSchema),
+          ...common,
+        },
+      },
+    },
+    async (request) =>
+      await service.setStreamSettings(
+        request.params.workshopId,
+        request.params.sessionId,
+        request.user!.id,
+        request.body,
+      ),
+  );
+
+  app.put(
     `${base}/participants/:userId/seat`,
     {
       preHandler: signedIn,
@@ -290,6 +321,92 @@ const liveRoutes: RoutePlugin = async (app, options) => {
         request.params.sessionId,
         request.user!.id,
         request.params.userId,
+      ),
+  );
+
+  app.post(
+    `${base}/moderate`,
+    {
+      preHandler: signedIn,
+      config: { rateLimit: perAccount(60, "1 minute") },
+      schema: {
+        operationId: "moderateLiveParticipants",
+        tags,
+        summary:
+          "Host: turn off one person's mic or camera, or every learner's",
+        params: workshopSessionParamsSchema,
+        body: liveModerateRequestSchema,
+        response: {
+          200: jsonResponse(
+            "How many were turned off.",
+            liveModerateResponseSchema,
+          ),
+          ...common,
+        },
+      },
+    },
+    async (request) =>
+      await service.moderate(
+        request.params.workshopId,
+        request.params.sessionId,
+        request.user!.id,
+        request.body,
+      ),
+  );
+
+  app.put(
+    `${base}/locks`,
+    {
+      preHandler: signedIn,
+      config: { rateLimit: perAccount(30, "1 minute") },
+      schema: {
+        operationId: "setLiveLocks",
+        tags,
+        summary:
+          "Host: whether learners on the call may use their mic, camera and chat",
+        params: workshopSessionParamsSchema,
+        body: liveLocksSchema,
+        response: {
+          200: jsonResponse("Room status.", liveRoomStatusSchema),
+          ...common,
+        },
+      },
+    },
+    async (request) =>
+      await service.setLocks(
+        request.params.workshopId,
+        request.params.sessionId,
+        request.user!.id,
+        request.body,
+      ),
+  );
+
+  app.post(
+    `${base}/events`,
+    {
+      preHandler: signedIn,
+      // A page sends a batch at most every few seconds; this caps a broken
+      // page or a script from filling the log.
+      config: { rateLimit: perAccount(20, "1 minute") },
+      schema: {
+        operationId: "reportLiveClientEvents",
+        tags,
+        summary:
+          "What went wrong on a class page (devices, dropped lines), for the server log",
+        params: workshopSessionParamsSchema,
+        body: liveClientEventsRequestSchema,
+        response: {
+          200: jsonResponse("Logged.", z.strictObject({ ok: z.literal(true) })),
+          401: errorResponse("Authentication required"),
+        },
+      },
+    },
+    async (request) =>
+      service.report(
+        request.params.sessionId,
+        request.user!.id,
+        request.body.events,
+        request.headers["user-agent"],
       ),
   );
 

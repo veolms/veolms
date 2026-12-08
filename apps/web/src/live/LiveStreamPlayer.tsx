@@ -22,10 +22,13 @@ export function LiveStreamPlayer({
   stream,
   refreshToken,
   live,
+  run = 0,
 }: {
   stream: LiveStream;
   refreshToken: () => Promise<LiveStream>;
   live: boolean;
+  /** Changes when the stream was started afresh: load it again. */
+  run?: number;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<
@@ -102,7 +105,7 @@ export function LiveStreamPlayer({
       window.clearTimeout(retry);
       void engine?.destroy().catch(() => undefined);
     };
-  }, [stream.playlistUrl, stream.token, stream.expiresAt, live]);
+  }, [stream.playlistUrl, stream.token, stream.expiresAt, live, run]);
 
   return (
     <div className="relative size-full overflow-hidden rounded-xl bg-black">

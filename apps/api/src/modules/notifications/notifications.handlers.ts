@@ -746,10 +746,14 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         startsAt: event.startsAt ?? "",
         endsAt: event.endsAt ?? "",
         timeZone: event.timeZone ?? "",
+        summary: event.summary ?? "",
+        sessionCount: event.sessionCount ?? 1,
+        delivery: event.delivery ?? "",
+        resend: event.resend ? "yes" : "",
       },
       channels: commonChannels,
       mandatory: false,
-      ...(event.audience === "course" || !event.priceMinor
+      ...(event.audience !== "all" || !event.priceMinor
         ? {
             emailCalendar: {
               workshopId: event.workshopId,

@@ -239,16 +239,16 @@ function ReactionButton({
       <PopoverContent
         side="top"
         sideOffset={10}
-        className="w-auto rounded-full p-1.5"
+        className="w-auto max-w-[calc(100vw-1rem)] rounded-full p-2 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.35)]"
       >
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
           {LIVE_REACTIONS.map((emoji) => (
             <button
               key={emoji}
               type="button"
               aria-label={`React ${emoji}`}
               onClick={() => void controller.sendReaction(emoji)}
-              className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full text-[22px] transition-transform hover:scale-125 hover:bg-(--hover)"
+              className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full leading-none transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:-translate-y-1 hover:scale-125 hover:bg-(--hover) active:scale-95 ${phone ? "size-11 text-[28px]" : "size-13 text-[34px]"}`}
             >
               {emoji}
             </button>
@@ -562,7 +562,7 @@ export function LiveControlBar({
           label="Chat with everyone"
           shortcut={`${MOD_KEY} + Alt + C`}
           active={panel === "chat"}
-          badge={controller.unreadChat > 0 ? "dot" : null}
+          badge={controller.unreadChat > 0 ? controller.unreadChat : null}
           onClick={() => onPanel("chat")}
         >
           <ChatCircleText size={22} weight="bold" />

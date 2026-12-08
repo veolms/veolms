@@ -9,7 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { LiveRoomStatus } from "@veolms/contracts";
+import type {
+  LiveLocks,
+  LiveRoomStatus,
+  LiveStreamMode,
+} from "@veolms/contracts";
 import { ArmchairIcon as Armchair } from "@phosphor-icons/react/Armchair";
 import { ArrowDownIcon as ArrowDown } from "@phosphor-icons/react/ArrowDown";
 import { BroadcastIcon as Broadcast } from "@phosphor-icons/react/Broadcast";
@@ -19,6 +23,7 @@ import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
+import { FilmStripIcon as FilmStrip } from "@phosphor-icons/react/FilmStrip";
 import { HandPalmIcon as HandPalm } from "@phosphor-icons/react/HandPalm";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
@@ -29,6 +34,8 @@ import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
+import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
+import { VideoCameraSlashIcon as VideoCameraSlash } from "@phosphor-icons/react/VideoCameraSlash";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
@@ -43,6 +50,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../components/ui/popover";
+import { ToggleSwitch } from "../components/ToggleSwitch";
 import { liveClassService } from "../services/workshops";
 import {
   LIVE_CHAT_MAX_LENGTH,
@@ -342,6 +350,88 @@ function SectionTitle({
 
 const textAction = `inline-flex h-7 cursor-pointer items-center rounded-full px-2.5 text-[12px] font-semibold text-(--accent) transition-colors hover:bg-(--accent)/10 ${focusRing}`;
 
+/** A pill button over the people list (Mute all, Cameras off). */
+const pillAction = `inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-(--surface-strong) px-3 text-[12.5px] font-semibold text-(--text) ring-1 ring-(--border) transition-colors ring-inset hover:bg-(--hover) ${focusRing}`;
+
+/**
+ * Someone's mic or camera in the people list: your own switches it, a
+ * host's on a learner turns it off (or asks them to turn it on), and for
+ * everyone else it only shows the state. Off is red, as on the tiles.
+ */
+function DeviceButton({
+  kind,
+  on,
+  name,
+  isSelf,
+  speakingLevel = null,
+  onClick,
+}: {
+  kind: "microphone" | "camera";
+  on: boolean;
+  name: string;
+  isSelf: boolean;
+  /** Their voice level while they talk: shows the moving bars. */
+  speakingLevel?: number | null;
+  onClick?: () => void;
+}) {
+  const state = on
+    ? kind === "microphone"
+      ? "Microphone on"
+      : "Camera on"
+    : kind === "microphone"
+      ? "Microphone off"
+      : "Camera off";
+  const action = isSelf
+    ? on
+      ? `Turn off your ${kind}`
+      : `Turn on your ${kind}`
+    : on
+      ? kind === "microphone"
+        ? `Mute ${name}`
+        : `Turn off ${name}'s camera`
+      : kind === "microphone"
+        ? `Ask ${name} to unmute`
+        : `Ask ${name} to turn on their camera`;
+  const icon =
+    speakingLevel !== null ? (
+      <VoiceBars level={speakingLevel} />
+    ) : kind === "microphone" ? (
+      on ? (
+        <Microphone size={18} />
+      ) : (
+        <MicrophoneSlash size={18} />
+      )
+    ) : on ? (
+      <VideoCamera size={18} />
+    ) : (
+      <VideoCameraSlash size={18} />
+    );
+  const tone = on ? "text-(--muted)" : "text-rose-500";
+  if (!onClick) {
+    return (
+      <span
+        role="img"
+        aria-label={state}
+        title={state}
+        className={`inline-flex size-8 shrink-0 items-center justify-center ${tone}`}
+      >
+        {icon}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-label={action}
+      title={action}
+      onClick={onClick}
+      className={`${iconButton} ${on ? "" : "text-rose-500 hover:text-rose-500"}`}
+    >
+      {icon}
+    </button>
+  );
+}
+
 function RoleChip({ children }: { children: ReactNode }) {
   return (
     <span className="shrink-0 rounded-md bg-(--accent)/12 px-1.5 text-[11px] leading-4.5 font-semibold text-(--accent)">
@@ -353,12 +443,14 @@ function RoleChip({ children }: { children: ReactNode }) {
 function PersonRow({
   name,
   colourKey,
+  avatar = null,
   speaking = false,
   chips,
   children,
 }: {
   name: string;
   colourKey: string;
+  avatar?: string | null;
   speaking?: boolean;
   chips?: ReactNode;
   children?: ReactNode;
@@ -368,6 +460,8 @@ function PersonRow({
       <LiveInitials
         name={name}
         colourKey={colourKey}
+        src={avatar}
+        pixels={40}
         className={`size-9 text-[13px] ring-offset-2 ring-offset-(--surface) transition-shadow ${speaking ? "ring-2 ring-(--accent)" : ""}`}
       />
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -392,6 +486,8 @@ export function LivePeoplePanel({
   onRemove,
   onAdmit,
   onDeny,
+  onModerate,
+  onAskToTurnOn,
 }: {
   controller: LiveRoomController;
   /** People watching the stream (hosts only); null while unknown. */
@@ -402,6 +498,13 @@ export function LivePeoplePanel({
   onRemove: (userId: string, name: string) => void;
   onAdmit: (userId: string, name: string) => void;
   onDeny: (userId: string) => void;
+  /** Host: turn off one person's mic or camera, or every learner's. */
+  onModerate: (
+    action: "mute" | "camera-off",
+    target?: { userId: string; name: string },
+  ) => void;
+  /** Host: ask one person, or every learner, to turn theirs on. */
+  onAskToTurnOn: (what: "microphone" | "camera", userId?: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const people = orderParticipants(controller);
@@ -437,6 +540,45 @@ export function LivePeoplePanel({
             </button>
           ) : null}
         </label>
+        {controller.isHost ? (
+          <div className="mt-2 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onModerate("mute")}
+              className={pillAction}
+            >
+              <MicrophoneSlash size={15} weight="bold" />
+              Mute all
+            </button>
+            <button
+              type="button"
+              onClick={() => onModerate("camera-off")}
+              className={pillAction}
+            >
+              <VideoCameraSlash size={15} weight="bold" />
+              Cameras off
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label="More for everyone"
+                title="More for everyone"
+                className={`${pillAction} px-2`}
+              >
+                <DotsThreeVertical size={16} weight="bold" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => onAskToTurnOn("microphone")}>
+                  <Microphone />
+                  Ask everyone to unmute
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onAskToTurnOn("camera")}>
+                  <VideoCamera />
+                  Ask everyone to turn on cameras
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {controller.isHost && asks.length > 0 ? (
@@ -464,6 +606,7 @@ export function LivePeoplePanel({
                   key={ask.userId}
                   name={ask.name}
                   colourKey={ask.userId}
+                  avatar={controller.avatarOf(ask.userId)}
                 >
                   <button
                     type="button"
@@ -512,6 +655,7 @@ export function LivePeoplePanel({
                   key={hand.userId}
                   name={hand.name}
                   colourKey={hand.userId}
+                  avatar={controller.avatarOf(hand.userId)}
                   chips={
                     hand.userId === controller.self.userId ? (
                       <RoleChip>You</RoleChip>
@@ -557,16 +701,25 @@ export function LivePeoplePanel({
               const info = participantInfo(participant);
               const name = participant.name || "Guest";
               const isSelf = participant === local;
-              const micOn = participant.isMicrophoneEnabled;
+              // Your own row shows what you pressed at once.
+              const micOn = isSelf
+                ? controller.micOn
+                : participant.isMicrophoneEnabled;
+              const camOn = isSelf
+                ? controller.camOn
+                : participant.isCameraEnabled;
               const speaking = participant.isSpeaking && micOn;
-              const manage =
+              const canModerate =
                 controller.isHost && !isSelf && info.role === "participant";
+              const manage = canModerate;
               const isPinned = pinned === participant.identity;
+              const target = { userId: info.userId, name };
               return (
                 <PersonRow
                   key={participant.identity}
                   name={name}
                   colourKey={info.userId}
+                  avatar={info.avatar}
                   speaking={speaking}
                   chips={
                     <>
@@ -587,18 +740,37 @@ export function LivePeoplePanel({
                     </>
                   }
                 >
-                  <span
-                    className="inline-flex size-8 items-center justify-center text-(--muted)"
-                    title={micOn ? "Microphone on" : "Microphone off"}
-                  >
-                    {speaking ? (
-                      <VoiceBars level={participant.audioLevel} />
-                    ) : micOn ? (
-                      <Microphone size={17} aria-label="Microphone on" />
-                    ) : (
-                      <MicrophoneSlash size={17} aria-label="Microphone off" />
-                    )}
-                  </span>
+                  <DeviceButton
+                    kind="camera"
+                    on={camOn}
+                    name={name}
+                    isSelf={isSelf}
+                    onClick={
+                      isSelf
+                        ? () => void controller.toggleCamera()
+                        : canModerate
+                          ? camOn
+                            ? () => onModerate("camera-off", target)
+                            : () => onAskToTurnOn("camera", info.userId)
+                          : undefined
+                    }
+                  />
+                  <DeviceButton
+                    kind="microphone"
+                    on={micOn}
+                    name={name}
+                    isSelf={isSelf}
+                    speakingLevel={speaking ? participant.audioLevel : null}
+                    onClick={
+                      isSelf
+                        ? () => void controller.toggleMicrophone()
+                        : canModerate
+                          ? micOn
+                            ? () => onModerate("mute", target)
+                            : () => onAskToTurnOn("microphone", info.userId)
+                          : undefined
+                    }
+                  />
                   <DropdownMenu>
                     <DropdownMenuTrigger
                       aria-label={`More options for ${name}`}
@@ -618,6 +790,40 @@ export function LivePeoplePanel({
                       </DropdownMenuItem>
                       {manage ? (
                         <>
+                          {micOn ? (
+                            <DropdownMenuItem
+                              onClick={() => onModerate("mute", target)}
+                            >
+                              <MicrophoneSlash />
+                              Mute
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem
+                              onClick={() =>
+                                onAskToTurnOn("microphone", info.userId)
+                              }
+                            >
+                              <Microphone />
+                              Ask to unmute
+                            </DropdownMenuItem>
+                          )}
+                          {camOn ? (
+                            <DropdownMenuItem
+                              onClick={() => onModerate("camera-off", target)}
+                            >
+                              <VideoCameraSlash />
+                              Turn off camera
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem
+                              onClick={() =>
+                                onAskToTurnOn("camera", info.userId)
+                              }
+                            >
+                              <VideoCamera />
+                              Ask to turn on camera
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem
                             onClick={() => onSendToWatching(info.userId, name)}
                           >
@@ -663,6 +869,13 @@ function timeOf(at: number): string {
     minute: "2-digit",
   });
 }
+
+/**
+ * A message of one to three emojis and nothing else: shown large with no
+ * bubble, as WhatsApp and Meet do.
+ */
+const JUMBO_EMOJI =
+  /^(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*\s*){1,3}$/u;
 
 const LINK = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/giu;
 
@@ -727,7 +940,7 @@ function ReactionPicker({
                 onPick(emoji);
                 setOpen(false);
               }}
-              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-lg transition-transform hover:scale-125 hover:bg-(--hover)"
+              className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full text-[24px] leading-none transition-transform duration-150 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:scale-125 hover:bg-(--hover)"
             >
               {emoji}
             </button>
@@ -752,6 +965,9 @@ function ChatMessage({
   // On a touch screen there is no hover: tapping a message shows the
   // reactions under it instead of a smiley beside every message.
   const [picking, setPicking] = useState(false);
+  const bubbleTone = mine
+    ? `bg-(--accent) text-(--on-accent) ${first ? "rounded-tr-md" : ""} ${message.status === "sending" ? "opacity-70" : ""}`
+    : `bg-(--surface-strong) text-(--text) ${first ? "rounded-tl-md" : ""}`;
   const reactions = Object.entries(message.reactions) as [
     LiveReaction,
     string[],
@@ -764,6 +980,8 @@ function ChatMessage({
         <LiveInitials
           name={message.name}
           colourKey={message.userId}
+          src={controller.avatarOf(message.userId)}
+          pixels={32}
           className="mt-5 size-7 text-[11px]"
         />
       ) : (
@@ -795,10 +1013,10 @@ function ChatMessage({
                 setPicking((open) => !open);
               }
             }}
-            className={`min-w-0 rounded-2xl px-3 py-2 text-sm leading-snug break-words whitespace-pre-wrap ${
-              mine
-                ? `bg-(--accent) text-(--on-accent) ${first ? "rounded-tr-md" : ""} ${message.status === "sending" ? "opacity-70" : ""}`
-                : `bg-(--surface-strong) text-(--text) ${first ? "rounded-tl-md" : ""}`
+            className={`min-w-0 break-words whitespace-pre-wrap ${
+              JUMBO_EMOJI.test(message.text.trim())
+                ? `px-0.5 text-[40px] leading-tight ${message.status === "sending" ? "opacity-70" : ""}`
+                : `rounded-2xl px-3 py-2 text-sm leading-snug ${bubbleTone}`
             }`}
           >
             <MessageText text={message.text} mine={mine} />
@@ -844,13 +1062,13 @@ function ChatMessage({
                   aria-pressed={reacted}
                   aria-label={`${emoji} ${people.length}`}
                   onClick={() => void controller.reactToChat(message.id, emoji)}
-                  className={`inline-flex h-6 cursor-pointer items-center gap-1 rounded-full px-2 text-[12px] font-semibold tabular-nums transition-colors ${
+                  className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2 text-[12px] font-semibold tabular-nums transition-colors ${
                     reacted
                       ? "bg-(--accent)/15 text-(--accent) ring-1 ring-(--accent)/50"
                       : "bg-(--surface-strong) text-(--muted) ring-1 ring-(--border) hover:text-(--text)"
                   }`}
                 >
-                  <span className="text-[13px]">{emoji}</span>
+                  <span className="text-[17px] leading-none">{emoji}</span>
                   {people.length}
                 </button>
               );
@@ -1000,54 +1218,61 @@ export function LiveChatPanel({
           {unseen === 1 ? "1 new message" : `${unseen} new messages`}
         </button>
       ) : null}
-      <form onSubmit={submit} className="shrink-0 px-3 pt-1 pb-3">
-        <div className="flex items-end gap-1 rounded-3xl bg-(--surface-strong) p-1.5 pl-2 ring-1 ring-(--border) focus-within:ring-2 focus-within:ring-(--accent)">
-          <EmojiInsert
-            onPick={(emoji) => {
-              setDraft((current) =>
-                `${current}${emoji}`.slice(0, LIVE_CHAT_MAX_LENGTH),
-              );
-              boxRef.current?.focus();
-            }}
-          />
-          <textarea
-            ref={boxRef}
-            rows={1}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                send();
-              }
-            }}
-            maxLength={LIVE_CHAT_MAX_LENGTH}
-            placeholder="Message everyone"
-            aria-label="Message everyone"
-            className="max-h-32 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-5 text-(--text) outline-none placeholder:text-(--muted)"
-          />
-          <button
-            type="submit"
-            aria-label="Send message"
-            title="Send (Enter)"
-            disabled={!draft.trim()}
-            className={`inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-(--accent) text-(--on-accent) transition-[transform,opacity] hover:bg-(--accent-hover) active:scale-95 disabled:cursor-default disabled:opacity-35 ${focusRing}`}
-          >
-            <PaperPlaneRight size={17} weight="fill" />
-          </button>
-        </div>
-        {left < 100 ? (
-          <p
-            className={`m-0 mt-1 px-3 text-right text-[11px] tabular-nums ${left < 20 ? "text-rose-500" : "text-(--muted)"}`}
-          >
-            {left}
-          </p>
-        ) : null}
-      </form>
+      {controller.allowed("chat") ? (
+        <form onSubmit={submit} className="shrink-0 px-3 pt-1 pb-3">
+          <div className="flex items-end gap-1 rounded-3xl bg-(--surface-strong) p-1.5 pl-2 ring-1 ring-(--border) focus-within:ring-2 focus-within:ring-(--accent)">
+            <EmojiInsert
+              onPick={(emoji) => {
+                setDraft((current) =>
+                  `${current}${emoji}`.slice(0, LIVE_CHAT_MAX_LENGTH),
+                );
+                boxRef.current?.focus();
+              }}
+            />
+            <textarea
+              ref={boxRef}
+              rows={1}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  send();
+                }
+              }}
+              maxLength={LIVE_CHAT_MAX_LENGTH}
+              placeholder="Message everyone"
+              aria-label="Message everyone"
+              className="max-h-32 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-5 text-(--text) outline-none placeholder:text-(--muted)"
+            />
+            <button
+              type="submit"
+              aria-label="Send message"
+              title="Send (Enter)"
+              disabled={!draft.trim()}
+              className={`inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-(--accent) text-(--on-accent) transition-[transform,opacity] hover:bg-(--accent-hover) active:scale-95 disabled:cursor-default disabled:opacity-35 ${focusRing}`}
+            >
+              <PaperPlaneRight size={17} weight="fill" />
+            </button>
+          </div>
+          {left < 100 ? (
+            <p
+              className={`m-0 mt-1 px-3 text-right text-[11px] tabular-nums ${left < 20 ? "text-rose-500" : "text-(--muted)"}`}
+            >
+              {left}
+            </p>
+          ) : null}
+        </form>
+      ) : (
+        <p className="m-0 mx-3 mb-3 flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-(--surface-strong) px-4 py-3 text-center text-[13px] text-(--muted)">
+          <ChatCircleText size={16} weight="bold" />
+          The host has turned off chat for learners
+        </p>
+      )}
     </div>
   );
 }
@@ -1068,7 +1293,7 @@ function EmojiInsert({ onPick }: { onPick: (emoji: string) => void }) {
         align="start"
         className="w-auto rounded-2xl p-1.5"
       >
-        <div className="grid grid-cols-5 gap-0.5">
+        <div className="grid grid-cols-5 gap-1">
           {[...LIVE_REACTIONS, "🙌", "🔥", "✅", "❓", "🙏", "💯"].map(
             (emoji) => (
               <button
@@ -1079,7 +1304,7 @@ function EmojiInsert({ onPick }: { onPick: (emoji: string) => void }) {
                   onPick(emoji);
                   setOpen(false);
                 }}
-                className="inline-flex size-9 cursor-pointer items-center justify-center rounded-xl text-xl hover:bg-(--hover)"
+                className="inline-flex size-12 cursor-pointer items-center justify-center rounded-xl text-[28px] leading-none transition-transform hover:scale-110 hover:bg-(--hover)"
               >
                 {emoji}
               </button>
@@ -1095,7 +1320,13 @@ function EmojiInsert({ onPick }: { onPick: (emoji: string) => void }) {
 // Host
 // ---------------------------------------------------------------------------
 
-const CAP_PRESETS = [25, 50, 100, 150] as const;
+const CAP_PRESETS = [10, 25, 50, 100, 150, 200] as const;
+
+/** How watchers get the class, as the host picks it. */
+const STREAM_MODES: readonly [LiveStreamMode, string, string][] = [
+  ["low-delay", "Low delay", "About 6 s behind the call"],
+  ["standard", "Standard", "About 20 s behind, costs less"],
+];
 
 function Stat({
   icon,
@@ -1159,6 +1390,53 @@ export function LiveHostPanel({
     }
   };
 
+  // A switch flips at once; it goes back if the server says no. Everyone
+  // on the call hears of it from the room itself.
+  const locks = status.data?.locks;
+  const changeLock = async (what: keyof LiveLocks, allowed: boolean) => {
+    const before = queryClient.getQueryData<LiveRoomStatus>(key);
+    if (!before) return;
+    const next = { ...before.locks, [what]: allowed };
+    queryClient.setQueryData(key, { ...before, locks: next });
+    try {
+      await liveClassService.setLocks(workshopId, sessionId, next);
+      void status.refetch();
+    } catch {
+      queryClient.setQueryData(key, before);
+      setNotice("Couldn't change that. Try again.");
+    }
+  };
+
+  // Delay and replay: shown at once, back if the server says no. A new
+  // delay restarts the stream; watchers' players pick it up by themselves.
+  const changeStream = async (change: {
+    mode?: LiveStreamMode;
+    record?: boolean;
+  }) => {
+    const before = queryClient.getQueryData<LiveRoomStatus>(key);
+    if (!before) return;
+    queryClient.setQueryData(key, {
+      ...before,
+      ...(change.mode ? { streamMode: change.mode } : {}),
+      ...(change.record !== undefined ? { record: change.record } : {}),
+    });
+    try {
+      await liveClassService.setStreamSettings(workshopId, sessionId, change);
+      void status.refetch();
+    } catch {
+      queryClient.setQueryData(key, before);
+      setNotice("Couldn't change the stream. Try again.");
+    }
+  };
+  const streamMode = status.data?.streamMode;
+  const streamLabel = !status.data
+    ? null
+    : status.data.streaming
+      ? "Live"
+      : status.data.record
+        ? "Off"
+        : "When watched";
+
   const hands = controller.hands.size;
   const asks = [...controller.asks.values()];
   return (
@@ -1189,13 +1467,15 @@ export function LiveHostPanel({
             className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ${
               status.data.streaming
                 ? "bg-emerald-500/15 text-emerald-500"
-                : "bg-amber-400/15 text-amber-500"
+                : status.data.record
+                  ? "bg-amber-400/15 text-amber-500"
+                  : "bg-(--hover) text-(--muted)"
             }`}
           >
             <span
-              className={`size-1.5 rounded-full ${status.data.streaming ? "animate-pulse bg-emerald-500" : "bg-amber-500"}`}
+              className={`size-1.5 rounded-full ${status.data.streaming ? "animate-pulse bg-emerald-500" : status.data.record ? "bg-amber-500" : "bg-(--muted)"}`}
             />
-            {status.data.streaming ? "Live" : "Off"}
+            {streamLabel}
           </span>
         ) : null}
       </div>
@@ -1223,6 +1503,82 @@ export function LiveHostPanel({
           >
             {value}
           </button>
+        ))}
+      </div>
+
+      <SectionTitle>Watchers see the class</SectionTitle>
+      <div
+        role="radiogroup"
+        aria-label="Watchers see the class"
+        className="grid grid-cols-2 gap-1 rounded-2xl bg-(--surface-strong) p-1"
+      >
+        {STREAM_MODES.map(([mode, label, hint]) => (
+          <button
+            key={mode}
+            type="button"
+            role="radio"
+            aria-checked={mode === streamMode}
+            disabled={!status.data}
+            onClick={() => {
+              if (mode !== streamMode) void changeStream({ mode });
+            }}
+            className={`flex cursor-pointer flex-col items-start rounded-xl px-3 py-2 text-left transition-colors disabled:cursor-default ${focusRing} ${
+              mode === streamMode
+                ? "bg-(--accent) text-(--on-accent)"
+                : "text-(--text) hover:bg-(--hover)"
+            }`}
+          >
+            <span className="text-[13px] font-semibold">{label}</span>
+            <span
+              className={`text-[11.5px] leading-tight ${mode === streamMode ? "opacity-85" : "text-(--muted)"}`}
+            >
+              {hint}
+            </span>
+          </button>
+        ))}
+      </div>
+      <label className="mt-1.5 flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl bg-(--surface-strong) px-3">
+        <FilmStrip
+          size={18}
+          weight="bold"
+          className="shrink-0 text-(--muted)"
+        />
+        <span className="flex flex-1 flex-col">
+          <span className="text-sm font-medium">Keep a replay</span>
+          <span className="text-[11.5px] leading-tight text-(--muted)">
+            Off: the stream runs only while someone watches
+          </span>
+        </span>
+        <ToggleSwitch
+          label="Keep a replay"
+          checked={status.data?.record ?? true}
+          disabled={!status.data}
+          onChange={(record) => void changeStream({ record })}
+        />
+      </label>
+
+      <SectionTitle>Learners can</SectionTitle>
+      <div className="overflow-hidden rounded-2xl bg-(--surface-strong)">
+        {(
+          [
+            ["microphone", "Turn on their microphone", Microphone],
+            ["camera", "Turn on their camera", VideoCamera],
+            ["chat", "Send chat messages", ChatCircleText],
+          ] as const
+        ).map(([what, label, Icon], index) => (
+          <label
+            key={what}
+            className={`flex min-h-12 cursor-pointer items-center gap-3 px-3 ${index > 0 ? "border-t border-(--border)" : ""}`}
+          >
+            <Icon size={18} weight="bold" className="shrink-0 text-(--muted)" />
+            <span className="flex-1 text-sm font-medium">{label}</span>
+            <ToggleSwitch
+              label={label}
+              checked={locks?.[what] ?? true}
+              disabled={!locks}
+              onChange={(allowed) => void changeLock(what, allowed)}
+            />
+          </label>
         ))}
       </div>
 

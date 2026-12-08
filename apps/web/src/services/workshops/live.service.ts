@@ -1,8 +1,13 @@
 import type {
+  LiveClientEvent,
   LiveJoinResponse,
+  LiveLocks,
+  LiveModerateRequest,
+  LiveModerateResponse,
   LiveRoomStatus,
   LiveSeat,
   LiveStream,
+  LiveStreamSettingsRequest,
 } from "@veolms/contracts";
 
 import { api } from "../../lib/api-client";
@@ -34,6 +39,12 @@ export const liveClassService = {
   end: (workshopId: string, sessionId: string) =>
     api.post<LiveRoomStatus>(`${base(workshopId, sessionId)}/end`, {}),
 
+  setStreamSettings: (
+    workshopId: string,
+    sessionId: string,
+    change: LiveStreamSettingsRequest,
+  ) => api.put<LiveRoomStatus>(`${base(workshopId, sessionId)}/stream`, change),
+
   setSeatCap: (workshopId: string, sessionId: string, seatCap: number | null) =>
     api.put<LiveRoomStatus>(`${base(workshopId, sessionId)}/seat-cap`, {
       seatCap,
@@ -54,4 +65,25 @@ export const liveClassService = {
     api.delete<LiveRoomStatus>(
       `${base(workshopId, sessionId)}/participants/${userId}`,
     ),
+
+  /** Host: turn off one person's mic or camera, or every learner's. */
+  moderate: (
+    workshopId: string,
+    sessionId: string,
+    request: LiveModerateRequest,
+  ) =>
+    api.post<LiveModerateResponse>(
+      `${base(workshopId, sessionId)}/moderate`,
+      request,
+    ),
+
+  /** Host: what learners on the call may use. */
+  setLocks: (workshopId: string, sessionId: string, locks: LiveLocks) =>
+    api.put<LiveRoomStatus>(`${base(workshopId, sessionId)}/locks`, locks),
+
+  /** Problems on this page, for the server log. */
+  report: (workshopId: string, sessionId: string, events: LiveClientEvent[]) =>
+    api.post<{ ok: true }>(`${base(workshopId, sessionId)}/events`, {
+      events,
+    }),
 };

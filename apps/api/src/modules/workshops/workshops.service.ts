@@ -99,6 +99,11 @@ export interface WorkshopsService {
     workshopId: string,
     options?: { announce?: boolean },
   ): Promise<WorkshopAdmin>;
+  /** Staff: email the details now (at most once in 10 minutes). */
+  emailLearners(
+    workshopId: string,
+    audience: "registered" | "all",
+  ): Promise<{ queued: boolean }>;
   unpublish(workshopId: string): Promise<WorkshopAdmin>;
   cancel(
     workshopId: string,
@@ -283,6 +288,8 @@ export function createWorkshopsService({
       passcode: session.passcode?.trim() || null,
       delivery: session.delivery ?? "external",
       live_seat_cap: session.liveSeatCap ?? null,
+      live_stream_mode: session.liveStreamMode ?? "low-delay",
+      live_record: session.liveRecord ?? true,
     }));
   }
 
@@ -524,14 +531,16 @@ export function createWorkshopsService({
     // Told once, on the first publish: a course workshop's learners and,
     // for a free open workshop, every learner, each with the calendar
     // invitation. A paid workshop is announced only when asked.
+    // `announce` false: staff chose not to email anyone.
     const kind = audienceOf(row);
-    const audience = row.published_at
-      ? null
-      : kind === "course"
-        ? "course"
-        : kind === "everyone" || options.announce
-          ? "all"
-          : null;
+    const audience =
+      row.published_at || options.announce === false
+        ? null
+        : kind === "course"
+          ? "course"
+          : kind === "everyone" || options.announce
+            ? "all"
+            : null;
     await database.transaction().execute(async (trx) => {
       await repository.updateWorkshop(
         trx,
@@ -540,30 +549,90 @@ export function createWorkshopsService({
         now,
       );
       if (!audience) return;
-      const sessions = await repository.listSessions(trx, workshopId);
-      const next =
-        sessions.find((session) => session.ends_at.getTime() > now.getTime()) ??
-        sessions[0];
-      await outbox.publish(trx, {
-        type: "workshop.announced",
-        version: 1,
+      await announce(trx, row, audience, {
         dedupeKey: `workshop.announced:${workshopId}`,
-        occurredAt: now,
-        payload: {
-          workshopId,
-          workshopSlug: row.slug,
-          workshopTitle: row.title,
-          audience,
-          courseTitle: row.course_title ?? null,
-          priceMinor: row.price_minor,
-          currency: row.currency,
-          startsAt: next ? next.starts_at.toISOString() : null,
-          endsAt: next ? next.ends_at.toISOString() : null,
-          timeZone: next?.time_zone ?? null,
-        },
+        now,
+        resend: false,
       });
     });
     return await getAdmin(workshopId);
+  }
+
+  /** Queues the "workshop details" email (and in-app notice) for an audience. */
+  async function announce(
+    executor: Parameters<typeof outbox.publish>[0],
+    row: Awaited<ReturnType<typeof load>>,
+    audience: "course" | "registered" | "all",
+    options: { dedupeKey: string; now: Date; resend: boolean },
+  ): Promise<boolean> {
+    const sessions = await repository.listSessions(executor, row.id);
+    const upcoming = sessions.filter(
+      (session) => session.ends_at.getTime() > options.now.getTime(),
+    );
+    const next = upcoming[0] ?? sessions[0];
+    return await outbox.publish(executor, {
+      type: "workshop.announced",
+      version: 1,
+      dedupeKey: options.dedupeKey,
+      occurredAt: options.now,
+      payload: {
+        workshopId: row.id,
+        workshopSlug: row.slug,
+        workshopTitle: row.title,
+        audience,
+        courseTitle: row.course_title ?? null,
+        priceMinor: row.price_minor,
+        currency: row.currency,
+        startsAt: next ? next.starts_at.toISOString() : null,
+        endsAt: next ? next.ends_at.toISOString() : null,
+        timeZone: next?.time_zone ?? null,
+        summary: row.summary ?? null,
+        sessionCount: Math.max(upcoming.length, 1),
+        delivery: next?.delivery ?? "external",
+        resend: options.resend,
+      },
+    });
+  }
+
+  /**
+   * Staff: email the details of a published workshop now. The same email
+   * goes out at most once in 10 minutes (a double click sends one).
+   */
+  async function emailLearners(
+    workshopId: string,
+    audience: "registered" | "all",
+  ): Promise<{ queued: boolean }> {
+    const row = await load(workshopId);
+    if (row.status !== "published") {
+      throw new AppError(
+        409,
+        "WORKSHOP_NOT_PUBLISHED",
+        "Publish the workshop before emailing learners.",
+      );
+    }
+    const now = new Date();
+    const sessions = await repository.listSessions(database, workshopId);
+    if (
+      !sessions.some((session) => session.ends_at.getTime() > now.getTime())
+    ) {
+      throw new AppError(409, "WORKSHOP_ENDED", "This workshop has ended.");
+    }
+    const target =
+      audience === "all"
+        ? "all"
+        : audienceOf(row) === "course"
+          ? "course"
+          : "registered";
+    const window = Math.floor(now.getTime() / (10 * 60_000));
+    const queued = await database.transaction().execute(
+      async (trx) =>
+        await announce(trx, row, target, {
+          dedupeKey: `workshop.announced:${workshopId}:${target}:${window}`,
+          now,
+          resend: true,
+        }),
+    );
+    return { queued };
   }
 
   async function unpublish(workshopId: string): Promise<WorkshopAdmin> {
@@ -1596,6 +1665,7 @@ export function createWorkshopsService({
     update,
     publishCheck: issuesFor,
     publish,
+    emailLearners,
     unpublish,
     cancel,
     remove,

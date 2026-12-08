@@ -64,6 +64,10 @@ export interface WorkshopSessionTable {
   delivery: Generated<WorkshopSessionDelivery>;
   /** Live seats (camera/mic). Null: the school default. Above it: viewers. */
   live_seat_cap: number | null;
+  /** How watchers get the class: low-delay (2 s pieces) or standard (6 s). */
+  live_stream_mode: Generated<"low-delay" | "standard">;
+  /** Keep a replay. False: the stream runs only while someone watches. */
+  live_record: Generated<boolean>;
   live_state: Generated<LiveSessionState>;
   /** Which live server (LIVE_NODES id) runs the room. */
   live_node: string | null;

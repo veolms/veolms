@@ -3,6 +3,7 @@ import type {
   WorkshopRegistrantsQuery,
   ImportWorkshopRegistrantsRequest,
   PublishWorkshopRequest,
+  EmailWorkshopLearnersRequest,
   CancelWorkshopRequest,
   CreateWorkshopRequest,
   SetWorkshopRecordingRequest,
@@ -59,8 +60,21 @@ export function createWorkshopsController({
     >,
   ) {
     return await service.publish(request.params.workshopId, {
-      announce: request.body?.announce ?? false,
+      ...(request.body?.announce !== undefined
+        ? { announce: request.body.announce }
+        : {}),
     });
+  }
+
+  async function emailLearners(
+    request: FastifyRequest<
+      WorkshopParams & { Body: EmailWorkshopLearnersRequest }
+    >,
+  ) {
+    return await service.emailLearners(
+      request.params.workshopId,
+      request.body.audience,
+    );
   }
 
   async function unpublish(request: FastifyRequest<WorkshopParams>) {
@@ -267,6 +281,7 @@ export function createWorkshopsController({
     update,
     publishCheck,
     publish,
+    emailLearners,
     unpublish,
     cancel,
     remove,

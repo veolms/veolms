@@ -55,6 +55,14 @@ const studentNavigation: readonly NavigationItem[] = [
     "/discussions",
   ),
   createNavigationItem("student-chat", "Chats", ChatsCircle, "/chat"),
+  // Every workshop open to them, live ones first: the home banner shows only
+  // the next one, and can be closed.
+  createNavigationItem(
+    "student-workshops",
+    "Workshops",
+    VideoConference,
+    "/workshops",
+  ),
   // No Coding Lab item (owner, 25 Nov 2026): practice is opened from its
   // lecture, and the overview with every course's questions is on Progress.
   createNavigationItem("student-settings", "Settings", GearSix, "/settings"),

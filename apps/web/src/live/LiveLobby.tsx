@@ -7,11 +7,14 @@ import {
   Room,
   VideoPresets,
 } from "livekit-client";
-import type { LiveJoinResponse } from "@veolms/contracts";
+import type { AvatarImageVariant, LiveJoinResponse } from "@veolms/contracts";
+import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
+import { HourglassIcon as Hourglass } from "@phosphor-icons/react/Hourglass";
 import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { MicrophoneSlashIcon as MicrophoneSlash } from "@phosphor-icons/react/MicrophoneSlash";
 import { SpeakerHighIcon as SpeakerHigh } from "@phosphor-icons/react/SpeakerHigh";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
+import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { VideoCameraSlashIcon as VideoCameraSlash } from "@phosphor-icons/react/VideoCameraSlash";
 import { WarningIcon as Warning } from "@phosphor-icons/react/Warning";
 
@@ -64,7 +67,7 @@ function PreviewButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={`relative inline-flex size-14 cursor-pointer items-center justify-center rounded-full text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+      className={`relative inline-flex size-14 cursor-pointer shadow-[0_4px_14px_rgb(0_0_0/0.3)] sm:size-15 items-center justify-center rounded-full text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
         on
           ? "border border-white/80 hover:bg-white/15"
           : "bg-rose-500 hover:bg-rose-600"
@@ -114,6 +117,8 @@ export function LiveLobby({
   peek,
   name,
   colourKey,
+  avatar,
+  avatarSrcSet,
   phone,
   busy,
   onJoin,
@@ -124,6 +129,8 @@ export function LiveLobby({
   peek: LiveJoinResponse;
   name: string;
   colourKey: string;
+  avatar: string | null;
+  avatarSrcSet: readonly AvatarImageVariant[];
   phone: boolean;
   busy: boolean;
   /** Resolves false when joining failed; the preview then reopens. */
@@ -272,7 +279,8 @@ export function LiveLobby({
   let heading: string;
   let note: string;
   let action: React.ReactNode;
-  const big = "h-12 rounded-full px-8 text-[15px]";
+  const big =
+    "h-14 min-w-52 rounded-full px-10 text-base font-semibold sm:min-w-60";
   if (peek.state === "idle") {
     if (isHost) {
       heading = "Ready to start?";
@@ -284,7 +292,8 @@ export function LiveLobby({
       );
     } else {
       heading = "Waiting for the host";
-      note = `The class starts ${startTime(peek.startsAt)}. This page lets you in as soon as the host starts. No need to refresh.`;
+      note =
+        "This page lets you in as soon as the host starts. No need to refresh.";
       action = (
         <Button className={big} disabled>
           Join now
@@ -303,8 +312,8 @@ export function LiveLobby({
     heading = "Ready to join?";
     note =
       others === 0
-        ? "No one else is here"
-        : `${others} ${others === 1 ? "person is" : "people are"} on the call`;
+        ? "No one else is here yet."
+        : `${others} ${others === 1 ? "person is" : "people are"} on the call.`;
     action = (
       <Button className={big} disabled={busy} onClick={join}>
         {busy ? "Joining…" : "Join now"}
@@ -327,142 +336,231 @@ export function LiveLobby({
   const canPickSpeakers =
     typeof HTMLMediaElement !== "undefined" &&
     "setSinkId" in HTMLMediaElement.prototype;
+  const live = peek.state === "live";
 
   return (
-    <div className="relative isolate flex min-h-full items-center justify-center overflow-hidden bg-(--canvas) px-4 py-8 text-(--text) sm:px-8">
+    <div className="relative isolate flex min-h-full flex-col overflow-hidden bg-(--canvas) text-(--text)">
       <AccentGlow />
-      <div
-        className={`grid w-full items-center gap-8 ${
-          willWatch
-            ? "max-w-lg grid-cols-1 text-center"
-            : "max-w-xl grid-cols-1 lg:max-w-6xl lg:grid-cols-[minmax(0,3fr)_minmax(280px,2fr)] lg:gap-12"
-        }`}
-      >
-        {willWatch ? null : (
+      {/* Meet's top bar: what you are joining on the left, who you are on
+          the right. */}
+      <header className="flex h-16 shrink-0 items-center justify-between gap-4 px-4 sm:h-18 sm:px-8">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent) text-(--on-accent)">
+            <VideoCamera size={22} weight="fill" />
+          </span>
           <div className="min-w-0">
-            <div
-              className={`relative overflow-hidden rounded-xl bg-[#202124] shadow-[0_10px_30px_rgb(0_0_0/0.25)] ${phone ? "aspect-[4/3]" : "aspect-video"}`}
-            >
-              {videoTrack ? (
-                <LiveTrackVideo track={videoTrack} mirror />
-              ) : (
-                <div className="flex size-full flex-col items-center justify-center gap-3 px-6 pb-16 text-center">
-                  <LiveInitials
-                    name={name}
-                    colourKey={colourKey}
-                    className="size-24 text-4xl"
-                  />
-                  <p className="m-0 text-sm text-white/75">
-                    {issues.camera ? "Camera unavailable" : "Camera is off"}
-                  </p>
-                </div>
-              )}
-              <span className="absolute top-3 left-4 text-sm font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
-                {name}
-              </span>
-              {audioTrack ? (
-                <span className="absolute bottom-4 left-4">
-                  <LevelMeter level={level} />
-                </span>
-              ) : null}
-              <div className="absolute inset-x-0 bottom-4 flex justify-center gap-4">
-                <PreviewButton
-                  on={microphone}
-                  label={
-                    microphone ? "Turn off microphone" : "Turn on microphone"
-                  }
-                  warning={Boolean(issues.microphone)}
-                  onClick={() => setMicrophone((value) => !value)}
-                >
-                  {microphone ? (
-                    <Microphone size={24} weight="fill" />
-                  ) : (
-                    <MicrophoneSlash size={24} weight="fill" />
-                  )}
-                </PreviewButton>
-                <PreviewButton
-                  on={camera}
-                  label={camera ? "Turn off camera" : "Turn on camera"}
-                  warning={Boolean(issues.camera)}
-                  onClick={() => setCamera((value) => !value)}
-                >
-                  {camera ? (
-                    <VideoCamera size={24} weight="fill" />
-                  ) : (
-                    <VideoCameraSlash size={24} weight="fill" />
-                  )}
-                </PreviewButton>
-              </div>
-            </div>
-            <div
-              className={`mt-4 grid gap-2.5 ${canPickSpeakers ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <Microphone size={18} className="shrink-0 text-(--muted)" />
-                <DeviceSelect
-                  kind="audioinput"
-                  label="Microphone"
-                  compact
-                  devices={devices.audioinput}
-                  value={chosen.audioinput}
-                  onChange={(id) => choose("audioinput", id)}
-                />
-              </div>
-              {canPickSpeakers ? (
-                <div className="flex min-w-0 items-center gap-2">
-                  <SpeakerHigh size={18} className="shrink-0 text-(--muted)" />
-                  <DeviceSelect
-                    kind="audiooutput"
-                    label="Speakers"
-                    compact
-                    devices={devices.audiooutput}
-                    value={chosen.audiooutput}
-                    onChange={(id) => choose("audiooutput", id)}
-                  />
-                </div>
-              ) : null}
-              <div className="flex min-w-0 items-center gap-2">
-                <VideoCamera size={18} className="shrink-0 text-(--muted)" />
-                <DeviceSelect
-                  kind="videoinput"
-                  label="Camera"
-                  compact
-                  devices={devices.videoinput}
-                  value={chosen.videoinput}
-                  onChange={(id) => choose("videoinput", id)}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-        <div className={`flex min-w-0 flex-col gap-3 items-center text-center`}>
-          <h1 className="m-0 text-[28px] leading-tight font-normal">
-            {heading}
-          </h1>
-          <p className="m-0 max-w-sm text-sm text-(--muted)">{note}</p>
-          <p className="m-0 max-w-sm truncate text-[13px] font-medium text-(--text-secondary)">
-            {peek.title}
-          </p>
-          {issue && !willWatch ? (
-            <p
-              role="alert"
-              className="m-0 max-w-sm rounded-xl bg-amber-500/12 px-3 py-2 text-[13px] text-(--text)"
-            >
-              {issue}
+            <p className="m-0 truncate text-[15px] leading-tight font-semibold sm:text-base">
+              {peek.title}
             </p>
-          ) : null}
-          <div className="mt-2 flex flex-col items-center gap-2">
-            {action}
-            <Button
-              variant="quiet"
-              className="h-10 rounded-full"
-              onClick={onBack}
-            >
-              {backLabel}
-            </Button>
+            <p className="m-0 truncate text-[13px] text-(--muted)">
+              Live class
+            </p>
           </div>
         </div>
-      </div>
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span className="hidden max-w-48 truncate text-sm font-medium text-(--muted) sm:inline">
+            {name}
+          </span>
+          <LiveInitials
+            name={name}
+            colourKey={colourKey}
+            src={avatar}
+            srcSet={avatarSrcSet}
+            pixels={40}
+            className="size-9 text-[13px]"
+          />
+        </div>
+      </header>
+
+      <main className="flex flex-1 items-center justify-center px-4 pt-2 pb-10 sm:px-8 lg:pb-16">
+        <div
+          className={`grid w-full items-center ${phone ? "gap-5" : "gap-8"} ${
+            willWatch
+              ? "max-w-xl grid-cols-1"
+              : "max-w-2xl grid-cols-1 lg:max-w-310 lg:grid-cols-[minmax(0,1.6fr)_minmax(340px,1fr)] lg:gap-14 xl:gap-20"
+          }`}
+        >
+          {willWatch ? null : (
+            <div className="min-w-0">
+              <div
+                className={`relative overflow-hidden rounded-3xl bg-[#202124] shadow-[0_24px_60px_-12px_rgb(0_0_0/0.45)] ring-1 ring-black/10 ${phone ? "aspect-[16/10]" : "aspect-video"}`}
+              >
+                {videoTrack ? (
+                  <LiveTrackVideo track={videoTrack} mirror />
+                ) : (
+                  <div className="flex size-full flex-col items-center justify-center gap-4 px-6 pb-20 text-center">
+                    <LiveInitials
+                      name={name}
+                      colourKey={colourKey}
+                      src={avatar}
+                      srcSet={avatarSrcSet}
+                      pixels={160}
+                      className="size-24 text-4xl sm:size-32 sm:text-5xl"
+                    />
+                    <p
+                      className={`m-0 text-[15px] font-medium text-white/80 ${phone ? "hidden" : ""}`}
+                    >
+                      {issues.camera ? "Camera unavailable" : "Camera is off"}
+                    </p>
+                  </div>
+                )}
+                <span className="absolute top-4 left-4 inline-flex max-w-[calc(100%-2rem)] items-center rounded-full bg-black/45 px-3 py-1 text-sm font-medium text-white backdrop-blur-sm">
+                  <span className="truncate">{name}</span>
+                </span>
+                {audioTrack ? (
+                  <span className="absolute bottom-5 left-5">
+                    <LevelMeter level={level} />
+                  </span>
+                ) : null}
+                <div className="absolute inset-x-0 bottom-5 flex justify-center gap-4">
+                  <PreviewButton
+                    on={microphone}
+                    label={
+                      microphone ? "Turn off microphone" : "Turn on microphone"
+                    }
+                    warning={Boolean(issues.microphone)}
+                    onClick={() => setMicrophone((value) => !value)}
+                  >
+                    {microphone ? (
+                      <Microphone size={26} weight="fill" />
+                    ) : (
+                      <MicrophoneSlash size={26} weight="fill" />
+                    )}
+                  </PreviewButton>
+                  <PreviewButton
+                    on={camera}
+                    label={camera ? "Turn off camera" : "Turn on camera"}
+                    warning={Boolean(issues.camera)}
+                    onClick={() => setCamera((value) => !value)}
+                  >
+                    {camera ? (
+                      <VideoCamera size={26} weight="fill" />
+                    ) : (
+                      <VideoCameraSlash size={26} weight="fill" />
+                    )}
+                  </PreviewButton>
+                </div>
+              </div>
+              {/* Phones: the Join button stays in view; devices are in the
+                  call's Settings. */}
+              <div
+                className={`mt-4 gap-2.5 ${phone ? "hidden" : "grid"} ${canPickSpeakers ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <Microphone size={20} className="shrink-0 text-(--muted)" />
+                  <DeviceSelect
+                    kind="audioinput"
+                    label="Microphone"
+                    compact
+                    devices={devices.audioinput}
+                    value={chosen.audioinput}
+                    onChange={(id) => choose("audioinput", id)}
+                  />
+                </div>
+                {canPickSpeakers ? (
+                  <div className="flex min-w-0 items-center gap-2">
+                    <SpeakerHigh
+                      size={20}
+                      className="shrink-0 text-(--muted)"
+                    />
+                    <DeviceSelect
+                      kind="audiooutput"
+                      label="Speakers"
+                      compact
+                      devices={devices.audiooutput}
+                      value={chosen.audiooutput}
+                      onChange={(id) => choose("audiooutput", id)}
+                    />
+                  </div>
+                ) : null}
+                <div className="flex min-w-0 items-center gap-2">
+                  <VideoCamera size={20} className="shrink-0 text-(--muted)" />
+                  <DeviceSelect
+                    kind="videoinput"
+                    label="Camera"
+                    compact
+                    devices={devices.videoinput}
+                    value={chosen.videoinput}
+                    onChange={(id) => choose("videoinput", id)}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div
+            className={`flex min-w-0 flex-col items-center text-center ${phone ? "gap-4" : "gap-5"}`}
+          >
+            <span
+              className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-semibold ${
+                live
+                  ? "bg-rose-500/12 text-rose-600 dark:text-rose-400"
+                  : "bg-(--surface-strong) text-(--muted)"
+              }`}
+            >
+              {live ? (
+                <span className="relative inline-flex size-2">
+                  <span className="absolute inset-0 animate-ping rounded-full bg-rose-500 opacity-60" />
+                  <span className="relative size-2 rounded-full bg-rose-500" />
+                </span>
+              ) : (
+                <Hourglass size={15} weight="bold" />
+              )}
+              {live ? "Live now" : `Starts ${startTime(peek.startsAt)}`}
+            </span>
+            <div className="flex flex-col gap-2.5">
+              <h1 className="m-0 text-[28px] leading-[1.1] font-semibold tracking-tight sm:text-[40px]">
+                {heading}
+              </h1>
+              <p className="m-0 max-w-md text-base leading-relaxed text-(--muted) sm:text-[17px]">
+                {note}
+              </p>
+            </div>
+            <dl className="m-0 grid w-full max-w-sm gap-px overflow-hidden rounded-2xl bg-(--border) text-left ring-1 ring-(--border)">
+              <div className="flex items-center gap-3 bg-(--surface) px-4 py-3">
+                <CalendarBlank
+                  size={20}
+                  className="shrink-0 text-(--muted)"
+                  aria-hidden
+                />
+                <dt className="sr-only">Starts</dt>
+                <dd className="m-0 text-[15px]">{startTime(peek.startsAt)}</dd>
+              </div>
+              <div className="flex items-center gap-3 bg-(--surface) px-4 py-3">
+                <Users
+                  size={20}
+                  className="shrink-0 text-(--muted)"
+                  aria-hidden
+                />
+                <dt className="sr-only">On the call</dt>
+                <dd className="m-0 text-[15px]">
+                  {live
+                    ? `${others} of ${peek.seatCap} on the call`
+                    : `Up to ${peek.seatCap} on the call`}
+                </dd>
+              </div>
+            </dl>
+            {issue && !willWatch ? (
+              <p
+                role="alert"
+                className="m-0 max-w-sm rounded-2xl bg-amber-500/12 px-4 py-3 text-sm text-(--text)"
+              >
+                {issue}
+              </p>
+            ) : null}
+            <div className="flex flex-col items-center gap-2">
+              {action}
+              <Button
+                variant="quiet"
+                className="h-11 rounded-full px-6 text-[15px]"
+                onClick={onBack}
+              >
+                {backLabel}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </main>
     </div>
   );
 }

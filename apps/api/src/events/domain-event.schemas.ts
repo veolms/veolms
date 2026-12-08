@@ -356,11 +356,18 @@ export const workshopAnnouncedEventSchema = z.strictObject({
   workshopId: z.uuid(),
   workshopSlug: z.string().min(1),
   workshopTitle: z.string().min(1),
-  audience: z.enum(["course", "all"]),
+  /** course: its learners; registered: everyone in it; all: every learner. */
+  audience: z.enum(["course", "registered", "all"]),
   courseTitle: z.string().nullable(),
   priceMinor: z.number().int().nonnegative().nullable(),
   currency: z.string().length(3),
   startsAt: z.iso.datetime().nullable(),
   endsAt: z.iso.datetime().nullable(),
   timeZone: z.string().nullable(),
+  /** Added 9 Dec 2026 for the fuller email; older events lack them. */
+  summary: z.string().nullable().optional(),
+  sessionCount: z.number().int().nonnegative().optional(),
+  delivery: z.enum(["external", "live"]).optional(),
+  /** Sent again by staff (not the first publish). */
+  resend: z.boolean().optional(),
 });

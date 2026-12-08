@@ -14,6 +14,8 @@ import type {
   WorkshopAdminListQuery,
   WorkshopAdminListResponse,
   WorkshopPublishCheck,
+  EmailWorkshopLearnersRequest,
+  EmailWorkshopLearnersResponse,
   WorkshopPublic,
   WorkshopPublicListResponse,
   WorkshopRegistrationResponse,
@@ -50,6 +52,16 @@ export const workshopsService = {
     api.post<WorkshopAdmin>(`${ADMIN_BASE}/${workshopId}/publish`, {
       announce,
     }),
+
+  /** Email the workshop's details now (at most once in 10 minutes). */
+  emailLearners: (
+    workshopId: string,
+    audience: EmailWorkshopLearnersRequest["audience"],
+  ): Promise<EmailWorkshopLearnersResponse> =>
+    api.post<EmailWorkshopLearnersResponse>(
+      `${ADMIN_BASE}/${workshopId}/email-learners`,
+      { audience },
+    ),
 
   unpublish: (workshopId: string): Promise<WorkshopAdmin> =>
     api.post<WorkshopAdmin>(`${ADMIN_BASE}/${workshopId}/unpublish`),

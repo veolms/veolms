@@ -30,6 +30,7 @@ import {
   useCreateWorkshop,
   useDeleteWorkshop,
   usePublishWorkshop,
+  workshopsService,
   useUnpublishWorkshop,
   useUpdateWorkshop,
   useWorkshopAdmin,
@@ -273,6 +274,8 @@ function sessionsPayload(
         session.delivery === "live" && session.liveSeatCap
           ? Number(session.liveSeatCap)
           : null,
+      liveStreamMode: session.liveStreamMode,
+      liveRecord: session.liveRecord === "yes",
     });
   }
   return payload;
@@ -912,12 +915,31 @@ export function WorkshopBuilderPage({
                   announce,
                 });
               },
-              workshop?.courseId
-                ? "Workshop published. The course's learners are being told."
-                : announce
-                  ? "Workshop published. Everyone who has signed up is being told."
-                  : "Workshop published. Learners can see it now.",
+              !announce
+                ? "Workshop published. Learners can see it now."
+                : workshop?.courseId
+                  ? "Workshop published. The course's learners are being emailed."
+                  : "Workshop published. Every learner is being emailed.",
             )
+          }
+          onEmailLearners={(audience) =>
+            void (async () => {
+              if (!workshop) return;
+              setErrorMessage(null);
+              try {
+                const { queued } = await workshopsService.emailLearners(
+                  workshop.id,
+                  audience,
+                );
+                setNotice?.(
+                  queued
+                    ? "The details are being emailed."
+                    : "That email went out in the last 10 minutes. Try again later.",
+                );
+              } catch (caught) {
+                setErrorMessage(getApiError(caught).message);
+              }
+            })()
           }
           onUnpublish={() =>
             void run(async () => {

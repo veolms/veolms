@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { WorkshopAdmin, WorkshopPublishCheck } from "@veolms/contracts";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { Button } from "../components/Button";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
@@ -18,8 +19,10 @@ export interface WorkshopStatusPanelProps {
   publishCheck: WorkshopPublishCheck | undefined;
   isBusy: boolean;
   canManage: boolean;
-  /** `announce`: tell every learner (open workshops only). */
+  /** `announce`: email the details (course learners, or every learner). */
   onPublish: (announce: boolean) => void;
+  /** Email the details again: everyone in it, or every learner. */
+  onEmailLearners: (audience: "registered" | "all") => void;
   onUnpublish: () => void;
   onCancel: (reason: string, refundPaid: boolean) => void;
   onDelete: () => void;
@@ -69,6 +72,7 @@ export function WorkshopStatusPanel({
   isBusy,
   canManage,
   onPublish,
+  onEmailLearners,
   onUnpublish,
   onCancel,
   onDelete,
@@ -78,7 +82,11 @@ export function WorkshopStatusPanel({
   const [refundPaid, setRefundPaid] = useState(true);
   const isPaid = (workshop?.priceMinor ?? 0) > 0;
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [announce, setAnnounce] = useState(false);
+  // Course and free workshops are emailed unless the box is cleared; a
+  // paid one only when ticked.
+  const [announceChoice, setAnnounce] = useState<boolean | null>(null);
+  const announce = announceChoice ?? !isPaid;
+  const [emailOpen, setEmailOpen] = useState(false);
   const status = displayStatus(workshop);
   const isDraft = !workshop || workshop.status === "draft";
   const issues = publishCheck?.issues ?? [];
@@ -145,17 +153,7 @@ export function WorkshopStatusPanel({
           <div className="mt-4 grid gap-2">
             {workshop && isDraft ? (
               <>
-                {workshop.courseId ? (
-                  <p className="text-[12px] leading-5 text-(--muted)">
-                    Learners of {workshop.courseTitle ?? "its course"} get the
-                    calendar invitation by email when you publish.
-                  </p>
-                ) : !workshop.publishedAt && !workshop.priceMinor ? (
-                  <p className="text-[12px] leading-5 text-(--muted)">
-                    Everyone who has signed up gets an email with the calendar
-                    invitation when you publish.
-                  </p>
-                ) : !workshop.publishedAt && workshop.priceMinor ? (
+                {!workshop.publishedAt ? (
                   <label className="flex cursor-pointer items-start gap-2 text-[13px] text-(--text)">
                     <input
                       type="checkbox"
@@ -164,7 +162,11 @@ export function WorkshopStatusPanel({
                       className="mt-0.5 size-4 accent-(--accent)"
                     />
                     <span>
-                      Announce the seats to everyone who has signed up
+                      {workshop.courseId
+                        ? `Email the details and calendar invitation to learners of ${workshop.courseTitle ?? "its course"}`
+                        : workshop.priceMinor
+                          ? "Announce the seats to every learner by email"
+                          : "Email the details and calendar invitation to every learner"}
                     </span>
                   </label>
                 ) : null}
@@ -176,6 +178,58 @@ export function WorkshopStatusPanel({
                   Publish
                 </Button>
               </>
+            ) : null}
+            {workshop?.status === "published" && status !== "past" ? (
+              emailOpen ? (
+                <div className="grid gap-2 rounded-xl border border-(--border) bg-(--surface-strong) p-3">
+                  <p className="m-0 text-[13px] font-medium text-(--text)">
+                    Email the details, with the calendar invitation, to:
+                  </p>
+                  <Button
+                    onClick={() => {
+                      setEmailOpen(false);
+                      onEmailLearners("registered");
+                    }}
+                    disabled={isBusy}
+                    className="w-full"
+                  >
+                    {workshop.courseId
+                      ? "The course's learners"
+                      : "Everyone in it"}
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setEmailOpen(false);
+                      onEmailLearners("all");
+                    }}
+                    disabled={isBusy}
+                    variant="quiet"
+                    elevation="flat"
+                    className="w-full"
+                  >
+                    Every learner
+                  </Button>
+                  <Button
+                    onClick={() => setEmailOpen(false)}
+                    variant="quiet"
+                    elevation="flat"
+                    className="w-full"
+                  >
+                    Not now
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  onClick={() => setEmailOpen(true)}
+                  disabled={isBusy}
+                  variant="quiet"
+                  elevation="flat"
+                  className="w-full"
+                >
+                  <EnvelopeSimple size={16} weight="bold" />
+                  Email learners the details
+                </Button>
+              )
             ) : null}
             {workshop?.status === "published" ? (
               <Button

@@ -1,4 +1,5 @@
 import type {
+  LiveStreamMode,
   WorkshopSessionAdmin,
   WorkshopSessionDelivery,
 } from "@veolms/contracts";
@@ -35,6 +36,10 @@ export interface SessionDraft {
   delivery: WorkshopSessionDelivery;
   /** Live seats for this session; "" = the school default. */
   liveSeatCap: string;
+  /** How watchers get the class. */
+  liveStreamMode: LiveStreamMode;
+  /** Keep a replay: "yes" | "no". */
+  liveRecord: "yes" | "no";
   state?: WorkshopSessionAdmin["state"];
 }
 
@@ -45,9 +50,23 @@ const DELIVERY_OPTIONS: readonly [WorkshopSessionDelivery, string][] = [
 
 const SEAT_CAP_OPTIONS: readonly [string, string][] = [
   ["", "School default"],
+  ["10", "10 on the call"],
+  ["25", "25 on the call"],
   ["50", "50 on the call"],
   ["100", "100 on the call"],
   ["150", "150 on the call"],
+  ["200", "200 on the call"],
+  ["300", "300 on the call"],
+];
+
+const STREAM_MODE_OPTIONS: readonly [LiveStreamMode, string][] = [
+  ["low-delay", "Low delay · about 6 s"],
+  ["standard", "Standard · about 20 s, costs less"],
+];
+
+const RECORD_OPTIONS: readonly ["yes" | "no", string][] = [
+  ["yes", "Keep a replay"],
+  ["no", "No replay · stream only while watched"],
 ];
 
 function seatCapOptionsFor(value: string): readonly [string, string][] {
@@ -89,6 +108,8 @@ export function newSessionDraft(
     passcode: "",
     delivery: after?.delivery ?? "external",
     liveSeatCap: after?.liveSeatCap ?? "",
+    liveStreamMode: after?.liveStreamMode ?? "low-delay",
+    liveRecord: after?.liveRecord ?? "yes",
   };
 }
 
@@ -106,6 +127,8 @@ export function sessionDraftFromAdmin(
     passcode: session.passcode ?? "",
     delivery: session.delivery,
     liveSeatCap: session.liveSeatCap ? String(session.liveSeatCap) : "",
+    liveStreamMode: session.liveStreamMode,
+    liveRecord: session.liveRecord ? "yes" : "no",
     state: session.state,
   };
 }
@@ -308,11 +331,52 @@ export function WorkshopSessionsField({
               ) : null}
             </div>
             {session.delivery === "live" ? (
-              <p className="-mt-1 text-[12px] text-(--muted)">
-                The class runs in VeoLMS. Up to the seat number join the call
-                with camera and mic; everyone else watches it live and can ask
-                to join. The host starts it from the workshop page.
-              </p>
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
+                      Everyone else watches with
+                    </span>
+                    <div className={`${fieldClass} flex w-full items-center`}>
+                      <ThemedSelect
+                        id={`session-${session.key}-stream`}
+                        value={session.liveStreamMode}
+                        onValueChange={(value) =>
+                          update(session.key, { liveStreamMode: value })
+                        }
+                        options={STREAM_MODE_OPTIONS}
+                        disabled={disabled}
+                        ariaLabel={`Session ${index + 1}: watchers' delay`}
+                        triggerClassName={selectTriggerClass}
+                      />
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
+                      Replay
+                    </span>
+                    <div className={`${fieldClass} flex w-full items-center`}>
+                      <ThemedSelect
+                        id={`session-${session.key}-record`}
+                        value={session.liveRecord}
+                        onValueChange={(value) =>
+                          update(session.key, { liveRecord: value })
+                        }
+                        options={RECORD_OPTIONS}
+                        disabled={disabled}
+                        ariaLabel={`Session ${index + 1}: replay`}
+                        triggerClassName={selectTriggerClass}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <p className="-mt-1 text-[12px] text-(--muted)">
+                  The class runs in VeoLMS. Up to the seat number join the call
+                  with camera and mic; everyone else watches it live and can
+                  raise a hand to join. The host can change all of this during
+                  the class.
+                </p>
+              </>
             ) : (
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,0.8fr)]">
                 <div className="min-w-0">

@@ -452,6 +452,58 @@ function SessionRow({
   );
 }
 
+/**
+ * Where the session stands, at the top of the join panel: a red Live now
+ * while the class runs, "waiting for the host" once it is due, else when
+ * it starts in large type.
+ */
+function JoinStatus({
+  liveNow,
+  waitingForHost,
+  startsIn,
+}: {
+  liveNow: boolean;
+  waitingForHost: boolean;
+  startsIn: string;
+}) {
+  if (liveNow) {
+    return (
+      <div className="flex items-center gap-2.5">
+        <span className="inline-flex h-7 items-center gap-2 rounded-full bg-rose-500/12 px-3 text-[12px] font-bold tracking-wide text-rose-600 uppercase dark:text-rose-400">
+          <span className="relative inline-flex size-2">
+            <span className="absolute inset-0 animate-ping rounded-full bg-rose-500 opacity-60" />
+            <span className="relative size-2 rounded-full bg-rose-500" />
+          </span>
+          Live now
+        </span>
+        <span className="text-[13px] text-(--muted)">
+          The class has started
+        </span>
+      </div>
+    );
+  }
+  if (waitingForHost) {
+    return (
+      <div className="grid gap-0.5">
+        <p className="m-0 text-lg font-bold text-(--text)">Starting soon</p>
+        <p className="m-0 text-[13px] text-(--muted)">
+          Waiting for the host to open the class.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="grid gap-0.5">
+      <p className="m-0 text-[12px] font-semibold tracking-wide text-(--muted) uppercase">
+        Starts
+      </p>
+      <p className="m-0 text-2xl leading-tight font-bold tracking-tight text-(--text)">
+        {startsIn === "now" ? "Any moment" : startsIn}
+      </p>
+    </div>
+  );
+}
+
 /** The one thing to do now, and the quiet "not going" switch. */
 function ActionPanel({
   workshop,
@@ -489,7 +541,9 @@ function ActionPanel({
   };
 
   const frame = (children: React.ReactNode) => (
-    <div className={`grid gap-2.5 rounded-xl bg-(--canvas) p-4 ${rowBorder}`}>
+    <div
+      className={`grid gap-3 rounded-2xl bg-(--canvas) p-4 sm:p-5 ${rowBorder}`}
+    >
       {children}
       {error ? (
         <p className="m-0 text-[13px] text-rose-500" role="alert">
@@ -652,29 +706,39 @@ function ActionPanel({
     new Date(startsAt - JOIN_OPENS_MS).toISOString(),
     now,
   );
+  const ownRoom = upcoming.delivery === "live";
+  const liveNow =
+    (ownRoom && upcoming.liveState === "live") || (!ownRoom && now >= startsAt);
   return frame(
     <>
+      <JoinStatus
+        liveNow={liveNow}
+        waitingForHost={ownRoom && now >= startsAt && !liveNow}
+        startsIn={formatCountdown(upcoming.startsAt, now)}
+      />
       {joinable ? (
-        <WorkshopJoinButton
-          workshopId={workshop.id}
-          joinable={joinable}
-          liveHref={
-            upcoming.delivery === "live"
-              ? liveClassPath(workshop.slug, upcoming.id)
-              : undefined
-          }
-          label={now >= startsAt ? "Join now" : "Join"}
-        />
+        <>
+          <WorkshopJoinButton
+            workshopId={workshop.id}
+            joinable={joinable}
+            size="lg"
+            liveHref={
+              ownRoom ? liveClassPath(workshop.slug, upcoming.id) : undefined
+            }
+            label={liveNow || now >= startsAt ? "Join now" : "Join"}
+          />
+          {ownRoom ? (
+            <p className="m-0 text-[12.5px] leading-5 text-(--muted)">
+              Opens in a new tab. Your camera and mic stay off until you turn
+              them on.
+            </p>
+          ) : null}
+        </>
       ) : (
-        <div className="grid gap-0.5">
-          <p className="m-0 text-base font-bold text-(--text)">
-            Starts {formatCountdown(upcoming.startsAt, now)}
-          </p>
-          <p className="m-0 text-[13px] text-(--muted)">
-            Join opens here {opensIn === "now" ? "any moment" : opensIn}, 15
-            minutes before the start.
-          </p>
-        </div>
+        <p className="m-0 text-[13px] text-(--muted)">
+          Join opens here {opensIn === "now" ? "any moment" : opensIn}, 15
+          minutes before the start.
+        </p>
       )}
       <button
         type="button"

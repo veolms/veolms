@@ -15,8 +15,8 @@ export type ClaimedOutboxEvent = Selectable<OutboxEventTable>;
 export async function createEvent(
   transaction: Transaction<Database>,
   event: DomainEvent,
-): Promise<void> {
-  await transaction
+): Promise<boolean> {
+  const [result] = await transaction
     .insertInto("outbox_events")
     .values({
       id: crypto.randomUUID(),
@@ -31,6 +31,8 @@ export async function createEvent(
     })
     .onConflict((conflict) => conflict.column("dedupe_key").doNothing())
     .execute();
+  // False when an event with this dedupe key was already there.
+  return Number(result?.numInsertedOrUpdatedRows ?? 0) > 0;
 }
 
 export async function claimBatch(

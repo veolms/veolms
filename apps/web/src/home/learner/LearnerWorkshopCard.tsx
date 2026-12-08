@@ -73,7 +73,7 @@ export function LearnerWorkshopCard({
       aria-labelledby="learner-home-workshop"
       className="mx-auto w-full max-w-2xl min-w-0"
     >
-      <div className="relative flex items-center gap-3 overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--surface)_92%,transparent)] py-2.5 pr-2 pl-3 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.35)] backdrop-blur-md">
+      <div className="relative flex items-center gap-3.5 overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--surface)_92%,transparent)] py-3 pr-2.5 pl-3.5 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.35)] backdrop-blur-md">
         <span
           aria-hidden="true"
           className={`absolute inset-y-0 left-0 w-1 ${
@@ -81,13 +81,21 @@ export function LearnerWorkshopCard({
           }`}
         />
         <span
-          className={`ml-1 flex size-9 shrink-0 items-center justify-center rounded-lg ${
-            joinable
-              ? "bg-emerald-500/15 text-emerald-600"
-              : "bg-(--accent)/12 text-(--accent)"
+          className={`relative ml-1 flex size-11 shrink-0 items-center justify-center rounded-xl ${
+            card.state === "live"
+              ? "bg-rose-500/15 text-rose-500"
+              : joinable
+                ? "bg-emerald-500/15 text-emerald-600"
+                : "bg-(--accent)/12 text-(--accent)"
           }`}
         >
-          <VideoConference size={19} weight="duotone" />
+          <VideoConference size={22} weight="duotone" />
+          {card.state === "live" ? (
+            <span className="absolute -top-0.5 -right-0.5 inline-flex size-3">
+              <span className="absolute inset-0 animate-ping rounded-full bg-rose-500 opacity-60" />
+              <span className="relative size-3 rounded-full border-2 border-(--surface) bg-rose-500" />
+            </span>
+          ) : null}
         </span>
         <a
           href={href}
@@ -99,16 +107,20 @@ export function LearnerWorkshopCard({
         >
           <p
             id="learner-home-workshop"
-            className={`text-[10.5px] font-bold uppercase tracking-wider ${
-              joinable ? "text-emerald-600" : "text-(--muted)"
+            className={`text-[11px] font-bold uppercase tracking-wider ${
+              card.state === "live"
+                ? "text-rose-500"
+                : joinable
+                  ? "text-emerald-600"
+                  : "text-(--muted)"
             }`}
           >
             {headline(card)}
           </p>
-          <p className="truncate text-sm font-semibold text-(--text)">
+          <p className="truncate text-[15px] font-semibold text-(--text)">
             {card.title}
           </p>
-          <p className="truncate text-xs text-(--muted)">
+          <p className="truncate text-[12.5px] text-(--muted)">
             {formatSessionDay(card.startsAt, timeZone)} ·{" "}
             {formatSessionTime(card.startsAt, timeZone)} –{" "}
             {formatSessionTime(card.endsAt, timeZone)}{" "}
@@ -124,7 +136,7 @@ export function LearnerWorkshopCard({
             event.preventDefault();
             onNavigatePage(href);
           }}
-          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold ${
+          className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold shadow-sm ${
             joinable
               ? "bg-emerald-600 text-white"
               : "bg-(--accent) text-(--on-accent)"

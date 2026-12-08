@@ -43,7 +43,19 @@ export type LiveMessage =
    * for themselves only (their raised hand, their request to join), and a
    * host sends the chat so far.
    */
-  | { t: "sync"; userId?: string };
+  | { t: "sync"; userId?: string }
+  /**
+   * A host turned off someone's mic or camera through the server (or every
+   * learner's, with no userId): tells them who did it.
+   */
+  | { t: "host-muted"; what: LiveDevice; userId?: string; by: string }
+  /**
+   * A host asks someone (or every learner) to turn their mic or camera on;
+   * LiveKit can't do that for them, as in Meet.
+   */
+  | { t: "ask-unmute"; what: LiveDevice; userId?: string; by: string };
+
+export type LiveDevice = "microphone" | "camera";
 
 /** One chat message as it travels. */
 export interface LiveChatLine {
@@ -162,6 +174,14 @@ export function decodeLiveMessage(payload: Uint8Array): LiveMessage | null {
         : { t: "sync" };
     case "ask-answer":
       return text("userId", 64) && typeof message["admitted"] === "boolean"
+        ? (message as LiveMessage)
+        : null;
+    case "host-muted":
+    case "ask-unmute":
+      return (message["what"] === "microphone" ||
+        message["what"] === "camera") &&
+        text("by") &&
+        (message["userId"] === undefined || text("userId", 64))
         ? (message as LiveMessage)
         : null;
     default:

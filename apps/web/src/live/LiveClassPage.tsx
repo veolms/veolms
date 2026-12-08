@@ -11,7 +11,9 @@ import type { LiveJoinResponse, LiveStream } from "@veolms/contracts";
 import { Room } from "livekit-client";
 import { CloudSlashIcon as CloudSlash } from "@phosphor-icons/react/CloudSlash";
 import { DoorOpenIcon as DoorOpen } from "@phosphor-icons/react/DoorOpen";
+import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
+import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
 import { WifiSlashIcon as WifiSlash } from "@phosphor-icons/react/WifiSlash";
 
@@ -50,6 +52,7 @@ import {
   useLiveStatus,
 } from "./LivePanels";
 import { LiveReactionsOverlay } from "./LiveReactionsOverlay";
+import { LiveInitials } from "./LiveTile";
 import { LiveRoomController, type LiveLeaveReason } from "./liveRoomController";
 import { LiveStage, type LiveLayout } from "./LiveStage";
 import { LiveStreamPlayer } from "./LiveStreamPlayer";
@@ -131,7 +134,7 @@ async function withRetry<T>(request: () => Promise<T>): Promise<T> {
 /**
  * A live class in our own room (prd-v2/16): the green room, the call (or
  * the class stream for people above the seat cap), and the screen after
- * it. A page of its own with no app shell, usually in its own window.
+ * it. A page of its own with no app shell, usually in a tab of its own.
  */
 export function LiveClassPage() {
   const { workshopSlug, sessionId } = useParams();
@@ -234,7 +237,8 @@ export function LiveClassPage() {
       workshopSlug ? `${WORKSHOPS_PATH}/${workshopSlug}` : WORKSHOPS_PATH,
     );
   }, [inOwnWindow, navigate, workshopSlug]);
-  const backLabel = inOwnWindow ? "Close window" : "Back to the workshop";
+  // Meet's word: the class has a tab of its own, and Leave closes it.
+  const backLabel = inOwnWindow ? "Leave" : "Back to the workshop";
 
   const connect = useCallback(
     async (
@@ -270,6 +274,9 @@ export function LiveClassPage() {
           role: access.role,
         });
         controllerRef.current = next;
+        next.setReporter((events) =>
+          liveClassService.report(workshopId, sessionId, events),
+        );
         await next.connect(
           access.serverUrl,
           access.token,
@@ -298,6 +305,18 @@ export function LiveClassPage() {
         controllerRef.current?.dispose();
         controllerRef.current = null;
         const apiError = getApiError(error);
+        // For the server log: why this person couldn't get in.
+        void liveClassService
+          .report(workshopId, sessionId, [
+            {
+              kind: apiError.status ? "join-failed" : "connect-failed",
+              detail:
+                `${quiet ? "rejoin " : ""}${apiError.status ?? "network"} ${
+                  error instanceof Error ? error.message : apiError.message
+                }`.slice(0, 300),
+            },
+          ])
+          .catch(() => undefined);
         if (!quiet) {
           setNotice(
             apiError.status
@@ -560,6 +579,8 @@ export function LiveClassPage() {
         peek={peek.data}
         name={user.displayName || user.username || "You"}
         colourKey={user.id}
+        avatar={user.avatarDataUrl ?? null}
+        avatarSrcSet={user.avatarSrcSet}
         phone={phone}
         busy={busy}
         onJoin={join}
@@ -750,6 +771,102 @@ function CallBanner({
 }
 
 /** The call itself: the stage (or the class stream), the bar, a side panel. */
+/**
+ * The newest chat message while chat is closed, as Meet shows it beside
+ * the chat button: who, the first line, and how many more are waiting.
+ * Clicking it opens chat.
+ */
+function ChatPreview({
+  controller,
+  phone,
+  onOpen,
+}: {
+  controller: LiveRoomController;
+  phone: boolean;
+  onOpen: () => void;
+}) {
+  const message = controller.chatPreview;
+  if (!message) return null;
+  const more = controller.unreadChat - 1;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`New message from ${message.name}: ${message.text}. Open chat`}
+      className={`absolute z-30 flex w-[min(20rem,calc(100%-2rem))] cursor-pointer items-start gap-3 rounded-2xl bg-(--surface) p-3 text-left shadow-[0_18px_48px_rgb(0_0_0/0.35)] ring-1 ring-(--border) transition-transform hover:-translate-y-0.5 ${phone ? "inset-x-0 top-2 mx-auto" : "right-2 bottom-3"}`}
+    >
+      <LiveInitials
+        name={message.name}
+        colourKey={message.userId}
+        src={controller.avatarOf(message.userId)}
+        pixels={40}
+        className="size-9 text-[13px]"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="truncate text-[13px] font-semibold">
+            {message.name}
+          </span>
+          {more > 0 ? (
+            <span className="shrink-0 text-[12px] text-(--muted)">
+              +{more} more
+            </span>
+          ) : null}
+        </span>
+        <span className="mt-0.5 line-clamp-2 text-sm leading-snug break-words text-(--text)">
+          {message.text}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * A host asked this person to turn their mic or camera on: Meet's card,
+ * since nobody can switch someone else's device on for them.
+ */
+function TurnOnPrompt({
+  what,
+  by,
+  onAccept,
+  onDismiss,
+}: {
+  what: "microphone" | "camera";
+  by: string;
+  onAccept: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      role="alertdialog"
+      aria-label={`${by} asks you to turn on your ${what}`}
+      className="absolute inset-x-0 bottom-4 z-30 mx-auto flex w-[min(26rem,calc(100%-2rem))] items-center gap-3 rounded-2xl bg-(--surface) p-3 pl-4 shadow-[0_18px_48px_rgb(0_0_0/0.35)] ring-1 ring-(--border)"
+    >
+      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-(--accent)/15 text-(--accent)">
+        {what === "microphone" ? (
+          <Microphone size={20} weight="fill" />
+        ) : (
+          <VideoCamera size={20} weight="fill" />
+        )}
+      </span>
+      <p className="m-0 min-w-0 flex-1 text-sm leading-snug">
+        <span className="font-semibold">{by}</span> asks you to turn on your{" "}
+        {what}
+      </p>
+      <Button
+        variant="quiet"
+        className="h-9 rounded-full px-3"
+        onClick={onDismiss}
+      >
+        Not now
+      </Button>
+      <Button className="h-9 rounded-full px-4" onClick={onAccept}>
+        Turn on
+      </Button>
+    </div>
+  );
+}
+
 function LiveCall({
   controller,
   workshopId,
@@ -883,6 +1000,44 @@ function LiveCall({
       });
   };
   const status = useLiveStatus(workshopId, sessionId, controller.isHost);
+  // Host: turn off someone's mic or camera (or every learner's). LiveKit
+  // shows it on every screen as soon as it happens; the person is told who.
+  const moderate = (
+    action: "mute" | "camera-off",
+    target?: { userId: string; name: string },
+  ) => {
+    const what = action === "mute" ? "microphone" : "camera";
+    liveClassService
+      .moderate(workshopId, sessionId, {
+        action,
+        ...(target ? { userId: target.userId } : {}),
+      })
+      .then(({ affected }) => {
+        void controller.announceHostMuted(what, target?.userId);
+        setNotice(
+          target
+            ? action === "mute"
+              ? `Muted ${target.name}`
+              : `Turned off ${target.name}'s camera`
+            : affected === 0
+              ? action === "mute"
+                ? "Everyone is already muted"
+                : "No learner has a camera on"
+              : action === "mute"
+                ? `Muted ${affected} ${affected === 1 ? "person" : "people"}`
+                : `Turned off ${affected} ${affected === 1 ? "camera" : "cameras"}`,
+        );
+      })
+      .catch(() =>
+        setNotice(
+          target
+            ? `Couldn't do that. ${target.name} may have left.`
+            : "Couldn't do that. Try again.",
+        ),
+      );
+  };
+  const askToTurnOn = (what: "microphone" | "camera", userId?: string) =>
+    void controller.askToTurnOn(what, userId);
   const askToJoin = async () => {
     if (controller.myAsk === "asking") {
       await controller.cancelAsk();
@@ -921,6 +1076,8 @@ function LiveCall({
         onRemove={remove}
         onAdmit={admit}
         onDeny={(userId) => void controller.answerAsk(userId, false)}
+        onModerate={moderate}
+        onAskToTurnOn={askToTurnOn}
       />
     ) : panel === "chat" ? (
       <LiveChatPanel controller={controller} />
@@ -977,6 +1134,7 @@ function LiveCall({
             <LiveStreamPlayer
               stream={stream}
               live
+              run={controller.streamRun}
               refreshToken={() =>
                 liveClassService.streamToken(workshopId, sessionId)
               }
@@ -987,6 +1145,28 @@ function LiveCall({
             </div>
           )}
           <LiveReactionsOverlay controller={controller} />
+          {controller.chatPreview && panel !== "chat" ? (
+            <ChatPreview
+              controller={controller}
+              phone={phone}
+              onOpen={() => {
+                controller.dismissChatPreview();
+                setPanel("chat");
+              }}
+            />
+          ) : null}
+          {controller.prompt ? (
+            <TurnOnPrompt
+              what={controller.prompt.what}
+              by={controller.prompt.by}
+              onAccept={() =>
+                void (controller.prompt?.what === "camera"
+                  ? controller.toggleCamera()
+                  : controller.toggleMicrophone())
+              }
+              onDismiss={() => controller.dismissPrompt()}
+            />
+          ) : null}
         </div>
         {panel && panelBody && variant === "desktop" ? (
           <LiveSideRail onClose={() => setPanel(null)}>

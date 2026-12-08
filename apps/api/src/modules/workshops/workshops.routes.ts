@@ -4,6 +4,8 @@ import {
   importWorkshopRegistrantsRequestSchema,
   importWorkshopRegistrantsResponseSchema,
   publishWorkshopRequestSchema,
+  emailWorkshopLearnersRequestSchema,
+  emailWorkshopLearnersResponseSchema,
   cancelWorkshopRequestSchema,
   createWorkshopRequestSchema,
   heroVideoPlaybackSchema,
@@ -31,6 +33,7 @@ import {
 } from "@veolms/contracts";
 
 import { errorResponse } from "../../lib/errors.ts";
+import { perAccount } from "../../lib/rate-limits.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import {
@@ -229,6 +232,32 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.publish,
+  );
+
+  app.post(
+    "/workshops/admin/:workshopId/email-learners",
+    {
+      preHandler: manages,
+      config: { rateLimit: perAccount(6, "1 hour") },
+      schema: {
+        operationId: "emailWorkshopLearners",
+        tags,
+        summary:
+          "Email a published workshop's details (with the calendar invitation) to its learners or to every learner",
+        params: workshopIdParamsSchema,
+        body: emailWorkshopLearnersRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Whether the email was queued.",
+            emailWorkshopLearnersResponseSchema,
+          ),
+          ...common,
+          404: errorResponse("Workshop not found"),
+          409: errorResponse("Not published, or already over"),
+        },
+      },
+    },
+    controller.emailLearners,
   );
 
   app.post(
