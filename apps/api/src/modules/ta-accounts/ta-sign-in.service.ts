@@ -15,6 +15,17 @@ export interface TaSignInTarget {
   taUserId: string;
   email: string;
   mainUserId: string;
+  /** Whose chats get the code: the main learner, or an admin signing in. */
+  deliverToUserId: string;
+  /** Set while an admin asked to sign in as this TA ("Sign in as this TA"). */
+  byAdminUserId: string | null;
+}
+
+/** How long an admin's "Sign in as this TA" stays open. */
+export const ADMIN_SIGN_IN_WINDOW_MINUTES = 15;
+
+function adminClaimSince(): Date {
+  return new Date(Date.now() - ADMIN_SIGN_IN_WINDOW_MINUTES * 60_000);
 }
 
 /** Why a TA account cannot get a code now (the admin's to fix). */
@@ -148,10 +159,17 @@ export function createTaSignInService(database: DatabaseExecutor) {
         });
         throw taCannotSignIn();
       }
+      const claim = await repository.findAdminSignInClaim(
+        database,
+        account.user_id,
+        adminClaimSince(),
+      );
       return {
         taUserId: account.user_id,
         email: account.email,
         mainUserId: account.main_user_id,
+        deliverToUserId: claim?.adminUserId ?? account.main_user_id,
+        byAdminUserId: claim?.adminUserId ?? null,
       };
     },
 
@@ -202,7 +220,7 @@ export function createTaSignInService(database: DatabaseExecutor) {
         target.taUserId,
       );
       const sent = await sender.send(
-        target.mainUserId,
+        target.deliverToUserId,
         codeMessage(target.email, code, expiresInMinutes),
       );
       await repository.setLastCodeMessage(database, target.taUserId, sent);
@@ -216,8 +234,11 @@ export function createTaSignInService(database: DatabaseExecutor) {
           .catch(() => undefined);
       }
       await record(target.taUserId, "sign_in.code_sent", {
-        actorUserId: null,
+        actorUserId: target.byAdminUserId,
         ip: requester.ip ?? null,
+        ...(target.byAdminUserId
+          ? { details: { toAdminUserId: target.byAdminUserId } }
+          : {}),
       });
     },
 
@@ -231,9 +252,18 @@ export function createTaSignInService(database: DatabaseExecutor) {
     ): Promise<void> {
       const account = await repository.findTaAccount(database, taUserId);
       if (!account) return;
+      // An admin's "Sign in as this TA": the log says who, and the notice
+      // goes to that admin (the learner's chats never had this code).
+      const claim = await repository.findAdminSignInClaim(
+        database,
+        taUserId,
+        adminClaimSince(),
+      );
       await record(taUserId, "sign_in.succeeded", {
+        actorUserId: claim?.adminUserId ?? taUserId,
         ip: request.ip ?? null,
         userAgent: request.userAgent ?? null,
+        ...(claim ? { details: { byAdminUserId: claim.adminUserId } } : {}),
       });
       const sender = findNoticesSender(database);
       if (!sender || !account.email) return;
@@ -247,9 +277,14 @@ export function createTaSignInService(database: DatabaseExecutor) {
           );
           await repository.setLastCodeMessage(database, taUserId, null);
         }
-        if (account.main_user_id && !account.main_is_deleted) {
+        const notify = claim
+          ? claim.adminUserId
+          : account.main_user_id && !account.main_is_deleted
+            ? account.main_user_id
+            : null;
+        if (notify) {
           await sender.send(
-            account.main_user_id,
+            notify,
             signedInMessage(
               account.email,
               describeDevice(request.userAgent ?? null),

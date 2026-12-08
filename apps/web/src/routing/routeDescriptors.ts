@@ -764,7 +764,9 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "team") {
-    return /^\/team(?:\/(?:members|roles|invitations))?$/.test(normalizedPath)
+    return /^\/team(?:\/(?:members|ta-accounts|roles|invitations))?$/.test(
+      normalizedPath,
+    )
       ? routeId
       : "home-fallback";
   }

@@ -128,6 +128,7 @@ export const taActivityActionSchema = z.enum([
   "ta.resumed",
   "ta.removed",
   "ta.roles_changed",
+  "sign_in.admin_requested",
   "sign_in.code_sent",
   "sign_in.code_refused",
   "sign_in.succeeded",
@@ -141,6 +142,16 @@ export const taActivityActionSchema = z.enum([
   "discussion.thread_deleted",
 ]);
 export type TaActivityAction = z.infer<typeof taActivityActionSchema>;
+
+/**
+ * "Sign in as this TA": for the next few minutes this account's sign-in
+ * codes go to the asking admin's own notices chat, not the learner's.
+ */
+export const taAdminSignInResponseSchema = z.strictObject({
+  email: z.string(),
+  minutes: z.number().int().positive(),
+});
+export type TaAdminSignInResponse = z.infer<typeof taAdminSignInResponseSchema>;
 
 export const taActivityEventSchema = z.strictObject({
   id: z.string().uuid(),
