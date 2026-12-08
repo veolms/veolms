@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Track, type Participant, type VideoTrack } from "livekit-client";
 
 import type { LiveReaction } from "./liveMessages";
@@ -92,6 +92,31 @@ function Cell({ children }: { children: ReactNode }) {
 }
 
 /**
+ * Someone else's shared screen, in a box the shape of their screen and as
+ * large as the space allows, so a wide screen on a tall phone has no black
+ * bands above and below it.
+ */
+function SharedScreen({ track, label }: { track: VideoTrack; label: string }) {
+  const [ratio, setRatio] = useState(16 / 9);
+  return (
+    <div className="flex size-full min-h-0 min-w-0 items-center justify-center [container-type:size]">
+      <div
+        className="relative max-h-full max-w-full overflow-hidden rounded-xl bg-black"
+        style={{
+          aspectRatio: ratio,
+          width: `min(100cqw, calc(100cqh * ${ratio}))`,
+        }}
+      >
+        <LiveTrackVideo track={track} fit="contain" onShape={setRatio} />
+        <span className="absolute bottom-2 left-3 text-[13px] font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
+          {label}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
  * The stage, as Meet lays it out:
  * - Auto: two people → the other fills the stage and you float bottom
  *   right; more → a grid of up to 9 (4 on a phone) with "N more";
@@ -171,8 +196,8 @@ export function LiveStage({
     const isSelfPresenting = presenter === local;
     const main =
       presenting && presenter && shareTrack ? (
-        <div className="relative size-full overflow-hidden rounded-xl bg-black">
-          {isSelfPresenting ? (
+        isSelfPresenting ? (
+          <div className="relative size-full overflow-hidden rounded-xl bg-black">
             <div className="flex size-full flex-col items-center justify-center gap-2 px-6 text-center text-white">
               <p className="m-0 text-lg font-medium">You are presenting</p>
               <p className="m-0 max-w-sm text-sm text-white/70">
@@ -180,15 +205,14 @@ export function LiveStage({
                 bar below or in your browser.
               </p>
             </div>
-          ) : (
-            <LiveTrackVideo track={shareTrack} fit="contain" />
-          )}
-          <span className="absolute bottom-2 left-3 text-[13px] font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
-            {isSelfPresenting
-              ? "You are presenting"
-              : `${presenter.name || "Someone"} is presenting`}
-          </span>
-        </div>
+          </div>
+        ) : (
+          <SharedScreen
+            key={shareTrack.sid ?? presenter.identity}
+            track={shareTrack}
+            label={`${presenter.name || "Someone"} is presenting`}
+          />
+        )
       ) : speaker ? (
         tile(speaker)
       ) : null;

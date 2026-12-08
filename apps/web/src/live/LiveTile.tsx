@@ -21,10 +21,13 @@ export function LiveTrackVideo({
   track,
   mirror = false,
   fit = "cover",
+  onShape,
 }: {
   track: VideoTrack;
   mirror?: boolean;
   fit?: "cover" | "contain";
+  /** Told the picture's width ÷ height, and again whenever it changes. */
+  onShape?: (ratio: number) => void;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
@@ -35,6 +38,22 @@ export function LiveTrackVideo({
       track.detach(element);
     };
   }, [track]);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || !onShape) return;
+    const report = () => {
+      if (element.videoWidth > 0 && element.videoHeight > 0) {
+        onShape(element.videoWidth / element.videoHeight);
+      }
+    };
+    report();
+    element.addEventListener("resize", report);
+    element.addEventListener("loadedmetadata", report);
+    return () => {
+      element.removeEventListener("resize", report);
+      element.removeEventListener("loadedmetadata", report);
+    };
+  }, [track, onShape]);
   return (
     <video
       ref={ref}
