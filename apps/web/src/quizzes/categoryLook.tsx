@@ -1,4 +1,7 @@
 import type { QuizQuestionCategory } from "@veolms/contracts";
+// The category colours (and the field line of an unlit bar) are tokens in
+// this small sheet, not the whole lesson editor kit.
+import "../components/lesson-editor/field-tokens.css";
 
 /**
  * How each question category looks: a ranked set of bars and a glow, so the

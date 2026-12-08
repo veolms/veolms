@@ -16,6 +16,8 @@ import { Clock } from "@phosphor-icons/react/Clock";
 import { CaretDown } from "@phosphor-icons/react/CaretDown";
 import { X } from "@phosphor-icons/react/X";
 import { useBackDismiss } from "./navigation/useBackDismiss";
+// The field tokens the trigger draws with (also read by the range picker).
+import "./components/lesson-editor/field-tokens.css";
 
 export interface ThemedDateTimePickerProps {
   id?: string;

@@ -1,11 +1,11 @@
-/* Field, text-step and question-category tokens. They began in the lesson
-   editor's kit (components/lesson-editor/lesson-editor.css, which explains
-   the depth steps and their contrast), but the date pickers
-   (ThemedDateTimePicker, ThemedDateRangePicker: Coupon builder, Analytics)
-   and the category look (quizzes/categoryLook.tsx: learner quiz pages)
-   use them too, so they load with the app instead of pulling the whole
-   lesson-editor stylesheet in. On :root, so a window drawn in a portal
-   reaches them too. */
+/* Owned by the lesson editor kit; kept apart from lesson-editor.css so the date pickers and the category look load only these tokens, not the whole kit. */
+
+/* Field, text-step and question-category tokens. lesson-editor.css (which
+   explains the depth steps and their contrast) imports this file; the date
+   pickers (ThemedDateTimePicker, ThemedDateRangePicker: Coupon builder,
+   Analytics) and the category look (quizzes/categoryLook.tsx: learner quiz
+   pages) import it alone. On :root, so a window drawn in a portal reaches
+   them too. Plain CSS: theme tokens that change with :root[data-theme]. */
 
 :root {
   /* Depth steps, dark themes: the theme's surfaces moved toward black by

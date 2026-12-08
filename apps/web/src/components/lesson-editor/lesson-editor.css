@@ -1,3 +1,5 @@
+@import "./field-tokens.css";
+
 /* The lesson editor's kit (Edit lesson page): part colours, chip colours,
    and the three width motions (the rail, the right panel, the inner lists).
 
@@ -30,9 +32,9 @@
    Light (ocean): --text-secondary
    10.2:1 on a card, --muted 4.7:1 on the work. */
 
-/* The field, text-step and category tokens live in
-   styles/global/field-tokens.css, loaded with the app, because the date
-   pickers and the category look use them outside this page too. */
+/* The field, text-step and category tokens live in field-tokens.css
+   (imported above), because the date pickers and the category look load
+   them without this kit. */
 
 :root {
   --part-content: #6fa6dc;
