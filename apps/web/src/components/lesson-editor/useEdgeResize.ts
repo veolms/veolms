@@ -131,7 +131,7 @@ export function useEdgeResize({
     };
     const onEnd = () => {
       endDrag.current = null;
-      const last = drag.current?.last;
+      const start = drag.current;
       drag.current = null;
       setResizing(false);
       root.style.cursor = cursor;
@@ -139,11 +139,17 @@ export function useEdgeResize({
       grip.removeEventListener("pointermove", onMove);
       grip.removeEventListener("pointerup", onEnd);
       grip.removeEventListener("pointercancel", onEnd);
-      if (last !== undefined) store(storageKey, last);
+      grip.removeEventListener("lostpointercapture", onEnd);
+      // Kept only when it moved: a plain click leaves the width following
+      // the window.
+      if (start && start.last !== start.width) store(storageKey, start.last);
     };
     grip.addEventListener("pointermove", onMove);
     grip.addEventListener("pointerup", onEnd);
     grip.addEventListener("pointercancel", onEnd);
+    // Capture lost another way (the grip taken out, the window left):
+    // the drag ends as on pointerup.
+    grip.addEventListener("lostpointercapture", onEnd);
     endDrag.current = onEnd;
   };
 
