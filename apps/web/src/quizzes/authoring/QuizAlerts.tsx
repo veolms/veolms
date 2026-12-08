@@ -1,8 +1,8 @@
 import { Trash } from "@phosphor-icons/react/Trash";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { X } from "@phosphor-icons/react/X";
+import { Notice } from "../../components/lesson-editor/Notice";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
-import { CAUTION_TEXT } from "./quizAuthoringModel";
 import { type QuizAuthoring } from "./useQuizAuthoring";
 
 /** A held-back save or publish, and a refused one. */
@@ -10,22 +10,20 @@ export function QuizAlerts({ authoring }: { authoring: QuizAuthoring }) {
   return (
     <>
       {authoring.unfinishedNotice ? (
-        <div
-          role="alert"
-          className={`flex items-center justify-between gap-3 p-3 sm:p-3.5 rounded-xl border border-[color-mix(in_srgb,#f59e0b_30%,transparent)] bg-[color-mix(in_srgb,#f59e0b_10%,transparent)] text-xs sm:text-sm font-medium ${CAUTION_TEXT}`}
-        >
-          <div className="flex items-center gap-2">
-            <WarningCircle size={16} className="shrink-0" />
-            <span>{authoring.unfinishedNotice}</span>
+        <div role="alert" className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <Notice title="Not finished yet">
+              {authoring.unfinishedNotice}
+            </Notice>
           </div>
           <button
             type="button"
             onClick={() => authoring.setUnfinishedQuestion(null)}
-            className="flex size-6 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-[color-mix(in_srgb,#f59e0b_18%,transparent)] cursor-pointer"
+            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
             aria-label="Dismiss notice"
             title="Dismiss notice"
           >
-            <X size={14} weight="bold" />
+            <X size={14} weight="bold" aria-hidden="true" />
           </button>
         </div>
       ) : null}

@@ -10,6 +10,9 @@ import { useEffect, useId, useState } from "react";
 import { NewQuestionForm } from "../../coding-practice/authoring/NewQuestionForm";
 import { CODE_TONES, FIELD } from "../../coding-practice/shared/ui";
 import { Button } from "../../components/Button";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import { Notice } from "../../components/lesson-editor/Notice";
+import { PART_ICONS } from "../../components/lesson-editor/partIdentity";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { getApiError } from "../../lib/api-error";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
@@ -23,11 +26,8 @@ import { NOTE_LAB_KIND_WORDS } from "./noteLinkProblems";
 import { useOpenPractice } from "./OpenPracticeContext";
 import { NotesToolButton } from "./NotesToolButton";
 
-const WARNING_LINE =
-  "Learners can check these answers as often as they like. Don't reuse graded quiz questions here.";
-
 const ROW_CLASS =
-  "flex items-center gap-3 rounded-lg border border-(--border) px-3 py-2.5";
+  "flex items-center gap-3 rounded-xl border border-(--le-field-line) bg-(--le-field) p-3";
 
 /** The blocks that may hold a quiz or lab directly. */
 const LINK_BLOCK_HOLDERS = new Set<string>([
@@ -404,26 +404,34 @@ function PickerDialog({
         <div className="pointer-events-none fixed inset-0 z-[1200] flex items-center justify-center p-4">
           <Dialog.Popup className="pointer-events-auto relative flex max-h-[85vh] w-full max-w-[560px] flex-col gap-3 overflow-y-auto rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] max-[480px]:p-5">
             <div className="flex items-start justify-between gap-3">
-              <Dialog.Title className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)">
-                {replaceAt !== undefined
-                  ? kind === "quiz"
-                    ? "Change quiz"
-                    : "Change lab"
-                  : kind === "quiz"
-                    ? "Add a quiz"
-                    : "Add a lab"}
-              </Dialog.Title>
+              <div className="flex min-w-0 items-center gap-3">
+                <IconTile
+                  colour={kind === "quiz" ? "violet" : "green"}
+                  icon={PART_ICONS[kind === "quiz" ? "quiz" : "practice"]}
+                  size="md"
+                />
+                <Dialog.Title className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)">
+                  {replaceAt !== undefined
+                    ? kind === "quiz"
+                      ? "Change quiz"
+                      : "Change lab"
+                    : kind === "quiz"
+                      ? "Add a quiz"
+                      : "Add a lab"}
+                </Dialog.Title>
+              </div>
               <Dialog.Close
                 aria-label="Close"
-                className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text)"
+                className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-1.5 text-(--muted) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
               >
-                <X size={18} />
+                <X size={18} aria-hidden="true" />
               </Dialog.Close>
             </div>
             {kind === "quiz" ? (
-              <p className="m-0 rounded-lg bg-amber-500/12 px-3 py-2 text-[0.8125rem] text-(--text)">
-                {WARNING_LINE}
-              </p>
+              <Notice title="This quiz is for practice">
+                Learners can check these answers as often as they like.
+                Don&apos;t reuse graded quiz questions here.
+              </Notice>
             ) : null}
             {atLimit ? (
               <p className="m-0 text-sm text-(--text-secondary)">
@@ -451,7 +459,7 @@ function PickerDialog({
                 )}
                 <h3 className="m-0 mt-1 text-sm font-semibold text-(--text)">
                   {kind === "quiz"
-                    ? "Pick an existing quiz"
+                    ? "Or pick an existing quiz"
                     : "Pick a lab of this lesson"}
                 </h3>
               </>
