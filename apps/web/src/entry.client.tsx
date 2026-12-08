@@ -4,10 +4,15 @@ import { hydrateRoot } from "react-dom/client";
 import { HydratedRouter } from "react-router/dom";
 import { prepareDocumentForHydration } from "./bootstrap/documentHydration";
 import { clearOversizedCookies } from "./bootstrap/oversizedCookies";
+import { markAppStarted } from "./bootstrap/bootWatchdog";
 import {
   loginDialogBody,
   preloadPrerenderedBodies,
 } from "./routing/prerenderedBodies";
+
+// Every file the app starts with is in: the head's watchdog stands down
+// (bootstrap/bootWatchdog.ts).
+markAppStarted();
 
 // Before the first API call: an overgrown cookie jar made every call fail
 // (see bootstrap/oversizedCookies.ts).
