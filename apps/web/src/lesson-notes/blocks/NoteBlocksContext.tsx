@@ -74,3 +74,12 @@ export function NoteBlocksProvider({
 export function useNoteBlocksEnvironment(): NoteBlocksEnvironment {
   return useContext(NoteBlocksContext);
 }
+
+/**
+ * Whether the note is drawn in the ideas look, the calm reading look of the
+ * notes standard: one text colour and one grey, no tinted boxes, emoji only
+ * as small marks at a line's start, code without syntax colours. A note without ideas keeps the old look.
+ */
+export function useNoteIdeasLook(): boolean {
+  return useContext(NoteBlocksContext).ideas !== undefined;
+}

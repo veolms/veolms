@@ -2,8 +2,20 @@ import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import type { NoteHeadingBlock as NoteHeadingBlockData } from "@veolms/contracts";
 import { inlineText } from "@veolms/lesson-notes";
 import { NoteBlockList } from "./NoteBlockList";
-import { useNoteBlocksEnvironment } from "./NoteBlocksContext";
+import {
+  useNoteBlocksEnvironment,
+  useNoteIdeasLook,
+} from "./NoteBlocksContext";
 import { NoteInlineContent } from "./NoteInlineContent";
+import {
+  IDEAS_FOLD_BODY_CLASS,
+  IDEAS_FOLD_CLASS,
+  IDEAS_FOLD_HEADING_CLASS,
+  IDEAS_HEADING_CLASS,
+  IDEAS_HEADING_SPACE,
+  IdeasHeadingIcon,
+  ideasFoldCount,
+} from "./ideasLookHeadings";
 import { noteBlockColorClass } from "./noteColors";
 
 // A note's largest heading sits under the lesson's own title, so the note's
@@ -46,29 +58,72 @@ export const NOTE_TOGGLE_SUMMARY_CLASS =
 
 export function NoteHeadingBlock({ block }: { block: NoteHeadingBlockData }) {
   const { renderHeadingAction, headingIdPrefix } = useNoteBlocksEnvironment();
+  const ideasLook = useNoteIdeasLook();
   const Tag = HEADING_TAG[block.level];
+  const text = inlineText(block.content).trim();
   // The action (copy link) sits beside the heading, not in it: inside, it
   // would become part of the heading's name for a screen reader.
-  const action = renderHeadingAction?.({
-    id: block.id,
-    text: inlineText(block.content).trim(),
-  });
+  const action = renderHeadingAction?.({ id: block.id, text });
+  const headingClass = !ideasLook
+    ? NOTE_HEADING_CLASS[block.level]
+    : block.toggle
+      ? IDEAS_FOLD_HEADING_CLASS
+      : IDEAS_HEADING_CLASS[block.level];
+  const headingSpace = ideasLook
+    ? IDEAS_HEADING_SPACE[block.level]
+    : NOTE_HEADING_SPACE[block.level];
   const heading = (
     <div
-      className={`group/heading flex min-w-0 items-start gap-1.5 ${block.toggle ? "flex-1" : NOTE_HEADING_SPACE[block.level]}`}
+      className={`group/heading flex min-w-0 items-start gap-1.5 ${block.toggle ? "flex-1" : headingSpace}`}
     >
       <Tag
         id={`${headingIdPrefix ?? ""}${block.id}`}
         // Focusable from script only: a heading link moves focus here.
         tabIndex={-1}
-        className={`min-w-0 scroll-mt-24 break-words outline-none ${NOTE_HEADING_CLASS[block.level]} ${noteBlockColorClass(block.color)}`}
+        className={`min-w-0 scroll-mt-24 break-words outline-none ${headingClass} ${noteBlockColorClass(block.color)}`}
       >
+        {ideasLook && !block.toggle ? (
+          <IdeasHeadingIcon text={text} fold={false} />
+        ) : null}
         <NoteInlineContent content={block.content} />
       </Tag>
       {action}
     </div>
   );
   if (!block.toggle) return heading;
+
+  if (ideasLook) {
+    // One row of the folds at the end of a note: caret, icon, name, and on
+    // the right how much it holds.
+    const count = ideasFoldCount(text, block.children);
+    return (
+      <details
+        data-note-toggle=""
+        data-note-fold=""
+        open={block.open ?? false}
+        className={IDEAS_FOLD_CLASS}
+      >
+        <summary
+          className={`${NOTE_TOGGLE_SUMMARY_CLASS} items-center gap-2.5 py-4`}
+        >
+          <NoteToggleCaret />
+          <IdeasHeadingIcon text={text} fold />
+          {heading}
+          {count ? (
+            <span className="ml-auto shrink-0 pl-3 text-[0.9rem] text-(--muted)">
+              {count}
+            </span>
+          ) : null}
+        </summary>
+        {block.children?.length ? (
+          <NoteBlockList
+            blocks={block.children}
+            className={IDEAS_FOLD_BODY_CLASS}
+          />
+        ) : null}
+      </details>
+    );
+  }
 
   return (
     <details

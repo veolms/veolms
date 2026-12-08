@@ -353,23 +353,24 @@ export function LessonEditWorkspace({
         onResourceRemoved={() => {}}
       />
     ),
-    notes: () => (
-      <OpenPracticeProvider
-        value={isAvailable("practice") ? () => selectPart("practice") : null}
-      >
-        <NotesEditorLazy
-          courseId={course.id}
-          lessonId={lesson.id}
-          layout="page"
-          pageChrome={notesChrome}
-          autoFocus={openedOnNotes}
-          onAutoFocused={() => setOpenedOnNotes(false)}
-          shown={active === "notes"}
-          lessonTitle={saved.title}
-          canManagePractice={opensPractice && managesPractice}
-        />
-      </OpenPracticeProvider>
-    ),
+    // The notes part is on the list only with its header (notesChrome).
+    notes: () =>
+      notesChrome ? (
+        <OpenPracticeProvider
+          value={isAvailable("practice") ? () => selectPart("practice") : null}
+        >
+          <NotesEditorLazy
+            courseId={course.id}
+            lessonId={lesson.id}
+            pageChrome={notesChrome}
+            autoFocus={openedOnNotes}
+            onAutoFocused={() => setOpenedOnNotes(false)}
+            shown={active === "notes"}
+            lessonTitle={saved.title}
+            canManagePractice={opensPractice && managesPractice}
+          />
+        </OpenPracticeProvider>
+      ) : null,
     quiz: () => (
       <LessonQuizPart
         courseId={course.id}
@@ -386,7 +387,6 @@ export function LessonEditWorkspace({
         lessonId={lesson.id}
         lessonTitle={saved.title}
         canManage={managesPractice}
-        layout="page"
         header={practicePart ? headerOf(practicePart) : null}
         listId={practiceListId}
         listState={practiceList}

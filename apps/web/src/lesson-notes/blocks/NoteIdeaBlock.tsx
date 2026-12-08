@@ -45,7 +45,7 @@ export function NoteIdeaBlock({ block }: { block: NoteIdeaBlockData }) {
       {block.deeper?.length ? (
         <details data-note-toggle="">
           <summary
-            className={`${NOTE_TOGGLE_SUMMARY_CLASS} items-center text-[0.95rem] font-medium text-(--muted) hover:text-(--text)`}
+            className={`${NOTE_TOGGLE_SUMMARY_CLASS} w-fit items-center pr-2.5 text-[0.95rem] font-medium text-(--muted) hover:text-(--text)`}
           >
             <NoteToggleCaret />
             <span>Go deeper</span>

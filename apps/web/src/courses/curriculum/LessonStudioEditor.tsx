@@ -1,14 +1,9 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
-import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
-import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { CloudArrowUpIcon as CloudArrowUp } from "@phosphor-icons/react/CloudArrowUp";
 import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
-import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
-import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { XIcon as X } from "@phosphor-icons/react/X";
@@ -16,6 +11,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -28,8 +24,8 @@ import type { YoutubeImportTarget } from "../lesson-video-upload/youtube-import-
 import type { StudioLessonContentType } from "./LessonContentTypeSelector";
 import type { AttachedMediaInfo } from "./LessonMediaWorkspace";
 import { LessonResourceIcon } from "../lesson-resources/LessonResourceIcon";
-import { ElevatedCard } from "../../components/ElevatedCard";
-import { OpenPracticeProvider } from "../../lesson-notes/editor/NotesEditorLazy";
+import { PartTile } from "../../components/lesson-editor/PartTile";
+import type { LessonPartKind } from "../../components/lesson-editor/partIdentity";
 import {
   LessonContentPart,
   type LessonContentDraft,
@@ -98,12 +94,15 @@ export interface LessonStudioEditorProps {
   thumbnailError?: string | null;
   onAddResourceFile?: (file: File) => void | Promise<void>;
   onDeleteResource?: (resourceId: string) => void | Promise<void>;
+  /**
+   * The description editor, full width below the media. It waits for the
+   * card's Save, and Cancel discards it.
+   */
   descriptionSection?: ReactNode;
-  quizSection?: ReactNode;
-  /** The lecture's coding practice questions (a tab next to Quiz). */
-  practiceSection?: ReactNode;
-  /** The lecture's notes for learners (a tab next to Quiz and Practice). */
-  notesSection?: ReactNode;
+  /**
+   * The resources (a drop zone and a list), under Free preview. They save
+   * at once; Cancel does not undo them. Without it, the card's own.
+   */
   resourcesSection?: ReactNode;
   /** "Edit lesson": the lesson on its own page (in the header). */
   editLessonLink?: ReactNode;
@@ -195,9 +194,6 @@ export const LessonStudioEditor = forwardRef<
     onAddResourceFile,
     onDeleteResource,
     descriptionSection,
-    quizSection,
-    practiceSection,
-    notesSection,
     resourcesSection,
     editLessonLink,
     onFieldsChange,
@@ -226,20 +222,7 @@ export const LessonStudioEditor = forwardRef<
   const [isPreview, setIsPreview] = useState(initialIsPreview);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [isResourceDragOver, setIsResourceDragOver] = useState(false);
-  const [activeContentTab, setActiveContentTab] = useState<
-    "resources" | "description" | "quiz" | "practice" | "notes"
-  >("resources");
-  // The notes stay open once opened, so moving to another tab and back
-  // keeps what is being written.
-  const [notesOpened, setNotesOpened] = useState(false);
-  // The notes' lab cards open this tab.
-  const openPracticeTab = useCallback(
-    () => setActiveContentTab("practice"),
-    [],
-  );
-  useEffect(() => {
-    if (activeContentTab === "notes") setNotesOpened(true);
-  }, [activeContentTab]);
+  const descriptionTitleId = useId();
 
   const resourceFileInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -324,22 +307,8 @@ export const LessonStudioEditor = forwardRef<
     }
   };
 
-  const resourcesTabContent = resourcesSection ?? (
+  const resourcesContent = resourcesSection ?? (
     <div className="flex flex-col">
-      <div className="flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)">
-          <Paperclip size={18} weight="bold" className="rotate-45" />
-        </div>
-        <div>
-          <h4 className="m-0 text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)">
-            Resources ({resources.length})
-          </h4>
-          <p className="m-0 mt-0.5 text-[0.72rem] sm:text-[0.74rem] text-(--muted)">
-            Attach files, links, or other resources for this lesson.
-          </p>
-        </div>
-      </div>
-
       {onAddResourceFile && (
         <input
           ref={resourceFileInputRef}
@@ -362,7 +331,7 @@ export const LessonStudioEditor = forwardRef<
         }}
         onDragLeave={() => setIsResourceDragOver(false)}
         onDrop={handleResourceDrop}
-        className={`mt-3 flex cursor-pointer flex-col items-center justify-center rounded-[12px] border-2 border-dashed p-5 text-center transition-all ${
+        className={`flex cursor-pointer flex-col items-center justify-center rounded-[12px] border-2 border-dashed p-5 text-center transition-all ${
           isResourceDragOver
             ? "border-(--accent) bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]"
             : "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_50%,var(--surface))] hover:border-[color-mix(in_srgb,var(--text)_22%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_4%,var(--surface))]"
@@ -643,101 +612,54 @@ export const LessonStudioEditor = forwardRef<
         onReadingChange={onReadingChange}
         documentPreview={documentPreview}
         loadFileLink={loadFileLink}
+        resources={
+          <>
+            <CardBlockTitle
+              part="resources"
+              title="Resources"
+              fact={`${resources.length} ${resources.length === 1 ? "file" : "files"}`}
+            />
+            {resourcesContent}
+          </>
+        }
       />
 
-      {/* Full-width lesson content tabs */}
-      <ElevatedCard as="div" className="flex w-full flex-col overflow-hidden">
-        <div className="flex items-center border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_2%,transparent)] px-3">
-          <button
-            type="button"
-            onClick={() => setActiveContentTab("resources")}
-            className={`flex items-center gap-1.5 !rounded-none border-b-2 px-3.5 py-2.5 text-[0.80rem] sm:text-[0.82rem] font-bold cursor-pointer transition-colors ${
-              activeContentTab === "resources"
-                ? "border-(--accent) text-(--accent)"
-                : "border-transparent text-(--muted) hover:text-(--text)"
-            }`}
-          >
-            <Paperclip size={15} weight="bold" className="rotate-45" />
-            <span>Resources</span>
-          </button>
-
-          {descriptionSection && (
-            <button
-              type="button"
-              onClick={() => setActiveContentTab("description")}
-              className={`flex items-center gap-1.5 !rounded-none border-b-2 px-3.5 py-2.5 text-[0.80rem] sm:text-[0.82rem] font-bold cursor-pointer transition-colors ${
-                activeContentTab === "description"
-                  ? "border-(--accent) text-(--accent)"
-                  : "border-transparent text-(--muted) hover:text-(--text)"
-              }`}
-            >
-              <FileText size={15} weight="bold" />
-              <span>Description</span>
-            </button>
-          )}
-
-          {quizSection && (
-            <button
-              type="button"
-              onClick={() => setActiveContentTab("quiz")}
-              className={`flex items-center gap-1.5 !rounded-none border-b-2 px-3.5 py-2.5 text-[0.80rem] sm:text-[0.82rem] font-bold cursor-pointer transition-colors ${
-                activeContentTab === "quiz"
-                  ? "border-(--accent) text-(--accent)"
-                  : "border-transparent text-(--muted) hover:text-(--text)"
-              }`}
-            >
-              <ListChecks size={15} weight="bold" />
-              <span>Quiz</span>
-            </button>
-          )}
-
-          {practiceSection && (
-            <button
-              type="button"
-              onClick={() => setActiveContentTab("practice")}
-              className={`flex items-center gap-1.5 !rounded-none border-b-2 px-3.5 py-2.5 text-[0.80rem] sm:text-[0.82rem] font-bold cursor-pointer transition-colors ${
-                activeContentTab === "practice"
-                  ? "border-(--accent) text-(--accent)"
-                  : "border-transparent text-(--muted) hover:text-(--text)"
-              }`}
-            >
-              <CodeGlyph size={15} weight="bold" />
-              <span>Practice</span>
-            </button>
-          )}
-
-          {notesSection && (
-            <button
-              type="button"
-              onClick={() => setActiveContentTab("notes")}
-              className={`flex items-center gap-1.5 !rounded-none border-b-2 px-3.5 py-2.5 text-[0.80rem] sm:text-[0.82rem] font-bold cursor-pointer transition-colors ${
-                activeContentTab === "notes"
-                  ? "border-(--accent) text-(--accent)"
-                  : "border-transparent text-(--muted) hover:text-(--text)"
-              }`}
-            >
-              <Notepad size={15} weight="bold" />
-              <span>Notes</span>
-            </button>
-          )}
-        </div>
-
-        <div className="w-full p-4">
-          {activeContentTab === "resources" && resourcesTabContent}
-          {activeContentTab === "description" && descriptionSection}
-          {activeContentTab === "quiz" && quizSection}
-          {activeContentTab === "practice" && practiceSection}
-          {notesSection && (activeContentTab === "notes" || notesOpened) ? (
-            <div hidden={activeContentTab !== "notes"}>
-              <OpenPracticeProvider value={openPracticeTab}>
-                {notesSection}
-              </OpenPracticeProvider>
-            </div>
-          ) : null}
-        </div>
-      </ElevatedCard>
+      {/* No tabs: Quiz, Practice and Notes are on the Edit lesson page. */}
+      {descriptionSection ? (
+        <section aria-labelledby={descriptionTitleId} className="min-w-0">
+          <CardBlockTitle
+            id={descriptionTitleId}
+            part="description"
+            title="Description"
+          />
+          {descriptionSection}
+        </section>
+      ) : null}
     </div>
   );
 
   return editorPanel;
 });
+
+/** A block's name on the card, after its part's tile, as on the Edit lesson page. */
+function CardBlockTitle({
+  id,
+  part,
+  title,
+  fact,
+}: {
+  id?: string;
+  part: LessonPartKind;
+  title: string;
+  fact?: string;
+}) {
+  return (
+    <div className="mb-2 flex items-center gap-2">
+      <PartTile part={part} size="sm" />
+      <h4 id={id} className="m-0 text-[0.84rem] font-bold text-(--text)">
+        {title}
+      </h4>
+      {fact ? <span className="text-xs text-(--muted)">{fact}</span> : null}
+    </div>
+  );
+}

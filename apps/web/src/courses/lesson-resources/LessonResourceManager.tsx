@@ -1,4 +1,5 @@
 import { CircleNotch } from "@phosphor-icons/react/CircleNotch";
+import { CloudArrowUp } from "@phosphor-icons/react/CloudArrowUp";
 import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -38,11 +39,12 @@ interface LessonResourceManagerProps {
   onDeleteResource: (resourceId: string) => Promise<void>;
   onResourceRemoved: (resource: LessonResourceItem) => void;
   /**
-   * "zone": a large drop zone that is itself the button (the curriculum's
-   * lesson card). "page": the Edit lesson page's full-width drop area with
-   * a "Choose files" helper button, and one card of file rows.
+   * "zone": a large drop zone that is itself the button. "row": one slim
+   * drop row with a "Choose files" button, for the curriculum's lesson
+   * card. "page": the Edit lesson page's full-width drop area with a
+   * "Choose files" helper button, and one card of file rows.
    */
-  variant?: "zone" | "page";
+  variant?: "zone" | "row" | "page";
 }
 
 export function LessonResourceManager({
@@ -350,44 +352,89 @@ export function LessonResourceManager({
 
   return (
     <section className="mb-3 flex flex-col gap-2">
-      <button
-        type="button"
-        disabled={!courseId || disabled || isUploading}
-        onClick={chooseResource}
-        onDragEnter={handleDragEnter}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        aria-label="Choose a lesson resource"
-        aria-busy={isUploading}
-        className={`group flex min-h-48 w-full items-center justify-center gap-3 rounded-[10px] border border-dashed px-4 py-3 text-left transition-[border-color,background-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 ${
-          isDragActive
-            ? "border-(--accent) bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_12%,transparent)]"
-            : "border-[color-mix(in_srgb,var(--text)_18%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] hover:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))]"
-        }`}
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent)">
+      {variant === "row" ? (
+        <div
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          aria-busy={isUploading}
+          className={`flex min-h-11 items-center gap-2.5 rounded-[10px] bg-(--track) py-1.5 pr-1.5 pl-3 text-[0.8125rem] text-(--muted) transition-shadow duration-150 motion-reduce:transition-none ${
+            isDragActive
+              ? "shadow-[inset_0_0_0_2px_var(--part-resources)]"
+              : "shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_14%,transparent)]"
+          }`}
+        >
           {isUploading ? (
-            <CircleNotch size={18} className="animate-spin" />
+            <CircleNotch
+              size={16}
+              aria-hidden="true"
+              className="shrink-0 animate-spin text-(--part-resources)"
+            />
           ) : (
-            <UploadSimple size={18} weight="bold" />
+            <CloudArrowUp
+              size={16}
+              weight="bold"
+              aria-hidden="true"
+              className="shrink-0 text-(--part-resources)"
+            />
           )}
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-[0.82rem] font-semibold text-(--text)">
+          <span className="min-w-0 flex-1 truncate">
             {isUploading
               ? "Uploading resource..."
               : isDragActive
-                ? "Drop resource to upload"
-                : "Drag and drop a resource here"}
+                ? "Drop files to upload"
+                : "Drag files here"}
           </span>
-          <span className="mt-0.5 block truncate text-[0.72rem] text-(--muted)">
-            {isUploading
-              ? "Your upload is in progress."
-              : "or click to browse · Any file type"}
+          <Button
+            variant="quiet"
+            disabled={!courseId || disabled || isUploading}
+            onClick={chooseResource}
+            className="h-8! px-3! text-[0.8rem]!"
+          >
+            Choose files
+          </Button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={!courseId || disabled || isUploading}
+          onClick={chooseResource}
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          aria-label="Choose a lesson resource"
+          aria-busy={isUploading}
+          className={`group flex min-h-48 w-full items-center justify-center gap-3 rounded-[10px] border border-dashed px-4 py-3 text-left transition-[border-color,background-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 ${
+            isDragActive
+              ? "border-(--accent) bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_12%,transparent)]"
+              : "border-[color-mix(in_srgb,var(--text)_18%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] hover:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))]"
+          }`}
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent)">
+            {isUploading ? (
+              <CircleNotch size={18} className="animate-spin" />
+            ) : (
+              <UploadSimple size={18} weight="bold" />
+            )}
           </span>
-        </span>
-      </button>
+          <span className="min-w-0">
+            <span className="block truncate text-[0.82rem] font-semibold text-(--text)">
+              {isUploading
+                ? "Uploading resource..."
+                : isDragActive
+                  ? "Drop resource to upload"
+                  : "Drag and drop a resource here"}
+            </span>
+            <span className="mt-0.5 block truncate text-[0.72rem] text-(--muted)">
+              {isUploading
+                ? "Your upload is in progress."
+                : "or click to browse · Any file type"}
+            </span>
+          </span>
+        </button>
+      )}
       <input
         ref={fileInputRef}
         type="file"
@@ -395,7 +442,9 @@ export function LessonResourceManager({
         accept={RESOURCE_ACCEPT}
         onChange={(event) => void handleFileChange(event)}
         className="sr-only"
-        aria-label="Choose a lesson resource"
+        aria-label={
+          variant === "row" ? "Choose files" : "Choose a lesson resource"
+        }
       />
 
       {uploadProgressNote}
