@@ -1,10 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import type { QuizQuestionCategory, QuizQuestionType } from "@veolms/contracts";
+import {
+  QUIZ_QUESTION_CATEGORY_LABELS,
+  type QuizQuestionCategory,
+  type QuizQuestionType,
+} from "@veolms/contracts";
 import { NumberTile } from "../../components/lesson-editor/NumberTile";
 import { QUESTION_TYPE_LABELS } from "./AddQuestionChoices";
 import { CATEGORY_LOOK, CategoryBars } from "../categoryLook";
-import { QUIZ_QUESTION_CATEGORY_LABELS } from "@veolms/contracts";
 
 export type SheetQuestion = {
   id: string;
