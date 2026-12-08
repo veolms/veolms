@@ -14,8 +14,11 @@ export type SheetQuestion = {
   acceptedAnswers: string[];
 };
 
+// A click on one of these leaves the open question open.
+// `data-keeps-question-open`: the "Edit quiz" panel's "Close panel" and the
+// tab that reopens it (the question is still open when it comes back).
 const FLOATING_PORTAL_SELECTOR =
-  "[data-quiz-sheet-question], [data-quiz-add-question], [role='listbox'], [role='menu'], [role='option'], [role='menuitem'], .cm-tooltip";
+  "[data-quiz-sheet-question], [data-quiz-add-question], [data-keeps-question-open], [role='listbox'], [role='menu'], [role='option'], [role='menuitem'], .cm-tooltip";
 
 /**
  * The Quiz part's reading sheet: every question open to read, with its

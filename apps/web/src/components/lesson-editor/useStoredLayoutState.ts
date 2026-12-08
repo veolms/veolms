@@ -5,6 +5,14 @@ export type RailState = "open" | "icons";
 export type PanelState = "open" | "closed";
 export type ListState = "open" | "strip" | "closed";
 
+export const RAIL_STATES: readonly RailState[] = ["open", "icons"];
+
+/** The rail's width from 1024px (below that it is a menu in the top bar). */
+export const RAIL_WIDTH_PX: Record<RailState, number> = {
+  open: 232,
+  icons: 64,
+};
+
 /** Where the Edit lesson page remembers how its rail, panels and lists sit. */
 export const LESSON_EDIT_STORAGE = {
   rail: "veolms-lesson-edit-rail",

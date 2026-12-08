@@ -95,6 +95,9 @@
   --le-text-2: color-mix(in srgb, var(--text) 80%, var(--muted));
   --le-text-3: color-mix(in srgb, var(--text) 35%, var(--muted));
   --le-text-4: var(--muted);
+
+  /* The bar on a right panel's resize grip (ResizeGrip.tsx). */
+  --le-grip: color-mix(in srgb, var(--text) 32%, transparent);
 }
 
 /* Ocean dark, the owner's theme: the hand-picked values of spec 2.1. */
@@ -110,6 +113,7 @@
   --le-text-2: #cdd8ea;
   --le-text-3: #a3b3ca;
   --le-text-4: #93a5c0;
+  --le-grip: #5d6b80;
 }
 
 :root[data-theme="light"] {
@@ -407,11 +411,30 @@
   }
 }
 
-/* A part: its work and its right panel (340px or 320px open, 0 closed). */
+/* A part: its work and its right panel (its width when open, 0 closed).
+   The width changes at once while the panel's grip is dragged. The width
+   is written on the grid at every step of a drag and read only there, so
+   it does not inherit (it would restyle the whole part at each step). */
+@property --lesson-editor-panel-w {
+  syntax: "*";
+  inherits: false;
+}
+
 .lesson-editor-panel-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--lesson-editor-panel-w, 0px);
   transition: grid-template-columns 280ms var(--lesson-editor-ease);
+}
+
+.lesson-editor-panel-grid[data-resizing] {
+  transition: none;
+}
+
+/* The "Edit quiz" drawer's width from 1024px (NoteBuilderPanel.tsx):
+   written at every step of a drag and read only by the drawer. */
+@property --note-builder-w {
+  syntax: "*";
+  inherits: false;
 }
 
 .lesson-editor-panel-content {

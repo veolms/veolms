@@ -1,7 +1,8 @@
-import { lazy, Suspense, useId, useRef, useState } from "react";
+import { lazy, Suspense, useId, useRef, useState, type ReactNode } from "react";
 import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
 import { PartFrame } from "../../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../../components/lesson-editor/PartHeader";
+import { ResizeGrip } from "../../../components/lesson-editor/ResizeGrip";
 import { PART_PURPOSES } from "../../../components/lesson-editor/partIdentity";
 import { SidePanel } from "../../../components/lesson-editor/SidePanel";
 import {
@@ -9,6 +10,7 @@ import {
   useStoredLayoutState,
   type PanelState,
 } from "../../../components/lesson-editor/useStoredLayoutState";
+import { useEdgeResize } from "../../../components/lesson-editor/useEdgeResize";
 import { getCoursePlayerPath } from "../../../learning/coursePlayerNavigation";
 import { QuizSwitcher } from "../../../quizzes/part/QuizSwitcher";
 import { useRefreshNoteLinks } from "../../../services/lesson-notes";
@@ -43,6 +45,48 @@ const count = (n: number, one: string, many: string) =>
 
 const keyOf = (item: LessonQuizItem) =>
   item.usedIn === "lesson" ? LESSON_QUIZ : item.quizId;
+
+const SETTINGS_MIN_PX = 320;
+const SETTINGS_MAX_PX = 560;
+
+/**
+ * The part's frame with "Quiz settings" resizable from a grip on its left
+ * edge (320 to 560px). Its own component, so that a drag draws only the
+ * frame again: the header, the panel and the quizzes come in already made.
+ */
+function QuizPartFrame({
+  header,
+  panelOpen,
+  panel,
+  children,
+}: {
+  header: ReactNode;
+  panelOpen: boolean;
+  panel: ReactNode;
+  children: ReactNode;
+}) {
+  const { width, resizing, gripProps } = useEdgeResize({
+    storageKey: "lesson-editor.quiz-settings-width",
+    label: "Resize Quiz settings",
+    min: SETTINGS_MIN_PX,
+    max: () => SETTINGS_MAX_PX,
+    defaultWidth: () => SETTINGS_MIN_PX,
+  });
+  return (
+    <PartFrame
+      header={header}
+      panel={{
+        open: panelOpen,
+        width,
+        node: panel,
+        grip: <ResizeGrip {...gripProps} resizing={resizing} />,
+        resizing,
+      }}
+    >
+      {children}
+    </PartFrame>
+  );
+}
 
 /**
  * The Edit lesson page's Quiz part: a switcher above the reading sheet
@@ -204,34 +248,31 @@ export function LessonQuizPart({
   });
 
   return (
-    <PartFrame
+    <QuizPartFrame
       header={header}
-      panel={{
-        open: panelOpen,
-        width: 320,
-        node: (
-          <SidePanel
-            id={panelId}
-            title="Quiz settings"
-            closeLabel="Close settings"
-            onClose={() => {
-              setPanelOpen(false);
-              focusPanelToggle();
-            }}
-            open={panelOpen}
-            tile={{ colour: "violet", icon: Sliders }}
-          >
-            {active ? null : (
-              <p className="m-0 px-4.5 text-[0.8125rem] text-(--muted)">
-                The chosen quiz&apos;s settings show here.
-              </p>
-            )}
-            {opened.map((key) => (
-              <div key={key} ref={hostRef(key)} hidden={key !== active} />
-            ))}
-          </SidePanel>
-        ),
-      }}
+      panelOpen={panelOpen}
+      panel={
+        <SidePanel
+          id={panelId}
+          title="Quiz settings"
+          closeLabel="Close settings"
+          onClose={() => {
+            setPanelOpen(false);
+            focusPanelToggle();
+          }}
+          open={panelOpen}
+          tile={{ colour: "violet", icon: Sliders }}
+        >
+          {active ? null : (
+            <p className="m-0 px-4.5 text-[0.8125rem] text-(--muted)">
+              The chosen quiz&apos;s settings show here.
+            </p>
+          )}
+          {opened.map((key) => (
+            <div key={key} ref={hostRef(key)} hidden={key !== active} />
+          ))}
+        </SidePanel>
+      }
     >
       {!isLoading ? (
         <div className="max-w-230 px-5 pt-4.5 xl:px-7">
@@ -287,6 +328,6 @@ export function LessonQuizPart({
           </Suspense>
         </div>
       ))}
-    </PartFrame>
+    </QuizPartFrame>
   );
 }

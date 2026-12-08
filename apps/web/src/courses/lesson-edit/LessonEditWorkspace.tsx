@@ -23,6 +23,7 @@ import { PART_PURPOSES } from "../../components/lesson-editor/partIdentity";
 import { SidePanel } from "../../components/lesson-editor/SidePanel";
 import {
   LESSON_EDIT_STORAGE,
+  RAIL_STATES,
   useStoredLayoutState,
   type ListState,
   type PanelState,
@@ -80,7 +81,6 @@ import { useLessonPartBadges } from "./useLessonPartBadges";
 // Forms in the work area: about 960 px at most, on the left.
 const FORM_WIDTH = "w-full max-w-[960px]";
 
-const RAIL_STATES: readonly RailState[] = ["open", "icons"];
 const PANEL_STATES: readonly PanelState[] = ["open", "closed"];
 const LIST_STATES: readonly ListState[] = ["open", "strip", "closed"];
 

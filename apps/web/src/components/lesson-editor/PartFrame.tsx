@@ -8,6 +8,9 @@ import type { ListState } from "./useStoredLayoutState";
  * the panel and the list change width (lesson-editor.css), and the main
  * area scrolls on its own. lesson-editor.css is imported here and by
  * every page that uses its classes.
+ *
+ * `panel.grip`: a ResizeGrip drawn on the open panel's left edge;
+ * `panel.resizing` while it is dragged (the width then changes at once).
  */
 export function PartFrame({
   header,
@@ -17,14 +20,22 @@ export function PartFrame({
 }: {
   header: ReactNode;
   list?: { state: ListState; node: ReactNode };
-  panel?: { open: boolean; width: 320 | 340; node: ReactNode };
+  panel?: {
+    open: boolean;
+    width: number;
+    node: ReactNode;
+    grip?: ReactNode;
+    resizing?: boolean;
+  };
   children: ReactNode;
 }) {
   const width = panel ? `${panel.width}px` : "0px";
   const style = {
     "--lesson-editor-panel-w": panel?.open ? width : "0px",
-    "--lesson-editor-panel-open-w": width,
   } as CSSProperties;
+  // The open width, for the panel's content only (it keeps that width
+  // while the panel closes, so nothing inside reflows on the way).
+  const panelStyle = { "--lesson-editor-panel-open-w": width } as CSSProperties;
   // Not a <main>: the app shell has one, and every opened part keeps its
   // frame. The part's own section names it.
   const main = (
@@ -33,6 +44,7 @@ export function PartFrame({
   return (
     <div
       className="lesson-editor-panel-grid h-full min-h-0 bg-(--main-surface)"
+      data-resizing={panel?.resizing || undefined}
       style={style}
     >
       <div className="flex min-h-0 min-w-0 flex-col">
@@ -49,7 +61,17 @@ export function PartFrame({
           <div className="grid min-h-0 flex-1">{main}</div>
         )}
       </div>
-      {panel ? panel.node : <div aria-hidden="true" />}
+      {panel ? (
+        <div
+          className="relative grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]"
+          style={panelStyle}
+        >
+          {panel.node}
+          {panel.open ? panel.grip : null}
+        </div>
+      ) : (
+        <div aria-hidden="true" />
+      )}
     </div>
   );
 }
