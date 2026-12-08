@@ -600,13 +600,24 @@ export function createCurriculumService({
       !lesson.content_media_id &&
       payload.description === undefined &&
       Boolean(lesson.description?.trim());
+    // A picture alone is saved at once, apart from the lesson's other
+    // changes, so like a file it is not a save of the details: an open Edit
+    // lesson page's copy stays current and its next save goes through.
+    const pictureOnly = Object.entries(payload).every(
+      ([field, value]) =>
+        value === undefined ||
+        field === "thumbnailMediaId" ||
+        field === "expectedDetailsVersion",
+    );
     const detailsVersion = await database.transaction().execute(async (trx) => {
-      const version = await bumpLessonDetails(
-        trx,
-        courseId,
-        lessonId,
-        payload.expectedDetailsVersion,
-      );
+      const version = pictureOnly
+        ? lesson.details_version
+        : await bumpLessonDetails(
+            trx,
+            courseId,
+            lessonId,
+            payload.expectedDetailsVersion,
+          );
       await assertLessonUnchanged(trx, lesson);
       // The kind switched away from keeps its file, even one attached
       // without passing here (an import, a lesson older than kinds).
