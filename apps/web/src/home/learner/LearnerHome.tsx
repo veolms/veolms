@@ -23,7 +23,7 @@ import {
 import { GUEST_HOME_COURSES_PER_SECTION } from "../guestHomeLimits";
 import { getHomeTimeGreeting } from "../homeGreeting";
 import { LearnerCoursesSection } from "./LearnerCoursesSection";
-import { LearnerWorkshopCard } from "./LearnerWorkshopCard";
+import { LearnerWorkshopStrip } from "./LearnerWorkshopStrip";
 import {
   LearnerCoursesSubtitle,
   rememberLearnerStarted,
@@ -286,8 +286,8 @@ export function LearnerHome({
       <PrefetchPageLinks
         page={heroLessonPath ?? getCoursePlayerHref(heroCourse)}
       />
-      <div className="px-4 pt-3 empty:hidden sm:px-6">
-        <LearnerWorkshopCard
+      <div className="empty:hidden">
+        <LearnerWorkshopStrip
           enabled={Boolean(currentUser)}
           onNavigatePage={onNavigatePage}
         />

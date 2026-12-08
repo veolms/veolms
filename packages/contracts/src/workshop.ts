@@ -568,8 +568,22 @@ export const workshopHomeCardSchema = z.strictObject({
   state: workshopSessionStateSchema,
   priceMinor: z.number().int().nonnegative().nullable(),
   currency: z.string().length(3),
+  /** "live": held in our own room (Join opens the class page). */
+  delivery: workshopSessionDeliverySchema,
+  hostName: z.string(),
+  hostAvatarUrl: z.string().nullable(),
 });
 export type WorkshopHomeCard = z.infer<typeof workshopHomeCardSchema>;
+
+/**
+ * The workshops a learner's home shows at the top: classes running now
+ * first, then by start. Theirs (registered, or of their courses) and open
+ * ones; never another course's.
+ */
+export const workshopHomeListSchema = z.strictObject({
+  items: z.array(workshopHomeCardSchema),
+});
+export type WorkshopHomeList = z.infer<typeof workshopHomeListSchema>;
 
 /**
  * Publishing an open workshop may tell every learner about it. A course

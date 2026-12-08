@@ -21,6 +21,7 @@ import {
   workshopPublicListResponseSchema,
   workshopPublicSchema,
   workshopHomeCardSchema,
+  workshopHomeListSchema,
   workshopStandingsResponseSchema,
   workshopRegistrantParamsSchema,
   workshopRegistrantsResponseSchema,
@@ -527,6 +528,27 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.myNextWorkshop,
+  );
+
+  app.get(
+    "/workshops/me/home",
+    {
+      preHandler: signedIn,
+      // Home pages ask every 30 s while a class is near, so a host starting
+      // early shows as Live now without a refresh.
+      config: { rateLimit: perAccount(120, "1 minute") },
+      schema: {
+        operationId: "getMyHomeWorkshops",
+        tags,
+        summary:
+          "The workshops the learner's home shows: theirs and open ones, live first",
+        response: {
+          200: jsonResponse("The home's workshops.", workshopHomeListSchema),
+          401: errorResponse("Authentication required"),
+        },
+      },
+    },
+    controller.myHomeWorkshops,
   );
 
   app.get(

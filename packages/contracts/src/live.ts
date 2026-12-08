@@ -131,6 +131,21 @@ export const liveClientEventKinds = [
   "device-slow",
   "publish-failed",
   "audio-blocked",
+  // Watching the class stream (or the replay):
+  /** The first picture showed; `ms` from opening the stream. */
+  "stream-started",
+  /** Opening the stream failed; it is tried again. */
+  "stream-retry",
+  /** A piece could not be fetched; `detail` has the code and HTTP status. */
+  "stream-piece-retry",
+  /** Pieces arrive again after retries. */
+  "stream-recovered",
+  /** The picture stood still while playing; `ms` how long. */
+  "stream-stalled",
+  /** The player gave up with an error. */
+  "stream-error",
+  /** The replay never came. */
+  "stream-unavailable",
 ] as const;
 export const liveClientEventsRequestSchema = z.strictObject({
   events: z

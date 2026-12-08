@@ -1,8 +1,10 @@
 import type {
   Database,
   DatabaseExecutor,
+  LiveSessionState,
   WorkshopResourceJson,
   WorkshopRegistrationTable,
+  WorkshopSessionDelivery,
   WorkshopSessionTable,
   WorkshopStatus,
   WorkshopTable,
@@ -795,6 +797,10 @@ export interface HomeSessionRow {
   starts_at: Date;
   ends_at: Date;
   time_zone: string;
+  delivery: WorkshopSessionDelivery;
+  live_state: LiveSessionState;
+  host_name: string;
+  host_avatar: string | null;
 }
 
 const homeSessionColumns = [
@@ -808,58 +814,67 @@ const homeSessionColumns = [
   "s.starts_at",
   "s.ends_at",
   "s.time_zone",
+  "s.delivery",
+  "s.live_state",
+  "host.display_name as host_name",
+  "host.avatar_data_url as host_avatar",
 ] as const;
 
-/** The learner's next registered session that has not ended. */
-export async function findNextRegisteredSession(
+/**
+ * Each workshop's next session that is not over, for the learner's home:
+ * of their workshops (registered, or of one of their courses) when
+ * `mine`, else of open workshops (no course). A class in our own room the
+ * host already ended counts as over even before its end time.
+ */
+export async function listHomeSessions(
   database: DatabaseExecutor,
-  userId: string,
-  now: Date,
-  courseIds: readonly string[] = [],
-): Promise<HomeSessionRow | undefined> {
-  return (await database
+  input: {
+    userId: string;
+    now: Date;
+    courseIds: readonly string[];
+    mine: boolean;
+    limit: number;
+  },
+): Promise<HomeSessionRow[]> {
+  const { userId, now, courseIds } = input;
+  const rows = (await database
     .selectFrom("workshop_sessions as s")
     .innerJoin("workshops as w", "w.id", "s.workshop_id")
+    .innerJoin("users as host", "host.id", "w.host_user_id")
+    .distinctOn("w.id")
     .select(homeSessionColumns)
     .where((eb) =>
-      eb.or([
-        eb.exists(
-          eb
-            .selectFrom("workshop_registrations as r")
-            .select("r.id")
-            .whereRef("r.workshop_id", "=", "w.id")
-            .where("r.user_id", "=", userId)
-            .where("r.cancelled_at", "is", null),
-        ),
-        ...(courseIds.length > 0
-          ? [eb("w.course_id", "in", [...courseIds])]
-          : []),
-      ]),
+      input.mine
+        ? eb.or([
+            eb.exists(
+              eb
+                .selectFrom("workshop_registrations as r")
+                .select("r.id")
+                .whereRef("r.workshop_id", "=", "w.id")
+                .where("r.user_id", "=", userId)
+                .where("r.cancelled_at", "is", null),
+            ),
+            ...(courseIds.length > 0
+              ? [eb("w.course_id", "in", [...courseIds])]
+              : []),
+          ])
+        : eb("w.course_id", "is", null),
     )
     .where("w.status", "=", "published")
     .where("w.deleted_at", "is", null)
     .where("s.ends_at", ">", now)
+    .where((eb) =>
+      eb.or([
+        eb("s.delivery", "!=", "live"),
+        eb("s.live_state", "!=", "ended"),
+      ]),
+    )
+    .orderBy("w.id")
     .orderBy("s.starts_at", "asc")
-    .limit(1)
-    .executeTakeFirst()) as HomeSessionRow | undefined;
-}
-
-/** The soonest upcoming session of any published, open workshop. */
-export async function findSoonestUpcomingSession(
-  database: DatabaseExecutor,
-  now: Date,
-): Promise<HomeSessionRow | undefined> {
-  return (await database
-    .selectFrom("workshop_sessions as s")
-    .innerJoin("workshops as w", "w.id", "s.workshop_id")
-    .select(homeSessionColumns)
-    .where("w.status", "=", "published")
-    .where("w.deleted_at", "is", null)
-    .where("w.course_id", "is", null)
-    .where("s.ends_at", ">", now)
-    .orderBy("s.starts_at", "asc")
-    .limit(1)
-    .executeTakeFirst()) as HomeSessionRow | undefined;
+    .execute()) as HomeSessionRow[];
+  return rows
+    .sort((a, b) => a.starts_at.getTime() - b.starts_at.getTime())
+    .slice(0, input.limit);
 }
 
 // --- Course learners and announcements ---

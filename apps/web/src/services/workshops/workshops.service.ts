@@ -20,7 +20,7 @@ import type {
   WorkshopPublicListResponse,
   WorkshopRegistrationResponse,
   WorkshopRegistrantsResponse,
-  WorkshopHomeCard,
+  WorkshopHomeList,
   WorkshopStandingsResponse,
   WorkshopViewer,
 } from "@veolms/contracts";
@@ -147,8 +147,8 @@ export const workshopsPublicService = {
   standings: (): Promise<WorkshopStandingsResponse> =>
     api.get<WorkshopStandingsResponse>("/workshops/me/standings"),
 
-  homeCard: (): Promise<WorkshopHomeCard | null> =>
-    api.get<WorkshopHomeCard | null>("/workshops/me/next"),
+  homeList: (): Promise<WorkshopHomeList> =>
+    api.get<WorkshopHomeList>("/workshops/me/home"),
 
   register: (workshopId: string): Promise<WorkshopRegistrationResponse> =>
     api.post<WorkshopRegistrationResponse>(`/workshops/${workshopId}/register`),

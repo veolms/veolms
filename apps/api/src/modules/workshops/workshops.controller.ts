@@ -15,7 +15,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseExecutor } from "@veolms/database";
 
 import type { WorkshopsService } from "./workshops.service.ts";
-import { learnerHomeWorkshop } from "./workshop-home.ts";
+import { learnerHomeWorkshop, learnerHomeWorkshops } from "./workshop-home.ts";
 
 type WorkshopParams = { Params: { workshopId: string } };
 
@@ -274,6 +274,12 @@ export function createWorkshopsController({
     return await learnerHomeWorkshop(database, request.user!.id, new Date());
   }
 
+  async function myHomeWorkshops(request: FastifyRequest) {
+    return {
+      items: await learnerHomeWorkshops(database, request.user!.id, new Date()),
+    };
+  }
+
   return {
     list,
     getOne,
@@ -302,6 +308,7 @@ export function createWorkshopsController({
     importRegistrants,
     listCourseSections,
     myNextWorkshop,
+    myHomeWorkshops,
     standings,
   };
 }

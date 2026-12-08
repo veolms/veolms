@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { LiveStream } from "@veolms/contracts";
+import type { LiveClientEvent, LiveStream } from "@veolms/contracts";
 import type { VideoEngine } from "@veolms/video-player";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
 
@@ -8,6 +8,14 @@ import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 const RETRY_MS = 5_000;
 /** A replay still missing after this many tries is not coming soon. */
 const REPLAY_TRIES = 4;
+/** A stall shorter than this is ordinary buffering, not worth a log line. */
+const STALL_REPORT_MS = 2_000;
+
+export type LiveStreamReport = (
+  kind: LiveClientEvent["kind"],
+  detail?: string,
+  ms?: number,
+) => void;
 
 function secondsOf(iso: string | null): number | undefined {
   return iso ? Math.floor(new Date(iso).getTime() / 1000) : undefined;
@@ -23,12 +31,15 @@ export function LiveStreamPlayer({
   refreshToken,
   live,
   run = 0,
+  onReport,
 }: {
   stream: LiveStream;
   refreshToken: () => Promise<LiveStream>;
   live: boolean;
   /** Changes when the stream was started afresh: load it again. */
   run?: number;
+  /** What went wrong (or how long it took), for the server log. */
+  onReport?: LiveStreamReport;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<
@@ -37,6 +48,8 @@ export function LiveStreamPlayer({
   const [muted, setMuted] = useState(false);
   const refreshRef = useRef(refreshToken);
   refreshRef.current = refreshToken;
+  const reportRef = useRef(onReport);
+  reportRef.current = onReport;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -45,6 +58,18 @@ export function LiveStreamPlayer({
     let cancelled = false;
     let retry: number | undefined;
     let tries = 0;
+    const opened = performance.now();
+    const report: LiveStreamReport = (kind, detail, ms) =>
+      reportRef.current?.(
+        kind,
+        `${live ? "live" : "replay"}${detail ? ` ${detail}` : ""}`.slice(
+          0,
+          300,
+        ),
+        ms === undefined ? undefined : Math.min(600_000, Math.round(ms)),
+      );
+    const unsubscribe: (() => void)[] = [];
+    let stalledAt: number | null = null;
 
     const load = async () => {
       setState((current) => (current === "playing" ? current : "loading"));
@@ -57,6 +82,38 @@ export function LiveStreamPlayer({
         if (cancelled) return;
         const next = new ShakaVideoEngine();
         await next.attach(video);
+        unsubscribe.push(
+          next.on("error", ({ error }) => {
+            if (error.fatal)
+              report("stream-error", `${error.code} ${error.message}`);
+          }),
+          next.on("streamingretry", (event) => {
+            // The first retry in a row, then every fifth: enough to see it.
+            if (event.attempt === 1 || event.attempt % 5 === 0) {
+              report(
+                "stream-piece-retry",
+                `${event.code} http ${event.httpStatus ?? "none"} attempt ${event.attempt}${
+                  event.offline ? " offline" : ""
+                }`,
+              );
+            }
+          }),
+          next.on("streamingrecovered", ({ attempts }) =>
+            report("stream-recovered", `after ${attempts}`),
+          ),
+          next.on("bufferingchange", ({ buffering }) => {
+            if (buffering) {
+              stalledAt ??= performance.now();
+              return;
+            }
+            if (stalledAt === null) return;
+            const stalled = performance.now() - stalledAt;
+            stalledAt = null;
+            if (stalled >= STALL_REPORT_MS) {
+              report("stream-stalled", undefined, stalled);
+            }
+          }),
+        );
         await next.load(
           createLearningLessonVideoSource({
             media: { fileName: "", duration: 0, src: stream.playlistUrl },
@@ -87,12 +144,29 @@ export function LiveStreamPlayer({
           await video.play().catch(() => undefined);
         }
         setState("playing");
-      } catch {
+        report(
+          "stream-started",
+          tries > 0 ? `after ${tries} tries` : undefined,
+          performance.now() - opened,
+        );
+        // Buffering while the first pieces arrive is not a stall.
+        stalledAt = null;
+      } catch (error) {
         if (cancelled) return;
         tries += 1;
+        const reason =
+          error instanceof Error
+            ? `${(error as { code?: string }).code ?? error.name} ${error.message}`
+            : String(error);
         if (!live && tries >= REPLAY_TRIES) {
+          report("stream-unavailable", reason);
           setState("unavailable");
           return;
+        }
+        // Every try while a class stream starts is normal for a few
+        // seconds; the log gets the first and then every sixth (30 s).
+        if (tries === 1 || tries % 6 === 0) {
+          report("stream-retry", `try ${tries} ${reason}`);
         }
         // The first pieces of a just-started class take a few seconds.
         setState("waiting");
@@ -103,6 +177,7 @@ export function LiveStreamPlayer({
     return () => {
       cancelled = true;
       window.clearTimeout(retry);
+      for (const stop of unsubscribe) stop();
       void engine?.destroy().catch(() => undefined);
     };
   }, [stream.playlistUrl, stream.token, stream.expiresAt, live, run]);

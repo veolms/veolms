@@ -7,7 +7,7 @@ import type { GuestHomeCourseCardActions } from "./guest/GuestHomeCourseSection"
 import { readHomeHint, rememberHomeHint } from "../store/homeHint";
 import { learnerHomeBody } from "../routing/prerenderedBodies";
 import { LearnerHomeShell } from "./learner/LearnerHomeSkeleton";
-import { LearnerWorkshopCard } from "./learner/LearnerWorkshopCard";
+import { LearnerWorkshopStrip } from "./learner/LearnerWorkshopStrip";
 import { guestHomeGutter } from "./guest/guestHomeSpacing";
 
 const LearnerHome = learnerHomeBody.Body;
@@ -140,8 +140,8 @@ export function AuthenticatedHomeBoundary({
   if (enrollmentData?.courses.length === 0) {
     return (
       <>
-        <div className={`${guestHomeGutter} pt-4 empty:hidden`}>
-          <LearnerWorkshopCard
+        <div className="empty:hidden">
+          <LearnerWorkshopStrip
             enabled={!sessionPending}
             onNavigatePage={onNavigatePage}
           />
@@ -157,8 +157,8 @@ export function AuthenticatedHomeBoundary({
   if (enrollmentData === undefined && wasNotEnrolled) {
     return (
       <>
-        <div className={`${guestHomeGutter} pt-4 empty:hidden`}>
-          <LearnerWorkshopCard
+        <div className="empty:hidden">
+          <LearnerWorkshopStrip
             enabled={!sessionPending}
             onNavigatePage={onNavigatePage}
           />

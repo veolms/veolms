@@ -8,15 +8,23 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
+export interface FakeTrack {
+  sid: string;
+  source: "MICROPHONE" | "CAMERA";
+  muted: boolean;
+}
+
 export interface FakeParticipant {
   identity: string;
   metadata: string;
+  tracks: FakeTrack[];
   permission: {
     canPublish: boolean;
     canSubscribe: boolean;
     canPublishData: boolean;
     hidden: boolean;
     recorder?: boolean;
+    canPublishSources?: string[];
   };
 }
 
@@ -33,6 +41,8 @@ export class FakeLiveKit {
   readonly apiKey = "flow-live-key";
   readonly apiSecret = "flow_live_secret_at_least_32_characters";
   readonly rooms = new Map<string, Map<string, FakeParticipant>>();
+  /** Each room's metadata (locks, which stream run is current). */
+  readonly roomMetadata = new Map<string, string>();
   readonly egresses = new Map<string, FakeEgress>();
   /** Every call, as "Service/Method", for tests that check what was asked. */
   readonly calls: string[] = [];
@@ -109,6 +119,7 @@ export class FakeLiveKit {
     room.set(identity, {
       identity,
       metadata: "",
+      tracks: [],
       permission: {
         canPublish: live,
         canSubscribe: live,
@@ -116,6 +127,32 @@ export class FakeLiveKit {
         hidden: !live,
       },
     });
+  }
+
+  /** Someone on the call turns on their mic or camera. */
+  publish(
+    roomName: string,
+    identity: string,
+    source: FakeTrack["source"],
+  ): FakeTrack {
+    const participant = this.rooms.get(roomName)?.get(identity);
+    if (!participant) throw new Error(`${identity} is not in ${roomName}`);
+    this.counter += 1;
+    const track: FakeTrack = {
+      sid: `TR_${this.counter}`,
+      source,
+      muted: false,
+    };
+    participant.tracks.push(track);
+    return track;
+  }
+
+  /** The room's metadata, read as JSON. */
+  metadataOf(roomName: string): Record<string, unknown> {
+    return JSON.parse(this.roomMetadata.get(roomName) || "{}") as Record<
+      string,
+      unknown
+    >;
   }
 
   /** Egress gave up, as it does when nobody speaks soon after it starts. */
@@ -134,11 +171,42 @@ export class FakeLiveKit {
     const roomName = String(body.room ?? body.name ?? body.roomName ?? "");
     switch (call) {
       case "RoomService/CreateRoom":
-        if (!this.rooms.has(roomName)) this.rooms.set(roomName, new Map());
+        if (!this.rooms.has(roomName)) {
+          this.rooms.set(roomName, new Map());
+          this.roomMetadata.set(roomName, String(body.metadata ?? ""));
+        }
         return { name: roomName, sid: `RM_${roomName}` };
       case "RoomService/DeleteRoom":
         this.rooms.delete(roomName);
+        this.roomMetadata.delete(roomName);
         return {};
+      case "RoomService/ListRooms": {
+        const names = (body.names as string[] | undefined) ?? [
+          ...this.rooms.keys(),
+        ];
+        return {
+          rooms: names
+            .filter((name) => this.rooms.has(name))
+            .map((name) => ({
+              name,
+              sid: `RM_${name}`,
+              metadata: this.roomMetadata.get(name) ?? "",
+            })),
+        };
+      }
+      case "RoomService/UpdateRoomMetadata":
+        if (!this.rooms.has(roomName)) return null;
+        this.roomMetadata.set(roomName, String(body.metadata ?? ""));
+        return { name: roomName, metadata: body.metadata };
+      case "RoomService/MutePublishedTrack": {
+        const track = this.rooms
+          .get(roomName)
+          ?.get(String(body.identity))
+          ?.tracks.find((item) => item.sid === body.trackSid);
+        if (!track) return null;
+        track.muted = body.muted === true;
+        return { track };
+      }
       case "RoomService/ListParticipants":
         return {
           participants: [...(this.rooms.get(roomName)?.values() ?? [])],

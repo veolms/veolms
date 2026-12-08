@@ -3,7 +3,7 @@ import type {
   WorkshopStandingsResponse,
   WorkshopCourseSectionsResponse,
   WorkshopRegistrantsResponse,
-  WorkshopHomeCard,
+  WorkshopHomeList,
   WorkshopAdmin,
   WorkshopAdminListResponse,
   WorkshopAdminTab,
@@ -131,13 +131,30 @@ export function useWorkshopRegistrants(
   });
 }
 
-/** The workshop the learner's home points at; null when nothing is upcoming. */
-export function useWorkshopHomeCard(options: { enabled: boolean }) {
-  return useQuery<WorkshopHomeCard | null, ApiError>({
+/** How soon a class must be for the home to keep checking on it. */
+const HOME_WATCH_MS = 30 * 60_000;
+
+/**
+ * The workshops at the top of the learner's home (theirs and open ones,
+ * live first). While one is running or starts within half an hour it is
+ * asked for again every 30 s, so a host starting early shows as Live now.
+ */
+export function useWorkshopHomeList(options: { enabled: boolean }) {
+  return useQuery<WorkshopHomeList, ApiError>({
     queryKey: workshopPublicKeys.home(),
-    queryFn: () => workshopsPublicService.homeCard(),
+    queryFn: () => workshopsPublicService.homeList(),
     enabled: options.enabled,
-    staleTime: 60 * 1000,
+    staleTime: 30 * 1000,
+    refetchInterval: (query) => {
+      const items = query.state.data?.items ?? [];
+      const near = items.some(
+        (item) =>
+          item.state !== "upcoming" ||
+          new Date(item.startsAt).getTime() - Date.now() < HOME_WATCH_MS,
+      );
+      return near ? 30 * 1000 : false;
+    },
+    refetchIntervalInBackground: false,
   });
 }
 

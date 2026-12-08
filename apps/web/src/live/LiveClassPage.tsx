@@ -548,6 +548,11 @@ export function LiveClassPage() {
                 refreshToken={() =>
                   liveClassService.streamToken(workshopId!, sessionId)
                 }
+                onReport={(kind, detail, ms) =>
+                  void liveClassService
+                    .report(workshopId!, sessionId, [{ kind, detail, ms }])
+                    .catch(() => undefined)
+                }
               />
             </div>
           ) : null
@@ -1137,6 +1142,9 @@ function LiveCall({
               run={controller.streamRun}
               refreshToken={() =>
                 liveClassService.streamToken(workshopId, sessionId)
+              }
+              onReport={(kind, detail, ms) =>
+                controller.report(kind, detail, ms)
               }
             />
           ) : (

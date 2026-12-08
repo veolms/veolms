@@ -265,7 +265,6 @@ export function createLiveService(dependencies: {
     heldSeats.set(room, held);
   }
 
-  /** The room's locks; open when the room can't be read. */
   /**
    * Changes part of the room's metadata ({workshopId, sessionId, locks,
    * streamRun}) and keeps the rest. Everyone in the room sees the change.
@@ -288,6 +287,7 @@ export function createLiveService(dependencies: {
     );
   }
 
+  /** The room's locks; open when the room can't be read. */
   async function roomLocks(node: LiveNode, room: string): Promise<LiveLocks> {
     try {
       const [info] = await node.rooms.listRooms([room]);
@@ -496,7 +496,6 @@ export function createLiveService(dependencies: {
     lastStreamCheck.delete(session.id);
   }
 
-  /** Starts the Egress that writes the class stream (and replay) to storage. */
   /**
    * Stream changes for one class run one after another on this API server,
    * so two quick clicks never start two streams.
@@ -517,6 +516,7 @@ export function createLiveService(dependencies: {
     return next;
   }
 
+  /** Starts the Egress that writes the class stream (and replay) to storage. */
   async function startStream(
     node: LiveNode,
     room: string,
@@ -1127,7 +1127,12 @@ export function createLiveService(dependencies: {
           ms: event.ms,
           userAgent: userAgent?.slice(0, 200),
         };
-        if (event.kind === "reconnected" || event.kind === "device-slow") {
+        if (
+          event.kind === "reconnected" ||
+          event.kind === "device-slow" ||
+          event.kind === "stream-started" ||
+          event.kind === "stream-recovered"
+        ) {
           log.info(fields, "live: page reported");
         } else {
           log.warn(fields, "live: page reported a problem");
