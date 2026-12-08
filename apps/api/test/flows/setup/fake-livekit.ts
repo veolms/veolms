@@ -40,7 +40,8 @@ export class FakeLiveKit {
   private counter = 0;
   url = "";
 
-  async start(): Promise<void> {
+  /** Listens on `port`, or on any free port when it is left out. */
+  async start(port = 0): Promise<void> {
     this.server = createServer((request, response) => {
       let body = "";
       request.on("data", (chunk: Buffer) => {
@@ -76,10 +77,10 @@ export class FakeLiveKit {
       });
     });
     await new Promise<void>((resolve) =>
-      this.server!.listen(0, "127.0.0.1", resolve),
+      this.server!.listen(port, "127.0.0.1", resolve),
     );
-    const { port } = this.server.address() as AddressInfo;
-    this.url = `http://127.0.0.1:${port}`;
+    const address = this.server.address() as AddressInfo;
+    this.url = `http://127.0.0.1:${address.port}`;
   }
 
   async stop(): Promise<void> {
