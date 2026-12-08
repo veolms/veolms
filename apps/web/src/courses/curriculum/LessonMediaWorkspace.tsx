@@ -47,6 +47,8 @@ import {
 import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { useInLessonEditorDepth } from "../../components/lesson-editor/LessonEditorDepthContext";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import { LessonVideoCardDetails } from "./LessonVideoCardDetails";
 import { LessonVideoFileInfo } from "./LessonVideoFileInfo";
 
 export interface AttachedMediaInfo {
@@ -69,6 +71,9 @@ function isImageFile(file: File) {
   if (file.type.toLowerCase().startsWith("image/")) return true;
   return /\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(file.name);
 }
+
+/** Said when a file given as the lesson's thumbnail is not a picture. */
+const NOT_A_PICTURE_MESSAGE = "Pick a picture file: PNG, JPG, WebP or GIF.";
 
 function hasDraggedFiles(event: DragEvent) {
   return Array.from(event.dataTransfer?.types ?? []).includes("Files");
@@ -274,6 +279,8 @@ export function LessonMediaWorkspace({
   const [thumbnailPreviewFile, setThumbnailPreviewFile] = useState<File | null>(
     null,
   );
+  // A file that was not a picture: said until a picture is picked.
+  const [notAPicture, setNotAPicture] = useState(false);
   // The generated thumbnail can lag behind processing progress; remember a
   // URL that failed to load so the card falls back to its placeholder.
   const [failedThumbnailUrl, setFailedThumbnailUrl] = useState<string | null>(
@@ -422,6 +429,9 @@ export function LessonMediaWorkspace({
   const isGroupedVideo =
     contentType === "video" &&
     (isAttachedVideo || (hasVideoStage && Boolean(videoUploadSection)));
+  // The Edit lesson page draws a video as one "Video" card.
+  const pageVideoCard =
+    onLessonPage && contentType === "video" && isGroupedVideo;
   const thumbnailUrl =
     mediaInfo?.thumbnailUrl && mediaInfo.thumbnailUrl !== failedThumbnailUrl
       ? mediaInfo.thumbnailUrl
@@ -487,7 +497,11 @@ export function LessonMediaWorkspace({
   const applyThumbnail = useCallback(
     (file: File) => {
       if (disabled || isThumbnailBusy || !onUploadThumbnail) return;
-      if (!isImageFile(file)) return;
+      if (!isImageFile(file)) {
+        setNotAPicture(true);
+        return;
+      }
+      setNotAPicture(false);
       setThumbnailPreviewFile(file);
       void onUploadThumbnail?.(file);
     },
@@ -524,9 +538,8 @@ export function LessonMediaWorkspace({
       submitFile(file);
       return;
     }
-    if (isImageFile(file)) {
-      applyThumbnail(file);
-    }
+    // Anything else is told it is not a picture.
+    applyThumbnail(file);
   };
 
   const handleChooseFile = () => {
@@ -658,7 +671,48 @@ export function LessonMediaWorkspace({
         onDropCapture={isGroupedVideo ? handleCardDrop : undefined}
       >
         {/* 1. Main 16:9 Workspace (Player or Empty Dropzone) */}
-        {contentType === "video" && videoUploadSection ? (
+        {pageVideoCard ? (
+          <>
+            <div className="flex items-center gap-3 px-4 pt-4 sm:px-4.5">
+              <IconTile colour="sky" icon={Video} size="lg" />
+              <div className="min-w-0">
+                <h4 className="m-0 text-[0.9375rem] font-bold text-(--text)">
+                  Video
+                </h4>
+                <p className="m-0 mt-0.5 text-[0.8125rem] text-(--le-text-3)">
+                  What learners watch first
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-4 p-4 sm:p-4.5 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+              <div className="min-w-0">
+                <div className="overflow-hidden rounded-[12px]">
+                  {videoPlayer}
+                </div>
+                {videoUploadSection}
+              </div>
+              {isAttachedVideo && mediaInfo?.id ? (
+                <LessonVideoCardDetails
+                  key={mediaInfo.id}
+                  mediaId={mediaInfo.id}
+                  fileName={mediaInfo.name || "Video attached"}
+                  meta={[
+                    formatFileSize(mediaInfo.sizeBytes),
+                    formatDuration(mediaInfo.durationSeconds)
+                      ? `${formatDuration(mediaInfo.durationSeconds)} long`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                  processing={Boolean(previewFile)}
+                  disabled={disabled}
+                  onReplace={handleChooseFile}
+                  onRemove={onRemoveMedia}
+                />
+              ) : null}
+            </div>
+          </>
+        ) : contentType === "video" && videoUploadSection ? (
           <>
             <div className="contents">{videoPlayer}</div>
             <div className="contents">{videoUploadSection}</div>
@@ -805,12 +859,13 @@ export function LessonMediaWorkspace({
 
         {/* 2. Media Settings Card (Video Settings, Audio Settings, etc.) */}
         {/* Writing a reading, there is no file to describe. */}
-        {!(
-          contentType === "document" &&
-          readingEditor &&
-          documentMode === "text" &&
-          !hasMediaAttached
-        ) &&
+        {!pageVideoCard &&
+          !(
+            contentType === "document" &&
+            readingEditor &&
+            documentMode === "text" &&
+            !hasMediaAttached
+          ) &&
           (contentType !== "video" ||
             isAttachedVideo ||
             !videoUploadSection) && (
@@ -1019,6 +1074,8 @@ export function LessonMediaWorkspace({
                       className="h-full w-full object-cover"
                       onError={() => setFailedThumbnailUrl(thumbnailUrl)}
                     />
+                  ) : onLessonPage ? (
+                    <IconTile colour="teal" icon={Image} size="lg" />
                   ) : contentType === "audio" ? (
                     <Headphones
                       size={20}
@@ -1054,12 +1111,12 @@ export function LessonMediaWorkspace({
                             ? "Frame from the video"
                             : "No thumbnail"}
                   </p>
-                  {thumbnailError ? (
+                  {thumbnailError || notAPicture ? (
                     <p
                       role="alert"
                       className="m-0 mt-0.5 text-[0.70rem] sm:text-[0.74rem] text-(--danger)"
                     >
-                      {thumbnailError}
+                      {thumbnailError || NOT_A_PICTURE_MESSAGE}
                     </p>
                   ) : (
                     <p className="m-0 mt-0.5 truncate text-[0.70rem] sm:text-[0.74rem] text-(--muted)">
@@ -1079,6 +1136,7 @@ export function LessonMediaWorkspace({
                       disabled={disabled || isThumbnailBusy}
                       onClick={() => {
                         setThumbnailPreviewFile(null);
+                        setNotAPicture(false);
                         void onRemoveThumbnail();
                       }}
                       className="shrink-0 whitespace-nowrap"
