@@ -128,14 +128,18 @@ function ColumnsTool({ editor }: { editor: Editor }) {
         <Columns size={17} aria-hidden="true" />
       </PopoverTrigger>
       {open ? (
-        <PopoverContent align="start" side={side} className="flex gap-1 p-2">
+        <PopoverContent
+          align="start"
+          side={side}
+          className="flex w-auto max-w-[calc(100vw-1rem)] flex-wrap gap-1 p-2"
+        >
           {COLUMN_COUNTS.map((count) => (
             <button
               key={count}
               type="button"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => insert(count)}
-              className="h-8 rounded-md px-3 text-sm font-semibold text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
+              className="h-8 shrink-0 rounded-md px-3 text-sm font-semibold whitespace-nowrap text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
             >
               {count} columns
             </button>
