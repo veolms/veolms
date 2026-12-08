@@ -30,6 +30,7 @@ export function QuizSwitcher({
 }) {
   const [open, setOpen] = useState(false);
   const popoverId = useId();
+  const whyNoNewId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -94,17 +95,20 @@ export function QuizSwitcher({
         variant="helper"
         elevation="flat"
         disabled={!canCreate}
-        title={
-          canCreate
-            ? "New quiz"
-            : "This lesson has its quiz. Make more quizzes from a note's Check yourself."
-        }
+        aria-describedby={canCreate ? undefined : whyNoNewId}
         onClick={onNew}
         className="h-9! gap-1.5! px-3! text-[0.8125rem]!"
       >
         <Plus size={15} weight="bold" aria-hidden="true" />
         New quiz
       </Button>
+      {/* Why the button is off, in plain sight (not only on hover). */}
+      {canCreate ? null : (
+        <span id={whyNoNewId} className="text-[0.8125rem] text-(--le-text-4)">
+          This lesson already has its quiz. A lesson holds one quiz; make more
+          from a note&apos;s Check yourself.
+        </span>
+      )}
 
       {open && quizzes.length > 0 ? (
         <div
