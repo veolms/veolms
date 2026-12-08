@@ -318,7 +318,17 @@ export function useDeletedCourses(
   });
 }
 
-export function useCourseEditor(courseId: string | null) {
+export function useCourseEditor(
+  courseId: string | null,
+  options?: {
+    /**
+     * Asks again when the tab gets focus back, so a lesson changed on its
+     * own page (another tab) shows here. Unsaved edits are kept: the editor
+     * only takes server values for what has not been changed.
+     */
+    refetchOnWindowFocus?: boolean;
+  },
+) {
   return useQuery<CourseEditorDataResponse, ApiError>({
     queryKey: courseId
       ? courseKeys.editor(courseId)
@@ -326,6 +336,9 @@ export function useCourseEditor(courseId: string | null) {
     queryFn: () => coursesService.getCourseEditor(courseId!),
     enabled: Boolean(courseId),
     staleTime: 30 * 1000,
+    ...(options?.refetchOnWindowFocus
+      ? { refetchOnWindowFocus: "always" as const }
+      : {}),
   });
 }
 

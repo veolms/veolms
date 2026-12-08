@@ -15,3 +15,10 @@ export const NOTE_CAPTION_CLASS =
 /** The text of a whole note: size, line height and colour. */
 export const NOTE_ROOT_CLASS =
   "lesson-note min-w-0 text-[0.975rem] leading-7 text-(--text)";
+
+/**
+ * The text of a note drawn in the ideas look: 18 px, line height 1.8, in a
+ * column of at most 40 rem. Spacing and the rest are in `lesson-notes.css`.
+ */
+export const NOTE_IDEAS_ROOT_CLASS =
+  "lesson-note lesson-note-ideas mx-auto min-w-0 max-w-[40rem] text-[18px] leading-[1.8] text-(--text)";

@@ -34,11 +34,17 @@ export function taUsesChatCode(): AppError {
   );
 }
 
+/**
+ * Worded like WhatsApp's verification-code messages, code first (it is all
+ * a push shows). The web app draws this exact text as a code card with a
+ * "Copy code" button (apps/web/src/chat/SignInCodeNotice.tsx): change both
+ * together.
+ */
 export function codeMessage(email: string, code: string, minutes: number) {
   return [
-    `Your sign-in code for ${email} is ${code}`,
+    `${code} is your sign-in code for ${email}. For your security, do not share this code.`,
     "",
-    `It expires in ${minutes} minutes. Didn't try to sign in? Ignore this and tell an admin.`,
+    `This code expires in ${minutes} minutes.`,
   ].join("\n");
 }
 

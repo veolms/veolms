@@ -13,6 +13,11 @@ import type {
   UpdateCourseLessonRequest,
 } from "@veolms/contracts";
 import { useSetLessonContent } from "../../../services/courses/courses.mutations";
+import {
+  LESSON_CHANGED_MESSAGE,
+  useLessonSave,
+} from "../../lesson-edit/useLessonSave";
+import { buildLessonChanges } from "../../lesson-edit/buildLessonChanges";
 import { clearVideoPlaybackBootstrapCache } from "../../../learning/videoPlaybackBootstrap";
 import {
   readLessonEditorDraft,
@@ -392,7 +397,6 @@ export function useLessonHandlers({
   createCourseMutation,
   createSectionMutation,
   createLessonMutation,
-  updateLessonMutation,
   deleteLessonMutation,
   creatingLessonSectionId,
   setCreatingLessonSectionId,
@@ -411,6 +415,7 @@ export function useLessonHandlers({
   setDeleteModalState,
 }: UseLessonHandlersArgs): UseLessonHandlersResult {
   const setLessonContentMutation = useSetLessonContent();
+  const { save: saveLesson } = useLessonSave(currentCourseId);
 
   /** The lesson as it is now, which a handler awaiting a request may outlive. */
   const findLatestLesson = (sectionId: string, lessonId: string) =>
@@ -769,70 +774,10 @@ export function useLessonHandlers({
         return false;
       }
 
-      const isPublishedVal =
-        les.isPublished !== undefined ? les.isPublished : true;
-      const isPreviewVal = les.isPreview !== undefined ? les.isPreview : false;
-
       // 4. Snapshot the exact payload being persisted
-      const init = getLessonInitialState(les);
-      const typeChanged = les.contentType !== init.contentType;
-      // A switch shows the selected kind's own file, which the server
-      // brings back itself: no file is sent with it.
-      const selectedMediaId = typeChanged
-        ? les.contentType === "quiz"
-          ? null
-          : (les.contents?.find(
-              (content) => content.contentType === les.contentType,
-            )?.mediaId ?? null)
-        : (les.contentMediaId ?? null);
-      const readingBody = les.readingBody ?? "";
-      // A lesson made in this session has no saved text yet: "" (any
-      // text written for it is a change to save).
-      const readingChanged = readingBody !== (init.readingBody ?? "");
-      // A reading written before kinds existed was its description; saved
-      // as the document's text, the server empties the description.
-      const movesLegacyReading =
-        readingChanged &&
-        !les.contents?.some((content) => content.contentType === "document") &&
-        init.contentType === "document" &&
-        !init.contentMediaId &&
-        (init.description || "").trim() !== "" &&
-        (les.description || "") === (init.description || "");
-      const persistedSnapshot = {
-        title: trimmedTitle,
-        description: movesLegacyReading ? "" : les.description || "",
-        contentType: les.contentType,
-        contentMediaId: selectedMediaId,
-        durationSeconds: les.durationSeconds,
-        isPublished: isPublishedVal,
-        isPreview: isPreviewVal,
-        readingBody,
-      };
-
-      // Only what changed is sent: the API asks for a permission per field
-      // (details, content, publishing), so an untouched field must not ask
-      // for one the editor may not hold.
-      const changes: UpdateCourseLessonRequest = {};
-      if (trimmedTitle !== init.title.trim()) changes.title = trimmedTitle;
-      if (
-        !movesLegacyReading &&
-        (les.description || "") !== (init.description || "")
-      ) {
-        changes.description = les.description || "";
-      }
-      if (typeChanged) {
-        changes.contentType = les.contentType;
-      } else if (
-        persistedSnapshot.contentMediaId !== (init.contentMediaId ?? null)
-      ) {
-        changes.contentMediaId = persistedSnapshot.contentMediaId;
-      }
-      if (isPublishedVal !== (init.isPublished ?? true)) {
-        changes.isPublished = isPublishedVal;
-      }
-      if (isPreviewVal !== (init.isPreview ?? false)) {
-        changes.isPreview = isPreviewVal;
-      }
+      const built = buildLessonChanges(les, getLessonInitialState(les));
+      const { fields, readingChanged, movesLegacyReading, isEmpty } = built;
+      const persistedSnapshot = built.snapshot;
 
       const targetCourseId = options?.explicitCourseId || currentCourseId;
 
@@ -844,24 +789,52 @@ export function useLessonHandlers({
       ) {
         setSavingLessonId(lessonId);
         try {
-          if (Object.keys(changes).length > 0) {
-            await updateLessonMutation.mutateAsync({
-              courseId: targetCourseId,
-              lessonId,
-              payload: changes,
-            });
-          }
-          // The document's text is the document kind's content, saved
-          // after the lesson (a switch to Doc first, then its text).
+          // The lesson, then the document's text (a switch to Doc first,
+          // then its text), as one save that carries the details version.
           let savedContents = les.contents;
-          if (readingChanged) {
-            const response = await setLessonContentMutation.mutateAsync({
-              courseId: targetCourseId,
-              lessonId,
-              contentType: "document",
-              payload: { body: readingBody.trim() ? readingBody : null },
-            });
-            savedContents = response.contents;
+          let savedDetailsVersion = les.detailsVersion;
+          if (!isEmpty) {
+            const result = await saveLesson(
+              { lessonId, ...fields },
+              {
+                detailsVersion: les.detailsVersion,
+                courseId: targetCourseId,
+              },
+            );
+            if (!result.ok) {
+              // A first step may have saved: keep its version so a retry is
+              // not refused as a change made elsewhere. The lesson's saved
+              // state is untouched.
+              const failedVersion = result.detailsVersion;
+              if (failedVersion !== undefined) {
+                setSections((prev) => {
+                  const next = prev.map((s) =>
+                    s.id !== sectionId
+                      ? s
+                      : {
+                          ...s,
+                          lessons: s.lessons.map((l) =>
+                            l.id === lessonId
+                              ? { ...l, detailsVersion: failedVersion }
+                              : l,
+                          ),
+                        },
+                  );
+                  sectionsRef.current = next;
+                  return next;
+                });
+              }
+              // The unsaved fields stay in the lesson for another try.
+              setToastMessage(
+                "changedElsewhere" in result
+                  ? LESSON_CHANGED_MESSAGE
+                  : result.error.message || "Failed to update lesson.",
+              );
+              markCurriculumItemFailed(lessonId);
+              return false;
+            }
+            savedDetailsVersion = result.detailsVersion ?? savedDetailsVersion;
+            if (result.contents) savedContents = result.contents;
           }
 
           setSections((prev) => {
@@ -878,6 +851,7 @@ export function useLessonHandlers({
                       : l.isExpanded,
                     contentMediaId: persistedSnapshot.contentMediaId,
                     contents: savedContents,
+                    detailsVersion: savedDetailsVersion,
                     ...(movesLegacyReading ? { description: "" } : {}),
                     initialState: {
                       ...persistedSnapshot,

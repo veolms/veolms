@@ -1,24 +1,22 @@
 import { useEditorState, type Editor } from "@tiptap/react";
-import {
-  NOTE_COLORS,
-  NOTE_GAPS,
-  type NoteCalloutIcon,
-  type NoteColor,
-} from "@veolms/contracts";
-import { columnWidths, TIPTAP_NODE as N } from "@veolms/lesson-notes";
-import { useEffect, useState, type ReactNode } from "react";
+import type { NoteCalloutIcon, NoteColor } from "@veolms/contracts";
+import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { equalWidths, widthsOf } from "./extensions/columns";
 import {
   layoutTargets,
   setBlockAttrs,
   type LayoutTarget,
 } from "./layoutTargets";
-import { noteColorName } from "./NotesColorPicker";
-
-const FIELD_CLASS =
-  "h-8 min-w-0 rounded-lg border border-(--border) bg-(--surface) px-2 text-sm text-(--text) outline-none focus-visible:border-(--accent)";
-const SMALL_BUTTON_CLASS =
-  "h-8 rounded-lg px-2.5 text-xs font-semibold text-(--text-secondary) ring-1 ring-(--border) ring-inset transition-colors hover:bg-(--hover) hover:text-(--text) aria-pressed:bg-(--accent-soft) aria-pressed:text-(--accent-ink,var(--accent))";
+import {
+  CODE_LANGUAGES,
+  ColorSelect,
+  ColumnWidthFields,
+  Field,
+  FIELD_CLASS,
+  GapSelect,
+  IconField,
+  SMALL_BUTTON_CLASS,
+} from "./settings/fields";
 
 const BLOCK_NAMES: Record<string, string> = {
   [N.image]: "Picture",
@@ -29,191 +27,6 @@ const BLOCK_NAMES: Record<string, string> = {
   [N.table]: "Table",
   [N.toggle]: "Toggle",
 };
-
-const CODE_LANGUAGES = [
-  "plain text",
-  "javascript",
-  "typescript",
-  "json",
-  "html",
-  "css",
-  "bash",
-  "shell",
-  "python",
-  "java",
-  "c",
-  "c++",
-  "go",
-  "rust",
-  "sql",
-  "yaml",
-  "markdown",
-];
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 text-xs font-semibold text-(--muted)">
-      {label}
-      {children}
-    </label>
-  );
-}
-
-function GapSelect({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  onChange: (gap: number) => void;
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-xs font-semibold text-(--muted)">
-      {label}
-      <select
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className={FIELD_CLASS}
-      >
-        {NOTE_GAPS.map((gap) => (
-          <option key={gap} value={gap}>
-            {gap} px
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function ColorSelect({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: NoteColor | null;
-  onChange: (color: NoteColor | null) => void;
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-xs font-semibold text-(--muted)">
-      {label}
-      <select
-        value={value ?? "default"}
-        onChange={(event) =>
-          onChange(
-            event.target.value === "default"
-              ? null
-              : (event.target.value as NoteColor),
-          )
-        }
-        className={FIELD_CLASS}
-      >
-        {NOTE_COLORS.map((color) => (
-          <option key={color} value={color}>
-            {color === "default" ? "None" : noteColorName(color)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-/** Widths typed as percentages; they are stored as fractions summing to 1. */
-function ColumnWidthFields({
-  widths,
-  onChange,
-}: {
-  widths: number[];
-  onChange: (widths: number[]) => void;
-}) {
-  const shown = widths.map((width) => Math.round(width * 1000) / 10);
-  const [typed, setTyped] = useState(shown.map(String));
-  const key = shown.join(",");
-  useEffect(() => {
-    setTyped(key.split(","));
-  }, [key]);
-  const apply = () => {
-    const values = typed.map((value) => Number(value));
-    if (values.some((value) => !Number.isFinite(value) || value <= 0)) {
-      setTyped(shown.map(String));
-      return;
-    }
-    onChange(columnWidths(values));
-  };
-  return (
-    <fieldset className="flex flex-col gap-1">
-      <legend className="mb-1 text-xs font-semibold text-(--muted)">
-        Column widths (%)
-      </legend>
-      <div className="flex flex-wrap gap-1.5">
-        {typed.map((value, index) => (
-          <input
-            key={index}
-            aria-label={`Column ${index + 1} width in percent`}
-            inputMode="decimal"
-            value={value}
-            onChange={(event) =>
-              setTyped((current) =>
-                current.map((item, at) =>
-                  at === index ? event.target.value : item,
-                ),
-              )
-            }
-            onBlur={apply}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") apply();
-            }}
-            className={`${FIELD_CLASS} w-16`}
-          />
-        ))}
-      </div>
-      <p className="text-xs text-(--muted)">
-        Shares are scaled to make 100%. You can also drag the line between
-        columns.
-      </p>
-    </fieldset>
-  );
-}
-
-function IconField({
-  icon,
-  onChange,
-}: {
-  icon: NoteCalloutIcon;
-  onChange: (icon: NoteCalloutIcon) => void;
-}) {
-  const [typed, setTyped] = useState(typeof icon === "string" ? icon : "");
-  useEffect(() => {
-    setTyped(typeof icon === "string" ? icon : "");
-  }, [icon]);
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-xs font-semibold text-(--muted)">Icon</span>
-      <div className="flex gap-1.5">
-        <input
-          aria-label="Icon (an emoji)"
-          value={typed}
-          placeholder={icon && typeof icon === "object" ? "Picture" : "💡"}
-          onChange={(event) => {
-            const value = event.target.value;
-            setTyped(value);
-            const trimmed = value.trim();
-            if (trimmed && Array.from(trimmed).length <= 8) onChange(trimmed);
-          }}
-          className={`${FIELD_CLASS} w-20 text-center`}
-        />
-        <button
-          type="button"
-          className={SMALL_BUTTON_CLASS}
-          onClick={() => onChange(null)}
-        >
-          No icon
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function TargetSection({
   editor,

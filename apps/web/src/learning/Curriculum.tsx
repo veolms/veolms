@@ -277,6 +277,12 @@ interface CurriculumProps {
   lessonPractice?: LessonPracticeMarks;
   /** Lessons with published notes, and opening them. */
   lessonNotes?: LessonNotesMarks;
+  /**
+   * "Edit lesson" in a lesson card's More menu, for staff who may edit the
+   * course's lessons. Left out, or null for a lesson, and the row is not
+   * there.
+   */
+  editLessonOf?: (lessonNumber: number) => { onOpen(): void } | null;
 }
 
 /** A little over the time a section takes to close (learning.css). */
@@ -383,6 +389,7 @@ export const Curriculum = memo(function Curriculum({
   onOpenLessonQuiz,
   lessonPractice,
   lessonNotes,
+  editLessonOf,
 }: CurriculumProps) {
   const sectionIds = sections.map(({ id }) => id);
   const isExpandedControlled = controlledExpandedSectionIds !== undefined;
@@ -1716,6 +1723,7 @@ export const Curriculum = memo(function Curriculum({
                               onOpenLessonQuiz={onOpenLessonQuiz}
                               lessonPractice={lessonPractice}
                               lessonNotes={lessonNotes}
+                              editLessonOf={editLessonOf}
                               portalContainer={contextMenuPortalHostRef}
                             />
                           </DeferredSectionLessons>

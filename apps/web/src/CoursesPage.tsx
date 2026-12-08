@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { PrefetchPageLinks } from "react-router";
+import { PrefetchPageLinks, useLocation } from "react-router";
+import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import type {
   CourseListResponse,
@@ -197,6 +198,9 @@ export function CoursesPage({
     academyTheme,
     setAcademyTheme,
   } = useShellWorkspaceState({});
+  // The Edit lesson page covers the shell; the hidden sidebar's edge must
+  // not slide the sidebar over it.
+  const onLessonEditPage = isCourseLessonEditPath(useLocation().pathname);
   const {
     appliedAcademyTheme,
     setAppliedAcademyTheme,
@@ -1100,7 +1104,7 @@ export function CoursesPage({
     >
       {sidebarAvailable && (
         <>
-          {sidebarPresentedAsOverlay && (
+          {sidebarPresentedAsOverlay && !onLessonEditPage && (
             <div
               className="sidebar-edge-trigger"
               aria-hidden="true"

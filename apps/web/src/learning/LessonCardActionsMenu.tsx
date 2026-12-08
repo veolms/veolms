@@ -5,6 +5,7 @@ import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/Down
 import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
+import { PencilSimpleLineIcon as PencilSimpleLine } from "@phosphor-icons/react/PencilSimpleLine";
 import { useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactNode, RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
@@ -16,6 +17,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
@@ -36,6 +38,11 @@ export interface LessonCardMenuAction {
 
 export interface LessonCardActionsMenuProps {
   lessonTitle: string;
+  /**
+   * "Edit lesson": the lesson's Edit lesson page, for staff who may edit
+   * it. Left out (or null) for everyone else.
+   */
+  editLesson?: { onOpen(): void } | null;
   /** Left out (or null) when the lesson has no notes to open. */
   notes?: LessonCardMenuAction | null;
   quiz?: LessonCardMenuAction | null;
@@ -144,8 +151,8 @@ function OpenerItem({
 
 /**
  * The "More" button of a lesson card (three vertical dots) and the menu it
- * opens: Notes, Quiz, Coding practice, Resources, then what plugins add.
- * Notes and quiz may sit outside it (see `notesAndQuizOutside`).
+ * opens: Edit lesson (staff only), Notes, Quiz, Coding practice, Resources,
+ * then what plugins add. Notes and quiz may sit outside it (see `notesAndQuizOutside`).
  * A row is there only when it applies to the lesson; with none, the button
  * is not drawn.
  *
@@ -160,6 +167,7 @@ function OpenerItem({
  */
 export function LessonCardActionsMenu({
   lessonTitle,
+  editLesson,
   notes,
   quiz,
   practice,
@@ -186,14 +194,15 @@ export function LessonCardActionsMenu({
 
   const hasResources = rows.length > 0;
   const buttonRows = pluginButtons?.components ?? [];
-  if (
-    !notes &&
-    !quiz &&
-    !practice &&
-    !hasResources &&
-    !pluginItems.length &&
-    !buttonRows.length
-  ) {
+  const hasLearnerRows = Boolean(
+    notes ||
+    quiz ||
+    practice ||
+    hasResources ||
+    pluginItems.length ||
+    buttonRows.length,
+  );
+  if (!editLesson && !hasLearnerRows) {
     return null;
   }
 
@@ -254,6 +263,21 @@ export function LessonCardActionsMenu({
           portalContainer={portalContainer}
           keepMounted={openedOnce && buttonRows.length > 0}
         >
+          {editLesson ? (
+            <>
+              <OpenerItem onOpen={editLesson.onOpen} Icon={PencilSimpleLine}>
+                Edit lesson
+              </OpenerItem>
+              {notesRow ||
+              quizRow ||
+              practice ||
+              hasResources ||
+              pluginItems.length ||
+              buttonRows.length ? (
+                <DropdownMenuSeparator />
+              ) : null}
+            </>
+          ) : null}
           {notesRow ? (
             <OpenerItem
               onOpen={notesRow.onOpen}

@@ -33,6 +33,11 @@ import {
 } from "./MessageMenu";
 import { SelectionReactionBar } from "./SelectionReactionBar";
 import { MessageText } from "./MessageText";
+import {
+  CopyCodeButton,
+  parseSignInCode,
+  SignInCodeText,
+} from "./SignInCodeNotice";
 import { ReactionDetails } from "./ReactionDetails";
 import { quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
 import { AssistantCard } from "./assistant/AssistantCard";
@@ -65,6 +70,8 @@ export interface BubbleContext {
   assistantCards?: ReadonlyMap<number, AssistantCardData>;
   /** A status card's Stop failed. */
   onAssistantError?: (message: string) => void;
+  /** In the notices chat: a sign-in code's "Copy code" button. */
+  onCopyCode?: (code: string) => void;
   /** The message viewport: menus stay here, clear of the header and composer. */
   menuBoundary?: HTMLElement | null;
 }
@@ -147,6 +154,7 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     a.onOpenPerson === b.onOpenPerson &&
     a.knownPerson === b.knownPerson &&
     a.onAssistantError === b.onAssistantError &&
+    a.onCopyCode === b.onCopyCode &&
     a.assistantCards?.get(seq) === b.assistantCards?.get(seq) &&
     a.starred.has(id) === b.starred.has(id) &&
     Boolean(a.selected) === Boolean(b.selected) &&
@@ -185,6 +193,7 @@ export const MessageBubble = memo(function MessageBubble({
   const bigEmoji = emojiOnlyCount(message.body);
   // An assistant's status card: drawn from the card's own data.
   const card = ctx.assistantCards?.get(message.seq) ?? null;
+  const codeNotice = ctx.onCopyCode ? parseSignInCode(message.body) : null;
   const [menuMounted, setMenuMounted] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   // Its rows mount with it the first time it opens, and stay for its close.
@@ -601,6 +610,8 @@ export const MessageBubble = memo(function MessageBubble({
                   ticks={ticks}
                 />
               </div>
+            ) : codeNotice ? (
+              <SignInCodeText notice={codeNotice} />
             ) : message.body ? (
               <div
                 className={cn(
@@ -667,6 +678,10 @@ export const MessageBubble = memo(function MessageBubble({
           time={messageTime(message.createdAt)}
           ticks={ticks}
         />
+
+        {codeNotice && !deleted ? (
+          <CopyCodeButton onCopy={() => ctx.onCopyCode?.(codeNotice.code)} />
+        ) : null}
 
         {!deleted ? (
           // Shown at once, never faded: a fading piece is a layer of its own

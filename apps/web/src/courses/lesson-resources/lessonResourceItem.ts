@@ -48,7 +48,8 @@ function getResourceType(filename: string, mimeType?: string): string {
   return subtype && subtype.length <= 8 ? subtype : "FILE";
 }
 
-function formatFileSize(sizeBytes?: number): string {
+/** A size in bytes as the resources list shows it ("220 KB"; "—" unknown). */
+export function formatFileSize(sizeBytes?: number): string {
   if (sizeBytes === undefined || !Number.isFinite(sizeBytes)) return "—";
   if (sizeBytes < 1024) return `${sizeBytes} B`;
 

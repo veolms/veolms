@@ -7,6 +7,8 @@ import {
   checkNoteDoc,
   cutText,
   LESSON_NOTE_MAX_DEPTH,
+  noteHasIdeaBlocks,
+  noteHasLinkBlocks,
   noteMarkdownDigest,
   noteMediaIds,
   notePlainText,
@@ -22,6 +24,20 @@ import { cleanNoteDocSvgs } from "../../../../lib/note-svg-clean.ts";
 export function parseLearnerNoteDoc(input: unknown): LessonNoteDoc {
   const check = checkNoteDoc(input, LEARNING_NOTE_DOC_MAX_BYTES);
   if (check.ok) {
+    if (noteHasLinkBlocks(check.doc)) {
+      throw httpError(
+        400,
+        "NOTES_INVALID",
+        "Personal notes can't hold quizzes or labs.",
+      );
+    }
+    if (noteHasIdeaBlocks(check.doc)) {
+      throw httpError(
+        400,
+        "NOTES_INVALID",
+        "Personal notes can't hold ideas or timelines.",
+      );
+    }
     // SVG pictures lose script, handlers and outside links before saving.
     const doc = cleanNoteDocSvgs(check.doc);
     if (doc) return doc;

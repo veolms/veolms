@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/BookOpenText";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
@@ -18,8 +18,6 @@ import type {
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { TimeAgo } from "../../components/TimeAgo";
-import { DiscussionMarkdown } from "../../learning/discussion-editor/DiscussionMarkdown";
-import { createDiscussionDraft } from "../../learning/discussion-editor/types";
 import { getApiError } from "../../lib/api-error";
 import {
   useCodingSolution,
@@ -35,15 +33,11 @@ import {
   MONO,
   PanelTabs,
 } from "../shared/ui";
+import { PracticeMarkdown } from "../shared/PracticeMarkdown";
 import { readOpenedHints, writeOpenedHints } from "./deviceStore";
 import { clock } from "./usePracticeTimer";
 
 export type ProblemTab = "problem" | "editorial" | "submissions" | "result";
-
-function Markdown({ text, label }: { text: string; label: string }) {
-  const content = useMemo(() => createDiscussionDraft(text), [text]);
-  return <DiscussionMarkdown content={content} label={label} />;
-}
 
 function Examples({ lesson }: { lesson: CodingLesson }) {
   const { tests, entry } = lesson.exercise;
@@ -174,7 +168,7 @@ function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
                 : `after ${left} more failed submit${left === 1 ? "" : "s"}`
             }
           >
-            <Markdown text={hint.body} label={`Hint ${index + 1}`} />
+            <PracticeMarkdown text={hint.body} label={`Hint ${index + 1}`} />
           </Disclosure>
         );
       })}
@@ -273,7 +267,7 @@ function EditorialPanel({ lesson }: { lesson: CodingLesson }) {
     <article className="grid gap-4">
       {solution.data.editorial.trim() ? (
         <div className="text-[0.9375rem]">
-          <Markdown text={solution.data.editorial} label="Editorial" />
+          <PracticeMarkdown text={solution.data.editorial} label="Editorial" />
         </div>
       ) : null}
       {solution.data.files.length ? (
@@ -701,7 +695,7 @@ export function ProblemPane({
               ) : null}
             </div>
             <div className="mt-4 text-[0.9375rem]">
-              <Markdown text={exercise.statement} label="Problem" />
+              <PracticeMarkdown text={exercise.statement} label="Problem" />
             </div>
             <Examples lesson={lesson} />
             {exercise.settings.bestOnDesktop ? (

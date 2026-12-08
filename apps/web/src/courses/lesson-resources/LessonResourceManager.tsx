@@ -1,4 +1,5 @@
 import { CircleNotch } from "@phosphor-icons/react/CircleNotch";
+import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { X } from "@phosphor-icons/react/X";
@@ -7,8 +8,14 @@ import type {
   CreateLessonResourceRequest,
   LessonResource,
 } from "@veolms/contracts";
+import { Button } from "../../components/Button";
+import { IconTile } from "../../components/lesson-editor/IconTile";
 import { mediaService } from "../../services/media";
-import { LessonResourceIcon } from "./LessonResourceIcon";
+import {
+  LessonResourceIcon,
+  lessonResourceGlyph,
+  lessonResourceTileColour,
+} from "./LessonResourceIcon";
 import {
   toLessonResourceItem,
   type LessonResourceItem,
@@ -30,6 +37,12 @@ interface LessonResourceManagerProps {
   onResourceAdded: (resource: LessonResourceItem) => void;
   onDeleteResource: (resourceId: string) => Promise<void>;
   onResourceRemoved: (resource: LessonResourceItem) => void;
+  /**
+   * "zone": a large drop zone that is itself the button (the curriculum's
+   * lesson card). "page": the Edit lesson page's full-width drop area with
+   * a "Choose files" helper button, and one card of file rows.
+   */
+  variant?: "zone" | "page";
 }
 
 export function LessonResourceManager({
@@ -41,6 +54,7 @@ export function LessonResourceManager({
   onResourceAdded,
   onDeleteResource,
   onResourceRemoved,
+  variant = "zone",
 }: LessonResourceManagerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -130,12 +144,12 @@ export function LessonResourceManager({
     await handleFiles(files);
   };
 
-  const handleDragEnter = (event: DragEvent<HTMLButtonElement>) => {
+  const handleDragEnter = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
     if (courseId && !disabled && !isUploading) setIsDragActive(true);
   };
 
-  const handleDragOver = (event: DragEvent<HTMLButtonElement>) => {
+  const handleDragOver = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
     if (courseId && !disabled && !isUploading) {
       event.dataTransfer.dropEffect = "copy";
@@ -143,13 +157,13 @@ export function LessonResourceManager({
     }
   };
 
-  const handleDragLeave = (event: DragEvent<HTMLButtonElement>) => {
+  const handleDragLeave = (event: DragEvent<HTMLElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       setIsDragActive(false);
     }
   };
 
-  const handleDrop = (event: DragEvent<HTMLButtonElement>) => {
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
     setIsDragActive(false);
     if (!courseId || disabled || isUploading) return;
@@ -174,6 +188,165 @@ export function LessonResourceManager({
       setDeletingResourceId(null);
     }
   };
+
+  const uploadProgressNote =
+    isUploading && uploadFileName ? (
+      <div
+        className="rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] px-3 py-2.5"
+        aria-live="polite"
+        aria-busy="true"
+      >
+        <div className="flex items-center justify-between gap-3 text-[0.74rem]">
+          <span className="min-w-0 truncate text-(--text)">
+            Uploading {uploadFileName}
+          </span>
+          <span className="shrink-0 font-semibold tabular-nums text-(--accent)">
+            {uploadProgress}%
+          </span>
+        </div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text)_10%,transparent)]">
+          <div
+            className="h-full rounded-full bg-(--accent) transition-[width] duration-150"
+            style={{ width: `${uploadProgress}%` }}
+          />
+        </div>
+      </div>
+    ) : null;
+
+  const errorNote = errorMessage ? (
+    <div
+      className="flex items-start gap-2 rounded-[10px] bg-rose-500/10 px-3 py-2.5 text-[0.74rem] text-rose-400"
+      role="alert"
+    >
+      <WarningCircle size={15} weight="fill" className="mt-0.5 shrink-0" />
+      <span>{errorMessage}</span>
+    </div>
+  ) : null;
+
+  if (variant === "page") {
+    const isEmpty = resources.length === 0;
+    // No files yet: the drop area fills the part. With files: a slim drop
+    // row on top, and the list right under it, in reach at once.
+    return (
+      <section className={`flex flex-col gap-3.5 ${isEmpty ? "flex-1" : ""}`}>
+        <div
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          aria-busy={isUploading}
+          className={`flex rounded-[14px] border-[1.5px] border-dashed transition-colors duration-150 motion-reduce:transition-none ${
+            isEmpty
+              ? "flex-1 flex-col items-center justify-center gap-3 px-4.5 py-11.5 text-center"
+              : "items-center gap-3.5 px-4.5 py-4"
+          } ${
+            isDragActive
+              ? "border-(--accent) bg-[color-mix(in_srgb,var(--accent)_8%,var(--le-field-panel))]"
+              : "border-(--le-field-line-hover) bg-(--le-field-panel)"
+          }`}
+        >
+          {isUploading ? (
+            <span className="inline-grid size-10 shrink-0 place-items-center">
+              <CircleNotch
+                size={22}
+                aria-hidden="true"
+                className="animate-spin text-(--part-resources)"
+              />
+            </span>
+          ) : (
+            <IconTile colour="teal" icon={UploadSimple} size="lg" />
+          )}
+          <div className={`grid gap-0.5 ${isEmpty ? "" : "min-w-0 flex-1"}`}>
+            <span className="text-sm font-semibold text-(--text)">
+              {isUploading ? "Uploading resource..." : "Drop files here"}
+            </span>
+            <span className="text-[0.78125rem] text-(--le-text-4)">
+              Any file type, up to 100 MB each.
+            </span>
+          </div>
+          <Button
+            variant="helper"
+            motion="static"
+            disabled={!courseId || disabled || isUploading}
+            onClick={chooseResource}
+          >
+            <FolderOpen size={16} weight="bold" aria-hidden="true" />
+            Choose files
+          </Button>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={RESOURCE_ACCEPT}
+          onChange={(event) => void handleFileChange(event)}
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+
+        {uploadProgressNote}
+        {errorNote}
+
+        {isEmpty ? null : (
+          <ul className="le-card m-0 list-none overflow-hidden rounded-[14px] bg-(--le-card) p-0">
+            {resources.map((resource) => {
+              const isDeleting = deletingResourceId === resource.id;
+              return (
+                <li
+                  key={resource.id}
+                  className="grid grid-cols-[auto_minmax(0,1fr)_4rem_5rem_auto] items-center gap-3.5 border-t border-(--le-card-line) px-3.5 py-2.5 first:border-t-0"
+                >
+                  <IconTile
+                    colour={lessonResourceTileColour(
+                      resource.name,
+                      resource.type,
+                      resource.mimeType,
+                    )}
+                    icon={lessonResourceGlyph(
+                      resource.name,
+                      resource.type,
+                      resource.mimeType,
+                    )}
+                    size="md"
+                  />
+                  <span className="truncate text-[0.84375rem] font-semibold text-(--text)">
+                    {resource.name}
+                  </span>
+                  <span className="text-xs text-(--le-text-4)">
+                    {resource.type}
+                  </span>
+                  <span className="text-xs text-(--le-text-4) tabular-nums">
+                    {resource.size}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={
+                      disabled || isUploading || Boolean(deletingResourceId)
+                    }
+                    onClick={() => void handleRemove(resource)}
+                    aria-label={"Remove " + resource.name}
+                    title={isDeleting ? "Removing resource" : "Remove resource"}
+                    className="inline-grid h-8.5 w-8.5 shrink-0 cursor-pointer place-items-center rounded-lg text-(--le-text-2) transition-colors duration-150 motion-reduce:transition-none hover:bg-(--button-helper) hover:text-(--danger) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {isDeleting ? (
+                      <CircleNotch
+                        size={16}
+                        aria-hidden="true"
+                        className="animate-spin"
+                      />
+                    ) : (
+                      <X size={16} weight="bold" aria-hidden="true" />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section className="mb-3 flex flex-col gap-2">
@@ -225,38 +398,8 @@ export function LessonResourceManager({
         aria-label="Choose a lesson resource"
       />
 
-      {isUploading && uploadFileName && (
-        <div
-          className="rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] px-3 py-2.5"
-          aria-live="polite"
-          aria-busy="true"
-        >
-          <div className="flex items-center justify-between gap-3 text-[0.74rem]">
-            <span className="min-w-0 truncate text-(--text)">
-              Uploading {uploadFileName}
-            </span>
-            <span className="shrink-0 font-semibold tabular-nums text-(--accent)">
-              {uploadProgress}%
-            </span>
-          </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text)_10%,transparent)]">
-            <div
-              className="h-full rounded-full bg-(--accent) transition-[width] duration-150"
-              style={{ width: `${uploadProgress}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      {errorMessage && (
-        <div
-          className="flex items-start gap-2 rounded-[10px] bg-rose-500/10 px-3 py-2.5 text-[0.74rem] text-rose-400"
-          role="alert"
-        >
-          <WarningCircle size={15} weight="fill" className="mt-0.5 shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
+      {uploadProgressNote}
+      {errorNote}
 
       {resources.length > 0 && (
         <div className="overflow-hidden rounded-[8px] border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))]">
