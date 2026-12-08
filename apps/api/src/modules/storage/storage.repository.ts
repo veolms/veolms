@@ -176,7 +176,7 @@ export function createStorageRepository() {
         support: string;
       }>`
         select
-          (select coalesce(sum(storage_chat_upload_bytes(c.is_copy, c.message_deleted, c.status, c.created_at, c.size_bytes)), 0)
+          (select coalesce(sum(storage_chat_upload_bytes(c.is_copy, c.message_deleted, c.status, c.created_at, c.size_bytes, c.preview_size_bytes, c.preview_state)), 0)
             from chat_uploads c where c.owner_id = ${userId}) as chat,
           (select coalesce(sum(storage_learning_attachment_bytes(l.status, l.created_at, l.file_size)), 0)
             from learning_attachments l where l.owner_id = ${userId}) as discussion,
@@ -227,7 +227,7 @@ export function createStorageRepository() {
         join chat_rooms r on r.id = c.room_id
         left join courses co on co.id = r.course_id
         where c.owner_id = ${userId}
-          and storage_chat_upload_bytes(c.is_copy, c.message_deleted, c.status, c.created_at, c.size_bytes) > 0
+          and storage_chat_upload_bytes(c.is_copy, c.message_deleted, c.status, c.created_at, c.size_bytes, c.preview_size_bytes, c.preview_state) > 0
           and not exists (
             select 1 from chat_rooms ir where ir.icon_upload_id = c.id
           )

@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  CHAT_PREVIEW_MAX_BYTES,
   isStorageErrorCode,
   type ChatAttachment,
   type ChatMessage,
@@ -23,6 +24,7 @@ import { applyMessages, applyToRoomList, markRoomRead } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { chatService } from "./chat.service";
 import { getChatPrefs } from "../../store/chatPrefs.store";
+import type { ChatPreview } from "../../chat/chatPreview";
 import type { SendQuality } from "../../chat/mediaQuality";
 import type { ImageEdits, Size, VideoEdits } from "@veolms/image-editor";
 import { sentPop } from "./chat.sounds";
@@ -56,6 +58,10 @@ export interface OutgoingFile {
   waveform?: number[];
   /** A local preview (object URL) for photos and videos. */
   previewUrl: string | null;
+  /** The small bubble picture, made once before sending (best-effort). */
+  preview?: ChatPreview | null;
+  /** Making it was tried (null `preview` means it could not be made). */
+  previewTried?: boolean;
   progress: number;
   attachment: ChatAttachment | null;
   /** The file as picked; `file` becomes the copy sent (Standard / HD). */
@@ -373,6 +379,26 @@ async function uploadFile(
     file.preparing = undefined;
     update(roomId, message.clientId, { files: [...message.files] });
   }
+  // The bubble's small picture, made from the copy being sent. Best-effort:
+  // when it cannot be made, the chat shows the kind's icon (never the whole
+  // file for a photo or video the sender just sent).
+  const wantsPreview =
+    file.kind === "image" ||
+    file.kind === "video" ||
+    (file.kind === "file" && file.mimeType === "application/pdf");
+  if (wantsPreview && !file.previewTried) {
+    const { createChatPreview } = await import("../../chat/chatPreview");
+    file.preview = await createChatPreview({
+      kind: file.kind,
+      mimeType: file.mimeType,
+      blob: file.file,
+    });
+    // A preview the API would refuse is no preview: show the icon.
+    if (file.preview && file.preview.blob.size > CHAT_PREVIEW_MAX_BYTES) {
+      file.preview = null;
+    }
+    file.previewTried = true;
+  }
   const start = await chatService.startUpload(roomId, {
     kind: file.kind,
     name: file.name,
@@ -382,6 +408,17 @@ async function uploadFile(
     ...(file.height ? { height: file.height } : {}),
     ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
     ...(file.waveform ? { waveform: file.waveform } : {}),
+    ...(wantsPreview && file.preview
+      ? {
+          preview: {
+            mimeType: file.preview.mimeType,
+            size: file.preview.blob.size,
+          },
+        }
+      : {}),
+    ...(wantsPreview && file.previewTried && !file.preview
+      ? { previewUnavailable: true }
+      : {}),
   });
   file.uploadId = start.uploadId;
   file.storageUploadId = start.multipart?.storageUploadId;
@@ -399,6 +436,22 @@ async function uploadFile(
     file.storageUploadId = undefined;
     save(find(roomId, message.clientId));
     throw error;
+  }
+  // The preview goes up after the file; if it fails, the message still
+  // sends and the chat shows the kind's icon.
+  if (start.preview && file.preview) {
+    await chatService
+      .putFile(
+        {
+          uploadId: start.uploadId,
+          uploadUrl: start.preview.uploadUrl,
+          headers: start.preview.headers,
+          viaApi: start.preview.viaApi,
+        },
+        file.preview.blob,
+        () => {},
+      )
+      .catch(() => {});
   }
   const { attachment } = await chatService.completeUpload(
     start.uploadId,
@@ -522,6 +575,37 @@ async function whileSending(
   );
 }
 
+/**
+ * Keeps the bytes this page just uploaded under each file's upload, so the
+ * sent message is drawn, played and downloaded from them instead of being
+ * read back from the server. Called before the message goes, so the live
+ * stream's copy cannot arrive first and fetch the file again. Retries are
+ * harmless: the same upload and bytes are reused.
+ */
+async function keepSentBytes(
+  files: readonly OutgoingFile[],
+  attachments: readonly ChatAttachment[],
+) {
+  if (attachments.length === 0) return;
+  const [{ keepSentCopy }, { rememberSentFile, rememberSentPreview }] =
+    await Promise.all([
+      import("../../chat/chatMediaSource"),
+      import("../../lib/chatSentFiles"),
+    ]);
+  files.forEach((file, index) => {
+    const attachment = attachments[index];
+    if (!attachment || file.file.size === 0) return;
+    if (attachment.previewUrl && file.preview) {
+      rememberSentPreview(attachment.previewUrl, file.preview.blob);
+    }
+    if (file.kind === "image" || file.kind === "video") {
+      keepSentCopy(file.kind, attachment.id, file.file, file.mimeType);
+    } else {
+      rememberSentFile(attachment.url, file.file);
+    }
+  });
+}
+
 /** Sends one message: files first, then the message with their ids. */
 async function sendOne(
   client: QueryClient,
@@ -541,6 +625,7 @@ async function sendOne(
     for (const file of next.files) {
       attachments.push(await uploadFile(roomId, next, file));
     }
+    await keepSentBytes(next.files, attachments);
     // Deleted (discarded) while its files went up: not sent after all.
     if (!outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
       return;

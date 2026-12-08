@@ -687,6 +687,7 @@ export function createMessagesService(runtime: ChatRuntime) {
             height: u.height,
             durationMs: u.duration_ms,
             waveform: u.waveform,
+            preview: u.preview_state !== "none",
           };
         });
       }

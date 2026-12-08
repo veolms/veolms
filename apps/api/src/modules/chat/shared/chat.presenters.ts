@@ -32,6 +32,11 @@ function removedFiles(
 export function chatUploadUrl(uploadId: string): string {
   return `/v1/chat/uploads/${uploadId}`;
 }
+
+/** The bubble's small picture (404s when the preview could not be stored). */
+export function chatUploadPreviewUrl(uploadId: string): string {
+  return `/v1/chat/uploads/${uploadId}/preview`;
+}
 /**
  * Where a group's picture is read (the API picks the icon an admin set, else
  * the course's picture, and redirects). `v` changes with the picture, so
@@ -91,6 +96,7 @@ function replyMedia(row: MessageRow) {
     media: {
       kind: first.kind,
       url: chatUploadUrl(first.id),
+      ...(first.preview ? { previewUrl: chatUploadPreviewUrl(first.id) } : {}),
       name: first.name,
       durationMs: first.durationMs ?? null,
       count: files.length,
@@ -163,6 +169,9 @@ export function presentMessage(row: MessageRow): ChatMessage {
             durationMs: attachment.durationMs ?? null,
             waveform: attachment.waveform ?? null,
             url: chatUploadUrl(attachment.id),
+            ...(attachment.preview
+              ? { previewUrl: chatUploadPreviewUrl(attachment.id) }
+              : {}),
           })),
     pinned: !deleted && row.pinned_at !== null,
     createdAt: row.created_at.toISOString(),

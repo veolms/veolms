@@ -221,3 +221,75 @@ test("a photo sent with no connection waits and goes by itself when the connecti
     .toBe(1);
   await expect(waiting(page)).toHaveCount(0);
 });
+
+test("a photo and a document sent appear from the bytes already in the page, not downloaded again", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const files = await keepChatFiles(context);
+  const { roomId } = await openGroupChat(page, academy);
+
+  const picture = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 240;
+    const draw = canvas.getContext("2d")!;
+    draw.fillStyle = "#3060c0";
+    draw.fillRect(0, 0, 320, 240);
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  });
+  const photoChooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach" }).click();
+  await page.getByRole("menuitem", { name: "Photos & videos" }).click();
+  await (
+    await photoChooser
+  ).setFiles({
+    name: "buffered-photo.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(picture, "base64"),
+  });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Open photo buffered-photo.png" }),
+  ).toBeVisible({ timeout: 30_000 });
+
+  const documentChooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach" }).click();
+  await page.getByRole("menuitem", { name: "Document" }).click();
+  await (
+    await documentChooser
+  ).setFiles({
+    name: "buffered-notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Buffered bytes from this page.\n"),
+  });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Open buffered-notes.txt" }),
+  ).toBeVisible({ timeout: 30_000 });
+
+  await expect
+    .poll(async () => (await serverMessages(page, roomId)).length, {
+      timeout: 45_000,
+    })
+    .toBe(2);
+  const attachments = (await serverMessages(page, roomId)).flatMap(
+    (message) => message.attachments,
+  );
+  const photo = attachments.find((file) => file.kind === "image");
+  const sentDocument = attachments.find((file) => file.kind === "file");
+  expect(photo).toBeTruthy();
+  expect(sentDocument).toBeTruthy();
+
+  // Opening the sent document reads it from its bytes too.
+  await page.getByRole("button", { name: "Open buffered-notes.txt" }).click();
+  await expect(page.getByText("Buffered bytes from this page.")).toBeVisible({
+    timeout: 30_000,
+  });
+
+  expect(files.readUrls.filter((url) => url.includes(photo!.id))).toEqual([]);
+  expect(
+    files.readUrls.filter((url) => url.includes(sentDocument!.id)),
+  ).toEqual([]);
+});

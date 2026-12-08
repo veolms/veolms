@@ -1860,12 +1860,20 @@ export function createChatRepository() {
         duration_ms: number | null;
         waveform: number[] | null;
         storage_key: string;
+        preview_storage_key: string | null;
+        preview_size_bytes: number | null;
+        preview_mime_type: string | null;
+        preview_state: "none" | "pending" | "ready" | "failed";
       },
     ) {
       await db
         .insertInto("chat_uploads")
         .values({
           ...values,
+          preview_size_bytes:
+            values.preview_size_bytes === null
+              ? null
+              : String(values.preview_size_bytes),
           waveform: values.waveform ? JSON.stringify(values.waveform) : null,
         })
         .execute();
@@ -1902,6 +1910,20 @@ export function createChatRepository() {
         .set({ status: "ready" })
         .where("id", "=", id)
         .where("status", "=", "pending")
+        .execute();
+    },
+
+    /** Whether the bubble picture was stored (`ready`) or not (`failed`). */
+    async setUploadPreviewState(
+      db: Executor,
+      id: string,
+      state: "ready" | "failed",
+    ) {
+      await db
+        .updateTable("chat_uploads")
+        .set({ preview_state: state })
+        .where("id", "=", id)
+        .where("preview_state", "=", "pending")
         .execute();
     },
 
@@ -2012,11 +2034,15 @@ export function createChatRepository() {
         const row = await sql<{ id: string }>`
           insert into chat_uploads (
             id, owner_id, room_id, kind, mime_type, file_name, size_bytes,
-            width, height, duration_ms, waveform, storage_key, status, is_copy
+            width, height, duration_ms, waveform, storage_key,
+            preview_storage_key, preview_size_bytes, preview_mime_type,
+            preview_state, status, is_copy
           )
           select gen_random_uuid(), ${input.ownerId}::uuid, ${input.roomId}::uuid,
             kind, mime_type, file_name, size_bytes, width, height,
-            duration_ms, waveform, storage_key, 'ready', true
+            duration_ms, waveform, storage_key,
+            preview_storage_key, preview_size_bytes, preview_mime_type,
+            preview_state, 'ready', true
           from chat_uploads
           where id = ${sourceId}::uuid and room_id = ${input.sourceRoomId}::uuid
             and status in ('ready', 'attached')
@@ -2091,7 +2117,16 @@ export function createChatRepository() {
     async uploadedBytesSince(db: Executor, ownerId: string, since: Date) {
       const row = await db
         .selectFrom("chat_uploads")
-        .select(sql<string | null>`sum(size_bytes)`.as("n"))
+        .select(
+          sql<string | null>`sum(
+            size_bytes
+            + case
+                when preview_state = 'ready'
+                  then coalesce(preview_size_bytes, 0)
+                else 0
+              end
+          )`.as("n"),
+        )
         .where("owner_id", "=", ownerId)
         .where("created_at", ">", since)
         .where("status", "in", ["ready", "attached"])
@@ -2154,7 +2189,7 @@ export function createChatRepository() {
       const deleted = await db
         .deleteFrom("chat_uploads")
         .where("id", "in", ids)
-        .returning("storage_key")
+        .returning(["storage_key", "preview_storage_key"])
         .execute();
       const keys = [...new Set(deleted.map((row) => row.storage_key))];
       if (keys.length === 0) return [];
@@ -2164,7 +2199,20 @@ export function createChatRepository() {
         .where("storage_key", "in", keys)
         .execute();
       const stillUsed = new Set(used.map((row) => row.storage_key));
-      return keys.filter((key) => !stillUsed.has(key));
+      const previews = new Map<string, Set<string>>();
+      for (const row of deleted) {
+        if (!row.preview_storage_key) continue;
+        const set = previews.get(row.storage_key) ?? new Set<string>();
+        set.add(row.preview_storage_key);
+        previews.set(row.storage_key, set);
+      }
+      const unused: string[] = [];
+      for (const key of keys) {
+        if (stillUsed.has(key)) continue;
+        unused.push(key);
+        for (const preview of previews.get(key) ?? []) unused.push(preview);
+      }
+      return [...new Set(unused)];
     },
 
     // ------------------------------------------------------------- receipts

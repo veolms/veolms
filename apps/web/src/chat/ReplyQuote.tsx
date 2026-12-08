@@ -1,13 +1,11 @@
-import { CameraIcon as Camera } from "@phosphor-icons/react/Camera";
-import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
-import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
-import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import type { ChatAttachment, ChatUploadKind } from "@veolms/contracts";
 import { useState } from "react";
 
 import { chatService } from "../services/chat";
 import { formatDuration } from "./chatFormat";
 import { ChatImage } from "./ChatImage";
+import { ChatPreviewImage } from "./ChatPreviewImage";
+import { KIND_ICONS } from "./kindIcons";
 import { VideoThumb } from "./VideoThumb";
 
 /**
@@ -22,6 +20,8 @@ export function quoteTitle(name: string, groupName?: string | null): string {
 export interface QuoteMedia {
   kind: ChatUploadKind;
   url: string;
+  /** The bubble's small picture, when the sender's app made one. */
+  previewUrl?: string;
   /** The CDN link the API sent, when it sent one. */
   directUrl?: string;
   name: string;
@@ -38,6 +38,7 @@ export function quoteMediaOf(
   return {
     kind: first.kind,
     url: first.url,
+    ...(first.previewUrl ? { previewUrl: first.previewUrl } : {}),
     ...(first.directUrl ? { directUrl: first.directUrl } : {}),
     name: first.name,
     durationMs: first.durationMs,
@@ -45,12 +46,7 @@ export function quoteMediaOf(
   };
 }
 
-const ICONS = {
-  image: Camera,
-  video: VideoCamera,
-  audio: Microphone,
-  file: FileText,
-} as const;
+const ICONS = KIND_ICONS;
 
 /** "Photo", "Video (0:06)", "Voice message (0:18)", or the file's name. */
 function mediaLabel(media: QuoteMedia): string {
@@ -119,6 +115,20 @@ function QuoteThumb({ media }: { media: QuoteMedia }) {
   const [failed, setFailed] = useState(false);
   const [fallback, setFallback] = useState<string | null>(null);
   if (failed) return null;
+  if (media.previewUrl) {
+    return (
+      <span className="-my-1 -mr-2 block size-12 shrink-0 overflow-hidden rounded-r-md bg-(--chat-input)">
+        <ChatPreviewImage
+          previewUrl={media.previewUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          fallback={null}
+          className="size-full object-cover"
+        />
+      </span>
+    );
+  }
   const url =
     fallback ??
     chatService.fileUrl({ url: media.url, directUrl: media.directUrl });
