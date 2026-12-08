@@ -130,6 +130,11 @@ export class LiveRoomController {
   > = {};
   /** Shown once as a toast by the page, then cleared. */
   notice: string | null = null;
+  /**
+   * Whether the mic and camera were on, kept after the call drops so an
+   * automatic rejoin brings them back as they were.
+   */
+  readonly wants = { microphone: false, camera: false };
 
   private version = 0;
   private readonly listeners = new Set<() => void>();
@@ -259,6 +264,8 @@ export class LiveRoomController {
     camera: boolean;
     tracks: LocalTrack[];
   }): Promise<void> {
+    this.wants.microphone = choices.microphone;
+    this.wants.camera = choices.camera;
     await Promise.all(
       choices.tracks.map(async (track) => {
         const wanted =
@@ -336,6 +343,7 @@ export class LiveRoomController {
     try {
       if (device === "microphone") await local.setMicrophoneEnabled(on);
       else await local.setCameraEnabled(on);
+      this.wants[device] = on;
       delete this.deviceIssues[device];
     } catch (error) {
       const issue = describeDeviceError(error);
@@ -346,8 +354,28 @@ export class LiveRoomController {
     }
   }
 
+  /** Whether this browser can share a screen (phones' browsers can't). */
+  static get canShareScreen(): boolean {
+    return (
+      typeof navigator !== "undefined" &&
+      typeof navigator.mediaDevices?.getDisplayMedia === "function"
+    );
+  }
+
+  /** Shows a message as a toast. */
+  tell(message: string): void {
+    this.notice = message;
+    this.bump();
+  }
+
   async togglePresenting(): Promise<void> {
     const local = this.room.localParticipant;
+    if (!local.isScreenShareEnabled && !LiveRoomController.canShareScreen) {
+      this.tell(
+        "This browser can't share your screen. To present, join the class from a computer.",
+      );
+      return;
+    }
     try {
       await local.setScreenShareEnabled(!local.isScreenShareEnabled, {
         audio: true,

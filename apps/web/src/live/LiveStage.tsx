@@ -11,7 +11,7 @@ export type LiveLayout = "auto" | "tiled" | "spotlight" | "sidebar";
 /** Video tiles shown at once (prd-v2/02 §6: a cap keeps download low). */
 const TILE_LIMIT = { desktop: 9, phone: 4 } as const;
 const TILED_LIMIT = { desktop: 16, phone: 6 } as const;
-const SIDE_TILES = { desktop: 4, phone: 2 } as const;
+const SIDE_TILES = { desktop: 4, phone: 4 } as const;
 
 /**
  * Who is shown first: hosts, then whoever spoke last, then people with a
@@ -96,8 +96,17 @@ function Cell({ children }: { children: ReactNode }) {
  * large as the space allows, so a wide screen on a tall phone has no black
  * bands above and below it.
  */
-function SharedScreen({ track, label }: { track: VideoTrack; label: string }) {
-  const [ratio, setRatio] = useState(16 / 9);
+function SharedScreen({
+  track,
+  label,
+  ratio,
+  onShape,
+}: {
+  track: VideoTrack;
+  label: string;
+  ratio: number;
+  onShape: (ratio: number) => void;
+}) {
   return (
     <div className="flex size-full min-h-0 min-w-0 items-center justify-center [container-type:size]">
       <div
@@ -107,7 +116,7 @@ function SharedScreen({ track, label }: { track: VideoTrack; label: string }) {
           width: `min(100cqw, calc(100cqh * ${ratio}))`,
         }}
       >
-        <LiveTrackVideo track={track} fit="contain" onShape={setRatio} />
+        <LiveTrackVideo track={track} fit="contain" onShape={onShape} />
         <span className="absolute bottom-2 left-3 text-[13px] font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
           {label}
         </span>
@@ -143,6 +152,11 @@ export function LiveStage({
   onSendToWatching: (userId: string, name: string) => void;
   onRemove: (userId: string, name: string) => void;
 }) {
+  // The shared screen's shape, for the screen it belongs to.
+  const [shareShape, setShareShape] = useState<{
+    sid: string;
+    ratio: number;
+  } | null>(null);
   const people = orderParticipants(controller);
   const local = controller.room.localParticipant;
   const handOrder = new Map(
@@ -179,6 +193,8 @@ export function LiveStage({
   const share = presenter?.getTrackPublication(Track.Source.ScreenShare);
   const shareTrack = share?.track as VideoTrack | undefined;
   const presenting = Boolean(presenter && shareTrack);
+  const shareSid = shareTrack?.sid ?? "";
+  const shareRatio = shareShape?.sid === shareSid ? shareShape.ratio : 16 / 9;
   const pinnedPerson = pinned
     ? people.find((participant) => participant.identity === pinned)
     : undefined;
@@ -211,6 +227,8 @@ export function LiveStage({
             key={shareTrack.sid ?? presenter.identity}
             track={shareTrack}
             label={`${presenter.name || "Someone"} is presenting`}
+            ratio={shareRatio}
+            onShape={(ratio) => setShareShape({ sid: shareSid, ratio })}
           />
         )
       ) : speaker ? (
@@ -221,8 +239,47 @@ export function LiveStage({
         ? []
         : people.filter((participant) => participant !== speaker);
     const sideLimit = SIDE_TILES[phone ? "phone" : "desktop"];
-    const side = sidePeople.slice(0, sideLimit);
+    // "1 more" would take a tile's room anyway: show that person instead.
+    const side =
+      sidePeople.length <= sideLimit + 1
+        ? sidePeople
+        : sidePeople.slice(0, sideLimit);
     const hidden = sidePeople.length - side.length;
+    if (phone) {
+      // A phone: the presentation (or person) across the top at its own
+      // shape, the others under it two to a row, the group centred.
+      const ratio = presenting && !isSelfPresenting ? shareRatio : 16 / 9;
+      const tiles = side.length + (hidden > 0 ? 1 : 0);
+      return (
+        <div className="flex size-full min-h-0 flex-col justify-center gap-2 overflow-hidden [container-type:size]">
+          <div
+            className="relative mx-auto shrink-0"
+            style={{
+              aspectRatio: ratio,
+              width: `min(100cqw, calc(${tiles > 0 ? 60 : 100}cqh * ${ratio}))`,
+            }}
+          >
+            {main}
+          </div>
+          {tiles > 0 ? (
+            <div
+              className={`grid min-h-0 shrink gap-2 ${tiles > 1 ? "grid-cols-2" : "mx-auto w-2/3 grid-cols-1"}`}
+            >
+              {side.map((participant) => (
+                <div key={participant.identity} className="aspect-video">
+                  {tile(participant, true)}
+                </div>
+              ))}
+              {hidden > 0 ? (
+                <div className="aspect-video">
+                  <MoreTile count={hidden} />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      );
+    }
     return (
       <div
         className={`flex size-full min-h-0 gap-2 ${phone ? "flex-col" : "flex-row"}`}

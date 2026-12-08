@@ -8,6 +8,7 @@ import {
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { LiveJoinResponse, LiveStream } from "@veolms/contracts";
+import { Room } from "livekit-client";
 import { CloudSlashIcon as CloudSlash } from "@phosphor-icons/react/CloudSlash";
 import { DoorOpenIcon as DoorOpen } from "@phosphor-icons/react/DoorOpen";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
@@ -96,6 +97,17 @@ const leaveWords: Record<
   },
 };
 
+/** Waits until the browser is online again (at once when it is). */
+function untilOnline(): Promise<void> {
+  if (navigator.onLine) return Promise.resolve();
+  return new Promise((resolve) =>
+    window.addEventListener("online", () => resolve(), { once: true }),
+  );
+}
+
+/** Pauses between automatic rejoin tries after the line drops. */
+const REJOIN_WAITS_MS = [0, 1_500, 3_000, 6_000, 10_000];
+
 /** Retries a request that failed for a passing reason (busy, network). */
 async function withRetry<T>(request: () => Promise<T>): Promise<T> {
   let attempt = 0;
@@ -129,7 +141,14 @@ export function LiveClassPage() {
   const user = currentUser.data;
   const workshop = useWorkshopPublic(workshopSlug);
   const workshopId = workshop.data?.id;
-  const [phase, setPhase] = useState<"lobby" | "call" | "after">("lobby");
+  // "rejoining": the line dropped mid-class and the page is bringing the
+  // person back in by itself, mic and camera as they were.
+  const [phase, setPhase] = useState<"lobby" | "call" | "rejoining" | "after">(
+    "lobby",
+  );
+  const rejoinRef = useRef<{ microphone: boolean; camera: boolean } | null>(
+    null,
+  );
   const [controller, setController] = useState<LiveRoomController | null>(null);
   const [stream, setStream] = useState<LiveStream | null>(null);
   const [busy, setBusy] = useState(false);
@@ -169,6 +188,24 @@ export function LiveClassPage() {
     },
   });
 
+  // Once the class is live, warm up while the person is still in the
+  // lobby: the browser opens the way to the live server and starts its
+  // WebRTC engine (on a fresh browser that alone took ~2.5 s at Join).
+  const warmUrl =
+    phase === "lobby" && peek.data?.state === "live"
+      ? peek.data.serverUrl
+      : null;
+  useEffect(() => {
+    if (!warmUrl) return;
+    const room = new Room();
+    void room.prepareConnection(warmUrl).catch(() => undefined);
+    try {
+      new RTCPeerConnection().close();
+    } catch {
+      // No WebRTC here; joining says so.
+    }
+  }, [warmUrl]);
+
   useEffect(
     () => () => {
       controllerRef.current?.dispose();
@@ -197,9 +234,12 @@ export function LiveClassPage() {
   }, [inOwnWindow, navigate, workshopSlug]);
   const backLabel = inOwnWindow ? "Close window" : "Back to the workshop";
 
-  const join = useCallback(
-    async (choices: LiveJoinChoices): Promise<boolean> => {
-      if (!workshopId || !sessionId || !user) return false;
+  const connect = useCallback(
+    async (
+      choices: LiveJoinChoices,
+      quiet = false,
+    ): Promise<"joined" | "closed" | "failed"> => {
+      if (!workshopId || !sessionId || !user) return "failed";
       const stopPreview = () => {
         choices.cameraTrack?.stop();
         choices.microphoneTrack?.stop();
@@ -212,12 +252,14 @@ export function LiveClassPage() {
         if (access.state !== "live" || !access.serverUrl || !access.token) {
           stopPreview();
           await peek.refetch();
-          setNotice(
-            access.state === "ended"
-              ? "This class has ended."
-              : "The class hasn't started yet.",
-          );
-          return false;
+          if (!quiet) {
+            setNotice(
+              access.state === "ended"
+                ? "This class has ended."
+                : "The class hasn't started yet.",
+            );
+          }
+          return "closed";
         }
         controllerRef.current?.dispose();
         const next = new LiveRoomController({
@@ -248,24 +290,74 @@ export function LiveClassPage() {
         setPanel(null);
         setPinned(null);
         setPhase("call");
-        return true;
+        return "joined";
       } catch (error) {
         stopPreview();
         controllerRef.current?.dispose();
         controllerRef.current = null;
         const apiError = getApiError(error);
-        setNotice(
-          apiError.status
-            ? apiError.message
-            : "Couldn't connect to the class. Check your connection and try again.",
-        );
-        return false;
+        if (!quiet) {
+          setNotice(
+            apiError.status
+              ? apiError.message
+              : "Couldn't connect to the class. Check your connection and try again.",
+          );
+        }
+        // Refused (removed, no access): trying again won't help.
+        return apiError.status &&
+          apiError.status < 500 &&
+          apiError.status !== 429
+          ? "closed"
+          : "failed";
       } finally {
         setBusy(false);
       }
     },
     [peek, sessionId, user, workshopId],
   );
+
+  const join = useCallback(
+    async (choices: LiveJoinChoices): Promise<boolean> =>
+      (await connect(choices)) === "joined",
+    [connect],
+  );
+
+  // The rejoin below keeps running while the page re-renders.
+  const connectRef = useRef(connect);
+  const refetchPeekRef = useRef(peek.refetch);
+  useEffect(() => {
+    connectRef.current = connect;
+    refetchPeekRef.current = peek.refetch;
+  });
+
+  // The line dropped for good mid-class: come back in by itself, as Meet
+  // does, waiting for the network when it is gone. Only after every try
+  // fails does the page show "You lost your connection".
+  useEffect(() => {
+    if (phase !== "rejoining") return;
+    let cancelled = false;
+    void (async () => {
+      const wants = rejoinRef.current ?? { microphone: false, camera: false };
+      for (const wait of REJOIN_WAITS_MS) {
+        await new Promise((resolve) => window.setTimeout(resolve, wait));
+        await untilOnline();
+        if (cancelled) return;
+        const result = await connectRef.current(
+          { ...wants, cameraTrack: null, microphoneTrack: null },
+          true,
+        );
+        if (cancelled || result === "joined") return;
+        if (result === "closed") break;
+      }
+      if (cancelled) return;
+      setLeftReason("lost");
+      setPhase("after");
+      void refetchPeekRef.current();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [phase]);
 
   // Start class opens the room and goes straight in, as in Meet.
   const start = useCallback(
@@ -355,9 +447,14 @@ export function LiveClassPage() {
         setNotice={setNotice}
         setDialog={setDialog}
         onGone={(reason) => {
+          setDialog(null);
+          if (reason === "lost") {
+            rejoinRef.current = { ...controller.wants };
+            setPhase("rejoining");
+            return;
+          }
           setLeftReason(reason);
           setPhase("after");
-          setDialog(null);
           void peek.refetch();
         }}
         onRejoinLive={() =>
@@ -369,6 +466,24 @@ export function LiveClassPage() {
           })
         }
       />
+    );
+  } else if (phase === "rejoining") {
+    body = (
+      <StateScreen
+        icon={<LoadingSpinnerIcon size={24} />}
+        title="Reconnecting to the class…"
+        note="Your connection dropped. You'll be back in as soon as it returns."
+      >
+        <Button
+          variant="quiet"
+          onClick={() => {
+            setLeftReason("lost");
+            setPhase("after");
+          }}
+        >
+          Stop
+        </Button>
+      </StateScreen>
     );
   } else if (!peek.data || !user) {
     body = (

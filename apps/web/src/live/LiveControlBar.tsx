@@ -34,7 +34,7 @@ import {
 import { deviceLabel, type LiveDeviceKind } from "./liveDevices";
 import { MOD_KEY } from "./LiveDialogs";
 import { LIVE_REACTIONS } from "./liveMessages";
-import type { LiveRoomController } from "./liveRoomController";
+import { LiveRoomController } from "./liveRoomController";
 
 export type LivePanel = "people" | "chat" | "host";
 export type LiveMenuDialog = "settings" | "layout" | "shortcuts";
@@ -339,11 +339,11 @@ export function LiveControlBar({
   const isHost = controller.isHost;
   const peopleCount = controller.remotes.length + (onCall ? 1 : 0);
   const waiting = isHost && controller.asks.size > 0;
-  const canShare =
-    typeof navigator !== "undefined" &&
-    Boolean(navigator.mediaDevices?.getDisplayMedia);
-  const canPresent = onCall && isHost && !phone && canShare;
   const presenting = local.isScreenShareEnabled;
+  // Hosts present from the bar on a computer. On a phone it sits in More
+  // options, and says why when the phone's browser can't share a screen.
+  const canPresent =
+    onCall && isHost && (presenting || LiveRoomController.canShareScreen);
   const hand = controller.handRaised;
   const micOn = local.isMicrophoneEnabled;
   const camOn = local.isCameraEnabled;
@@ -385,6 +385,14 @@ export function LiveControlBar({
             <DropdownMenuItem onClick={() => onPanel("host")}>
               <ShieldCheck />
               Host controls
+            </DropdownMenuItem>
+          ) : null}
+          {onCall && isHost ? (
+            <DropdownMenuItem
+              onClick={() => void controller.togglePresenting()}
+            >
+              <MonitorArrowUp weight={presenting ? "fill" : "regular"} />
+              {presenting ? "Stop presenting" : "Present now"}
             </DropdownMenuItem>
           ) : null}
         </>

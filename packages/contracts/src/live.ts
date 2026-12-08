@@ -35,7 +35,10 @@ export const liveJoinResponseSchema = z.strictObject({
   role: liveRoleSchema,
   /** Null until the class is live. */
   seat: liveSeatSchema.nullable(),
-  /** LiveKit server address and access token; null until live. */
+  /**
+   * LiveKit server address (once live, also when peeking, so the page can
+   * warm its connection) and access token (only on a real join).
+   */
   serverUrl: z.string().nullable(),
   token: z.string().nullable(),
   /** For viewers (and the waiting screen once live): the class stream. */

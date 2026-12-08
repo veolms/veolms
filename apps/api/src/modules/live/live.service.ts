@@ -519,52 +519,64 @@ export function createLiveService(dependencies: {
           liveSeatsUsed: 0,
         };
       }
-      const participants = await (
-        options.peek ? cachedParticipants : listParticipants
-      )(node, session.live_room);
+      // The seat count, the earlier-seat lookup and (on a real join) the
+      // class stream check run side by side: joining waits for the slowest,
+      // not for all three in turn.
+      const [participants, hadSeat] = await Promise.all([
+        (options.peek ? cachedParticipants : listParticipants)(
+          node,
+          session.live_room,
+        ),
+        // Someone who was on the call (let in by the host, or joined while
+        // there was room) keeps the seat after a refresh or a dropped line.
+        role === "participant"
+          ? database
+              .selectFrom("live_attendance")
+              .select("id")
+              .where("session_id", "=", sessionId)
+              .where("user_id", "=", userId)
+              .where("seat", "=", "live")
+              .executeTakeFirst()
+              .then((row) => row !== undefined)
+          : false,
+        options.peek
+          ? null
+          : ensureStream(session as Session, node).catch((error: unknown) =>
+              log.warn({ err: error }, "live: stream check failed"),
+            ),
+      ]);
       const identity = liveIdentity(userId);
       const used = participants.filter(
         (participant) =>
           isLiveSeat(participant) && participant.identity !== identity,
       ).length;
-      // Someone who was on the call (let in by the host, or joined while
-      // there was room) keeps the seat after a refresh or a dropped line.
-      const hadSeat =
-        role === "participant" &&
-        (await database
-          .selectFrom("live_attendance")
-          .select("id")
-          .where("session_id", "=", sessionId)
-          .where("user_id", "=", userId)
-          .where("seat", "=", "live")
-          .executeTakeFirst()) !== undefined;
       const seat: LiveSeat =
         role !== "participant" || hadSeat || used < seatCapOf(session)
           ? "live"
           : "viewer";
-      if (!options.peek) {
-        await ensureStream(session as Session, node).catch((error: unknown) =>
-          log.warn({ err: error }, "live: stream check failed"),
-        );
-      }
       if (options.peek) {
+        // The address (no token) lets the page warm its connection to the
+        // live server while the person is still in the lobby.
         return {
           ...base,
           state: "live",
           seat,
-          serverUrl: null,
+          serverUrl: node.wsUrl,
           token: null,
           stream: null,
           liveSeatsUsed: used,
         };
       }
-      await openAttendance(sessionId, userId, seat, role);
+      const [, token] = await Promise.all([
+        openAttendance(sessionId, userId, seat, role),
+        tokenFor(node, session.live_room, userId, role, seat),
+      ]);
       return {
         ...base,
         state: "live",
         seat,
         serverUrl: node.wsUrl,
-        token: await tokenFor(node, session.live_room, userId, role, seat),
+        token,
         stream: streamFor(session.live_stream_prefix, LIVE_PLAYLIST),
         liveSeatsUsed: used + (seat === "live" ? 1 : 0),
       };
