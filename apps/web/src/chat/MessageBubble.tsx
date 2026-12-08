@@ -70,6 +70,10 @@ export interface BubbleContext {
   assistantCards?: ReadonlyMap<number, AssistantCardData>;
   /** A status card's Stop failed. */
   onAssistantError?: (message: string) => void;
+  /** File messages a reply shows inline (its pictures): not drawn again. */
+  assistantInlineSeqs?: ReadonlySet<number>;
+  /** A message of this chat, by its number (a reply's pictures). */
+  findMessage?: (seq: number) => ChatMessage | undefined;
   /** In the notices chat: a sign-in code's "Copy code" button. */
   onCopyCode?: (code: string) => void;
   /** The message viewport: menus stay here, clear of the header and composer. */
@@ -156,6 +160,8 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     a.onAssistantError === b.onAssistantError &&
     a.onCopyCode === b.onCopyCode &&
     a.assistantCards?.get(seq) === b.assistantCards?.get(seq) &&
+    Boolean(a.assistantInlineSeqs?.has(seq)) ===
+      Boolean(b.assistantInlineSeqs?.has(seq)) &&
     a.starred.has(id) === b.starred.has(id) &&
     Boolean(a.selected) === Boolean(b.selected) &&
     Boolean(a.selected?.has(seq)) === Boolean(b.selected?.has(seq)) &&
@@ -193,6 +199,8 @@ export const MessageBubble = memo(function MessageBubble({
   const bigEmoji = emojiOnlyCount(message.body);
   // An assistant's status card: drawn from the card's own data.
   const card = ctx.assistantCards?.get(message.seq) ?? null;
+  // A reply in blocks reads like the Claude app: full width, no bubble.
+  const asReply = Boolean(card && card.blocks.length > 0);
   const codeNotice = ctx.onCopyCode ? parseSignInCode(message.body) : null;
   const [menuMounted, setMenuMounted] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
@@ -230,6 +238,9 @@ export const MessageBubble = memo(function MessageBubble({
     canReply: swipeable,
     canInfo: swipeable && outgoing && message.seq > 0,
   });
+
+  // Its pictures are drawn inside the reply that made them.
+  if (ctx.assistantInlineSeqs?.has(message.seq)) return null;
 
   if (message.kind === "system") {
     return (
@@ -480,11 +491,13 @@ export const MessageBubble = memo(function MessageBubble({
           // photo's width instead of widening the bubble (WhatsApp).
           hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
           reactions.length > 0 && "pb-3.5",
+          asReply &&
+            "w-full max-w-[min(100%,46rem)] bg-transparent px-0 shadow-none max-[640px]:max-w-full",
         )}
         data-bubble
         ref={swipe.bubbleRef}
       >
-        {firstOfRun ? <Tail outgoing={outgoing} /> : null}
+        {firstOfRun && !asReply ? <Tail outgoing={outgoing} /> : null}
 
         {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
           <div className="mb-0.5 flex items-baseline gap-1.5 px-0.5 text-[0.8rem] font-semibold">
@@ -599,6 +612,21 @@ export const MessageBubble = memo(function MessageBubble({
                 <AssistantCard
                   card={card}
                   onError={ctx.onAssistantError ?? (() => {})}
+                  renderImage={(block) => {
+                    const source = ctx.findMessage?.(block.messageSeq);
+                    const attachment =
+                      source?.attachments.find(
+                        (item) => item.id === block.attachmentId,
+                      ) ??
+                      source?.attachments.find((item) => item.kind === "image");
+                    return attachment ? (
+                      <MessageAttachments
+                        attachments={[attachment]}
+                        outgoing={false}
+                        onOpenMedia={onOpenMedia}
+                      />
+                    ) : null;
+                  }}
                 />
                 <Meta
                   spacer

@@ -94,6 +94,7 @@ import {
   matchAssistantCommands,
   type AssistantCommand,
 } from "./assistant/assistantCommands";
+import { AssistantOptionsBar } from "./assistant/AssistantOptionsBar";
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void;
@@ -1251,6 +1252,9 @@ export const Composer = forwardRef<
       data-chat-composer=""
       className="relative z-30 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
     >
+      {assistant && !staged && !editing ? (
+        <AssistantOptionsBar onError={onError} />
+      ) : null}
       {staged ? null : replyBar}
 
       {staged
