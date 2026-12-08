@@ -142,6 +142,9 @@ export function TaAccountsTab({
                     <span className="col-span-2 row-start-2 min-w-0 text-sm text-(--text-secondary) md:col-span-1 md:row-start-auto">
                       {account.main && account.mainState === "ok" ? (
                         <>
+                          <span className="mb-0.5 block text-[11px] font-bold tracking-wider text-(--muted) uppercase md:hidden">
+                            Codes go to
+                          </span>
                           <span className="block truncate">
                             {account.main.displayName}
                           </span>
