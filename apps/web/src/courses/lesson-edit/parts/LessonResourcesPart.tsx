@@ -25,17 +25,18 @@ export interface LessonResourcesPartProps {
 /**
  * A lesson's resources: the list and the uploader. Resources save on their
  * own as they are added or removed. Shared by the curriculum's lesson card
- * and the Edit lesson page.
+ * (a slim drop row under Free preview) and the Edit lesson page.
  */
 export function LessonResourcesPart({
   layout,
   ...managerProps
 }: LessonResourcesPartProps) {
   // The page: the drop area and the file list take the work's full width.
+  // The card: one slim drop row under Free preview.
   return (
     <LessonResourceManager
       {...managerProps}
-      variant={layout === "page" ? "page" : "zone"}
+      variant={layout === "page" ? "page" : "row"}
     />
   );
 }

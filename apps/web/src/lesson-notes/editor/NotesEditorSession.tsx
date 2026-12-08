@@ -1,5 +1,3 @@
-import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
-import { EditorContent } from "@tiptap/react";
 import type {
   LessonNoteDraftResponse,
   NoteLabBlock,
@@ -35,7 +33,6 @@ import {
 import { NoteLinkProvider, useNoteLinkContext } from "./NoteLinkContext";
 import { IdeaPictureProvider } from "./extensions/ideaViews";
 import { NotePasteStatus } from "./NotePasteStatus";
-import { NotesLayoutPanel } from "./NotesLayoutPanel";
 import type { NoteActionsModel } from "./NotePanel";
 import { NotesPageFrame, type NotesPageChrome } from "./NotesPageFrame";
 import { NotesPageLayout } from "./NotesPageLayout";
@@ -67,16 +64,13 @@ function previewOrdinalOf(
 
 const PLACEHOLDER = "Write the notes here, or paste a whole Notion page.";
 
-const EDITOR_CLASS = "flex min-h-64 flex-col gap-1.5 outline-none";
 /**
- * On the Edit lesson page the note is drawn in the ideas look learners
- * read it in: 18 px type, and about 40 px above each idea and the block
- * after it (the idea's own 8 px margin is part of it).
+ * The note is drawn in the ideas look learners read it in: 18 px type, and
+ * about 40 px above each idea and the block after it (the idea's own 8 px
+ * margin is part of it).
  */
-const PAGE_EDITOR_CLASS = `${EDITOR_CLASS} text-[18px]! leading-[1.8]! [&>.node-noteIdea]:mt-[calc(32px-0.375rem)] [&>.node-noteIdea+*]:mt-[calc(32px-0.375rem)]`;
-
-/** The arrangement: the course studio's card, or the Edit lesson page. */
-export type NotesEditorLayout = "card" | "page";
+const EDITOR_CLASS =
+  "flex min-h-64 flex-col gap-1.5 outline-none text-[18px]! leading-[1.8]! [&>.node-noteIdea]:mt-[calc(32px-0.375rem)] [&>.node-noteIdea+*]:mt-[calc(32px-0.375rem)]";
 
 export interface NotesEditorSessionProps {
   courseId: string;
@@ -84,25 +78,16 @@ export interface NotesEditorSessionProps {
   initial: LessonNoteDraftResponse | null;
   /** Throws away what is here and opens the notes as saved now. */
   onReload: () => void;
-  /**
-   * "card" (the default): tools on top, the layout panel beside the note.
-   * "page": a tool rail, the note at reading width, and a settings panel
-   * for every field of the chosen block.
-   */
-  layout?: NotesEditorLayout;
-  /** "Edit quiz here" on a quiz block's settings (page only). */
+  /** "Edit quiz here" on a quiz block's settings. */
   onEditQuiz?: (quizId: string) => void;
-  /** "Edit lab here" on a lab block's settings (page only). */
+  /** "Edit lab here" on a lab block's settings. */
   onEditLab?: (assignmentId: string) => void;
   /** The lesson's title: a new quiz is named after it. */
   lessonTitle?: string;
   /** May make and edit this lesson's labs (the Practice part's coding.manage). */
   canManagePractice?: boolean;
-  /**
-   * The Edit lesson page's Notes header and "This note" panel state. The
-   * "page" layout needs it; without it the card is drawn.
-   */
-  pageChrome?: NotesPageChrome;
+  /** The Edit lesson page's Notes header and "This note" panel state. */
+  pageChrome: NotesPageChrome;
   /** Puts the cursor at the start of the note once the editor is ready. */
   autoFocus?: boolean;
   /** Called once `autoFocus` has put the cursor in the note. */
@@ -113,22 +98,6 @@ export interface NotesEditorSessionProps {
    * it. Default true.
    */
   shown?: boolean;
-}
-
-/**
- * The query an address keeps once the studio's focus (which lesson the
- * curriculum shows open) is set aside. Moving that focus keeps this editor
- * mounted, and the studio asks itself before closing it.
- */
-function searchBeyondFocus(search: string) {
-  const params = new URLSearchParams(search);
-  params.delete("sectionId");
-  params.delete("lessonId");
-  // The Edit lesson page's chosen part: switching parts keeps the notes
-  // editor mounted, so nothing is left.
-  params.delete("part");
-  params.sort();
-  return params.toString();
 }
 
 /**
@@ -155,7 +124,6 @@ export function NotesEditorSession({
   lessonId,
   initial,
   onReload,
-  layout = "card",
   onEditQuiz,
   onEditLab,
   lessonTitle,
@@ -165,7 +133,6 @@ export function NotesEditorSession({
   onAutoFocused,
   shown = true,
 }: NotesEditorSessionProps) {
-  const onPage = layout === "page" && pageChrome !== undefined;
   const [preview, setPreview] = useState<ReturnType<typeof currentNote> | null>(
     null,
   );
@@ -214,9 +181,9 @@ export function NotesEditorSession({
     placeholder: PLACEHOLDER,
     ariaLabel: "Lesson notes",
     initialDoc: initial ? initial.doc : null,
-    className: onPage ? PAGE_EDITOR_CLASS : EDITOR_CLASS,
+    className: EDITOR_CLASS,
     // The page keeps undo and redo above the note.
-    ...(onPage ? { scrollMarginTop: 72 } : {}),
+    scrollMarginTop: 72,
     linkBlocks: true,
     uploadPicture: uploadNotePicture,
     importImage: (image, signal) =>
@@ -263,8 +230,8 @@ export function NotesEditorSession({
   );
 
   // Leaving with unsaved notes asks first: closing the tab, moving to
-  // another address in the app, and (through the store) the course studio
-  // closing this lesson or opening another.
+  // another page in the app, and (through the store) the Edit lesson page
+  // or the course studio letting the lesson go.
   useBeforeUnloadWarning(saving.dirty);
   // Not asked twice: an owner who already chose to leave in the studio
   // (which marks these notes as given up) is let go.
@@ -272,9 +239,9 @@ export function NotesEditorSession({
     ({ currentLocation, nextLocation }) =>
       saving.dirty &&
       hasUnsavedLessonNotes([lessonId]) &&
-      (currentLocation.pathname !== nextLocation.pathname ||
-        searchBeyondFocus(currentLocation.search) !==
-          searchBeyondFocus(nextLocation.search)),
+      // Another part of the Edit lesson page (?part=) keeps the notes
+      // editor mounted: only another page is leaving.
+      currentLocation.pathname !== nextLocation.pathname,
   );
   useEffect(() => {
     setLessonNotesUnsaved(lessonId, saving.dirty);
@@ -320,7 +287,7 @@ export function NotesEditorSession({
 
   if (!editor) {
     return (
-      <NotesPageFrame chrome={onPage ? pageChrome : undefined}>
+      <NotesPageFrame chrome={pageChrome}>
         <div
           className="h-64 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)]"
           aria-hidden="true"
@@ -349,49 +316,6 @@ export function NotesEditorSession({
     onDelete: () => setConfirmDelete(true),
   };
 
-  const statusLine = (
-    <p role="status" className="text-sm font-semibold text-(--text-secondary)">
-      {NOTES_SAVE_STATE_WORDS[saving.state]}
-    </p>
-  );
-  const actions = (
-    <>
-      <Button
-        variant="quiet"
-        aria-pressed={preview !== null}
-        onClick={togglePreview}
-      >
-        {preview ? (
-          <ArrowLeft size={16} weight="bold" aria-hidden="true" />
-        ) : null}
-        {preview ? "Back to editing" : "Preview"}
-      </Button>
-      {saving.saved ? (
-        <Button
-          variant="danger"
-          disabled={busy}
-          onClick={() => setConfirmDelete(true)}
-        >
-          Delete notes
-        </Button>
-      ) : null}
-      <Button
-        variant="quiet"
-        disabled={busy || !saving.dirty}
-        onClick={() => void saving.save()}
-      >
-        {saving.saving ? "Saving…" : "Save"}
-      </Button>
-      <Button
-        disabled={
-          busy || saving.state === "published" || saving.state === "empty"
-        }
-        onClick={() => void saving.publish()}
-      >
-        {saving.publishing ? "Publishing…" : "Publish"}
-      </Button>
-    </>
-  );
   const notices = (
     <>
       {saving.conflict ? (
@@ -458,89 +382,42 @@ export function NotesEditorSession({
   return (
     <NoteLinkProvider editor={editor} courseId={courseId} lessonId={lessonId}>
       <NoteBuilderProvider value={builder}>
-        {onPage ? (
-          <IdeaPictureProvider value={choosePicture}>
-            <NoteBlocksProvider value={environment}>
-              <SettingsNoticeProvider value={setMessage}>
-                <NotesPageLayout
-                  chrome={pageChrome}
-                  editor={editor}
-                  previewing={preview !== null}
-                  importing={Boolean(importing)}
-                  actions={noteActions}
-                  notices={notices}
-                  preview={previewNote}
-                  tools={
-                    <NotesToolbar
-                      editor={editor}
-                      orientation="vertical"
-                      onChooseSvg={() => svgInputRef.current?.click()}
-                      lessonTools={{
-                        courseId,
-                        lessonId,
-                        onMessage: setMessage,
-                      }}
-                    />
-                  }
-                  onEditQuiz={
-                    onEditQuiz ??
-                    ((quizId) => openBuilder({ kind: "quiz", quizId }))
-                  }
-                  onEditLab={
-                    onEditLab ??
-                    ((assignmentId) =>
-                      openBuilder({ kind: "lab", assignmentId }))
-                  }
-                  onChangeLink={changeLink}
-                />
-              </SettingsNoticeProvider>
-            </NoteBlocksProvider>
-          </IdeaPictureProvider>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {statusLine}
-              <div className="flex flex-wrap items-center gap-2">{actions}</div>
-            </div>
-            {notices}
-            <NoteBlocksProvider value={environment}>
-              <div className={preview ? "hidden" : "flex flex-col gap-3"}>
-                <div className="sticky top-0 z-10 rounded-lg border border-(--border) bg-(--surface) px-1.5 py-1">
+        <IdeaPictureProvider value={choosePicture}>
+          <NoteBlocksProvider value={environment}>
+            <SettingsNoticeProvider value={setMessage}>
+              <NotesPageLayout
+                chrome={pageChrome}
+                editor={editor}
+                previewing={preview !== null}
+                importing={Boolean(importing)}
+                actions={noteActions}
+                notices={notices}
+                preview={previewNote}
+                tools={
                   <NotesToolbar
                     editor={editor}
+                    orientation="vertical"
                     onChooseSvg={() => svgInputRef.current?.click()}
-                    lessonTools={{ courseId, lessonId, onMessage: setMessage }}
+                    lessonTools={{
+                      courseId,
+                      lessonId,
+                      onMessage: setMessage,
+                    }}
                   />
-                </div>
-                <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
-                  <div
-                    className={`min-w-0 rounded-xl border border-(--border) px-5 py-4 ${importing ? "opacity-60" : ""}`}
-                    aria-busy={importing ? true : undefined}
-                  >
-                    <IdeaPictureProvider value={choosePicture}>
-                      <EditorContent editor={editor} />
-                    </IdeaPictureProvider>
-                  </div>
-                  <aside
-                    aria-label="Layout of the selected block"
-                    className="h-fit rounded-xl border border-(--border) p-3 lg:sticky lg:top-14"
-                  >
-                    <h2 className="mb-3 text-sm font-bold text-(--text)">
-                      Layout
-                    </h2>
-                    <NotesLayoutPanel editor={editor} />
-                  </aside>
-                </div>
-              </div>
-            </NoteBlocksProvider>
-
-            {previewNote ? (
-              <div className="rounded-xl border border-(--border) px-5 py-4">
-                {previewNote}
-              </div>
-            ) : null}
-          </div>
-        )}
+                }
+                onEditQuiz={
+                  onEditQuiz ??
+                  ((quizId) => openBuilder({ kind: "quiz", quizId }))
+                }
+                onEditLab={
+                  onEditLab ??
+                  ((assignmentId) => openBuilder({ kind: "lab", assignmentId }))
+                }
+                onChangeLink={changeLink}
+              />
+            </SettingsNoticeProvider>
+          </NoteBlocksProvider>
+        </IdeaPictureProvider>
         <input
           ref={svgInputRef}
           type="file"
@@ -579,7 +456,6 @@ export function NotesEditorSession({
           target={building}
           onDone={() => setBuilding(null)}
           shown={shown}
-          layout={layout}
           courseId={courseId}
           canManageLabs={canManagePractice}
           // The control that opened it, or the note when that control has

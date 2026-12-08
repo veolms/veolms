@@ -10,7 +10,6 @@ import { NotesPageFrame } from "./NotesPageFrame";
 
 export interface NotesEditorProps extends Pick<
   NotesEditorSessionProps,
-  | "layout"
   | "onEditQuiz"
   | "onEditLab"
   | "lessonTitle"
@@ -40,8 +39,7 @@ export default function NotesEditor({
   const [sitting, setSitting] = useState(0);
 
   // The page's Notes header stays above the notes while they load.
-  const chrome =
-    arrangement.layout === "page" ? arrangement.pageChrome : undefined;
+  const chrome = arrangement.pageChrome;
   if (draft.isPending) {
     return (
       <NotesPageFrame chrome={chrome}>
