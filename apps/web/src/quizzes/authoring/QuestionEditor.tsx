@@ -51,7 +51,9 @@ export function QuestionEditor({
   if (shownQuestionId !== question.id) {
     setShownQuestionId(question.id);
     setRemovedExplanation(null);
-    setShowExplanation(!partLook || Boolean(authoring.explanation.trim()));
+    // The new question's own explanation: the authoring state may still
+    // hold the last question's text in this render.
+    setShowExplanation(!partLook || Boolean(question.explanation?.trim()));
   }
   useEffect(() => {
     if (removedExplanation === null) return;
