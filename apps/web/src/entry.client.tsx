@@ -9,6 +9,7 @@ import {
   loginDialogBody,
   preloadPrerenderedBodies,
 } from "./routing/prerenderedBodies";
+import { warmPageOpenedByAddress } from "./routing/staffPageBodies";
 
 // Every file the app starts with is in: the head's watchdog stands down
 // (bootstrap/bootWatchdog.ts).
@@ -148,6 +149,13 @@ const hydrateWhenReady = () => {
 // routing rules for one word.
 if (new URLSearchParams(window.location.search).has("login")) {
   void loginDialogBody.preload();
+}
+
+// A staff page opened by its address (a browser signed in last time): its
+// code comes with the app's, not after the permission check
+// (routing/staffPageBodies.ts).
+if (document.documentElement.dataset.sessionHint) {
+  warmPageOpenedByAddress(window.location.pathname);
 }
 
 // The generated route context is streamed through scripts at the end of the
