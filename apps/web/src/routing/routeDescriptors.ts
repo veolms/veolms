@@ -541,6 +541,13 @@ export const routeDescriptors = {
     description:
       "Enter a certificate ID to check who earned it and whether it is valid.",
   },
+  "workshop-live": {
+    kind: "shell",
+    page: "extension",
+    section: "Workshops",
+    title: "Live class",
+    description: "Join a live class: the call, or the class stream.",
+  },
   "certificate-verify": {
     kind: "shell",
     page: "extension",
@@ -845,6 +852,14 @@ export const getEffectiveRouteId = (
 
   if (routeId === "workshop-detail") {
     return /^\/workshops\/(?!new$)[a-z0-9][a-z0-9-]*$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "workshop-live") {
+    return /^\/workshops\/[a-z0-9][a-z0-9-]*\/live\/[0-9a-f-]{36}$/.test(
+      normalizedPath,
+    )
       ? routeId
       : "home-fallback";
   }

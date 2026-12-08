@@ -9,6 +9,7 @@ import type { Database } from "@veolms/database";
 import type { S3StorageService } from "@veolms/storage";
 import type { Kysely } from "kysely";
 import {
+  EgressStatus,
   EncodingOptionsPreset,
   S3Upload,
   SegmentedFileOutput,
@@ -267,6 +268,52 @@ export function createLiveService(dependencies: {
       .execute();
   }
 
+  const lastStreamCheck = new Map<string, number>();
+  const STREAM_CHECK_MS = 15_000;
+
+  /**
+   * Keeps the class stream running. Egress gives up ("Start signal not
+   * received") when nobody sends audio or video soon after it starts, as
+   * when the host presses Start and turns the mic on a minute later. So
+   * whenever someone joins, a stream that is not running is started again
+   * (checked at most every 15 s per class, on this API server).
+   */
+  async function ensureStream(session: Session, node: LiveNode): Promise<void> {
+    if (!session.live_room || !session.live_stream_prefix) return;
+    const now = Date.now();
+    if (now - (lastStreamCheck.get(session.id) ?? 0) < STREAM_CHECK_MS) return;
+    lastStreamCheck.set(session.id, now);
+    if (session.live_egress_id) {
+      const running = await node.egress
+        .listEgress({ egressId: session.live_egress_id })
+        .then((list) =>
+          list.some(
+            (egress) =>
+              egress.status === EgressStatus.EGRESS_STARTING ||
+              egress.status === EgressStatus.EGRESS_ACTIVE,
+          ),
+        )
+        .catch(() => true);
+      if (running) return;
+    }
+    const egressId = await startStream(
+      node,
+      session.live_room,
+      session.live_stream_prefix,
+    );
+    if (!egressId) return;
+    await database
+      .updateTable("workshop_sessions")
+      .set({ live_egress_id: egressId })
+      .where("id", "=", session.id)
+      .where("live_state", "=", "live")
+      .execute();
+    log.info(
+      { sessionId: session.id, egressId },
+      "live: class stream restarted",
+    );
+  }
+
   /** Starts the Egress that writes the class stream (and replay) to storage. */
   async function startStream(
     node: LiveNode,
@@ -281,7 +328,9 @@ export function createLiveService(dependencies: {
     try {
       const output = new SegmentedFileOutput({
         protocol: SegmentedFileProtocol.HLS_PROTOCOL,
-        filenamePrefix: `${prefix}/piece`,
+        // A fresh name per run, so a restarted stream never overwrites
+        // pieces the playlists still list.
+        filenamePrefix: `${prefix}/piece-${Date.now().toString(36)}`,
         playlistName: REPLAY_PLAYLIST,
         livePlaylistName: LIVE_PLAYLIST,
         segmentDuration: config.segmentSeconds,
@@ -404,11 +453,16 @@ export function createLiveService(dependencies: {
       return await status(await reload(sessionId));
     },
 
-    /** Anyone allowed in: a live seat while there is room, else a viewer seat. */
+    /**
+     * Anyone allowed in: a live seat while there is room, else a viewer
+     * seat. With `peek`, only says what joining would give (the class page
+     * before "Join now"): no token, nothing recorded.
+     */
     async join(
       workshopId: string,
       sessionId: string,
       userId: string,
+      options: { peek?: boolean } = {},
     ): Promise<LiveJoinResponse> {
       const { workshop, session, role } = await access(
         workshopId,
@@ -444,8 +498,37 @@ export function createLiveService(dependencies: {
         (participant) =>
           isLiveSeat(participant) && participant.identity !== identity,
       ).length;
+      // Someone who was on the call (let in by the host, or joined while
+      // there was room) keeps the seat after a refresh or a dropped line.
+      const hadSeat =
+        role === "participant" &&
+        (await database
+          .selectFrom("live_attendance")
+          .select("id")
+          .where("session_id", "=", sessionId)
+          .where("user_id", "=", userId)
+          .where("seat", "=", "live")
+          .executeTakeFirst()) !== undefined;
       const seat: LiveSeat =
-        role !== "participant" || used < seatCapOf(session) ? "live" : "viewer";
+        role !== "participant" || hadSeat || used < seatCapOf(session)
+          ? "live"
+          : "viewer";
+      if (!options.peek) {
+        await ensureStream(session as Session, node).catch((error: unknown) =>
+          log.warn({ err: error }, "live: stream check failed"),
+        );
+      }
+      if (options.peek) {
+        return {
+          ...base,
+          state: "live",
+          seat,
+          serverUrl: null,
+          token: null,
+          stream: null,
+          liveSeatsUsed: used,
+        };
+      }
       await openAttendance(sessionId, userId, seat, role);
       return {
         ...base,

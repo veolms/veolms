@@ -193,6 +193,15 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "workshop-detail",
       caseSensitive: true,
     }),
+    // A live class in our own room: covers the window like a call app.
+    route(
+      "workshops/:workshopSlug/live/:sessionId",
+      "routes/workshops/live.tsx",
+      {
+        id: "workshop-live",
+        caseSensitive: true,
+      },
+    ),
     route("logout", marker, { id: "logout", caseSensitive: true }),
     route(":username", marker, {
       id: "public-profile",

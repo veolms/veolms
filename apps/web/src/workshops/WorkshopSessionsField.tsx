@@ -1,4 +1,7 @@
-import type { WorkshopSessionAdmin } from "@veolms/contracts";
+import type {
+  WorkshopSessionAdmin,
+  WorkshopSessionDelivery,
+} from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
@@ -28,7 +31,29 @@ export interface SessionDraft {
   timeZone: string;
   joinUrl: string;
   passcode: string;
+  /** Our own live room, or a meeting link (Zoom, Meet…). */
+  delivery: WorkshopSessionDelivery;
+  /** Live seats for this session; "" = the school default. */
+  liveSeatCap: string;
   state?: WorkshopSessionAdmin["state"];
+}
+
+const DELIVERY_OPTIONS: readonly [WorkshopSessionDelivery, string][] = [
+  ["live", "Live in VeoLMS"],
+  ["external", "Zoom, Meet or another link"],
+];
+
+const SEAT_CAP_OPTIONS: readonly [string, string][] = [
+  ["", "School default"],
+  ["50", "50 on the call"],
+  ["100", "100 on the call"],
+  ["150", "150 on the call"],
+];
+
+function seatCapOptionsFor(value: string): readonly [string, string][] {
+  return SEAT_CAP_OPTIONS.some(([known]) => known === value)
+    ? SEAT_CAP_OPTIONS
+    : [...SEAT_CAP_OPTIONS, [value, `${value} on the call`]];
 }
 
 function pad(value: number) {
@@ -62,6 +87,8 @@ export function newSessionDraft(
     timeZone: after?.timeZone ?? timeZone,
     joinUrl: "",
     passcode: "",
+    delivery: after?.delivery ?? "external",
+    liveSeatCap: after?.liveSeatCap ?? "",
   };
 }
 
@@ -77,6 +104,8 @@ export function sessionDraftFromAdmin(
     timeZone: session.timeZone,
     joinUrl: session.joinUrl ?? "",
     passcode: session.passcode ?? "",
+    delivery: session.delivery,
+    liveSeatCap: session.liveSeatCap ? String(session.liveSeatCap) : "",
     state: session.state,
   };
 }
@@ -241,46 +270,99 @@ export function WorkshopSessionsField({
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,0.8fr)]">
               <div className="min-w-0">
                 <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                  Meeting link
+                  Where it happens
                 </span>
-                <div className={`${fieldClass} flex w-full items-center gap-2`}>
-                  <VideoCamera size={16} className="shrink-0 text-(--muted)" />
-                  <input
-                    type="url"
-                    value={session.joinUrl}
-                    onChange={(event) =>
-                      update(session.key, { joinUrl: event.target.value })
+                <div className={`${fieldClass} flex w-full items-center`}>
+                  <ThemedSelect
+                    id={`session-${session.key}-delivery`}
+                    value={session.delivery}
+                    onValueChange={(value) =>
+                      update(session.key, { delivery: value })
                     }
-                    placeholder="https://zoom.us/j/… or meet.google.com/…"
-                    maxLength={2048}
+                    options={DELIVERY_OPTIONS}
                     disabled={disabled}
-                    aria-label={`Session ${index + 1} meeting link`}
-                    className="w-full min-w-0 border-0 bg-transparent outline-none"
+                    ariaLabel={`Session ${index + 1}: where it happens`}
+                    triggerClassName={selectTriggerClass}
                   />
                 </div>
-                <p className="mt-1 text-[12px] text-(--muted)">
-                  Learners never see this address; the Join button opens it for
-                  registrants from 15 minutes before the start.
-                </p>
               </div>
-              <div className="min-w-0">
-                <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                  Passcode (optional)
-                </span>
-                <input
-                  type="text"
-                  value={session.passcode}
-                  onChange={(event) =>
-                    update(session.key, { passcode: event.target.value })
-                  }
-                  placeholder="Shown next to Join"
-                  maxLength={64}
-                  disabled={disabled}
-                  aria-label={`Session ${index + 1} passcode`}
-                  className={`${fieldClass} w-full`}
-                />
-              </div>
+              {session.delivery === "live" ? (
+                <div className="min-w-0">
+                  <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
+                    Seats on the call
+                  </span>
+                  <div className={`${fieldClass} flex w-full items-center`}>
+                    <ThemedSelect
+                      id={`session-${session.key}-seats`}
+                      value={session.liveSeatCap}
+                      onValueChange={(value) =>
+                        update(session.key, { liveSeatCap: value })
+                      }
+                      options={seatCapOptionsFor(session.liveSeatCap)}
+                      disabled={disabled}
+                      ariaLabel={`Session ${index + 1} seats on the call`}
+                      triggerClassName={selectTriggerClass}
+                    />
+                  </div>
+                </div>
+              ) : null}
             </div>
+            {session.delivery === "live" ? (
+              <p className="-mt-1 text-[12px] text-(--muted)">
+                The class runs in VeoLMS. Up to the seat number join the call
+                with camera and mic; everyone else watches it live and can ask
+                to join. The host starts it from the workshop page.
+              </p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,0.8fr)]">
+                <div className="min-w-0">
+                  <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
+                    Meeting link
+                  </span>
+                  <div
+                    className={`${fieldClass} flex w-full items-center gap-2`}
+                  >
+                    <VideoCamera
+                      size={16}
+                      className="shrink-0 text-(--muted)"
+                    />
+                    <input
+                      type="url"
+                      value={session.joinUrl}
+                      onChange={(event) =>
+                        update(session.key, { joinUrl: event.target.value })
+                      }
+                      placeholder="https://zoom.us/j/… or meet.google.com/…"
+                      maxLength={2048}
+                      disabled={disabled}
+                      aria-label={`Session ${index + 1} meeting link`}
+                      className="w-full min-w-0 border-0 bg-transparent outline-none"
+                    />
+                  </div>
+                  <p className="mt-1 text-[12px] text-(--muted)">
+                    Learners never see this address; the Join button opens it
+                    for registrants from 15 minutes before the start.
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
+                    Passcode (optional)
+                  </span>
+                  <input
+                    type="text"
+                    value={session.passcode}
+                    onChange={(event) =>
+                      update(session.key, { passcode: event.target.value })
+                    }
+                    placeholder="Shown next to Join"
+                    maxLength={64}
+                    disabled={disabled}
+                    aria-label={`Session ${index + 1} passcode`}
+                    className={`${fieldClass} w-full`}
+                  />
+                </div>
+              </div>
+            )}
 
             {instants ? (
               <p className="text-[12px] text-(--muted)">

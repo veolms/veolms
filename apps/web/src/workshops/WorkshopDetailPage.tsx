@@ -29,6 +29,7 @@ import {
 } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
 import { WorkshopHostAvatar } from "./WorkshopHostAvatar";
+import { liveClassPath } from "../live/LiveClassPage";
 import { WorkshopJoinButton } from "./WorkshopJoinButton";
 import { WorkshopPayButton } from "./WorkshopPayButton";
 import { WorkshopRecordingPlayer } from "./WorkshopRecordingPlayer";
@@ -125,6 +126,8 @@ export function WorkshopDetailPage({
 
   const viewer = viewerQuery.data;
   const isStaff = can("workshop.read") || can("workshop.manage");
+  // Who may open (start) a session in our own live room without a seat.
+  const canHost = can("workshop.manage") || workshop.host.userId === user?.id;
   const upcoming = workshop.sessions.find(
     (session) => new Date(session.endsAt).getTime() > now,
   );
@@ -258,6 +261,8 @@ export function WorkshopDetailPage({
               <SessionRow
                 key={session.id}
                 workshopId={workshop.id}
+                workshopSlug={workshop.slug}
+                canHost={canHost}
                 session={session}
                 index={index}
                 viewer={viewer}
@@ -329,6 +334,8 @@ export function WorkshopDetailPage({
 
 function SessionRow({
   workshopId,
+  workshopSlug,
+  canHost,
   session,
   index,
   viewer,
@@ -338,6 +345,8 @@ function SessionRow({
   onWatch,
 }: {
   workshopId: string;
+  workshopSlug: string;
+  canHost: boolean;
   session: WorkshopSessionPublic;
   index: number;
   viewer: WorkshopViewer | undefined;
@@ -348,11 +357,16 @@ function SessionRow({
 }) {
   const starts = new Date(session.startsAt).getTime();
   const ends = new Date(session.endsAt).getTime();
-  const joinable = viewer?.joinable.find(
-    (entry) => entry.sessionId === session.id,
-  );
+  const live = session.delivery === "live";
+  const liveHref = live ? liveClassPath(workshopSlug, session.id) : undefined;
+  const joinable =
+    viewer?.joinable.find((entry) => entry.sessionId === session.id) ??
+    // The host opens the room early to start it; no registration needed.
+    (live && canHost && now >= starts - 60 * 60_000
+      ? { sessionId: session.id, passcode: null }
+      : undefined);
   let right: React.ReactNode;
-  if (now >= ends) {
+  if (now >= ends && !(live && session.liveState === "live")) {
     right =
       session.hasRecording && canWatch ? (
         <button
@@ -374,7 +388,14 @@ function SessionRow({
         workshopId={workshopId}
         joinable={joinable}
         size="sm"
-        label={now >= starts ? "Join now" : "Join"}
+        liveHref={liveHref}
+        label={
+          live && canHost && session.liveState !== "live"
+            ? "Open class"
+            : now >= starts || session.liveState === "live"
+              ? "Join now"
+              : "Join"
+        }
       />
     );
   } else {
@@ -614,6 +635,11 @@ function ActionPanel({
         <WorkshopJoinButton
           workshopId={workshop.id}
           joinable={joinable}
+          liveHref={
+            upcoming.delivery === "live"
+              ? liveClassPath(workshop.slug, upcoming.id)
+              : undefined
+          }
           label={now >= startsAt ? "Join now" : "Join"}
         />
       ) : (

@@ -264,8 +264,14 @@ function sessionsPayload(
       startsAt: instants.startsAt.toISOString(),
       endsAt: instants.endsAt.toISOString(),
       timeZone: session.timeZone,
-      joinUrl: joinUrl || null,
-      passcode: session.passcode.trim() || null,
+      joinUrl: session.delivery === "live" ? null : joinUrl || null,
+      passcode:
+        session.delivery === "live" ? null : session.passcode.trim() || null,
+      delivery: session.delivery,
+      liveSeatCap:
+        session.delivery === "live" && session.liveSeatCap
+          ? Number(session.liveSeatCap)
+          : null,
     });
   }
   return payload;

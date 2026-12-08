@@ -96,6 +96,31 @@ const liveRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.get(
+    base,
+    {
+      preHandler: signedIn,
+      schema: {
+        operationId: "peekLiveSession",
+        tags,
+        summary:
+          "The class page before joining: state, and the seat joining would give (nothing recorded)",
+        params: workshopSessionParamsSchema,
+        response: {
+          200: jsonResponse("The room's state.", liveJoinResponseSchema),
+          ...common,
+        },
+      },
+    },
+    async (request) =>
+      await service.join(
+        request.params.workshopId,
+        request.params.sessionId,
+        request.user!.id,
+        { peek: true },
+      ),
+  );
+
+  app.get(
     `${base}/stream-token`,
     {
       preHandler: signedIn,
