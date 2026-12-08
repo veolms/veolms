@@ -39,10 +39,7 @@ import type {
   MediaService,
   VideoAssetForPlayback,
 } from "../media/media.service.ts";
-import {
-  decryptSecret,
-  encryptSecret,
-} from "../commerce/payments/gateways/crypto.helper.ts";
+import { decryptSecret, encryptSecret } from "../../lib/secret-crypto.ts";
 import { workshopCalendar } from "./workshop-calendar.ts";
 import {
   workshopPublishIssues,
@@ -123,6 +120,21 @@ export interface WorkshopsService {
   ): Promise<{ filename: string; ics: string }>;
   /** The meeting link to send a registrant to, or an error saying why not. */
   join(workshopId: string, sessionId: string, userId: string): Promise<string>;
+  /**
+   * For a live (own room) session: the workshop and session, once the
+   * learner may join now (same rules as join: in the audience, window open).
+   * Staff and the host skip the audience check. Notes the attendance.
+   */
+  liveAccess(
+    workshopId: string,
+    sessionId: string,
+    userId: string,
+    options: { staff: boolean },
+  ): Promise<{
+    workshop: repository.WorkshopRow;
+    session: repository.WorkshopSessionRow;
+    isHost: boolean;
+  }>;
   /** Attach (or clear) a session's recording; registrants are told once it is ready. */
   setRecording(
     workshopId: string,
@@ -269,6 +281,8 @@ export function createWorkshopsService({
         ? encryptSecret(session.joinUrl)
         : null,
       passcode: session.passcode?.trim() || null,
+      delivery: session.delivery ?? "external",
+      live_seat_cap: session.liveSeatCap ?? null,
     }));
   }
 
@@ -477,6 +491,7 @@ export function createWorkshopsService({
         startsAt: session.starts_at,
         endsAt: session.ends_at,
         joinUrl: session.join_url_encrypted,
+        delivery: session.delivery,
       })),
     );
     return { canPublish: issues.length === 0, issues };
@@ -955,6 +970,13 @@ export function createWorkshopsService({
         "This session has ended.",
       );
     }
+    if (session.delivery === "live") {
+      throw new AppError(
+        409,
+        "WORKSHOP_SESSION_IS_LIVE_ROOM",
+        "This session runs inside the site. Open it from the workshop page.",
+      );
+    }
     const url = joinUrlOf(session);
     if (!url) {
       throw new AppError(
@@ -979,6 +1001,64 @@ export function createWorkshopsService({
     }
     await repository.recordJoin(database, workshopId, userId, sessionId);
     return url;
+  }
+
+  async function liveAccess(
+    workshopId: string,
+    sessionId: string,
+    userId: string,
+    options: { staff: boolean },
+  ) {
+    const now = new Date();
+    const workshop = options.staff
+      ? await repository.findWorkshopById(database, workshopId)
+      : await repository.findPublicById(database, workshopId, now);
+    if (!workshop || workshop.deleted_at) throw notFound();
+    const session = await repository.findSession(
+      database,
+      workshopId,
+      sessionId,
+    );
+    if (!session) throw notFound();
+    const isHost = workshop.host_user_id === userId;
+    if (isHost || options.staff) return { workshop, session, isHost };
+    const attendance = await attends(workshop, userId);
+    if (!attendance) {
+      throw new AppError(
+        403,
+        "WORKSHOP_NOT_REGISTERED",
+        "Register first to join this session.",
+      );
+    }
+    const state = workshopSessionState(session.starts_at, session.ends_at, now);
+    if (state === "upcoming") {
+      throw new AppError(
+        409,
+        "WORKSHOP_JOIN_NOT_OPEN",
+        "Joining opens 15 minutes before the session starts.",
+      );
+    }
+    if (state === "ended" && session.live_state !== "live") {
+      throw new AppError(
+        409,
+        "WORKSHOP_SESSION_ENDED",
+        "This session has ended.",
+      );
+    }
+    if (!attendance.registration) {
+      await database.transaction().execute(async (trx) => {
+        await createRegistration(trx, {
+          workshop,
+          userId,
+          source: attendance.via === "course" ? "course" : "free",
+          orderId: null,
+          notify: false,
+          now,
+        });
+      });
+    }
+    await repository.recordJoin(database, workshopId, userId, sessionId);
+    return { workshop, session, isHost };
   }
 
   /**
@@ -1526,6 +1606,7 @@ export function createWorkshopsService({
     unregister,
     calendar,
     join,
+    liveAccess,
     setRecording,
     markReadyRecordings,
     recordingPlayback,

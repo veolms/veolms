@@ -111,6 +111,38 @@ const folderListSchema = (defaultValue: string) =>
         .filter(Boolean),
     );
 
+/**
+ * Live servers for live classes (LiveKit), as JSON: [{ id, wsUrl, apiUrl,
+ * apiKey, apiSecret, seats }]. wsUrl is what browsers connect to; apiUrl is
+ * how this API reaches the server (private network). seats: live seats the
+ * server can carry at once, over all its rooms. Unset or []: live classes
+ * are off.
+ */
+const liveNodesSchema = z
+  .string()
+  .optional()
+  .transform((value, context) => {
+    if (!value || !value.trim()) return [];
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      context.addIssue({ code: "custom", message: "LIVE_NODES must be JSON" });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z.array(
+      z.object({
+        id: z.string().regex(/^[a-z0-9-]{1,32}$/),
+        wsUrl: z.string().url(),
+        apiUrl: z.string().url(),
+        apiKey: z.string().min(3),
+        apiSecret: z.string().min(32),
+        seats: z.number().int().min(1).max(10_000),
+      }),
+    ),
+  );
+
 const serverConfigSchema = z.object({
   DATABASE_URL: z
     .string()
@@ -684,6 +716,26 @@ const serverConfigSchema = z.object({
    * not every message: one message would otherwise wake thousands of
    * phones. Private chats always push.
    */
+  // Live classes (live-classes/prd-v2/15).
+  LIVE_NODES: liveNodesSchema,
+  /** Live seats (camera/mic) per class unless the class sets its own. */
+  LIVE_DEFAULT_SEAT_CAP: z.coerce.number().int().min(1).max(1000).default(100),
+  /** Storage folder for the viewers' stream and instant replay (private). */
+  LIVE_STREAM_FOLDER: z.string().default("protected/live"),
+  /** Seconds of each stream piece; shorter is closer to live. */
+  LIVE_STREAM_SEGMENT_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10)
+    .default(2),
+  /** LiveKit tokens: how long a token may be used to (re)connect. */
+  LIVE_TOKEN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(60)
+    .max(86_400)
+    .default(900),
   CHAT_PUSH_GROUP_MAX_MEMBERS: z.coerce.number().int().min(2).default(256),
   /**
    * "Reply" and "Mark as read" on a phone's chat notification: each chat

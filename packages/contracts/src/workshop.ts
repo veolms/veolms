@@ -101,6 +101,15 @@ export const workshopResourceSchema = z.strictObject({
 });
 export type WorkshopResource = z.infer<typeof workshopResourceSchema>;
 
+export const workshopSessionDeliveries = ["external", "live"] as const;
+export const workshopSessionDeliverySchema = z.enum(workshopSessionDeliveries);
+export type WorkshopSessionDelivery = z.infer<
+  typeof workshopSessionDeliverySchema
+>;
+export const liveSessionStates = ["idle", "live", "ended"] as const;
+export const liveSessionStateSchema = z.enum(liveSessionStates);
+export type LiveSessionState = z.infer<typeof liveSessionStateSchema>;
+
 /** A session as the admin form sends it. `id` names an existing session. */
 export const workshopSessionInputSchema = z
   .strictObject({
@@ -112,6 +121,10 @@ export const workshopSessionInputSchema = z
     /** The meeting link (Zoom, Meet, YouTube Live, ...). Needed to publish. */
     joinUrl: z.url().max(2048).nullable().optional(),
     passcode: z.string().trim().max(64).nullable().optional(),
+    /** 'external' (default): the meeting link. 'live': our own live room. */
+    delivery: z.enum(workshopSessionDeliveries).optional(),
+    /** Live seats (camera/mic); null: the school default. Others watch. */
+    liveSeatCap: z.number().int().min(1).max(1000).nullable().optional(),
   })
   .refine(
     (session) =>
@@ -130,6 +143,9 @@ export const workshopSessionAdminSchema = z.strictObject({
   timeZone: z.string(),
   joinUrl: z.string().nullable(),
   passcode: z.string().nullable(),
+  delivery: workshopSessionDeliverySchema,
+  liveSeatCap: z.number().int().nullable(),
+  liveState: liveSessionStateSchema,
   recordingMediaId: z.uuid().nullable(),
   recordingReadyAt: z.iso.datetime().nullable(),
   /** Course workshops: the lesson the recording was published as. */
@@ -303,6 +319,9 @@ export const workshopSessionPublicSchema = z.strictObject({
   timeZone: z.string(),
   state: workshopSessionStateSchema,
   hasRecording: z.boolean(),
+  delivery: workshopSessionDeliverySchema,
+  /** Own live room: 'live' while the host has it open. */
+  liveState: liveSessionStateSchema,
   /** Course workshops: watch the recording as a lesson of the course. */
   recordingLessonPath: z.string().nullable(),
 });

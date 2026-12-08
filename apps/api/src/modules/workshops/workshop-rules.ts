@@ -15,6 +15,8 @@ export function workshopPublishIssues(
     startsAt: Date | string;
     endsAt: Date | string;
     joinUrl: string | null;
+    /** Own live room: needs no meeting link. */
+    delivery?: "external" | "live";
   }[],
   now: Date = new Date(),
 ): WorkshopPublishIssue[] {
@@ -40,7 +42,11 @@ export function workshopPublishIssues(
         message: "Every session is already over. Add or move a session.",
       });
     }
-    if (sessions.some((session) => !session.joinUrl)) {
+    if (
+      sessions.some(
+        (session) => session.delivery !== "live" && !session.joinUrl,
+      )
+    ) {
       issues.push({
         field: "joinUrl",
         message: "Every session needs its meeting link.",

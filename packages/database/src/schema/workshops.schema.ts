@@ -2,6 +2,10 @@ import type { Generated, JSONColumnType } from "kysely";
 
 export type WorkshopStatus = "draft" | "published" | "cancelled";
 export type WorkshopRegistrationSource = "free" | "order" | "admin" | "course";
+export type WorkshopSessionDelivery = "external" | "live";
+export type LiveSessionState = "idle" | "live" | "ended";
+export type LiveSeat = "live" | "viewer";
+export type LiveRole = "host" | "cohost" | "participant";
 
 /** A link shown with the workshop. */
 export interface WorkshopResourceJson {
@@ -56,6 +60,21 @@ export interface WorkshopSessionTable {
   recording_ready_at: Date | null;
   /** For a course workshop: the course lesson the recording was published as. */
   recording_lesson_id: Generated<string | null>;
+  /** external: the meeting link above. live: our own live room. */
+  delivery: Generated<WorkshopSessionDelivery>;
+  /** Live seats (camera/mic). Null: the school default. Above it: viewers. */
+  live_seat_cap: number | null;
+  live_state: Generated<LiveSessionState>;
+  /** Which live server (LIVE_NODES id) runs the room. */
+  live_node: string | null;
+  live_room: string | null;
+  live_started_at: Date | null;
+  live_ended_at: Date | null;
+  /** The Egress writing the viewers' stream (and replay) to storage. */
+  live_egress_id: string | null;
+  /** Storage prefix of that stream, e.g. protected/live/<session>/<run>. */
+  live_stream_prefix: string | null;
+  live_peak_participants: Generated<number>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -72,4 +91,17 @@ export interface WorkshopRegistrationTable {
   declined_at: Generated<Date | null>;
   /** The sessions this learner clicked Join on. */
   joined_session_ids: Generated<string[]>;
+}
+
+/** One join to a live room (a live seat or a viewer), closed on leave. */
+export interface LiveAttendanceTable {
+  id: Generated<string>;
+  session_id: string;
+  user_id: string;
+  seat: LiveSeat;
+  role: LiveRole;
+  /** The LiveKit identity used for this join. */
+  identity: string;
+  joined_at: Generated<Date>;
+  left_at: Date | null;
 }

@@ -203,6 +203,7 @@ import type {
 } from "./support.schema.ts";
 import type {
   WorkshopRegistrationTable,
+  LiveAttendanceTable,
   WorkshopSessionTable,
   WorkshopTable,
 } from "./workshops.schema.ts";
@@ -400,6 +401,7 @@ export interface Database {
   workshops: WorkshopTable;
   workshop_sessions: WorkshopSessionTable;
   workshop_registrations: WorkshopRegistrationTable;
+  live_attendance: LiveAttendanceTable;
 
   // Chat
   chat_settings: ChatSettingsTable;

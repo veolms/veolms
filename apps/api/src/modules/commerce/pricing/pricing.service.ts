@@ -773,6 +773,8 @@ export function createPricingService({
           discountAmount: 0,
           taxAmount: 0,
           finalAmount: workshopPrice,
+          voluntaryAmount: 0,
+          creditedOrderItemIds: null,
         });
         subtotalAmount += workshopPrice;
       }

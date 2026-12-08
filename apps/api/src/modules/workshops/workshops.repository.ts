@@ -215,6 +215,8 @@ export interface SessionWrite {
   time_zone: string;
   join_url_encrypted: string | null;
   passcode: string | null;
+  delivery: "external" | "live";
+  live_seat_cap: number | null;
 }
 
 /**
@@ -248,6 +250,8 @@ export async function replaceSessions(
         time_zone: session.time_zone,
         join_url_encrypted: session.join_url_encrypted,
         passcode: session.passcode,
+        delivery: session.delivery,
+        live_seat_cap: session.live_seat_cap,
         recording_media_id: null,
         recording_ready_at: null,
       })
@@ -260,6 +264,8 @@ export async function replaceSessions(
           time_zone: session.time_zone,
           join_url_encrypted: session.join_url_encrypted,
           passcode: session.passcode,
+          delivery: session.delivery,
+          live_seat_cap: session.live_seat_cap,
           updated_at: now,
         }),
       )

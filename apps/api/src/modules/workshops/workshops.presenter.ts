@@ -49,6 +49,9 @@ export function presentSession(
     timeZone: row.time_zone,
     joinUrl,
     passcode: row.passcode,
+    delivery: row.delivery,
+    liveSeatCap: row.live_seat_cap,
+    liveState: row.live_state,
     recordingMediaId: row.recording_media_id,
     recordingReadyAt: isoOrNull(row.recording_ready_at),
     recordingLessonId: row.recording_lesson_id ?? null,
@@ -172,6 +175,8 @@ export function presentSessionPublic(
     timeZone: row.time_zone,
     state: workshopSessionState(row.starts_at, row.ends_at, now),
     hasRecording: row.recording_ready_at !== null,
+    delivery: row.delivery,
+    liveState: row.live_state,
     recordingLessonPath: lessonPathOf(courseSlug, row.recording_lesson_id),
   };
 }
