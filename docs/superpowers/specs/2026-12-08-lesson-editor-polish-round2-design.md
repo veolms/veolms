@@ -167,3 +167,10 @@ A reviewer read this doc as a builder. These are its questions and my answers; t
 5. **"Needs work" (L)** counts questions the existing publish check would reject (for example no right answer or empty text). It reuses that check, never a new rule. "Required" shows the quiz's required switch.
 6. **Undo (E)** is editor state only: it lasts about 8 seconds or until the next save, whichever comes first. After a save, a removed explanation is gone like any other edit.
 7. **Test edits:** the owner's yes on `TESTS.md` covers the edits listed there. Any test change not in that list is asked again when it comes up.
+
+## 10. Corrections found while planning
+
+- The server already defaults "shuffle answer options" to on; only "shuffle questions" defaults to off. §9.1 stands: the web turns "shuffle questions" on for new quizzes.
+- The approved new test "Flow: a quiz created without shuffle values starts with both shuffles on" is written as a browser journey instead, because the default lives in the web.
+- The category labels already read Must know / Important / Extra practice. The control has a "Clear" button (not "Not set"); it goes, and clicking the chosen category again clears it.
+- "Required course assessment…" is a checkbox today; it becomes a switch.
