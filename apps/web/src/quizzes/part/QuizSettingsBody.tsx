@@ -1,11 +1,5 @@
 import type { ReactNode } from "react";
-import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
-import { PartTile } from "../../components/lesson-editor/PartTile";
 import { LESSON_EDITOR_HAIRLINE } from "../../components/lesson-editor/partIdentity";
-
-/** Where a quiz is used: on the lesson, or in a Check yourself of its notes. */
-export type QuizUsedIn =
-  { kind: "lesson" } | { kind: "note"; onOpenNote: () => void };
 
 function Section({
   title,
@@ -32,9 +26,9 @@ function Section({
 }
 
 /**
- * "Quiz settings", the part look's panel: four headed blocks in order:
- * Where it stands (when the column is open), Who sees it, How it runs,
- * and Where it is used. Each block is left out when null.
+ * "Quiz settings", the part look's panel: headed blocks in order:
+ * Where it stands (when the column is open), Who sees it and How it runs,
+ * then the actions. Each block is left out when null.
  */
 export function QuizSettingsBody({
   whereItStands,
@@ -42,7 +36,6 @@ export function QuizSettingsBody({
   freePreview,
   rules,
   rulesStatus,
-  usedIn,
   actions,
 }: {
   /** Status, Preview and Publish changes while the right column is open. */
@@ -54,7 +47,6 @@ export function QuizSettingsBody({
   rules: ReactNode;
   /** How the last save of the rules went. */
   rulesStatus?: ReactNode;
-  usedIn?: QuizUsedIn;
   /** Detach and Delete. */
   actions?: ReactNode;
 }) {
@@ -77,45 +69,6 @@ export function QuizSettingsBody({
       {rules ? (
         <Section title="How it runs" aside={rulesStatus}>
           {rules}
-        </Section>
-      ) : null}
-      {usedIn ? (
-        <Section title="Where it is used">
-          {usedIn.kind === "lesson" ? (
-            <div className="grid gap-0.5">
-              <strong className="text-[0.84rem] text-(--text)">
-                In this lesson
-              </strong>
-              <span className="text-[0.78rem] text-(--muted)">
-                Learners take it from the lesson, and it counts toward their
-                marks.
-              </span>
-            </div>
-          ) : (
-            <div className="grid gap-2">
-              <div className="grid gap-0.5">
-                <strong className="text-[0.84rem] text-(--text)">
-                  In a note
-                </strong>
-                <span className="text-[0.78rem] text-(--muted)">
-                  Shown inside the note as Check yourself. Up to 5 choice
-                  questions.
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-[0.8125rem] text-(--text-secondary)">
-                <PartTile part="notes" size="sm" />
-                <span className="flex-1">Notes</span>
-                <button
-                  type="button"
-                  onClick={usedIn.onOpenNote}
-                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] font-semibold text-(--text-secondary) transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-                >
-                  <Notepad size={14} weight="bold" aria-hidden="true" />
-                  Open the note
-                </button>
-              </div>
-            </div>
-          )}
         </Section>
       ) : null}
       {actions ? (

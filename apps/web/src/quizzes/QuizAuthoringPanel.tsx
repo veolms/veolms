@@ -5,7 +5,6 @@ import {
 import { QuizClassicLook } from "./authoring/QuizClassicLook";
 import { QuizPartLook } from "./authoring/QuizPartLook";
 
-export type { QuizUsedIn } from "./part/QuizSettingsBody";
 export type { QuizAuthoringProps } from "./authoring/useQuizAuthoring";
 
 /**

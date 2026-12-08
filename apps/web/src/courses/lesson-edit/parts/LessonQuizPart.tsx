@@ -56,7 +56,6 @@ export function LessonQuizPart({
   lessonId,
   lessonNumber,
   lessonTitle,
-  onOpenNotes,
   shown,
 }: {
   courseId: string;
@@ -64,7 +63,6 @@ export function LessonQuizPart({
   lessonId: string;
   lessonNumber: number;
   lessonTitle: string;
-  onOpenNotes: () => void;
   /** The Quiz part is the one on screen. */
   shown: boolean;
 }) {
@@ -221,6 +219,7 @@ export function LessonQuizPart({
               focusPanelToggle();
             }}
             open={panelOpen}
+            tile={{ colour: "violet", icon: Sliders }}
           >
             {active ? null : (
               <p className="m-0 px-4.5 text-[0.8125rem] text-(--muted)">
@@ -271,7 +270,6 @@ export function LessonQuizPart({
                 lessonPreviewElsewhere="Free preview is set in the Content part, and saved with Save lesson."
                 settingsContainer={hosts[key] ?? null}
                 settingsOpen={panelOpen}
-                usedIn={{ kind: "lesson" }}
                 previewHref={lessonItem ? lessonPreview : null}
               />
             ) : (
@@ -282,7 +280,6 @@ export function LessonQuizPart({
                 forNote
                 settingsContainer={hosts[key] ?? null}
                 settingsOpen={panelOpen}
-                usedIn={{ kind: "note", onOpenNote: onOpenNotes }}
                 onPublished={refreshNoteLinks}
                 previewHref={notePreview}
               />

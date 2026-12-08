@@ -1,5 +1,19 @@
+import type { ReactNode } from "react";
+import type { Icon } from "@phosphor-icons/react";
+import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { CalendarCheckIcon as CalendarCheck } from "@phosphor-icons/react/CalendarCheck";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
+import { ShuffleIcon as Shuffle } from "@phosphor-icons/react/Shuffle";
 import { DescribedSelect } from "../../components/lesson-editor/DescribedSelect";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import type { TileColour } from "../../components/lesson-editor/partIdentity";
+import { SettingsToggle } from "../../settings/SettingsControls";
 import { ThemedDateTimePicker } from "../../ThemedDateTimePicker";
+import {
+  AdditionalSettings,
+  additionalSettingsSummary,
+} from "../part/AdditionalSettings";
 import { inputClass, FEEDBACK_MODE_OPTIONS } from "./quizAuthoringModel";
 import { type QuizAuthoring } from "./useQuizAuthoring";
 
@@ -7,9 +21,12 @@ import { type QuizAuthoring } from "./useQuizAuthoring";
 export function QuizDeliveryRules({
   authoring,
   compact,
+  withoutRequired = false,
 }: {
   authoring: QuizAuthoring;
   compact: boolean;
+  /** The part look draws Required itself, as a switch card above these. */
+  withoutRequired?: boolean;
 }) {
   return (
     <div
@@ -74,18 +91,194 @@ export function QuizDeliveryRules({
         </label>
       </div>
 
-      <label className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-(--text) cursor-pointer">
-        <input
-          type="checkbox"
-          checked={authoring.required}
-          onChange={(event) => {
-            authoring.setRequired(event.target.checked);
-            authoring.scheduleAutoSaveAssignment();
-          }}
-          className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
-        />
-        <span>Required course assessment to complete lesson</span>
-      </label>
+      {withoutRequired ? null : (
+        <label className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-(--text) cursor-pointer">
+          <input
+            type="checkbox"
+            checked={authoring.required}
+            onChange={(event) => {
+              authoring.setRequired(event.target.checked);
+              authoring.scheduleAutoSaveAssignment();
+            }}
+            className="size-4 sm:size-4.5 accent-(--accent) cursor-pointer"
+          />
+          <span>Required course assessment to complete lesson</span>
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** "Required course assessment to complete lesson", a switch card. */
+export function QuizRequiredCard({ authoring }: { authoring: QuizAuthoring }) {
+  return (
+    <div
+      inert={!authoring.editsSettings}
+      className={`flex min-h-12 items-center gap-3 rounded-[10px] bg-(--le-card) px-3 py-2 ${
+        authoring.editsSettings ? "" : "opacity-60"
+      }`}
+    >
+      <span className="flex-1 text-[0.8125rem] font-semibold text-(--text)">
+        Required course assessment to complete lesson
+      </span>
+      <SettingsToggle
+        checked={authoring.required}
+        onChange={(value) => {
+          authoring.setRequired(value);
+          authoring.scheduleAutoSaveAssignment();
+        }}
+        label="Required course assessment to complete lesson"
+      />
+    </div>
+  );
+}
+
+/** One 44px row of the "Additional settings" list: tile, one-line label, control. */
+function SettingRow({
+  colour,
+  icon,
+  label,
+  children,
+}: {
+  colour: TileColour;
+  icon: Icon;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-11 items-center gap-2.5 py-1">
+      <IconTile colour={colour} icon={icon} size="sm" />
+      <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-(--le-text-2)">
+        {label}
+      </span>
+      <div className="w-40 shrink-0">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * The part look's "Additional settings": the closed list that holds the
+ * version, Show answers, the dates and both shuffles. The classic look keeps
+ * `QuizMoreRules`.
+ */
+export function QuizAdditionalSettings({
+  authoring,
+}: {
+  authoring: QuizAuthoring;
+}) {
+  const save = authoring.scheduleAutoSaveAssignment;
+  const hasVersions =
+    Boolean(authoring.assignment) && authoring.versionOptions.length > 0;
+  const versionLabel =
+    authoring.versionOptions.find(
+      (option) => option.value === authoring.assignmentVersionId,
+    )?.label ?? "";
+  const feedbackLabel =
+    FEEDBACK_MODE_OPTIONS.find(
+      (option) => option.value === authoring.feedbackMode,
+    )?.label ?? "";
+  return (
+    <div
+      inert={!authoring.editsSettings}
+      className={authoring.editsSettings ? "" : "opacity-60"}
+    >
+      <AdditionalSettings
+        summary={additionalSettingsSummary({
+          versionLabel: hasVersions ? versionLabel : "",
+          feedbackLabel,
+          availableFrom: authoring.availableFrom || null,
+          availableUntil: authoring.availableUntil || null,
+          shuffleQuestions: authoring.shuffleQuestions,
+          shuffleOptions: authoring.shuffleOptions,
+        })}
+      >
+        <div className="grid divide-y divide-(--le-card-line) px-1">
+          {hasVersions ? (
+            <SettingRow
+              colour="green"
+              icon={CheckCircle}
+              label="Published version"
+            >
+              <DescribedSelect
+                value={authoring.assignmentVersionId ?? ""}
+                onValueChange={(val) => {
+                  authoring.setAssignmentVersionId(val);
+                  save();
+                }}
+                options={authoring.versionOptions}
+                ariaLabel="Published version"
+                onPanel
+              />
+            </SettingRow>
+          ) : null}
+          <SettingRow colour="sky" icon={Eye} label="Show answers">
+            <DescribedSelect
+              value={authoring.feedbackMode}
+              onValueChange={(val) => {
+                authoring.setFeedbackMode(val);
+                save();
+              }}
+              options={FEEDBACK_MODE_OPTIONS}
+              ariaLabel="Show answers"
+              onPanel
+            />
+          </SettingRow>
+          <SettingRow colour="teal" icon={CalendarBlank} label="Available from">
+            <ThemedDateTimePicker
+              value={authoring.availableFrom}
+              onChange={(val) => {
+                authoring.setAvailableFrom(val);
+                save();
+              }}
+              ariaLabel="Available from"
+              placeholder="Any time"
+            />
+          </SettingRow>
+          <SettingRow
+            colour="teal"
+            icon={CalendarCheck}
+            label="Available until"
+          >
+            <ThemedDateTimePicker
+              value={authoring.availableUntil}
+              onChange={(val) => {
+                authoring.setAvailableUntil(val);
+                save();
+              }}
+              ariaLabel="Available until"
+              placeholder="No end"
+            />
+          </SettingRow>
+          <SettingRow colour="amber" icon={Shuffle} label="Shuffle questions">
+            <div className="flex justify-end">
+              <SettingsToggle
+                checked={authoring.shuffleQuestions}
+                onChange={(value) => {
+                  authoring.setShuffleQuestions(value);
+                  save();
+                }}
+                label="Shuffle questions"
+              />
+            </div>
+          </SettingRow>
+          <SettingRow
+            colour="amber"
+            icon={Shuffle}
+            label="Shuffle answer options"
+          >
+            <div className="flex justify-end">
+              <SettingsToggle
+                checked={authoring.shuffleOptions}
+                onChange={(value) => {
+                  authoring.setShuffleOptions(value);
+                  save();
+                }}
+                label="Shuffle answer options"
+              />
+            </div>
+          </SettingRow>
+        </div>
+      </AdditionalSettings>
     </div>
   );
 }

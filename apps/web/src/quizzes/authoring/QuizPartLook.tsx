@@ -26,7 +26,11 @@ import {
 } from "./quizAuthoringModel";
 import { AutoSaveIndicator } from "./AutoSaveIndicator";
 import { type QuizAuthoring } from "./useQuizAuthoring";
-import { QuizDeliveryRules, QuizMoreRules } from "./QuizRules";
+import {
+  QuizAdditionalSettings,
+  QuizDeliveryRules,
+  QuizRequiredCard,
+} from "./QuizRules";
 import { QuestionEditor } from "./QuestionEditor";
 import { QuizAlerts, QuizConfirmModals } from "./QuizAlerts";
 
@@ -291,8 +295,9 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
 
   const rules = onLesson ? (
     <div className="grid gap-4">
-      <QuizDeliveryRules authoring={authoring} compact />
-      <QuizMoreRules authoring={authoring} compact />
+      <QuizRequiredCard authoring={authoring} />
+      <QuizDeliveryRules authoring={authoring} compact withoutRequired />
+      <QuizAdditionalSettings authoring={authoring} />
     </div>
   ) : null;
 
@@ -517,7 +522,6 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
                   <AutoSaveIndicator status={authoring.assignmentSaveStatus} />
                 ) : null
               }
-              usedIn={authoring.usedIn}
               actions={
                 detach || remove ? (
                   <>

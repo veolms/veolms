@@ -378,7 +378,6 @@ export function LessonEditWorkspace({
         lessonId={lesson.id}
         lessonNumber={courseWideNumber}
         lessonTitle={saved.title}
-        onOpenNotes={() => selectPart("notes")}
         shown={active === "quiz"}
       />
     ),

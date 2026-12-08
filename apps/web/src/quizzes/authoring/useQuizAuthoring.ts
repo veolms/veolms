@@ -60,7 +60,6 @@ import { useAuthStore } from "../../store/auth.store";
 import { useCapabilities } from "../../services/authorization";
 import type { QuizAiResult } from "../../services/question-ai";
 import { useQuizAiAvailable } from "../ai/QuizAiTools";
-import { type QuizUsedIn } from "../part/QuizSettingsBody";
 import {
   optionsForNewQuestion,
   type OptionDraft,
@@ -113,8 +112,6 @@ export interface QuizAuthoringProps {
    * publish button move to the sheet's header instead.
    */
   settingsOpen?: boolean;
-  /** Where the quiz is used, said in the part look's settings. */
-  usedIn?: QuizUsedIn;
   /** The quiz as learners open it ("Preview"); left out when null. */
   previewHref?: string | null;
   /** After the quiz was published or its visibility changed. */
@@ -142,7 +139,6 @@ export function useQuizAuthoring({
   look = "classic",
   settingsContainer = null,
   settingsOpen = true,
-  usedIn,
   previewHref = null,
   onPublished,
   active = true,
@@ -227,7 +223,8 @@ export function useQuizAuthoring({
   const [passPercentage, setPassPercentage] = useState(70);
   const [maxAttempts, setMaxAttempts] = useState(1);
   const [timeLimitMinutes, setTimeLimitMinutes] = useState(0);
-  const [shuffleQuestions, setShuffleQuestions] = useState(false);
+  // A new quiz starts with the questions shuffled too.
+  const [shuffleQuestions, setShuffleQuestions] = useState(true);
   // A lesson with no quiz yet starts with the options shuffled.
   const [shuffleOptions, setShuffleOptions] = useState(true);
   const [availableFrom, setAvailableFrom] = useState("");
@@ -1855,7 +1852,6 @@ export function useQuizAuthoring({
     look,
     settingsContainer,
     settingsOpen,
-    usedIn,
     previewHref,
     onPublished,
     active,
