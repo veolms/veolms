@@ -94,6 +94,7 @@ import {
   matchAssistantCommands,
   type AssistantCommand,
 } from "./assistant/assistantCommands";
+import { AssistantOptionsBar } from "./assistant/AssistantOptionsBar";
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void;
@@ -885,13 +886,16 @@ export const Composer = forwardRef<
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pickCommand(command)}
               className={cn(
-                "flex w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left hover:bg-(--chat-hover)",
+                "grid w-full cursor-pointer grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left hover:bg-(--chat-hover)",
                 command === activeCommand && "bg-(--chat-hover)",
               )}
             >
-              <code className="shrink-0 rounded-md bg-(--accent-soft) px-1.5 py-0.5 text-[0.8rem] font-semibold text-(--accent-ink)">
-                /{command.word}
-              </code>
+              {/* One column width for every word, so the labels line up. */}
+              <span>
+                <code className="rounded-md bg-(--accent-soft) px-1.5 py-0.5 text-[0.8rem] font-semibold text-(--accent-ink)">
+                  /{command.word}
+                </code>
+              </span>
               <span className="min-w-0">
                 <span className="block text-[0.88rem] text-(--text)">
                   {command.label}
@@ -1248,6 +1252,9 @@ export const Composer = forwardRef<
       data-chat-composer=""
       className="relative z-30 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
     >
+      {assistant && !staged && !editing ? (
+        <AssistantOptionsBar onError={onError} />
+      ) : null}
       {staged ? null : replyBar}
 
       {staged

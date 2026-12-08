@@ -1,4 +1,9 @@
 import type {
+  AssistantEffort,
+  AssistantModel,
+  AssistantReplyBlock,
+} from "@veolms/contracts";
+import type {
   AssistantCardLink,
   AssistantCardState,
   AssistantCardStep,
@@ -46,10 +51,27 @@ export function createAssistantRepository() {
         .execute();
     },
 
+    /** The person's model and effort for their next requests. */
+    async setConversationOptions(
+      db: Executor,
+      roomId: string,
+      options: { model?: AssistantModel; effort?: AssistantEffort },
+    ) {
+      return db
+        .updateTable("assistant_conversations")
+        .set({
+          ...(options.model !== undefined ? { model: options.model } : {}),
+          ...(options.effort !== undefined ? { effort: options.effort } : {}),
+        })
+        .where("room_id", "=", roomId)
+        .returningAll()
+        .executeTakeFirst();
+    },
+
     async listConversations(db: Executor, assistantId: string) {
       return db
         .selectFrom("assistant_conversations")
-        .select(["room_id", "user_id", "delivered_seq"])
+        .select(["room_id", "user_id", "delivered_seq", "model", "effort"])
         .where("assistant_id", "=", assistantId)
         .execute();
     },
@@ -68,6 +90,16 @@ export function createAssistantRepository() {
         .selectFrom("assistant_cards")
         .selectAll()
         .where("id", "=", cardId)
+        .executeTakeFirst();
+    },
+
+    /** The card, locked until the transaction ends (one writer at a time). */
+    async lockCard(db: Executor, cardId: string) {
+      return db
+        .selectFrom("assistant_cards")
+        .selectAll()
+        .where("id", "=", cardId)
+        .forUpdate()
         .executeTakeFirst();
     },
 
@@ -121,6 +153,12 @@ export function createAssistantRepository() {
         text: string;
         message_seq: number;
         finished: boolean;
+        blocks: AssistantReplyBlock[];
+        model: string;
+        effort: AssistantEffort;
+        started: boolean;
+        /** Counts the change: live updates apply in order. */
+        bumpVersion: boolean;
       }>,
     ) {
       return db
@@ -139,6 +177,15 @@ export function createAssistantRepository() {
             ? { message_seq: patch.message_seq }
             : {}),
           ...(patch.finished ? { finished_at: sql<Date>`now()` } : {}),
+          ...(patch.blocks !== undefined
+            ? { blocks: JSON.stringify(patch.blocks) }
+            : {}),
+          ...(patch.model !== undefined ? { model: patch.model } : {}),
+          ...(patch.effort !== undefined ? { effort: patch.effort } : {}),
+          ...(patch.started
+            ? { started_at: sql<Date>`coalesce(started_at, now())` }
+            : {}),
+          ...(patch.bumpVersion ? { version: sql<number>`version + 1` } : {}),
           updated_at: sql<Date>`now()`,
         })
         .where("id", "=", cardId)
@@ -162,6 +209,7 @@ export function createAssistantRepository() {
         .updateTable("assistant_cards")
         .set({
           stop_requested_at: sql<Date>`now()`,
+          version: sql<number>`version + 1`,
           updated_at: sql<Date>`now()`,
         })
         .where("id", "=", cardId)
