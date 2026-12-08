@@ -19,6 +19,12 @@ import {
   createNotificationProcessor,
   createPushPipeline,
 } from "../modules/notifications/index.ts";
+import { createWorkshopInviteBuilder } from "../modules/workshops/workshop-invites.ts";
+import {
+  listAllLearnerUserIds,
+  listWorkshopAudienceUserIds,
+} from "../modules/workshops/workshop-audience.ts";
+import { listPlatformPermissionHolderIds } from "../modules/authorization/authorization.repository.ts";
 import { createServices } from "../services/index.ts";
 import { createEmailService } from "@veolms/services/email";
 
@@ -35,6 +41,8 @@ const email = createEmailService({
     user: config.SMTP_USER,
     pass: config.SMTP_PASS,
     from: config.EMAIL_FROM,
+    replyTo: config.EMAIL_REPLY_TO,
+    ratePerSecond: config.EMAIL_RATE_PER_SECOND,
   },
 });
 
@@ -69,6 +77,10 @@ try {
       groupMaxMembers: config.CHAT_PUSH_GROUP_MAX_MEMBERS,
       storage: storage,
     }),
+    calendarInvites: createWorkshopInviteBuilder({
+      database,
+      from: config.EMAIL_FROM,
+    }),
     attachments: certificateHooks.attachments,
     handlers: {
       listActiveCourseRecipientUserIds: (courseId) =>
@@ -83,6 +95,13 @@ try {
             .where("course_id", "=", courseId)
             .executeTakeFirst()
         )?.quiz_notifications_enabled === true,
+      listWorkshopRegistrantUserIds: (workshopId) =>
+        listWorkshopAudienceUserIds(database, workshopId, (courseId) =>
+          audience.listActiveUserIdsForCourse(courseId),
+        ),
+      listAllLearnerUserIds: () => listAllLearnerUserIds(database),
+      listPermissionHolderUserIds: (permissionKey) =>
+        listPlatformPermissionHolderIds(database, permissionKey),
     },
     recipients: {
       findRecipient: async (userId) => {
