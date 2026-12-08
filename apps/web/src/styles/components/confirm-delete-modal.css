@@ -31,7 +31,7 @@
   width: 100%;
   max-width: 440px;
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
-  border-radius: 18px;
+  border-radius: 16px;
   padding: 24px;
   background: var(--surface);
   box-shadow:
@@ -60,8 +60,8 @@
   top: 18px;
   right: 18px;
   display: flex;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   align-items: center;
   justify-content: center;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);

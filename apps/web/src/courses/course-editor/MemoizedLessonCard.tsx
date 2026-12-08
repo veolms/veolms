@@ -68,6 +68,12 @@ interface MemoizedLessonCardProps {
   isSectionReordering: boolean;
   isReorderPending: boolean;
   isResourceBusy: boolean;
+  /**
+   * The lesson picture as the card shows it: saved id, upload in progress,
+   * last error. The card draws only when a compared prop changes, so this
+   * must change whenever the picture's state does.
+   */
+  thumbnailState: string;
   isLessonEditorMounted: boolean;
   isUrlFocused: boolean;
   onLessonEditorOpen: (lessonId: string) => void;
@@ -76,8 +82,6 @@ interface MemoizedLessonCardProps {
     setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
     isEditorOpen: boolean;
     setEditorOpen: React.Dispatch<React.SetStateAction<boolean>>;
-    isQuizOpen: boolean;
-    setQuizOpen: React.Dispatch<React.SetStateAction<boolean>>;
     lessonEditorRef: React.RefObject<LessonStudioEditorHandle | null>;
     isLessonEditorMounted: boolean;
     onLessonEditorOpen: (lessonId: string) => void;
@@ -94,7 +98,6 @@ export const MemoizedLessonCard = memo(
   }: MemoizedLessonCardProps) {
     const [isExpanded, setExpanded] = useState(lesson.isExpanded);
     const [isEditorOpen, setEditorOpen] = useState(Boolean(lesson.isExpanded));
-    const [isQuizOpen, setQuizOpen] = useState(false);
     const lessonEditorRef = useRef<LessonStudioEditorHandle>(null);
     const wasUrlFocusedRef = useRef(isUrlFocused);
 
@@ -113,7 +116,6 @@ export const MemoizedLessonCard = memo(
       } else if (wasUrlFocusedRef.current) {
         setExpanded(false);
         setEditorOpen(false);
-        setQuizOpen(false);
       }
       wasUrlFocusedRef.current = isUrlFocused;
     }, [isUrlFocused, lesson.id, onLessonEditorOpen]);
@@ -123,8 +125,6 @@ export const MemoizedLessonCard = memo(
       setExpanded,
       isEditorOpen,
       setEditorOpen,
-      isQuizOpen,
-      setQuizOpen,
       lessonEditorRef,
       isLessonEditorMounted,
       onLessonEditorOpen,
@@ -141,6 +141,7 @@ export const MemoizedLessonCard = memo(
     previous.isSectionReordering === next.isSectionReordering &&
     previous.isReorderPending === next.isReorderPending &&
     previous.isResourceBusy === next.isResourceBusy &&
+    previous.thumbnailState === next.thumbnailState &&
     previous.isLessonEditorMounted === next.isLessonEditorMounted &&
     previous.isUrlFocused === next.isUrlFocused &&
     previous.onLessonEditorOpen === next.onLessonEditorOpen,

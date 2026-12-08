@@ -68,3 +68,170 @@
     transition: none;
   }
 }
+
+/*
+ * The ideas look: a note whose top level holds an idea (`NoteRenderer` adds
+ * `lesson-note-ideas`). Every rule here is scoped under it, so a note without
+ * ideas is drawn as before. Sizes follow the notes design (spec section 8).
+ */
+
+/* 40px above each idea and above the first block after one. The list's own
+   gap (0.375rem) already sits there, so the margin is the rest. */
+.lesson-note-ideas .lesson-note-ideas-list > [data-note-idea],
+.lesson-note-ideas .lesson-note-ideas-list > [data-note-idea] + * {
+  margin-top: calc(40px - 0.375rem);
+}
+
+/* The first block, a quote, is the promise line: grey, no bar. */
+.lesson-note-ideas .lesson-note-ideas-list > blockquote:first-child {
+  border-left-width: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1.65;
+}
+
+/* Inside an idea: 32px between the question, each block and the fold. */
+.lesson-note-ideas [data-note-idea] {
+  gap: 2rem;
+}
+
+.lesson-note-ideas [data-note-idea] > .lesson-note-idea-body {
+  gap: 2rem;
+}
+
+/* Two paragraphs in a row sit 16px apart; the lines after a takeaway keep
+   the full 32px, as they follow the code's visual. */
+.lesson-note-ideas
+  [data-note-idea]
+  > .lesson-note-idea-body
+  > p:not([data-note-takeaway])
+  + p {
+  margin-top: -1rem;
+}
+
+/* Go deeper: the inside is a little smaller, 22px above and between blocks. */
+.lesson-note-ideas .lesson-note-fold-body {
+  gap: 22px;
+  padding-top: 22px;
+  font-size: 0.93rem;
+  line-height: 1.7;
+}
+
+/* Timeline: icon, picture (only when some event has one), then the text. */
+.lesson-note .lesson-note-timeline {
+  --node: 40px;
+  --gap: 28px;
+  --hair: color-mix(in srgb, var(--text) 14%, transparent);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lesson-note .lesson-note-event {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--node) 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.lesson-note .lesson-note-timeline[data-pictures] > .lesson-note-event {
+  grid-template-columns: var(--node) 10rem 1fr;
+}
+
+.lesson-note .lesson-note-event + .lesson-note-event {
+  margin-top: var(--gap);
+}
+
+/* The line joins the icons: from the first icon's centre to the last one's. */
+.lesson-note .lesson-note-event::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--node) / 2 - 1px);
+  width: 2px;
+  top: 0;
+  bottom: calc(-1 * var(--gap));
+  background: var(--hair);
+}
+
+.lesson-note .lesson-note-event:first-child::before {
+  top: calc(var(--node) / 2);
+}
+
+.lesson-note .lesson-note-event:last-child::before {
+  bottom: auto;
+  height: calc(var(--node) / 2);
+}
+
+/* A solid circle with a soft tint of the event's colour; the icon is the
+   same colour mixed with the text colour, so it reads in light and dark. */
+.lesson-note .lesson-note-node {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--node);
+  height: var(--node);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--c) 18%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, var(--canvas));
+  color: color-mix(in srgb, var(--c) 50%, var(--text));
+  font-size: 20px;
+}
+
+/* Event n takes colour (n - 1) mod 7. */
+.lesson-note .lesson-note-event:nth-child(7n + 1) {
+  --c: #5fa04e;
+}
+.lesson-note .lesson-note-event:nth-child(7n + 2) {
+  --c: #cb3837;
+}
+.lesson-note .lesson-note-event:nth-child(7n + 3) {
+  --c: #5aa9f5;
+}
+.lesson-note .lesson-note-event:nth-child(7n + 4) {
+  --c: #e879a6;
+}
+.lesson-note .lesson-note-event:nth-child(7n + 5) {
+  --c: #f2d23c;
+}
+.lesson-note .lesson-note-event:nth-child(7n + 6) {
+  --c: #f5b04c;
+}
+.lesson-note .lesson-note-event:nth-child(7n) {
+  --c: #7c5cff;
+}
+
+/* The time sits level with its icon. */
+.lesson-note .lesson-note-event-when {
+  margin: calc(var(--node) / 2 - 0.65em) 0 2px;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.lesson-note .lesson-note-event p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+@media (max-width: 520px) {
+  .lesson-note .lesson-note-timeline {
+    --node: 36px;
+  }
+
+  .lesson-note .lesson-note-node {
+    font-size: 18px;
+  }
+
+  .lesson-note .lesson-note-event {
+    gap: 14px;
+  }
+
+  .lesson-note .lesson-note-timeline[data-pictures] > .lesson-note-event {
+    grid-template-columns: var(--node) 5rem 1fr;
+  }
+}

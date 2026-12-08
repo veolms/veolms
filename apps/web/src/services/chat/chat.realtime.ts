@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
   chatPreviewText,
+  type AssistantCardEvent,
   type ChatMessage,
   type ChatRoomSummary,
   type ChatStreamGroupReadEvent,
@@ -13,6 +14,7 @@ import {
 import { setChatStreamCarriesNotifications } from "../../lib/tabLiveStream";
 import { getChatPrefs, inQuietHours } from "../../store/chatPrefs.store";
 import { setNativeChatOnScreen } from "../../native-bridge";
+import { applyAssistantCardEvent } from "../assistant/assistant.live";
 import { notificationKeys } from "../notifications";
 import {
   closeChatNotifications,
@@ -525,6 +527,10 @@ function attach(next: EventSource) {
   next.addEventListener("chat.message_updated", (event) => {
     const data = parse<ChatMessage>(event as MessageEvent<string>);
     if (data) onMessage(data, false);
+  });
+  next.addEventListener("assistant.card", (event) => {
+    const data = parse<AssistantCardEvent>(event as MessageEvent<string>);
+    if (data && client) applyAssistantCardEvent(client, data);
   });
   next.addEventListener("chat.read", (event) => {
     const data = parse<ChatStreamReadEvent>(event as MessageEvent<string>);

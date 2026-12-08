@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   CODING_LIMITS,
   codingAssignmentAnalyticsSchema,
+  codingAssignmentSchema,
   codingExerciseSchema,
   codingLessonSchema,
   codingPracticeStatsSchema,
@@ -18,6 +19,7 @@ import {
   saveCodingDraftResponseSchema,
   submitCodingRequestSchema,
   submitCodingResponseSchema,
+  updateCodingAssignmentPlacementRequestSchema,
   updateCodingExerciseRequestSchema,
   type Permission,
 } from "@veolms/contracts";
@@ -183,6 +185,25 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
       preHandler: can("coding.manage"),
     },
     controller.remove,
+  );
+
+  app.patch(
+    "/coding-assignments/:assignmentId/placement",
+    {
+      schema: {
+        operationId: "updateCodingAssignmentPlacement",
+        tags,
+        summary: "Show a lab in the lesson's lab list, or only in its notes",
+        params: assignmentParams,
+        body: updateCodingAssignmentPlacementRequestSchema,
+        response: {
+          200: jsonResponse("Placement saved", codingAssignmentSchema),
+          ...errors,
+        },
+      },
+      preHandler: can("coding.manage"),
+    },
+    controller.updatePlacement,
   );
 
   app.get(

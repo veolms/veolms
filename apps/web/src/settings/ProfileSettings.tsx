@@ -263,6 +263,11 @@ interface LockedProfileControlProps {
 interface LockedProfileControlContextValue {
   activeControl: string | null;
   setActiveControl: Dispatch<SetStateAction<string | null>>;
+  /**
+   * A TA account: signed in, but its admin manages the profile, so a
+   * locked field says so instead of asking it to sign in.
+   */
+  managedByAdmin?: boolean;
 }
 
 const LockedProfileControlContext =
@@ -279,6 +284,7 @@ function LockedProfileControl({
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")}`;
   const lockedControlContext = useContext(LockedProfileControlContext);
+  const managedByAdmin = Boolean(lockedControlContext?.managedByAdmin);
   const [localTooltipActive, setLocalTooltipActive] = useState(false);
   const isTooltipActive = lockedControlContext
     ? lockedControlContext.activeControl === tooltipId
@@ -333,7 +339,11 @@ function LockedProfileControl({
       <button
         type="button"
         className="settings-profile__auth-lock-button"
-        aria-label={`Sign in to edit ${label}`}
+        aria-label={
+          managedByAdmin
+            ? `${label}: managed by your admin`
+            : `Sign in to edit ${label}`
+        }
         aria-describedby={isTooltipActive ? tooltipId : undefined}
         onClick={(event) => {
           event.stopPropagation();
@@ -362,8 +372,14 @@ function LockedProfileControl({
               <Lock size={14} weight="bold" />
             </span>
             <span className="settings-profile__auth-tooltip-copy">
-              <strong>Sign in required</strong>
-              <span>{SIGN_IN_REQUIRED_MESSAGE}</span>
+              <strong>
+                {managedByAdmin ? "Managed by your admin" : "Sign in required"}
+              </strong>
+              <span>
+                {managedByAdmin
+                  ? "Ask your admin to change it."
+                  : SIGN_IN_REQUIRED_MESSAGE}
+              </span>
             </span>
           </span>
         )}
@@ -409,7 +425,9 @@ export function ProfileSettings({
   const storeUser = useAuthStore((state) => state.user);
   const activeUser =
     userProfileFetched && !userProfileError ? userProfile : storeUser;
-  const canEdit = isAuthenticated && Boolean(activeUser);
+  // A TA account's name, picture, email and phone are the admin's to set.
+  const managedByAdmin = Boolean(activeUser?.isTaAccount);
+  const canEdit = isAuthenticated && Boolean(activeUser) && !managedByAdmin;
   const queryClient = useQueryClient();
   const lastPublicProfileUsername = useRef(activeUser?.username ?? null);
   useEffect(() => {
@@ -1288,6 +1306,7 @@ export function ProfileSettings({
       value={{
         activeControl: activeLockedControl,
         setActiveControl: setActiveLockedControl,
+        managedByAdmin,
       }}
     >
       <section className="settings-profile" aria-label="Profile settings">
@@ -1305,7 +1324,11 @@ export function ProfileSettings({
                       <CheckCircle size={14} weight="fill" /> Public-ready
                     </span>
                   </div>
-                  <p>This is how others will see your profile.</p>
+                  <p>
+                    {managedByAdmin
+                      ? "Your admin manages this profile. Ask them to change it."
+                      : "This is how others will see your profile."}
+                  </p>
                 </div>
               </header>
 
@@ -1396,7 +1419,7 @@ export function ProfileSettings({
           </div>
 
           <div className="settings-profile__form">
-            {!canEdit && blockedControl && (
+            {!canEdit && !managedByAdmin && blockedControl && (
               <p
                 className="mx-0 mt-4 flex items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--danger)_28%,transparent)] bg-[color-mix(in_srgb,var(--danger)_8%,transparent)] px-3 py-2 text-xs font-semibold text-(--danger)"
                 role="alert"
@@ -1411,7 +1434,11 @@ export function ProfileSettings({
               <div className="settings-profile__section-heading">
                 <div>
                   <h2>Personal details</h2>
-                  <p>Edit your basic identity and contact information.</p>
+                  <p>
+                    {managedByAdmin
+                      ? "Your admin manages these details."
+                      : "Edit your basic identity and contact information."}
+                  </p>
                 </div>
               </div>
               <div className="settings-profile__field-grid">

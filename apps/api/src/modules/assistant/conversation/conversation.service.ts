@@ -5,6 +5,10 @@ import {
   type AssistantCardListResponse,
   type AssistantCardResponse,
   type AssistantInfoResponse,
+  type AssistantOptionsRequest,
+  type AssistantOptionsResponse,
+  type AssistantProfileRequest,
+  type AssistantProfileResponse,
   type AvatarUploadCompleteRequest,
   type AvatarUploadPresignRequest,
   type AvatarUploadPresignResponse,
@@ -14,6 +18,7 @@ import { CLAUDE_ASSISTANT_USER_ID } from "@veolms/database";
 import { hasAcademyPermission } from "../../authorization/index.ts";
 import { AssistantErrors } from "../shared/assistant.errors.ts";
 import { isFinishedState, presentCard } from "../shared/assistant.cards.ts";
+import { allowedModels, optionsOf } from "../shared/assistant.options.ts";
 import type { AssistantRuntime } from "../shared/assistant.runtime.ts";
 
 /** The agent counts as online when it checked in within this time. */
@@ -52,6 +57,41 @@ export function createConversationService(
     return canManageChat || canUpdateBranding;
   }
 
+  /** Open chats show the change at once (stop clicks, for example). */
+  async function publishChange(
+    card: NonNullable<Awaited<ReturnType<typeof repository.findCard>>>,
+    change: { stopRequested?: boolean },
+  ) {
+    await chat.publishCardChange({
+      roomId: card.room_id,
+      cardId: card.id,
+      version: card.version,
+      json: JSON.stringify({
+        roomId: card.room_id,
+        cardId: card.id,
+        version: card.version,
+        change: {
+          ops: [],
+          ...change,
+          updatedAt: card.updated_at.toISOString(),
+        },
+      }),
+    });
+  }
+
+  async function openConversation(userId: string) {
+    if (!(await chat.canUseAssistant(userId))) {
+      throw AssistantErrors.notAllowed();
+    }
+    const { roomId } = await chat.openConversation(userId, assistantId);
+    await repository.insertConversation(database, {
+      roomId,
+      assistantId,
+      userId,
+    });
+    return { roomId };
+  }
+
   async function syncAvatarUpdate() {
     try {
       const conversations = await repository.listConversations(
@@ -77,6 +117,7 @@ export function createConversationService(
           available: false,
           assistant: null,
           canEditAvatar: false,
+          canEditProfile: false,
           roomId: null,
           online: false,
           lastSeenAt: null,
@@ -103,6 +144,9 @@ export function createConversationService(
           avatarUrl: assistantUser?.avatar_data_url ?? null,
         },
         canEditAvatar: mayEditAvatar,
+        canEditProfile: mayEditAvatar,
+        options: optionsOf(conversation),
+        models: allowedModels(),
         roomId: conversation?.room_id ?? null,
         online: seen !== null && Date.now() - seen.getTime() < ONLINE_WINDOW_MS,
         lastSeenAt: seen ? seen.toISOString() : null,
@@ -132,17 +176,44 @@ export function createConversationService(
       return { avatarUrl: null };
     },
 
-    async open(userId: string): Promise<{ roomId: string }> {
-      if (!(await chat.canUseAssistant(userId))) {
-        throw AssistantErrors.notAllowed();
-      }
-      const { roomId } = await chat.openConversation(userId, assistantId);
-      await repository.insertConversation(database, {
-        roomId,
-        assistantId,
-        userId,
+    /** Renames the assistant everywhere (its chats, push, search). */
+    async rename(
+      input: AssistantProfileRequest,
+    ): Promise<AssistantProfileResponse> {
+      const user = await auth.updateProfile(assistantId, {
+        displayName: input.name,
       });
-      return { roomId };
+      await syncAvatarUpdate();
+      return { name: user?.display_name ?? input.name };
+    },
+
+    /** The model and effort the person's next requests use. */
+    async setOptions(
+      userId: string,
+      input: AssistantOptionsRequest,
+    ): Promise<AssistantOptionsResponse> {
+      if (input.model !== undefined && !allowedModels().includes(input.model)) {
+        throw AssistantErrors.modelNotOffered();
+      }
+      const { roomId } = await openConversation(userId);
+      const conversation = await repository.setConversationOptions(
+        database,
+        roomId,
+        input,
+      );
+      return { options: optionsOf(conversation) };
+    },
+
+    /** One card, for a chat that missed a live change. */
+    async card(userId: string, cardId: string): Promise<AssistantCardResponse> {
+      const card = await repository.findCard(database, cardId);
+      if (!card) throw AssistantErrors.cardNotFound();
+      await assertOwnConversation(userId, card.room_id);
+      return { card: presentCard(card) };
+    },
+
+    async open(userId: string): Promise<{ roomId: string }> {
+      return openConversation(userId);
     },
 
     async cards(
@@ -166,7 +237,9 @@ export function createConversationService(
       if (isFinishedState(card.state) || card.stop_requested_at) {
         return { card: presentCard(card) };
       }
-      const updated = (await repository.requestStop(database, cardId)) ?? card;
+      const updated = await repository.requestStop(database, cardId);
+      if (!updated) return { card: presentCard(card) };
+      await publishChange(updated, { stopRequested: true });
       return { card: presentCard(updated) };
     },
   };

@@ -187,11 +187,14 @@ export function TestResultView({
   kind,
   showHiddenDetails,
   onGoToLine,
+  hideVerdict = false,
 }: {
   report: RunReport | null;
   kind: "function" | "web" | "react" | "node";
   showHiddenDetails: boolean;
   onGoToLine: (file: string, line: number) => void;
+  /** The caller shows the verdict itself (a note's lab shows the server's). */
+  hideVerdict?: boolean;
 }) {
   if (!report)
     return (
@@ -202,7 +205,9 @@ export function TestResultView({
   const verdict = verdictOf(report);
   return (
     <div>
-      {verdict ? <VerdictHeading verdict={verdict} report={report} /> : null}
+      {verdict && !hideVerdict ? (
+        <VerdictHeading verdict={verdict} report={report} />
+      ) : null}
       {report.problem ? (
         <ProblemNotice problem={report.problem} onGoToLine={onGoToLine} />
       ) : null}

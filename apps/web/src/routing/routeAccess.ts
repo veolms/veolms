@@ -9,7 +9,10 @@ import {
   normalizeNavigationPath,
 } from "./routeDescriptors";
 import { hasTeamRole } from "../shell/workspaceRole";
-import { isCourseEditorPath } from "../courses/courseEditorRouting";
+import {
+  isCourseEditorPath,
+  isCourseLessonEditPath,
+} from "../courses/courseEditorRouting";
 
 export const APP_HOME_PATH = "/";
 export const LOGIN_PATH = "/login";
@@ -92,6 +95,7 @@ export function isCourseAuthorPath(pathname: string): boolean {
   return (
     normalized === "/dashboard" ||
     isCourseEditorPath(normalized) ||
+    isCourseLessonEditPath(normalized) ||
     normalized === "/students" ||
     normalized.startsWith("/students/") ||
     // Staff-only surfaces: the API already denies their data to
@@ -134,7 +138,10 @@ export function resolveCourseAuthorRouteFallback(pathname: string): string {
   const path = normalizeAppPath(pathname);
   // A course editor refused (no course.create, say) returns to the
   // courses rather than to a home that may be refused in turn.
-  return path === "/dashboard" || path === "/" || isCourseEditorPath(path)
+  return path === "/dashboard" ||
+    path === "/" ||
+    isCourseEditorPath(path) ||
+    isCourseLessonEditPath(path)
     ? "/courses"
     : "/";
 }
@@ -240,6 +247,7 @@ export function shouldPromptLoginFor(pathname: string): boolean {
   const path = normalizeAppPath(pathname);
   return (
     isCourseEditorPath(path) ||
+    isCourseLessonEditPath(path) ||
     LOGIN_PROMPT_PATH_ROOTS.some(
       (root) => path === root || path.startsWith(`${root}/`),
     )

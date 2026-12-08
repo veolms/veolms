@@ -9,6 +9,7 @@ import { FilePdfIcon as FilePdf } from "@phosphor-icons/react/FilePdf";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { FileVideoIcon as FileVideo } from "@phosphor-icons/react/FileVideo";
 import { FileXlsIcon as FileXls } from "@phosphor-icons/react/FileXls";
+import type { TileColour } from "../../components/lesson-editor/partIdentity";
 
 interface LessonResourceIconProps {
   name?: string;
@@ -39,6 +40,47 @@ export function LessonResourceIcon({
       className={[colorClass, className].filter(Boolean).join(" ")}
     />
   );
+}
+
+/** A resource's icon alone, to draw on a tile (the Edit lesson page). */
+export function lessonResourceGlyph(
+  name?: string,
+  type?: string,
+  mimeType?: string,
+): Icon {
+  return getResourceIconMeta(name, type, mimeType).Icon;
+}
+
+/**
+ * A resource's tile colour by its kind (the plan's ruling 8): documents
+ * sky, archives amber, code and data green, images violet, audio and video
+ * indigo, anything else slate. Red is never a file's colour.
+ */
+export function lessonResourceTileColour(
+  name?: string,
+  type?: string,
+  mimeType?: string,
+): TileColour {
+  const normalizedType = normalizeType(type || getFileExtension(name));
+  const normalizedMimeType = mimeType?.toLowerCase().trim() || "";
+  if (
+    normalizedMimeType.startsWith("image/") ||
+    IMAGE_TYPES.has(normalizedType)
+  ) {
+    return "violet";
+  }
+  if (
+    normalizedMimeType.startsWith("audio/") ||
+    normalizedMimeType.startsWith("video/") ||
+    AUDIO_TYPES.has(normalizedType) ||
+    VIDEO_TYPES.has(normalizedType)
+  ) {
+    return "indigo";
+  }
+  if (ARCHIVE_TYPES.has(normalizedType)) return "amber";
+  if (TILE_DOCUMENT_TYPES.has(normalizedType)) return "sky";
+  if (TILE_CODE_AND_DATA_TYPES.has(normalizedType)) return "green";
+  return "slate";
 }
 
 function getResourceIconMeta(
@@ -122,4 +164,23 @@ const CODE_TYPES = new Set([
   "html",
   "css",
   "xml",
+]);
+
+/** Documents, for a tile's colour. */
+const TILE_DOCUMENT_TYPES = new Set(["pdf", "doc", "docx", "rtf", "txt", "md"]);
+/** Code and data, for a tile's colour. */
+const TILE_CODE_AND_DATA_TYPES = new Set([
+  "js",
+  "jsx",
+  "ts",
+  "tsx",
+  "json",
+  "html",
+  "css",
+  "xml",
+  "py",
+  "sql",
+  "csv",
+  "xls",
+  "xlsx",
 ]);

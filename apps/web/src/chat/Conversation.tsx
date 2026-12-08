@@ -159,23 +159,43 @@ export function Conversation({
   const isAssistantRoom =
     Boolean(assistant.data?.roomId) && assistant.data?.roomId === room.id;
   const assistantCards = useAssistantCards(isAssistantRoom ? room.id : null);
-  // A new or changed message from the assistant may be a card or its
-  // update: load the cards again (one request per change).
+  // A new message from the assistant may be a new reply: load the cards
+  // again. Changes to a reply arrive live (assistant.card), not this way.
   const assistantUserId = assistant.data?.assistant?.userId ?? null;
-  const assistantVersion = useMemo(() => {
+  const assistantNewest = useMemo(() => {
     if (!isAssistantRoom || !assistantUserId) return 0;
     let newest = 0;
     for (const message of thread.data?.messages ?? []) {
       if (message.sender?.id === assistantUserId) {
-        newest = Math.max(newest, message.eventSeq);
+        newest = Math.max(newest, message.seq);
       }
     }
     return newest;
   }, [isAssistantRoom, assistantUserId, thread.data]);
   useEffect(() => {
-    if (assistantVersion === 0) return;
+    if (assistantNewest === 0) return;
     void client.invalidateQueries({ queryKey: assistantKeys.cards(room.id) });
-  }, [assistantVersion, room.id, client]);
+  }, [assistantNewest, room.id, client]);
+  // A reply's pictures show inside it; their file messages are not drawn.
+  const assistantInlineSeqs = useMemo(() => {
+    const seqs = new Set<number>();
+    for (const card of assistantCards.data?.cards ?? []) {
+      for (const block of card.blocks) {
+        if (block.type === "image") seqs.add(block.messageSeq);
+      }
+    }
+    return seqs;
+  }, [assistantCards.data]);
+  const messagesBySeq = useMemo(() => {
+    const map = new Map<number, ChatMessage>();
+    for (const message of thread.data?.messages ?? [])
+      map.set(message.seq, message);
+    return map;
+  }, [thread.data]);
+  const findMessage = useCallback(
+    (seq: number) => messagesBySeq.get(seq),
+    [messagesBySeq],
+  );
   const outgoing = useOutgoingMessages(room.id);
   const typing = useTypingNames(room.id);
   const stars = useStarredMessages(true);
@@ -394,6 +414,14 @@ export function Conversation({
     return null;
   }
 
+  const copyCode = useCallback(
+    (code: string) => {
+      void copyTextToClipboard(code).then((copied) =>
+        onToast(copied ? "Code copied" : "Couldn't copy the code"),
+      );
+    },
+    [onToast],
+  );
   const ctx: BubbleContext = {
     viewerId,
     isGroup: room.kind !== "direct",
@@ -416,8 +444,14 @@ export function Conversation({
       }),
     knownPerson,
     ...(isAssistantRoom
-      ? { assistantCards: assistantCards.bySeq, onAssistantError: onToast }
+      ? {
+          assistantCards: assistantCards.bySeq,
+          onAssistantError: onToast,
+          assistantInlineSeqs,
+          findMessage,
+        }
       : {}),
+    ...(room.notices ? { onCopyCode: copyCode } : {}),
   };
 
   const fail = (error: unknown) => onToast(getApiError(error).message);
@@ -905,7 +939,7 @@ export function Conversation({
               >
                 Clear chat
               </DropdownMenuItem>
-              {room.kind === "direct" ? (
+              {room.kind === "direct" && !room.notices ? (
                 <DropdownMenuItem
                   className="text-red-500"
                   onClick={() =>
@@ -916,7 +950,8 @@ export function Conversation({
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuGroup>
-            {room.kind === "direct" && room.peer ? (
+            {/* The notices chat (sign-in codes) can't be blocked. */}
+            {room.kind === "direct" && room.peer && !room.notices ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

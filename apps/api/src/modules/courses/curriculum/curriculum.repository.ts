@@ -174,6 +174,31 @@ export async function updateLesson(
 }
 
 /**
+ * Counts one more save of the lesson's details and returns the new count.
+ * With `expectedVersion`, the save is made only while the lesson still holds
+ * that count: null means it moved on (or the lesson is gone).
+ */
+export async function bumpDetailsVersion(
+  database: Kysely<Database>,
+  lessonId: string,
+  courseId: string,
+  expectedVersion: number | undefined,
+): Promise<number | null> {
+  const row = await database
+    .updateTable("course_lessons")
+    .set((eb) => ({ details_version: eb("details_version", "+", 1) }))
+    .where("id", "=", lessonId)
+    .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
+    .$if(expectedVersion !== undefined, (qb) =>
+      qb.where("details_version", "=", expectedVersion!),
+    )
+    .returning("details_version")
+    .executeTakeFirst();
+  return row?.details_version ?? null;
+}
+
+/**
  * Points a video lesson at `mediaId`, but only while it still holds
  * `expectedMediaId` (null: no video): a change the author made meanwhile is
  * never overwritten. Returns whether the lesson was updated.
