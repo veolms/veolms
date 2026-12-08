@@ -1,5 +1,6 @@
 import type { Route } from "./+types/live";
 import "../../styles/components/toast-notification.css";
+import "../../styles/shell/controls.css";
 import { getRouteMeta } from "../../routing/routeDescriptors";
 import { LiveClassPage } from "../../live/LiveClassPage";
 
@@ -13,7 +14,8 @@ export function meta({ location, matches, params }: Route.MetaArgs) {
 
 /**
  * The live class route. It sits outside the academy layout (no shell), so
- * it brings the toast styles that layout would otherwise load.
+ * it brings the toast and select (device picker) styles that layout would
+ * otherwise load.
  */
 export default function WorkshopLiveRoute() {
   return <LiveClassPage />;

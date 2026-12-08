@@ -38,7 +38,8 @@ export function saveDevicePreference(
 
 export interface LiveDeviceIssue {
   kind: "blocked" | "missing" | "busy" | "failed";
-  message: (device: "microphone" | "camera") => string;
+  /** `device` names what failed: "camera", "microphone", or both. */
+  message: (device: string) => string;
 }
 
 /** Turns a getUserMedia error into words a learner can act on. */

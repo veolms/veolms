@@ -23,6 +23,7 @@ import {
   loadDevicePreferences,
   saveDevicePreference,
   useMicrophoneLevel,
+  type LiveDeviceIssue,
   type LiveDeviceKind,
 } from "./liveDevices";
 import { LiveInitials, LiveTrackVideo } from "./LiveTile";
@@ -141,8 +142,8 @@ export function LiveLobby({
   const [videoTrack, setVideoTrack] = useState<LocalVideoTrack | null>(null);
   const [audioTrack, setAudioTrack] = useState<LocalAudioTrack | null>(null);
   const [issues, setIssues] = useState<{
-    microphone?: string;
-    camera?: string;
+    microphone?: LiveDeviceIssue;
+    camera?: LiveDeviceIssue;
   }>({});
   const [devices, setDevices] = useState<
     Record<LiveDeviceKind, MediaDeviceInfo[]>
@@ -197,7 +198,7 @@ export function LiveLobby({
         if (cancelled) return;
         setIssues((current) => ({
           ...current,
-          camera: describeDeviceError(error).message("camera"),
+          camera: describeDeviceError(error),
         }));
         setCamera(false);
       });
@@ -233,7 +234,7 @@ export function LiveLobby({
         if (cancelled) return;
         setIssues((current) => ({
           ...current,
-          microphone: describeDeviceError(error).message("microphone"),
+          microphone: describeDeviceError(error),
         }));
         setMicrophone(false);
       });
@@ -311,7 +312,18 @@ export function LiveLobby({
     );
   }
 
-  const issue = issues.camera ?? issues.microphone;
+  // One message for both devices: a blocked permission usually blocks both.
+  const issue =
+    issues.camera &&
+    issues.microphone &&
+    issues.camera.kind === issues.microphone.kind
+      ? issues.camera.message("camera and microphone")
+      : [
+          issues.camera?.message("camera"),
+          issues.microphone?.message("microphone"),
+        ]
+          .filter(Boolean)
+          .join(" ");
   const canPickSpeakers =
     typeof HTMLMediaElement !== "undefined" &&
     "setSinkId" in HTMLMediaElement.prototype;
@@ -323,9 +335,7 @@ export function LiveLobby({
         className={`grid w-full items-center gap-8 ${
           willWatch
             ? "max-w-lg grid-cols-1 text-center"
-            : phone
-              ? "max-w-xl grid-cols-1"
-              : "max-w-6xl grid-cols-[minmax(0,3fr)_minmax(280px,2fr)] gap-12"
+            : "max-w-xl grid-cols-1 lg:max-w-6xl lg:grid-cols-[minmax(0,3fr)_minmax(280px,2fr)] lg:gap-12"
         }`}
       >
         {willWatch ? null : (
@@ -336,21 +346,15 @@ export function LiveLobby({
               {videoTrack ? (
                 <LiveTrackVideo track={videoTrack} mirror />
               ) : (
-                <div className="flex size-full flex-col items-center justify-center gap-3 px-6 text-center">
-                  {issues.camera ? (
-                    <p className="m-0 max-w-sm text-sm text-white/85">
-                      {issues.camera}
-                    </p>
-                  ) : (
-                    <>
-                      <LiveInitials
-                        name={name}
-                        colourKey={colourKey}
-                        className="size-24 text-4xl"
-                      />
-                      <p className="m-0 text-sm text-white/75">Camera is off</p>
-                    </>
-                  )}
+                <div className="flex size-full flex-col items-center justify-center gap-3 px-6 pb-16 text-center">
+                  <LiveInitials
+                    name={name}
+                    colourKey={colourKey}
+                    className="size-24 text-4xl"
+                  />
+                  <p className="m-0 text-sm text-white/75">
+                    {issues.camera ? "Camera unavailable" : "Camera is off"}
+                  </p>
                 </div>
               )}
               <span className="absolute top-3 left-4 text-sm font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
@@ -391,7 +395,7 @@ export function LiveLobby({
               </div>
             </div>
             <div
-              className={`mt-4 grid gap-2.5 ${phone ? "grid-cols-1" : canPickSpeakers ? "grid-cols-3" : "grid-cols-2"}`}
+              className={`mt-4 grid gap-2.5 ${canPickSpeakers ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}
             >
               <div className="flex min-w-0 items-center gap-2">
                 <Microphone size={18} className="shrink-0 text-(--muted)" />
@@ -431,9 +435,7 @@ export function LiveLobby({
             </div>
           </div>
         )}
-        <div
-          className={`flex min-w-0 flex-col gap-3 ${phone || willWatch ? "items-center text-center" : "items-center text-center"}`}
-        >
+        <div className={`flex min-w-0 flex-col gap-3 items-center text-center`}>
           <h1 className="m-0 text-[28px] leading-tight font-normal">
             {heading}
           </h1>
