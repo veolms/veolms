@@ -51,8 +51,10 @@ export function IdeasHeadingIcon({
   text: string;
   fold: boolean;
 }) {
-  const HeadingIcon = ICON[text.trim().toLowerCase()];
-  if (!HeadingIcon) return null;
+  const key = text.trim().toLowerCase();
+  // Own keys only: a heading such as "constructor" must not find Object.
+  if (!Object.prototype.hasOwnProperty.call(ICON, key)) return null;
+  const HeadingIcon = ICON[key]!;
   return (
     <HeadingIcon
       aria-hidden="true"

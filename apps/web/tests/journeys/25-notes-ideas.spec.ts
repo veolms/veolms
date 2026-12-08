@@ -138,7 +138,8 @@ test("an owner writes a one-idea note and a learner reads it idea by idea", asyn
 
 // An imported note marks lines the way Notion does: ➡️ before what the code
 // did, ⚠️ before a mistake. The learner reads the same marks, without their
-// boxes, and a mistake also says it is one.
+// boxes, and a mistake also says it is one, even when its words sit in the
+// lines under it. A heading with an odd name ("constructor") is just text.
 const line = (text: string) => ({
   type: "paragraph",
   content: [{ type: "text", text }],
@@ -150,6 +151,11 @@ const mistake = (text: string) => ({
   gap: 8,
   content: [{ type: "text", text }],
   children: [],
+});
+const mistakeBelow = (text: string) => ({
+  ...mistake(""),
+  content: [],
+  children: [line(text)],
 });
 
 test("a learner reads an imported note's takeaway and mistakes with their marks", async ({
@@ -184,12 +190,22 @@ test("a learner reads an imported note's takeaway and mistakes with their marks"
           {
             type: "heading",
             level: 2,
+            id: "constructor",
+            toggle: false,
+            content: [{ type: "text", text: "constructor" }],
+          },
+          line("A class runs it when it makes an object."),
+          {
+            type: "heading",
+            level: 2,
             id: "mistakes-to-avoid",
             toggle: true,
             content: [{ type: "text", text: "Mistakes to avoid" }],
             children: [
               mistake("Node.js finds my file next to my script."),
               line("It looks in the terminal's folder."),
+              mistakeBelow("Node.js reads .env by itself."),
+              line("It needs --env-file=.env."),
             ],
           },
         ],
@@ -208,6 +224,9 @@ test("a learner reads an imported note's takeaway and mistakes with their marks"
     timeout: 60_000,
   });
   await expect(page.getByText("➡️", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "constructor", exact: true }),
+  ).toBeVisible();
 
   // The mistakes wait in their fold; opened, each is named as a mistake.
   const wrong = page.getByText(
@@ -216,8 +235,11 @@ test("a learner reads an imported note's takeaway and mistakes with their marks"
   await expect(wrong).toBeHidden();
   await page.getByRole("heading", { name: "Mistakes to avoid" }).click();
   await expect(wrong).toBeVisible();
-  await expect(page.getByText("⚠️", { exact: true })).toBeVisible();
   await expect(
     page.getByText("It looks in the terminal's folder."),
   ).toBeVisible();
+  await expect(
+    page.getByText("Mistake: Node.js reads .env by itself."),
+  ).toBeVisible();
+  await expect(page.getByText("⚠️", { exact: true })).toHaveCount(2);
 });
