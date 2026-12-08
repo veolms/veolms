@@ -62,6 +62,72 @@ test("a learner has no staff menu, and staff pages send them home or say access 
   ).toHaveCount(0);
 });
 
+test("an instructor who manages lesson videos but no platform setting sees Platform with only the media pages, to look at", async ({
+  page,
+  academy,
+}) => {
+  const instructor = await academy.createTeamMember("instructor", [
+    "lesson.video.update",
+  ]);
+  await academy.signInAs(instructor);
+
+  // A team member opens in the student view and switches to the team's
+  // from their profile menu.
+  await page.goto("/");
+  await sidebar(page)
+    .getByRole("button", { name: new RegExp(instructor.displayName, "u") })
+    .click();
+  await page.getByRole("menuitemradio", { name: "Team" }).click();
+  await expect(sidebar(page)).toHaveAccessibleName("Creator navigation");
+
+  // Platform is in their menu, and opens on the first page they may see.
+  const platformLink = sidebar(page).getByRole("link", {
+    name: "Platform",
+    exact: true,
+  });
+  await expect(platformLink).toBeVisible();
+  await platformLink.click();
+  await expect(page).toHaveURL(/\/platform(\/|$)/u);
+  await expect(
+    page.getByRole("heading", { name: "Transcoding profiles", exact: true }),
+  ).toBeVisible();
+
+  // Only the media pages are offered; the site's video settings are not.
+  await expect(page.getByRole("tab", { name: "Media workers" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Video processing" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("tab", { name: "Appearance" })).toHaveCount(0);
+
+  // They can look at a profile, never change it.
+  await expect(
+    page.getByRole("button", { name: /^More actions for / }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "View Camera" }).click();
+  await expect(
+    page.getByText("Only administrators can change transcoding profiles."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save profile" })).toHaveCount(
+    0,
+  );
+
+  await page.getByRole("tab", { name: "Media workers" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Media workers", exact: true }),
+  ).toBeVisible();
+
+  // The page they may not have sends them to one they may.
+  await page.goto("/platform/video");
+  await expect(
+    page.getByRole("heading", { name: "Video processing", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", {
+      name: /^(Transcoding profiles|Media workers)$/u,
+    }),
+  ).toBeVisible();
+});
+
 test("a visitor opening a staff page is asked to sign in, and lands on it once the administrator signs in", async ({
   page,
   academy,

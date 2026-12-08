@@ -4,7 +4,8 @@
  * was then; admins choose the site profile and staff see or change profiles
  * as their role allows; jobs whose worker vanished are given back or failed;
  * a published job is announced once and plays; re-processing keeps the old
- * video playing; a picture stays ready and gets its sizes queued. The
+ * video playing; an audio lesson plays the worker's HLS once published,
+ * only for who may open it; a picture stays ready and gets its sizes queued. The
  * worker itself is not run: its writes to the database are made here.
  */
 import "./setup/worker-dispatch-env.ts";
@@ -862,6 +863,128 @@ await test("an audio lesson queues an audio job and its file's status is left as
     await attach(course, mediaId, "audio");
     assert.equal((await jobsOf(mediaId)).length, 1);
   }
+});
+
+/** What the lesson page asks for to play an audio lesson. */
+interface AudioLessonLink {
+  url: string;
+  mimeType: string;
+  expiresAt: string;
+  hls?: {
+    manifestUrl: string;
+    segmentToken?: string;
+    segmentTokenExpiresAt?: number;
+  };
+}
+
+const audioLink = (client: FlowClient, course: FlowCourse) =>
+  client.get<AudioLessonLink>(
+    `/v1/courses/${course.id}/lessons/${course.lessons[0]!.id}/media-link`,
+  );
+
+/** An audio lesson in a course, with the worker's audio job queued. */
+async function attachedAudio(pricing: "free" | "paid" = "free") {
+  const course = await createCourse(flow, {
+    pricing,
+    lessons: [{ video: "none" }],
+  });
+  const mediaId = await mediaAsset({ type: "audio", status: "ready" });
+  const attached = await attach(course, mediaId, "audio");
+  assert.equal(attached.status, 200, JSON.stringify(attached.body));
+  const [job] = await jobsOf(mediaId);
+  assert.equal(job?.kind, "audio");
+  return { course, mediaId, job: job! };
+}
+
+await test("an audio lesson plays its file until the worker's HLS is published, then the newest HLS, with a token only for a protected folder", async () => {
+  const { course, mediaId, job } = await attachedAudio();
+  const learner = await signedUpLearner(flow, "listener");
+  assert.equal((await enrollForFree(learner.client, course)).status, 200);
+
+  // While the audio job is queued there is only the original file.
+  const waiting = await audioLink(learner.client, course);
+  assert.equal(waiting.status, 200, JSON.stringify(waiting.body));
+  const original = waiting.body.data!;
+  assert.equal(original.mimeType, "audio/mpeg");
+  assert.ok(original.url.includes(mediaId), "the address names the file");
+  assert.equal(original.hls, undefined);
+
+  // The worker publishes: the HLS master, versioned as the worker stores it.
+  const prefix = `protected/transcoded/${mediaId}`;
+  await workerPublishes(
+    mediaId,
+    job.id,
+    `${prefix}/a1/master.m3u8?v=${job.id}-1`,
+  );
+  const published = await audioLink(learner.client, course);
+  assert.equal(published.status, 200, JSON.stringify(published.body));
+  const first = published.body.data!;
+  // The original file stays the fallback, unchanged in kind.
+  assert.equal(first.mimeType, "audio/mpeg");
+  assert.ok(first.url.includes(mediaId));
+  assert.ok(first.hls, "the audio has HLS now");
+  assert.equal(
+    first.hls.manifestUrl,
+    `https://cdn.flow.test/${prefix}/a1/master.m3u8?v=${job.id}-1`,
+  );
+  // A protected folder is played with a token for it.
+  assert.ok(first.hls.segmentToken);
+  assert.ok(first.hls.segmentTokenExpiresAt! * 1000 > Date.now());
+
+  // A newer output replaces it.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const newer = crypto.randomUUID();
+  await workerPublishes(
+    mediaId,
+    job.id,
+    `${prefix}/a1/master.m3u8?v=${newer}-2`,
+  );
+  const moved = await audioLink(learner.client, course);
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.equal(
+    moved.body.data!.hls?.manifestUrl,
+    `https://cdn.flow.test/${prefix}/a1/master.m3u8?v=${newer}-2`,
+  );
+  assert.ok(moved.body.data!.hls?.segmentToken);
+
+  // A public folder needs no token.
+  const open = await attachedAudio();
+  assert.equal((await enrollForFree(learner.client, open.course)).status, 200);
+  await workerPublishes(
+    open.mediaId,
+    open.job.id,
+    `public/transcoded/${open.mediaId}/a1/master.m3u8?v=${open.job.id}-1`,
+  );
+  const publicLink = await audioLink(learner.client, open.course);
+  assert.equal(publicLink.status, 200, JSON.stringify(publicLink.body));
+  assert.equal(
+    publicLink.body.data!.hls?.manifestUrl,
+    `https://cdn.flow.test/public/transcoded/${open.mediaId}/a1/master.m3u8?v=${open.job.id}-1`,
+  );
+  assert.equal(publicLink.body.data!.hls?.segmentToken, undefined);
+  assert.equal(publicLink.body.data!.hls?.segmentTokenExpiresAt, undefined);
+});
+
+await test("someone who may not open an audio lesson is refused as before, with no HLS", async () => {
+  const { course, mediaId, job } = await attachedAudio("paid");
+  await workerPublishes(
+    mediaId,
+    job.id,
+    `protected/transcoded/${mediaId}/a1/master.m3u8?v=${job.id}-1`,
+  );
+
+  // Signed in without the course.
+  const stranger = await signedUpLearner(flow, "stranger");
+  const refused = await audioLink(stranger.client, course);
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+  assert.equal(refused.body.error?.code, "COURSE_ACCESS_DENIED");
+  assert.ok(!JSON.stringify(refused.body).includes("m3u8"));
+
+  // Not signed in.
+  const visitor = await audioLink(flow.visitor(), course);
+  assert.equal(visitor.status, 401, JSON.stringify(visitor.body));
+  assert.equal(visitor.body.error?.code, "LESSON_LOGIN_REQUIRED");
+  assert.ok(!JSON.stringify(visitor.body).includes("m3u8"));
 });
 
 await test("a picture is ready as soon as it is uploaded and its sizes are queued for the worker", async () => {

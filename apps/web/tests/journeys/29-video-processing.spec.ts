@@ -4,7 +4,7 @@
  * a worker and FFmpeg, which the browser tests do not run (they have no
  * file storage); the worker's own tests cover it.
  */
-import { expect, test } from "./support/test";
+import { expect, openLesson, test } from "./support/test";
 
 test("the administrator picks the Slides / PPT video site profile and finds it saved on reopening", async ({
   page,
@@ -109,4 +109,63 @@ test("with no media worker running, a waiting video makes the Media workers page
       "pm2 start ecosystem.config.cjs --only veolms-media-worker",
     ),
   ).toBeVisible();
+});
+
+test("a learner opens an audio lesson the media worker has finished and it plays from the worker's HLS", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    pricing: "free",
+    lessons: [{ title: "Listen first", preview: true, video: "none" }],
+  });
+  const { mediaId } = await academy.makeAudioLesson(course, 1);
+  await academy.signedInLearner("listener");
+
+  // The lesson page asks for the audio's link, and the answer carries the
+  // worker's HLS next to the original file.
+  const mediaLink = page.waitForResponse((response) =>
+    /\/lessons\/[^/]+\/media-link/u.test(new URL(response.url()).pathname),
+  );
+  await openLesson(page, course, 1);
+  const link = (await (await mediaLink).json()) as {
+    data?: { hls?: { manifestUrl: string; segmentToken?: string } };
+  };
+  expect(link.data?.hls?.manifestUrl).toContain(`/videos/${mediaId}/`);
+
+  // It plays, as a person hears it: the player's Play button, then time
+  // moving on, with no error.
+  await expect(
+    page.getByRole("region", { name: /^Lesson audio player/u }),
+  ).toBeVisible({ timeout: 60_000 });
+  const playOrPause = page.getByRole("button", { name: /^(Play|Pause)$/u });
+  await expect(playOrPause).toBeVisible();
+  if (
+    (await page.getByRole("button", { name: "Pause", exact: true }).count()) ===
+    0
+  ) {
+    await playOrPause.click();
+  }
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const media = [...document.querySelectorAll("video, audio")].find(
+            (element): element is HTMLMediaElement =>
+              element instanceof HTMLMediaElement && element.currentSrc !== "",
+          );
+          if (!media) return "no media on the page";
+          if (media.error) return `failed (error ${media.error.code})`;
+          if (media.paused) return "paused";
+          return media.currentTime > 1 ? "playing" : "starting";
+        }),
+      { timeout: 25_000 },
+    )
+    .toBe("playing");
+
+  // What it played was the worker's output, fetched with its token.
+  const files = await academy.cdnFilesRequested(mediaId);
+  expect(
+    files.some((entry) => entry.file.endsWith(".m4s") && entry.status === 200),
+  ).toBe(true);
 });
