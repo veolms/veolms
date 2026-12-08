@@ -389,3 +389,31 @@ export async function findManualGrantTargets(
   ]);
   return { user, course };
 }
+
+/** Whether a course is published and not deleted (a TA's courses). */
+export async function isPublishedCourse(
+  database: Executor,
+  courseId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("courses")
+    .select("id")
+    .where("id", "=", courseId)
+    .where("status", "=", "published")
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+/** Every published course that is not deleted. */
+export async function listPublishedCourseIds(
+  database: Executor,
+): Promise<string[]> {
+  const rows = await database
+    .selectFrom("courses")
+    .select("id")
+    .where("status", "=", "published")
+    .where("deleted_at", "is", null)
+    .execute();
+  return rows.map((row) => row.id);
+}

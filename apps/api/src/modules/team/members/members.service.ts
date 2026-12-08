@@ -9,6 +9,7 @@ import type {
 import {
   grantPlatformRole,
   revokePlatformRole,
+  TA_ROLE_ID,
   type Database,
 } from "@veolms/database";
 import type { Kysely } from "kysely";
@@ -26,6 +27,7 @@ import {
   assertCanSetTitles,
   isAdminRole,
 } from "../shared/team.rules.ts";
+import { isTaAccount } from "../../ta-accounts/index.ts";
 import * as repository from "./members.repository.ts";
 
 const USER_SEARCH_LIMIT = 10;
@@ -197,6 +199,25 @@ export function createTeamMembersService({
       const user = await repository.findActiveUser(trx, userId);
       if (!user) {
         throw new AppError(404, "USER_NOT_FOUND", "User not found.");
+      }
+
+      // A TA account keeps the TA role while it is one, and leaves the team
+      // only by being removed as a TA account (its sign-in goes with it).
+      if (await isTaAccount(trx, userId)) {
+        if (nextRoleIds.length === 0) {
+          throw new AppError(
+            409,
+            "TA_ACCOUNT_REMOVE_INSTEAD",
+            "This is a TA account. Remove it from its TA account panel.",
+          );
+        }
+        if (!nextRoleIds.includes(TA_ROLE_ID)) {
+          throw new AppError(
+            400,
+            "TA_ROLE_REQUIRED",
+            "A TA account keeps the TA role.",
+          );
+        }
       }
 
       const nextRoles = await teamRepository.findRolesByIds(trx, nextRoleIds);

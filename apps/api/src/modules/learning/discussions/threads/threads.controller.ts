@@ -6,6 +6,7 @@ import type {
   UpdateLearningThreadRequest,
 } from "@veolms/contracts";
 import type { ThreadsService } from "./threads.service.ts";
+import { createStaffAudit } from "../../../ta-accounts/index.ts";
 import { discussionActor } from "../shared/discussion.access.ts";
 
 export interface ThreadsController {
@@ -74,6 +75,7 @@ export function createThreadsController({
   database: DatabaseExecutor;
   service: ThreadsService;
 }): ThreadsController {
+  const audit = createStaffAudit(database);
   return {
     async createLessonThread(request, reply) {
       const user = request.user!;
@@ -93,6 +95,11 @@ export function createThreadsController({
         attachmentIds: body.attachmentIds,
       });
 
+      await audit.recordIfTa(user, "discussion.thread_created", {
+        type: "thread",
+        id: thread.id,
+        details: { courseId, lessonId, kind: body.kind ?? null },
+      });
       return reply.status(201).send(thread);
     },
 
@@ -153,6 +160,10 @@ export function createThreadsController({
         discussionActor(user),
         body,
       );
+      await audit.recordIfTa(user, "discussion.thread_updated", {
+        type: "thread",
+        id: threadId,
+      });
       return reply.status(200).send(thread);
     },
 
@@ -161,6 +172,10 @@ export function createThreadsController({
       const { threadId } = request.params;
 
       await service.deleteThread(database, threadId, discussionActor(user));
+      await audit.recordIfTa(user, "discussion.thread_deleted", {
+        type: "thread",
+        id: threadId,
+      });
       return reply
         .status(200)
         .send({ message: "Discussion thread deleted successfully." });

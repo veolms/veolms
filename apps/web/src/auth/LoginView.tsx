@@ -102,6 +102,8 @@ export function LoginView({
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  // Where the last code went: a TA account's goes to a chat, not by email.
+  const [codeSentToChat, setCodeSentToChat] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [primaryVerifiedIdentifier, setPrimaryVerifiedIdentifier] =
     useState<AuthIdentifier | null>(null);
@@ -202,6 +204,7 @@ export function LoginView({
     try {
       const sent = await sendOtpMutation.mutateAsync(sendPayload(identifier));
       rememberCodeSent(identifier, sent.codeExpiresInSeconds);
+      setCodeSentToChat(sent.channel === "chat");
       dispatch({ type: "OTP_SENT" });
     } catch (err: unknown) {
       // The visitor asked for a code, closed the pop-up and came back within
@@ -231,6 +234,7 @@ export function LoginView({
     try {
       const sent = await sendOtpMutation.mutateAsync(sendPayload(identifier));
       rememberCodeSent(identifier, sent.codeExpiresInSeconds);
+      setCodeSentToChat(sent.channel === "chat");
       setOtpNotice(null);
       dispatch({ type: "OTP_SENT" });
     } catch (err: unknown) {
@@ -473,6 +477,7 @@ export function LoginView({
           onSubmit={(code) => handleVerifyCode(otpStep.identifier, code)}
           resending={otpStep.status === "sendingOtp"}
           sendCount={otpStep.sendCount}
+          sentToChat={codeSentToChat}
           sentAt={codeSentAt(otpStep.identifier)}
           status={otpStep.status === "verifyingOtp" ? "verifying" : "idle"}
         />
@@ -519,6 +524,7 @@ export function LoginView({
             onResend={() => undefined}
             onSubmit={() => undefined}
             sendCount={snapshot.sendCount}
+            sentToChat={codeSentToChat}
             status="verifying"
           />
         );
