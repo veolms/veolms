@@ -10,11 +10,17 @@ export function useMyQuizzes(options?: { enabled?: boolean }) {
     staleTime: 30_000,
   });
 }
-export function useQuiz(id: string | null | undefined) {
+export function useQuiz(
+  id: string | null | undefined,
+  options?: {
+    /** False only reads a quiz the builder already loaded (no request). */
+    enabled?: boolean;
+  },
+) {
   return useQuery({
     queryKey: id ? quizKeys.detail(id) : [...quizKeys.all, "detail", null],
     queryFn: () => quizzesService.get(id!),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && (options?.enabled ?? true),
     staleTime: 30_000,
   });
 }

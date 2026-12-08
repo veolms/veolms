@@ -45,4 +45,7 @@
   --sidebar-tooltip-surface: color-mix(in srgb, var(--accent) 74%, white);
   --sidebar-tooltip-ink: color-mix(in srgb, var(--accent) 30%, #0b1020);
   --sidebar-tooltip-edge: color-mix(in srgb, var(--accent) 68%, white);
+  --button-primary: #7d5ee6;
+  --button-primary-hover: #876be8;
+  --on-button-primary: #ffffff;
 }

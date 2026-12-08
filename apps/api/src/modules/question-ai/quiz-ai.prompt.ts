@@ -19,7 +19,6 @@ Write the way a kind, experienced teacher writes for their own students:
 - The explanation is one or two friendly sentences that teach: why the right answer is right, and the usual mistake behind the wrong ones. Do not start it with "Correct!".
 - Never mention AI, the transcript or the subtitles.
 - The quiz title is short and human, e.g. "Quick check: Closures".
-- Rate each question's importance from 1 to 5: how often its idea comes up in interviews and in real engineering work. 5 is fundamental: it keeps coming back in interviews and on the job. 1 or 2 is niche: useful for its own kind of task, but rarely asked about. Multiple choice and true/false questions usually rate lower than written answers; a 5 for them is rare.
 - Give each question one category: how much this course builds on its idea. "core" (must know) when later topics build on it and every student should get it right; "important" when it is needed but less of the course builds on it; "optional" (extra practice) when it is more practice of an idea the other questions already test.
 
 If the lecture has too little to ask about (an introduction, a course overview, a thank-you video), still write what you can about its real content; if there is nothing to test at all, return an empty list of questions and say why in "summary".`;
@@ -41,14 +40,7 @@ export const QUIZ_AI_OUTPUT_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: [
-          "type",
-          "prompt",
-          "options",
-          "explanation",
-          "importance",
-          "category",
-        ],
+        required: ["type", "prompt", "options", "explanation", "category"],
         properties: {
           type: {
             type: "string",
@@ -56,11 +48,6 @@ export const QUIZ_AI_OUTPUT_SCHEMA = {
           },
           prompt: { type: "string" },
           explanation: { type: "string" },
-          importance: {
-            type: "integer",
-            description:
-              "1 to 5: how often this idea comes up in interviews and real engineering work",
-          },
           category: {
             type: "string",
             enum: ["core", "important", "optional"],

@@ -24,4 +24,12 @@
   --card-surface-raised: #e9eff6;
   --card-surface-soft: #f4f8fc;
   --card-surface-hover: #e8eff7;
+  --button-primary: #3154c8;
+  --button-primary-hover: #2d4db8;
+  --on-button-primary: #ffffff;
+  /* The dark ocean block also matches in light mode; its dark helper
+     would carry this theme's dark words. Back to the contract's. */
+  --button-helper: var(--selected);
+  --button-helper-hover: color-mix(in srgb, var(--selected) 82%, var(--accent));
+  --button-helper-icon: color-mix(in srgb, var(--accent) 60%, var(--text));
 }

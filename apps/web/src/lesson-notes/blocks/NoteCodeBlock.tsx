@@ -14,6 +14,8 @@ export function NoteCodeBlock({ block }: { block: NoteCodeBlockData }) {
         code={block.code}
         language={block.language === "plain text" ? "text" : block.language}
         wrap={block.wrap}
+        fileName={block.fileName}
+        lineNumbers={block.lineNumbers}
         className="my-0"
       />
       {block.caption.length ? (

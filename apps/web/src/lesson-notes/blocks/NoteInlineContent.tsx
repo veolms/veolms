@@ -2,9 +2,13 @@ import type { ReactNode } from "react";
 import { isAllowedNoteLink, type NoteInline } from "@veolms/contracts";
 import { isNoteBackgroundColor, noteColorClass } from "./noteColors";
 
-/** Inline code and inline LaTeX: a small code-styled chip. */
+/**
+ * Inline code and inline LaTeX: blue monospace text with a thin blue
+ * underline a little below it, and no box behind it. The editor draws the
+ * code mark with this class too, so staff see what learners see.
+ */
 export const NOTE_INLINE_CODE_CLASS =
-  "rounded-[0.3rem] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-[0.3em] py-[0.1em] font-mono text-[0.86em] text-(--note-blue)";
+  "font-mono text-[0.86em] font-medium text-(--note-blue) underline decoration-(--note-blue) decoration-1 underline-offset-[0.2em]";
 
 export const NOTE_LINK_CLASS =
   "font-medium text-(--accent-ink,var(--accent)) underline decoration-[color-mix(in_srgb,currentColor_40%,transparent)] underline-offset-[0.2em] transition-colors hover:decoration-current";

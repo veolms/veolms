@@ -9,7 +9,6 @@ import {
 } from "@veolms/contracts";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
-import { ImportanceStars } from "../ImportancePicker";
 import {
   CategoryChip,
   QUESTION_CATEGORIES,
@@ -48,14 +47,10 @@ const INCOMPLETE_LABEL = {
   too_short: "Too short",
 } as const;
 
-/** From this many stars on, an answer is one of the most important. */
-const MOST_IMPORTANT = 4;
-
 /**
  * The answers in the order worth going over: the missed ones first, then by
- * category ("core", "important", "optional", then none), then the more
- * stars before the fewer (unrated counts as none), then as the quiz asked
- * them. Each keeps its own question number, so sorting (or filtering) never
+ * category ("core", "important", "optional", then none), then as the quiz
+ * asked them. Each keeps its own question number, so sorting (or filtering) never
  * renumbers a question.
  */
 export function reviewOrder(
@@ -67,7 +62,6 @@ export function reviewOrder(
       (a, b) =>
         Number(a.answer.isCorrect) - Number(b.answer.isCorrect) ||
         categoryRank(a.answer.category) - categoryRank(b.answer.category) ||
-        (b.answer.importance ?? 0) - (a.answer.importance ?? 0) ||
         a.number - b.number,
     );
 }
@@ -113,13 +107,9 @@ export function QuizResultView({
     result.feedbackMode !== "never" && result.answers?.length
       ? result.answers
       : null;
-  const [mostImportantOnly, setMostImportantOnly] = useState(false);
   const [categoryFilter, setCategoryFilter] =
     useState<QuizQuestionCategory | null>(null);
   const reviewRows = answers ? reviewOrder(answers) : [];
-  const hasMostImportant = reviewRows.some(
-    ({ answer }) => (answer.importance ?? 0) >= MOST_IMPORTANT,
-  );
   // One chip per category this quiz has, in their review order.
   const presentCategories = QUESTION_CATEGORIES.filter((category) =>
     reviewRows.some(({ answer }) => answer.category === category),
@@ -128,13 +118,8 @@ export function QuizResultView({
     categoryFilter && presentCategories.includes(categoryFilter)
       ? categoryFilter
       : null;
-  // The star filter and the category filter narrow the list together.
   const shownRows = reviewRows.filter(
-    ({ answer }) =>
-      (!mostImportantOnly ||
-        !hasMostImportant ||
-        (answer.importance ?? 0) >= MOST_IMPORTANT) &&
-      (!activeFilter || answer.category === activeFilter),
+    ({ answer }) => !activeFilter || answer.category === activeFilter,
   );
   // The step that moves the learner forward gets the filled button: on to
   // the next lesson once passed, another attempt while one is left.
@@ -230,19 +215,9 @@ export function QuizResultView({
               <h2 className="text-base font-bold text-(--text)">
                 Answer review
               </h2>
-              {/* Each filter is only offered when there is something to
+              {/* The filter is only offered when there is something to
                   narrow the list to. */}
               <div className="flex flex-wrap items-center gap-1.5">
-                {hasMostImportant ? (
-                  <button
-                    type="button"
-                    aria-pressed={mostImportantOnly}
-                    onClick={() => setMostImportantOnly((current) => !current)}
-                    className={FILTER_CHIP}
-                  >
-                    Revisit the most important
-                  </button>
-                ) : null}
                 {presentCategories.length > 0 ? (
                   <div
                     role="group"
@@ -367,7 +342,6 @@ export function QuizResultView({
                               </>
                             )}
                           </p>
-                          <ImportanceStars value={answer.importance} />
                           <CategoryChip category={answer.category} />
                         </div>
                       </div>
@@ -415,6 +389,20 @@ export function QuizResultView({
                             label="Explanation"
                             className="text-[0.8125rem]! leading-relaxed! font-normal"
                           />
+                        </div>
+                      ) : null}
+                      {answer.pickedOptionFeedback?.length ? (
+                        <div
+                          className={`mt-2.5 border-l-2 pl-3 ${QUIZ_HAIRLINE}`}
+                        >
+                          {answer.pickedOptionFeedback.map((reason) => (
+                            <QuizFormattedText
+                              key={reason.optionId}
+                              text={reason.text}
+                              label="Why"
+                              className="text-[0.8125rem]! leading-relaxed! font-normal"
+                            />
+                          ))}
                         </div>
                       ) : null}
                     </div>

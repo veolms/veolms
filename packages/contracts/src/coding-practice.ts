@@ -241,6 +241,10 @@ export const courseCodingExerciseSchema = z.strictObject({
       assignmentId: uuid,
       lessonId: uuid,
       lessonTitle: z.string(),
+      /** Lives only in the lesson's notes, not in learners' lab lists. */
+      noteOnly: z.boolean(),
+      /** A draft or published note of that lesson has a lab block for it. */
+      linkedFromNote: z.boolean(),
     }),
   ),
   updatedAt: z.string(),
@@ -258,8 +262,14 @@ export const codingAssignmentSchema = z.strictObject({
   courseId: uuid,
   lessonId: uuid.nullable(),
   required: z.boolean(),
+  noteOnly: z.boolean(),
   solutionPolicy: codingSolutionPolicySchema,
   solutionAfterFailedSubmits: z.number().int().min(1).max(50),
+});
+
+/** Moves a lab between the lesson's lab list and its notes only. */
+export const updateCodingAssignmentPlacementRequestSchema = z.strictObject({
+  noteOnly: z.boolean(),
 });
 
 /** An exercise as its author edits it. */
@@ -298,6 +308,8 @@ export const createCodingExerciseRequestSchema = z.strictObject({
   language: codingLanguageSchema.optional(),
   difficulty: codingDifficultySchema.optional(),
   estimatedMinutes: z.number().int().min(1).max(240).optional(),
+  /** A lab that lives only in the lesson's notes (never required). */
+  noteOnly: z.boolean().optional(),
 });
 
 export const updateCodingExerciseRequestSchema = z.strictObject({
@@ -661,6 +673,9 @@ export type LecturePracticeResponse = z.infer<
 >;
 export type CodingExercise = z.infer<typeof codingExerciseSchema>;
 export type CodingAssignment = z.infer<typeof codingAssignmentSchema>;
+export type UpdateCodingAssignmentPlacementRequest = z.infer<
+  typeof updateCodingAssignmentPlacementRequestSchema
+>;
 export type CreateCodingExerciseRequest = z.infer<
   typeof createCodingExerciseRequestSchema
 >;

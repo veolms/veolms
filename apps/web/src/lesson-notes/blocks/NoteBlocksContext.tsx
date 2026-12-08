@@ -4,6 +4,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
+import type { NoteLabBlock, NoteQuizBlock } from "@veolms/contracts";
 import type { NoteHeading } from "@veolms/lesson-notes";
 
 /** What a picture stored as uploaded media is drawn with. */
@@ -32,6 +33,13 @@ export interface NoteBlocksEnvironment {
    * id. The lesson's own notes have none: their ids are their addresses.
    */
   headingIdPrefix?: string;
+  /** Draws a quiz or lab block; the learner's reader fetches what they show. */
+  renderLinkBlock?: (block: NoteQuizBlock | NoteLabBlock) => ReactNode;
+  /**
+   * Set only when the note's top level holds an idea (the ideas look): each
+   * idea's number from 1 by id, and how many there are.
+   */
+  ideas?: { byId: Map<string, number>; total: number };
 }
 
 function MissingMediaImage({ alt, className }: NoteMediaImageProps) {

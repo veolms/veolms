@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>K: states and motion</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          .cap {
+            font-size: 13px;
+            color: #93a5c0;
+            margin: 6px 0 0;
+            line-height: 1.45;
+          }
+          .fld {
+            box-sizing: border-box;
+            min-height: 38px;
+            border-radius: 10px;
+            background: #161b22;
+            border: 1px solid #2d3644;
+            color: #eef2f8;
+            font:
+              500 14px Manrope,
+              sans-serif;
+            padding: 0 12px;
+            display: flex;
+            align-items: center;
+          }
+          .btn {
+            box-sizing: border-box;
+            height: 36px;
+            border-radius: 10px;
+            padding: 0 14px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            white-space: nowrap;
+            font:
+              600 14px Manrope,
+              sans-serif;
+          }
+          .h {
+            font-size: 15px;
+            font-weight: 700;
+            margin: 0 0 12px;
+          }
+          .cell {
+            background: #232a35;
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 14px;
+            padding: 18px;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1440px;
+          height: 1000px;
+          box-sizing: border-box;
+          background: #1a1f27;
+          color: #eef2f8;
+          font-family: Manrope, sans-serif;
+          padding: 56px 64px;
+          display: flex;
+          flex-direction: column;
+          gap: 28px;
+        "
+      >
+        <div
+          style="
+            max-width: 1000px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          "
+        >
+          <h1 style="margin: 0; font-size: 34px; font-weight: 800">
+            K. Reference sheet: states, motion, contrast
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 16px;
+              line-height: 1.55;
+              color: #cdd8ea;
+            "
+          >
+            This is not a screen. It is the rule sheet the builder follows, so
+            every field and button behaves the same way. Each part has the same
+            five states. Spacing uses steps of 4px (mostly 8, 12, 16, 24).
+            Labels are 13px, text 14px, titles 15 to 18px.
+          </p>
+        </div>
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 20px;
+          "
+        >
+          <div class="cell">
+            <p class="h">Rest</p>
+            <div class="fld">Welcome quiz</div>
+            <div style="margin-top: 10px">
+              <button
+                class="btn"
+                style="
+                  background: #1b212a;
+                  color: #eef2f8;
+                  border: 1px solid #2d3644;
+                "
+              >
+                Save draft
+              </button>
+            </div>
+          </div>
+          <div class="cell">
+            <p class="h">Hover</p>
+            <div class="fld" style="border-color: #3b4759">Welcome quiz</div>
+            <div style="margin-top: 10px">
+              <button
+                class="btn"
+                style="
+                  background: #212833;
+                  color: #eef2f8;
+                  border: 1px solid #3b4759;
+                "
+              >
+                Save draft
+              </button>
+            </div>
+            <p class="cap">Border one step lighter</p>
+          </div>
+          <div class="cell">
+            <p class="h">Keyboard focus</p>
+            <div
+              class="fld"
+              style="
+                border-color: #7193ff;
+                box-shadow:
+                  0 0 0 1px #7193ff,
+                  0 0 0 4px rgba(113, 147, 255, 0.22);
+              "
+            >
+              Welcome quiz
+            </div>
+            <div style="margin-top: 10px">
+              <button
+                class="btn"
+                style="
+                  background: #1b212a;
+                  color: #eef2f8;
+                  border: 1px solid #2d3644;
+                  outline: 2px solid #9db4ff;
+                  outline-offset: 2px;
+                "
+              >
+                Save draft
+              </button>
+            </div>
+            <p class="cap">Always visible</p>
+          </div>
+          <div class="cell">
+            <p class="h">Disabled</p>
+            <div
+              class="fld"
+              style="color: #5d6b80; border-color: #262e3a; background: #181d24"
+            >
+              Welcome quiz
+            </div>
+            <div style="margin-top: 10px">
+              <button
+                class="btn"
+                disabled
+                style="
+                  background: #1b212a;
+                  color: #5d6b80;
+                  border: 1px solid #262e3a;
+                "
+              >
+                Save draft
+              </button>
+            </div>
+            <p class="cap">Says why on hover</p>
+          </div>
+          <div class="cell">
+            <p class="h">Error</p>
+            <div
+              class="fld"
+              style="
+                border-color: #e5675f;
+                box-shadow: 0 0 0 3px rgba(229, 103, 95, 0.18);
+              "
+            >
+              <span style="color: #93a5c0">Quiz title</span>
+            </div>
+            <p
+              style="
+                margin: 6px 0 0;
+                font-size: 13px;
+                color: #f08a83;
+                display: flex;
+                gap: 6px;
+                align-items: center;
+              "
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 8v5M12 16h.01" /></svg
+              >Give the quiz a title.
+            </p>
+            <p class="cap">Under the field, with an icon, not colour alone</p>
+          </div>
+        </div>
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 20px;
+          "
+        >
+          <div class="cell">
+            <p class="h">Motion</p>
+            <table
+              style="width: 100%; border-collapse: collapse; font-size: 14px"
+            >
+              <thead>
+                <tr style="color: #93a5c0; text-align: left">
+                  <th style="padding: 6px 0; font-weight: 600">What</th>
+                  <th style="font-weight: 600">Opens</th>
+                  <th style="font-weight: 600">Closes</th>
+                </tr>
+              </thead>
+              <tbody style="color: #cdd8ea">
+                <tr style="border-top: 1px solid rgba(255, 255, 255, 0.07)">
+                  <td style="padding: 8px 0">Dropdown, date picker</td>
+                  <td>fade + rise 4px, 0.12 s</td>
+                  <td>fade, 0.08 s</td>
+                </tr>
+                <tr style="border-top: 1px solid rgba(255, 255, 255, 0.07)">
+                  <td style="padding: 8px 0">Additional settings</td>
+                  <td>slide down, 0.2 s</td>
+                  <td>0.15 s</td>
+                </tr>
+                <tr style="border-top: 1px solid rgba(255, 255, 255, 0.07)">
+                  <td style="padding: 8px 0">Pop-up window</td>
+                  <td>fade + scale 0.97 to 1, 0.18 s</td>
+                  <td>0.12 s</td>
+                </tr>
+                <tr style="border-top: 1px solid rgba(255, 255, 255, 0.07)">
+                  <td style="padding: 8px 0">Edit quiz panel</td>
+                  <td>slide from right, 0.25 s</td>
+                  <td>0.2 s</td>
+                </tr>
+                <tr style="border-top: 1px solid rgba(255, 255, 255, 0.07)">
+                  <td style="padding: 8px 0">Switch</td>
+                  <td colspan="2">knob slides 0.15 s</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="cap">
+              Only position and fade move, so nothing jumps. With "reduce
+              motion" on: no sliding or scaling, just a quick fade.
+            </p>
+          </div>
+          <div class="cell">
+            <p class="h">Contrast on the dark page (minimum 4.5 to 1)</p>
+            <div
+              style="
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 10px;
+                font-size: 14px;
+              "
+            >
+              <div
+                style="
+                  background: #161b22;
+                  border-radius: 8px;
+                  padding: 10px;
+                  color: #eef2f8;
+                "
+              >
+                Field text: 15.4 to 1
+              </div>
+              <div
+                style="
+                  background: #161b22;
+                  border-radius: 8px;
+                  padding: 10px;
+                  color: #93a5c0;
+                "
+              >
+                Hint text: 6.9 to 1
+              </div>
+              <div
+                style="
+                  background: #232a35;
+                  border-radius: 8px;
+                  padding: 10px;
+                  color: #cdd8ea;
+                "
+              >
+                Card text: 10 to 1
+              </div>
+              <div
+                style="
+                  background: #7193ff;
+                  border-radius: 8px;
+                  padding: 10px;
+                  color: #0f1420;
+                  font-weight: 600;
+                "
+              >
+                Blue button: 6.4 to 1
+              </div>
+              <div
+                style="
+                  background: #232a35;
+                  border-radius: 8px;
+                  padding: 10px;
+                  color: #f08a83;
+                "
+              >
+                Red text: 6 to 1
+              </div>
+              <div
+                style="
+                  background: #1b212a;
+                  border-radius: 8px;
+                  padding: 10px;
+                  color: #5d6b80;
+                "
+              >
+                Disabled: 3 to 1 (allowed)
+              </div>
+            </div>
+            <p class="cap">
+              Disabled parts are allowed to be dimmer; everything you can use
+              passes.
+            </p>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":1000}}'
+    >
+      class Component extends DCLogic {
+      renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

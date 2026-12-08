@@ -9,7 +9,8 @@ export interface StoredLessonEditorDraft extends LessonEditorDraft {
   savedAt: number;
 }
 
-function getLessonEditorDraftStorageKey(
+/** The card's key; the Edit lesson page keeps its own under this plus ":page". */
+export function getLessonEditorDraftStorageKey(
   courseId: string | null,
   lessonId: string,
 ): string {

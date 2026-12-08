@@ -32,7 +32,17 @@
   --on-accent: #ffffff;
   --on-accent-glyph: #ffffff;
   --success: #4ade80;
-  --danger: #fb7185;
+  --danger: #e5675f;
+  /* The shared Button's main and helper actions. A theme whose accent has
+     a hue sets its own main button (a deeper shade of the accent with
+     white words; `pnpm --filter @veolms/web check:button-contrast` checks
+     4.5:1); one that does not keeps its accent pair. */
+  --button-primary: var(--accent);
+  --button-primary-hover: var(--accent-hover);
+  --on-button-primary: var(--on-accent);
+  --button-helper: var(--selected);
+  --button-helper-hover: color-mix(in srgb, var(--selected) 82%, var(--accent));
+  --button-helper-icon: color-mix(in srgb, var(--accent) 60%, var(--text));
   --reaction-like: var(--accent);
   --reaction-celebrate: var(--success);
   --reaction-support: color-mix(in srgb, var(--accent) 70%, #a855f7);

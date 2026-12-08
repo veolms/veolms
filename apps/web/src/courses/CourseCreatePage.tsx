@@ -467,7 +467,7 @@ export function CourseCreatePage({
     isError: isEditorError,
     error: editorError,
     refetch: refetchEditor,
-  } = useCourseEditor(currentCourseId);
+  } = useCourseEditor(currentCourseId, { refetchOnWindowFocus: true });
   // Publish asks first whether to notify the learners (PublishNotifyDialog).
   const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
   const openPublishDialog = async () => setIsPublishDialogOpen(true);
