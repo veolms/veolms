@@ -30,6 +30,10 @@
    Light (ocean): --text-secondary
    10.2:1 on a card, --muted 4.7:1 on the work. */
 
+/* The field, text-step and category tokens live in
+   styles/global/field-tokens.css, loaded with the app, because the date
+   pickers and the category look use them outside this page too. */
+
 :root {
   --part-content: #6fa6dc;
   --part-description: #9babc2;
@@ -65,16 +69,6 @@
   --tile-indigo: #8c9cf7;
   --tile-red: var(--danger);
 
-  /* The three question categories (quizzes/categoryLook.tsx): the word
-     and the lit bars. Warm orange, purple, green; the word is never the
-     only sign, the bars and the name say it too. */
-  --le-cat-core-text: #ffc56a;
-  --le-cat-core-bar: #ffa53d;
-  --le-cat-important-text: #cdb6ff;
-  --le-cat-important-bar: #ad8bff;
-  --le-cat-optional-text: #7cf0c4;
-  --le-cat-optional-bar: #34e0a1;
-
   /* The theme's own surfaces, captured here before the page sets them
      again: custom properties inherit their computed value, so these hold
      the theme's colours, not a reference to the page's. */
@@ -87,14 +81,7 @@
   --le-work: color-mix(in srgb, var(--main-surface) 86.5%, #000);
   --le-card: color-mix(in srgb, var(--surface) 89%, #000);
   --le-card-line: color-mix(in srgb, var(--text) 7%, transparent);
-  --le-field: color-mix(in srgb, var(--track) 94%, #000);
-  --le-field-panel: color-mix(in srgb, var(--canvas) 96%, #000);
   --le-strip: color-mix(in srgb, var(--surface) 84%, #000);
-  --le-field-line: color-mix(in srgb, var(--text) 13%, var(--le-field));
-  --le-field-line-hover: color-mix(in srgb, var(--text) 20%, var(--le-field));
-  --le-text-2: color-mix(in srgb, var(--text) 80%, var(--muted));
-  --le-text-3: color-mix(in srgb, var(--text) 35%, var(--muted));
-  --le-text-4: var(--muted);
 
   /* The bar on a right panel's resize grip (ResizeGrip.tsx). */
   --le-grip: color-mix(in srgb, var(--text) 32%, transparent);
@@ -105,14 +92,7 @@
   --le-work: #1a1f27;
   --le-card: #232a35;
   --le-card-line: rgba(255, 255, 255, 0.07);
-  --le-field: #1b212a;
-  --le-field-panel: #161b22;
   --le-strip: #202733;
-  --le-field-line: #2d3644;
-  --le-field-line-hover: #3b4759;
-  --le-text-2: #cdd8ea;
-  --le-text-3: #a3b3ca;
-  --le-text-4: #93a5c0;
   --le-grip: #5d6b80;
 }
 
@@ -134,13 +114,6 @@
   --tile-indigo: #5b63d3;
   --tile-red: #c2413a;
 
-  --le-cat-core-text: #8a4a00;
-  --le-cat-core-bar: #d9780a;
-  --le-cat-important-text: #5a37c4;
-  --le-cat-important-bar: #7c52e6;
-  --le-cat-optional-text: #0b6a47;
-  --le-cat-optional-bar: #14a374;
-
   --le-notice-bg: #eaf0fc;
   --le-notice-border: #b9c9ee;
   --le-notice-icon: #2f55c8;
@@ -149,15 +122,8 @@
   /* Light themes keep their own surfaces on the page. */
   --le-work: var(--main-surface);
   --le-card: var(--surface);
-  --le-field: var(--track);
-  --le-field-panel: var(--track);
   --le-strip: var(--surface-strong);
   --le-card-line: color-mix(in srgb, var(--text) 14%, transparent);
-  --le-field-line: color-mix(in srgb, var(--text) 14%, transparent);
-  --le-field-line-hover: color-mix(in srgb, var(--text) 24%, transparent);
-  --le-text-2: var(--text-secondary);
-  --le-text-3: var(--muted);
-  --le-text-4: var(--muted);
 }
 
 /* The page's depth: on its root (and the note builder's), every shared

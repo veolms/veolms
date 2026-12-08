@@ -1,7 +1,4 @@
 import type { QuizQuestionCategory } from "@veolms/contracts";
-// The category colours are tokens in this stylesheet; whoever draws a
-// category pulls it in through this file.
-import "../components/lesson-editor/lesson-editor.css";
 
 /**
  * How each question category looks: a ranked set of bars and a glow, so the

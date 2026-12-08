@@ -16,7 +16,6 @@ import { Clock } from "@phosphor-icons/react/Clock";
 import { CaretDown } from "@phosphor-icons/react/CaretDown";
 import { X } from "@phosphor-icons/react/X";
 import { useBackDismiss } from "./navigation/useBackDismiss";
-import "./components/lesson-editor/lesson-editor.css";
 
 export interface ThemedDateTimePickerProps {
   id?: string;

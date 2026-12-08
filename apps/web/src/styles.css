@@ -22,6 +22,7 @@
 @import "./styles/base/foundation.css";
 @import "./styles/themes/contracts.css";
 @import "./styles/global/scrollbars.css";
+@import "./styles/global/field-tokens.css";
 @import "./reading-mode.css";
 @import "./settings/scrollbars/scrollbarPreferences.css";
 @import "./accessibility/tabFocusVisibility.css";
