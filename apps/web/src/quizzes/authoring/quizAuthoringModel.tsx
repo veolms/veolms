@@ -5,11 +5,13 @@ import {
   type QuizQuestionType,
 } from "@veolms/contracts";
 import { CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { EyeIcon } from "@phosphor-icons/react/Eye";
+import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
 import { FileText } from "@phosphor-icons/react/FileText";
 import { ListBullets } from "@phosphor-icons/react/ListBullets";
 import { Question } from "@phosphor-icons/react/Question";
 import { useUpdateQuizQuestion } from "../../services/quizzes/quizzes.mutations";
-import { type ThemedSelectOption } from "../../ThemedSelect";
+import { type DescribedSelectOption } from "../../components/lesson-editor/DescribedSelect";
 import {
   sendableQuizOptions,
   type QuizBuilderOptionDraft,
@@ -192,13 +194,30 @@ export function stripHtml(html: string) {
   return html.replace(/<[^>]*>/g, "").trim();
 }
 
-export const FEEDBACK_MODE_OPTIONS: readonly ThemedSelectOption<
-  "after_submit" | "after_attempt" | "never"
->[] = [
-  ["after_submit", "After submission"],
-  ["after_attempt", "After each attempt"],
-  ["never", "Never show answer review"],
-];
+export type FeedbackMode = "after_submit" | "after_attempt" | "never";
+
+/** When learners see which answers were right, each with the line that explains it. */
+export const FEEDBACK_MODE_OPTIONS: readonly DescribedSelectOption<FeedbackMode>[] =
+  [
+    {
+      value: "after_submit",
+      label: "After submission",
+      description: "Answers show once the quiz is submitted",
+      icon: <EyeIcon size={14} aria-hidden="true" />,
+    },
+    {
+      value: "after_attempt",
+      label: "After each attempt",
+      description: "Answers show after every try",
+      icon: <EyeIcon size={14} aria-hidden="true" />,
+    },
+    {
+      value: "never",
+      label: "Never show answer review",
+      description: "Learners never see the right answers",
+      icon: <EyeSlashIcon size={14} aria-hidden="true" />,
+    },
+  ];
 
 /**
  * Says where a validation issue is, from its path ("/questions/1/options/0/

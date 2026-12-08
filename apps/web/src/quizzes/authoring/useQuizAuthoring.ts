@@ -42,6 +42,7 @@ import {
   useUpdateLesson,
 } from "../../services/courses";
 import { type ThemedSelectOption } from "../../ThemedSelect";
+import { type DescribedSelectOption } from "../../components/lesson-editor/DescribedSelect";
 import { selectQuizAssignment } from "../quizAssignmentSelection";
 import {
   browserDraftStorageKey,
@@ -1694,11 +1695,19 @@ export function useQuizAuthoring({
     return list;
   }, [quizzes.data, quizId]);
 
-  const versionOptions: readonly ThemedSelectOption[] = useMemo(() => {
+  const versionOptions: DescribedSelectOption<string>[] = useMemo(() => {
     return (quiz.data?.versions ?? [])
       .filter((item) => item.publishedAt)
-      .map((item) => [item.id, `Version ${item.versionNumber}`] as const);
-  }, [quiz.data?.versions]);
+      .map((item) => {
+        const isLive = item.id === assignmentVersionId;
+        return {
+          value: item.id,
+          label: `Version ${item.versionNumber}`,
+          description: isLive ? "What learners get now" : "Saved earlier",
+          tone: isLive ? "live" : "draft",
+        } as const;
+      });
+  }, [quiz.data?.versions, assignmentVersionId]);
 
   const anyError =
     create.error ||

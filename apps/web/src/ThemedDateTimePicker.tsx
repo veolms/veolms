@@ -13,8 +13,10 @@ import { CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRight } from "@phosphor-icons/react/CaretRight";
 import { Clock } from "@phosphor-icons/react/Clock";
+import { CaretDown } from "@phosphor-icons/react/CaretDown";
 import { X } from "@phosphor-icons/react/X";
 import { useBackDismiss } from "./navigation/useBackDismiss";
+import "./components/lesson-editor/lesson-editor.css";
 
 export interface ThemedDateTimePickerProps {
   id?: string;
@@ -67,17 +69,17 @@ export const joinClasses = (
   ...classes: Array<string | false | null | undefined>
 ): string => classes.filter(Boolean).join(" ");
 
-/** The closed control, as the filter rows draw a select. */
+/** The closed control, drawn as the Visibility menu's closed box. */
 export const pickerTriggerClassName = joinClasses(
-  "flex w-full items-center justify-between gap-2 text-left transition-all",
-  "h-9.5 sm:h-10 rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)]",
-  "bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] px-2.5 sm:px-3.5 text-xs sm:text-sm text-(--text)",
+  "flex w-full items-center justify-between gap-2 text-left transition-colors duration-150",
+  "min-h-9.5 rounded-[10px] border border-(--le-field-line) bg-(--le-field) py-0 pr-2 pl-3",
+  "text-[0.8125rem] font-medium text-(--text)",
   "outline-none cursor-pointer select-none",
 );
 export const pickerTriggerOpenClassName =
-  "border-(--accent) ring-2 ring-(--accent)/20";
+  "border-(--accent) outline outline-1 -outline-offset-1 outline-(--accent) shadow-[0_0_0_3px_var(--accent-shadow)]";
 export const pickerTriggerIdleClassName =
-  "hover:border-[color-mix(in_srgb,var(--text)_22%,transparent)] focus:border-(--accent) focus:ring-2 focus:ring-(--accent)/20";
+  "hover:border-(--le-field-line-hover) focus-visible:border-(--accent) focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-(--accent) focus-visible:shadow-[0_0_0_3px_var(--accent-shadow)]";
 
 /** The calendar popover. */
 export const pickerContentClassName = joinClasses(
@@ -485,8 +487,15 @@ export function ThemedDateTimePicker({
           <CalendarBlank
             size={16}
             weight="duotone"
+            aria-hidden="true"
             className="text-(--accent) shrink-0"
           />
+          <span
+            aria-hidden="true"
+            className="flex size-5.5 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--text)_5%,transparent)] text-(--le-text-4)"
+          >
+            <CaretDown size={12} weight="bold" />
+          </span>
         </div>
       </button>
 

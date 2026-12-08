@@ -1,4 +1,4 @@
-import { ThemedSelect } from "../../ThemedSelect";
+import { DescribedSelect } from "../../components/lesson-editor/DescribedSelect";
 import { ThemedDateTimePicker } from "../../ThemedDateTimePicker";
 import { inputClass, FEEDBACK_MODE_OPTIONS } from "./quizAuthoringModel";
 import { type QuizAuthoring } from "./useQuizAuthoring";
@@ -106,34 +106,32 @@ export function QuizMoreRules({
       {authoring.assignment && authoring.versionOptions.length > 0 ? (
         <div>
           <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-            Assigned published version
+            Published version
           </span>
-          <ThemedSelect
+          <DescribedSelect
             value={authoring.assignmentVersionId ?? ""}
             onValueChange={(val) => {
               authoring.setAssignmentVersionId(val);
               authoring.scheduleAutoSaveAssignment();
             }}
             options={authoring.versionOptions}
-            ariaLabel="Assigned published version"
-            triggerClassName="!h-9.5 sm:!h-10 !rounded-[9px] sm:!rounded-[10px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] !px-3 sm:!px-3.5 !text-xs sm:!text-sm !font-medium !text-(--text) focus:!border-(--accent)"
+            ariaLabel="Published version"
           />
         </div>
       ) : null}
 
       <div>
         <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-          Result feedback mode
+          Show answers
         </span>
-        <ThemedSelect
+        <DescribedSelect
           value={authoring.feedbackMode}
           onValueChange={(val) => {
-            authoring.setFeedbackMode(val as typeof authoring.feedbackMode);
+            authoring.setFeedbackMode(val);
             authoring.scheduleAutoSaveAssignment();
           }}
           options={FEEDBACK_MODE_OPTIONS}
-          ariaLabel="Result feedback mode"
-          triggerClassName="!h-9.5 sm:!h-10 !rounded-[9px] sm:!rounded-[10px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] !px-3 sm:!px-3.5 !text-xs sm:!text-sm !font-medium !text-(--text) focus:!border-(--accent)"
+          ariaLabel="Show answers"
         />
       </div>
 
@@ -154,7 +152,7 @@ export function QuizMoreRules({
               authoring.scheduleAutoSaveAssignment();
             }}
             ariaLabel="Available from"
-            placeholder="dd/mm/yyyy --:--"
+            placeholder="Any time"
           />
         </div>
         <div>
@@ -169,7 +167,7 @@ export function QuizMoreRules({
               authoring.scheduleAutoSaveAssignment();
             }}
             ariaLabel="Available until"
-            placeholder="dd/mm/yyyy --:--"
+            placeholder="No end"
           />
         </div>
       </div>

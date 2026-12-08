@@ -4,7 +4,6 @@ import { GiftIcon as Gift } from "@phosphor-icons/react/Gift";
 import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
 import { ShapesIcon as Shapes } from "@phosphor-icons/react/Shapes";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ThemedSelect } from "../../../ThemedSelect";
 import { ElevatedCard } from "../../../components/ElevatedCard";
 import { DescribedSelect } from "../../../components/lesson-editor/DescribedSelect";
 import { LESSON_EDITOR_HAIRLINE } from "../../../components/lesson-editor/partIdentity";
@@ -441,18 +440,14 @@ export function LessonContentPart({
             </div>
 
             <div className="w-36 sm:w-40">
-              <ThemedSelect
+              <DescribedSelect
+                ariaLabel="Lesson visibility"
                 value={isPublished ? "published" : "draft"}
                 onValueChange={(val) =>
                   onDraftChange({ isPublished: val === "published" })
                 }
-                options={[
-                  ["published", "Published"],
-                  ["draft", "Draft (Hidden)"],
-                ]}
+                options={PAGE_VISIBILITY_OPTIONS}
                 disabled={isSaving || !canPublish}
-                ariaLabel="Lesson visibility"
-                triggerClassName="!h-9 !w-full !rounded-[9px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !px-3 !text-[0.80rem] !text-(--text) !bg-[color-mix(in_srgb,var(--canvas)_50%,var(--surface))] font-semibold"
               />
             </div>
           </ElevatedCard>
