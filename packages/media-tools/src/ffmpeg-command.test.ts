@@ -80,12 +80,13 @@ describe("buildVideoEncodePlan", () => {
     assert.equal(byQuality["720p"], "pending");
     assert.equal(byQuality["480p"], "pending");
     assert.equal(byQuality["360p"], "pending");
+    assert.equal(byQuality["240p"], "pending");
     assert.equal(
       valueAfter(args, "-var_stream_map"),
-      "v:0,a:0,name:720p v:1,a:1,name:480p v:2,a:2,name:360p",
+      "v:0,a:0,name:720p v:1,a:1,name:480p v:2,a:2,name:360p v:3,a:3,name:240p",
     );
     const graph = valueAfter(args, "-filter_complex")!;
-    assert.match(graph, /split=3/);
+    assert.match(graph, /split=4/);
     assert.match(graph, /scale=1280:720/);
     assert.doesNotMatch(graph, /scale=1920:1080/);
   });
@@ -98,14 +99,14 @@ describe("buildVideoEncodePlan", () => {
     });
     const pending = renditions.filter((r) => r.status === "pending");
     assert.equal(pending.length, 1);
-    assert.equal(pending[0]!.quality, "360p");
+    assert.equal(pending[0]!.quality, "240p");
     assert.equal(pending[0]!.height, 180);
     assert.equal(pending[0]!.width, 320);
     assert.equal(
       renditions.filter((r) => r.status === "not_applicable").length,
-      3,
+      4,
     );
-    assert.equal(valueAfter(args, "-var_stream_map"), "v:0,a:0,name:360p");
+    assert.equal(valueAfter(args, "-var_stream_map"), "v:0,a:0,name:240p");
     assert.match(valueAfter(args, "-filter_complex")!, /scale=320:180/);
   });
 
@@ -254,7 +255,7 @@ describe("buildVideoEncodePlan", () => {
     assert.ok(!args.includes("-c:a"));
     assert.equal(
       valueAfter(args, "-var_stream_map"),
-      "v:0,name:720p v:1,name:480p v:2,name:360p",
+      "v:0,name:720p v:1,name:480p v:2,name:360p v:3,name:240p",
     );
   });
 
@@ -288,7 +289,7 @@ describe("buildVideoEncodePlan", () => {
       outputDir: "/out",
       renditions: [lowest],
     });
-    assert.equal(valueAfter(args, "-var_stream_map"), "v:0,a:0,name:360p");
+    assert.equal(valueAfter(args, "-var_stream_map"), "v:0,a:0,name:240p");
   });
 });
 

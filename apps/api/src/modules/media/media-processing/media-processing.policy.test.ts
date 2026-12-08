@@ -233,13 +233,14 @@ void test("a job plan never upscales a known source", () => {
     DEFAULT_MEDIA_PROCESSING_SETTINGS,
   );
   const plan = planVideoJob(snapshot, { width: 1280, height: 720, fps: 30 });
-  // Camera ticks 1080p, 720p, 480p, 360p.
-  assert.deepEqual(plan.qualities, ["1080p", "720p", "480p", "360p"]);
+  // Camera ticks 1080p, 720p, 480p, 360p, 240p.
+  assert.deepEqual(plan.qualities, ["1080p", "720p", "480p", "360p", "240p"]);
   assert.deepEqual(plan.renditions, [
     { quality: "1080p", status: "not_applicable" },
     { quality: "720p", status: "pending" },
     { quality: "480p", status: "pending" },
     { quality: "360p", status: "pending" },
+    { quality: "240p", status: "pending" },
   ]);
   assert.equal(plan.profileId, SITE_PROFILE_ID);
   assert.equal(plan.requiredTag, null);

@@ -505,7 +505,7 @@ export const BUILTIN_TRANSCODING_PROFILES: readonly BuiltinTranscodingProfile[] 
           ["720p", true, 2400],
           ["480p", true, 1200],
           ["360p", true, 800],
-          ["240p", false, 400],
+          ["240p", true, 400],
           ["144p", false, 150],
         ],
         (quality) => (LOW_QUALITIES.has(quality) ? 64 : 128),
