@@ -366,6 +366,7 @@ export function LessonEditWorkspace({
           pageChrome={notesChrome}
           autoFocus={openedOnNotes}
           onAutoFocused={() => setOpenedOnNotes(false)}
+          shown={active === "notes"}
           lessonTitle={saved.title}
           canManagePractice={opensPractice && managesPractice}
         />

@@ -81,6 +81,12 @@ export interface NoteBuilderPanelProps {
   canManageLabs: boolean;
   /** Where focus goes back to when the panel closes. */
   returnFocus: () => HTMLElement | null;
+  /**
+   * False while the notes are kept mounted but hidden (the Edit lesson page
+   * shows another part). On turning false the open question is saved and
+   * the panel ends as Done ends it. Default true.
+   */
+  shown?: boolean;
 }
 
 /**
@@ -104,6 +110,7 @@ export function NoteBuilderPanel({
   courseId,
   canManageLabs,
   returnFocus,
+  shown: notesShown = true,
 }: NoteBuilderPanelProps) {
   // The last target stays drawn while the panel slides away.
   const [shown, setShown] = useState(target);
@@ -116,6 +123,14 @@ export function NoteBuilderPanel({
   if (!target && drawer !== "open") setDrawer("open");
   const open = target !== null;
   const isPage = layout === "page";
+  // Another part shown on the Edit lesson page: the editing ends as Done
+  // ends it (the builder below has saved its open question first, its
+  // effect running before this one). Tucked away, it would otherwise stay
+  // mounted while the same quiz is changed in the Quiz part, and its older
+  // copy would be saved over those changes when the tab opened it again.
+  useEffect(() => {
+    if (!notesShown && open) onDone();
+  }, [notesShown, open, onDone]);
   const reduceMotion = useReducedMotion();
   // On the Edit lesson page the builder takes the page's depth colours
   // (it is drawn outside the page's root); elsewhere it keeps the site's.
@@ -283,30 +298,35 @@ export function NoteBuilderPanel({
                   courseId={courseId}
                   canManageLabs={canManageLabs}
                   inLessonEditor={inLessonEditor}
+                  active={notesShown}
                 />
               </Dialog.Popup>
             </Dialog.Portal>
           ) : null}
         </AnimatePresence>
       </Dialog.Root>
-      <AnimatePresence>
-        {open && away ? (
-          <motion.button
-            ref={tabRef}
-            type="button"
-            aria-label={`Open ${kind}`}
-            data-keeps-question-open=""
-            onClick={() => setDrawer("open")}
-            initial={{ opacity: 0, x: 12 }}
-            animate={{ opacity: 1, x: 0, transition: SLIDE }}
-            exit={{ opacity: 0, x: 12, transition: SLIDE_OUT }}
-            className="fixed top-[calc(50%-3.75rem)] right-0 z-[1100] flex h-30 w-10 cursor-pointer items-center justify-center gap-2 rounded-l-[10px] border border-r-0 border-(--le-field-line-hover) bg-(--le-card) text-xs font-bold text-(--text) shadow-[-8px_0_24px_rgba(0,0,0,0.25)] [writing-mode:vertical-rl] hover:bg-(--le-strip) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-          >
-            <CaretLeft size={14} weight="bold" aria-hidden="true" />
-            {kind}
-          </motion.button>
-        ) : null}
-      </AnimatePresence>
+      {/* Only while the notes are on screen: unmounted at once (no fade)
+          when another part is shown. */}
+      {notesShown ? (
+        <AnimatePresence>
+          {open && away ? (
+            <motion.button
+              ref={tabRef}
+              type="button"
+              aria-label={`Open ${kind}`}
+              data-keeps-question-open=""
+              onClick={() => setDrawer("open")}
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0, transition: SLIDE }}
+              exit={{ opacity: 0, x: 12, transition: SLIDE_OUT }}
+              className="fixed top-[calc(50%-3.75rem)] right-0 z-[1100] flex h-30 w-10 cursor-pointer items-center justify-center gap-2 rounded-l-[10px] border border-r-0 border-(--le-field-line-hover) bg-(--le-card) text-xs font-bold text-(--text) shadow-[-8px_0_24px_rgba(0,0,0,0.25)] [writing-mode:vertical-rl] hover:bg-(--le-strip) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+            >
+              <CaretLeft size={14} weight="bold" aria-hidden="true" />
+              {kind}
+            </motion.button>
+          ) : null}
+        </AnimatePresence>
+      ) : null}
     </MotionConfig>
   );
 }
@@ -322,12 +342,15 @@ const NoteBuilderBody = memo(function NoteBuilderBody({
   courseId,
   canManageLabs,
   inLessonEditor,
+  active,
 }: {
   target: NoteBuilderTarget;
   onDone: () => void;
   courseId: string;
   canManageLabs: boolean;
   inLessonEditor: boolean;
+  /** False once the notes are hidden: the open question is saved. */
+  active: boolean;
 }) {
   // Where the quiz draws its settings (the column on the right).
   const [quizSettings, setQuizSettings] = useState<HTMLElement | null>(null);
@@ -342,6 +365,7 @@ const NoteBuilderBody = memo(function NoteBuilderBody({
               look="part"
               initialQuizId={target.quizId}
               forNote
+              active={active}
               onQuizDeleted={onDone}
               settingsContainer={quizSettings}
               settingsOpen={false}

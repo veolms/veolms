@@ -107,6 +107,12 @@ export interface NotesEditorSessionProps {
   autoFocus?: boolean;
   /** Called once `autoFocus` has put the cursor in the note. */
   onAutoFocused?: () => void;
+  /**
+   * False while the Edit lesson page shows another part (this editor stays
+   * mounted): the "Edit quiz" or "Edit lab" panel then ends as Done ends
+   * it. Default true.
+   */
+  shown?: boolean;
 }
 
 /**
@@ -157,6 +163,7 @@ export function NotesEditorSession({
   pageChrome,
   autoFocus = false,
   onAutoFocused,
+  shown = true,
 }: NotesEditorSessionProps) {
   const onPage = layout === "page" && pageChrome !== undefined;
   const [preview, setPreview] = useState<ReturnType<typeof currentNote> | null>(
@@ -571,6 +578,7 @@ export function NotesEditorSession({
         <NoteBuilderSlot
           target={building}
           onDone={() => setBuilding(null)}
+          shown={shown}
           layout={layout}
           courseId={courseId}
           canManageLabs={canManagePractice}

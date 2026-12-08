@@ -18,6 +18,7 @@ export interface NotesEditorProps extends Pick<
   | "pageChrome"
   | "autoFocus"
   | "onAutoFocused"
+  | "shown"
 > {
   courseId: string;
   lessonId: string;
