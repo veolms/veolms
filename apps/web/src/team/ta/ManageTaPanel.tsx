@@ -1,22 +1,30 @@
 import { ArrowsClockwiseIcon as ArrowsClockwise } from "@phosphor-icons/react/ArrowsClockwise";
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-icons/react/ClockCounterClockwise";
+import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircle";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
+import { SignInIcon as SignIn } from "@phosphor-icons/react/SignIn";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
-import type { TaAccount, TaActivityEvent } from "@veolms/contracts";
+import type {
+  TaAccount,
+  TaActivityEvent,
+  TaAdminSignInResponse,
+} from "@veolms/contracts";
 import { useDeferredValue, useState, type ReactNode } from "react";
 import { filterChipClassName } from "../../components/FilterChips";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { SlideOverFrame } from "../../components/SlideOverPanel";
 import { TimeAgo } from "../../components/TimeAgo";
+import { copyTextToClipboard } from "../../lib/clipboard";
 import {
   useRemoveTaAccount,
+  useRequestTaAdminSignIn,
   useTaAccount,
   useTaActivity,
   useUpdateTaAccount,
@@ -49,13 +57,16 @@ export function ManageTaPanel({
   userId,
   onClose,
   setNotice,
+  initialTab = "account",
 }: {
   userId: string;
   onClose: () => void;
   setNotice?: (message: ToastMessage) => void;
+  /** "activity" opens straight on what the TA did. */
+  initialTab?: Tab;
 }) {
   const query = useTaAccount(userId);
-  const [tab, setTab] = useState<Tab>("account");
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [editingRoles, setEditingRoles] = useState(false);
   const account = query.data?.account;
 
@@ -338,6 +349,8 @@ function AccountTab({
         </div>
       </Section>
 
+      {canChange ? <AdminSignInSection account={account} /> : null}
+
       {canChange ? (
         <Section title="Name and picture">
           <div className={`flex flex-wrap items-center gap-3 ${card}`}>
@@ -422,6 +435,104 @@ function AccountTab({
         pendingLabel="Removing…"
       />
     </>
+  );
+}
+
+/**
+ * "Sign in as this TA": for 15 minutes the account's codes come to the
+ * admin's own chats, so an admin can see the TA's chats and discussions as
+ * the TA sees them. Not for an account holding more than the TA role.
+ */
+function AdminSignInSection({ account }: { account: TaAccount }) {
+  const request = useRequestTaAdminSignIn();
+  const [ready, setReady] = useState<TaAdminSignInResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const unavailable =
+    account.status !== "active"
+      ? "Resume the account to sign in to it."
+      : account.mainState !== "ok"
+        ? "Link a learner to sign in to it."
+        : account.hasExtraRoles
+          ? "It has more than the TA role, so only its learner can sign in to it."
+          : null;
+
+  const ask = async () => {
+    setError(null);
+    try {
+      setReady(await request.mutateAsync(account.userId));
+    } catch (cause) {
+      setError(
+        (cause as { message?: string }).message ?? "Something went wrong.",
+      );
+    }
+  };
+
+  return (
+    <Section title="Check what the TA did">
+      <div className={card}>
+        {ready ? (
+          <>
+            <p className="m-0 text-sm text-(--text)">
+              For the next {ready.minutes} minutes, this account&apos;s sign-in
+              codes come to <strong>your</strong> chats, not the learner&apos;s.
+            </p>
+            <ol className="mt-2 mb-0 list-decimal space-y-1 pl-5 text-xs text-(--muted)">
+              <li>
+                Open a private (incognito) window, so you stay signed in here.
+              </li>
+              <li>
+                Sign in there with{" "}
+                <span className="font-semibold text-(--text)">
+                  {ready.email}
+                </span>
+                .
+              </li>
+              <li>The code arrives in your chats here. Copy it there.</li>
+            </ol>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void copyTextToClipboard(ready.email)}
+                className={secondaryButtonClassName}
+              >
+                <Copy size={15} weight="bold" aria-hidden="true" />
+                Copy email
+              </button>
+              <button
+                type="button"
+                disabled={request.isPending}
+                onClick={() => void ask()}
+                className={secondaryButtonClassName}
+              >
+                <ArrowsClockwise size={15} weight="bold" aria-hidden="true" />
+                Start again
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="m-0 min-w-0 flex-1 text-xs text-(--muted)">
+              {unavailable ??
+                "Sign in to this account to see its chats and discussions as the TA sees them. The code comes to your chats, and the activity log records it."}
+            </p>
+            <button
+              type="button"
+              disabled={request.isPending || unavailable !== null}
+              onClick={() => void ask()}
+              className={secondaryButtonClassName}
+            >
+              <SignIn size={15} weight="bold" aria-hidden="true" />
+              {request.isPending ? "Asking…" : "Sign in as this TA"}
+            </button>
+          </div>
+        )}
+        {error ? (
+          <p role="alert" className="mt-2 mb-0 text-sm text-rose-500">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </Section>
   );
 }
 
@@ -547,8 +658,12 @@ function describeEvent(event: TaActivityEvent): string {
       return `Removed${by}`;
     case "ta.roles_changed":
       return `Roles changed${by}`;
+    case "sign_in.admin_requested":
+      return `Sign in as this TA asked${by}`;
     case "sign_in.code_sent":
-      return "Sign-in code sent to the learner's chats";
+      return details.toAdminUserId
+        ? `Sign-in code sent to the chats of ${event.actor?.displayName ?? "an admin"}`
+        : "Sign-in code sent to the learner's chats";
     case "sign_in.code_refused": {
       const reason = REFUSAL_WORDS[String(details.reason ?? "")];
       return reason
@@ -556,7 +671,9 @@ function describeEvent(event: TaActivityEvent): string {
         : "Sign-in code refused";
     }
     case "sign_in.succeeded":
-      return "Signed in";
+      return details.byAdminUserId
+        ? `Signed in${by} (admin check)`
+        : "Signed in";
     case "sign_in.failed":
       return "Sign-in failed";
     case "sign_in.blocked_provider":

@@ -391,6 +391,90 @@ test("the TA's activity shows its sign-ins and answers", async () => {
   }
 });
 
+function latestCode(texts: string[]): string | null {
+  const latest = [...texts]
+    .reverse()
+    .find((text) => /^\d{6} is your sign-in code for /u.test(text));
+  return latest ? /^(\d{6})/u.exec(latest)![1]! : null;
+}
+
+test("an admin signs in as the TA: the code goes to the admin's chats, never the learner's", async () => {
+  refused(
+    await main.client.post(
+      `/v1/team/ta-accounts/${ta.userId}/admin-sign-in`,
+      {},
+    ),
+    403,
+    "PERMISSION_DENIED",
+  );
+  const learnerBefore = (await noticeTexts(main.client)).length;
+  const asked = ok<{ email: string; minutes: number }>(
+    await admin.post(`/v1/team/ta-accounts/${ta.userId}/admin-sign-in`, {}),
+  );
+  assert.deepEqual(asked, { email: taEmail, minutes: 15 });
+
+  const client = flow.visitor();
+  assert.equal(
+    ok<{ channel: string }>(await askForCode(client)).channel,
+    "chat",
+  );
+  const code = latestCode(await noticeTexts(admin));
+  assert.ok(code, "the code is in the admin's own notices chat");
+  assert.equal(
+    (await noticeTexts(main.client)).length,
+    learnerBefore,
+    "nothing new in the learner's chat",
+  );
+  ok(await client.post("/v1/auth/login", { email: taEmail, code }));
+  assert.ok(await client.whoAmI(), "the admin is in as the TA");
+  assert.ok(
+    (await noticeTexts(admin)).some((text) =>
+      text.startsWith(`New sign-in to ${taEmail}`),
+    ),
+    "the admin is told of the sign-in",
+  );
+
+  const { events } = ok<{
+    events: {
+      action: string;
+      actor: { userId: string } | null;
+      details: Record<string, unknown>;
+    }[];
+  }>(await admin.get(`/v1/team/ta-accounts/${ta.userId}/activity`));
+  const requested = events.find(
+    (event) => event.action === "sign_in.admin_requested",
+  );
+  assert.ok(requested?.actor, "the request names the admin");
+  const signedIn = events.find((event) => event.action === "sign_in.succeeded");
+  assert.equal(signedIn?.details.byAdminUserId, requested.actor.userId);
+
+  // Used once: the next code goes to the learner again.
+  ok(await askForCode(flow.visitor()));
+  assert.equal(
+    (await noticeTexts(main.client)).length,
+    learnerBefore + 1,
+    "the next code is the learner's",
+  );
+});
+
+test("an account with more than the TA role can't be signed in to by an admin", async () => {
+  ok(
+    await admin.put(`/v1/team/members/${ta.userId}/roles`, {
+      roleIds: [ta.roles[0]!.id, SYSTEM_ROLES.instructor.id],
+    }),
+  );
+  refused(
+    await admin.post(`/v1/team/ta-accounts/${ta.userId}/admin-sign-in`, {}),
+    409,
+    "TA_HAS_EXTRA_ROLES",
+  );
+  ok(
+    await admin.put(`/v1/team/members/${ta.userId}/roles`, {
+      roleIds: [ta.roles[0]!.id],
+    }),
+  );
+});
+
 /** Staff two-factor on, as in production (the flow tests skip it). */
 async function withStaffTwoFactor<T>(work: () => Promise<T>): Promise<T> {
   Object.assign(config, { SKIP_ADMIN_MFA: false });
