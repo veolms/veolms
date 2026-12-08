@@ -41,7 +41,7 @@ export type LiveMenuDialog = "settings" | "layout" | "shortcuts";
 
 /** Meet's control colours on the dark call screen. */
 const tone = {
-  idle: "bg-[#333537] text-white hover:bg-[#45474a]",
+  idle: "bg-(--surface) text-(--text) shadow-[0_1px_2px_rgb(0_0_0/0.12)] ring-1 ring-(--border) ring-inset hover:bg-(--hover)",
   off: "bg-rose-500 text-white hover:bg-rose-600",
   active: "bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)",
 } as const;
@@ -60,7 +60,10 @@ export function CallButton({
   disabled = false,
   children,
   phone,
+  grouped = false,
 }: {
+  /** Inside a group that draws its own outline (mic and camera). */
+  grouped?: boolean;
   label: string;
   shortcut?: string;
   onClick: () => void;
@@ -82,14 +85,14 @@ export function CallButton({
       disabled={disabled}
       onClick={onClick}
       className={`relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${focusRing} ${
-        phone ? "size-12" : "size-10"
-      } ${off ? tone.off : active ? tone.active : tone.idle}`}
+        phone ? "size-12" : "size-11"
+      } ${off ? tone.off : active ? tone.active : grouped ? "text-(--text) hover:bg-(--hover)" : tone.idle}`}
     >
       {children}
       {warning ? (
         <span
           aria-hidden
-          className="absolute -top-1 -right-1 inline-flex size-4.5 items-center justify-center rounded-full bg-amber-400 text-[#202124] ring-2 ring-[#202124]"
+          className="absolute -top-1 -right-1 inline-flex size-4.5 items-center justify-center rounded-full bg-amber-400 text-[#202124] ring-2 ring-(--canvas)"
         >
           <Warning size={11} weight="bold" />
         </span>
@@ -124,12 +127,12 @@ function PanelButton({
       className={`relative inline-flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${focusRing} ${
         active
           ? "bg-(--accent)/18 text-(--accent)"
-          : "text-white hover:bg-white/10"
+          : "text-(--text) hover:bg-(--hover)"
       }`}
     >
       {children}
       {badge === "dot" ? (
-        <span className="absolute top-2.5 right-2.5 size-2.5 rounded-full bg-(--accent) ring-2 ring-[#202124]" />
+        <span className="absolute top-2.5 right-2.5 size-2.5 rounded-full bg-(--accent) ring-2 ring-(--canvas)" />
       ) : badge ? (
         <span className="absolute top-1 right-0.5 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-(--accent) px-1 text-[11px] font-semibold text-(--on-accent)">
           {badge > 99 ? "99+" : badge}
@@ -164,7 +167,7 @@ function DeviceControl({
   const devices = controller.devices[kind];
   const active = controller.activeDevice(kind);
   return (
-    <div className="flex items-center rounded-full bg-[#333537]">
+    <div className="flex items-center rounded-full bg-(--surface) shadow-[0_1px_2px_rgb(0_0_0/0.12)] ring-1 ring-(--border) ring-inset">
       <DropdownMenu
         onOpenChange={(open) => {
           if (open) void controller.refreshDevices();
@@ -173,9 +176,9 @@ function DeviceControl({
         <DropdownMenuTrigger
           aria-label={`${kind === "audioinput" ? "Audio" : "Video"} settings`}
           title={`${kind === "audioinput" ? "Audio" : "Video"} settings`}
-          className={`inline-flex h-10 w-7 cursor-pointer items-center justify-center rounded-l-full pl-1 text-white hover:bg-white/10 ${focusRing}`}
+          className={`inline-flex h-11 w-8 cursor-pointer items-center justify-center rounded-l-full pl-1 text-(--text) hover:bg-(--hover) ${focusRing}`}
         >
-          <CaretUp size={14} weight="bold" />
+          <CaretUp size={15} weight="bold" />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="max-w-80">
           {devices.length === 0 ? (
@@ -203,6 +206,7 @@ function DeviceControl({
       </DropdownMenu>
       <CallButton
         phone={false}
+        grouped
         label={on ? `Turn off ${label}` : `Turn on ${label}`}
         shortcut={shortcut}
         off={!on}
@@ -228,9 +232,9 @@ function ReactionButton({
       <PopoverTrigger
         aria-label="Send a reaction"
         title="Send a reaction"
-        className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${tone.idle} ${focusRing} ${phone ? "size-12" : "size-10"}`}
+        className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${tone.idle} ${focusRing} ${phone ? "size-12" : "size-11"}`}
       >
-        <Smiley size={phone ? 22 : 20} />
+        <Smiley size={22} weight="bold" />
       </PopoverTrigger>
       <PopoverContent
         side="top"
@@ -269,10 +273,10 @@ function LeaveButton({
       title="Leave call"
       onClick={onLeave}
       className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-rose-500 text-white transition-colors hover:bg-rose-600 ${focusRing} ${
-        phone ? "h-12 w-16" : "h-10 w-14"
+        phone ? "h-12 w-16" : "h-11 w-16"
       }`}
     >
-      <PhoneDisconnect size={phone ? 24 : 22} weight="fill" />
+      <PhoneDisconnect size={24} weight="fill" />
     </button>
   );
 }
@@ -345,8 +349,8 @@ export function LiveControlBar({
   const canPresent =
     onCall && isHost && (presenting || LiveRoomController.canShareScreen);
   const hand = controller.handRaised;
-  const micOn = local.isMicrophoneEnabled;
-  const camOn = local.isCameraEnabled;
+  const micOn = controller.micOn;
+  const camOn = controller.camOn;
   const issues = controller.deviceIssues;
 
   const askButton = (
@@ -429,11 +433,11 @@ export function LiveControlBar({
       <DropdownMenuTrigger
         aria-label="More options"
         title="More options"
-        className={`relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${tone.idle} ${focusRing} ${phone ? "size-12" : "size-10"}`}
+        className={`relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${tone.idle} ${focusRing} ${phone ? "size-12" : "size-11"}`}
       >
         <DotsThreeVertical size={22} weight="bold" />
         {phone && (controller.unreadChat > 0 || waiting) ? (
-          <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-(--accent) ring-2 ring-[#202124]" />
+          <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-(--accent) ring-2 ring-(--canvas)" />
         ) : null}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align={phone ? "end" : "center"}>
@@ -455,9 +459,9 @@ export function LiveControlBar({
               onClick={() => void controller.toggleMicrophone()}
             >
               {micOn ? (
-                <Microphone size={22} weight="fill" />
+                <Microphone size={22} weight="bold" />
               ) : (
-                <MicrophoneSlash size={22} weight="fill" />
+                <MicrophoneSlash size={22} weight="bold" />
               )}
             </CallButton>
             <CallButton
@@ -468,9 +472,9 @@ export function LiveControlBar({
               onClick={() => void controller.toggleCamera()}
             >
               {camOn ? (
-                <VideoCamera size={22} weight="fill" />
+                <VideoCamera size={22} weight="bold" />
               ) : (
-                <VideoCameraSlash size={22} weight="fill" />
+                <VideoCameraSlash size={22} weight="bold" />
               )}
             </CallButton>
           </>
@@ -486,9 +490,9 @@ export function LiveControlBar({
 
   return (
     <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-4 pt-2 pb-4">
-      <p className="m-0 flex min-w-0 items-center text-[15px] text-white">
+      <p className="m-0 flex min-w-0 items-center text-[15px] text-(--text)">
         <span className="shrink-0 font-medium">{time}</span>
-        <span aria-hidden className="mx-3 h-4 w-px shrink-0 bg-white/30" />
+        <span aria-hidden className="mx-3 h-4 w-px shrink-0 bg-(--border)" />
         <span className="truncate font-medium">{title}</span>
       </p>
       <div className="flex items-center gap-2.5">
@@ -502,8 +506,8 @@ export function LiveControlBar({
               shortcut={`${MOD_KEY} + D`}
               warning={Boolean(issues.microphone)}
               onToggle={() => void controller.toggleMicrophone()}
-              iconOn={<Microphone size={20} weight="fill" />}
-              iconOff={<MicrophoneSlash size={20} weight="fill" />}
+              iconOn={<Microphone size={22} weight="bold" />}
+              iconOff={<MicrophoneSlash size={22} weight="bold" />}
             />
             <DeviceControl
               controller={controller}
@@ -513,8 +517,8 @@ export function LiveControlBar({
               shortcut={`${MOD_KEY} + E`}
               warning={Boolean(issues.camera)}
               onToggle={() => void controller.toggleCamera()}
-              iconOn={<VideoCamera size={20} weight="fill" />}
-              iconOff={<VideoCameraSlash size={20} weight="fill" />}
+              iconOn={<VideoCamera size={22} weight="bold" />}
+              iconOff={<VideoCameraSlash size={22} weight="bold" />}
             />
           </>
         ) : null}
@@ -525,7 +529,7 @@ export function LiveControlBar({
           active={hand}
           onClick={() => void controller.setHand(!hand)}
         >
-          <HandPalm size={20} weight={hand ? "fill" : "regular"} />
+          <HandPalm size={22} weight="bold" />
         </CallButton>
         <ReactionButton controller={controller} phone={false} />
         {canPresent ? (
@@ -535,10 +539,7 @@ export function LiveControlBar({
             active={presenting}
             onClick={() => void controller.togglePresenting()}
           >
-            <MonitorArrowUp
-              size={20}
-              weight={presenting ? "fill" : "regular"}
-            />
+            <MonitorArrowUp size={22} weight="bold" />
           </CallButton>
         ) : null}
         {!onCall ? askButton : null}
@@ -554,7 +555,7 @@ export function LiveControlBar({
             badge={waiting ? "dot" : peopleCount}
             onClick={() => onPanel("people")}
           >
-            <Users size={24} />
+            <Users size={22} weight="bold" />
           </PanelButton>
         ) : null}
         <PanelButton
@@ -564,7 +565,7 @@ export function LiveControlBar({
           badge={controller.unreadChat > 0 ? "dot" : null}
           onClick={() => onPanel("chat")}
         >
-          <ChatCircleText size={24} />
+          <ChatCircleText size={22} weight="bold" />
         </PanelButton>
         {isHost ? (
           <PanelButton
@@ -572,7 +573,7 @@ export function LiveControlBar({
             active={panel === "host"}
             onClick={() => onPanel("host")}
           >
-            <ShieldCheck size={24} />
+            <ShieldCheck size={22} weight="bold" />
           </PanelButton>
         ) : null}
       </div>

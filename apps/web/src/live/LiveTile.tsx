@@ -188,7 +188,7 @@ export function LiveTile({
   const [menuOpen, setMenuOpen] = useState(false);
   return (
     <div
-      className={`group relative isolate flex size-full min-h-0 items-center justify-center overflow-hidden rounded-xl bg-[#3c4043] [container-type:size] ${
+      className={`group relative isolate flex size-full min-h-0 items-center justify-center overflow-hidden rounded-2xl bg-(--surface-strong) ring-1 ring-(--border) ring-inset [container-type:size] ${
         speaking ? "outline-3 -outline-offset-3 outline-(--accent)" : ""
       }`}
     >
@@ -203,10 +203,11 @@ export function LiveTile({
         />
       )}
 
-      {/* Name, bottom left, as Meet: plain text with a soft shadow. */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end bg-linear-to-t from-black/45 to-transparent px-3 pt-8 pb-2">
+      {/* Name, bottom left, on a dark label that reads on video and on
+          the light tiles of a light theme alike. */}
+      <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center rounded-lg bg-black/55 px-2 py-0.5 backdrop-blur-sm">
         <span
-          className={`truncate font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)] ${small ? "text-[12px]" : "text-[13px]"}`}
+          className={`truncate font-medium text-white ${small ? "text-[12px]" : "text-[13px]"}`}
         >
           {label}
           {roleLabel[info.role] && !small ? (

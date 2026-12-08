@@ -74,7 +74,7 @@ function gridColumns(count: number, phone: boolean): string {
 
 function MoreTile({ count }: { count: number }) {
   return (
-    <div className="flex size-full min-h-0 items-center justify-center rounded-xl bg-[#3c4043] text-sm font-medium text-white">
+    <div className="flex size-full min-h-0 items-center justify-center rounded-2xl bg-(--surface-strong) text-sm font-medium text-(--text) ring-1 ring-(--border) ring-inset">
       {count} more
     </div>
   );
@@ -110,7 +110,7 @@ function SharedScreen({
   return (
     <div className="flex size-full min-h-0 min-w-0 items-center justify-center [container-type:size]">
       <div
-        className="relative max-h-full max-w-full overflow-hidden rounded-xl bg-black"
+        className="relative max-h-full max-w-full overflow-hidden rounded-2xl bg-black"
         style={{
           aspectRatio: ratio,
           width: `min(100cqw, calc(100cqh * ${ratio}))`,
@@ -213,7 +213,7 @@ export function LiveStage({
     const main =
       presenting && presenter && shareTrack ? (
         isSelfPresenting ? (
-          <div className="relative size-full overflow-hidden rounded-xl bg-black">
+          <div className="relative size-full overflow-hidden rounded-2xl bg-black">
             <div className="flex size-full flex-col items-center justify-center gap-2 px-6 text-center text-white">
               <p className="m-0 text-lg font-medium">You are presenting</p>
               <p className="m-0 max-w-sm text-sm text-white/70">
@@ -303,7 +303,7 @@ export function LiveStage({
 
   if (people.length === 0) {
     return (
-      <div className="flex size-full items-center justify-center text-sm text-white/75">
+      <div className="flex size-full items-center justify-center text-sm text-(--muted)">
         No one else is on the call yet.
       </div>
     );

@@ -25,11 +25,34 @@ export type LiveMessage =
   | { t: "lower-hand"; userId: string }
   /** A quick reaction (Meet's "Send a reaction"): floats up for everyone. */
   | { t: "reaction"; userId: string; name: string; emoji: LiveReaction }
+  /** A reaction on a chat message, added (`on`) or taken back. */
+  | {
+      t: "chat-react";
+      id: string;
+      userId: string;
+      emoji: LiveReaction;
+      on: boolean;
+    }
+  /**
+   * The chat so far, sent by a host to someone who just joined, so the
+   * conversation doesn't start blank for them.
+   */
+  | { t: "chat-history"; messages: LiveChatLine[] }
   /**
    * Someone who just joined asks for the room's state; each person answers
-   * for themselves only (their raised hand, their request to join).
+   * for themselves only (their raised hand, their request to join), and a
+   * host sends the chat so far.
    */
-  | { t: "sync" };
+  | { t: "sync"; userId?: string };
+
+/** One chat message as it travels. */
+export interface LiveChatLine {
+  id: string;
+  userId: string;
+  name: string;
+  text: string;
+  at: number;
+}
 
 /** The reactions on offer, Meet's default set. */
 export const LIVE_REACTIONS = [
@@ -56,6 +79,22 @@ export function encodeLiveMessage(
   return encoder.encode(JSON.stringify(message));
 }
 
+function isChatLine(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object") return false;
+  const line = value as Record<string, unknown>;
+  const text = (key: string, max: number) =>
+    typeof line[key] === "string" &&
+    (line[key] as string).length > 0 &&
+    (line[key] as string).length <= max;
+  return (
+    text("id", 64) &&
+    text("userId", 64) &&
+    text("name", 200) &&
+    text("text", LIVE_CHAT_MAX_LENGTH) &&
+    typeof line["at"] === "number"
+  );
+}
+
 /** Parses a message from someone else; anything malformed is dropped. */
 export function decodeLiveMessage(payload: Uint8Array): LiveMessage | null {
   let value: unknown;
@@ -72,13 +111,28 @@ export function decodeLiveMessage(payload: Uint8Array): LiveMessage | null {
     (message[key] as string).length <= max;
   switch (message["t"]) {
     case "chat":
+      return isChatLine(message) ? (message as LiveMessage) : null;
+    case "chat-react":
       return text("id", 64) &&
         text("userId", 64) &&
-        text("name") &&
-        text("text", LIVE_CHAT_MAX_LENGTH) &&
-        typeof message["at"] === "number"
+        typeof message["on"] === "boolean" &&
+        (LIVE_REACTIONS as readonly unknown[]).includes(message["emoji"])
         ? (message as LiveMessage)
         : null;
+    case "chat-history": {
+      const lines = message["messages"];
+      if (!Array.isArray(lines) || lines.length > 200) return null;
+      return {
+        t: "chat-history",
+        messages: lines.filter(isChatLine).map((line) => ({
+          id: line["id"] as string,
+          userId: line["userId"] as string,
+          name: line["name"] as string,
+          text: line["text"] as string,
+          at: line["at"] as number,
+        })),
+      };
+    }
     case "hand":
       return text("userId", 64) &&
         text("name") &&
@@ -102,7 +156,10 @@ export function decodeLiveMessage(payload: Uint8Array): LiveMessage | null {
         ? (message as LiveMessage)
         : null;
     case "sync":
-      return { t: "sync" };
+      // Viewers are hidden, so the asker says who they are for the answer.
+      return text("userId", 64)
+        ? { t: "sync", userId: message["userId"] as string }
+        : { t: "sync" };
     case "ask-answer":
       return text("userId", 64) && typeof message["admitted"] === "boolean"
         ? (message as LiveMessage)

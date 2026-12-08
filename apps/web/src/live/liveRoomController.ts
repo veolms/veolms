@@ -19,6 +19,7 @@ import {
   encodeLiveMessage,
   LIVE_CHAT_MAX_LENGTH,
   LIVE_DATA_TOPIC,
+  type LiveChatLine,
   type LiveMessage,
   type LiveReaction,
 } from "./liveMessages";
@@ -44,6 +45,10 @@ export interface LiveChatMessage {
   text: string;
   at: number;
   mine: boolean;
+  /** Own messages show at once ("sending"), then "sent" or "failed". */
+  status: "sending" | "sent" | "failed";
+  /** Who reacted with what (user ids per emoji). */
+  reactions: Partial<Record<LiveReaction, string[]>>;
 }
 
 export interface LiveRequest {
@@ -91,6 +96,11 @@ export function participantInfo(participant: Participant): {
 }
 
 const CHAT_KEEP = 500;
+/** Chat lines a host sends someone who just joined. */
+const CHAT_HISTORY_SEND = 100;
+/** Bytes per history packet, under LiveKit's reliable data limit. */
+const CHAT_HISTORY_PACKET_BYTES = 12_000;
+const CHAT_CACHE_PREFIX = "veo-live-chat:";
 /** How long a reaction floats on screen (and shows on the sender's tile). */
 const REACTION_MS = 4_000;
 /** Reactions one person can send in a burst, so nobody floods the stage. */
@@ -143,6 +153,11 @@ export class LiveRoomController {
   private readonly presentingSince = new Map<string, number>();
   private readonly sentReactions: number[] = [];
   private disposed = false;
+  private chatSaveTimer: number | undefined;
+  /** A mic or camera press on its way: the button shows it at once. */
+  private readonly pendingDevice: Partial<
+    Record<"microphone" | "camera", boolean>
+  > = {};
 
   constructor(self: LiveSelf) {
     this.self = self;
@@ -185,14 +200,40 @@ export class LiveRoomController {
 
   getVersion = (): number => this.version;
 
+  private notifyTimer: number | undefined;
+
+  /**
+   * Something changed. The page hears about it at most once a frame: in a
+   * big class the room fires bursts of events (speakers, connection
+   * quality, tracks), and each used to re-render the whole call.
+   */
   private bump = (): void => {
     if (this.disposed) return;
     this.version += 1;
-    for (const listener of this.listeners) listener();
+    if (this.notifyTimer !== undefined) return;
+    this.notifyTimer = window.setTimeout(() => {
+      this.notifyTimer = undefined;
+      if (this.disposed) return;
+      for (const listener of this.listeners) listener();
+    }, 16);
   };
 
   get isHost(): boolean {
     return this.self.role !== "participant";
+  }
+
+  /** The mic as the person last set it (before the device has caught up). */
+  get micOn(): boolean {
+    return (
+      this.pendingDevice.microphone ??
+      this.room.localParticipant.isMicrophoneEnabled
+    );
+  }
+
+  get camOn(): boolean {
+    return (
+      this.pendingDevice.camera ?? this.room.localParticipant.isCameraEnabled
+    );
   }
 
   get handRaised(): boolean {
@@ -248,6 +289,7 @@ export class LiveRoomController {
     this.room.prepareConnection(url, token);
     await this.room.connect(url, token, { autoSubscribe: true });
     this.connection = "connected";
+    this.loadChat();
     // The call shows as soon as the room answers; camera and mic go out
     // together in the background (one after the other added ~1-2 s).
     if (seat === "live") void this.publishChoices(choices);
@@ -255,7 +297,7 @@ export class LiveRoomController {
     this.audioBlocked = !this.room.canPlaybackAudio;
     void this.refreshDevices();
     // Ask the room who has a hand up or is asking to join.
-    void this.send({ t: "sync" });
+    void this.send({ t: "sync", userId: this.self.userId });
     this.bump();
   }
 
@@ -315,19 +357,21 @@ export class LiveRoomController {
       "devicechange",
       this.onDeviceChange,
     );
+    if (this.chatSaveTimer !== undefined) {
+      window.clearTimeout(this.chatSaveTimer);
+      this.writeChat();
+    }
+    window.clearTimeout(this.notifyTimer);
     this.listeners.clear();
     this.disposed = true;
   }
 
   async toggleMicrophone(): Promise<void> {
-    await this.setDevice(
-      "microphone",
-      !this.room.localParticipant.isMicrophoneEnabled,
-    );
+    await this.setDevice("microphone", !this.micOn);
   }
 
   async toggleCamera(): Promise<void> {
-    await this.setDevice("camera", !this.room.localParticipant.isCameraEnabled);
+    await this.setDevice("camera", !this.camOn);
   }
 
   /**
@@ -340,6 +384,9 @@ export class LiveRoomController {
   ): Promise<void> {
     if (this.seat !== "live") return;
     const local = this.room.localParticipant;
+    // The button changes now; opening a camera can take a second.
+    this.pendingDevice[device] = on;
+    this.bump();
     try {
       if (device === "microphone") await local.setMicrophoneEnabled(on);
       else await local.setCameraEnabled(on);
@@ -350,6 +397,8 @@ export class LiveRoomController {
       this.deviceIssues[device] = issue;
       this.notice = issue.message(device);
     } finally {
+      // A later press may already be on its way: only clear our own.
+      if (this.pendingDevice[device] === on) delete this.pendingDevice[device];
       this.bump();
     }
   }
@@ -441,9 +490,184 @@ export class LiveRoomController {
       text: trimmed,
       at: Date.now(),
     };
-    const sent = await this.send(message);
-    if (sent) this.addChat({ ...message, mine: true });
+    // Shown at once; the tick follows when the room has it.
+    this.addChat({ ...message, mine: true, status: "sending", reactions: {} });
+    return await this.deliverChat(message.id);
+  }
+
+  /** Sends one of my messages again after it failed. */
+  async retryChat(id: string): Promise<boolean> {
+    this.setChatStatus(id, "sending");
+    return await this.deliverChat(id);
+  }
+
+  private async deliverChat(id: string): Promise<boolean> {
+    const message = this.chat.find((item) => item.id === id);
+    if (!message) return false;
+    const sent = await this.send(
+      {
+        t: "chat",
+        id: message.id,
+        userId: message.userId,
+        name: message.name,
+        text: message.text,
+        at: message.at,
+      },
+      undefined,
+      true,
+    );
+    this.setChatStatus(id, sent ? "sent" : "failed");
     return sent;
+  }
+
+  private setChatStatus(id: string, status: LiveChatMessage["status"]): void {
+    this.chat = this.chat.map((item) =>
+      item.id === id ? { ...item, status } : item,
+    );
+    this.saveChat();
+    this.bump();
+  }
+
+  /** Adds or takes back my reaction on a chat message. */
+  async reactToChat(id: string, emoji: LiveReaction): Promise<void> {
+    const message = this.chat.find((item) => item.id === id);
+    if (!message) return;
+    const on = !(message.reactions[emoji] ?? []).includes(this.self.userId);
+    this.applyChatReaction(id, this.self.userId, emoji, on);
+    await this.send(
+      { t: "chat-react", id, userId: this.self.userId, emoji, on },
+      undefined,
+      true,
+    );
+  }
+
+  private applyChatReaction(
+    id: string,
+    userId: string,
+    emoji: LiveReaction,
+    on: boolean,
+  ): void {
+    let changed = false;
+    this.chat = this.chat.map((item) => {
+      if (item.id !== id) return item;
+      const people = item.reactions[emoji] ?? [];
+      const has = people.includes(userId);
+      if (has === on) return item;
+      changed = true;
+      const next = on
+        ? [...people, userId]
+        : people.filter((person) => person !== userId);
+      const reactions = { ...item.reactions, [emoji]: next };
+      if (next.length === 0) delete reactions[emoji];
+      return { ...item, reactions };
+    });
+    if (!changed) return;
+    this.saveChat();
+    this.bump();
+  }
+
+  /** Merges chat lines (history, the saved copy), oldest first, no repeats. */
+  private mergeChat(lines: LiveChatLine[]): void {
+    const known = new Set(this.chat.map((item) => item.id));
+    const fresh = lines
+      .filter((line) => !known.has(line.id))
+      .map((line): LiveChatMessage => ({
+        ...line,
+        mine: line.userId === this.self.userId,
+        status: "sent",
+        reactions: {},
+      }));
+    if (fresh.length === 0) return;
+    this.chat = [...this.chat, ...fresh]
+      .sort((a, b) => a.at - b.at)
+      .slice(-CHAT_KEEP);
+    this.saveChat();
+    this.bump();
+  }
+
+  /** A host who is first by identity answers, so history comes once. */
+  private sendChatHistory(to: string): void {
+    const local = this.room.localParticipant;
+    const hosts = [
+      ...(this.isHost ? [local.identity] : []),
+      ...this.remotes
+        .filter((person) => participantInfo(person).role !== "participant")
+        .map((person) => person.identity),
+    ].sort();
+    if (hosts[0] !== local.identity) return;
+    const lines: LiveChatLine[] = this.chat
+      .filter((item) => item.status === "sent")
+      .slice(-CHAT_HISTORY_SEND)
+      .map(({ id, userId, name, text, at }) => ({
+        id,
+        userId,
+        name,
+        text,
+        at,
+      }));
+    let packet: LiveChatLine[] = [];
+    let size = 0;
+    const flush = () => {
+      if (packet.length === 0) return;
+      void this.send({ t: "chat-history", messages: packet }, [to]);
+      packet = [];
+      size = 0;
+    };
+    for (const line of lines) {
+      const bytes = new TextEncoder().encode(JSON.stringify(line)).length + 1;
+      if (size + bytes > CHAT_HISTORY_PACKET_BYTES) flush();
+      packet.push(line);
+      size += bytes;
+    }
+    flush();
+  }
+
+  private chatCacheKey(): string | null {
+    return this.room.name ? `${CHAT_CACHE_PREFIX}${this.room.name}` : null;
+  }
+
+  /** Keeps the chat for this tab, so a reload or rejoin doesn't lose it. */
+  private saveChat(): void {
+    window.clearTimeout(this.chatSaveTimer);
+    this.chatSaveTimer = window.setTimeout(() => this.writeChat(), 400);
+  }
+
+  private writeChat(): void {
+    this.chatSaveTimer = undefined;
+    const key = this.chatCacheKey();
+    if (!key) return;
+    try {
+      window.sessionStorage.setItem(
+        key,
+        JSON.stringify(this.chat.filter((item) => item.status === "sent")),
+      );
+    } catch {
+      // Storage full or blocked: the chat still works, unsaved.
+    }
+  }
+
+  private loadChat(): void {
+    const key = this.chatCacheKey();
+    if (!key) return;
+    try {
+      const saved = JSON.parse(
+        window.sessionStorage.getItem(key) ?? "[]",
+      ) as LiveChatMessage[];
+      if (!Array.isArray(saved)) return;
+      const known = new Set(this.chat.map((item) => item.id));
+      const restored = saved.filter(
+        (item) =>
+          item &&
+          typeof item.id === "string" &&
+          typeof item.text === "string" &&
+          !known.has(item.id),
+      );
+      this.chat = [...restored, ...this.chat]
+        .sort((a, b) => a.at - b.at)
+        .slice(-CHAT_KEEP);
+    } catch {
+      // A damaged copy is ignored.
+    }
   }
 
   async sendReaction(emoji: LiveReaction): Promise<void> {
@@ -496,6 +720,20 @@ export class LiveRoomController {
     await this.send({ t: "ask-answer", userId, admitted });
   }
 
+  /** Host: takes a request off the list at once (Admit pressed). */
+  takeAsk(userId: string): LiveRequest | undefined {
+    const request = this.asks.get(userId);
+    this.asks.delete(userId);
+    this.bump();
+    return request;
+  }
+
+  /** Host: puts a request back (letting them in failed). */
+  restoreAsk(request: LiveRequest): void {
+    this.asks.set(request.userId, request);
+    this.bump();
+  }
+
   /** Host: lower someone's hand. */
   async lowerHand(userId: string): Promise<void> {
     this.hands.delete(userId);
@@ -526,14 +764,12 @@ export class LiveRoomController {
     };
   }
 
-  private async send(message: LiveMessage, to?: string[]): Promise<boolean> {
-    if (this.room.state !== "connected") {
-      if (message.t === "chat") {
-        this.notice = "Not sent: you're offline. Try again when you're back.";
-        this.bump();
-      }
-      return false;
-    }
+  private async send(
+    message: LiveMessage,
+    to?: string[],
+    quiet = false,
+  ): Promise<boolean> {
+    if (this.room.state !== "connected") return false;
     try {
       await this.room.localParticipant.publishData(encodeLiveMessage(message), {
         reliable: message.t !== "reaction",
@@ -542,15 +778,19 @@ export class LiveRoomController {
       });
       return true;
     } catch {
-      this.notice = "Couldn't send. Check your connection.";
-      this.bump();
+      if (!quiet) {
+        this.notice = "Couldn't send. Check your connection.";
+        this.bump();
+      }
       return false;
     }
   }
 
   private addChat(message: LiveChatMessage): void {
+    if (this.chat.some((item) => item.id === message.id)) return;
     this.chat = [...this.chat, message].slice(-CHAT_KEEP);
     if (!this.chatVisible && !message.mine) this.unreadChat += 1;
+    this.saveChat();
     this.bump();
   }
 
@@ -595,7 +835,27 @@ export class LiveRoomController {
       : false;
     switch (message.t) {
       case "chat":
-        this.addChat({ ...message, mine: false });
+        this.addChat({
+          id: message.id,
+          userId: message.userId,
+          name: message.name,
+          text: message.text,
+          at: message.at,
+          mine: false,
+          status: "sent",
+          reactions: {},
+        });
+        return;
+      case "chat-react":
+        this.applyChatReaction(
+          message.id,
+          message.userId,
+          message.emoji,
+          message.on,
+        );
+        return;
+      case "chat-history":
+        this.mergeChat(message.messages);
         return;
       case "hand":
         if (message.up && this.isHost && !this.hands.has(message.userId)) {
@@ -641,9 +901,11 @@ export class LiveRoomController {
         this.addReaction(message.userId, message.name, message.emoji);
         return;
       case "sync": {
-        // Answer only for ourselves, and only to the one who asked.
-        if (!sender) return;
-        const to = [sender.identity];
+        // Answer only for ourselves, and only to the one who asked (a
+        // hidden viewer is not in the room's list, so their id is used).
+        const asker = sender?.identity ?? message.userId;
+        if (!asker || asker === this.room.localParticipant.identity) return;
+        const to = [asker];
         const mine = this.hands.get(this.self.userId);
         if (mine) {
           void this.send(
@@ -658,6 +920,7 @@ export class LiveRoomController {
           );
         }
         if (this.myAsk === "asking") void this.send(this.askMessage(), to);
+        if (this.isHost) this.sendChatHistory(asker);
         return;
       }
     }
@@ -799,7 +1062,7 @@ export class LiveRoomController {
       .on(RoomEvent.Reconnected, () => {
         this.connection = "connected";
         // Anything sent while the line was down is asked for again.
-        void this.send({ t: "sync" });
+        void this.send({ t: "sync", userId: this.self.userId });
         this.bump();
       })
       .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {

@@ -46,6 +46,8 @@ import {
   LiveHostPanel,
   LivePanelFrame,
   LivePeoplePanel,
+  LiveSideRail,
+  useLiveStatus,
 } from "./LivePanels";
 import { LiveReactionsOverlay } from "./LiveReactionsOverlay";
 import { LiveRoomController, type LiveLeaveReason } from "./liveRoomController";
@@ -865,7 +867,10 @@ function LiveCall({
   };
   const remove = (userId: string, name: string) =>
     setDialog({ kind: "remove", userId, name });
+  // Admit leaves the waiting list at once; it comes back if the server
+  // says no.
   const admit = (userId: string, name: string) => {
+    const request = controller.takeAsk(userId);
     liveClassService
       .setSeat(workshopId, sessionId, userId, "live")
       .then(() => {
@@ -873,10 +878,11 @@ function LiveCall({
         setNotice(`${name} joined the call.`);
       })
       .catch(() => {
-        void controller.answerAsk(userId, false);
+        if (request) controller.restoreAsk(request);
         setNotice(`Couldn't let ${name} in. They may have left.`);
       });
   };
+  const status = useLiveStatus(workshopId, sessionId, controller.isHost);
   const askToJoin = async () => {
     if (controller.myAsk === "asking") {
       await controller.cancelAsk();
@@ -908,6 +914,9 @@ function LiveCall({
     panel === "people" ? (
       <LivePeoplePanel
         controller={controller}
+        watching={status.data?.viewers ?? null}
+        pinned={pinned}
+        onPin={setPinned}
         onSendToWatching={sendToWatching}
         onRemove={remove}
         onAdmit={admit}
@@ -921,12 +930,13 @@ function LiveCall({
         workshopId={workshopId}
         sessionId={sessionId}
         onEndForAll={() => setDialog({ kind: "end" })}
+        onAdmit={admit}
         setNotice={setNotice}
       />
     ) : null;
 
   return (
-    <div className="flex h-dvh flex-col bg-[#202124]">
+    <div className="flex h-dvh flex-col bg-(--canvas) text-(--text)">
       {controller.offline ? (
         <CallBanner tone="warning">
           <CloudSlash size={16} weight="bold" />
@@ -947,7 +957,7 @@ function LiveCall({
         </CallBanner>
       ) : null}
       {phone ? (
-        <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-1 text-white">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-1 text-(--text)">
           <p className="m-0 truncate text-[15px] font-medium">{title}</p>
         </div>
       ) : null}
@@ -972,22 +982,32 @@ function LiveCall({
               }
             />
           ) : (
-            <div className="flex size-full items-center justify-center text-sm text-white/75">
+            <div className="flex size-full items-center justify-center text-sm text-(--muted)">
               The class stream isn&apos;t available right now.
             </div>
           )}
           <LiveReactionsOverlay controller={controller} />
         </div>
         {panel && panelBody && variant === "desktop" ? (
-          <aside className="w-90 shrink-0 overflow-hidden rounded-2xl">
-            <LivePanelFrame panel={panel} onClose={() => setPanel(null)}>
+          <LiveSideRail onClose={() => setPanel(null)}>
+            <LivePanelFrame
+              controller={controller}
+              panel={panel}
+              onPanel={setPanel}
+              onClose={() => setPanel(null)}
+            >
               {panelBody}
             </LivePanelFrame>
-          </aside>
+          </LiveSideRail>
         ) : null}
         {panel && panelBody && variant === "tablet" ? (
-          <aside className="absolute inset-y-4 right-4 z-30 w-90 overflow-hidden rounded-2xl shadow-[0_18px_48px_rgb(0_0_0/0.45)]">
-            <LivePanelFrame panel={panel} onClose={() => setPanel(null)}>
+          <aside className="absolute inset-y-4 right-4 z-30 w-90 overflow-hidden rounded-2xl shadow-[0_18px_48px_rgb(0_0_0/0.45)] ring-1 ring-(--border)">
+            <LivePanelFrame
+              controller={controller}
+              panel={panel}
+              onPanel={setPanel}
+              onClose={() => setPanel(null)}
+            >
               {panelBody}
             </LivePanelFrame>
           </aside>
@@ -1005,7 +1025,12 @@ function LiveCall({
           <DrawerContent className="h-[85dvh] rounded-t-[22px]">
             <DrawerTitle className="sr-only">{panel ?? "Panel"}</DrawerTitle>
             {panel && panelBody ? (
-              <LivePanelFrame panel={panel} onClose={() => setPanel(null)}>
+              <LivePanelFrame
+                controller={controller}
+                panel={panel}
+                onPanel={setPanel}
+                onClose={() => setPanel(null)}
+              >
                 {panelBody}
               </LivePanelFrame>
             ) : null}
