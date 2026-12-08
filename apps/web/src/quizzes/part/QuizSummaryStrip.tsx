@@ -69,14 +69,17 @@ export function QuizSummaryStrip({
   questions: number;
   points: number;
   mustKnow: number;
-  required: boolean;
+  /** Left out when the quiz has no Required setting (a note's quiz). */
+  required?: boolean;
   needsWork: number;
 }) {
   const core = CATEGORY_LOOK.core;
   return (
     <section
       aria-label="Quiz summary"
-      className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5"
+      className={`grid grid-cols-2 gap-2.5 sm:grid-cols-3 ${
+        required === undefined ? "xl:grid-cols-4" : "xl:grid-cols-5"
+      }`}
     >
       <SummaryCard
         icon={ListChecksIcon}
@@ -97,12 +100,14 @@ export function QuizSummaryStrip({
         colour={core.text}
         edge={core.bar}
       />
-      <SummaryCard
-        icon={LockKeyIcon}
-        label="Required"
-        value={required ? "Yes" : "No"}
-        colour="var(--accent)"
-      />
+      {required === undefined ? null : (
+        <SummaryCard
+          icon={LockKeyIcon}
+          label="Required"
+          value={required ? "Yes" : "No"}
+          colour="var(--accent)"
+        />
+      )}
       <SummaryCard
         icon={needsWork > 0 ? WarningIcon : CheckCircleIcon}
         label="Needs work"

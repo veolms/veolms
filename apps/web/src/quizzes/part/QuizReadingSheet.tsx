@@ -139,6 +139,7 @@ export function QuizReadingSheet({
               data-quiz-sheet-question=""
               disabled={!canEdit}
               aria-label={title}
+              aria-describedby={`quiz-hint-${question.id}`}
               onClick={() => onEdit(question.id)}
               className="block w-full cursor-pointer rounded-xl px-4 py-3.5 text-left transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:hover:bg-transparent"
             >
@@ -157,7 +158,10 @@ export function QuizReadingSheet({
                 </span>
               </div>
 
-              <div className="mt-2 ml-8.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <div
+                id={`quiz-hint-${question.id}`}
+                className="mt-2 ml-8.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
+              >
                 {question.category ? (
                   <span
                     className="inline-flex items-center gap-1.5 font-semibold"

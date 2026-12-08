@@ -462,7 +462,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
                 questions={authoring.editableQuestions.length}
                 points={totalPoints}
                 mustKnow={mustKnow}
-                required={onLesson && authoring.required}
+                required={onLesson ? authoring.required : undefined}
                 needsWork={needsWork}
               />
             ) : null}
