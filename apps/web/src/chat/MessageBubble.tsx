@@ -491,13 +491,15 @@ export const MessageBubble = memo(function MessageBubble({
           // photo's width instead of widening the bubble (WhatsApp).
           hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
           reactions.length > 0 && "pb-3.5",
+          // Claude's reply: wide like the Claude app, but on the bubble's
+          // own background so it never sits on the chat wallpaper.
           asReply &&
-            "w-full max-w-[min(100%,46rem)] bg-transparent px-0 shadow-none max-[640px]:max-w-full",
+            "w-full max-w-[min(100%,46rem)] px-3 pt-2 pb-1.5 max-[640px]:max-w-[94%]",
         )}
         data-bubble
         ref={swipe.bubbleRef}
       >
-        {firstOfRun && !asReply ? <Tail outgoing={outgoing} /> : null}
+        {firstOfRun ? <Tail outgoing={outgoing} /> : null}
 
         {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
           <div className="mb-0.5 flex items-baseline gap-1.5 px-0.5 text-[0.8rem] font-semibold">
