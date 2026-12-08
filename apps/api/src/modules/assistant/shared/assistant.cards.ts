@@ -1,13 +1,17 @@
 import {
   CHAT_BODY_MAX_BYTES,
   CHAT_BODY_MAX_CHARS,
+  assistantEffortSchema,
   type AssistantCard,
+  type AssistantEffort,
+  type AssistantReplyBlock,
   type AssistantCardKind,
   type AssistantCardLink,
   type AssistantCardState,
   type AssistantCardStep,
 } from "@veolms/contracts";
 
+import { currentActivityOf, replyTextOf } from "./assistant.blocks.ts";
 import type { AssistantCardRow } from "./assistant.repository.ts";
 
 export const CARD_KIND_LABELS: Record<AssistantCardKind, string> = {
@@ -127,6 +131,8 @@ export function renderReplyBody(card: {
   steps: readonly AssistantCardStep[];
   links: readonly AssistantCardLink[];
   stopRequested: boolean;
+  /** What Claude is doing now (from the reply's blocks), if known. */
+  activity?: string | null;
 }): string {
   const finished = isFinishedState(card.state);
   const lines: string[] = [];
@@ -140,7 +146,7 @@ export function renderReplyBody(card: {
         ? "Queued"
         : card.state === "waiting"
           ? "Waiting for you"
-          : (active?.label ?? "Working");
+          : (card.activity ?? active?.label ?? "Working");
     lines.push(`_${now}…_`);
   }
   if (card.links.length > 0) {
@@ -164,6 +170,13 @@ export function renderReplyBody(card: {
 /** What a card's chat message says: a streamed reply, or the step list. */
 export function renderCardMessage(row: AssistantCardRow): string {
   const card = presentCard(row);
+  if (card.blocks.length > 0) {
+    return renderReplyBody({
+      ...card,
+      text: replyTextOf(card.blocks),
+      activity: currentActivityOf(card.blocks)?.slice(0, 120) ?? null,
+    });
+  }
   return card.text === null
     ? renderCardBody(card)
     : renderReplyBody({ ...card, text: card.text });
@@ -171,6 +184,11 @@ export function renderCardMessage(row: AssistantCardRow): string {
 
 export function isFinishedState(state: AssistantCardState): boolean {
   return state === "done" || state === "failed" || state === "stopped";
+}
+
+function parseEffort(value: string | null): AssistantEffort | null {
+  const parsed = assistantEffortSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export function presentCard(row: AssistantCardRow): AssistantCard {
@@ -185,6 +203,13 @@ export function presentCard(row: AssistantCardRow): AssistantCard {
     steps: row.steps,
     links: row.links,
     text: row.text,
+    blocks: Array.isArray(row.blocks)
+      ? (row.blocks as AssistantReplyBlock[])
+      : [],
+    version: row.version,
+    model: row.model,
+    effort: parseEffort(row.effort),
+    startedAt: row.started_at ? row.started_at.toISOString() : null,
     stopRequested: row.stop_requested_at !== null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),

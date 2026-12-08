@@ -245,6 +245,14 @@ export function createChatHub({
       case "opened":
         void joinReaders(event.roomId);
         return;
+      case "assistant_card":
+        if (event.json) {
+          broadcastRoom(
+            event.roomId,
+            Buffer.from(sse("assistant.card", event.json)),
+          );
+        }
+        return;
       case "group_read":
         broadcastRoom(
           event.roomId,

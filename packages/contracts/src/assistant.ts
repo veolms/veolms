@@ -26,12 +26,28 @@ export const ASSISTANT_ERROR_CODES = {
   roomNotFound: "ASSISTANT_ROOM_NOT_FOUND",
   fileTooLarge: "ASSISTANT_FILE_TOO_LARGE",
   fileType: "ASSISTANT_FILE_TYPE",
+  modelNotOffered: "ASSISTANT_MODEL_NOT_OFFERED",
 } as const;
 
 export const ASSISTANT_LIMITS = {
   titleChars: 120,
   /** A streamed reply on a card (its chat message keeps the end). */
   replyChars: 12_000,
+  /** What one reply may hold: text, plan, tool steps, pictures (blocks). */
+  replyBlocks: 300,
+  replyBlockIdChars: 64,
+  /** All the words of one reply's text blocks together. */
+  replyTextChars: 40_000,
+  thinkingChars: 8_000,
+  toolNameChars: 60,
+  toolTitleChars: 200,
+  toolDetailChars: 2_000,
+  toolOutputChars: 4_000,
+  planItems: 40,
+  planItemChars: 200,
+  /** Changes in one live update from the agent. */
+  replyOpsPerUpdate: 200,
+  profileNameChars: 40,
   steps: 20,
   stepLabelChars: 80,
   links: 10,
@@ -83,6 +99,151 @@ export const assistantCardLinkSchema = z.strictObject({
 });
 export type AssistantCardLink = z.infer<typeof assistantCardLinkSchema>;
 
+// ------------------------------------------------- model and effort choice
+
+/** The models people may pick (Claude Code aliases: always the latest). */
+export const assistantModelSchema = z.enum(["opus", "sonnet", "haiku"]);
+export type AssistantModel = z.infer<typeof assistantModelSchema>;
+export const ASSISTANT_MODELS: ReadonlyArray<{
+  id: AssistantModel;
+  label: string;
+  hint: string;
+}> = [
+  { id: "opus", label: "Opus", hint: "Most capable, for fixes and features" },
+  { id: "sonnet", label: "Sonnet", hint: "Fast and capable" },
+  { id: "haiku", label: "Haiku", hint: "Fastest, for quick questions" },
+];
+
+/** How hard Claude thinks before answering (Claude Code --effort). */
+export const assistantEffortSchema = z.enum([
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
+export type AssistantEffort = z.infer<typeof assistantEffortSchema>;
+export const ASSISTANT_EFFORTS: ReadonlyArray<{
+  id: AssistantEffort;
+  label: string;
+  hint: string;
+}> = [
+  { id: "low", label: "Low", hint: "Quickest answers" },
+  { id: "medium", label: "Medium", hint: "Balanced (default)" },
+  { id: "high", label: "High", hint: "Thinks more" },
+  { id: "xhigh", label: "Extra high", hint: "For hard problems" },
+  { id: "max", label: "Max", hint: "Slowest, most thorough" },
+];
+
+export const ASSISTANT_DEFAULT_OPTIONS = {
+  model: "opus",
+  effort: "medium",
+} as const satisfies { model: AssistantModel; effort: AssistantEffort };
+
+/** What a person chose for their next requests. */
+export const assistantOptionsSchema = z.object({
+  model: assistantModelSchema,
+  effort: assistantEffortSchema,
+});
+export type AssistantOptions = z.infer<typeof assistantOptionsSchema>;
+
+// ---------------------------------------------------------- reply blocks
+
+/**
+ * A reply as the Claude app shows it, in the order things happened: words,
+ * the plan (a checklist), each tool step (a command, a file read or edit),
+ * thinking, pictures, a question back, and notes. The agent adds and
+ * changes blocks while Claude works; finished replies never change.
+ */
+const blockId = z.string().min(1).max(ASSISTANT_LIMITS.replyBlockIdChars);
+const isoTime = z.string().max(40);
+
+export const assistantTextBlockSchema = z.strictObject({
+  id: blockId,
+  type: z.literal("text"),
+  text: z.string().max(ASSISTANT_LIMITS.replyChars),
+});
+export const assistantThinkingBlockSchema = z.strictObject({
+  id: blockId,
+  type: z.literal("thinking"),
+  text: z.string().max(ASSISTANT_LIMITS.thinkingChars),
+  startedAt: isoTime,
+  endedAt: isoTime.nullable(),
+});
+export const assistantToolStateSchema = z.enum(["running", "done", "failed"]);
+export const assistantToolBlockSchema = z.strictObject({
+  id: blockId,
+  type: z.literal("tool"),
+  /** Claude Code's tool name: Read, Bash, Edit, Grep, WebFetch… */
+  tool: z.string().min(1).max(ASSISTANT_LIMITS.toolNameChars),
+  /** One line for people ("Ran pnpm typecheck"). */
+  title: z.string().max(ASSISTANT_LIMITS.toolTitleChars),
+  /** The command or input, secrets masked. */
+  detail: z.string().max(ASSISTANT_LIMITS.toolDetailChars).nullable(),
+  /** The end of what it printed, secrets masked. */
+  output: z.string().max(ASSISTANT_LIMITS.toolOutputChars).nullable(),
+  state: assistantToolStateSchema,
+  startedAt: isoTime,
+  endedAt: isoTime.nullable(),
+});
+export const assistantPlanItemSchema = z.strictObject({
+  text: z.string().min(1).max(ASSISTANT_LIMITS.planItemChars),
+  state: z.enum(["pending", "active", "done"]),
+});
+export const assistantPlanBlockSchema = z.strictObject({
+  id: blockId,
+  type: z.literal("plan"),
+  items: z.array(assistantPlanItemSchema).max(ASSISTANT_LIMITS.planItems),
+});
+export const assistantImageBlockSchema = z.strictObject({
+  id: blockId,
+  type: z.literal("image"),
+  /** The assistant's chat message that carries the picture. */
+  messageSeq: z.number().int().min(1),
+  attachmentId: z.uuid(),
+  name: z.string().max(200),
+  width: z.number().int().min(1).nullable(),
+  height: z.number().int().min(1).nullable(),
+});
+export const assistantQuestionBlockSchema = z.strictObject({
+  id: blockId,
+  type: z.literal("question"),
+  text: z.string().min(1).max(2_000),
+});
+export const assistantNoticeBlockSchema = z.strictObject({
+  id: blockId,
+  type: z.literal("notice"),
+  tone: z.enum(["info", "warning", "error"]),
+  text: z.string().min(1).max(2_000),
+});
+export const assistantReplyBlockSchema = z.discriminatedUnion("type", [
+  assistantTextBlockSchema,
+  assistantThinkingBlockSchema,
+  assistantToolBlockSchema,
+  assistantPlanBlockSchema,
+  assistantImageBlockSchema,
+  assistantQuestionBlockSchema,
+  assistantNoticeBlockSchema,
+]);
+export type AssistantReplyBlock = z.infer<typeof assistantReplyBlockSchema>;
+export type AssistantToolBlock = z.infer<typeof assistantToolBlockSchema>;
+export type AssistantPlanBlock = z.infer<typeof assistantPlanBlockSchema>;
+export type AssistantImageBlock = z.infer<typeof assistantImageBlockSchema>;
+
+/**
+ * One change to a reply: words added to a text or thinking block, or a
+ * block added or replaced (same id).
+ */
+export const assistantReplyOpSchema = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("append"),
+    id: blockId,
+    text: z.string().min(1).max(ASSISTANT_LIMITS.replyChars),
+  }),
+  z.strictObject({ op: z.literal("put"), block: assistantReplyBlockSchema }),
+]);
+export type AssistantReplyOp = z.infer<typeof assistantReplyOpSchema>;
+
 export const assistantCardSchema = z.object({
   id: z.uuid(),
   roomId: z.uuid(),
@@ -100,12 +261,46 @@ export const assistantCardSchema = z.object({
    * as on Claude.ai. Null: an older card that shows its steps only.
    */
   text: z.string().nullable(),
+  /** The reply in blocks (newer agents); empty for older cards. */
+  blocks: z.array(assistantReplyBlockSchema),
+  /** Goes up by one with every change: live updates apply in order. */
+  version: z.number().int(),
+  /** The model that answered ("claude-opus-5-5") and the effort used. */
+  model: z.string().nullable(),
+  effort: assistantEffortSchema.nullable(),
+  /** When Claude started on it (null while queued). */
+  startedAt: z.string().nullable(),
   stopRequested: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
   finishedAt: z.string().nullable(),
 });
 export type AssistantCard = z.infer<typeof assistantCardSchema>;
+
+/**
+ * A live change to a card, pushed over the chat stream ("assistant.card"):
+ * apply it when you hold `version - 1`, else load the card again.
+ */
+export const assistantCardEventSchema = z.object({
+  roomId: z.uuid(),
+  cardId: z.uuid(),
+  version: z.number().int(),
+  /** Null: too big to send; load the card. */
+  change: z
+    .object({
+      ops: z.array(assistantReplyOpSchema),
+      state: assistantCardStateSchema.optional(),
+      links: z.array(assistantCardLinkSchema).optional(),
+      model: z.string().nullable().optional(),
+      effort: assistantEffortSchema.nullable().optional(),
+      startedAt: z.string().nullable().optional(),
+      finishedAt: z.string().nullable().optional(),
+      stopRequested: z.boolean().optional(),
+      updatedAt: z.string(),
+    })
+    .nullable(),
+});
+export type AssistantCardEvent = z.infer<typeof assistantCardEventSchema>;
 
 // ------------------------------------------------------------ people routes
 
@@ -121,6 +316,12 @@ export const assistantInfoResponseSchema = z.object({
     .nullable(),
   /** Whether the signed-in person may change the assistant's profile image. */
   canEditAvatar: z.boolean().optional(),
+  /** Whether the signed-in person may rename the assistant. */
+  canEditProfile: z.boolean().optional(),
+  /** The model and effort the person's next requests use. */
+  options: assistantOptionsSchema.optional(),
+  /** The models this server offers (ids from ASSISTANT_MODELS). */
+  models: z.array(assistantModelSchema).optional(),
   /** The person's chat with the assistant, once opened. */
   roomId: z.uuid().nullable(),
   /** The agent checked in within the last 2 minutes. */
@@ -136,6 +337,31 @@ export const assistantAvatarResponseSchema = z.object({
 });
 export type AssistantAvatarResponse = z.infer<
   typeof assistantAvatarResponseSchema
+>;
+
+export const assistantOptionsRequestSchema = z.strictObject({
+  model: assistantModelSchema.optional(),
+  effort: assistantEffortSchema.optional(),
+});
+export type AssistantOptionsRequest = z.infer<
+  typeof assistantOptionsRequestSchema
+>;
+export const assistantOptionsResponseSchema = z.object({
+  options: assistantOptionsSchema,
+});
+export type AssistantOptionsResponse = z.infer<
+  typeof assistantOptionsResponseSchema
+>;
+
+export const assistantProfileRequestSchema = z.strictObject({
+  name: z.string().trim().min(1).max(ASSISTANT_LIMITS.profileNameChars),
+});
+export type AssistantProfileRequest = z.infer<
+  typeof assistantProfileRequestSchema
+>;
+export const assistantProfileResponseSchema = z.object({ name: z.string() });
+export type AssistantProfileResponse = z.infer<
+  typeof assistantProfileResponseSchema
 >;
 
 export const assistantConversationResponseSchema = z.object({
@@ -205,6 +431,8 @@ export const assistantInboxMessageSchema = z.object({
   replyToSeq: z.number().int().nullable(),
   attachments: z.array(assistantInboxAttachmentSchema),
   sentAt: z.string(),
+  /** The model and effort the person chose (absent from older LMSs). */
+  options: assistantOptionsSchema.optional(),
 });
 export type AssistantInboxMessage = z.infer<typeof assistantInboxMessageSchema>;
 
@@ -281,9 +509,31 @@ export const assistantUpdateCardRequestSchema = z.strictObject({
     .optional(),
   /** The reply so far: the whole text each time, not a piece. */
   text: z.string().max(ASSISTANT_LIMITS.replyChars).optional(),
+  /** Changes to the reply's blocks, applied in order. */
+  ops: z
+    .array(assistantReplyOpSchema)
+    .max(ASSISTANT_LIMITS.replyOpsPerUpdate)
+    .optional(),
+  model: z.string().trim().min(1).max(80).optional(),
+  effort: assistantEffortSchema.optional(),
 });
 export type AssistantUpdateCardRequest = z.infer<
   typeof assistantUpdateCardRequestSchema
+>;
+
+/** The agent only needs these back: no reply text or blocks (kept light). */
+export const assistantCardBriefSchema = z.object({
+  id: z.uuid(),
+  messageSeq: z.number().int().nullable(),
+  state: assistantCardStateSchema,
+  version: z.number().int(),
+  stopRequested: z.boolean(),
+});
+export const assistantUpdateCardResponseSchema = z.object({
+  card: assistantCardBriefSchema,
+});
+export type AssistantUpdateCardResponse = z.infer<
+  typeof assistantUpdateCardResponseSchema
 >;
 
 export const assistantRoomParamsSchema = z.strictObject({
