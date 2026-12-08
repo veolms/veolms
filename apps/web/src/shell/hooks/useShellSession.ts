@@ -21,7 +21,11 @@ import {
   useAuthStore,
   type AuthIdentityHint,
 } from "../../store/auth.store";
-import { getRoleNavigationItems, type NavigationItem } from "../navigation";
+import {
+  getPrerenderedNavigationItems,
+  getRoleNavigationItems,
+  type NavigationItem,
+} from "../navigation";
 import {
   getUserRoles,
   getVisibleWorkspaceRoles,
@@ -231,19 +235,29 @@ export function useShellSession({
     () => ({ roles: userRoles ?? [], permissions }),
     [permissions, userRoles],
   );
+  // The built page's menu while hydrating (see
+  // getPrerenderedNavigationItems), the account's own after.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
   const roleNavigationItems = useMemo(
     () =>
-      creatorViewExpected
-        ? getRoleNavigationItems(
-            "creator",
-            isAuthenticated ? isAdmin : homeHint === "admin-dashboard",
-            teamNavigation,
-          )
-        : getRoleNavigationItems(effectiveRole, isAdmin, teamNavigation),
+      !hydrated
+        ? getPrerenderedNavigationItems()
+        : creatorViewExpected
+          ? getRoleNavigationItems(
+              "creator",
+              isAuthenticated ? isAdmin : homeHint === "admin-dashboard",
+              teamNavigation,
+            )
+          : getRoleNavigationItems(effectiveRole, isAdmin, teamNavigation),
     [
       creatorViewExpected,
       effectiveRole,
       homeHint,
+      hydrated,
       isAdmin,
       isAuthenticated,
       teamNavigation,
