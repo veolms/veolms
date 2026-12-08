@@ -94,6 +94,7 @@ import {
   matchAssistantCommands,
   type AssistantCommand,
 } from "./assistant/assistantCommands";
+import { AssistantAttachmentTray } from "./assistant/AssistantAttachmentTray";
 import { AssistantOptionsBar } from "./assistant/AssistantOptionsBar";
 
 export interface ComposerHandle {
@@ -251,8 +252,11 @@ export const Composer = forwardRef<
   const lastTypingRef = useRef(0);
   const recorder = useVoiceRecorder();
   const isGroup = room.kind !== "direct";
-  /** Files are picked: the box is the send screen's caption. */
-  const staged = files.length > 0 && mediaSlot !== null;
+  /**
+   * Files are picked: the box is the send screen's caption. Not in
+   * Claude's chat: there they wait in the box, as in the Claude app.
+   */
+  const staged = files.length > 0 && mediaSlot !== null && !assistant;
 
   function clearMentionQuery() {
     mentionStartRef.current = null;
@@ -510,7 +514,7 @@ export const Composer = forwardRef<
       return;
     }
     // The send screen is fetched while the files are read.
-    void preloadMediaScreen().catch(() => {});
+    if (!assistant) void preloadMediaScreen().catch(() => {});
     const room_left = CHAT_MAX_ATTACHMENTS_PER_MESSAGE - files.length;
     for (const file of picked.slice(0, room_left)) {
       try {
@@ -662,7 +666,10 @@ export const Composer = forwardRef<
       return;
     }
     // Edited photos: the bubble shows them as edited from the start.
-    const editor = files.length > 0 ? loadedMediaScreen() : null;
+    // Claude's chat has no editor, and Claude gets screenshots in HD so
+    // their text stays readable.
+    const editor = files.length > 0 && !assistant ? loadedMediaScreen() : null;
+    const sendQuality: SendQuality = assistant ? "hd" : quality;
     if (editor && !finished && !editor.previewsReady(files)) {
       if (finishingRef.current) return;
       finishingRef.current = true;
@@ -672,7 +679,7 @@ export const Composer = forwardRef<
       });
       return;
     }
-    const outgoing = editor ? editor.takeEdited(files, quality) : files;
+    const outgoing = editor ? editor.takeEdited(files, sendQuality) : files;
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
       .map(([id, name]) => ({ id, name }));
@@ -693,7 +700,7 @@ export const Composer = forwardRef<
       mentioned,
       mentionAll: room.me.canModerate && /(^|\s)@everyone\b/.test(body),
       files: outgoing,
-      quality,
+      quality: sendQuality,
     });
     setText("");
     drafts.delete(room.id);
@@ -805,7 +812,8 @@ export const Composer = forwardRef<
       : null;
 
   const commandOptions: readonly AssistantCommand[] =
-    assistant && files.length === 0 && !editing && commandsClosedFor !== text
+    // Files wait in the box in Claude's chat, so "fix:" works with them.
+    assistant && !editing && commandsClosedFor !== text
       ? matchAssistantCommands(text)
       : [];
   const showCommands =
@@ -1256,6 +1264,16 @@ export const Composer = forwardRef<
         <AssistantOptionsBar onError={onError} />
       ) : null}
       {staged ? null : replyBar}
+      {assistant && !staged ? (
+        <AssistantAttachmentTray
+          files={files}
+          onRemove={(localId) => {
+            const gone = files.find((f) => f.localId === localId);
+            if (gone) letGo(gone);
+            setFiles((current) => current.filter((f) => f.localId !== localId));
+          }}
+        />
+      ) : null}
 
       {staged
         ? createPortal(
