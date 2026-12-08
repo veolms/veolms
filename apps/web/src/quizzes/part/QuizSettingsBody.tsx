@@ -26,9 +26,10 @@ function Section({
 }
 
 /**
- * "Quiz settings", the part look's panel: headed blocks in order:
- * Where it stands (when the column is open), Who sees it and How it runs,
- * then the actions. Each block is left out when null.
+ * "Quiz settings", the part look's panel: the Required switch card first
+ * (no heading; a lesson's quiz only), then headed blocks in order: Where it
+ * stands (when the column is open), Who sees it and How it runs, then the
+ * actions. Each block is left out when null.
  */
 export function QuizSettingsBody({
   required,
