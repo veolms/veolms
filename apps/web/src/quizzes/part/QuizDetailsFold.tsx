@@ -52,7 +52,7 @@ export function QuizDetailsFold({
   return (
     <div
       id={id}
-      className="le-card mb-3.5 grid gap-3.5 rounded-xl bg-(--card) p-4"
+      className="le-card mb-3.5 grid gap-3.5 rounded-xl bg-(--le-card) p-4"
     >
       {children}
     </div>

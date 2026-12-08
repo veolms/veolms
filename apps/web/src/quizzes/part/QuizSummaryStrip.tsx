@@ -28,7 +28,7 @@ function SummaryCard({
 }) {
   return (
     <div
-      className="flex min-w-0 items-center gap-2.5 rounded-xl bg-(--card) px-3 py-2.5"
+      className="le-card flex min-w-0 items-center gap-2.5 rounded-xl bg-(--le-card) px-3 py-2.5"
       style={edge ? { boxShadow: `inset 3px 0 0 ${edge}` } : undefined}
     >
       <span
