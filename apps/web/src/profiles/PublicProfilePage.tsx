@@ -25,6 +25,9 @@ import { useDocumentTitle } from "../routing/useDocumentTitle";
 import { usePublicProfile } from "../services/auth";
 import { resolvePublicProfileView } from "./publicProfileView";
 import "../styles/features/profile.css";
+import PublicProgressCard from "./PublicProgressCard";
+import { createPublicProgressDemo } from "./progress/publicProgressDemo";
+import { PublicStreakBadge } from "./progress/PublicStreakBadge";
 
 // The app's own not-found screen, the one an address no page answers to
 // shows. Loaded only when a lookup finds no profile.
@@ -144,6 +147,9 @@ export function PublicProfilePage({
     errorStatus: error?.status,
     hasProfile: Boolean(profile),
   });
+  // The showcase is still the demo's; the badge and the figures below it
+  // read the same one so they never disagree.
+  const [progressDemo] = useState(createPublicProgressDemo);
   // Any one-word address can be a username, so the route is titled as a
   // profile until the profile turns out not to exist. Both titles are set
   // here, so going on to a member who does exist titles the tab again.
@@ -212,59 +218,69 @@ export function PublicProfilePage({
           </div>
         </section>
       ) : (
-        <PublicProfileCard
-          displayName={profile.displayName}
-          username={profile.username}
-          avatar={<PublicProfileAvatar profile={profile} />}
-          bio={profile.bio}
-          badge={profile.teamTitle}
-          links={<PublicProfileLinks profile={profile} />}
-          verifiedIcon={
-            <SealCheck size={21} weight="fill" aria-label="Verified profile" />
-          }
-          footer={
-            directMessage.canMessage || directMessage.hint ? (
-              <div className="relative z-1 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_4%,transparent)]">
-                {directMessage.hint && (
-                  <p
-                    role="status"
-                    className="m-0 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-2 text-center text-xs font-medium text-(--muted)"
-                  >
-                    {directMessage.hint}
-                  </p>
-                )}
-                {directMessage.canMessage && (
-                  <button
-                    type="button"
-                    disabled={directMessage.isPending}
-                    onClick={() => directMessage.startChat()}
-                    title={directMessage.blockedMessage ?? undefined}
-                    className={`flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 border-0 bg-transparent text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 ${
-                      directMessage.blockedMessage
-                        ? "text-(--muted) hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]"
-                        : "text-(--accent) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
-                    }`}
-                  >
-                    {directMessage.isPending ? (
-                      <CircleNotch
-                        size={16}
-                        className="animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <ChatCircleText
-                        size={17}
-                        weight="bold"
-                        aria-hidden="true"
-                      />
-                    )}
-                    Message
-                  </button>
-                )}
-              </div>
-            ) : undefined
-          }
-        />
+        <>
+          <PublicProfileCard
+            displayName={profile.displayName}
+            username={profile.username}
+            avatar={<PublicProfileAvatar profile={profile} />}
+            bio={profile.bio}
+            badge={profile.teamTitle}
+            streakBadge={
+              <PublicStreakBadge currentStreak={progressDemo.currentStreak} />
+            }
+            links={<PublicProfileLinks profile={profile} />}
+            verifiedIcon={
+              <SealCheck
+                size={21}
+                weight="fill"
+                aria-label="Verified profile"
+              />
+            }
+            footer={
+              directMessage.canMessage || directMessage.hint ? (
+                <div className="relative z-1 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_4%,transparent)]">
+                  {directMessage.hint && (
+                    <p
+                      role="status"
+                      className="m-0 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-2 text-center text-xs font-medium text-(--muted)"
+                    >
+                      {directMessage.hint}
+                    </p>
+                  )}
+                  {directMessage.canMessage && (
+                    <button
+                      type="button"
+                      disabled={directMessage.isPending}
+                      onClick={() => directMessage.startChat()}
+                      title={directMessage.blockedMessage ?? undefined}
+                      className={`flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 border-0 bg-transparent text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 ${
+                        directMessage.blockedMessage
+                          ? "text-(--muted) hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]"
+                          : "text-(--accent) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+                      }`}
+                    >
+                      {directMessage.isPending ? (
+                        <CircleNotch
+                          size={16}
+                          className="animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ChatCircleText
+                          size={17}
+                          weight="bold"
+                          aria-hidden="true"
+                        />
+                      )}
+                      Message
+                    </button>
+                  )}
+                </div>
+              ) : undefined
+            }
+          />
+          <PublicProgressCard data={progressDemo} />
+        </>
       )}
     </main>
   );

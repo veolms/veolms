@@ -1,49 +1,41 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
-/** The ring's own units: it is drawn 40 across, whatever size it is shown. */
 const VIEW = 40;
 
-/**
- * A share as a ring: a thick arc with round ends from the top, clockwise,
- * as long as the share, and the rest of the way round a muted track, with a
- * small gap between the two at each end. Whatever is given as children sits
- * in its centre. The arcs are measured with `pathLength`, so lengths are
- * percentages of the way round.
- */
 export function ProgressRing({
   share,
-  stroke = 5,
+  stroke = 3,
   arcClassName = "stroke-(--accent)",
-  trackClassName = "stroke-(--text)/12",
+  trackClassName = "stroke-(--text)/10",
   animate = true,
   className = "",
   children,
+  gradient = false,
+  extraShare = 0,
+  extraClassName = "stroke-emerald-500",
 }: {
-  /** 0 to 1. */
   share: number;
-  /** In the ring's own units (it is 40 across). */
   stroke?: number;
   arcClassName?: string;
   trackClassName?: string;
-  /** The arc grows into place when it first appears and when it changes. */
   animate?: boolean;
   className?: string;
   children?: ReactNode;
+  gradient?: boolean;
+  /** The part of the share beyond a full turn, drawn over the start. */
+  extraShare?: number;
+  extraClassName?: string;
 }) {
+  const gradientId = useId();
+
   const radius = VIEW / 2 - stroke / 2;
-  const circumference = 2 * Math.PI * radius;
-  // A sliver would draw only the arc's round cap, a dot that reads as more
-  // than it is; below half a percent the track stands alone.
-  const clamped = share < 0.005 ? 0 : Math.min(1, share);
-  const arc = clamped * 100;
-  // Each gap is as wide as two thirds of the stroke where it shows. The
-  // round caps reach half a stroke past each end of both arcs, so that
-  // much more is left between them.
-  const gap =
-    clamped > 0 && clamped < 1 ? ((stroke * 5) / 3 / circumference) * 100 : 0;
-  const track = 100 - arc - 2 * gap;
+
+  // A met goal is a whole circle, with no gap left at the top.
+  const clamped = Math.min(1, Math.max(0, share));
+  const extra = Math.min(1, Math.max(0, extraShare));
+
   const motion = animate
-    ? "transition-[stroke-dasharray,stroke-dashoffset] duration-700 ease-out motion-reduce:transition-none"
+    ? "transition-[stroke-dasharray] duration-700 ease-out motion-reduce:transition-none"
     : "";
 
   return (
@@ -53,21 +45,28 @@ export function ProgressRing({
         aria-hidden="true"
         className="absolute inset-0 size-full -rotate-90"
       >
-        {track > 0 ? (
-          <circle
-            cx={VIEW / 2}
-            cy={VIEW / 2}
-            r={radius}
-            fill="none"
-            strokeWidth={stroke}
-            strokeLinecap={clamped > 0 ? "round" : "butt"}
-            pathLength={100}
-            strokeDasharray={`${track} ${100 - track}`}
-            strokeDashoffset={-(arc + gap)}
-            className={`${trackClassName} ${motion}`}
-          />
-        ) : null}
-        {clamped > 0 ? (
+        {gradient && (
+          <defs>
+            <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#06D6D3" />
+              <stop offset="50%" stopColor="#08DFA0" />
+              <stop offset="100%" stopColor="#16E66A" />
+            </linearGradient>
+          </defs>
+        )}
+
+        {/* Background track */}
+        <circle
+          cx={VIEW / 2}
+          cy={VIEW / 2}
+          r={radius}
+          fill="none"
+          strokeWidth={stroke}
+          className={trackClassName}
+        />
+
+        {/* Progress arc */}
+        {clamped > 0 && (
           <circle
             cx={VIEW / 2}
             cy={VIEW / 2}
@@ -76,11 +75,29 @@ export function ProgressRing({
             strokeWidth={stroke}
             strokeLinecap="round"
             pathLength={100}
-            strokeDasharray={`${arc} ${100 - arc}`}
-            className={`${arcClassName} ${motion}`}
+            strokeDasharray={`${clamped * 100} 100`}
+            stroke={gradient ? `url(#${gradientId})` : undefined}
+            className={`${gradient ? "" : arcClassName} ${motion}`}
           />
-        ) : null}
+        )}
+
+        {/* The time beyond the goal, wrapping over the start */}
+        {extra > 0 && (
+          <circle
+            cx={VIEW / 2}
+            cy={VIEW / 2}
+            r={radius}
+            fill="none"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDasharray={`${extra * 100} 100`}
+            strokeDashoffset={-clamped * 100}
+            className={`${extraClassName} ${motion}`}
+          />
+        )}
       </svg>
+
       {children}
     </span>
   );
