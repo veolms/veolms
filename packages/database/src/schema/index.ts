@@ -29,6 +29,7 @@ export * from "./ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
 export * from "./storage.schema.ts";
+export * from "./ta-accounts.schema.ts";
 
 // Import table interfaces to assemble unified Database schema
 import type {
@@ -175,6 +176,10 @@ import type {
   StorageSettingsTable,
   UserStorageTable,
 } from "./storage.schema.ts";
+import type {
+  StaffAuditEventTable,
+  TaAccountTable,
+} from "./ta-accounts.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -378,6 +383,10 @@ export interface Database {
   user_storage: UserStorageTable;
   storage_requests: StorageRequestTable;
   storage_events: StorageEventTable;
+
+  // TA accounts (sign-in codes by chat) and what they did
+  ta_accounts: TaAccountTable;
+  staff_audit_events: StaffAuditEventTable;
 
   // Chat
   chat_settings: ChatSettingsTable;

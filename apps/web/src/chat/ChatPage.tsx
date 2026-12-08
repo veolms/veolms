@@ -45,6 +45,7 @@ import { useChatShortcuts } from "./useChatShortcuts";
 import { MOBILE_NAV_KEEP_ATTRIBUTE } from "../shell/academyShellConstants";
 import { isSlowOrMeteredConnection } from "../lib/scheduleWarmUp";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { hasTeamRole } from "../shell/workspaceRole";
 import { usePhoneLayout } from "./usePhoneLayout";
 
 /** History state of a chat opened from the chat list (see `open`). */
@@ -88,7 +89,8 @@ export function ChatPage() {
   const queryClient = useQueryClient();
   const me = useCurrentUser();
   const viewerId = me.data?.id ?? null;
-  const isStaff = (me.data?.roles ?? []).some((role) => role !== "student");
+  // A TA account alone is no team member here (its role is learning).
+  const isStaff = hasTeamRole(me.data?.roles);
   useChatStream(viewerId, Boolean(viewerId));
   usePageSearchShortcut("chat-search");
 

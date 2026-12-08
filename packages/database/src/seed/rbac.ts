@@ -64,6 +64,13 @@ export const SYSTEM_ROLES = {
       "The in-house team: sees everything read-only, except revenue and orders",
     is_system: true,
   },
+  ta: {
+    id: "00000000-0000-4000-8000-00000000000b",
+    name: "TA",
+    description:
+      "Teacher assistant: learns every published course and answers learners' discussions",
+    is_system: true,
+  },
 } as const;
 
 export const ROLES = {
@@ -300,6 +307,10 @@ export const ROLE_CAPABILITY_MAPPINGS: Record<
     "team.read",
     "role.read",
   ],
+  // A TA account's default: the learning space for published courses and
+  // answering learners' discussions there. Kept equal to migration
+  // 20261208100000 by hand. More comes from roles an admin adds.
+  ta: ["learning.browse", "discussion.respond"],
   student: [], // Student content access is governed by active course enrollments, not administrative roles
 };
 
@@ -729,6 +740,7 @@ export const ROLE_MENU_PERMISSIONS: Record<
   ],
   // The web builds its sidebar from permissions; these menus are legacy.
   veolms_team: [],
+  ta: [],
 };
 
 export async function seedRolesAndPermissions(

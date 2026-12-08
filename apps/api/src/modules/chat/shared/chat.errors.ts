@@ -77,6 +77,12 @@ export const ChatErrors = {
       "CHAT_REQUEST_DECLINED",
       "You can't send messages to this person.",
     ),
+  noticesOnly: () =>
+    new AppError(
+      403,
+      "CHAT_NOTICES_READ_ONLY",
+      "This chat sends you account notices. You can't reply here.",
+    ),
   staffFirst: () =>
     new AppError(
       403,

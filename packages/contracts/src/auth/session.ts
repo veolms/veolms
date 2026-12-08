@@ -112,12 +112,13 @@ export const otpSendResponseSchema = authMessageResponseSchema.extend({
         "(OTP_TTL_MINUTES on the server).",
     }),
   channel: z
-    .enum(["email", "sms", "whatsapp"])
+    .enum(["email", "sms", "whatsapp", "chat"])
     .optional()
     .meta({
       description:
         "Where the code went: email, or a mobile number by SMS (India) or " +
-        "WhatsApp (other countries, and India when SMS fails).",
+        "WhatsApp (other countries, and India when SMS fails), or (a TA " +
+        "account) the notices chat of the learner account it is linked to.",
     }),
 });
 
