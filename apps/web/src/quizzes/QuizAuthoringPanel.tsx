@@ -1,3 +1,8 @@
+// Both looks draw with the lesson editor's kit (card, status and tile
+// colours, the le-card outline): the builder loads it itself, on every
+// page it opens on (the quiz builder, the course studio, the Edit lesson
+// page).
+import "../components/lesson-editor/lesson-editor.css";
 import {
   useQuizAuthoring,
   type QuizAuthoringProps,
