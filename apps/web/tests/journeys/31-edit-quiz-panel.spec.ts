@@ -186,3 +186,73 @@ test("the Edit quiz panel grows with the keyboard and never covers Lesson parts"
     1280 - (partsBox!.x + partsBox!.width) - 1,
   );
 });
+
+test("leaving Notes ends a closed Edit quiz panel, so a change made in the Quiz part survives", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(480_000);
+  const NEW_PROMPT = "Who answers a request first?";
+  const course = await seed(academy);
+  await page.goto(notesAddress(course));
+  const { panel } = await openEditQuiz(page);
+
+  // A question open in the panel, then the panel tucked into its side tab.
+  await panel.getByRole("button", { name: PROMPT }).click({ timeout: 60_000 });
+  await expect(
+    panel.getByRole("textbox", { name: "Question prompt" }),
+  ).toBeVisible();
+  await panel.getByRole("button", { name: "Close panel" }).click();
+  await expect(panel).toBeHidden();
+  const tab = page.getByRole("button", { name: "Open Edit quiz" });
+  await expect(tab).toBeVisible();
+
+  // On the Quiz part the tab is gone: it belongs to Notes alone.
+  const parts = page.getByRole("navigation", { name: "Lesson parts" });
+  await parts.getByRole("button", { name: /^Quiz/u }).click();
+  await expect(tab).toBeHidden();
+
+  // The same question is changed there.
+  await page
+    .getByRole("button", { name: new RegExp(QUIZ_TITLE, "u") })
+    .first()
+    .click({ timeout: 90_000 });
+  await page.getByRole("button", { name: PROMPT }).click({ timeout: 60_000 });
+  await page.getByRole("textbox", { name: "Question prompt" }).click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type(NEW_PROMPT);
+  await page.getByRole("button", { name: "Done editing question" }).click();
+  await expect(page.getByRole("button", { name: NEW_PROMPT })).toBeVisible();
+  // The change must have reached the server before anything else happens.
+  await page.waitForLoadState("networkidle");
+
+  // Back on Notes: no tab was left behind, and the quiz opens with the change.
+  await parts.getByRole("button", { name: /^Notes/u }).click();
+  const notes = page.getByRole("textbox", { name: "Lesson notes" });
+  await expect(notes).toBeVisible({ timeout: 90_000 });
+  await expect(tab).toBeHidden();
+  await notes.getByText(QUESTION).first().click();
+  await page.getByRole("button", { name: "Edit quiz here" }).first().click();
+  const reopened = page.getByRole("dialog", { name: "Edit quiz" });
+  await expect(reopened).toBeVisible();
+  await expect(reopened.getByRole("button", { name: NEW_PROMPT })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(reopened.getByRole("button", { name: PROMPT })).toHaveCount(0);
+  await reopened.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(reopened).toBeHidden();
+  await page.waitForLoadState("networkidle");
+
+  // And it is still the change after a reload.
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=quiz`,
+  );
+  await page
+    .getByRole("button", { name: new RegExp(QUIZ_TITLE, "u") })
+    .first()
+    .click({ timeout: 90_000 });
+  await expect(page.getByRole("button", { name: NEW_PROMPT })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByRole("button", { name: PROMPT })).toHaveCount(0);
+});
