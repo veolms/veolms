@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>B: video and thumbnail</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          .cap {
+            font-size: 13px;
+            color: #93a5c0;
+            margin: 0;
+          }
+          .lbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: #93a5c0;
+            margin: 0 0 8px;
+          }
+          .btn {
+            box-sizing: border-box;
+            height: 36px;
+            border-radius: 10px;
+            padding: 0 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+            font:
+              600 14px Manrope,
+              sans-serif;
+            background: #1b212a;
+            color: #eef2f8;
+            border: 1px solid #2d3644;
+          }
+          .q {
+            background: transparent;
+            border-color: transparent;
+            color: #cdd8ea;
+          }
+          .card {
+            background: #232a35;
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 16px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1440px;
+          height: 1700px;
+          box-sizing: border-box;
+          background: #1a1f27;
+          color: #eef2f8;
+          font-family: Manrope, sans-serif;
+          padding: 56px 64px;
+          display: flex;
+          flex-direction: column;
+          gap: 28px;
+        "
+      >
+        <div
+          style="
+            max-width: 980px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          "
+        >
+          <h1 style="margin: 0; font-size: 34px; font-weight: 800">
+            B. Video and thumbnail
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 16px;
+              line-height: 1.55;
+              color: #cdd8ea;
+            "
+          >
+            Today the video and the picture are two loose rows of big buttons
+            under the player. The new card shows what learners will see first
+            (the picture on the player), with the file details and actions
+            beside it. One "Replace video" button; removing sits in a small menu
+            so it is not hit by mistake.
+          </p>
+        </div>
+
+        <div
+          style="
+            display: grid;
+            grid-template-columns: 520px minmax(0, 1fr);
+            gap: 40px;
+            align-items: start;
+          "
+        >
+          <div style="display: flex; flex-direction: column; gap: 12px">
+            <p class="lbl">Before (screenshots 87 and 88)</p>
+            <img
+              src="/_blob/0919e05db8ab1cb4e7fedf9ee8882768"
+              alt="Old video and thumbnail rows"
+              style="
+                width: 520px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+            <img
+              src="/_blob/85ed1a2e09c9422a9b83371bc2446841"
+              alt="Old thumbnail row on the curriculum card"
+              style="
+                width: 520px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 24px">
+            <p class="lbl" style="margin: 0">
+              After: video with its own picture
+            </p>
+            <section class="card">
+              <div style="display: flex; align-items: center; gap: 12px">
+                <span
+                  style="
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 8px;
+                    background: #6fa6dc;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex: none;
+                    color: #0d1219;
+                  "
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="m10 8.5 5 3.5-5 3.5z" fill="currentColor" /></svg
+                ></span>
+                <h2 style="margin: 0; font-size: 17px; font-weight: 700">
+                  Video
+                </h2>
+                <span class="cap" style="margin-left: 4px"
+                  >What learners watch first</span
+                >
+              </div>
+              <div
+                style="
+                  display: grid;
+                  grid-template-columns: 400px minmax(0, 1fr);
+                  gap: 24px;
+                "
+              >
+                <div
+                  style="
+                    position: relative;
+                    width: 400px;
+                    height: 225px;
+                    border-radius: 12px;
+                    overflow: hidden;
+                    background: #0f1319;
+                    border: 1px solid #2d3644;
+                  "
+                >
+                  <div
+                    style="
+                      position: absolute;
+                      inset: 0;
+                      display: flex;
+                      align-items: center;
+                      justify-content: center;
+                      background: #141b26;
+                    "
+                  >
+                    <span
+                      style="
+                        font-size: 44px;
+                        font-weight: 800;
+                        color: #f6d44a;
+                        letter-spacing: -0.02em;
+                      "
+                      >JS</span
+                    >
+                  </div>
+                  <div
+                    style="
+                      position: absolute;
+                      inset: auto 0 0 0;
+                      height: 40px;
+                      background: rgba(10, 13, 18, 0.72);
+                      display: flex;
+                      align-items: center;
+                      gap: 10px;
+                      padding: 0 12px;
+                    "
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="#eef2f8"
+                      aria-hidden="true"
+                    >
+                      <path d="m7 5 12 7-12 7z" /></svg
+                    ><span style="font-size: 12px; color: #cdd8ea"
+                      >0:00 / 10:00</span
+                    >
+                  </div>
+                  <span
+                    style="
+                      position: absolute;
+                      top: 10px;
+                      left: 10px;
+                      font-size: 12px;
+                      font-weight: 600;
+                      background: rgba(10, 13, 18, 0.72);
+                      padding: 3px 8px;
+                      border-radius: 6px;
+                    "
+                    >Your picture</span
+                  >
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    flex-direction: column;
+                    gap: 14px;
+                    min-width: 0;
+                  "
+                >
+                  <div>
+                    <div style="font-size: 16px; font-weight: 700">
+                      lesson-1.mp4
+                    </div>
+                    <div class="cap" style="margin-top: 4px">
+                      1.0 MB, 10:00 long
+                    </div>
+                  </div>
+                  <span
+                    style="
+                      align-self: flex-start;
+                      display: inline-flex;
+                      align-items: center;
+                      gap: 8px;
+                      font-size: 13px;
+                      font-weight: 600;
+                      color: #cdd8ea;
+                    "
+                    ><span
+                      style="
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 50%;
+                        background: #4ade80;
+                      "
+                    ></span
+                    >Ready to watch</span
+                  >
+                  <div style="display: flex; gap: 10px; flex-wrap: wrap">
+                    <button class="btn">
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"
+                        /></svg
+                      >Replace video</button
+                    ><button
+                      class="btn q"
+                      aria-label="More video actions"
+                      style="padding: 0 10px"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="5" r="1.8" />
+                        <circle cx="12" cy="12" r="1.8" />
+                        <circle cx="12" cy="19" r="1.8" />
+                      </svg>
+                    </button>
+                  </div>
+                  <div
+                    style="
+                      border-top: 1px solid rgba(255, 255, 255, 0.07);
+                      padding-top: 14px;
+                      display: flex;
+                      gap: 14px;
+                      align-items: center;
+                    "
+                  >
+                    <span
+                      style="
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 8px;
+                        background: #4fb5a5;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        flex: none;
+                        color: #0d1219;
+                      "
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.6"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="4" width="18" height="16" rx="3" />
+                        <path d="m3 16 5-5 5 5 3-3 5 5" /></svg
+                    ></span>
+                    <div
+                      style="
+                        width: 96px;
+                        height: 54px;
+                        border-radius: 8px;
+                        background: #141b26;
+                        border: 1px solid #2d3644;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-weight: 800;
+                        color: #f6d44a;
+                        flex: none;
+                      "
+                    >
+                      JS
+                    </div>
+                    <div style="min-width: 0">
+                      <div style="font-size: 14px; font-weight: 700">
+                        Thumbnail
+                      </div>
+                      <div class="cap" style="margin-top: 2px">
+                        Shown on the player and the lesson card.
+                      </div>
+                    </div>
+                  </div>
+                  <div style="display: flex; gap: 10px; flex-wrap: wrap">
+                    <button class="btn">
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="4" width="18" height="16" rx="3" />
+                        <path d="m3 16 5-5 5 5 3-3 5 5" /></svg
+                      >Change thumbnail</button
+                    ><button class="btn q">Remove</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <div
+              style="
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 24px;
+              "
+            >
+              <div style="display: flex; flex-direction: column; gap: 10px">
+                <p class="lbl" style="margin: 0">No thumbnail yet</p>
+                <section class="card" style="gap: 14px">
+                  <div style="display: flex; gap: 14px; align-items: center">
+                    <div
+                      style="
+                        width: 120px;
+                        height: 68px;
+                        border-radius: 8px;
+                        border: 1.5px dashed #3b4759;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        color: #a3b3ca;
+                        flex: none;
+                      "
+                    >
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                    </div>
+                    <div>
+                      <div style="font-size: 14px; font-weight: 700">
+                        Thumbnail
+                      </div>
+                      <div class="cap" style="margin-top: 2px">
+                        Learners see the first frame until you add one. 1280 ×
+                        720 works best.
+                      </div>
+                    </div>
+                  </div>
+                  <button class="btn" style="align-self: flex-start">
+                    Add thumbnail
+                  </button>
+                </section>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 10px">
+                <p class="lbl" style="margin: 0">Uploading</p>
+                <section class="card" style="gap: 14px">
+                  <div style="display: flex; gap: 14px; align-items: center">
+                    <div
+                      style="
+                        width: 120px;
+                        height: 68px;
+                        border-radius: 8px;
+                        background: #141b26;
+                        border: 1px solid #2d3644;
+                        flex: none;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                      "
+                    >
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="#9db4ff"
+                        stroke-width="2.4"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 3a9 9 0 1 0 9 9" />
+                      </svg>
+                    </div>
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 14px; font-weight: 700">
+                        Uploading thumbnail…
+                      </div>
+                      <div
+                        style="
+                          height: 6px;
+                          border-radius: 999px;
+                          background: #2d3644;
+                          margin-top: 10px;
+                          overflow: hidden;
+                        "
+                      >
+                        <div
+                          style="width: 62%; height: 100%; background: #7193ff"
+                        ></div>
+                      </div>
+                      <div class="cap" style="margin-top: 6px">
+                        62%. You can keep editing.
+                      </div>
+                    </div>
+                  </div>
+                  <button class="btn q" style="align-self: flex-start">
+                    Cancel upload
+                  </button>
+                </section>
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 10px">
+              <p class="lbl" style="margin: 0">
+                "Ready to watch": chosen (plain)
+              </p>
+              <div style="display: flex; flex-direction: column; gap: 10px">
+                <span
+                  style="
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 8px;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: #cdd8ea;
+                  "
+                  ><span
+                    style="
+                      width: 8px;
+                      height: 8px;
+                      border-radius: 50%;
+                      background: #4ade80;
+                    "
+                  ></span
+                  >Ready to watch</span
+                >
+                <span
+                  style="
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 8px;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: #cdd8ea;
+                  "
+                  ><span
+                    style="
+                      width: 8px;
+                      height: 8px;
+                      border-radius: 50%;
+                      border: 2px solid #f2b84b;
+                      box-sizing: border-box;
+                    "
+                  ></span
+                  >Processing video…</span
+                >
+              </div>
+              <p class="cap">
+                A solid dot and light text, like the Published dot in
+                Visibility. No pill, no glow.
+              </p>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 10px">
+              <p class="lbl" style="margin: 0">The ⋮ menu</p>
+              <div
+                style="
+                  width: 260px;
+                  border-radius: 12px;
+                  border: 1px solid #3b4759;
+                  background: #1a2029;
+                  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+                  padding: 6px;
+                "
+              >
+                <div
+                  style="
+                    border-radius: 8px;
+                    padding: 9px 10px;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: #f08a83;
+                  "
+                >
+                  Remove video…
+                </div>
+              </div>
+              <p class="cap">
+                Wrong file type (not a picture) now shows a short message under
+                the button instead of doing nothing.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":1700}}'
+    >
+      class Component extends DCLogic {
+      renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>
