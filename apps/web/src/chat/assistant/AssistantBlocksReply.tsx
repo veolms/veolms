@@ -24,6 +24,7 @@ import {
   type AssistantPlanBlock,
   type AssistantReplyBlock,
   type AssistantToolBlock,
+  type ChatAttachment,
 } from "@veolms/contracts";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -31,6 +32,15 @@ import { getApiError } from "../../lib/api-error";
 import { cn } from "../../lib/utils";
 import { useStopAssistantCard } from "../../services/assistant";
 import { MessageText } from "../MessageText";
+import { ReplyPictures } from "./ReplyPictures";
+
+/** Where a reply's pictures come from, and the viewer that opens them. */
+export interface ReplyPictureSource {
+  /** The picture's file (null: its file message has not loaded yet). */
+  pictureOf: (block: AssistantImageBlock) => ChatAttachment | null;
+  /** Opens the viewer on `index` of `pictures`. */
+  open: (pictures: ChatAttachment[], index: number) => void;
+}
 
 const FINISHED: ReadonlySet<Card["state"]> = new Set([
   "done",
@@ -385,17 +395,37 @@ function Notice({
 }
 
 type Group =
-  | { kind: "tools"; id: string; blocks: AssistantToolBlock[] }
+  | {
+      kind: "tools";
+      id: string;
+      blocks: AssistantToolBlock[];
+      /** Screenshots taken by these steps: thumbnails under them. */
+      images: AssistantImageBlock[];
+    }
+  | { kind: "images"; id: string; images: AssistantImageBlock[] }
   | { kind: "block"; id: string; block: AssistantReplyBlock };
 
-/** Steps in a row are one group, as the Claude app folds them. */
+/**
+ * Steps in a row are one group, as the Claude app folds them; pictures
+ * join the steps they came with, or make a row of their own.
+ */
 function groupBlocks(blocks: readonly AssistantReplyBlock[]): Group[] {
   const groups: Group[] = [];
   for (const block of blocks) {
     const last = groups.at(-1);
     if (block.type === "tool") {
       if (last?.kind === "tools") last.blocks.push(block);
-      else groups.push({ kind: "tools", id: block.id, blocks: [block] });
+      else
+        groups.push({
+          kind: "tools",
+          id: block.id,
+          blocks: [block],
+          images: [],
+        });
+    } else if (block.type === "image") {
+      if (last?.kind === "tools" || last?.kind === "images")
+        last.images.push(block);
+      else groups.push({ kind: "images", id: block.id, images: [block] });
     } else if (block.type === "text" && !block.text.trim()) {
       continue;
     } else {
@@ -443,12 +473,12 @@ function statusText(card: Card, blocks: readonly AssistantReplyBlock[]) {
 export function AssistantBlocksReply({
   card,
   onError,
-  renderImage,
+  pictures,
 }: {
   card: Card;
   onError: (message: string) => void;
-  /** A picture from the reply's file message (null: not loaded yet). */
-  renderImage: (block: AssistantImageBlock) => ReactNode;
+  /** Absent: pictures are left out (no viewer here). */
+  pictures?: ReplyPictureSource;
 }) {
   const stop = useStopAssistantCard(card.roomId);
   const finished = FINISHED.has(card.state);
@@ -469,6 +499,32 @@ export function AssistantBlocksReply({
   const effort = card.effort
     ? ASSISTANT_EFFORTS.find((item) => item.id === card.effort)?.label
     : null;
+  // Every picture of the reply, in order: the viewer swipes through all.
+  const showPictures = (
+    images: AssistantImageBlock[],
+    size: "step" | "row",
+  ) => {
+    if (!pictures || images.length === 0) return null;
+    return (
+      <ReplyPictures
+        size={size}
+        pictures={images.map((image) => pictures.pictureOf(image))}
+        onOpen={(picture) => {
+          const all = card.blocks
+            .filter((block) => block.type === "image")
+            .map((block) => pictures.pictureOf(block))
+            .filter((item): item is ChatAttachment => item !== null);
+          pictures.open(
+            all,
+            Math.max(
+              0,
+              all.findIndex((item) => item.id === picture.id),
+            ),
+          );
+        }}
+      />
+    );
+  };
 
   return (
     <section
@@ -508,7 +564,14 @@ export function AssistantBlocksReply({
 
       {groups.map((group) => {
         if (group.kind === "tools")
-          return <ToolGroup key={group.id} blocks={group.blocks} now={now} />;
+          return (
+            <div key={group.id} className="flex min-w-0 flex-col gap-1">
+              <ToolGroup blocks={group.blocks} now={now} />
+              {showPictures(group.images, "step")}
+            </div>
+          );
+        if (group.kind === "images")
+          return <div key={group.id}>{showPictures(group.images, "row")}</div>;
         const { block } = group;
         switch (block.type) {
           case "text":
@@ -530,12 +593,6 @@ export function AssistantBlocksReply({
             return <Thinking key={block.id} block={block} now={now} />;
           case "plan":
             return <PlanList key={block.id} block={block} />;
-          case "image":
-            return (
-              <div key={block.id} className="max-w-[min(100%,28rem)]">
-                {renderImage(block)}
-              </div>
-            );
           case "question":
             return (
               <div

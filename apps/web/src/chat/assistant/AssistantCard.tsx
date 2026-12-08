@@ -1,16 +1,15 @@
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { StopIcon as Stop } from "@phosphor-icons/react/Stop";
-import type {
-  AssistantCard as Card,
-  AssistantImageBlock,
-} from "@veolms/contracts";
-import type { ReactNode } from "react";
+import type { AssistantCard as Card } from "@veolms/contracts";
 
 import { getApiError } from "../../lib/api-error";
 import { useStopAssistantCard } from "../../services/assistant";
 import { cn } from "../../lib/utils";
-import { AssistantBlocksReply } from "./AssistantBlocksReply";
+import {
+  AssistantBlocksReply,
+  type ReplyPictureSource,
+} from "./AssistantBlocksReply";
 import { AssistantReply } from "./AssistantReply";
 import { KIND_LABELS, StepIcon, STEP_STATE_NAMES } from "./assistantCardParts";
 
@@ -37,20 +36,16 @@ const FINISHED: ReadonlySet<Card["state"]> = new Set([
 export function AssistantCard({
   card,
   onError,
-  renderImage = () => null,
+  pictures,
 }: {
   card: Card;
   onError: (message: string) => void;
-  renderImage?: (block: AssistantImageBlock) => ReactNode;
+  pictures?: ReplyPictureSource;
 }) {
   const stop = useStopAssistantCard(card.roomId);
   if (card.blocks.length > 0) {
     return (
-      <AssistantBlocksReply
-        card={card}
-        onError={onError}
-        renderImage={renderImage}
-      />
+      <AssistantBlocksReply card={card} onError={onError} pictures={pictures} />
     );
   }
   if (card.text !== null) {

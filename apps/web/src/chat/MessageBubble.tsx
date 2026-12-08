@@ -25,7 +25,11 @@ import { ChatAvatar } from "./ChatAvatar";
 import { StatusTicks } from "./ChatTicks";
 import { teamBadge } from "../team/teamBadge";
 import { messageTime, nameTone } from "./chatFormat";
-import { MessageAttachments, type ViewableMedia } from "./MessageAttachments";
+import {
+  MessageAttachments,
+  viewableMediaOf,
+  type ViewableMedia,
+} from "./MessageAttachments";
 import {
   MessageContextMenu,
   MessageMenu,
@@ -614,20 +618,21 @@ export const MessageBubble = memo(function MessageBubble({
                 <AssistantCard
                   card={card}
                   onError={ctx.onAssistantError ?? (() => {})}
-                  renderImage={(block) => {
-                    const source = ctx.findMessage?.(block.messageSeq);
-                    const attachment =
-                      source?.attachments.find(
-                        (item) => item.id === block.attachmentId,
-                      ) ??
-                      source?.attachments.find((item) => item.kind === "image");
-                    return attachment ? (
-                      <MessageAttachments
-                        attachments={[attachment]}
-                        outgoing={false}
-                        onOpenMedia={onOpenMedia}
-                      />
-                    ) : null;
+                  pictures={{
+                    pictureOf: (block) => {
+                      const source = ctx.findMessage?.(block.messageSeq);
+                      return (
+                        source?.attachments.find(
+                          (item) => item.id === block.attachmentId,
+                        ) ??
+                        source?.attachments.find(
+                          (item) => item.kind === "image",
+                        ) ??
+                        null
+                      );
+                    },
+                    open: (pictures, index) =>
+                      onOpenMedia(viewableMediaOf(pictures), index),
                   }}
                 />
                 <Meta
