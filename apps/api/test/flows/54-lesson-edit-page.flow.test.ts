@@ -538,6 +538,33 @@ await describe("quiz list in-note marker", async () => {
       [true, false, false],
     );
   });
+
+  await test("a quiz linked only from a deleted lesson's published note is not in a note", async () => {
+    const course = await createCourse(flow, { lessons: [{}] });
+    const lessonId = course.lessons[0]!.id;
+    const notes = `/v1/courses/${course.id}/lessons/${lessonId}/notes`;
+    const quizId = await publishedNoteQuiz("Only in a deleted lesson");
+
+    const draft = await admin.put(`${notes}/draft`, {
+      doc: { schemaVersion: 1, blocks: [{ type: "quiz", quizId }] },
+    });
+    assert.equal(draft.status, 200, JSON.stringify(draft.body));
+    const live = await admin.post(`${notes}/publish`, {});
+    assert.equal(live.status, 200, JSON.stringify(live.body));
+    const removed = await admin.delete(
+      `/v1/courses/${course.id}/lessons/${lessonId}`,
+    );
+    assert.ok(
+      removed.status >= 200 && removed.status < 300,
+      JSON.stringify(removed.body),
+    );
+
+    const listed =
+      await admin.get<{ id: string; inNote: boolean }[]>("/v1/quizzes/mine");
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    const mark = listed.body.data!.find((quiz) => quiz.id === quizId);
+    assert.equal(mark?.inNote, false);
+  });
 });
 
 await flow.close();
