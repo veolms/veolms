@@ -1,8 +1,10 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import type { QuizQuestionType } from "@veolms/contracts";
+import type { QuizQuestionCategory, QuizQuestionType } from "@veolms/contracts";
 import { NumberTile } from "../../components/lesson-editor/NumberTile";
 import { QUESTION_TYPE_LABELS } from "./AddQuestionChoices";
+import { CATEGORY_LOOK, CategoryBars } from "../categoryLook";
+import { QUIZ_QUESTION_CATEGORY_LABELS } from "@veolms/contracts";
 
 export type SheetQuestion = {
   id: string;
@@ -12,6 +14,9 @@ export type SheetQuestion = {
   points: number;
   options: { id: string; text: string; isCorrect: boolean }[];
   acceptedAnswers: string[];
+  category: QuizQuestionCategory | null;
+  /** What keeps the question from saving, or null when it is ready. */
+  problem: string | null;
 };
 
 // A click on one of these leaves the open question open.
@@ -98,7 +103,15 @@ export function QuizReadingSheet({
             >
               <div className="flex items-center justify-between gap-2 px-4 pt-3.5">
                 <div className="flex items-center gap-2.5">
-                  <NumberTile n={question.number} selected size="sm" />
+                  <span
+                    className="inline-flex rounded-[7px]"
+                    style={{
+                      boxShadow:
+                        "0 0 12px color-mix(in srgb, var(--button-primary) 45%, transparent)",
+                    }}
+                  >
+                    <NumberTile n={question.number} selected size="sm" />
+                  </span>
                   <span className="text-xs font-semibold text-(--le-text-3)">
                     Editing question {question.number}
                   </span>
@@ -117,7 +130,6 @@ export function QuizReadingSheet({
           );
         }
 
-        const hasCorrect = question.options.some((option) => option.isCorrect);
         const title = question.prompt || "Untitled question";
 
         return (
@@ -143,6 +155,33 @@ export function QuizReadingSheet({
                     {pointsLabel}
                   </span>
                 </span>
+              </div>
+
+              <div className="mt-2 ml-8.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                {question.category ? (
+                  <span
+                    className="inline-flex items-center gap-1.5 font-semibold"
+                    style={{ color: CATEGORY_LOOK[question.category].text }}
+                  >
+                    <CategoryBars category={question.category} />
+                    {QUIZ_QUESTION_CATEGORY_LABELS[question.category]}
+                  </span>
+                ) : null}
+                {question.problem ? (
+                  <span className="inline-flex items-center gap-1.5 font-medium text-(--status-changes)">
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-(--status-changes)"
+                    />
+                    {question.problem.charAt(0).toUpperCase() +
+                      question.problem.slice(1)}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 font-medium text-(--status-live)">
+                    <Check size={12} weight="bold" aria-hidden="true" />
+                    <span className="sr-only">Ready</span>
+                  </span>
+                )}
               </div>
 
               {question.questionType === "short_answer" ? (
@@ -193,15 +232,6 @@ export function QuizReadingSheet({
                       </li>
                     ))}
                   </ul>
-                  {!hasCorrect ? (
-                    <p className="m-0 mt-2 ml-8.5 flex items-center gap-1.5 text-xs font-medium text-(--status-changes)">
-                      <span
-                        aria-hidden="true"
-                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-(--status-changes)"
-                      />
-                      No right answer marked yet
-                    </p>
-                  ) : null}
                 </>
               )}
             </button>

@@ -447,7 +447,7 @@ export function QuestionEditor({
                   key={option.id ?? optIndex}
                   className={`flex min-w-0 items-stretch overflow-hidden rounded-lg border transition-colors motion-reduce:transition-none ${
                     option.isCorrect
-                      ? "border-[color-mix(in_srgb,var(--status-live)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-live)_10%,transparent)]"
+                      ? "border-[color-mix(in_srgb,var(--status-live)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-live)_10%,transparent)] shadow-[0_0_14px_color-mix(in_srgb,var(--status-live)_25%,transparent)]"
                       : "border-(--le-field-line) bg-(--track)"
                   }`}
                 >

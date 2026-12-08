@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { buttonClassName } from "../../components/Button";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import { PART_ICONS } from "../../components/lesson-editor/partIdentity";
 import { StatusWord } from "../../components/lesson-editor/chips";
 
 const count = (n: number, one: string, many: string) =>
@@ -57,6 +59,7 @@ export function QuizPartHeader({
 }) {
   return (
     <div className="flex flex-wrap items-start gap-3 px-5 pt-4.5 pb-3.5 xl:flex-nowrap xl:px-7">
+      <IconTile colour="violet" icon={PART_ICONS.quiz} size="lg" />
       <div className="min-w-0 flex-1">
         <input
           value={title}

@@ -18,12 +18,14 @@ import { AddQuestionChoices } from "../part/AddQuestionChoices";
 import { QuizDetailsFold, QuizDetailsToggle } from "../part/QuizDetailsFold";
 import { QuizPartHeader } from "../part/QuizPartHeader";
 import { QuizReadingSheet } from "../part/QuizReadingSheet";
+import { QuizSummaryStrip } from "../part/QuizSummaryStrip";
 import { QuizSettingsBody } from "../part/QuizSettingsBody";
 import {
   NOTE_QUESTION_TYPES,
   textareaClass,
   stripHtml,
 } from "./quizAuthoringModel";
+import { quizQuestionProblem } from "../quizBuilderDraft";
 import { AutoSaveIndicator } from "./AutoSaveIndicator";
 import { type QuizAuthoring } from "./useQuizAuthoring";
 import {
@@ -349,7 +351,11 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       isCorrect: option.isCorrect,
     })),
     acceptedAnswers: [] as string[],
+    category: question.category ?? null,
+    problem: quizQuestionProblem(question),
   }));
+  const needsWork = sheetQuestions.filter((q) => q.problem !== null).length;
+  const mustKnow = sheetQuestions.filter((q) => q.category === "core").length;
 
   return (
     <div data-quiz-surface="" className="text-(--text)">
@@ -450,6 +456,16 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
                 </div>
               </div>
             </QuizDetailsFold>
+
+            {authoring.editableQuestions.length ? (
+              <QuizSummaryStrip
+                questions={authoring.editableQuestions.length}
+                points={totalPoints}
+                mustKnow={mustKnow}
+                required={onLesson && authoring.required}
+                needsWork={needsWork}
+              />
+            ) : null}
 
             <QuizReadingSheet
               questions={sheetQuestions}
