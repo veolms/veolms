@@ -1879,9 +1879,9 @@ export function CurriculumStepPanel({
                                                     setToastMessage(
                                                       "Lesson changes saved successfully.",
                                                     );
-                                                    setEditorOpen(
-                                                      false,
-                                                    );
+                                                    // The card stays open with its editor, so Save
+                                                    // and Cancel stay too: closing the editor here
+                                                    // left the editor showing without them.
                                                   }
                                                 }}
                                                 onContentTypeChange={(
