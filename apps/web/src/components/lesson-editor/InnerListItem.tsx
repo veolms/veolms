@@ -35,7 +35,7 @@ export function InnerListItem({
       aria-current={selected ? "true" : undefined}
       title={title}
       onClick={onSelect}
-      className={`grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl py-2.5 pr-3 pl-0.5 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) [:where([data-list-state=strip])_&]:bg-transparent ${
+      className={`grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl p-3 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) [:where([data-list-state=strip])_&]:bg-transparent ${
         selected
           ? "bg-(--selected) text-(--text)"
           : "text-(--text-secondary) hover:bg-(--track)"

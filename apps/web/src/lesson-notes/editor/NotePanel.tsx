@@ -2,6 +2,7 @@ import type { Icon } from "@phosphor-icons/react";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CubeIcon as Cube } from "@phosphor-icons/react/Cube";
 import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { ListDashesIcon as ListDashes } from "@phosphor-icons/react/ListDashes";
@@ -172,7 +173,11 @@ export function NotePanel({
             onClick={actions.onTogglePreview}
             className={`flex-1 ${ROW_BUTTON}`}
           >
-            <Eye size={16} weight="bold" aria-hidden="true" />
+            {actions.previewing ? (
+              <ArrowLeft size={16} weight="bold" aria-hidden="true" />
+            ) : (
+              <Eye size={16} weight="bold" aria-hidden="true" />
+            )}
             {actions.previewing ? "Back to editing" : "Preview"}
           </Button>
           {actions.canDelete ? (

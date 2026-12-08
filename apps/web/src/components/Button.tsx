@@ -86,7 +86,7 @@ export function buttonClassName({
 }: ButtonClassNameOptions = {}): string {
   const glow =
     variant === "primary" && elevation === "raised" ? raisedPrimaryClasses : "";
-  return `inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:pointer-events-none ${disabledClasses[variant]} ${variantClasses[variant]} ${glow} ${motionClasses[motion]} ${className}`;
+  return `inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold whitespace-nowrap no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:pointer-events-none ${disabledClasses[variant]} ${variantClasses[variant]} ${glow} ${motionClasses[motion]} ${className}`;
 }
 
 export function Button({

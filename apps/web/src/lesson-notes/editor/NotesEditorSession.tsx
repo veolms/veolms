@@ -1,3 +1,4 @@
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { EditorContent } from "@tiptap/react";
 import type {
   LessonNoteDraftResponse,
@@ -353,6 +354,9 @@ export function NotesEditorSession({
         aria-pressed={preview !== null}
         onClick={togglePreview}
       >
+        {preview ? (
+          <ArrowLeft size={16} weight="bold" aria-hidden="true" />
+        ) : null}
         {preview ? "Back to editing" : "Preview"}
       </Button>
       {saving.saved ? (
