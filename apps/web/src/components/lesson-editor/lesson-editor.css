@@ -65,6 +65,16 @@
   --tile-indigo: #8c9cf7;
   --tile-red: var(--danger);
 
+  /* The three question categories (quizzes/categoryLook.tsx): the word
+     and the lit bars. Warm orange, purple, green; the word is never the
+     only sign, the bars and the name say it too. */
+  --le-cat-core-text: #ffc56a;
+  --le-cat-core-bar: #ffa53d;
+  --le-cat-important-text: #cdb6ff;
+  --le-cat-important-bar: #ad8bff;
+  --le-cat-optional-text: #7cf0c4;
+  --le-cat-optional-bar: #34e0a1;
+
   /* The theme's own surfaces, captured here before the page sets them
      again: custom properties inherit their computed value, so these hold
      the theme's colours, not a reference to the page's. */
@@ -119,6 +129,13 @@
      4.2:1 against the greyest light work (#ebebee). */
   --tile-indigo: #5b63d3;
   --tile-red: #c2413a;
+
+  --le-cat-core-text: #8a4a00;
+  --le-cat-core-bar: #d9780a;
+  --le-cat-important-text: #5a37c4;
+  --le-cat-important-bar: #7c52e6;
+  --le-cat-optional-text: #0b6a47;
+  --le-cat-optional-bar: #14a374;
 
   --le-notice-bg: #eaf0fc;
   --le-notice-border: #b9c9ee;

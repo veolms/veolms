@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QUIZ_TEXT_RESPONSE_MAX_LENGTH } from "@veolms/contracts";
 import { Check } from "@phosphor-icons/react/Check";
 import { FileText } from "@phosphor-icons/react/FileText";
+import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
+import { ListChecksIcon } from "@phosphor-icons/react/ListChecks";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { Trash } from "@phosphor-icons/react/Trash";
+import { X } from "@phosphor-icons/react/X";
 import { Button } from "../../components/Button";
+import { IconTile } from "../../components/lesson-editor/IconTile";
 import { QuizRichTextField } from "../QuizRichTextField";
-import { ImportancePicker } from "../ImportancePicker";
 import { CategoryPicker } from "../QuestionCategory";
 import { QuizQuestionAiRewrite } from "../ai/QuizAiTools";
 import {
@@ -29,13 +32,51 @@ export function QuestionEditor({
   question: EditableQuestion;
   embedded: boolean;
 }) {
-  const [showExplanation, setShowExplanation] = useState(() =>
-    Boolean(authoring.explanation.trim()),
+  const [showExplanation, setShowExplanation] = useState(
+    () => !partLook || Boolean(authoring.explanation.trim()),
   );
   const explanationOpen =
-    !partLook || showExplanation || Boolean(authoring.explanation.trim());
+    showExplanation || Boolean(authoring.explanation.trim());
+  // The text of an explanation just removed, kept for "Undo". It lasts 8
+  // seconds, or until this question is closed (its save), whichever is
+  // first: the editor unmounts then.
+  const [removedExplanation, setRemovedExplanation] = useState<string | null>(
+    null,
+  );
+  useEffect(() => {
+    if (removedExplanation === null) return;
+    const timer = window.setTimeout(() => setRemovedExplanation(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [removedExplanation]);
   const stableQuestionKey = authoring.questionStableKey(question.id);
-  const shuffled = Boolean(authoring.forNote || authoring.shuffleOptions);
+
+  const removeExplanation = () => {
+    const text = authoring.explanation;
+    authoring.setExplanation("");
+    setShowExplanation(false);
+    // An explanation that was empty just closes, with no message.
+    setRemovedExplanation(text.trim() ? text : null);
+    authoring.scheduleAutoSaveQuestion(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "",
+    );
+  };
+  const undoRemoveExplanation = () => {
+    if (removedExplanation === null) return;
+    authoring.setExplanation(removedExplanation);
+    authoring.scheduleAutoSaveQuestion(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      removedExplanation,
+    );
+    setShowExplanation(true);
+    setRemovedExplanation(null);
+  };
 
   return (
     <div
@@ -69,13 +110,11 @@ export function QuestionEditor({
               isCorrect: option.isCorrect,
               feedback: "",
             }));
-            const nextImportance = next.importance ?? null;
             const nextCategory = next.category ?? null;
             authoring.setQuestionType(next.questionType);
             authoring.setPrompt(next.prompt);
             authoring.setExplanation(next.explanation ?? "");
             authoring.setOptions(nextOptions);
-            authoring.setImportance(nextImportance);
             authoring.setCategory(nextCategory);
             authoring.setAiRevision((value) => value + 1);
             authoring.scheduleAutoSaveQuestion(
@@ -84,10 +123,7 @@ export function QuestionEditor({
               next.prompt,
               undefined,
               next.explanation ?? "",
-              {
-                importance: nextImportance,
-                category: nextCategory,
-              },
+              { category: nextCategory },
             );
           }}
         />
@@ -160,110 +196,122 @@ export function QuestionEditor({
         </div>
       </div>
 
-      {/* Importance */}
-      <ImportancePicker
-        label="Importance"
-        guidance
-        value={authoring.importance}
-        onChange={(next) => {
-          authoring.setImportance(next);
-          authoring.scheduleAutoSaveQuestion(
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            { importance: next },
-          );
-        }}
-      />
-
-      <CategoryPicker
-        name={`question-category-${authoring.editingQuestionId ?? "new"}`}
-        value={authoring.category}
-        onChange={(next) => {
-          authoring.setCategory(next);
-          authoring.scheduleAutoSaveQuestion(
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            { category: next },
-          );
-        }}
-      />
-
-      {/* Points */}
-      <div className="w-full sm:w-44">
-        <label className="block">
-          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-            Points <span className="text-(--accent)">*</span>
-          </span>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={authoring.pointsInput}
-            onChange={(event) => {
-              let raw = event.target.value;
-              if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) {
-                return;
-              }
-              if (
-                raw.length > 1 &&
-                raw.startsWith("0") &&
-                !raw.startsWith("0.")
-              ) {
-                raw = raw.replace(/^0+/, "") || "0";
-              }
-              authoring.setPointsInput(raw);
-              const parsed = parseFloat(raw);
-              if (!Number.isNaN(parsed) && parsed > 0) {
-                authoring.setPoints(parsed);
-                authoring.scheduleAutoSaveQuestion(
-                  undefined,
-                  undefined,
-                  undefined,
-                  parsed,
-                );
-              }
+      {/* Question details: the category and the points */}
+      <section
+        aria-label="Question details"
+        className="space-y-4 rounded-2xl border border-(--le-card-line) bg-(--le-card) p-4 sm:p-5"
+      >
+        <div className="flex items-center gap-3">
+          <IconTile colour="violet" icon={ListChecksIcon} size="md" />
+          <h3 className="m-0 text-[0.9375rem] font-bold text-(--text)">
+            Question details
+          </h3>
+        </div>
+        <div className="flex flex-col items-start gap-4 min-[640px]:flex-row min-[640px]:flex-wrap min-[640px]:items-end min-[640px]:gap-5">
+          <CategoryPicker
+            name={`question-category-${authoring.editingQuestionId ?? "new"}`}
+            value={authoring.category}
+            onChange={(next) => {
+              authoring.setCategory(next);
+              authoring.scheduleAutoSaveQuestion(
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                { category: next },
+              );
             }}
-            onBlur={() => {
-              const parsed = parseFloat(authoring.pointsInput);
-              if (Number.isNaN(parsed) || parsed <= 0) {
-                const fallback = authoring.points > 0 ? authoring.points : 1;
-                authoring.setPoints(fallback);
-                authoring.setPointsInput(String(fallback));
-                authoring.flushQuestionSave(
-                  undefined,
-                  undefined,
-                  undefined,
-                  fallback,
-                );
-              } else {
-                authoring.setPoints(parsed);
-                authoring.setPointsInput(String(parsed));
-                authoring.flushQuestionSave(
-                  undefined,
-                  undefined,
-                  undefined,
-                  parsed,
-                );
-              }
-            }}
-            placeholder="1"
-            className={`${inputClass} w-full !h-9.5 sm:!h-10`}
           />
-        </label>
-      </div>
+          <div className="w-full min-[640px]:w-44">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary)">
+                Points <span className="text-(--accent)">*</span>
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={authoring.pointsInput}
+                onChange={(event) => {
+                  let raw = event.target.value;
+                  if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) {
+                    return;
+                  }
+                  if (
+                    raw.length > 1 &&
+                    raw.startsWith("0") &&
+                    !raw.startsWith("0.")
+                  ) {
+                    raw = raw.replace(/^0+/, "") || "0";
+                  }
+                  authoring.setPointsInput(raw);
+                  const parsed = parseFloat(raw);
+                  if (!Number.isNaN(parsed) && parsed > 0) {
+                    authoring.setPoints(parsed);
+                    authoring.scheduleAutoSaveQuestion(
+                      undefined,
+                      undefined,
+                      undefined,
+                      parsed,
+                    );
+                  }
+                }}
+                onBlur={() => {
+                  const parsed = parseFloat(authoring.pointsInput);
+                  if (Number.isNaN(parsed) || parsed <= 0) {
+                    const fallback =
+                      authoring.points > 0 ? authoring.points : 1;
+                    authoring.setPoints(fallback);
+                    authoring.setPointsInput(String(fallback));
+                    authoring.flushQuestionSave(
+                      undefined,
+                      undefined,
+                      undefined,
+                      fallback,
+                    );
+                  } else {
+                    authoring.setPoints(parsed);
+                    authoring.setPointsInput(String(parsed));
+                    authoring.flushQuestionSave(
+                      undefined,
+                      undefined,
+                      undefined,
+                      parsed,
+                    );
+                  }
+                }}
+                placeholder="1"
+                className={`${inputClass} w-full !h-9.5 sm:!h-10`}
+              />
+            </label>
+          </div>
+        </div>
+      </section>
 
       {/* Explanation */}
       {explanationOpen ? (
-        <div>
-          <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-            Explanation shown in feedback{" "}
-            <span className="text-(--muted) font-normal">(optional)</span>
-          </span>
+        <section
+          aria-label="Explanation"
+          className="space-y-3 rounded-2xl border border-(--le-card-line) bg-(--le-card) p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <IconTile colour="amber" icon={LightbulbIcon} size="md" />
+            <h3 className="m-0 text-[0.9375rem] font-bold text-(--text)">
+              Explanation
+            </h3>
+            <span className="text-xs text-(--le-text-4)">
+              shown after the answer
+            </span>
+            <Button
+              variant="quiet"
+              elevation="flat"
+              onClick={removeExplanation}
+              className="ml-auto h-8.5! gap-1.5! px-3! text-xs!"
+            >
+              <X size={14} weight="bold" aria-hidden="true" />
+              Remove explanation
+            </Button>
+          </div>
           <QuizRichTextField
             label="Answer explanation"
             value={authoring.explanation}
@@ -281,6 +329,24 @@ export function QuestionEditor({
             placeholder="Explain why the correct answer is right..."
             minHeight="min-h-20"
           />
+        </section>
+      ) : null}
+      {removedExplanation !== null ? (
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-xl border border-dashed border-(--le-field-line-hover) px-3.5 py-2.5"
+        >
+          <span className="text-sm text-(--le-text-2)">
+            Explanation removed.
+          </span>
+          <Button
+            variant="quiet"
+            elevation="flat"
+            onClick={undoRemoveExplanation}
+            className="h-8.5! px-3! text-xs!"
+          >
+            Undo
+          </Button>
         </div>
       ) : null}
 
@@ -299,11 +365,6 @@ export function QuestionEditor({
             <span className="text-xs font-bold text-(--text) tracking-tight">
               Learners get a text box
             </span>
-            <p className="mt-0.5 text-[0.72rem] leading-relaxed text-(--muted)">
-              They can write anything. Any answer within these limits earns this
-              question&apos;s full points; a blank or too-short answer earns
-              none. There is no correct answer to set.
-            </p>
             <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:max-w-md">
               {ANSWER_LIMIT_FIELDS.map(({ field, label: fieldLabel }) => (
                 <label key={field} className="block">
@@ -569,13 +630,6 @@ export function QuestionEditor({
               ),
             )}
           </div>
-          {partLook ? (
-            <p className="m-0 mt-2.5 text-xs text-(--le-text-3)">
-              {shuffled
-                ? "Click an option to make it the right answer. Order does not matter: learners see the options shuffled."
-                : "Click an option to make it the right answer. Learners see the options in this order."}
-            </p>
-          ) : null}
         </div>
       )}
 
@@ -645,6 +699,16 @@ export function QuestionEditor({
               <Check size={14} weight="bold" />
               <span>Done Editing</span>
             </button>
+            {!explanationOpen ? (
+              <Button
+                variant="quiet"
+                elevation="flat"
+                onClick={() => setShowExplanation(true)}
+                className="h-8.5! px-3! text-xs!"
+              >
+                Add explanation
+              </Button>
+            ) : null}
           </div>
           {/* An unfinished question is not saved. Saying
                                 so here beats a save indicator that stays
