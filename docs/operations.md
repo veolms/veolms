@@ -133,6 +133,34 @@ encodes until a worker runs. See `apps/media-worker/README.md` for setup.
 - Database connections: a worker opens up to `2 × concurrency + 3` pool
   connections plus one for LISTEN; count them in the database's limit.
 
+### Testing with RustFS/MinIO locally
+
+Any S3-compatible server works for the API and the worker. With RustFS
+(`rustfs/rustfs`; MinIO is the same apart from `MINIO_ROOT_USER` /
+`MINIO_ROOT_PASSWORD`):
+
+```bash
+docker run -d --name rustfs -p 127.0.0.1:9300:9000 \
+  -e RUSTFS_ACCESS_KEY=<key> -e RUSTFS_SECRET_KEY=<secret> \
+  --tmpfs /data:uid=10001,gid=10001 rustfs/rustfs:latest
+```
+
+- Create the bucket once (any S3 client, e.g. `CreateBucketCommand`).
+- API and worker: `STORAGE_ENDPOINT=http://127.0.0.1:9300`,
+  `STORAGE_FORCE_PATH_STYLE=true` (without it the SDK asks
+  `<bucket>.127.0.0.1` / `<bucket>.localhost`, which does not resolve),
+  `STORAGE_REGION=us-east-1`, the same bucket and keys. Browsers upload
+  straight to the endpoint with presigned URLs, so it must be reachable from
+  the browser.
+- `CDN_URL=http://127.0.0.1:9300/<bucket>` with a bucket policy allowing
+  anonymous `s3:GetObject` on `arn:aws:s3:::<bucket>/public/*` plays public
+  videos and shows public pictures. Protected files need the token-checking
+  CDN Worker: the bucket refuses the `?t=` / segment-token requests (403),
+  so a protected lesson does not play this way.
+- Not cleaned from storage (by design for now): a re-processed video's
+  previous `j-<jobId>/` folder, a cancelled job's output, and the partial
+  `a<n>/` of an attempt whose worker was killed.
+
 ## Two-factor lockout (break-glass reset)
 
 Someone who has lost their passkey or authenticator app signs in with one of

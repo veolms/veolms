@@ -54,6 +54,9 @@ Needs outbound access to the database and storage only (no inbound ports).
    MEDIA_WORKER_CONCURRENCY=2
    ```
 
+   With MinIO, RustFS or another self-hosted S3 server add
+   `STORAGE_FORCE_PATH_STYLE=true`, as the API has it.
+
 3. Run it with Docker (build from the repository root):
 
    ```bash
