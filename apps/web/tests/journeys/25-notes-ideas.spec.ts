@@ -2,7 +2,7 @@
  * A one-idea lesson note. A course's owner writes the notes in the lesson
  * studio's Notes tab, one idea at a time: a question, the lines that answer
  * it, a quiz inside the idea, and a "Go deeper" fold for the rest. A learner
- * who opens the notes from the lesson's More menu sees each idea with its
+ * who opens the notes from the lesson card's Notes button sees each idea with its
  * place ("1 of 2"), and the fold stays closed until they open it.
  *
  * The quiz is a quiz of its own, attached to no lesson. Pictures are left
@@ -104,15 +104,17 @@ test("an owner writes a one-idea note and a learner reads it idea by idea", asyn
   await notesButton(page, "Publish").click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 
-  // A learner opens the notes from the lesson's More menu.
+  // A learner opens the notes from the lesson card's Notes button.
   const learner = await academy.signedInLearner("ideareader");
   await academy.giveCourse(learner, course);
   await openLesson(page, course, 1);
   await lessonInList(page, 1).hover();
   await page
-    .getByRole("button", { name: "More for Lesson 1", exact: true })
+    .getByRole("button", {
+      name: "Notes for lecture 1: Lesson 1",
+      exact: true,
+    })
     .click();
-  await page.getByRole("menuitem", { name: "Notes" }).click();
   await expect(page).toHaveURL(/view=notes/u);
 
   await expect(

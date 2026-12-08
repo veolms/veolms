@@ -301,9 +301,11 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
   await openLesson(page, course, 1);
   await lessonInList(page, 1).hover();
   await page
-    .getByRole("button", { name: "More for Lesson 1", exact: true })
+    .getByRole("button", {
+      name: "Notes for lecture 1: Lesson 1",
+      exact: true,
+    })
     .click();
-  await page.getByRole("menuitem", { name: "Notes" }).click();
   await expect(page).toHaveURL(/view=notes/u);
 
   // The quiz and the lab are in the note, and the quiz can be answered.
@@ -555,9 +557,11 @@ test("staff change a quiz's right answer on the Quiz part, and a learner who pic
   await openLesson(page, course, 1);
   await lessonInList(page, 1).hover();
   await page
-    .getByRole("button", { name: "More for Lesson 1", exact: true })
+    .getByRole("button", {
+      name: "Notes for lecture 1: Lesson 1",
+      exact: true,
+    })
     .click();
-  await page.getByRole("menuitem", { name: "Notes" }).click();
   await expect(page).toHaveURL(/view=notes/u);
 
   const quiz = page.getByRole("region", { name: `Quiz: ${QUIZ_TITLE}` });

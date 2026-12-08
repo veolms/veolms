@@ -87,9 +87,11 @@ test("staff press Edit notes over the note viewer", async ({
   await openLesson(page, course, 1);
   await lessonInList(page, 1).hover({ timeout: 90_000 });
   await page
-    .getByRole("button", { name: "More for Lesson 1", exact: true })
+    .getByRole("button", {
+      name: "Notes for lecture 1: Lesson 1",
+      exact: true,
+    })
     .click();
-  await page.getByRole("menuitem", { name: "Notes", exact: true }).click();
   await expect(page).toHaveURL(/view=notes/u);
   await expect(page.getByText("Servers answer requests.")).toBeVisible({
     timeout: 60_000,

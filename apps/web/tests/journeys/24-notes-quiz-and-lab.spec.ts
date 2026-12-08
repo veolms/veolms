@@ -114,9 +114,11 @@ function saveStatus(page: Page, words: string) {
 async function openNotesFromMenu(page: Page) {
   await lessonInList(page, 1).hover();
   await page
-    .getByRole("button", { name: "More for Lesson 1", exact: true })
+    .getByRole("button", {
+      name: "Notes for lecture 1: Lesson 1",
+      exact: true,
+    })
     .click();
-  await page.getByRole("menuitem", { name: "Notes" }).click();
 }
 
 test("a learner answers a note's quiz and solves its lab inside the note", async ({
