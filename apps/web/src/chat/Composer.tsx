@@ -1006,10 +1006,10 @@ export const Composer = forwardRef<
         placeholder={
           listening
             ? "Listening… speak now"
-            : files.length > 0
-              ? "Add a caption"
-              : assistant
-                ? "Message Claude, or type / for commands"
+            : assistant
+              ? "Message Claude, or type / for commands"
+              : files.length > 0
+                ? "Add a caption"
                 : "Type a message"
         }
         onChange={(event) => updateText(event.target.value, true)}
