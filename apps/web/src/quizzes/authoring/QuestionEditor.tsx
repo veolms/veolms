@@ -43,6 +43,16 @@ export function QuestionEditor({
   const [removedExplanation, setRemovedExplanation] = useState<string | null>(
     null,
   );
+  // Another question opened in this same editor: the Undo of the last one
+  // ends, and the explanation block follows the new question. Adjusted while
+  // rendering (not by a key at the call sites, which would remount the editor
+  // and drop its focus and scroll). The 8 s timer below stops with the state.
+  const [shownQuestionId, setShownQuestionId] = useState(question.id);
+  if (shownQuestionId !== question.id) {
+    setShownQuestionId(question.id);
+    setRemovedExplanation(null);
+    setShowExplanation(!partLook || Boolean(authoring.explanation.trim()));
+  }
   useEffect(() => {
     if (removedExplanation === null) return;
     const timer = window.setTimeout(() => setRemovedExplanation(null), 8000);
