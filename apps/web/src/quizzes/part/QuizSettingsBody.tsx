@@ -31,6 +31,7 @@ function Section({
  * then the actions. Each block is left out when null.
  */
 export function QuizSettingsBody({
+  required,
   whereItStands,
   visibility,
   freePreview,
@@ -38,6 +39,8 @@ export function QuizSettingsBody({
   rulesStatus,
   actions,
 }: {
+  /** The Required switch card: the first block under the title. */
+  required?: ReactNode;
   /** Status, Preview and Publish changes while the right column is open. */
   whereItStands?: ReactNode;
   /** The "Quiz visibility" select. */
@@ -52,6 +55,7 @@ export function QuizSettingsBody({
 }) {
   return (
     <div className="flex flex-col pb-4">
+      {required ? <div className="px-4.5 pb-3.5">{required}</div> : null}
       {whereItStands ? (
         <Section title="Where it stands">{whereItStands}</Section>
       ) : null}

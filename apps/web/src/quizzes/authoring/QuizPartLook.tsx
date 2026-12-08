@@ -295,11 +295,12 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
 
   const rules = onLesson ? (
     <div className="grid gap-4">
-      <QuizRequiredCard authoring={authoring} />
       <QuizDeliveryRules authoring={authoring} compact withoutRequired />
       <QuizAdditionalSettings authoring={authoring} />
     </div>
   ) : null;
+
+  const required = onLesson ? <QuizRequiredCard authoring={authoring} /> : null;
 
   const detach =
     authoring.assignment &&
@@ -513,6 +514,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       {authoring.settingsContainer
         ? createPortal(
             <QuizSettingsBody
+              required={required}
               whereItStands={whereItStands}
               visibility={visibility}
               freePreview={freePreview}

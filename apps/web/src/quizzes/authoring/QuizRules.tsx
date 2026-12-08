@@ -118,8 +118,13 @@ export function QuizRequiredCard({ authoring }: { authoring: QuizAuthoring }) {
         authoring.editsSettings ? "" : "opacity-60"
       }`}
     >
-      <span className="flex-1 text-[0.8125rem] font-semibold text-(--text)">
-        Required course assessment to complete lesson
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="text-[0.8125rem] font-semibold text-(--text)">
+          Required course assessment to complete lesson
+        </span>
+        <span className="text-xs text-(--le-text-3)">
+          Learners must pass it to finish the lesson.
+        </span>
       </span>
       <SettingsToggle
         checked={authoring.required}
@@ -178,10 +183,7 @@ export function QuizAdditionalSettings({
       (option) => option.value === authoring.feedbackMode,
     )?.label ?? "";
   return (
-    <div
-      inert={!authoring.editsSettings}
-      className={authoring.editsSettings ? "" : "opacity-60"}
-    >
+    <div>
       <AdditionalSettings
         summary={additionalSettingsSummary({
           versionLabel: hasVersions ? versionLabel : "",
@@ -192,7 +194,12 @@ export function QuizAdditionalSettings({
           shuffleOptions: authoring.shuffleOptions,
         })}
       >
-        <div className="grid divide-y divide-(--le-card-line) px-1">
+        <div
+          inert={!authoring.editsSettings}
+          className={`grid divide-y divide-(--le-card-line) px-1 ${
+            authoring.editsSettings ? "" : "opacity-60"
+          }`}
+        >
           {hasVersions ? (
             <SettingRow
               colour="green"
