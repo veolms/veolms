@@ -1,6 +1,8 @@
 import type { WorkshopJoinableSession } from "@veolms/contracts";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
-import { Link } from "react-router";
+import { useNavigate } from "react-router";
+
+import { openLiveClass } from "../live/liveClassLink";
 
 import { workshopJoinUrl } from "./workshopHelpers";
 
@@ -9,8 +11,8 @@ import { workshopJoinUrl } from "./workshopHelpers";
  * the API's join redirect, opened in a new tab, so the meeting link itself
  * never reaches the page and the click counts as attendance.
  *
- * A session held in our own live room (`liveHref`) opens the class page
- * in the app instead.
+ * A session held in our own live room (`liveHref`) opens the class in a
+ * window of its own (the same tab on a phone, or if pop-ups are blocked).
  */
 export function WorkshopJoinButton({
   workshopId,
@@ -25,14 +27,19 @@ export function WorkshopJoinButton({
   label?: string;
   liveHref?: string;
 }) {
+  const navigate = useNavigate();
   const sizing = size === "sm" ? "h-9 px-3.5 text-[13px]" : "h-11 px-4 text-sm";
   const look = `inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 font-semibold text-white shadow-sm transition hover:bg-emerald-700 ${sizing}`;
   if (liveHref) {
     return (
-      <Link to={liveHref} className={`${look} self-start`}>
+      <button
+        type="button"
+        onClick={() => openLiveClass(liveHref, (path) => void navigate(path))}
+        className={`${look} cursor-pointer self-start`}
+      >
         <VideoCamera size={16} weight="fill" />
         {label}
-      </Link>
+      </button>
     );
   }
   return (

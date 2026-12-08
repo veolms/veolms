@@ -5,13 +5,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { LiveStream } from "@veolms/contracts";
+import type { LiveJoinResponse, LiveStream } from "@veolms/contracts";
+import { CloudSlashIcon as CloudSlash } from "@phosphor-icons/react/CloudSlash";
+import { DoorOpenIcon as DoorOpen } from "@phosphor-icons/react/DoorOpen";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
+import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
+import { WifiSlashIcon as WifiSlash } from "@phosphor-icons/react/WifiSlash";
 
+import { AccentGlow } from "../components/AccentGlow";
 import { Button } from "../components/Button";
+import { elevatedCardClasses } from "../components/ElevatedCard";
 import {
   CenteredLoadingSpinner,
   LoadingSpinnerIcon,
@@ -19,12 +24,21 @@ import {
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { Drawer, DrawerContent, DrawerTitle } from "../components/ui/drawer";
 import { getApiError } from "../lib/api-error";
+import { buildLoginPath } from "../routing/routeAccess";
 import { ToastNotification } from "../ToastNotification";
 import { useCurrentUser } from "../services/auth";
 import { liveClassService, useWorkshopPublic } from "../services/workshops";
-import { surfaceClass } from "../workshops/workshopHelpers";
-import { WORKSHOPS_PATH } from "../workshops/WorkshopsPage";
-import { LiveControlBar, type LivePanel } from "./LiveControlBar";
+import {
+  LiveControlBar,
+  type LiveMenuDialog,
+  type LivePanel,
+} from "./LiveControlBar";
+import {
+  LiveLayoutDialog,
+  LiveModal,
+  LiveSettingsDialog,
+  LiveShortcutsDialog,
+} from "./LiveDialogs";
 import { LiveLobby, type LiveJoinChoices } from "./LiveLobby";
 import {
   LiveChatPanel,
@@ -32,89 +46,87 @@ import {
   LivePanelFrame,
   LivePeoplePanel,
 } from "./LivePanels";
+import { LiveReactionsOverlay } from "./LiveReactionsOverlay";
 import { LiveRoomController, type LiveLeaveReason } from "./liveRoomController";
-import { LiveStage } from "./LiveStage";
+import { LiveStage, type LiveLayout } from "./LiveStage";
 import { LiveStreamPlayer } from "./LiveStreamPlayer";
 import { useLiveRoom } from "./useLiveRoom";
 
-/** The class page: /workshops/:workshopSlug/live/:sessionId */
-export function liveClassPath(workshopSlug: string, sessionId: string): string {
-  return `${WORKSHOPS_PATH}/${workshopSlug}/live/${sessionId}`;
-}
+import { LIVE_WORKSHOPS_PATH as WORKSHOPS_PATH } from "./liveClassLink";
 
 type Dialog =
   | { kind: "leave" }
   | { kind: "end" }
-  | { kind: "remove"; userId: string; name: string };
+  | { kind: "remove"; userId: string; name: string }
+  | { kind: LiveMenuDialog };
 
-function LiveDialog({
-  title,
-  message,
-  onClose,
-  children,
-}: {
-  title: string;
-  message: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return createPortal(
-    <div
-      className="delete-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="live-dialog-title"
-      onClick={onClose}
-    >
-      <div
-        className="delete-modal-card"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h3
-          id="live-dialog-title"
-          className="m-0 mb-1.5 text-[1.1rem] font-bold text-(--text)"
-        >
-          {title}
-        </h3>
-        <p className="m-0 mb-5 text-[0.86rem] leading-normal text-(--muted)">
-          {message}
-        </p>
-        <div className="flex flex-wrap items-center justify-end gap-2.5">
-          {children}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
+const LAYOUT_KEY = "veo-live-layout";
+
+function savedLayout(): LiveLayout {
+  try {
+    const value = window.localStorage.getItem(LAYOUT_KEY);
+    return value === "tiled" || value === "spotlight" || value === "sidebar"
+      ? value
+      : "auto";
+  } catch {
+    return "auto";
+  }
 }
 
-const leaveWords: Record<LiveLeaveReason, string> = {
-  left: "You left the class",
-  ended: "The host ended the class",
-  removed: "You were removed from the class",
-  replaced: "You joined from another device",
-  lost: "You lost your connection to the class",
+const leaveWords: Record<
+  LiveLeaveReason,
+  { title: string; note: string | null }
+> = {
+  left: { title: "You left the class", note: null },
+  ended: {
+    title: "The host ended the class",
+    note: "Thanks for joining. The replay will be on the workshop page.",
+  },
+  removed: {
+    title: "You were removed from the class",
+    note: "The host removed you. Ask them if you think this was a mistake.",
+  },
+  replaced: {
+    title: "You joined from another window",
+    note: "The class is open somewhere else. You can bring it back here.",
+  },
+  lost: {
+    title: "You lost your connection",
+    note: "Check your internet connection, then rejoin.",
+  },
 };
 
+/** Retries a request that failed for a passing reason (busy, network). */
+async function withRetry<T>(request: () => Promise<T>): Promise<T> {
+  let attempt = 0;
+  for (;;) {
+    try {
+      return await request();
+    } catch (error) {
+      const status = getApiError(error).status ?? 0;
+      const passing = status === 0 || status === 429 || status >= 500;
+      if (!passing || attempt >= 3) throw error;
+      // 0.8 s, 1.6 s, 3.2 s, each with jitter, so a crowd spreads out.
+      const wait = 800 * 2 ** attempt * (0.75 + Math.random() * 0.5);
+      await new Promise((resolve) => window.setTimeout(resolve, wait));
+      attempt += 1;
+    }
+  }
+}
+
 /**
- * A live class in our own room (prd-v2/02, /15): the pre-join screen, the
- * call (or the class stream for people above the seat cap), and the screen
- * after it. Covers the whole window like a call app; the shell stays
- * mounted behind it.
+ * A live class in our own room (prd-v2/16): the green room, the call (or
+ * the class stream for people above the seat cap), and the screen after
+ * it. A page of its own with no app shell, usually in its own window.
  */
 export function LiveClassPage() {
   const { workshopSlug, sessionId } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const variant = useSidePanelVariant();
   const phone = variant === "phone";
-  const { data: user } = useCurrentUser();
+  const currentUser = useCurrentUser();
+  const user = currentUser.data;
   const workshop = useWorkshopPublic(workshopSlug);
   const workshopId = workshop.data?.id;
   const [phase, setPhase] = useState<"lobby" | "call" | "after">("lobby");
@@ -125,14 +137,36 @@ export function LiveClassPage() {
   const [panel, setPanel] = useState<LivePanel | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [leftReason, setLeftReason] = useState<LiveLeaveReason | null>(null);
+  const [layout, setLayoutState] = useState<LiveLayout>(savedLayout);
+  const [pinned, setPinned] = useState<string | null>(null);
   const controllerRef = useRef<LiveRoomController | null>(null);
+  const inOwnWindow =
+    typeof window !== "undefined" &&
+    Boolean(window.opener) &&
+    window.name.startsWith("veo-live-");
+
+  // Signed out (or the session ran out): sign in, then come back here.
+  useEffect(() => {
+    if (currentUser.isSuccess && !user) {
+      void navigate(buildLoginPath(location.pathname, "workshop"), {
+        replace: true,
+      });
+    }
+  }, [currentUser.isSuccess, location.pathname, navigate, user]);
 
   const peek = useQuery({
     queryKey: ["live", "peek", sessionId],
     queryFn: () => liveClassService.peek(workshopId!, sessionId!),
-    enabled: Boolean(workshopId && sessionId) && phase !== "call",
+    enabled: Boolean(workshopId && sessionId && user) && phase !== "call",
+    // Waiting for the host: every 8–12 s, spread so a full class does not
+    // ask at the same moment. Paused while the window is in the background.
     refetchInterval: (query) =>
-      query.state.data?.state === "idle" ? 10_000 : 30_000,
+      (query.state.data?.state === "idle" ? 8_000 : 25_000) +
+      Math.random() * 4_000,
+    retry: (count, error) => {
+      const status = getApiError(error).status ?? 0;
+      return count < 4 && (status === 0 || status === 429 || status >= 500);
+    },
   });
 
   useEffect(
@@ -143,27 +177,47 @@ export function LiveClassPage() {
     [],
   );
 
-  const backToClassPage = useCallback(() => {
+  const setLayout = useCallback((next: LiveLayout) => {
+    setLayoutState(next);
+    try {
+      window.localStorage.setItem(LAYOUT_KEY, next);
+    } catch {
+      // Not saved; the layout still applies to this class.
+    }
+  }, []);
+
+  const backToWorkshop = useCallback(() => {
+    if (inOwnWindow) {
+      window.close();
+      return;
+    }
     void navigate(
       workshopSlug ? `${WORKSHOPS_PATH}/${workshopSlug}` : WORKSHOPS_PATH,
     );
-  }, [navigate, workshopSlug]);
+  }, [inOwnWindow, navigate, workshopSlug]);
+  const backLabel = inOwnWindow ? "Close window" : "Back to the workshop";
 
   const join = useCallback(
-    async (choices: LiveJoinChoices) => {
-      if (!workshopId || !sessionId || !user) return;
+    async (choices: LiveJoinChoices): Promise<boolean> => {
+      if (!workshopId || !sessionId || !user) return false;
+      const stopPreview = () => {
+        choices.cameraTrack?.stop();
+        choices.microphoneTrack?.stop();
+      };
       setBusy(true);
       try {
-        const access = await liveClassService.join(workshopId, sessionId);
+        const access: LiveJoinResponse = await withRetry(() =>
+          liveClassService.join(workshopId, sessionId),
+        );
         if (access.state !== "live" || !access.serverUrl || !access.token) {
-          choices.cameraTrack?.stop();
+          stopPreview();
           await peek.refetch();
           setNotice(
             access.state === "ended"
               ? "This class has ended."
               : "The class hasn't started yet.",
           );
-          return;
+          return false;
         }
         controllerRef.current?.dispose();
         const next = new LiveRoomController({
@@ -179,7 +233,9 @@ export function LiveClassPage() {
           {
             microphone: choices.microphone,
             camera: choices.camera,
-            tracks: choices.cameraTrack ? [choices.cameraTrack] : [],
+            tracks: [choices.cameraTrack, choices.microphoneTrack].filter(
+              (track) => track !== null,
+            ),
           },
         );
         if (access.seat === "viewer" && peek.data?.seat === "live") {
@@ -190,13 +246,20 @@ export function LiveClassPage() {
         setStream(access.stream);
         setController(next);
         setPanel(null);
+        setPinned(null);
         setPhase("call");
+        return true;
       } catch (error) {
-        choices.cameraTrack?.stop();
+        stopPreview();
+        controllerRef.current?.dispose();
+        controllerRef.current = null;
+        const apiError = getApiError(error);
         setNotice(
-          getApiError(error).message ||
-            "Couldn't join the class. Check your connection and try again.",
+          apiError.status
+            ? apiError.message
+            : "Couldn't connect to the class. Check your connection and try again.",
         );
+        return false;
       } finally {
         setBusy(false);
       }
@@ -204,38 +267,75 @@ export function LiveClassPage() {
     [peek, sessionId, user, workshopId],
   );
 
-  const start = useCallback(async () => {
-    if (!workshopId || !sessionId) return;
-    setBusy(true);
-    try {
-      await liveClassService.start(workshopId, sessionId);
-      await peek.refetch();
-    } catch (error) {
-      setNotice(getApiError(error).message || "Couldn't start the class.");
-    } finally {
-      setBusy(false);
-    }
-  }, [peek, sessionId, workshopId]);
+  // Start class opens the room and goes straight in, as in Meet.
+  const start = useCallback(
+    async (choices: LiveJoinChoices): Promise<boolean> => {
+      if (!workshopId || !sessionId) return false;
+      setBusy(true);
+      try {
+        await withRetry(() => liveClassService.start(workshopId, sessionId));
+      } catch (error) {
+        choices.cameraTrack?.stop();
+        choices.microphoneTrack?.stop();
+        setBusy(false);
+        setNotice(getApiError(error).message || "Couldn't start the class.");
+        return false;
+      }
+      return await join(choices);
+    },
+    [join, sessionId, workshopId],
+  );
+
+  const closeDialog = useCallback(() => setDialog(null), []);
 
   if (!sessionId || !workshopSlug) return null;
 
+  const title = peek.data?.title ?? workshop.data?.title ?? "Class";
   let body: ReactNode;
   if (workshop.isError || peek.isError) {
     const error = getApiError(workshop.error ?? peek.error);
+    const reason =
+      error.status === 403
+        ? {
+            icon: <DoorOpen size={26} weight="duotone" />,
+            title: "You can't join this class",
+            note:
+              error.message ||
+              "Register for the workshop first, then come back.",
+          }
+        : error.status === 404
+          ? {
+              icon: <VideoConference size={26} weight="duotone" />,
+              title: "This class wasn't found",
+              note: "It may have been moved, or the link is mistyped.",
+            }
+          : error.status === 409
+            ? {
+                icon: <VideoConference size={26} weight="duotone" />,
+                title: "This class isn't open",
+                note: error.message,
+              }
+            : {
+                icon: <WifiSlash size={26} weight="duotone" />,
+                title: "Couldn't open the class",
+                note: "Check your connection, then try again.",
+              };
     body = (
-      <Centered>
-        <h1 className="m-0 text-xl font-semibold">
-          {error.status === 403
-            ? "You don't have access to this class"
-            : error.status === 404
-              ? "This class wasn't found"
-              : "Couldn't open the class"}
-        </h1>
-        <p className="m-0 text-sm text-(--muted)">{error.message}</p>
-        <Button variant="quiet" onClick={backToClassPage}>
-          Back to class page
+      <StateScreen icon={reason.icon} title={reason.title} note={reason.note}>
+        {error.status && error.status < 500 ? null : (
+          <Button
+            onClick={() => {
+              void workshop.refetch();
+              void peek.refetch();
+            }}
+          >
+            Try again
+          </Button>
+        )}
+        <Button variant="quiet" onClick={backToWorkshop}>
+          {backLabel}
         </Button>
-      </Centered>
+      </StateScreen>
     );
   } else if (phase === "call" && controller) {
     body = (
@@ -243,191 +343,291 @@ export function LiveClassPage() {
         controller={controller}
         workshopId={workshopId!}
         sessionId={sessionId}
-        title={peek.data?.title ?? workshop.data?.title ?? "Class"}
+        title={title}
         stream={stream}
         phone={phone}
         variant={variant}
         panel={panel}
         setPanel={setPanel}
+        layout={layout}
+        pinned={pinned}
+        setPinned={setPinned}
         setNotice={setNotice}
         setDialog={setDialog}
         onGone={(reason) => {
           setLeftReason(reason);
           setPhase("after");
+          setDialog(null);
           void peek.refetch();
         }}
         onRejoinLive={() =>
-          void join({ microphone: false, camera: false, cameraTrack: null })
+          void join({
+            microphone: false,
+            camera: false,
+            cameraTrack: null,
+            microphoneTrack: null,
+          })
         }
       />
     );
   } else if (!peek.data || !user) {
     body = (
-      <CenteredLoadingSpinner
-        className="min-h-full"
-        label="Opening the class"
-      />
+      <div className="relative isolate h-full overflow-hidden">
+        <AccentGlow />
+        <CenteredLoadingSpinner
+          className="min-h-full"
+          label="Opening the class"
+        />
+      </div>
     );
   } else if (phase === "after" || peek.data.state === "ended") {
     const ended = peek.data.state === "ended";
+    // Just left a class that ended: the replay is still being made, so
+    // only someone opening the class later gets the player.
+    const replay = ended && !leftReason ? peek.data.stream : null;
+    const words =
+      leftReason && !(ended && leftReason === "left")
+        ? leaveWords[leftReason]
+        : ended
+          ? {
+              title: "This class has ended",
+              note: peek.data.stream
+                ? "Watch the replay below."
+                : "The replay will be on the workshop page once it's ready.",
+            }
+          : leaveWords.left;
+    const canRejoin =
+      !ended && leftReason !== "removed" && leftReason !== "ended";
     body = (
-      <Centered wide={Boolean(ended && peek.data.stream)}>
-        <h1 className="m-0 text-xl font-semibold">
-          {leftReason && !(ended && leftReason === "left")
-            ? leaveWords[leftReason]
-            : ended
-              ? "This class has ended"
-              : "You left the class"}
-        </h1>
-        {ended && peek.data.stream ? (
-          <div className="aspect-video w-full">
-            <LiveStreamPlayer
-              stream={peek.data.stream}
-              live={false}
-              refreshToken={() =>
-                liveClassService.streamToken(workshopId!, sessionId)
-              }
-            />
-          </div>
-        ) : null}
-        <div className="flex flex-wrap justify-center gap-3">
-          {!ended && leftReason !== "removed" && leftReason !== "ended" ? (
-            <Button
-              onClick={() => {
-                setLeftReason(null);
-                setPhase("lobby");
-              }}
-            >
-              Rejoin
-            </Button>
-          ) : null}
-          <Button variant="quiet" onClick={backToClassPage}>
-            Return to class page
+      <StateScreen
+        title={words.title}
+        note={words.note}
+        wide={Boolean(replay)}
+        media={
+          replay ? (
+            <div className="aspect-video w-full overflow-hidden rounded-xl bg-black">
+              <LiveStreamPlayer
+                stream={replay}
+                live={false}
+                refreshToken={() =>
+                  liveClassService.streamToken(workshopId!, sessionId)
+                }
+              />
+            </div>
+          ) : null
+        }
+      >
+        {canRejoin ? (
+          <Button
+            variant={leftReason === "left" ? "quiet" : "primary"}
+            onClick={() => {
+              setLeftReason(null);
+              setPhase("lobby");
+            }}
+          >
+            {leftReason === "replaced" ? "Use here" : "Rejoin"}
           </Button>
-        </div>
-      </Centered>
+        ) : null}
+        <Button
+          variant={canRejoin && leftReason !== "left" ? "quiet" : "primary"}
+          onClick={backToWorkshop}
+        >
+          {backLabel}
+        </Button>
+      </StateScreen>
     );
   } else {
     body = (
       <LiveLobby
+        key={peek.data.state}
         peek={peek.data}
         name={user.displayName || user.username || "You"}
+        colourKey={user.id}
         phone={phone}
         busy={busy}
-        onJoin={(choices) => void join(choices)}
-        onStart={() => void start()}
-        onBack={backToClassPage}
+        onJoin={join}
+        onStart={start}
+        onBack={backToWorkshop}
+        backLabel={backLabel}
       />
     );
   }
 
   const live = controllerRef.current;
-  // On document.body: the shell around the page would otherwise stay on top.
-  if (typeof document === "undefined") return null;
-  return createPortal(
-    <div className="fixed inset-0 z-170 overflow-y-auto bg-(--canvas)">
+  return (
+    <div className="fixed inset-0 overflow-y-auto bg-(--canvas)">
       {body}
       <ToastNotification message={notice} onDismiss={() => setNotice(null)} />
       {dialog?.kind === "leave" && live ? (
-        <LiveDialog
-          title="Leave call?"
-          message="You can leave and let the class go on, or end it for everyone."
-          onClose={() => setDialog(null)}
-        >
-          <button
-            type="button"
-            className="delete-modal-cancel"
-            onClick={() => setDialog(null)}
-          >
-            Cancel
-          </button>
-          <Button
-            variant="quiet"
-            onClick={() => {
-              setDialog(null);
-              void live.leave();
-            }}
-          >
-            Leave class
-          </Button>
-          <Button variant="danger" onClick={() => setDialog({ kind: "end" })}>
-            End class for all
-          </Button>
-        </LiveDialog>
+        <LiveModal
+          title="Leave the class?"
+          description="You can leave and let the class go on, or end it for everyone."
+          onClose={closeDialog}
+          actions={
+            <>
+              <Button variant="quiet" onClick={closeDialog}>
+                Cancel
+              </Button>
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  setDialog(null);
+                  void live.leave();
+                }}
+              >
+                Just leave
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => setDialog({ kind: "end" })}
+              >
+                End class for all
+              </Button>
+            </>
+          }
+        />
       ) : null}
       {dialog?.kind === "end" && workshopId ? (
-        <LiveDialog
-          title="End class for all?"
-          message="Everyone leaves the call and the class stream stops. The replay stays on this page."
-          onClose={() => setDialog(null)}
-        >
-          <button
-            type="button"
-            className="delete-modal-cancel"
-            onClick={() => setDialog(null)}
-          >
-            Cancel
-          </button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              setDialog(null);
-              liveClassService
-                .end(workshopId, sessionId)
-                .catch(() => setNotice("Couldn't end the class. Try again."));
-            }}
-          >
-            End class for all
-          </Button>
-        </LiveDialog>
+        <LiveModal
+          title="End the class for everyone?"
+          description="Everyone leaves the call and the class stream stops. The replay stays on the workshop page."
+          onClose={closeDialog}
+          actions={
+            <>
+              <Button variant="quiet" onClick={closeDialog}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setDialog(null);
+                  liveClassService
+                    .end(workshopId, sessionId)
+                    .catch(() =>
+                      setNotice("Couldn't end the class. Try again."),
+                    );
+                }}
+              >
+                End class for all
+              </Button>
+            </>
+          }
+        />
       ) : null}
       {dialog?.kind === "remove" && workshopId ? (
-        <LiveDialog
+        <LiveModal
           title={`Remove ${dialog.name}?`}
-          message="They leave the class at once. They can join again from the class page."
-          onClose={() => setDialog(null)}
-        >
-          <button
-            type="button"
-            className="delete-modal-cancel"
-            onClick={() => setDialog(null)}
-          >
-            Cancel
-          </button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              const target = dialog;
-              setDialog(null);
-              liveClassService
-                .remove(workshopId, sessionId, target.userId)
-                .then(() => setNotice(`${target.name} was removed.`))
-                .catch(() => setNotice("Couldn't remove them. Try again."));
-            }}
-          >
-            Remove
-          </Button>
-        </LiveDialog>
+          description="They leave the class at once. They can join again from the workshop page."
+          onClose={closeDialog}
+          actions={
+            <>
+              <Button variant="quiet" onClick={closeDialog}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const target = dialog;
+                  setDialog(null);
+                  liveClassService
+                    .remove(workshopId, sessionId, target.userId)
+                    .then(() => setNotice(`${target.name} was removed.`))
+                    .catch(() => setNotice("Couldn't remove them. Try again."));
+                }}
+              >
+                Remove
+              </Button>
+            </>
+          }
+        />
       ) : null}
-    </div>,
-    document.body,
+      {dialog?.kind === "settings" && live ? (
+        <LiveSettingsDialog controller={live} onClose={closeDialog} />
+      ) : null}
+      {dialog?.kind === "layout" ? (
+        <LiveLayoutDialog
+          layout={layout}
+          onLayout={setLayout}
+          onClose={closeDialog}
+        />
+      ) : null}
+      {dialog?.kind === "shortcuts" ? (
+        <LiveShortcutsDialog onClose={closeDialog} />
+      ) : null}
+    </div>
   );
 }
 
-function Centered({
-  children,
+/** A screen of its own (errors, after the call): the profile card's glow. */
+function StateScreen({
+  icon,
+  title,
+  note,
+  media,
   wide = false,
+  children,
 }: {
-  children: ReactNode;
+  icon?: ReactNode;
+  title: string;
+  note?: string | null;
+  media?: ReactNode;
   wide?: boolean;
+  children?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-full items-center justify-center p-4 text-(--text)">
+    <div className="flex min-h-full items-center justify-center p-4 text-(--text) sm:p-8">
       <div
-        className={`${surfaceClass} flex w-full flex-col items-center gap-4 p-6 text-center ${wide ? "max-w-3xl" : "max-w-md"}`}
+        className={`${elevatedCardClasses} relative isolate flex w-full flex-col items-center gap-4 overflow-hidden px-6 py-10 text-center ${wide ? "max-w-3xl" : "max-w-lg"}`}
       >
-        {children}
+        <AccentGlow />
+        {icon ? (
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/15 text-(--accent) ring-1 ring-(--accent)/25">
+            {icon}
+          </span>
+        ) : null}
+        <div className="grid gap-1.5">
+          <h1 className="m-0 text-2xl font-normal">{title}</h1>
+          {note ? (
+            <p className="m-0 max-w-md text-sm text-(--muted)">{note}</p>
+          ) : null}
+        </div>
+        {media}
+        {children ? (
+          <div className="mt-1 flex flex-wrap justify-center gap-3">
+            {children}
+          </div>
+        ) : null}
       </div>
+    </div>
+  );
+}
+
+/** A banner across the top of the call (reconnecting, offline, sound). */
+function CallBanner({
+  tone,
+  onClick,
+  children,
+}: {
+  tone: "warning" | "info";
+  onClick?: () => void;
+  children: ReactNode;
+}) {
+  const className = `flex shrink-0 items-center justify-center gap-2 px-3 py-2 text-[13px] font-semibold ${
+    tone === "warning"
+      ? "bg-amber-400 text-[#202124]"
+      : "bg-white text-[#202124]"
+  }`;
+  return onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`${className} cursor-pointer`}
+    >
+      {children}
+    </button>
+  ) : (
+    <div role="status" className={className}>
+      {children}
     </div>
   );
 }
@@ -443,6 +643,9 @@ function LiveCall({
   variant,
   panel,
   setPanel,
+  layout,
+  pinned,
+  setPinned,
   setNotice,
   setDialog,
   onGone,
@@ -457,6 +660,9 @@ function LiveCall({
   variant: "desktop" | "tablet" | "phone";
   panel: LivePanel | null;
   setPanel: (panel: LivePanel | null) => void;
+  layout: LiveLayout;
+  pinned: string | null;
+  setPinned: (identity: string | null) => void;
   setNotice: (message: string) => void;
   setDialog: (dialog: Dialog) => void;
   onGone: (reason: LiveLeaveReason) => void;
@@ -480,11 +686,67 @@ function LiveCall({
     if (gone) onGone(gone);
   }, [gone, onGone]);
 
+  // A pinned person who left is unpinned.
+  const pinnedGone =
+    pinned !== null &&
+    pinned !== controller.room.localParticipant.identity &&
+    !controller.remotes.some((participant) => participant.identity === pinned);
+  useEffect(() => {
+    if (pinnedGone) setPinned(null);
+  }, [pinnedGone, setPinned]);
+
+  const togglePanel = useCallback(
+    (next: LivePanel) => setPanel(panel === next ? null : next),
+    [panel, setPanel],
+  );
+
+  // Meet's shortcuts: Ctrl/⌘+D mic, Ctrl/⌘+E camera, Ctrl+Alt+H/C/P.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mod = event.ctrlKey || event.metaKey;
+      if (!mod) return;
+      const key = event.key.toLowerCase();
+      const typing =
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName));
+      if (!event.altKey && key === "d" && onCall) {
+        event.preventDefault();
+        void controller.toggleMicrophone();
+      } else if (!event.altKey && key === "e" && onCall) {
+        event.preventDefault();
+        void controller.toggleCamera();
+      } else if (event.altKey && !typing && key === "h") {
+        event.preventDefault();
+        void controller.setHand(!controller.handRaised);
+      } else if (event.altKey && !typing && key === "c") {
+        event.preventDefault();
+        togglePanel("chat");
+      } else if (
+        event.altKey &&
+        !typing &&
+        key === "p" &&
+        (onCall || controller.isHost)
+      ) {
+        event.preventDefault();
+        togglePanel("people");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [controller, onCall, togglePanel]);
+
+  // The tab title shows the class, and a dot when chat is waiting.
+  useEffect(() => {
+    const unread = controller.unreadChat > 0 ? "● " : "";
+    document.title = `${unread}${title} · Live class`;
+  }, [controller.unreadChat, title]);
+
   const sendToWatching = (userId: string, name: string) => {
     liveClassService
       .setSeat(workshopId, sessionId, userId, "viewer")
       .then(() => setNotice(`${name} now watches the class stream.`))
-      .catch(() => setNotice("Couldn't move them. Try again."));
+      .catch(() => setNotice(`Couldn't move ${name}. They may have left.`));
   };
   const remove = (userId: string, name: string) =>
     setDialog({ kind: "remove", userId, name });
@@ -495,11 +757,15 @@ function LiveCall({
         void controller.answerAsk(userId, true);
         setNotice(`${name} joined the call.`);
       })
-      .catch(() => setNotice(`Couldn't let ${name} in. They may have left.`));
+      .catch(() => {
+        void controller.answerAsk(userId, false);
+        setNotice(`Couldn't let ${name} in. They may have left.`);
+      });
   };
   const askToJoin = async () => {
     if (controller.myAsk === "asking") {
       await controller.cancelAsk();
+      setNotice("Request cancelled.");
       return;
     }
     // A seat may have freed up: then join the call straight away.
@@ -512,20 +778,16 @@ function LiveCall({
       return;
     }
     if (controller.myAsk === "denied") {
-      setNotice("The host didn't let you in. You can keep watching.");
+      setNotice("The host didn't let you in this time. You can keep watching.");
       return;
     }
     await controller.askToJoin();
-    setNotice(
-      "You asked to join. You'll be on the call when the host lets you in.",
-    );
+    setNotice("Asked to join. You'll join the call when the host lets you in.");
   };
   const leave = () => {
     if (controller.isHost && onCall) setDialog({ kind: "leave" });
     else void controller.leave();
   };
-  const togglePanel = (next: LivePanel) =>
-    setPanel(panel === next ? null : next);
 
   const panelBody =
     panel === "people" ? (
@@ -533,6 +795,8 @@ function LiveCall({
         controller={controller}
         onSendToWatching={sendToWatching}
         onRemove={remove}
+        onAdmit={admit}
+        onDeny={(userId) => void controller.answerAsk(userId, false)}
       />
     ) : panel === "chat" ? (
       <LiveChatPanel controller={controller} />
@@ -541,42 +805,46 @@ function LiveCall({
         controller={controller}
         workshopId={workshopId}
         sessionId={sessionId}
-        onAdmit={admit}
-        onDeny={(userId) => void controller.answerAsk(userId, false)}
         onEndForAll={() => setDialog({ kind: "end" })}
         setNotice={setNotice}
       />
     ) : null;
 
   return (
-    <div className="flex h-dvh flex-col bg-[#16171a]">
-      {controller.connection === "reconnecting" ? (
-        <div className="flex shrink-0 items-center justify-center gap-2 bg-amber-500 px-3 py-1.5 text-[13px] font-semibold text-[#1f1f1f]">
-          <LoadingSpinnerIcon size={14} className="text-[#1f1f1f]" />
+    <div className="flex h-dvh flex-col bg-[#202124]">
+      {controller.offline ? (
+        <CallBanner tone="warning">
+          <CloudSlash size={16} weight="bold" />
+          You&apos;re offline. The class comes back when your connection does.
+        </CallBanner>
+      ) : controller.connection === "reconnecting" ? (
+        <CallBanner tone="warning">
+          <LoadingSpinnerIcon size={14} className="text-[#202124]" />
           Reconnecting…
-        </div>
+        </CallBanner>
       ) : null}
       {controller.audioBlocked && onCall ? (
-        <button
-          type="button"
-          onClick={() => void controller.startAudio()}
-          className="flex shrink-0 cursor-pointer items-center justify-center gap-2 bg-white px-3 py-2 text-[13px] font-semibold text-[#1f1f1f]"
-        >
+        <CallBanner tone="info" onClick={() => void controller.startAudio()}>
           <SpeakerSlash size={16} weight="bold" />
-          {phone ? "Tap to turn on sound" : "Click to turn on sound"}
-        </button>
+          {phone
+            ? "Tap to turn on sound"
+            : "Your browser paused the sound. Click here to hear the class."}
+        </CallBanner>
       ) : null}
       {phone ? (
         <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-1 text-white">
-          <p className="m-0 truncate text-sm font-medium">{title}</p>
+          <p className="m-0 truncate text-[15px] font-medium">{title}</p>
         </div>
       ) : null}
-      <div className="relative flex min-h-0 flex-1 gap-3 px-3 pt-3">
-        <div className="min-h-0 min-w-0 flex-1">
+      <div className="relative flex min-h-0 flex-1 gap-4 px-4 pt-4 pb-2">
+        <div className="relative min-h-0 min-w-0 flex-1">
           {onCall ? (
             <LiveStage
               controller={controller}
               phone={phone}
+              layout={layout}
+              pinned={pinned}
+              onPin={setPinned}
               onSendToWatching={sendToWatching}
               onRemove={remove}
             />
@@ -589,20 +857,21 @@ function LiveCall({
               }
             />
           ) : (
-            <div className="flex size-full items-center justify-center text-sm text-white/70">
+            <div className="flex size-full items-center justify-center text-sm text-white/75">
               The class stream isn&apos;t available right now.
             </div>
           )}
+          <LiveReactionsOverlay controller={controller} />
         </div>
         {panel && panelBody && variant === "desktop" ? (
-          <aside className="w-90 shrink-0 overflow-hidden rounded-xl">
+          <aside className="w-90 shrink-0 overflow-hidden rounded-2xl">
             <LivePanelFrame panel={panel} onClose={() => setPanel(null)}>
               {panelBody}
             </LivePanelFrame>
           </aside>
         ) : null}
         {panel && panelBody && variant === "tablet" ? (
-          <aside className="absolute inset-y-3 right-3 z-10 w-90 overflow-hidden rounded-xl shadow-[0_18px_48px_rgb(0_0_0/0.4)]">
+          <aside className="absolute inset-y-4 right-4 z-30 w-90 overflow-hidden rounded-2xl shadow-[0_18px_48px_rgb(0_0_0/0.45)]">
             <LivePanelFrame panel={panel} onClose={() => setPanel(null)}>
               {panelBody}
             </LivePanelFrame>
@@ -636,6 +905,7 @@ function LiveCall({
         onPanel={togglePanel}
         onLeave={leave}
         onAskToJoin={() => void askToJoin()}
+        onMenuDialog={(kind) => setDialog({ kind })}
       />
     </div>
   );

@@ -177,6 +177,33 @@ export function createLiveService(dependencies: {
     }
   }
 
+  /**
+   * Seat counts for the waiting page, shared for 2 s per room: when a class
+   * starts, hundreds of waiting pages ask at once and LiveKit gets one
+   * request instead of hundreds. Joining always counts afresh.
+   */
+  const PEEK_CACHE_MS = 2000;
+  const peekCache = new Map<
+    string,
+    { at: number; list: Promise<ParticipantInfo[]> }
+  >();
+  function cachedParticipants(
+    node: LiveNode,
+    room: string,
+  ): Promise<ParticipantInfo[]> {
+    const now = Date.now();
+    const hit = peekCache.get(room);
+    if (hit && now - hit.at < PEEK_CACHE_MS) return hit.list;
+    if (peekCache.size > 500) {
+      for (const [key, value] of peekCache) {
+        if (now - value.at >= PEEK_CACHE_MS) peekCache.delete(key);
+      }
+    }
+    const list = listParticipants(node, room);
+    peekCache.set(room, { at: now, list });
+    return list;
+  }
+
   function streamFor(
     prefix: string | null,
     playlist: string,
@@ -492,7 +519,9 @@ export function createLiveService(dependencies: {
           liveSeatsUsed: 0,
         };
       }
-      const participants = await listParticipants(node, session.live_room);
+      const participants = await (
+        options.peek ? cachedParticipants : listParticipants
+      )(node, session.live_room);
       const identity = liveIdentity(userId);
       const used = participants.filter(
         (participant) =>

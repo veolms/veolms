@@ -6,6 +6,8 @@ import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerS
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 
 const RETRY_MS = 5_000;
+/** A replay still missing after this many tries is not coming soon. */
+const REPLAY_TRIES = 4;
 
 function secondsOf(iso: string | null): number | undefined {
   return iso ? Math.floor(new Date(iso).getTime() / 1000) : undefined;
@@ -26,9 +28,9 @@ export function LiveStreamPlayer({
   live: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [state, setState] = useState<"loading" | "playing" | "waiting">(
-    "loading",
-  );
+  const [state, setState] = useState<
+    "loading" | "playing" | "waiting" | "unavailable"
+  >("loading");
   const [muted, setMuted] = useState(false);
   const refreshRef = useRef(refreshToken);
   refreshRef.current = refreshToken;
@@ -39,6 +41,7 @@ export function LiveStreamPlayer({
     let engine: VideoEngine | null = null;
     let cancelled = false;
     let retry: number | undefined;
+    let tries = 0;
 
     const load = async () => {
       setState((current) => (current === "playing" ? current : "loading"));
@@ -83,6 +86,11 @@ export function LiveStreamPlayer({
         setState("playing");
       } catch {
         if (cancelled) return;
+        tries += 1;
+        if (!live && tries >= REPLAY_TRIES) {
+          setState("unavailable");
+          return;
+        }
         // The first pieces of a just-started class take a few seconds.
         setState("waiting");
         retry = window.setTimeout(() => void load(), RETRY_MS);
@@ -94,7 +102,7 @@ export function LiveStreamPlayer({
       window.clearTimeout(retry);
       void engine?.destroy().catch(() => undefined);
     };
-  }, [stream.playlistUrl, stream.token, stream.expiresAt]);
+  }, [stream.playlistUrl, stream.token, stream.expiresAt, live]);
 
   return (
     <div className="relative size-full overflow-hidden rounded-xl bg-black">
@@ -104,7 +112,16 @@ export function LiveStreamPlayer({
         controls={!live}
         className="size-full object-contain"
       />
-      {state !== "playing" ? (
+      {state === "unavailable" ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-6 text-center text-white/80">
+          <p className="m-0 text-sm font-medium text-white">
+            The replay isn&apos;t ready yet
+          </p>
+          <p className="m-0 text-[13px]">
+            It will be on the workshop page once it&apos;s ready.
+          </p>
+        </div>
+      ) : state !== "playing" ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">
           <LoadingSpinnerIcon className="size-7" />
           <p className="m-0 text-sm">

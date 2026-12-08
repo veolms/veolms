@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Track, type Participant, type VideoTrack } from "livekit-client";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { HandPalmIcon as HandPalm } from "@phosphor-icons/react/HandPalm";
 import { MicrophoneSlashIcon as MicrophoneSlash } from "@phosphor-icons/react/MicrophoneSlash";
+import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
+import { PushPinSlashIcon as PushPinSlash } from "@phosphor-icons/react/PushPinSlash";
 import { WifiSlashIcon as WifiSlash } from "@phosphor-icons/react/WifiSlash";
 
 import {
@@ -11,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import type { LiveReaction } from "./liveMessages";
 import { participantInfo, type LiveRoomController } from "./liveRoomController";
 
 /** Plays one video track; LiveKit picks the layer from the element's size. */
@@ -45,49 +48,110 @@ export function LiveTrackVideo({
 
 export function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
+  // Meet shows one letter; two read better for Indian full names.
   const letters =
     parts.length > 1
       ? `${parts[0]![0] ?? ""}${parts.at(-1)![0] ?? ""}`
-      : (parts[0]?.slice(0, 2) ?? "?");
+      : (parts[0]?.slice(0, 1) ?? "?");
   return letters.toUpperCase();
+}
+
+/**
+ * A steady colour per person, as Meet gives each avatar its own: the same
+ * name is the same colour on every screen. Muted tones that read on the
+ * dark stage and keep white letters legible.
+ */
+const AVATAR_COLOURS = [
+  "bg-[#1e8e3e]",
+  "bg-[#d93025]",
+  "bg-[#1a73e8]",
+  "bg-[#e37400]",
+  "bg-[#9334e6]",
+  "bg-[#c5221f]",
+  "bg-[#007b83]",
+  "bg-[#b06000]",
+  "bg-[#3949ab]",
+  "bg-[#ad1457]",
+] as const;
+
+function colourOf(key: string): string {
+  let hash = 0;
+  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  return AVATAR_COLOURS[Math.abs(hash) % AVATAR_COLOURS.length]!;
 }
 
 export function LiveInitials({
   name,
+  colourKey,
   className = "",
 }: {
   name: string;
+  /** What picks the colour (the user id); the name when not given. */
+  colourKey?: string;
   className?: string;
 }) {
   return (
     <span
       aria-hidden
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-(--accent) font-semibold text-(--on-accent) ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-medium text-white select-none ${colourOf(colourKey ?? name)} ${className}`}
     >
       {initialsOf(name)}
     </span>
   );
 }
 
+/** Meet's three moving bars for someone talking, from their audio level. */
+export function VoiceBars({ level }: { level: number }) {
+  const bar = (scale: number) =>
+    `${Math.max(4, Math.min(14, 4 + level * 30 * scale))}px`;
+  return (
+    <span
+      aria-hidden
+      className="inline-flex size-6.5 items-center justify-center gap-0.5 rounded-full bg-(--accent)"
+    >
+      {[0.6, 1, 0.6].map((scale, index) => (
+        <span
+          key={index}
+          className="w-1 rounded-full bg-(--on-accent) transition-[height] duration-100"
+          style={{ height: bar(scale) }}
+        />
+      ))}
+    </span>
+  );
+}
+
 const roleLabel = { host: "Host", cohost: "Co-host", participant: null };
 
+const badgeClass =
+  "inline-flex size-6.5 items-center justify-center rounded-full bg-[#202124]/70 text-white";
+
 /**
- * One person on the call: their camera, or their initials when it is off;
- * name, muted mic, speaking ring and raised hand as Meet draws them. Hosts
- * get a menu on other people's tiles.
+ * One person on the call as Meet draws them: camera, or a coloured circle
+ * with their initials; name bottom left; a muted badge or moving voice bars
+ * top right; an accent outline while they speak; hand and reaction top
+ * left. Pointing at the tile shows Pin and, for hosts, More options.
  */
 export function LiveTile({
   controller,
   participant,
   handOrder,
+  reaction,
+  pinned,
+  onPin,
   onSendToWatching,
   onRemove,
+  small = false,
 }: {
   controller: LiveRoomController;
   participant: Participant;
   handOrder: number | null;
+  reaction?: LiveReaction | null;
+  pinned?: boolean;
+  onPin?: (identity: string | null) => void;
   onSendToWatching?: (userId: string, name: string) => void;
   onRemove?: (userId: string, name: string) => void;
+  /** A side-column or floating tile: smaller type and badges. */
+  small?: boolean;
 }) {
   const isSelf = participant === controller.room.localParticipant;
   const info = participantInfo(participant);
@@ -98,14 +162,15 @@ export function LiveTile({
       ? (camera.track as VideoTrack)
       : null;
   const muted = !participant.isMicrophoneEnabled;
+  const speaking = participant.isSpeaking && !muted;
   const weak = participant.connectionQuality === "poor";
   const canManage = controller.isHost && !isSelf && info.role === "participant";
+  const label = `${name}${isSelf ? " (You)" : ""}`;
+  const [menuOpen, setMenuOpen] = useState(false);
   return (
     <div
-      className={`group relative isolate flex size-full min-h-0 items-center justify-center overflow-hidden rounded-xl bg-[#2a2c30] ${
-        participant.isSpeaking && !muted
-          ? "ring-3 ring-(--accent) ring-inset"
-          : ""
+      className={`group relative isolate flex size-full min-h-0 items-center justify-center overflow-hidden rounded-xl bg-[#3c4043] [container-type:size] ${
+        speaking ? "outline-3 -outline-offset-3 outline-(--accent)" : ""
       }`}
     >
       {cameraTrack ? (
@@ -113,73 +178,112 @@ export function LiveTile({
       ) : (
         <LiveInitials
           name={name}
-          className="aspect-square h-[clamp(2.5rem,38%,6rem)] text-[clamp(0.9rem,3vw,1.8rem)]"
+          colourKey={info.userId}
+          // Small tiles lift the circle clear of the name below it.
+          className={`aspect-square h-[min(38cqh,30cqw,7rem)] text-[min(14cqh,11cqw,2.6rem)] ${small ? "-mt-4 min-h-6" : "min-h-8"}`}
         />
       )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end bg-linear-to-t from-black/60 to-transparent px-3 pt-6 pb-2">
-        <span className="truncate text-[13px] font-medium text-white">
-          {name}
-          {isSelf ? " (You)" : ""}
-          {roleLabel[info.role] ? (
-            <span className="ml-1.5 text-white/70">
+
+      {/* Name, bottom left, as Meet: plain text with a soft shadow. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end bg-linear-to-t from-black/45 to-transparent px-3 pt-8 pb-2">
+        <span
+          className={`truncate font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)] ${small ? "text-[12px]" : "text-[13px]"}`}
+        >
+          {label}
+          {roleLabel[info.role] && !small ? (
+            <span className="ml-1.5 text-white/75">
               · {roleLabel[info.role]}
             </span>
           ) : null}
         </span>
       </div>
+
       <div className="absolute top-2 left-2 flex items-center gap-1.5">
         {handOrder !== null ? (
-          <span className="inline-flex h-7 items-center gap-1 rounded-full bg-white px-2 text-[12px] font-semibold text-[#1f1f1f]">
+          <span
+            title="Hand raised"
+            className="inline-flex h-6.5 items-center gap-1 rounded-full bg-white px-2 text-[12px] font-semibold text-[#202124]"
+          >
             <HandPalm size={14} weight="fill" />
             {handOrder}
+          </span>
+        ) : null}
+        {reaction ? (
+          <span
+            aria-label={`${name} reacted ${reaction}`}
+            className="inline-flex size-8 items-center justify-center rounded-full bg-[#202124]/70 text-lg"
+          >
+            {reaction}
           </span>
         ) : null}
         {weak ? (
           <span
             title="Weak connection"
-            className="inline-flex size-7 items-center justify-center rounded-full bg-black/55 text-amber-300"
+            className={`${badgeClass} text-amber-300`}
           >
             <WifiSlash size={14} weight="bold" />
           </span>
         ) : null}
       </div>
-      <div className="absolute top-2 right-2 flex items-center gap-1.5">
+
+      <div className="absolute top-2 right-2">
         {muted ? (
-          <span
-            title="Microphone off"
-            className="inline-flex size-7 items-center justify-center rounded-full bg-black/55 text-white"
-          >
+          <span title="Microphone off" className={badgeClass}>
             <MicrophoneSlash size={14} weight="bold" />
           </span>
-        ) : null}
-        {canManage && (onSendToWatching || onRemove) ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label={`More options for ${name}`}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 [@media(hover:none)]:opacity-100"
-            >
-              <DotsThreeVertical size={16} weight="bold" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {onSendToWatching ? (
-                <DropdownMenuItem
-                  onClick={() => onSendToWatching(info.userId, name)}
-                >
-                  Move to watching
-                </DropdownMenuItem>
-              ) : null}
-              {onRemove ? (
-                <DropdownMenuItem
-                  className="text-rose-500"
-                  onClick={() => onRemove(info.userId, name)}
-                >
-                  Remove from class
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
+        ) : speaking ? (
+          <VoiceBars level={participant.audioLevel} />
         ) : null}
       </div>
+
+      {/* Meet's hover pill in the middle of the tile: Pin, More options. */}
+      {onPin || canManage ? (
+        <div
+          className={`absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden ${menuOpen ? "opacity-100" : ""}`}
+        >
+          <div className="flex items-center gap-1 rounded-full bg-[#202124]/70 p-1 backdrop-blur-sm">
+            {onPin ? (
+              <button
+                type="button"
+                aria-label={pinned ? `Unpin ${name}` : `Pin ${name}`}
+                title={pinned ? "Unpin" : "Pin"}
+                onClick={() => onPin(pinned ? null : participant.identity)}
+                className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full text-white hover:bg-white/15"
+              >
+                {pinned ? <PushPinSlash size={20} /> : <PushPin size={20} />}
+              </button>
+            ) : null}
+            {canManage && (onSendToWatching || onRemove) ? (
+              <DropdownMenu onOpenChange={setMenuOpen}>
+                <DropdownMenuTrigger
+                  aria-label={`More options for ${name}`}
+                  title="More options"
+                  className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full text-white hover:bg-white/15"
+                >
+                  <DotsThreeVertical size={20} weight="bold" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="center">
+                  {onSendToWatching ? (
+                    <DropdownMenuItem
+                      onClick={() => onSendToWatching(info.userId, name)}
+                    >
+                      Move to watching
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onRemove ? (
+                    <DropdownMenuItem
+                      className="text-rose-500"
+                      onClick={() => onRemove(info.userId, name)}
+                    >
+                      Remove from the class
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

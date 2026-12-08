@@ -11,6 +11,7 @@ import { z } from "zod";
 import { config } from "../../config.ts";
 import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
+import { perAccount } from "../../lib/rate-limits.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createAuthorizationService } from "../authorization/authorization.service.ts";
 import { createPermissionPreHandlers } from "../authorization/permission-prehandlers.ts";
@@ -72,6 +73,9 @@ const liveRoutes: RoutePlugin = async (app, options) => {
     `${base}/join`,
     {
       preHandler: signedIn,
+      // Join retries back off on the page; this stops a stuck loop or a
+      // script from hammering LiveKit (10 a minute is plenty for rejoins).
+      config: { rateLimit: perAccount(10, "1 minute") },
       schema: {
         operationId: "joinLiveSession",
         tags,

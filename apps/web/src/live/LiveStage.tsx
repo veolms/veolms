@@ -1,10 +1,16 @@
+import type { ReactNode } from "react";
 import { Track, type Participant, type VideoTrack } from "livekit-client";
 
+import type { LiveReaction } from "./liveMessages";
 import { participantInfo, type LiveRoomController } from "./liveRoomController";
 import { LiveTile, LiveTrackVideo } from "./LiveTile";
 
-/** Video tiles shown at once (prd-v2/02 §6: video cap for bandwidth). */
+/** Meet's layouts (More options → Change layout). */
+export type LiveLayout = "auto" | "tiled" | "spotlight" | "sidebar";
+
+/** Video tiles shown at once (prd-v2/02 §6: a cap keeps download low). */
 const TILE_LIMIT = { desktop: 9, phone: 4 } as const;
+const TILED_LIMIT = { desktop: 16, phone: 6 } as const;
 const SIDE_TILES = { desktop: 4, phone: 2 } as const;
 
 /**
@@ -38,97 +44,175 @@ export function orderParticipants(
     .map(({ participant }) => participant);
 }
 
+/** The speaker to put on the big screen: pinned, else the last to talk. */
+function mainSpeaker(
+  controller: LiveRoomController,
+  people: Participant[],
+  pinned: string | null,
+): Participant | undefined {
+  const local = controller.room.localParticipant;
+  const byPin = pinned
+    ? people.find((participant) => participant.identity === pinned)
+    : undefined;
+  if (byPin) return byPin;
+  const others = people.filter((participant) => participant !== local);
+  return (
+    [...others].sort(
+      (a, b) =>
+        (b.lastSpokeAt?.getTime() ?? 0) - (a.lastSpokeAt?.getTime() ?? 0),
+    )[0] ?? people[0]
+  );
+}
+
 function gridColumns(count: number, phone: boolean): string {
   if (phone) return count <= 2 ? "grid-cols-1" : "grid-cols-2";
   if (count <= 1) return "grid-cols-1";
   if (count <= 4) return "grid-cols-2";
-  return "grid-cols-3";
+  if (count <= 9) return "grid-cols-3";
+  return "grid-cols-4";
 }
 
 function MoreTile({ count }: { count: number }) {
   return (
-    <div className="flex size-full min-h-0 items-center justify-center rounded-xl bg-[#2a2c30] text-sm font-semibold text-white/80">
+    <div className="flex size-full min-h-0 items-center justify-center rounded-xl bg-[#3c4043] text-sm font-medium text-white">
       {count} more
     </div>
   );
 }
 
+/** A grid cell that keeps its tile 16:9, as large as the cell allows. */
+function Cell({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex size-full min-h-0 min-w-0 items-center justify-center [container-type:size]">
+      <div className="aspect-video w-[min(100cqw,calc(100cqh*16/9))]">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /**
- * Meet's Auto layout: someone presenting fills the stage with a column of
- * tiles beside it (below it on a phone); otherwise a grid of up to 9
- * tiles (4 on a phone), the rest summed up in a "N more" tile.
+ * The stage, as Meet lays it out:
+ * - Auto: two people → the other fills the stage and you float bottom
+ *   right; more → a grid of up to 9 (4 on a phone) with "N more";
+ *   someone presenting → their screen with a column of tiles.
+ * - Tiled: a bigger grid (16) without the floating self view.
+ * - Spotlight: only the presentation, or the speaker.
+ * - Sidebar: the presentation or speaker, with tiles at the side.
+ * Pinning someone puts them on the big screen in any layout.
  */
 export function LiveStage({
   controller,
   phone,
+  layout,
+  pinned,
+  onPin,
   onSendToWatching,
   onRemove,
 }: {
   controller: LiveRoomController;
   phone: boolean;
+  layout: LiveLayout;
+  pinned: string | null;
+  onPin: (identity: string | null) => void;
   onSendToWatching: (userId: string, name: string) => void;
   onRemove: (userId: string, name: string) => void;
 }) {
   const people = orderParticipants(controller);
+  const local = controller.room.localParticipant;
   const handOrder = new Map(
     [...controller.hands.values()]
       .sort((a, b) => a.at - b.at)
       .map((hand, index) => [hand.userId, index + 1]),
   );
-  // Each tile keeps 16:9 inside its grid cell, as large as the cell allows.
-  const tile = (participant: Participant) => (
-    <div
-      key={participant.identity}
-      className="flex min-h-0 min-w-0 items-center justify-center [container-type:size]"
-    >
-      <div className="aspect-video w-[min(100cqw,calc(100cqh*16/9))]">
-        <LiveTile
-          controller={controller}
-          participant={participant}
-          handOrder={handOrder.get(participantInfo(participant).userId) ?? null}
-          onSendToWatching={onSendToWatching}
-          onRemove={onRemove}
-        />
-      </div>
-    </div>
+  // The newest reaction of each person shows on their tile for a moment.
+  const reactionOf = new Map<string, LiveReaction>();
+  for (const reaction of controller.reactions) {
+    reactionOf.set(reaction.userId, reaction.emoji);
+  }
+  const tile = (participant: Participant, small = false) => {
+    const { userId } = participantInfo(participant);
+    return (
+      <LiveTile
+        controller={controller}
+        participant={participant}
+        handOrder={handOrder.get(userId) ?? null}
+        reaction={reactionOf.get(userId) ?? null}
+        pinned={pinned === participant.identity}
+        onPin={onPin}
+        onSendToWatching={onSendToWatching}
+        onRemove={onRemove}
+        small={small}
+      />
+    );
+  };
+  const cell = (participant: Participant, small = false) => (
+    <Cell key={participant.identity}>{tile(participant, small)}</Cell>
   );
 
   const presenter = controller.presenter;
   const share = presenter?.getTrackPublication(Track.Source.ScreenShare);
   const shareTrack = share?.track as VideoTrack | undefined;
-  if (presenter && shareTrack) {
-    const side = SIDE_TILES[phone ? "phone" : "desktop"];
-    const shown = people.slice(0, side);
-    const hidden = people.length - shown.length;
-    const isSelf = presenter === controller.room.localParticipant;
-    return (
-      <div
-        className={`flex size-full min-h-0 gap-2 ${phone ? "flex-col" : "flex-row"}`}
-      >
-        <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl bg-black">
-          {isSelf ? (
+  const presenting = Boolean(presenter && shareTrack);
+  const pinnedPerson = pinned
+    ? people.find((participant) => participant.identity === pinned)
+    : undefined;
+
+  // A big main view (presentation or one person) with tiles at the side.
+  const focus =
+    (presenting && layout !== "tiled") ||
+    Boolean(pinnedPerson) ||
+    layout === "spotlight" ||
+    layout === "sidebar";
+  if (focus && people.length > 0) {
+    const speaker = presenting
+      ? null
+      : (pinnedPerson ?? mainSpeaker(controller, people, pinned));
+    const isSelfPresenting = presenter === local;
+    const main =
+      presenting && presenter && shareTrack ? (
+        <div className="relative size-full overflow-hidden rounded-xl bg-black">
+          {isSelfPresenting ? (
             <div className="flex size-full flex-col items-center justify-center gap-2 px-6 text-center text-white">
-              <p className="m-0 text-base font-semibold">You are presenting</p>
-              <p className="m-0 text-sm text-white/70">
-                Everyone sees your screen. Stop from the bar below.
+              <p className="m-0 text-lg font-medium">You are presenting</p>
+              <p className="m-0 max-w-sm text-sm text-white/70">
+                Everyone sees your screen. To stop, press Stop presenting in the
+                bar below or in your browser.
               </p>
             </div>
           ) : (
             <LiveTrackVideo track={shareTrack} fit="contain" />
           )}
-          <span className="absolute top-2 left-2 rounded-full bg-black/60 px-2.5 py-1 text-[12px] font-medium text-white">
-            {isSelf ? "You" : presenter.name || "Someone"} · presenting
+          <span className="absolute bottom-2 left-3 text-[13px] font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
+            {isSelfPresenting
+              ? "You are presenting"
+              : `${presenter.name || "Someone"} is presenting`}
           </span>
         </div>
-        {shown.length > 0 ? (
+      ) : speaker ? (
+        tile(speaker)
+      ) : null;
+    const sidePeople =
+      layout === "spotlight"
+        ? []
+        : people.filter((participant) => participant !== speaker);
+    const sideLimit = SIDE_TILES[phone ? "phone" : "desktop"];
+    const side = sidePeople.slice(0, sideLimit);
+    const hidden = sidePeople.length - side.length;
+    return (
+      <div
+        className={`flex size-full min-h-0 gap-2 ${phone ? "flex-col" : "flex-row"}`}
+      >
+        <div className="min-h-0 min-w-0 flex-1">{main}</div>
+        {side.length > 0 ? (
           <div
             className={`grid shrink-0 gap-2 ${
               phone
-                ? "h-28 auto-cols-[minmax(0,1fr)] grid-flow-col"
-                : "w-60 auto-rows-[minmax(0,1fr)]"
+                ? "h-24 auto-cols-[minmax(0,1fr)] grid-flow-col"
+                : "w-62 auto-rows-[minmax(0,1fr)] content-center"
             }`}
           >
-            {shown.map(tile)}
+            {side.map((participant) => cell(participant, true))}
             {hidden > 0 ? <MoreTile count={hidden} /> : null}
           </div>
         ) : null}
@@ -136,23 +220,50 @@ export function LiveStage({
     );
   }
 
-  const limit = TILE_LIMIT[phone ? "phone" : "desktop"];
-  const overflow = people.length > limit;
-  const shown = people.slice(0, overflow ? limit - 1 : limit);
-  const count = shown.length + (overflow ? 1 : 0);
-  if (count === 0) {
+  if (people.length === 0) {
     return (
-      <div className="flex size-full items-center justify-center text-sm text-white/70">
+      <div className="flex size-full items-center justify-center text-sm text-white/75">
         No one else is on the call yet.
       </div>
     );
   }
+
+  // Auto with just you and one other: they fill the stage, you float.
+  const others = people.filter((participant) => participant !== local);
+  if (
+    layout === "auto" &&
+    controller.seat === "live" &&
+    others.length === 1 &&
+    people.includes(local)
+  ) {
+    return (
+      <div className="relative size-full min-h-0">
+        <Cell>{tile(others[0]!)}</Cell>
+        <div
+          className={`absolute right-3 bottom-3 z-10 aspect-video overflow-hidden rounded-xl shadow-[0_8px_24px_rgb(0_0_0/0.45)] ${phone ? "w-28" : "w-60"}`}
+        >
+          {tile(local, true)}
+        </div>
+      </div>
+    );
+  }
+
+  const limit = (layout === "tiled" ? TILED_LIMIT : TILE_LIMIT)[
+    phone ? "phone" : "desktop"
+  ];
+  const overflow = people.length > limit;
+  const shown = people.slice(0, overflow ? limit - 1 : limit);
+  const count = shown.length + (overflow ? 1 : 0);
   return (
     <div
       className={`grid size-full min-h-0 auto-rows-[minmax(0,1fr)] gap-2 ${gridColumns(count, phone)}`}
     >
-      {shown.map(tile)}
-      {overflow ? <MoreTile count={people.length - shown.length} /> : null}
+      {shown.map((participant) => cell(participant))}
+      {overflow ? (
+        <Cell>
+          <MoreTile count={people.length - shown.length} />
+        </Cell>
+      ) : null}
     </div>
   );
 }

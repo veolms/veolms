@@ -22,7 +22,28 @@ export type LiveMessage =
   /** The host's answer, for everyone to clear the request. */
   | { t: "ask-answer"; userId: string; admitted: boolean }
   /** The host lowers someone's hand. */
-  | { t: "lower-hand"; userId: string };
+  | { t: "lower-hand"; userId: string }
+  /** A quick reaction (Meet's "Send a reaction"): floats up for everyone. */
+  | { t: "reaction"; userId: string; name: string; emoji: LiveReaction }
+  /**
+   * Someone who just joined asks for the room's state; each person answers
+   * for themselves only (their raised hand, their request to join).
+   */
+  | { t: "sync" };
+
+/** The reactions on offer, Meet's default set. */
+export const LIVE_REACTIONS = [
+  "💖",
+  "👍",
+  "🎉",
+  "👏",
+  "😂",
+  "😮",
+  "😢",
+  "🤔",
+  "👎",
+] as const;
+export type LiveReaction = (typeof LIVE_REACTIONS)[number];
 
 export const LIVE_CHAT_MAX_LENGTH = 1000;
 
@@ -74,6 +95,14 @@ export function decodeLiveMessage(payload: Uint8Array): LiveMessage | null {
     case "ask-cancel":
     case "lower-hand":
       return text("userId", 64) ? (message as LiveMessage) : null;
+    case "reaction":
+      return text("userId", 64) &&
+        text("name") &&
+        (LIVE_REACTIONS as readonly unknown[]).includes(message["emoji"])
+        ? (message as LiveMessage)
+        : null;
+    case "sync":
+      return { t: "sync" };
     case "ask-answer":
       return text("userId", 64) && typeof message["admitted"] === "boolean"
         ? (message as LiveMessage)

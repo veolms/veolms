@@ -6,12 +6,19 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { HandPalmIcon as HandPalm } from "@phosphor-icons/react/HandPalm";
 import { MicrophoneSlashIcon as MicrophoneSlash } from "@phosphor-icons/react/MicrophoneSlash";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { Button } from "../components/Button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { ThemedSelect } from "../ThemedSelect";
 import { liveClassService } from "../services/workshops";
 import {
@@ -68,16 +75,22 @@ function SectionHeading({ children }: { children: ReactNode }) {
 
 function PersonRow({
   name,
+  colourKey,
   note,
   children,
 }: {
   name: string;
+  colourKey: string;
   note?: string | null;
   children?: ReactNode;
 }) {
   return (
     <li className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-(--hover)">
-      <LiveInitials name={name} className="size-8 text-[12px]" />
+      <LiveInitials
+        name={name}
+        colourKey={colourKey}
+        className="size-8 text-[13px]"
+      />
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-sm font-medium">{name}</p>
         {note ? <p className="m-0 text-[12px] text-(--muted)">{note}</p> : null}
@@ -95,24 +108,84 @@ export function LivePeoplePanel({
   controller,
   onSendToWatching,
   onRemove,
+  onAdmit,
+  onDeny,
 }: {
   controller: LiveRoomController;
   onSendToWatching: (userId: string, name: string) => void;
   onRemove: (userId: string, name: string) => void;
+  onAdmit: (userId: string, name: string) => void;
+  onDeny: (userId: string) => void;
 }) {
   const people = orderParticipants(controller);
   const hands = [...controller.hands.values()].sort((a, b) => a.at - b.at);
+  const asks = [...controller.asks.values()].sort((a, b) => a.at - b.at);
   const local = controller.room.localParticipant;
   return (
     <>
+      {controller.isHost && asks.length > 0 ? (
+        <>
+          <div className="flex items-center justify-between gap-2 pr-2">
+            <SectionHeading>Waiting to join ({asks.length})</SectionHeading>
+            {asks.length > 1 ? (
+              <button
+                type="button"
+                className={`${smallAction} text-(--accent) hover:bg-(--accent)/10`}
+                onClick={() => {
+                  for (const ask of asks) onAdmit(ask.userId, ask.name);
+                }}
+              >
+                Admit all
+              </button>
+            ) : null}
+          </div>
+          <ul className="m-0 list-none p-0">
+            {asks.map((ask) => (
+              <PersonRow
+                key={ask.userId}
+                name={ask.name}
+                colourKey={ask.userId}
+                note={`Watching · asked at ${timeOf(ask.at)}`}
+              >
+                <button
+                  type="button"
+                  className={`${smallAction} bg-(--surface-strong) text-(--text-secondary) hover:bg-(--hover)`}
+                  onClick={() => onDeny(ask.userId)}
+                >
+                  Deny entry
+                </button>
+                <button
+                  type="button"
+                  className={`${smallAction} bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)`}
+                  onClick={() => onAdmit(ask.userId, ask.name)}
+                >
+                  Admit
+                </button>
+              </PersonRow>
+            ))}
+          </ul>
+        </>
+      ) : null}
       {hands.length > 0 ? (
         <>
-          <SectionHeading>Raised hands ({hands.length})</SectionHeading>
+          <div className="flex items-center justify-between gap-2 pr-2">
+            <SectionHeading>Raised hands ({hands.length})</SectionHeading>
+            {controller.isHost && hands.length > 1 ? (
+              <button
+                type="button"
+                className={`${smallAction} text-(--accent) hover:bg-(--accent)/10`}
+                onClick={() => void controller.lowerAllHands()}
+              >
+                Lower all
+              </button>
+            ) : null}
+          </div>
           <ul className="m-0 list-none p-0">
             {hands.map((hand) => (
               <PersonRow
                 key={hand.userId}
                 name={hand.name}
+                colourKey={hand.userId}
                 note={hand.userId === controller.self.userId ? "You" : null}
               >
                 <HandPalm size={16} weight="fill" className="text-(--accent)" />
@@ -152,6 +225,7 @@ export function LivePeoplePanel({
             <PersonRow
               key={participant.identity}
               name={name}
+              colourKey={info.userId}
               note={note || null}
             >
               {!participant.isMicrophoneEnabled ? (
@@ -162,22 +236,29 @@ export function LivePeoplePanel({
                 />
               ) : null}
               {manage ? (
-                <>
-                  <button
-                    type="button"
-                    className={`${smallAction} bg-(--surface-strong) text-(--text-secondary) hover:bg-(--hover)`}
-                    onClick={() => onSendToWatching(info.userId, name)}
+                // One menu, as on the tiles, so the name keeps its room.
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    aria-label={`More options for ${name}`}
+                    title="More options"
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-(--muted) hover:bg-(--hover) hover:text-(--text)"
                   >
-                    To watching
-                  </button>
-                  <button
-                    type="button"
-                    className={`${smallAction} bg-rose-500/12 text-rose-500 hover:bg-rose-500/20`}
-                    onClick={() => onRemove(info.userId, name)}
-                  >
-                    Remove
-                  </button>
-                </>
+                    <DotsThreeVertical size={18} weight="bold" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onClick={() => onSendToWatching(info.userId, name)}
+                    >
+                      Move to watching
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="text-rose-500"
+                      onClick={() => onRemove(info.userId, name)}
+                    >
+                      Remove from the class
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : null}
             </PersonRow>
           );
@@ -185,8 +266,8 @@ export function LivePeoplePanel({
       </ul>
       {!controller.isHost ? null : (
         <p className="m-0 px-2 pt-3 text-[12px] text-(--muted)">
-          People watching the class stream are not listed here. Their requests
-          to join appear in Host controls.
+          People watching the class stream are not listed here. When they ask to
+          join the call, they show at the top of this list.
         </p>
       )}
     </>
@@ -221,7 +302,10 @@ export function LiveChatPanel({
     event.preventDefault();
     const text = draft;
     setDraft("");
-    void controller.sendChat(text);
+    // Not sent (offline): the words come back so nothing is lost.
+    void controller.sendChat(text).then((sent) => {
+      if (!sent) setDraft((current) => current || text);
+    });
   };
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -291,22 +375,19 @@ const CAP_PRESETS = ["50", "100", "150"] as const;
 
 /**
  * Host controls: how many may be on the call (changes at once; nobody is
- * removed), who asks to join from the stream, and ending the class.
+ * removed), who is on the call and watching, and ending the class.
+ * Requests to join sit in People, as in Meet.
  */
 export function LiveHostPanel({
   controller,
   workshopId,
   sessionId,
-  onAdmit,
-  onDeny,
   onEndForAll,
   setNotice,
 }: {
   controller: LiveRoomController;
   workshopId: string;
   sessionId: string;
-  onAdmit: (userId: string, name: string) => void;
-  onDeny: (userId: string) => void;
   onEndForAll: () => void;
   setNotice: (message: string) => void;
 }) {
@@ -316,7 +397,6 @@ export function LiveHostPanel({
     refetchInterval: 10_000,
   });
   const [saving, setSaving] = useState(false);
-  const asks = [...controller.asks.values()].sort((a, b) => a.at - b.at);
   const cap = status.data?.seatCap;
   const capValue = cap ? String(cap) : "100";
   const options = [
@@ -372,39 +452,6 @@ export function LiveHostPanel({
           {status.data?.streaming ? "running" : "not running"}.
         </p>
       </div>
-
-      <SectionHeading>Waiting to join ({asks.length})</SectionHeading>
-      {asks.length === 0 ? (
-        <p className="m-0 px-2 text-sm text-(--muted)">
-          People watching the stream can ask to join the call. Their requests
-          show here.
-        </p>
-      ) : (
-        <ul className="m-0 list-none p-0">
-          {asks.map((ask) => (
-            <PersonRow
-              key={ask.userId}
-              name={ask.name}
-              note={`Asked at ${timeOf(ask.at)}`}
-            >
-              <button
-                type="button"
-                className={`${smallAction} bg-(--surface-strong) text-(--text-secondary) hover:bg-(--hover)`}
-                onClick={() => onDeny(ask.userId)}
-              >
-                Deny
-              </button>
-              <button
-                type="button"
-                className={`${smallAction} bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)`}
-                onClick={() => onAdmit(ask.userId, ask.name)}
-              >
-                Admit
-              </button>
-            </PersonRow>
-          ))}
-        </ul>
-      )}
 
       <SectionHeading>Class</SectionHeading>
       <div className="px-2">

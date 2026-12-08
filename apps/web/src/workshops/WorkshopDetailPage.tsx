@@ -12,6 +12,7 @@ import { LinkIcon as Link } from "@phosphor-icons/react/Link";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
+import { WifiSlashIcon as WifiSlash } from "@phosphor-icons/react/WifiSlash";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
@@ -29,10 +30,11 @@ import {
 } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
 import { WorkshopHostAvatar } from "./WorkshopHostAvatar";
-import { liveClassPath } from "../live/LiveClassPage";
+import { liveClassPath } from "../live/liveClassLink";
 import { WorkshopJoinButton } from "./WorkshopJoinButton";
 import { WorkshopPayButton } from "./WorkshopPayButton";
 import { WorkshopRecordingPlayer } from "./WorkshopRecordingPlayer";
+import { WorkshopStateCard } from "./WorkshopStateCard";
 import { workshopEditPath } from "./WorkshopsAdminPage";
 import { WORKSHOPS_PATH } from "./WorkshopsPage";
 import {
@@ -104,22 +106,43 @@ export function WorkshopDetailPage({
     );
   }
   if (!workshop) {
+    // Only a real 404 says "not found". A dropped connection or a server
+    // hiccup says so and offers to try again.
+    const missing =
+      !workshopQuery.isError || getApiError(workshopQuery.error).status === 404;
     return (
       <main className="mx-auto grid w-full max-w-[1100px] gap-4">
-        <div className={`${panelClass} grid place-items-center text-center`}>
-          <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
-            <VideoConference size={24} weight="duotone" />
-          </span>
-          <h2 className="mt-3 text-lg font-semibold">Workshop not found</h2>
-          <p className="mt-1 max-w-md text-sm text-(--muted)">
-            It may have been taken down, or the address is mistyped.
-          </p>
-          <div className="mt-4">
+        {missing ? (
+          <WorkshopStateCard
+            icon={<VideoConference size={26} weight="duotone" />}
+            title="Workshop not found"
+            message="It may have been taken down, or the address is mistyped."
+          >
             <Button onClick={() => onNavigatePage?.(WORKSHOPS_PATH)}>
               All workshops
             </Button>
-          </div>
-        </div>
+          </WorkshopStateCard>
+        ) : (
+          <WorkshopStateCard
+            role="alert"
+            icon={<WifiSlash size={26} weight="duotone" />}
+            title="Couldn't load this workshop"
+            message="Check your connection, then try again."
+          >
+            <Button
+              disabled={workshopQuery.isFetching}
+              onClick={() => void workshopQuery.refetch()}
+            >
+              {workshopQuery.isFetching ? "Trying…" : "Try again"}
+            </Button>
+            <Button
+              variant="quiet"
+              onClick={() => onNavigatePage?.(WORKSHOPS_PATH)}
+            >
+              All workshops
+            </Button>
+          </WorkshopStateCard>
+        )}
       </main>
     );
   }

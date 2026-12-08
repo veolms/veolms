@@ -50,6 +50,7 @@ import {
 } from "./WorkshopSessionsField";
 import { WorkshopRecordingField } from "./WorkshopRecordingField";
 import { WorkshopRegistrantsSection } from "./WorkshopRegistrantsSection";
+import { WorkshopStateCard } from "./WorkshopStateCard";
 import { WorkshopSaveStatus } from "./WorkshopSaveStatus";
 import { WorkshopStatusPanel } from "./WorkshopStatusPanel";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
@@ -503,19 +504,15 @@ export function WorkshopBuilderPage({
   if (isEditMode && !workshop) {
     return (
       <main className="mx-auto grid w-full max-w-[1320px] gap-4">
-        <div
-          className={`${surfaceClass} grid place-items-center p-10 text-center`}
+        <WorkshopStateCard
+          icon={<WarningCircle size={26} weight="duotone" />}
+          title="Workshop not found"
+          message={loadError?.message || "It may have been deleted."}
         >
-          <h2 className="text-lg font-semibold">Workshop not found</h2>
-          <p className="mt-1 max-w-md text-sm text-(--muted)">
-            {loadError?.message || "It may have been deleted."}
-          </p>
-          <div className="mt-4">
-            <Button onClick={() => onNavigatePage?.(WORKSHOPS_ADMIN_PATH)}>
-              Back to workshops
-            </Button>
-          </div>
-        </div>
+          <Button onClick={() => onNavigatePage?.(WORKSHOPS_ADMIN_PATH)}>
+            Back to workshops
+          </Button>
+        </WorkshopStateCard>
       </main>
     );
   }
