@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { whenNear } from "../../lib/whenNear";
 import { detectLanguage, languageLabel } from "./detectLanguage";
+import { hasQuietParts, quietCodeLines } from "./quietCodeParts";
 import {
   cachedTokens,
   highlightCode,
@@ -22,6 +23,9 @@ import {
 /** The code card's frame; the notes editor draws its code in the same one. */
 export const CODE_BLOCK_FRAME_CLASS =
   "group/code relative overflow-hidden rounded-xl bg-[color-mix(in_srgb,var(--canvas)_82%,#111827)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_10%,transparent)]";
+/** The frame in the quiet look of lesson notes: a faint wash, no edge. */
+const CODE_BLOCK_QUIET_FRAME_CLASS =
+  "group/code relative overflow-hidden rounded-xl bg-[color-mix(in_srgb,var(--text)_5%,transparent)]";
 /** The bar across the top of the card, with the language name. */
 export const CODE_BLOCK_HEADER_CLASS =
   "flex h-9 items-center justify-between border-b px-3 [border-color:color-mix(in_srgb,var(--text)_8%,transparent)]";
@@ -45,6 +49,12 @@ interface HighlightedCodeBlockProps {
   fileName?: string;
   /** A number on each line, not copied by Copy (lesson notes). */
   lineNumbers?: boolean;
+  /**
+   * The quiet look of lesson notes in the ideas look: no bar across the
+   * top, no syntax colours (strings and comments grey), and Copy shown on
+   * hover or keyboard focus (a tap on a touch screen).
+   */
+  quiet?: boolean;
 }
 
 export function HighlightedCodeBlock({
@@ -54,6 +64,7 @@ export function HighlightedCodeBlock({
   wrap = false,
   fileName,
   lineNumbers = false,
+  quiet = false,
 }: HighlightedCodeBlockProps) {
   const theme = useResolvedCodeTheme();
   const [tokens, setTokens] = useState<HighlightedToken[][] | null>(null);
@@ -71,7 +82,7 @@ export function HighlightedCodeBlock({
 
   useEffect(() => {
     let active = true;
-    if (!resolvedLanguage) {
+    if (!resolvedLanguage || quiet) {
       setTokens(null);
       return undefined;
     }
@@ -95,13 +106,79 @@ export function HighlightedCodeBlock({
       active = false;
       stopWaiting?.();
     };
-  }, [code, resolvedLanguage, theme]);
+  }, [code, resolvedLanguage, theme, quiet]);
 
   const copyCode = async () => {
     await navigator.clipboard?.writeText(code);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1500);
   };
+
+  if (quiet) {
+    const lines = hasQuietParts(language || detected)
+      ? quietCodeLines(code)
+      : code.split("\n").map((line) => [{ text: line, quiet: false }]);
+    return (
+      <div
+        ref={frameRef}
+        className={cn(CODE_BLOCK_QUIET_FRAME_CLASS, className)}
+      >
+        {fileName ? (
+          <p className="px-6 pt-4 font-mono text-xs text-(--muted)">
+            {fileName}
+          </p>
+        ) : null}
+        <button
+          type="button"
+          onClick={copyCode}
+          className="absolute top-2.5 right-2.5 inline-flex h-7 items-center gap-1.5 rounded-md bg-(--canvas) px-2 text-[11px] font-medium text-(--muted) opacity-0 transition-opacity group-hover/code:opacity-100 hover:text-(--text) focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-(--accent)"
+        >
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? "Copied" : "Copy"}
+        </button>
+        <pre
+          className={cn(
+            "max-w-full px-6 py-5 font-mono text-[0.86em] leading-[1.75]",
+            fileName && "pt-2",
+            wrap
+              ? "[overflow-wrap:anywhere] whitespace-pre-wrap"
+              : "overflow-x-auto [overflow-wrap:normal] [scrollbar-width:thin]",
+          )}
+        >
+          <code>
+            {lines.map((line, lineIndex) => {
+              const text = line.map((part, partIndex) => (
+                <span
+                  key={partIndex}
+                  className={part.quiet ? "text-(--muted)" : undefined}
+                >
+                  {part.text}
+                </span>
+              ));
+              return lineNumbers ? (
+                <span
+                  key={lineIndex}
+                  className={cn("flex", !wrap && "w-max min-w-full")}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 pr-4 text-right text-(--muted) tabular-nums select-none"
+                  >
+                    {lineIndex + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">{text}</span>
+                </span>
+              ) : (
+                <span key={lineIndex} className="block min-h-[1.75em]">
+                  {text}
+                </span>
+              );
+            })}
+          </code>
+        </pre>
+      </div>
+    );
+  }
 
   return (
     <div ref={frameRef} className={cn(CODE_BLOCK_FRAME_CLASS, className)}>

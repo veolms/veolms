@@ -100,8 +100,13 @@
   gap: 2rem;
 }
 
-/* Two paragraphs in a row sit 16px apart. */
-.lesson-note-ideas [data-note-idea] > .lesson-note-idea-body > p + p {
+/* Two paragraphs in a row sit 16px apart; the lines after a takeaway keep
+   the full 32px, as they follow the code's visual. */
+.lesson-note-ideas
+  [data-note-idea]
+  > .lesson-note-idea-body
+  > p:not([data-note-takeaway])
+  + p {
   margin-top: -1rem;
 }
 

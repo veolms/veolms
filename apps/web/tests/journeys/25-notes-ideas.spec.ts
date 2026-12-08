@@ -135,3 +135,89 @@ test("an owner writes a one-idea note and a learner reads it idea by idea", asyn
   await page.getByText("Go deeper", { exact: true }).click();
   await expect(page.getByText("It runs all day.")).toBeVisible();
 });
+
+// An imported note marks lines the way Notion does: ➡️ before what the code
+// did, ⚠️ before a mistake. The learner reads the same marks, without their
+// boxes, and a mistake also says it is one.
+const line = (text: string) => ({
+  type: "paragraph",
+  content: [{ type: "text", text }],
+});
+const mistake = (text: string) => ({
+  type: "callout",
+  icon: "⚠️",
+  color: "gray_background",
+  gap: 8,
+  content: [{ type: "text", text }],
+  children: [],
+});
+
+test("a learner reads an imported note's takeaway and mistakes with their marks", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse();
+  const response = await fetch(`${CONTROL_URL}/lesson-notes`, {
+    method: "POST",
+    body: JSON.stringify({
+      courseId: course.id,
+      lessonId: course.lessons[0]!.id,
+      doc: {
+        schemaVersion: 1,
+        blocks: [
+          {
+            type: "idea",
+            id: "how-do-you-run-a-file",
+            question: [{ type: "text", text: "How do you run a file?" }],
+            children: [
+              {
+                type: "code",
+                language: "plain",
+                caption: [],
+                wrap: false,
+                code: "> node index.js\nHello",
+              },
+              line("➡️ Type node and the file name."),
+            ],
+          },
+          {
+            type: "heading",
+            level: 2,
+            id: "mistakes-to-avoid",
+            toggle: true,
+            content: [{ type: "text", text: "Mistakes to avoid" }],
+            children: [
+              mistake("Node.js finds my file next to my script."),
+              line("It looks in the terminal's folder."),
+            ],
+          },
+        ],
+      },
+      publish: true,
+    }),
+  });
+  if (!response.ok) throw new Error(`Lesson notes: ${await response.text()}`);
+
+  const learner = await academy.signedInLearner("plainreader");
+  await academy.giveCourse(learner, course);
+  await page.goto(`/learn/${course.slug}/lecture-1?view=notes`);
+
+  // What the code did keeps the arrow it was marked with.
+  await expect(page.getByText("Type node and the file name.")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByText("➡️", { exact: true })).toBeVisible();
+
+  // The mistakes wait in their fold; opened, each is named as a mistake.
+  const wrong = page.getByText(
+    "Mistake: Node.js finds my file next to my script.",
+  );
+  await expect(wrong).toBeHidden();
+  await page.getByRole("heading", { name: "Mistakes to avoid" }).click();
+  await expect(wrong).toBeVisible();
+  await expect(page.getByText("⚠️", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("It looks in the terminal's folder."),
+  ).toBeVisible();
+});

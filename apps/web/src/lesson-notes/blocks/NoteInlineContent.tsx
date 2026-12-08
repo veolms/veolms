@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { isAllowedNoteLink, type NoteInline } from "@veolms/contracts";
+import { useNoteIdeasLook } from "./NoteBlocksContext";
 import { isNoteBackgroundColor, noteColorClass } from "./noteColors";
 
 /**
@@ -10,10 +11,21 @@ import { isNoteBackgroundColor, noteColorClass } from "./noteColors";
 export const NOTE_INLINE_CODE_CLASS =
   "font-mono text-[0.86em] font-medium text-(--note-blue) underline decoration-(--note-blue) decoration-1 underline-offset-[0.2em]";
 
+/**
+ * Inline code in the ideas look: the text's own colour on the faint wash
+ * that code blocks use, so a sentence keeps one text colour.
+ */
+const NOTE_IDEAS_INLINE_CODE_CLASS =
+  "rounded-[0.3rem] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] box-decoration-clone px-[0.4em] py-[0.14em] font-mono text-[0.88em]";
+
 export const NOTE_LINK_CLASS =
   "font-medium text-(--accent-ink,var(--accent)) underline decoration-[color-mix(in_srgb,currentColor_40%,transparent)] underline-offset-[0.2em] transition-colors hover:decoration-current";
 
 function NoteInlineSegment({ segment }: { segment: NoteInline }) {
+  const ideasLook = useNoteIdeasLook();
+  const codeClass = ideasLook
+    ? NOTE_IDEAS_INLINE_CODE_CLASS
+    : NOTE_INLINE_CODE_CLASS;
   const marks = segment.marks ?? [];
   let node: ReactNode = segment.text;
   let latex: string | null = null;
@@ -61,12 +73,12 @@ function NoteInlineSegment({ segment }: { segment: NoteInline }) {
   if (latex !== null) {
     // Shown as its LaTeX source until math is rendered.
     node = (
-      <code className={NOTE_INLINE_CODE_CLASS} title="LaTeX">
+      <code className={codeClass} title="LaTeX">
         {latex}
       </code>
     );
   } else if (isCode) {
-    node = <code className={NOTE_INLINE_CODE_CLASS}>{node}</code>;
+    node = <code className={codeClass}>{node}</code>;
   }
   if (underline || strike) {
     node = (
@@ -78,7 +90,13 @@ function NoteInlineSegment({ segment }: { segment: NoteInline }) {
     );
   }
   if (italic) node = <em>{node}</em>;
-  if (bold) node = <strong className="font-semibold">{node}</strong>;
+  if (bold) {
+    node = (
+      <strong className={ideasLook ? "font-bold" : "font-semibold"}>
+        {node}
+      </strong>
+    );
+  }
   if (colorClass) node = <span className={colorClass}>{node}</span>;
   if (href) {
     const external = !href.startsWith("mailto:");
