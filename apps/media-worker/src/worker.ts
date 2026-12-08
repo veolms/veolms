@@ -6,6 +6,7 @@ import pg from "pg";
 import { createDatabase } from "@veolms/database";
 import { S3StorageService } from "@veolms/storage";
 import {
+  buildHwaccelTestArgs,
   ensureFfmpegBinary,
   getAvailableBytes,
   killAllActiveChildren,
@@ -14,6 +15,7 @@ import {
   resolveFfprobeBinary,
   runProcess,
 } from "@veolms/media-tools";
+import type { Hwaccel } from "@veolms/contracts/media-processing";
 import type { WorkerConfig } from "./config.ts";
 import type { JobContext } from "./context.ts";
 import type { Logger } from "./logger.ts";
@@ -21,6 +23,7 @@ import {
   abandonedScratchDirs,
   parseEncoders,
   parseFfmpegVersion,
+  usableEncoders,
 } from "./plan.ts";
 import {
   claimImageJob,
@@ -109,13 +112,21 @@ export async function startMediaWorker(
 
   const id = workerIdFor(config.name);
   const logger = rootLogger.child({ workerId: id });
+  // The hardware this worker really has: MEDIA_WORKER_HWACCEL, if a test
+  // encode with it works. Otherwise every job would fail with ffmpeg_failed;
+  // without it, profiles asking for hardware are encoded in software.
+  const hwaccel = await verifyHwaccel(ffmpegPath, config.hwaccel, logger);
+  const effectiveConfig: WorkerConfig = { ...config, hwaccel };
   const worker: WorkerRow = {
     id,
     name: config.name,
     version: readPackageVersion(),
     ffmpegVersion: parseFfmpegVersion(versionResult.stdout),
-    encoders: parseEncoders(encodersResult.stdout, KNOWN_ENCODERS),
-    hwaccel: [config.hwaccel],
+    encoders: usableEncoders(
+      parseEncoders(encodersResult.stdout, KNOWN_ENCODERS),
+      hwaccel,
+    ),
+    hwaccel: [hwaccel],
     tags: config.tags,
     concurrency: config.concurrency,
   };
@@ -143,7 +154,7 @@ export async function startMediaWorker(
   const context: JobContext = {
     db,
     storage,
-    config,
+    config: effectiveConfig,
     logger,
     ffmpegPath,
     ffprobePath,
@@ -164,7 +175,7 @@ export async function startMediaWorker(
     ffmpeg: ffmpegPath,
     ffmpegVersion: worker.ffmpegVersion,
     encoders: worker.encoders,
-    hwaccel: config.hwaccel,
+    hwaccel,
     tags: config.tags,
     concurrency: config.concurrency,
     scratch: scratchRoot,
@@ -339,6 +350,32 @@ export async function startMediaWorker(
   }
 
   return { id, stop };
+}
+
+/** `wanted` if a short test encode with it works, else `none`. */
+async function verifyHwaccel(
+  ffmpegPath: string,
+  wanted: Hwaccel,
+  logger: Logger,
+): Promise<Hwaccel> {
+  if (wanted === "none") return "none";
+  const result = await runProcess(ffmpegPath, buildHwaccelTestArgs(wanted), {
+    timeoutMs: QUICK_PROCESS_TIMEOUT_MS,
+  }).catch((error: unknown) => ({
+    code: -1,
+    timedOut: false,
+    stderr: error instanceof Error ? error.message : String(error),
+  }));
+  if (result.code === 0 && !result.timedOut) return wanted;
+  logger.warn(
+    `MEDIA_WORKER_HWACCEL=${wanted} does not work on this machine; encoding in software`,
+    {
+      hwaccel: wanted,
+      timedOut: result.timedOut,
+      error: result.stderr.trim().slice(-500),
+    },
+  );
+  return "none";
 }
 
 /**

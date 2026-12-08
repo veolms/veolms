@@ -59,6 +59,17 @@ export function failureStatus(input: {
 }
 
 /**
+ * How long a failed attempt waits in the queue before it may be claimed
+ * again: 30 s after the first failure, then 2 min, 8 min (at most 15 min).
+ * Without it every attempt of a job was spent within a second on a short
+ * outage (storage or the network down for a moment), and the media failed.
+ */
+export function retryDelaySeconds(attempts: number): number {
+  const failures = Math.max(1, Math.floor(attempts));
+  return Math.min(15 * 60, 30 * 4 ** (failures - 1));
+}
+
+/**
  * A failed job marks its media failed only when the media was not already
  * playable: a ready video being re-processed stays ready (safe replacement,
  * docs/video-upload-prd.md).

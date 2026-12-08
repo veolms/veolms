@@ -19,6 +19,7 @@ import {
   fenceHeld,
   LeaseLostError,
   releasedAttempts,
+  retryDelaySeconds,
   shouldFailMedia,
   type JobFence,
 } from "./fencing.ts";
@@ -111,7 +112,9 @@ export async function loadProcessingSettings(
 /**
  * Claims the oldest queued job this worker may take: one with a snapshot
  * (jobs without one belong to other dispatch strategies), whose required
- * tag the worker has, and whose source fits the free scratch space.
+ * tag the worker has, whose source fits the free scratch space, and whose
+ * retry delay is over. A queued job's `lease_expires_at` is the time it
+ * may be retried from (set by failJob); null means at once.
  */
 export async function claimVideoJob(
   db: Db,
@@ -129,6 +132,7 @@ export async function claimVideoJob(
     with next as (
       select id from video_jobs
       where status = 'queued'
+        and (lease_expires_at is null or lease_expires_at <= now())
         and profile_snapshot is not null
         and (required_tag is null or required_tag = any(${[...input.tags]}::text[]))
         and ${fitsDisk}
@@ -386,7 +390,11 @@ export async function failJob(
       .set({
         status: outcome,
         worker_id: null,
-        lease_expires_at: null,
+        // A queued retry waits out its delay (see claimVideoJob).
+        lease_expires_at:
+          outcome === "queued"
+            ? sql<Date>`now() + make_interval(secs => ${retryDelaySeconds(job.attempts)})`
+            : null,
         stage: outcome === "queued" ? "queued" : null,
         error_code: input.code,
         error_message: input.message.slice(0, 2000),
@@ -485,6 +493,7 @@ export async function claimImageJob(
     with next as (
       select id from image_jobs
       where status = 'queued'
+        and (lease_expires_at is null or lease_expires_at <= now())
       order by created_at asc
       limit 1
       for update skip locked
@@ -573,7 +582,11 @@ export async function failImageJob(
     .set({
       status: outcome,
       worker_id: null,
-      lease_expires_at: null,
+      // A queued retry waits out its delay (see claimImageJob).
+      lease_expires_at:
+        outcome === "queued"
+          ? sql<Date>`now() + make_interval(secs => ${retryDelaySeconds(job.attempts)})`
+          : null,
       error_message: input.message.slice(0, 2000),
       updated_at: new Date(),
     })

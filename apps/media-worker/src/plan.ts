@@ -104,6 +104,24 @@ export function parseEncoders(
   return [...found].sort();
 }
 
+const HARDWARE_ENCODER = /_(nvenc|qsv|vaapi)$/;
+
+/**
+ * The encoders this worker can really use: every software encoder FFmpeg
+ * has, and hardware encoders only of the hardware that passed the start-up
+ * test encode (an FFmpeg build lists NVENC/QSV/VAAPI encoders even on a
+ * machine without the hardware, which misled the staff worker list).
+ */
+export function usableEncoders(
+  encoders: readonly string[],
+  hwaccel: Hwaccel,
+): string[] {
+  return encoders.filter((encoder) => {
+    const hardware = HARDWARE_ENCODER.exec(encoder);
+    return !hardware || hardware[1] === hwaccel;
+  });
+}
+
 /**
  * Scratch folders (one per worker id) left by workers that died without
  * cleaning up (SIGKILL, OOM, power loss): not this worker's, not a worker

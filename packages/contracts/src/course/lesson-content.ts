@@ -131,13 +131,29 @@ export type LessonContentsResponse = z.infer<
 >;
 
 /**
+ * An audio lesson's HLS from the built-in media worker, delivered as a
+ * video's is: the master playlist's address and, for a protected folder,
+ * the playback token every playlist and segment request carries (renewed
+ * by asking for the lesson's media link again).
+ */
+export const lessonAudioHlsSchema = z.object({
+  manifestUrl: z.url(),
+  segmentToken: z.string().min(1).optional(),
+  segmentTokenExpiresAt: z.number().int().positive().optional(),
+});
+export type LessonAudioHls = z.infer<typeof lessonAudioHlsSchema>;
+
+/**
  * `GET /courses/:courseId/lessons/:lessonId/media-link`: a short-lived
  * address of an audio or image lesson's file, for whoever may open it.
+ * An audio lesson the media worker has processed also has `hls`, played in
+ * preference to the file (`url` stays its fallback).
  */
 export const lessonMediaLinkResponseSchema = z.object({
   url: z.url(),
   mimeType: z.string(),
   expiresAt: z.iso.datetime(),
+  hls: lessonAudioHlsSchema.optional(),
 });
 export type LessonMediaLinkResponse = z.infer<
   typeof lessonMediaLinkResponseSchema

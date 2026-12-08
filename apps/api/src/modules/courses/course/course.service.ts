@@ -1934,15 +1934,23 @@ export function createCourseService({
       lesson.content_type === "audio"
         ? LESSON_AUDIO_LINK_SECONDS
         : LESSON_MEDIA_LINK_SECONDS;
-    const url = await services.storage.getPresignedGetUrl(
-      media.storage_key,
-      linkSeconds,
-      inlineLinkOptions(media.mime_type),
-    );
+    const [url, hls] = await Promise.all([
+      services.storage.getPresignedGetUrl(
+        media.storage_key,
+        linkSeconds,
+        inlineLinkOptions(media.mime_type),
+      ),
+      // The media worker's HLS, when it made one, is played in preference;
+      // the file stays the fallback. Never fails the link.
+      lesson.content_type === "audio"
+        ? mediaService.getAudioHlsDelivery(media.id).catch(() => null)
+        : Promise.resolve(null),
+    ]);
     return {
       url,
       mimeType: media.mime_type,
       expiresAt: new Date(Date.now() + linkSeconds * 1000).toISOString(),
+      ...(hls ? { hls } : {}),
     };
   }
 

@@ -21,6 +21,7 @@ import type {
 import { VIDEO_QUALITY_LEVELS } from "@veolms/contracts";
 import type { VideoJobPlan } from "./media-processing/media-processing.policy.ts";
 import { AppError } from "../../lib/errors.ts";
+import { resolveAudioHlsDelivery } from "./audio-hls-delivery.ts";
 import type { AppServices } from "../../services/index.ts";
 import { ADMIN_ROLE } from "../auth/index.ts";
 import {
@@ -1567,6 +1568,9 @@ export function createMediaService({
       await mediaRepo.updateVideoJobStatus(trx, job.id, {
         status: "cancelled",
       });
+      if (usesMediaWorker()) {
+        await mediaRepo.clearCancelledWorkerJobState(trx, job.id);
+      }
       // Cancelling a built-in worker re-process leaves the ready video
       // playing its current output.
       if (!(usesMediaWorker() && media.status === "ready")) {
@@ -3290,6 +3294,19 @@ export function createMediaService({
     return playbackToken;
   }
 
+  /**
+   * An audio asset's HLS from the built-in media worker (its newest
+   * output), delivered as a video's is, or null to play the original file.
+   * The caller has already decided who may open the lesson.
+   */
+  async function getAudioHlsDelivery(mediaId: string) {
+    const output = await mediaRepo.findLatestVideoOutput(database, mediaId);
+    return resolveAudioHlsDelivery(output, {
+      getCdnObjectUrl: (key) => services.storage.getCdnObjectUrl(key),
+      createSegmentToken: createPlaybackSegmentToken,
+    });
+  }
+
   return {
     reachesAllMedia,
     presignMediaUpload,
@@ -3314,6 +3331,7 @@ export function createMediaService({
     getPlaybackToken,
     getVideoAssetPlayback,
     getVideoAssetPlaybackToken,
+    getAudioHlsDelivery,
     getLessonResourceDownload,
     getMediaDelivery,
     getHlsStream,

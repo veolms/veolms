@@ -385,6 +385,19 @@ export interface LessonVideoPlayerProps {
    * artwork draws the sound's live waveform.
    */
   audioAnalysable?: boolean;
+  /**
+   * An audio lesson played from the media worker's HLS (`media.src` is its
+   * master): its playback token, and what to do when it cannot be played.
+   */
+  audioStream?: {
+    segmentToken?: string;
+    segmentTokenExpiresAt?: number;
+    refreshSegmentToken: () => Promise<{
+      token: string;
+      expiresAt?: number;
+    } | null>;
+    onFailed: () => void;
+  };
 }
 
 /**
@@ -543,6 +556,7 @@ export function LessonVideoPlayer({
   engineFactory,
   audioOnly = false,
   audioAnalysable = false,
+  audioStream,
   description,
   lessonIndex,
   lessonTitle,
@@ -778,14 +792,20 @@ export function LessonVideoPlayer({
       protectedPlayback: playbackBootstrap
         ? playbackBootstrap.source === "paid-bootstrap-api"
         : protectedPlayback,
-      segmentToken: playbackBootstrap?.segmentToken,
-      segmentTokenExpiresAt: playbackBootstrap?.segmentTokenExpiresAt,
+      segmentToken: playbackBootstrap
+        ? playbackBootstrap.segmentToken
+        : audioStream?.segmentToken,
+      segmentTokenExpiresAt: playbackBootstrap
+        ? playbackBootstrap.segmentTokenExpiresAt
+        : audioStream?.segmentTokenExpiresAt,
       inlinedMasterManifest: playbackBootstrap?.inlinedMasterManifest,
       subtitles: playbackBootstrap?.subtitles,
       refreshSegmentToken:
         playbackBootstrap?.segmentToken && refreshPlaybackToken
           ? refreshPlaybackToken
-          : undefined,
+          : !playbackBootstrap && audioStream?.segmentToken
+            ? audioStream.refreshSegmentToken
+            : undefined,
     });
     return playerStops === 0
       ? lessonSource
@@ -794,6 +814,7 @@ export function LessonVideoPlayer({
           metadata: { ...lessonSource.metadata, playerStops },
         };
   }, [
+    audioStream,
     mediaKey,
     openedFromMiniPlayer,
     playbackBootstrap,
@@ -1069,6 +1090,8 @@ export function LessonVideoPlayer({
     };
   }, [playbackTelemetry]);
 
+  const audioStreamRef = useRef(audioStream);
+  audioStreamRef.current = audioStream;
   const handleEvent = useCallback(
     (event: VideoPlayerEvent) => {
       trackWatchTime(event);
@@ -1093,6 +1116,11 @@ export function LessonVideoPlayer({
         (event.type === "error" && event.detail.error.fatal)
       ) {
         setStreamingRetries(0);
+      }
+      // An audio lesson's HLS that cannot be played gives way to its
+      // original file, which plays on from where the learner was.
+      if (event.type === "error" && event.detail.error.fatal) {
+        audioStreamRef.current?.onFailed();
       }
       if (event.type === "play" || event.type === "playing") {
         setStreamConflict(null);

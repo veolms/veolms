@@ -318,11 +318,9 @@ export function useAcademyPageContent({
   const onDashboardAddress = isDashboardAddress(useLocation().pathname);
   const holds = (...keys: string[]) =>
     isAdmin || keys.some((key) => permissions?.includes(key) ?? false);
+  // The page's own tab list narrows this to the tabs each key opens.
   const canManagePlatform = holds(
-    "platform.settings.read",
-    "platform.settings.update",
-    "platform.branding.update",
-    "platform.homepage.update",
+    ...(NAVIGATION_PERMISSIONS["/platform"] ?? []),
   );
   // The academy-wide analytics view, rather than "all my courses". It opens
   // every tab, so it is for whoever holds every tab's key: a role with only

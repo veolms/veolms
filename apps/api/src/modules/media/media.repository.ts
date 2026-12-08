@@ -437,6 +437,34 @@ export async function requeueWorkerVideoJob(
     .execute();
 }
 
+/**
+ * Clears the built-in worker's lease and stage on a cancelled job and marks
+ * its unfinished qualities failed, so staff don't see "encoding" forever.
+ */
+export async function clearCancelledWorkerJobState(
+  database: DatabaseExecutor,
+  jobId: string,
+) {
+  const now = new Date();
+  await database
+    .updateTable("video_jobs")
+    .set({
+      worker_id: null,
+      lease_expires_at: null,
+      stage: null,
+      error_code: "cancelled",
+      updated_at: now,
+    })
+    .where("id", "=", jobId)
+    .execute();
+  await database
+    .updateTable("video_renditions")
+    .set({ status: "failed", error_code: "cancelled", updated_at: now })
+    .where("job_id", "=", jobId)
+    .where("status", "in", ["pending", "processing"])
+    .execute();
+}
+
 /** Queues an image for the built-in media worker's variants. */
 export async function enqueueImageJob(
   database: DatabaseExecutor,

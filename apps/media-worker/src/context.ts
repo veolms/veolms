@@ -24,7 +24,11 @@ export interface JobContext {
   shutdown: AbortSignal;
 }
 
-/** Runs ffmpeg at the configured OS priority (`nice -n` on Linux). */
+/**
+ * Runs ffmpeg at the configured OS priority (`nice -n` on Linux). It is
+ * stopped when the worker dies, even by SIGKILL, instead of encoding on
+ * as an orphan (a reclaimed job would then run twice).
+ */
 export async function runFfmpeg(
   context: JobContext,
   args: string[],
@@ -44,6 +48,7 @@ export async function runFfmpeg(
       timeoutMs: options.timeoutMs,
       signal: options.signal,
       onStdout: options.onStdout,
+      dieWithParent: true,
     },
   );
 }

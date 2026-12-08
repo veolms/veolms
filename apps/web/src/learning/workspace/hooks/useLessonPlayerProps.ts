@@ -258,8 +258,9 @@ export function useLessonPlayerProps({
     playbackAccessError?.kind === "login" ||
     playbackAccessError?.kind === "access";
   const currentLessonMedia = useMemo(() => {
-    // An audio lesson plays its file as it is; its artwork stands where a
-    // video's picture would (see `audioOnly`).
+    // An audio lesson plays its file as it is, or the media worker's HLS
+    // of it; its artwork stands where a video's picture would (see
+    // `audioOnly`).
     if (audioSource) {
       return {
         ...createLessonVideo(currentLessonTitle, {
@@ -299,7 +300,8 @@ export function useLessonPlayerProps({
       seekTimeOnly,
       media: currentLessonMedia,
       description: selectedLessonDescription,
-      // An audio lesson's file needs no manifest or token: it is the file.
+      // An audio lesson needs no bootstrap: its file, or its HLS with its
+      // own token (`audioStream`), comes with its media link.
       playbackBootstrap: audioSource ? null : playbackBootstrap,
       playbackAccessError,
       // An audio lesson's file address on its way shows the player's loader
@@ -317,6 +319,7 @@ export function useLessonPlayerProps({
       protectedPlayback: audioSource ? false : protectedPlayback,
       audioOnly: Boolean(audioSource),
       audioAnalysable: audioSource?.analysable ?? false,
+      audioStream: audioSource?.stream,
       lessonTitle: currentLesson[1],
       lessonId:
         currentLesson[6] ??

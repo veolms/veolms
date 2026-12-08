@@ -235,6 +235,35 @@ function hwInputArgs(hwaccel: Hwaccel): string[] {
   return [];
 }
 
+/**
+ * A one-second H.264 test encode of a generated picture with a hardware
+ * encoder, to null output. The worker runs it at start: FFmpeg builds list
+ * NVENC/QSV/VAAPI encoders whether or not the machine has the hardware, so
+ * only a real encode tells whether `MEDIA_WORKER_HWACCEL` works.
+ */
+export function buildHwaccelTestArgs(
+  hwaccel: Exclude<Hwaccel, "none">,
+): string[] {
+  return [
+    "-hide_banner",
+    "-nostdin",
+    "-loglevel",
+    "error",
+    ...hwInputArgs(hwaccel),
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=size=320x240:rate=25:duration=1",
+    "-vf",
+    pixelFormatFilter(hwaccel, "yuv420p"),
+    "-c:v",
+    videoEncoderFor("h264", hwaccel),
+    "-f",
+    "null",
+    "-",
+  ];
+}
+
 /** The pixel-format step at the end of each rendition's filter chain. */
 function pixelFormatFilter(
   hwaccel: Hwaccel,

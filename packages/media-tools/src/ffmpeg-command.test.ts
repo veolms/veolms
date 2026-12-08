@@ -8,6 +8,7 @@ import {
 } from "@veolms/contracts/media-processing";
 import {
   buildAudioEncodePlan,
+  buildHwaccelTestArgs,
   buildVideoEncodeArgs,
   buildVideoEncodePlan,
   keyframeIntervalFor,
@@ -429,5 +430,19 @@ describe("HLS master helpers", () => {
       ["720p/index.m3u8", "480p/index.m3u8", "360p/index.m3u8"],
     );
     assert.ok(merged.startsWith("#EXTM3U\n#EXT-X-VERSION:7\n"));
+  });
+});
+
+describe("buildHwaccelTestArgs", () => {
+  it("test-encodes with the hardware's H.264 encoder and its upload step", () => {
+    const vaapi = buildHwaccelTestArgs("vaapi");
+    assert.equal(vaapi[vaapi.indexOf("-c:v") + 1], "h264_vaapi");
+    assert.ok(vaapi.includes("-init_hw_device"));
+    assert.equal(vaapi[vaapi.indexOf("-vf") + 1], "format=nv12,hwupload");
+    assert.deepEqual(vaapi.slice(-3), ["-f", "null", "-"]);
+
+    const nvenc = buildHwaccelTestArgs("nvenc");
+    assert.equal(nvenc[nvenc.indexOf("-c:v") + 1], "h264_nvenc");
+    assert.ok(!nvenc.includes("-init_hw_device"));
   });
 });

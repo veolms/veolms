@@ -11,6 +11,7 @@ import {
   JobError,
   LeaseLostError,
   releasedAttempts,
+  retryDelaySeconds,
   shouldFailMedia,
 } from "./fencing.ts";
 import {
@@ -30,6 +31,7 @@ import {
   parseEncoders,
   parseFfmpegVersion,
   runWeights,
+  usableEncoders,
   validateVideoSource,
 } from "./plan.ts";
 import {
@@ -196,6 +198,14 @@ describe("fencing decisions", () => {
     assert.equal(shouldFailMedia("queued", "processing"), false);
   });
 
+  it("waits longer before each retry", () => {
+    assert.equal(retryDelaySeconds(1), 30);
+    assert.equal(retryDelaySeconds(2), 120);
+    assert.equal(retryDelaySeconds(3), 480);
+    assert.equal(retryDelaySeconds(10), 900);
+    assert.equal(retryDelaySeconds(0), 30);
+  });
+
   it("does not count a released attempt", () => {
     assert.equal(releasedAttempts(2), 1);
     assert.equal(releasedAttempts(0), 0);
@@ -348,6 +358,24 @@ describe("job planning", () => {
       ["libx264", "libx265", "aac", "h264_nvenc"],
     );
     assert.deepEqual(encoders, ["aac", "libx264", "libx265"]);
+  });
+
+  it("reports hardware encoders only of the hardware that works", () => {
+    const all = [
+      "aac",
+      "h264_nvenc",
+      "h264_vaapi",
+      "hevc_qsv",
+      "hevc_vaapi",
+      "libx264",
+    ];
+    assert.deepEqual(usableEncoders(all, "none"), ["aac", "libx264"]);
+    assert.deepEqual(usableEncoders(all, "vaapi"), [
+      "aac",
+      "h264_vaapi",
+      "hevc_vaapi",
+      "libx264",
+    ]);
   });
 });
 

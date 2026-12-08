@@ -341,6 +341,7 @@ export const MEDIA_JOB_ERROR_CODES = [
   "verify_failed",
   "disk_full",
   "lease_lost",
+  "cancelled",
   "invalid_snapshot",
   "unknown",
 ] as const;

@@ -33,6 +33,9 @@ export const NAVIGATION_PERMISSIONS: Readonly<
     "platform.settings.update",
     "platform.branding.update",
     "platform.homepage.update",
+    // Instructors open the page for its two read-only media tabs
+    // (Transcoding profiles, Media workers); see PLATFORM_TAB_PERMISSIONS.
+    "lesson.video.update",
   ],
   "/team": ["team.read", "role.read"],
   "/support-inbox": ["support.read", "support.manage"],

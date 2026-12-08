@@ -100,6 +100,16 @@ const PlatformTabContent = memo(function PlatformTabContent({
   }
 });
 
+/**
+ * Reads the settings as the page opens, so the Appearance and Security tabs
+ * are ready when opened. Left out for instructors, whose two media tabs need
+ * no settings and whose key would be refused.
+ */
+function PrefetchPlatformSettings() {
+  usePlatformSettings();
+  return null;
+}
+
 function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
   return (
     <div className="settings-page">
@@ -162,9 +172,6 @@ function PlatformSettings({
     : (visibleTabs[0] ?? requestedTab);
   const activeTabIndex = visibleTabs.indexOf(activeTab);
   const tabListRef = useRef<HTMLElement>(null);
-  // Read as the page opens, so the Appearance and Security tabs are ready
-  // when they are opened.
-  usePlatformSettings();
   // Sections are drawn once they are open or about to be (hovered, focused,
   // or next to the open one during a swipe), and then kept.
   const [preparedTabs, setPreparedTabs] = useState<ReadonlySet<PlatformTab>>(
@@ -228,6 +235,9 @@ function PlatformSettings({
 
   return (
     <div className="settings-page" aria-labelledby="platform-page-title">
+      {capabilities?.permissions.includes("platform.settings.read") ? (
+        <PrefetchPlatformSettings />
+      ) : null}
       {/* As in Settings, only the tabs stay pinned; the heading scrolls
           away, so the header takes no box of its own. */}
       <header className="settings-page__topbar contents!">
