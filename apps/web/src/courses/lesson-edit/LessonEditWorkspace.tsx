@@ -78,9 +78,6 @@ import { LessonResourcesPart } from "./parts/LessonResourcesPart";
 import { useLessonEditFields } from "./useLessonEditFields";
 import { useLessonPartBadges } from "./useLessonPartBadges";
 
-// Forms in the work area: about 960 px at most, on the left.
-const FORM_WIDTH = "w-full max-w-[960px]";
-
 const PANEL_STATES: readonly PanelState[] = ["open", "closed"];
 const LIST_STATES: readonly ListState[] = ["open", "strip", "closed"];
 
@@ -319,7 +316,8 @@ export function LessonEditWorkspace({
       />
     ),
     description: () => (
-      <div className={FORM_WIDTH}>
+      // The box fills the part: full width, down to the bottom.
+      <div className="flex w-full flex-1 flex-col">
         <LessonDescriptionPart
           layout="page"
           lessonId={lesson.id}

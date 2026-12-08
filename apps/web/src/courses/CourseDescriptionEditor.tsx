@@ -31,6 +31,11 @@ export interface CourseDescriptionEditorProps {
    * box that grows with its text. Off: today's look, tools at the bottom.
    */
   toolsOnTop?: boolean;
+  /**
+   * Fill the space it is given (the Edit lesson page's Description part):
+   * the box takes its parent's full height and still grows with its text.
+   */
+  fill?: boolean;
 }
 
 const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
@@ -57,6 +62,7 @@ export function CourseDescriptionEditor({
   minHeightClassName = "min-h-[140px]",
   counter = "characters",
   toolsOnTop = false,
+  fill = false,
 }: CourseDescriptionEditorProps) {
   const [draft, setDraft] = useState(() => createDiscussionDraft(value));
   const [controller, setController] =
@@ -149,7 +155,7 @@ export function CourseDescriptionEditor({
       data-course-description-editor={id}
       data-base-ui-swipe-ignore=""
       data-tab-swipe-ignore=""
-      className={`learning-comment-editor relative isolate flex flex-col overflow-hidden rounded-[10px] border transition-[border-color,box-shadow] duration-150 focus-within:border-(--accent) ${
+      className={`learning-comment-editor relative isolate flex flex-col overflow-hidden ${fill ? "flex-1" : ""} rounded-[10px] border transition-[border-color,box-shadow] duration-150 focus-within:border-(--accent) ${
         toolsOnTop
           ? `bg-(--le-field) focus-within:shadow-[0_0_0_3px_var(--accent-shadow)] ${
               isOverLimit
@@ -166,14 +172,36 @@ export function CourseDescriptionEditor({
       }`}
     >
       {toolsOnTop ? toolbar : null}
-      <div className={`relative flex-1 ${minHeightClassName}`}>
+      {/* Filling the part, the box has room below the text: a press there
+          puts the cursor in the text, and long text grows the box (no
+          inner scroll), so the part itself scrolls. */}
+      <div
+        className={`relative flex-1 ${
+          fill
+            ? "flex cursor-text flex-col [--atomic-editor-max-height:none]"
+            : ""
+        } ${minHeightClassName}`}
+        onMouseDown={
+          fill
+            ? (event) => {
+                if (
+                  disabled ||
+                  (event.target as HTMLElement).closest(".cm-content")
+                )
+                  return;
+                event.preventDefault();
+                controller?.focus();
+              }
+            : undefined
+        }
+      >
         <DiscussionEditor
           documentId={id}
           value={draft}
           label={label}
           placeholderText={placeholder}
           invalid={isOverLimit}
-          className={minHeightClassName}
+          className={`${minHeightClassName} ${fill ? "flex-1" : ""}`}
           onChange={handleDraftChange}
           onControllerChange={setController}
           onFormattingStateChange={setFormattingState}

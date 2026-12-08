@@ -36,6 +36,8 @@ export function LessonDescriptionPart({
       maxLength={10000}
       // The page: the tools sit on top and the box grows with the text.
       toolsOnTop={layout === "page"}
+      // The page: the box fills the part, and grows past it with long text.
+      fill={layout === "page"}
     />
   );
 }

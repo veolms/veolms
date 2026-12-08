@@ -225,8 +225,10 @@ export function LessonResourceManager({
 
   if (variant === "page") {
     const isEmpty = resources.length === 0;
+    // No files yet: the drop area fills the part. With files: a slim drop
+    // row on top, and the list right under it, in reach at once.
     return (
-      <section className="flex flex-col gap-3.5">
+      <section className={`flex flex-col gap-3.5 ${isEmpty ? "flex-1" : ""}`}>
         <div
           onDragEnter={handleDragEnter}
           onDragOver={handleDragOver}
@@ -235,7 +237,7 @@ export function LessonResourceManager({
           aria-busy={isUploading}
           className={`flex rounded-[14px] border-[1.5px] border-dashed transition-colors duration-150 motion-reduce:transition-none ${
             isEmpty
-              ? "flex-col items-center gap-3 px-4.5 py-11.5 text-center"
+              ? "flex-1 flex-col items-center justify-center gap-3 px-4.5 py-11.5 text-center"
               : "items-center gap-3.5 px-4.5 py-4"
           } ${
             isDragActive
