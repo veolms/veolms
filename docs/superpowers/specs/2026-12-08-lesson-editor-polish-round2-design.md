@@ -1,6 +1,6 @@
 # Lesson editor polish, round 2 — design
 
-Status: the owner approved every design board on 2026-12-08 ("And now all the designs look good now") and picked the plain "Ready to watch" look ("we are gonna go with the simple one v1"). This doc writes those boards down. It waits for the owner's approval before any plan or code. The test edits in §8 also need the owner's own yes.
+Status: the owner approved every design board on 2026-12-08 ("And now all the designs look good now") and picked the plain "Ready to watch" look ("we are gonna go with the simple one v1"). The owner then approved this doc and every test edit in `TESTS.md` on 2026-12-08 ("Yes, approve both"). Test changes not listed in `TESTS.md` still need the owner's yes when they come up.
 
 It builds on `2026-12-05-lesson-editor-polish-design.md` (round 1), on branch `feat/lesson-edit-page` (tip ec95cdaa). Round 1 failed its hand check on 2026-12-08; this round fixes what the owner found (asks A to K in screenshots 87 to 97).
 
