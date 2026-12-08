@@ -114,6 +114,8 @@ export function QuestionEditor({
             authoring.setQuestionType(next.questionType);
             authoring.setPrompt(next.prompt);
             authoring.setExplanation(next.explanation ?? "");
+            // A new explanation from the rewrite ends the Undo.
+            setRemovedExplanation(null);
             authoring.setOptions(nextOptions);
             authoring.setCategory(nextCategory);
             authoring.setAiRevision((value) => value + 1);
@@ -641,7 +643,10 @@ export function QuestionEditor({
               <Button
                 variant="quiet"
                 elevation="flat"
-                onClick={() => setShowExplanation(true)}
+                onClick={() => {
+                  setRemovedExplanation(null);
+                  setShowExplanation(true);
+                }}
                 className="h-8.5! px-3! text-xs!"
               >
                 Add explanation
@@ -703,7 +708,10 @@ export function QuestionEditor({
               <Button
                 variant="quiet"
                 elevation="flat"
-                onClick={() => setShowExplanation(true)}
+                onClick={() => {
+                  setRemovedExplanation(null);
+                  setShowExplanation(true);
+                }}
                 className="h-8.5! px-3! text-xs!"
               >
                 Add explanation

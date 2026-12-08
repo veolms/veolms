@@ -74,8 +74,10 @@ test("a removed explanation stays removed after saving", async ({
   await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
   await page.waitForLoadState("networkidle");
 
-  // Open the question again: no explanation, and "Add explanation" is offered.
-  await page.getByRole("button", { name: PROMPT }).click({ timeout: 60_000 });
+  // Load the page again, so the answer comes from the server, and open the
+  // question: no explanation, and "Add explanation" is offered.
+  await page.reload();
+  await openQuestion(page, course);
   await expect(
     page.getByRole("button", { name: "Add explanation" }),
   ).toBeVisible();
