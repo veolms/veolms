@@ -54,6 +54,13 @@
 
   --lesson-editor-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
+  /* Notice, the calm blue note (Notice.tsx). Defined on :root so a window
+     drawn in a portal reaches them too. */
+  --le-notice-bg: #1f2b40;
+  --le-notice-border: #34476b;
+  --le-notice-icon: #9db4ff;
+  --le-notice-title: #eef2f8;
+
   /* Two more tile colours of the family (TILE_FILLS in partIdentity.ts). */
   --tile-indigo: #8c9cf7;
   --tile-red: var(--danger);
@@ -112,6 +119,11 @@
      4.2:1 against the greyest light work (#ebebee). */
   --tile-indigo: #5b63d3;
   --tile-red: #c2413a;
+
+  --le-notice-bg: #eaf0fc;
+  --le-notice-border: #b9c9ee;
+  --le-notice-icon: #2f55c8;
+  --le-notice-title: var(--text);
 
   /* Light themes keep their own surfaces on the page. */
   --le-work: var(--main-surface);
