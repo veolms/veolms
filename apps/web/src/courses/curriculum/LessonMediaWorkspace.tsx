@@ -1,3 +1,5 @@
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { CloudArrowUpIcon as CloudArrowUp } from "@phosphor-icons/react/CloudArrowUp";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { HeadphonesIcon as Headphones } from "@phosphor-icons/react/Headphones";
@@ -425,6 +427,47 @@ export function LessonMediaWorkspace({
       ? mediaInfo.thumbnailUrl
       : null;
   const hasPersistedThumbnail = Boolean(thumbnailUrl);
+  // The picture being uploaded shows at once, under a spinner, so it is
+  // plain that the upload has started.
+  const uploadingThumbnailUrl = useMemo(
+    () =>
+      isThumbnailBusy && thumbnailPreviewFile
+        ? URL.createObjectURL(thumbnailPreviewFile)
+        : null,
+    [isThumbnailBusy, thumbnailPreviewFile],
+  );
+  useEffect(
+    () => () => {
+      if (uploadingThumbnailUrl) URL.revokeObjectURL(uploadingThumbnailUrl);
+    },
+    [uploadingThumbnailUrl],
+  );
+  // A short confirmation once an upload or a removal ends without an error.
+  const [thumbnailDoneMessage, setThumbnailDoneMessage] = useState<
+    string | null
+  >(null);
+  const wasThumbnailBusy = useRef(isThumbnailBusy);
+  const wasUploadingThumbnail = useRef(false);
+  useEffect(() => {
+    const finished = wasThumbnailBusy.current && !isThumbnailBusy;
+    wasThumbnailBusy.current = isThumbnailBusy;
+    if (isThumbnailBusy) {
+      wasUploadingThumbnail.current = Boolean(thumbnailPreviewFile);
+      setThumbnailDoneMessage(null);
+      return;
+    }
+    if (!finished) return;
+    setThumbnailPreviewFile(null);
+    if (thumbnailError) return;
+    setThumbnailDoneMessage(
+      wasUploadingThumbnail.current ? "Thumbnail saved" : "Thumbnail removed",
+    );
+  }, [isThumbnailBusy, thumbnailError, thumbnailPreviewFile]);
+  useEffect(() => {
+    if (!thumbnailDoneMessage) return;
+    const timer = window.setTimeout(() => setThumbnailDoneMessage(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [thumbnailDoneMessage]);
 
   const formatFileSize = (bytes?: number) => {
     if (!bytes || bytes <= 0) return null;
@@ -954,7 +997,22 @@ export function LessonMediaWorkspace({
             >
               <div className="flex min-w-0 items-center gap-3">
                 <div className="relative flex h-10 w-14 sm:h-11 sm:w-16 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[radial-gradient(ellipse_at_center,_#1e1b4b_0%,_#09090b_100%)]">
-                  {thumbnailUrl ? (
+                  {uploadingThumbnailUrl ? (
+                    <>
+                      <img
+                        src={uploadingThumbnailUrl}
+                        alt="Thumbnail being uploaded"
+                        className="h-full w-full object-cover opacity-60"
+                      />
+                      <span className="absolute inset-0 grid place-items-center bg-black/35">
+                        <CircleNotch
+                          size={18}
+                          weight="bold"
+                          className="animate-spin text-white"
+                        />
+                      </span>
+                    </>
+                  ) : thumbnailUrl ? (
                     <img
                       src={thumbnailUrl}
                       alt="Current thumbnail"
@@ -973,14 +1031,28 @@ export function LessonMediaWorkspace({
                 </div>
 
                 <div className="min-w-0">
-                  <p className="m-0 truncate text-[0.82rem] sm:text-[0.86rem] font-bold text-(--text)">
+                  <p
+                    role="status"
+                    className="m-0 flex items-center gap-1.5 truncate text-[0.82rem] sm:text-[0.86rem] font-bold text-(--text)"
+                  >
+                    {thumbnailDoneMessage && !isThumbnailBusy ? (
+                      <CheckCircle
+                        size={15}
+                        weight="fill"
+                        className="shrink-0 text-(--success,#16a34a)"
+                      />
+                    ) : null}
                     {isThumbnailBusy
-                      ? "Saving thumbnail…"
-                      : hasCustomThumbnail
-                        ? "Custom thumbnail"
-                        : hasPersistedThumbnail
-                          ? "Frame from the video"
-                          : "No thumbnail"}
+                      ? thumbnailPreviewFile
+                        ? "Uploading thumbnail…"
+                        : "Saving thumbnail…"
+                      : thumbnailDoneMessage
+                        ? thumbnailDoneMessage
+                        : hasCustomThumbnail
+                          ? "Custom thumbnail"
+                          : hasPersistedThumbnail
+                            ? "Frame from the video"
+                            : "No thumbnail"}
                   </p>
                   {thumbnailError ? (
                     <p
@@ -991,7 +1063,9 @@ export function LessonMediaWorkspace({
                     </p>
                   ) : (
                     <p className="m-0 mt-0.5 truncate text-[0.70rem] sm:text-[0.74rem] text-(--muted)">
-                      Recommended size: 1280 × 720
+                      {isThumbnailBusy
+                        ? "This takes a few seconds. Keep this page open."
+                        : "Recommended size: 1280 × 720"}
                     </p>
                   )}
                 </div>
@@ -1019,15 +1093,28 @@ export function LessonMediaWorkspace({
                     onClick={() => thumbnailInputRef.current?.click()}
                     className="shrink-0 whitespace-nowrap"
                   >
-                    <Image size={15} weight="bold" aria-hidden="true" />
+                    {isThumbnailBusy ? (
+                      <CircleNotch
+                        size={15}
+                        weight="bold"
+                        className="animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Image size={15} weight="bold" aria-hidden="true" />
+                    )}
                     <span>
-                      {hasCustomThumbnail || thumbnailPreviewFile
-                        ? onLessonPage
-                          ? "Change thumbnail"
-                          : "Change Thumbnail"
-                        : onLessonPage
-                          ? "Add thumbnail"
-                          : "Add Thumbnail"}
+                      {isThumbnailBusy
+                        ? thumbnailPreviewFile
+                          ? "Uploading…"
+                          : "Saving…"
+                        : hasCustomThumbnail
+                          ? onLessonPage
+                            ? "Change thumbnail"
+                            : "Change Thumbnail"
+                          : onLessonPage
+                            ? "Add thumbnail"
+                            : "Add Thumbnail"}
                     </span>
                   </FileActionButton>
                 </div>

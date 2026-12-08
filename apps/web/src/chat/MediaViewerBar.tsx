@@ -122,12 +122,12 @@ export function MediaViewerBar({
       title="Download"
       download={item.name}
     >
-      <DownloadSimple size={21} />
+      <DownloadSimple size={24} />
     </a>
   );
   const close = (
     <BarButton label="Close" onClick={onClose}>
-      <X size={21} />
+      <X size={24} />
     </BarButton>
   );
   if (!message || !can) {
@@ -141,12 +141,12 @@ export function MediaViewerBar({
 
   const reply = (
     <BarButton label="Reply" onClick={() => onAction("reply")}>
-      <ArrowBendUpLeft size={21} />
+      <ArrowBendUpLeft size={24} />
     </BarButton>
   );
   const forward = sent ? (
     <BarButton label="Forward" onClick={() => onAction("forward")}>
-      <ShareFat size={21} />
+      <ShareFat size={24} />
     </BarButton>
   ) : null;
   const more = (
@@ -185,14 +185,14 @@ export function MediaViewerBar({
             onClick={zoom.zoomOut}
             disabled={!zoom.canZoomOut}
           >
-            <MagnifyingGlassMinus size={21} />
+            <MagnifyingGlassMinus size={24} />
           </BarButton>
           <BarButton
             label="Zoom in"
             onClick={zoom.zoomIn}
             disabled={!zoom.canZoomIn}
           >
-            <MagnifyingGlassPlus size={21} />
+            <MagnifyingGlassPlus size={24} />
           </BarButton>
         </>
       ) : null}
@@ -201,7 +201,7 @@ export function MediaViewerBar({
           label="Show in chat"
           onClick={() => onAction("show-in-chat")}
         >
-          <ChatCenteredText size={21} />
+          <ChatCenteredText size={24} />
         </BarButton>
       ) : null}
       {reply}
@@ -211,7 +211,7 @@ export function MediaViewerBar({
           pressed={can.starred}
           onClick={() => onAction(can.starred ? "unstar" : "star")}
         >
-          <Star size={21} weight={can.starred ? "fill" : "regular"} />
+          <Star size={24} weight={can.starred ? "fill" : undefined} />
         </BarButton>
       ) : null}
       {can.canPin ? (
@@ -220,7 +220,7 @@ export function MediaViewerBar({
           pressed={message.pinned}
           onClick={() => onAction(message.pinned ? "unpin" : "pin")}
         >
-          <PushPin size={21} weight={message.pinned ? "fill" : "regular"} />
+          <PushPin size={24} weight={message.pinned ? "fill" : undefined} />
         </BarButton>
       ) : null}
       {sent ? (
@@ -270,7 +270,7 @@ function ReactionRow({
         onClick={() => onAction("react-more")}
         className="size-8 justify-center rounded-full p-0"
       >
-        <Plus size={16} />
+        <Plus size={18} />
       </DropdownMenuItem>
     </div>
   );
@@ -296,7 +296,7 @@ function ReactMenu({
         {mine ? (
           <span className="text-lg leading-none">{mine}</span>
         ) : (
-          <Smiley size={21} />
+          <Smiley size={24} />
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -337,7 +337,7 @@ function MoreMenu({
         title="More options"
         className={barButton}
       >
-        <DotsThreeVertical size={21} weight="bold" />
+        <DotsThreeVertical size={24} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         portalContainer={container}
@@ -354,14 +354,14 @@ function MoreMenu({
         <DropdownMenuGroup>
           {phone && sent ? (
             <DropdownMenuItem onClick={() => onAction("show-in-chat")}>
-              <ChatCenteredText size={16} aria-hidden="true" /> Show in chat
+              <ChatCenteredText size={18} aria-hidden="true" /> Show in chat
             </DropdownMenuItem>
           ) : null}
           {phone && sent ? (
             <DropdownMenuItem
               onClick={() => onAction(can.starred ? "unstar" : "star")}
             >
-              <Star size={16} aria-hidden="true" />{" "}
+              <Star size={18} aria-hidden="true" />{" "}
               {can.starred ? "Unstar" : "Star"}
             </DropdownMenuItem>
           ) : null}
@@ -369,43 +369,43 @@ function MoreMenu({
             <DropdownMenuItem
               onClick={() => onAction(message.pinned ? "unpin" : "pin")}
             >
-              <PushPin size={16} aria-hidden="true" />{" "}
+              <PushPin size={18} aria-hidden="true" />{" "}
               {message.pinned ? "Unpin" : "Pin"}
             </DropdownMenuItem>
           ) : null}
           {phone ? (
             <DropdownMenuItem onClick={() => onAction("download")}>
-              <DownloadSimple size={16} aria-hidden="true" /> Download
+              <DownloadSimple size={18} aria-hidden="true" /> Download
             </DropdownMenuItem>
           ) : null}
           {outgoing && sent ? (
             <DropdownMenuItem onClick={() => onAction("info")}>
-              <Info size={16} aria-hidden="true" /> Message info
+              <Info size={18} aria-hidden="true" /> Message info
             </DropdownMenuItem>
           ) : null}
           {message.body ? (
             <DropdownMenuItem onClick={() => onAction("copy")}>
-              <Copy size={16} aria-hidden="true" /> Copy caption
+              <Copy size={18} aria-hidden="true" /> Copy caption
             </DropdownMenuItem>
           ) : null}
           {item.kind === "image" && sent && canCopyImages() ? (
             <DropdownMenuItem onClick={() => onAction("copy-image")}>
-              <ImageSquare size={16} aria-hidden="true" /> Copy image
+              <ImageSquare size={18} aria-hidden="true" /> Copy image
             </DropdownMenuItem>
           ) : null}
           {sent ? (
             <DropdownMenuItem onClick={() => onAction("copy-link")}>
-              <LinkSimple size={16} aria-hidden="true" /> Copy link
+              <LinkSimple size={18} aria-hidden="true" /> Copy link
             </DropdownMenuItem>
           ) : null}
           {can.editable ? (
             <DropdownMenuItem onClick={() => onAction("edit")}>
-              <PencilSimple size={16} aria-hidden="true" /> Edit caption
+              <PencilSimple size={18} aria-hidden="true" /> Edit caption
             </DropdownMenuItem>
           ) : null}
           {can.canReplyPrivately ? (
             <DropdownMenuItem onClick={() => onAction("reply-privately")}>
-              <ArrowBendUpLeft size={16} aria-hidden="true" /> Reply privately
+              <ArrowBendUpLeft size={18} aria-hidden="true" /> Reply privately
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>
@@ -413,14 +413,14 @@ function MoreMenu({
         <DropdownMenuGroup>
           {!outgoing ? (
             <DropdownMenuItem onClick={() => onAction("report")}>
-              <Flag size={16} aria-hidden="true" /> Report
+              <Flag size={18} aria-hidden="true" /> Report
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem
             onClick={() => onAction("delete")}
             className="text-red-500"
           >
-            <Trash size={16} aria-hidden="true" /> Delete
+            <Trash size={18} aria-hidden="true" /> Delete
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>

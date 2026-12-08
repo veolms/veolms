@@ -160,6 +160,44 @@ export function createInvoiceService({
       payment?.gateway_payment_id ?? payment?.gateway_order_id ?? "N/A";
     const totalAmount = order.total_amount;
 
+    const gstActive = settings.gstEnabled;
+    const mappedItems = items.map((it) => {
+      // Named as purchase history names it: part of a course, or the
+      // rest of it, by the course.
+      const summary = summaries.find((row) => row.id === it.id);
+      const rawRate = Number(it.tax_rate_percent) || 0;
+      const effectiveRate = gstActive
+        ? rawRate > 0
+          ? rawRate
+          : settings.gstRatePercent
+        : 0;
+      return {
+        title: summary ? orderItemInvoiceTitle(summary) : it.title_snapshot,
+        // An order sells each course, bundle or quiz once.
+        quantity: 1,
+        taxRatePercent: effectiveRate,
+        unitPrice: it.unit_price,
+        discountAmount: it.discount_amount,
+        finalAmount: it.final_amount,
+      };
+    });
+
+    const computedInclusiveTax = mappedItems.reduce((sum, it) => {
+      if (!gstActive || it.taxRatePercent <= 0 || it.finalAmount <= 0) {
+        return sum;
+      }
+      const taxable = Math.round(
+        (it.finalAmount * 100) / (100 + it.taxRatePercent),
+      );
+      return sum + (it.finalAmount - taxable);
+    }, 0);
+
+    const taxAmount = !gstActive
+      ? 0
+      : order.tax_amount > 0
+        ? order.tax_amount
+        : computedInclusiveTax;
+
     return {
       invoiceNumber,
       orderNumber: order.order_number,
@@ -179,7 +217,7 @@ export function createInvoiceService({
           : null,
         customDomain: academy?.custom_domain ?? null,
         address: settings.address || null,
-        gstin: settings.gstin || null,
+        gstin: gstActive ? settings.gstin || null : null,
         email: settings.email || null,
         phone: settings.phone || null,
       },
@@ -187,25 +225,11 @@ export function createInvoiceService({
       // Invoice amounts are minor units, like every order response.
       subtotalAmount: order.subtotal_amount,
       discountAmount: order.discount_amount,
-      taxAmount: order.tax_amount,
+      taxAmount,
       totalAmount,
       totalInWords: amountInWords(totalAmount, order.currency),
       paymentReference: paymentRef,
-      items: items.map((it) => {
-        // Named as purchase history names it: part of a course, or the
-        // rest of it, by the course.
-        const summary = summaries.find((row) => row.id === it.id);
-        return {
-          title: summary ? orderItemInvoiceTitle(summary) : it.title_snapshot,
-          // An order sells each course, bundle or quiz once.
-          quantity: 1,
-          // A numeric column: the driver returns it as text.
-          taxRatePercent: Number(it.tax_rate_percent) || 0,
-          unitPrice: it.unit_price,
-          discountAmount: it.discount_amount,
-          finalAmount: it.final_amount,
-        };
-      }),
+      items: mappedItems,
       paidAt: order.paid_at,
       createdAt: order.created_at,
     };

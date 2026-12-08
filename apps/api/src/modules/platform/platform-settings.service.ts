@@ -75,10 +75,20 @@ function resolveInvoiceSettings(
       ? (parsed.data as PlatformInvoiceSettings[K])
       : DEFAULT_PLATFORM_INVOICE_SETTINGS[key];
   };
+  const gstin = read("gstin");
+  // Existing academies that already set a valid GSTIN before `gstEnabled`
+  // existed keep GST active until an admin explicitly turns it off.
+  const gstEnabled =
+    typeof saved.gstEnabled === "boolean"
+      ? read("gstEnabled")
+      : gstin.length > 0;
+
   return {
     companyName: read("companyName"),
     address: read("address"),
-    gstin: read("gstin"),
+    gstEnabled,
+    gstRatePercent: read("gstRatePercent"),
+    gstin,
     email: read("email"),
     phone: read("phone"),
     numberPrefix: read("numberPrefix"),

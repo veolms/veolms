@@ -5,8 +5,9 @@ import {
   usePlayerController,
   type Chapter,
 } from "@veolms/video-player";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { cn } from "../../../lib/utils";
+import { ChapterPictureContext } from "./chapterPicture";
 
 /**
  * `app` sits on the workspace chrome and follows the application theme;
@@ -62,12 +63,17 @@ function ChapterThumbnail({
   index: number;
   tone: LessonChaptersTone;
 }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const url = chapter.thumbnailUrl;
+  const [failedUrls, setFailedUrls] = useState<readonly string[]>([]);
+  const lessonPicture = useContext(ChapterPictureContext);
+  // The chapter's own still first, then the lesson's picture.
+  const url = [chapter.thumbnailUrl, lessonPicture].find(
+    (candidate): candidate is string =>
+      Boolean(candidate) && !failedUrls.includes(candidate!),
+  );
 
-  if (!url || failedUrl === url) {
-    // Until a still exists the tile carries the chapter number, so the row
-    // keeps its shape and the list stays scannable.
+  if (!url) {
+    // Without a picture the tile carries the chapter number alone, so the
+    // row keeps its shape and the list stays scannable.
     return (
       <span
         aria-hidden="true"
@@ -82,15 +88,24 @@ function ChapterThumbnail({
   }
 
   return (
-    <img
-      src={url}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-      className="size-full bg-black object-cover"
-      onError={() => setFailedUrl(url)}
-    />
+    <>
+      <img
+        src={url}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        className="size-full bg-black object-cover"
+        onError={() => setFailedUrls((failed) => [...failed, url])}
+      />
+      {/* A soft shade keeps the number readable on any picture. */}
+      <span
+        aria-hidden="true"
+        className="absolute inset-0 grid place-items-center bg-[linear-gradient(to_top,rgba(0,0,0,0.55),rgba(0,0,0,0.25))] text-sm font-semibold text-white tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]"
+      >
+        {index + 1}
+      </span>
+    </>
   );
 }
 

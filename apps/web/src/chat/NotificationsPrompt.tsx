@@ -99,7 +99,7 @@ export function NotificationsPrompt({
         onClick={dismiss}
         className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--chat-hover) hover:text-(--text)"
       >
-        <X size={16} />
+        <X size={18} />
       </button>
     </div>
   );

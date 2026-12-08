@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   CHECKOUT_WINDOW_SECONDS,
+  normalizeOrderCountry,
   type CheckoutPreviewRequest,
   type CheckoutPreviewResponse,
   type CreateCheckoutOrderRequest,
@@ -888,6 +889,7 @@ export function createCheckoutService({
           user_id: user.id,
           status: "pending",
           currency: pricing.currency,
+          country: normalizeOrderCountry(context.country),
           // The pricing is whole major units, as catalog prices are set
           // (cents for a price for buyers outside India); the order stores
           // the money it transacts in minor units.

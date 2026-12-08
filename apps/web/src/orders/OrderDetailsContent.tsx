@@ -5,14 +5,17 @@ import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
+import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
 import { UserIcon as User } from "@phosphor-icons/react/User";
 import { XIcon as X } from "@phosphor-icons/react/X";
+import { CountryFlag } from "../auth/CountryFlag";
 import type { SidePanelVariant } from "../components/useSidePanelVariant";
 import { ordersService } from "../services/orders";
 import { useCapabilities } from "../services/authorization";
 import { CourseThumb } from "./CourseThumb";
 import { StudentAvatar } from "./StudentAvatar";
 import { StatusPill } from "./OrdersTableRows";
+import { countryDisplayName } from "./ordersFilterModel";
 import {
   formatCurrency,
   formatFullPlacedDate,
@@ -275,6 +278,23 @@ export function OrderDetailsContent({
               {studentName}
             </p>
           )}
+          <div className="mt-3 flex items-center justify-between gap-4 border-t border-(--border) pt-2.5 text-sm">
+            <span className="text-(--muted)">Country</span>
+            <span className="inline-flex min-w-0 items-center gap-2 font-medium text-(--text)">
+              {order.country ? (
+                <CountryFlag code={order.country} width={18} height={13} />
+              ) : (
+                <Globe
+                  size={15}
+                  className="shrink-0 text-(--muted)"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="truncate">
+                {countryDisplayName(order.country)}
+              </span>
+            </span>
+          </div>
         </section>
 
         {order.items.length > 0 && (

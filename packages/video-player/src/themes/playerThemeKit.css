@@ -74,8 +74,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none) !important;
-  backdrop-filter: var(--video-player-control-backdrop, none);
   -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
+  backdrop-filter: var(--video-player-control-backdrop, none);
 }
 
 /* ...so a cluster's surface draws no inset copy of it. */
@@ -287,8 +287,8 @@
     border-radius: var(--video-player-deck-radius, 0);
     background: var(--video-player-bottom-scrim, none);
     box-shadow: var(--video-player-deck-shadow, none);
-    backdrop-filter: var(--video-player-deck-backdrop, none);
     -webkit-backdrop-filter: var(--video-player-deck-backdrop, none);
+    backdrop-filter: var(--video-player-deck-backdrop, none);
   }
 
   [data-player-theme]:not(
@@ -387,8 +387,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none);
-  backdrop-filter: var(--video-player-control-backdrop, none);
   -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
+  backdrop-filter: var(--video-player-control-backdrop, none);
   font-family: var(
     --video-player-numeric-font,
     var(--video-player-font, inherit)
@@ -480,8 +480,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none);
-  backdrop-filter: var(--video-player-control-backdrop, none);
   -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
+  backdrop-filter: var(--video-player-control-backdrop, none);
   font-family: var(
     --video-player-numeric-font,
     var(--video-player-font, inherit)
@@ -524,8 +524,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none);
-  backdrop-filter: var(--video-player-control-backdrop, none);
   -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
+  backdrop-filter: var(--video-player-control-backdrop, none);
   text-transform: var(--video-player-label-transform, none);
   letter-spacing: var(--video-player-label-letter-spacing, normal);
 }
@@ -566,8 +566,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-menu-border, transparent),
     var(--video-player-menu-shadow, none) !important;
-  backdrop-filter: var(--video-player-menu-backdrop, none);
   -webkit-backdrop-filter: var(--video-player-menu-backdrop, none);
+  backdrop-filter: var(--video-player-menu-backdrop, none);
 }
 
 /* The bottom sheet keeps the theme's colour but not the floating menu's
@@ -685,6 +685,19 @@
   transition:
     opacity 150ms ease-out,
     visibility 0s 150ms;
+}
+
+@media (max-width: 64rem) and (max-height: 36rem) {
+  .video-shell:has(
+      > [data-video-player-menu-panel][data-video-player-menu-popover]
+    )
+    [data-player-top-title] {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 150ms ease-out,
+      visibility 0s 150ms;
+  }
 }
 
 /* The side panel's header: a small spaced-out title over a hairline. */
@@ -1017,8 +1030,8 @@
      backdrop-filter: that made the sheet the backdrop of everything in it,
      and its frosted header (below) could not blur the rows scrolling under
      it; they showed through sharp. */
-  backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   box-shadow:
     inset 0 1px 3px rgb(255 255 255 / 0.18),
     inset 0 0 28px rgb(255 255 255 / 0.05),
@@ -1034,8 +1047,8 @@
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  backdrop-filter: var(--video-player-menu-backdrop);
   -webkit-backdrop-filter: var(--video-player-menu-backdrop);
+  backdrop-filter: var(--video-player-menu-backdrop);
 }
 
 /* Its grip strip, which the content scrolls under, is frosted glass of its
@@ -1044,8 +1057,8 @@
 [data-player-theme="frost"][data-video-player-mobile-sheet]
   > [data-video-player-mobile-sheet-drag-handle] {
   background-color: rgb(14 20 32 / 0.42) !important;
-  backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
 }
 
 [data-player-theme="frost"][data-video-player-mobile-sheet]
@@ -1181,8 +1194,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none);
-  backdrop-filter: var(--video-player-control-backdrop, none);
   -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
+  backdrop-filter: var(--video-player-control-backdrop, none);
 }
 
 /* In the Chapters button the label is the button's text: the button is
@@ -1194,8 +1207,8 @@
   padding: 0 !important;
   background: none !important;
   box-shadow: none !important;
-  backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* The chapter label opens the chapters: it brightens like a pill. */
@@ -1218,6 +1231,6 @@
     var(--video-player-control-surface)
   );
   box-shadow: inset 0 0 0 1px var(--video-player-control-border, transparent);
-  backdrop-filter: var(--video-player-control-backdrop, none);
   -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
+  backdrop-filter: var(--video-player-control-backdrop, none);
 }

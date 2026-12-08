@@ -697,7 +697,7 @@ export function Conversation({
           }}
         >
           <span className="pointer-events-none flex size-20 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent-ink)">
-            <FilePlus size={38} aria-hidden="true" />
+            <FilePlus size={40} aria-hidden="true" />
           </span>
           <span className="pointer-events-none text-[1.05rem] font-semibold text-(--text)">
             Drop files here to send
@@ -768,7 +768,7 @@ export function Conversation({
                   message={one}
                   ctx={ctx}
                   outgoing={one.sender?.id === viewerId}
-                  trigger={<DotsThreeVertical size={20} weight="bold" />}
+                  trigger={<DotsThreeVertical size={24} />}
                   triggerLabel="More options"
                   triggerTitle="More"
                   triggerClassName={chatIconButton}
@@ -806,7 +806,7 @@ export function Conversation({
           onClick={onBack}
           aria-label="Back to chats"
         >
-          <ArrowLeft size={20} />
+          <ArrowLeft size={24} />
         </button>
         <button
           type="button"
@@ -852,11 +852,11 @@ export function Conversation({
           aria-label="Search messages"
           title="Search messages"
         >
-          <MagnifyingGlass size={20} />
+          <MagnifyingGlass size={24} />
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger className={iconButton} aria-label="Menu">
-            <DotsThreeVertical size={22} weight="bold" />
+            <DotsThreeVertical size={24} />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-56 min-w-0">
             <DropdownMenuGroup>
@@ -1007,6 +1007,11 @@ export function Conversation({
           <div className="relative flex min-h-0 flex-1 overflow-y-auto">
             <AssistantWelcome
               name={assistant.data?.assistant?.name ?? room.title}
+              avatarUrl={
+                assistant.data?.assistant?.avatarUrl ??
+                room.peer?.avatarUrl ??
+                null
+              }
               online={Boolean(assistant.data?.online)}
               onPick={(prefix) => composerRef.current?.startWith(prefix)}
             />
@@ -1063,7 +1068,7 @@ export function Conversation({
               }
               className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-solid border-red-500/50 bg-transparent px-5 font-semibold text-red-500 hover:bg-(--chat-hover)"
             >
-              <Prohibit size={16} /> Block
+              <Prohibit size={18} /> Block
             </button>
             <button
               type="button"
@@ -1075,7 +1080,7 @@ export function Conversation({
               }
               className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-solid border-(--chat-line-strong) bg-transparent px-5 font-semibold text-(--text) hover:bg-(--chat-hover)"
             >
-              <Flag size={16} /> Decline
+              <Flag size={18} /> Decline
             </button>
             <button
               type="button"
@@ -1087,7 +1092,7 @@ export function Conversation({
               }
               className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-solid border-(--accent-border) bg-transparent px-5 font-semibold text-(--accent-ink) hover:bg-(--chat-hover)"
             >
-              <Check size={16} /> Accept
+              <Check size={18} /> Accept
             </button>
           </div>
         </div>

@@ -23,6 +23,8 @@ import {
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
+import { useAssistantInfo } from "../services/assistant";
+import { AssistantAvatarMenu } from "./assistant/AssistantAvatarControl";
 import {
   chatKeys,
   chatService,
@@ -128,6 +130,13 @@ export function RoomInfoPanel({
   const fail = (error: unknown) => onToast(getApiError(error).message);
   const isGroup = room.kind !== "direct";
   const admin = room.me.canModerate && isGroup;
+  const assistant = useAssistantInfo(!isGroup);
+  const isAssistant =
+    !isGroup &&
+    Boolean(assistant.data?.assistant?.userId) &&
+    room.peer?.id === assistant.data?.assistant?.userId;
+  const canEditAssistantAvatar =
+    isAssistant && Boolean(assistant.data?.canEditAvatar);
   const thread = client.getQueryData<ChatThread>(chatKeys.messages(room.id));
   const media = (thread?.messages ?? [])
     .flatMap((m) => m.attachments)
@@ -185,7 +194,7 @@ export function RoomInfoPanel({
             onClick={() => setView("info")}
             aria-label="Back to group info"
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={24} />
           </button>
           <h2 className="m-0 text-[1.05rem] font-semibold text-(--text)">
             {view === "reports" ? "Reported messages" : "Muted and removed"}
@@ -243,7 +252,7 @@ export function RoomInfoPanel({
                     iconProgress === null ? "opacity-0" : "opacity-100",
                   )}
                 >
-                  <Camera size={22} aria-hidden="true" />
+                  <Camera size={24} aria-hidden="true" />
                   {iconProgress === null
                     ? "Change icon"
                     : `Saving… ${Math.round(iconProgress * 100)}%`}
@@ -251,14 +260,14 @@ export function RoomInfoPanel({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="center" className="w-52 min-w-0">
                 <DropdownMenuItem onClick={() => iconInputRef.current?.click()}>
-                  <ImageSquare size={17} aria-hidden="true" /> Upload photo
+                  <ImageSquare size={18} aria-hidden="true" /> Upload photo
                 </DropdownMenuItem>
                 {room.customIcon ? (
                   <DropdownMenuItem
                     className="text-red-500"
                     onClick={() => patch({ iconUploadId: null })}
                   >
-                    <Trash size={17} aria-hidden="true" />
+                    <Trash size={18} aria-hidden="true" />
                     {room.kind === "course"
                       ? "Use course picture"
                       : "Remove icon"}
@@ -266,11 +275,39 @@ export function RoomInfoPanel({
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
+          ) : canEditAssistantAvatar ? (
+            <AssistantAvatarMenu
+              hasPhoto={Boolean(room.peer?.avatarUrl)}
+              onToast={onToast}
+              triggerAriaLabel="Change assistant profile photo"
+              triggerClassName="group/icon relative cursor-pointer rounded-full border-0 bg-transparent p-0"
+            >
+              {(busy) => (
+                <>
+                  <ChatAvatar
+                    name={room.title}
+                    url={roomAvatarUrl(room)}
+                    assistant
+                    size="xl"
+                  />
+                  <span
+                    className={cn(
+                      "absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100",
+                      busy ? "opacity-100" : "opacity-0",
+                    )}
+                  >
+                    <Camera size={24} aria-hidden="true" />
+                    {busy ? "Saving…" : "Change photo"}
+                  </span>
+                </>
+              )}
+            </AssistantAvatarMenu>
           ) : (
             <ChatAvatar
               name={room.title}
               url={roomAvatarUrl(room)}
               group={isGroup}
+              assistant={isAssistant}
               size="xl"
             />
           )}
@@ -297,7 +334,7 @@ export function RoomInfoPanel({
             {isGroup
               ? `${room.kind === "course" ? "Course group" : "Team group"}${room.memberCount ? ` · ${room.memberCount.toLocaleString()} members` : ""}`
               : (room.peer && teamBadge(room.peer.role, room.peer.title)) ||
-                "Learner"}
+                (isAssistant ? "Assistant" : "Learner")}
           </p>
           {!isGroup && room.peer?.username
             ? (() => {
@@ -327,7 +364,7 @@ export function RoomInfoPanel({
                   aria-label="Edit description"
                   className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--chat-hover) hover:text-(--text)"
                 >
-                  <PencilSimple size={16} />
+                  <PencilSimple size={18} />
                 </button>
               ) : null}
             </div>
@@ -571,7 +608,7 @@ export function RoomInfoPanel({
                 onClick={() => setView("reports")}
                 className="flex w-full cursor-pointer items-center gap-4 border-0 bg-transparent px-6 py-3 text-left text-(--text) hover:bg-(--chat-hover)"
               >
-                <Flag size={20} className="text-(--muted)" aria-hidden="true" />
+                <Flag size={22} className="text-(--muted)" aria-hidden="true" />
                 <span className="flex-1 text-[0.92rem]">Reported messages</span>
                 {openReports > 0 ? (
                   <span className="min-w-5 rounded-full bg-red-500 px-1.5 text-center text-[0.72rem] leading-5 font-bold text-white">
@@ -579,7 +616,7 @@ export function RoomInfoPanel({
                   </span>
                 ) : null}
                 <CaretRight
-                  size={16}
+                  size={18}
                   className="text-(--muted)"
                   aria-hidden="true"
                 />
@@ -591,7 +628,7 @@ export function RoomInfoPanel({
               className="flex w-full cursor-pointer items-center gap-4 border-0 bg-transparent px-6 py-3 text-left text-(--text) hover:bg-(--chat-hover)"
             >
               <SpeakerSlash
-                size={20}
+                size={22}
                 className="text-(--muted)"
                 aria-hidden="true"
               />
@@ -602,7 +639,7 @@ export function RoomInfoPanel({
                 </span>
               ) : null}
               <CaretRight
-                size={16}
+                size={18}
                 className="text-(--muted)"
                 aria-hidden="true"
               />
@@ -672,7 +709,7 @@ export function RoomInfoPanel({
                             aria-label={`Options for ${member.name}`}
                             className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--chat-hover)"
                           >
-                            <DotsThreeVertical size={18} weight="bold" />
+                            <DotsThreeVertical size={20} />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent className="w-56 min-w-0">
                             <DropdownMenuItem

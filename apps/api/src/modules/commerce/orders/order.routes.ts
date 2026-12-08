@@ -10,6 +10,7 @@ import {
   refundResultSchema,
   needsRefundListQuerySchema,
   needsRefundListResponseSchema,
+  orderCountryOptionsResponseSchema,
   orderCourseOptionsResponseSchema,
   ordersExportQuerySchema,
 } from "@veolms/contracts";
@@ -131,6 +132,30 @@ const orderRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.listCourseOptions,
+  );
+
+  // 2a''. GET /orders/country-options - Countries represented in orders
+  app.get(
+    "/orders/country-options",
+    {
+      preHandler: ctx.requireAuthenticated,
+      schema: {
+        operationId: "listOrderCountryOptions",
+        tags: ["Commerce - Orders"],
+        summary: "List the buyer countries orders can be filtered by",
+        description:
+          'Returns distinct buyer country codes seen across orders (and "unknown" when any order lacks a country), ordered by frequency. Requires billing.read.',
+        response: {
+          200: jsonResponse(
+            "Countries to filter orders by",
+            orderCountryOptionsResponseSchema,
+          ),
+          401: errorResponse("Unauthorized"),
+          403: errorResponse("Forbidden - billing.read required"),
+        },
+      },
+    },
+    controller.listCountryOptions,
   );
 
   // 2a'. GET /orders/export.csv - Every order matching the filters, as CSV

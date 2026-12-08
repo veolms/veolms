@@ -26,6 +26,7 @@ interface OrderRowLike {
   // passing a value the contract doesn't allow.
   status: OrderStatus;
   currency: string;
+  country?: string | null;
   subtotal_amount: number;
   tax_amount: number;
   total_amount: number;
@@ -186,6 +187,7 @@ export function toAdminOrder(
     invoiceNumber: row.invoice_number,
     status: row.status,
     currency: row.currency,
+    country: row.country ?? null,
     subtotalAmount: row.subtotal_amount,
     discountAmount: row.discount_amount,
     taxAmount: row.tax_amount,

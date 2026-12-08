@@ -17,7 +17,7 @@ import { cn } from "../lib/utils";
  */
 
 const TOKEN =
-  /(\[[^\]\n]+\]\([^\s()]+\))|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@(?=[\p{L}\p{N}_]))|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|(~[^~\n]+~)/gu;
+  /(\[[^\]\n]+\]\([^\s()]+\))|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@(?=[\p{L}\p{N}_]))|(`[^`\n]+`)|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(__(?:[^_\n]|_(?!_))+__)|(\*[^*\n]+\*)|(_[^_\n]+_)|(~~[^~\n]+~~)|(~[^~\n]+~)/gu;
 const MARKDOWN_LINK = /^\[([^\]\n]+)\]\(([^\s()]+)\)$/;
 
 // A language name only counts on the fence's own line ("```js" + newline);
@@ -28,6 +28,13 @@ const FENCE = /```(?:([\w+#.-]+)?[ \t]*\n)?([\s\S]*?)```/g;
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
 /** What an "@" starts when it is not a mention: shown as it was typed. */
 const AT_WORD = /^@[\p{L}\p{N}_.-]+/u;
+
+function isInsideWord(text: string, start: number, end: number): boolean {
+  return (
+    (start > 0 && WORD_CHAR.test(text[start - 1] ?? "")) ||
+    WORD_CHAR.test(text[end] ?? "")
+  );
+}
 
 export interface MentionedPerson {
   id: string;
@@ -123,9 +130,10 @@ export function MessageText({
   );
 }
 
-const LIST_LINE = /^([-*]|\d{1,3}\.) (.*)$/;
-const QUOTE_LINE = /^> (.*)$/;
-const HEADING_LINE = /^(#{1,4}) +(.*)$/;
+const LIST_LINE = /^(\s*)([-*]|\d{1,3}\.) +(.*)$/;
+const QUOTE_LINE = /^> ?(.*)$/;
+const HEADING_LINE = /^(#{1,6}) +(.*)$/;
+const HR_LINE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
 /** A row of a Markdown table: "| a | b |" (the outer pipes may be left off). */
 const TABLE_ROW = /^\s*\|.*\|\s*$|^[^|\n]*\|[^|\n]*\|/;
 /** The line under a table's header: "|---|:--:|". */
@@ -147,9 +155,9 @@ function startsTable(lines: string[], index: number): boolean {
 }
 
 /**
- * WhatsApp's block formats, line by line: "- " and "* " bullets, "1. "
- * numbered items (with a hanging indent, the number as typed) and "> "
- * quotes; other lines stay plain text.
+ * WhatsApp and Markdown block formats, line by line: "- " / "* " / nested
+ * bullets, "1. " numbered items, "> " quotes, "# " headings, "---" dividers,
+ * and "| a | b |" tables; other lines stay plain text.
  */
 const NEWLINE = "\n";
 
@@ -167,6 +175,7 @@ function Lines({
         LIST_LINE.test(line) ||
         QUOTE_LINE.test(line) ||
         HEADING_LINE.test(line) ||
+        HR_LINE.test(line) ||
         startsTable(lines, index),
     )
   ) {
@@ -175,16 +184,24 @@ function Lines({
   const out: ReactNode[] = [];
   let plain: string[] = [];
   let quote: string[] = [];
-  const flushPlain = () => {
+  const flushPlain = (trimEdges = false) => {
     if (plain.length === 0) return;
+    let slice = plain;
+    if (trimEdges) {
+      while (slice.length > 0 && slice[0] === "") slice = slice.slice(1);
+      while (slice.length > 0 && slice[slice.length - 1] === "") {
+        slice = slice.slice(0, -1);
+      }
+    }
+    plain = [];
+    if (slice.length === 0) return;
     out.push(
       <Inline
         key={out.length}
-        text={plain.join(NEWLINE)}
+        text={slice.join(NEWLINE)}
         mentions={mentions}
       />,
     );
-    plain = [];
   };
   const flushQuote = () => {
     if (quote.length === 0) return;
@@ -202,7 +219,7 @@ function Lines({
     const line = lines[index] ?? "";
     if (startsTable(lines, index)) {
       flushQuote();
-      flushPlain();
+      flushPlain(true);
       const header = tableCells(line);
       const rows: string[][] = [];
       let next = index + 2;
@@ -221,15 +238,26 @@ function Lines({
       );
       continue;
     }
+    if (HR_LINE.test(line)) {
+      flushQuote();
+      flushPlain(true);
+      out.push(
+        <hr
+          key={out.length}
+          className="my-2 border-0 border-t border-solid border-(--chat-line-strong)"
+        />,
+      );
+      continue;
+    }
     const heading = HEADING_LINE.exec(line);
     if (heading) {
       flushQuote();
-      flushPlain();
+      flushPlain(true);
       out.push(
         <span
           key={out.length}
           className={cn(
-            "mt-1 block",
+            "mt-1.5 mb-0.5 block",
             heading[1] === "#" ? "text-[1.08em] font-bold" : "font-semibold",
           )}
         >
@@ -241,23 +269,31 @@ function Lines({
     const listed = LIST_LINE.exec(line);
     const quoted = listed ? null : QUOTE_LINE.exec(line);
     if (quoted) {
-      flushPlain();
+      flushPlain(true);
       quote.push(quoted[1] ?? "");
       continue;
     }
     flushQuote();
     if (listed) {
-      flushPlain();
-      const bullet = listed[1] === "-" || listed[1] === "*";
+      flushPlain(true);
+      const indent = (listed[1] ?? "").replace(/\t/g, "  ").length;
+      const level = Math.min(Math.floor(indent / 2), 4);
+      const marker = listed[2] ?? "";
+      const bullet = marker === "-" || marker === "*";
       out.push(
-        <span key={out.length} className="relative block pl-5">
+        <span
+          key={out.length}
+          className="relative block"
+          style={{ paddingLeft: `${20 + level * 14}px` }}
+        >
           <span
             aria-hidden={bullet ? "true" : undefined}
-            className="absolute left-0 w-4 text-right tabular-nums"
+            className="absolute w-4 text-right tabular-nums"
+            style={{ left: `${level * 14}px` }}
           >
-            {bullet ? "•" : listed[1]}
+            {bullet ? (level > 0 ? "◦" : "•") : marker}
           </span>
-          <Inline text={listed[2] ?? ""} mentions={mentions} />
+          <Inline text={listed[3] ?? ""} mentions={mentions} />
         </span>,
       );
       continue;
@@ -265,7 +301,7 @@ function Lines({
     plain.push(line);
   }
   flushQuote();
-  flushPlain();
+  flushPlain(out.length > 0);
   return <>{out}</>;
 }
 
@@ -337,8 +373,10 @@ function Inline({
       mention,
       code,
       strong,
+      dunder,
       bold,
       italic,
+      doubleStrike,
       strike,
     ] = match;
     const linked = markdownLink ? MARKDOWN_LINK.exec(markdownLink) : null;
@@ -420,13 +458,54 @@ function Inline({
         </code>,
       );
     } else if (strong) {
-      parts.push(<strong key={key++}>{strong.slice(2, -2)}</strong>);
+      parts.push(
+        <strong key={key++}>
+          <Inline text={strong.slice(2, -2)} mentions={mentions} />
+        </strong>,
+      );
+    } else if (dunder) {
+      if (isInsideWord(text, index, index + whole.length)) {
+        parts.push("_");
+        last = index + 1;
+        token.lastIndex = last;
+        continue;
+      }
+      parts.push(
+        <strong key={key++}>
+          <Inline text={dunder.slice(2, -2)} mentions={mentions} />
+        </strong>,
+      );
     } else if (bold) {
-      parts.push(<strong key={key++}>{bold.slice(1, -1)}</strong>);
+      parts.push(
+        <strong key={key++}>
+          <Inline text={bold.slice(1, -1)} mentions={mentions} />
+        </strong>,
+      );
     } else if (italic) {
-      parts.push(<em key={key++}>{italic.slice(1, -1)}</em>);
+      // Preserve snake_case_identifiers (`CLAUDE_CODE_OAUTH_TOKEN`) without lookbehinds.
+      if (isInsideWord(text, index, index + whole.length)) {
+        parts.push("_");
+        last = index + 1;
+        token.lastIndex = last;
+        continue;
+      }
+      parts.push(
+        <em key={key++}>
+          <Inline text={italic.slice(1, -1)} mentions={mentions} />
+        </em>,
+      );
+    } else if (doubleStrike) {
+      parts.push(
+        <s key={key++}>
+          <Inline text={doubleStrike.slice(2, -2)} mentions={mentions} />
+        </s>,
+      );
     } else if (strike) {
-      parts.push(<s key={key++}>{strike.slice(1, -1)}</s>);
+      parts.push(
+        <s key={key++}>
+          <Inline text={strike.slice(1, -1)} mentions={mentions} />
+        </s>,
+      );
     } else {
       parts.push(whole);
     }

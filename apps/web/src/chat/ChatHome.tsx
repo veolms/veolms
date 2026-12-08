@@ -111,20 +111,20 @@ export function ChatHome({
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-5">
         <Action
-          icon={<NotePencil size={22} />}
+          icon={<NotePencil size={24} />}
           label="New chat"
           onClick={onNewChat}
         />
         {isStaff ? (
           <Action
-            icon={<UsersThree size={22} />}
+            icon={<UsersThree size={24} />}
             label="Course groups"
             onClick={onCourseGroups}
           />
         ) : null}
-        <Action icon={<Star size={22} />} label="Starred" onClick={onStarred} />
+        <Action icon={<Star size={24} />} label="Starred" onClick={onStarred} />
         <Action
-          icon={<GearSix size={22} />}
+          icon={<GearSix size={24} />}
           label="Settings"
           onClick={onSettings}
         />

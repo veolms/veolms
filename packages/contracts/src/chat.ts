@@ -952,3 +952,51 @@ export type ChatMessageListResponse = z.infer<
 
 export type ChatReport = z.infer<typeof chatReportSchema>;
 export type ChatRestriction = z.infer<typeof chatRestrictionSchema>;
+
+/**
+ * Turns a chat message (Markdown, WhatsApp formatting, tables, code fences)
+ * into clean single-line plain text for notifications, chat list previews,
+ * reply quotes, and search snippets.
+ *
+ * Written without regex lookbehinds so older Safari (iOS < 16.4) runs it.
+ */
+export function chatPreviewText(text: string): string {
+  if (!text) return "";
+  let plain = text
+    .replace(/\r\n?/gu, "\n")
+    .replace(/```(?:[\w+#.-]+)?[ \t]*\n?([\s\S]*?)(?:```|$)/gu, "$1")
+    .replace(
+      /^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/gmu,
+      "",
+    )
+    .replace(/^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/gmu, "")
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gmu, (_row, cells: string) =>
+      cells
+        .split("|")
+        .map((cell) => cell.trim())
+        .filter(Boolean)
+        .join(" · "),
+    )
+    .replace(/!\[video:\s*([^\]]*)\]\([^)]+\)/giu, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/gu, "$1")
+    .replace(/\[([^\]\n]+)\]\((?:[^\s()]+)\)/gu, "$1")
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?)/gmu, "")
+    .replace(/^[ \t]*[-*+][ \t]+/gmu, "• ")
+    .replace(/`([^`\n]+)`/gu, "$1")
+    .replace(/\*\*((?:[^*\n]|\*(?!\*))+)\*\*/gu, "$1")
+    .replace(/__((?:[^_\n]|_(?!_))+)__/gu, "$1")
+    .replace(/~~([^~\n]+)~~/gu, "$1");
+
+  const inline =
+    /(^|[^\p{L}\p{N}_])([*_~])(\S(?:[^\n]*?\S)?)\2(?=$|[^\p{L}\p{N}_])/gu;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next = plain.replace(inline, "$1$3");
+    if (next === plain) break;
+    plain = next;
+  }
+
+  return plain
+    .replace(/\\([\\`*_{}[\]()#+\-.!>~])/gu, "$1")
+    .replace(/\s+/gu, " ")
+    .trim();
+}

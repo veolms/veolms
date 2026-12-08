@@ -6,6 +6,7 @@ import {
 import { useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
 import {
+  fieldClass,
   SettingsSection,
   Switch,
   TextField,
@@ -72,7 +73,10 @@ export function PlatformInvoiceTab({
 function fieldProblems(
   draft: PlatformInvoiceSettings,
 ): Partial<Record<Field, string>> {
-  const parsed = platformInvoiceSettingsSchema.safeParse(draft);
+  const effective: PlatformInvoiceSettings = draft.gstEnabled
+    ? draft
+    : { ...draft, gstin: "", gstRatePercent: 18 };
+  const parsed = platformInvoiceSettingsSchema.safeParse(effective);
   if (parsed.success) return {};
   const problems: Partial<Record<Field, string>> = {};
   for (const issue of parsed.error.issues) {
@@ -108,22 +112,40 @@ function InvoiceForm({
     update.reset();
     setDraft((current) => ({ ...current, [field]: value }));
   };
-  const text = (field: Exclude<Field, "showLogo">) => ({
+  const text = (
+    field: Exclude<Field, "showLogo" | "gstEnabled" | "gstRatePercent">,
+  ) => ({
     value: draft[field],
     onChange: (value: string) => set(field, value),
   });
+
+  const [gstRateInput, setGstRateInput] = useState(
+    String(saved.gstRatePercent),
+  );
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (firstProblem || !isDirty || update.isPending) return;
     const { logoUrl: _logo, ...details } = draft;
+    const payload = details.gstEnabled
+      ? details
+      : {
+          ...details,
+          // Avoid failing server validation if partial GSTIN text was left before toggling off.
+          gstin: platformInvoiceSettingsSchema.shape.gstin.safeParse(
+            details.gstin,
+          ).success
+            ? details.gstin
+            : "",
+        };
     update.mutate(
-      { invoice: details },
+      { invoice: payload },
       {
         // The draft starts again from what the server stored (trimmed,
         // upper-cased GSTIN and so on).
         onSuccess: (response) => {
           setDraft(response.settings.invoice);
+          setGstRateInput(String(response.settings.invoice.gstRatePercent));
           setNotice?.("Invoice details saved.");
         },
       },
@@ -142,26 +164,14 @@ function InvoiceForm({
         title="Company details"
         description="Printed at the top of every invoice, under the logo."
       >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
-            id="platform-invoice-company"
-            label="Company name"
-            {...text("companyName")}
-            maxLength={120}
-            placeholder="PROCODRR LABS LLP"
-            hint="The seller's legal name. Leave empty to use the academy's name."
-          />
-          <TextField
-            id="platform-invoice-gstin"
-            label="GSTIN"
-            {...text("gstin")}
-            maxLength={15}
-            placeholder="29ABCDE1234F1Z5"
-            hint={
-              problems.gstin ?? "Leave empty if you are not registered for GST."
-            }
-          />
-        </div>
+        <TextField
+          id="platform-invoice-company"
+          label="Company name"
+          {...text("companyName")}
+          maxLength={120}
+          placeholder="PROCODRR LABS LLP"
+          hint="The seller's legal name. Leave empty to use the academy's name."
+        />
         <TextField
           id="platform-invoice-address"
           label="Address"
@@ -188,6 +198,72 @@ function InvoiceForm({
             hint={problems.phone}
           />
         </div>
+      </SettingsSection>
+
+      <SettingsSection
+        id="platform-invoice-gst-heading"
+        title="Tax & GST"
+        description="Enable if your academy is registered for GST. When off, GST columns and tax breakdowns are omitted from invoices."
+      >
+        <label className="flex items-center justify-between gap-4 text-sm font-medium text-(--text)">
+          <span>Show GST on invoices</span>
+          <Switch
+            checked={draft.gstEnabled}
+            onChange={(checked) => set("gstEnabled", checked)}
+            label="Show GST on invoices"
+          />
+        </label>
+        {draft.gstEnabled ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              id="platform-invoice-gstin"
+              label="GSTIN"
+              {...text("gstin")}
+              maxLength={15}
+              placeholder="29ABCDE1234F1Z5"
+              hint={
+                problems.gstin ??
+                "Optional 15-character GST registration number printed under your address."
+              }
+            />
+            <div className="min-w-0">
+              <div className="mb-1.5 flex items-baseline justify-between gap-3">
+                <label
+                  htmlFor="platform-invoice-gst-rate"
+                  className="text-[13px] font-medium text-(--text)"
+                >
+                  GST rate (%)
+                </label>
+                <span className="text-xs text-(--muted)">0–28%</span>
+              </div>
+              <input
+                id="platform-invoice-gst-rate"
+                type="number"
+                min={0}
+                max={28}
+                step="0.01"
+                value={gstRateInput}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  setGstRateInput(raw);
+                  const numeric = raw.trim() === "" ? Number.NaN : Number(raw);
+                  set("gstRatePercent", numeric);
+                }}
+                placeholder="18"
+                aria-invalid={Boolean(problems.gstRatePercent) || undefined}
+                aria-describedby="platform-invoice-gst-rate-hint"
+                className={`${fieldClass} h-11`}
+              />
+              <p
+                id="platform-invoice-gst-rate-hint"
+                className="mt-1.5 text-xs leading-relaxed text-(--muted)"
+              >
+                {problems.gstRatePercent ??
+                  "Applied to split taxable value and GST on generated invoices."}
+              </p>
+            </div>
+          </div>
+        ) : null}
       </SettingsSection>
 
       <SettingsSection
@@ -262,6 +338,7 @@ function InvoiceForm({
             onClick={() => {
               update.reset();
               setDraft(saved);
+              setGstRateInput(String(saved.gstRatePercent));
             }}
           >
             Discard

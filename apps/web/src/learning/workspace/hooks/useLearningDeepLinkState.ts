@@ -53,7 +53,7 @@ export function useLearningDeepLinkState({
   const selectedLessonRecord = stageLesson ?? null;
   const selectedLessonDescription = selectedLessonRecord?.description ?? null;
   const selectedLessonReading = getLessonReading(selectedLessonRecord);
-  const courseId = courseOverview?.course.id;
+  const courseId = courseOverview?.course?.id;
   const backendLessonId = selectedLessonRecord?.id;
   const isLearningDeepLinkReady =
     !isDiscussionDeepLink ||

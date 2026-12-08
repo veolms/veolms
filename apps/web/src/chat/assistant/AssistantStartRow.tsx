@@ -38,7 +38,11 @@ export function AssistantStartRow({
       }
       className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover) disabled:cursor-default"
     >
-      <ChatAvatar name={name} assistant />
+      <ChatAvatar
+        name={name}
+        url={info.data.assistant?.avatarUrl ?? null}
+        assistant
+      />
       <span className="min-w-0">
         <span className="block truncate text-[0.98rem]">{name}</span>
         <span className="block truncate text-[0.8rem] text-(--muted)">

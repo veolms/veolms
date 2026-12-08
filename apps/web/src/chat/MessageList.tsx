@@ -820,7 +820,7 @@ export function MessageList({
               : "bottom-4",
           )}
         >
-          <At size={20} weight="bold" />
+          <At size={22} />
           <span className="absolute -top-1.5 -right-1 min-w-5 rounded-full bg-(--accent) px-1.5 text-[0.68rem] leading-5 font-bold text-(--on-accent)">
             {unreadMentions.length}
           </span>
@@ -840,7 +840,7 @@ export function MessageList({
           title={returnSeq !== null ? "Back to the reply" : undefined}
           className="absolute right-5 bottom-4 inline-flex size-11 cursor-pointer items-center justify-center rounded-full border-0 bg-(--chat-in) text-(--muted) shadow-[0_2px_8px_rgb(0_0_0/0.25)] hover:text-(--text)"
         >
-          <CaretDown size={20} weight="bold" />
+          <CaretDown size={22} />
           {newBelow > 0 ? (
             <span className="absolute -top-1.5 -right-1 min-w-5 rounded-full bg-(--accent) px-1.5 text-[0.68rem] leading-5 font-bold text-(--on-accent)">
               {newBelow}

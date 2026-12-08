@@ -1,8 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type {
-  ChatMessage,
-  ChatRoomDetail,
-  ChatRoomSummary,
+import {
+  chatPreviewText,
+  type ChatMessage,
+  type ChatRoomDetail,
+  type ChatRoomSummary,
 } from "@veolms/contracts";
 
 import { chatKeys } from "./chat.keys";
@@ -83,7 +84,7 @@ export function applyMessages(
 }
 
 function preview(message: ChatMessage): string {
-  if (message.body) return message.body.replace(/\s+/g, " ").slice(0, 120);
+  if (message.body) return chatPreviewText(message.body).slice(0, 120);
   const first = message.attachments[0];
   if (!first) return "";
   return first.kind === "audio"

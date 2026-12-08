@@ -13,10 +13,12 @@ import { Link } from "react-router";
 
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { useAssistantInfo } from "../services/assistant";
 import { useCurrentUser } from "../services/auth";
 import { useChatProfile, useUpdateChatProfile } from "../services/chat";
 import { useMyStorage } from "../services/storage";
 import { StorageSpaceDetails } from "../storage/StorageSpaceDetails";
+import { AssistantAvatarMenu } from "./assistant/AssistantAvatarControl";
 import {
   DICTATION_LANGS,
   isTouchOnlyDevice,
@@ -64,7 +66,7 @@ const PARENT: Record<Page, Page> = {
 };
 
 const chevron = (
-  <CaretRight size={16} className="text-(--muted)" aria-hidden="true" />
+  <CaretRight size={18} className="text-(--muted)" aria-hidden="true" />
 );
 
 function Heading({ children }: { children: ReactNode }) {
@@ -142,6 +144,7 @@ export function ChatSettingsPanel({
     onDismiss: () => setPage((current) => PARENT[current]),
   });
   const me = useCurrentUser();
+  const assistant = useAssistantInfo();
   const profile = useChatProfile();
   const update = useUpdateChatProfile();
   const prefs = useChatPrefs();
@@ -195,7 +198,7 @@ export function ChatSettingsPanel({
         <SettingsRow
           title="Blocked people"
           note="People you blocked can’t send you messages."
-          icon={<Prohibit size={21} />}
+          icon={<Prohibit size={22} />}
           onClick={() => setPage("blocked")}
         >
           {chevron}
@@ -274,7 +277,6 @@ export function ChatSettingsPanel({
                 {prefs.wallpaper === id ? (
                   <Check
                     size={18}
-                    weight="bold"
                     className="text-(--accent-ink)"
                     aria-hidden="true"
                   />
@@ -313,7 +315,6 @@ export function ChatSettingsPanel({
                 {prefs.pattern === id ? (
                   <Check
                     size={18}
-                    weight="bold"
                     className="relative text-(--accent-ink)"
                     aria-hidden="true"
                   />
@@ -396,7 +397,7 @@ export function ChatSettingsPanel({
               ? "no pattern"
               : CHAT_PATTERNS[prefs.pattern].label.toLowerCase()
           }`}
-          icon={<ImageSquare size={21} />}
+          icon={<ImageSquare size={22} />}
           onClick={() => setPage("wallpaper")}
         >
           {chevron}
@@ -457,6 +458,39 @@ export function ChatSettingsPanel({
             <span className="ml-auto">{chevron}</span>
           </Link>
         ) : null}
+        {assistant.data?.available && assistant.data.canEditAvatar ? (
+          <AssistantAvatarMenu
+            hasPhoto={Boolean(assistant.data.assistant?.avatarUrl)}
+            onToast={onToast}
+            triggerAriaLabel="Update Claude assistant profile image"
+            triggerClassName="mb-2 flex w-full cursor-pointer items-center gap-4 rounded-xl border-0 bg-transparent px-4 py-3 text-left text-inherit hover:bg-(--chat-hover) disabled:cursor-default disabled:opacity-60"
+            align="end"
+          >
+            {(busy) => (
+              <>
+                <ChatAvatar
+                  name={assistant.data?.assistant?.name ?? "Claude"}
+                  url={assistant.data?.assistant?.avatarUrl ?? null}
+                  assistant
+                  size="lg"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[0.98rem] font-medium text-(--text)">
+                    {assistant.data?.assistant?.name ?? "Claude"} profile photo
+                  </span>
+                  <span className="block truncate text-[0.8rem] text-(--muted)">
+                    {busy
+                      ? "Saving photo…"
+                      : assistant.data?.assistant?.avatarUrl
+                        ? "Change or remove assistant photo"
+                        : "Upload assistant profile photo"}
+                  </span>
+                </span>
+                {chevron}
+              </>
+            )}
+          </AssistantAvatarMenu>
+        ) : null}
         <div className="mb-1 h-px bg-(--chat-line)" />
         <SettingsRow
           title="Privacy"
@@ -465,7 +499,7 @@ export function ChatSettingsPanel({
               ? "Last seen and online, read receipts, blocked people"
               : "Last seen and online, blocked people"
           }
-          icon={<LockSimple size={21} />}
+          icon={<LockSimple size={22} />}
           onClick={() => setPage("privacy")}
         >
           {chevron}
@@ -473,7 +507,7 @@ export function ChatSettingsPanel({
         <SettingsRow
           title="Chats"
           note="Enter is send, text size, wallpaper"
-          icon={<ChatsCircle size={21} />}
+          icon={<ChatsCircle size={22} />}
           onClick={() => setPage("chats")}
         >
           {chevron}
@@ -481,7 +515,7 @@ export function ChatSettingsPanel({
         <SettingsRow
           title="Notifications"
           note="Message notifications, sounds, quiet hours"
-          icon={<Bell size={21} />}
+          icon={<Bell size={22} />}
           onClick={() => setPage("notifications")}
         >
           {chevron}
@@ -489,7 +523,7 @@ export function ChatSettingsPanel({
         <SettingsRow
           title="Media storage"
           note={storageNote}
-          icon={<HardDrives size={21} />}
+          icon={<HardDrives size={22} />}
           onClick={() => setPage("storage")}
         >
           {chevron}
@@ -499,14 +533,14 @@ export function ChatSettingsPanel({
           <SettingsRow
             title="Keyboard shortcuts"
             note="Find chats and act on them without the mouse"
-            icon={<Keyboard size={21} />}
+            icon={<Keyboard size={22} />}
             onClick={onShowShortcuts}
           >
             {chevron}
           </SettingsRow>
         )}
         <p className="m-0 flex items-start gap-2 px-4 pt-4 text-[0.78rem] leading-snug text-(--muted)">
-          <Check size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <Check size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
           Changes save as you make them.
         </p>
       </div>

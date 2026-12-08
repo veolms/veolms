@@ -50,7 +50,7 @@ import {
 } from "../services/chat";
 import { useChatDraft } from "../store/chatDrafts.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
-import { useAssistantRoomId } from "../services/assistant";
+import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
 import { AssistantStartRow } from "./assistant/AssistantStartRow";
 import { ChatAvatar } from "./ChatAvatar";
 import { ClearChatDialog, MuteChatDialog } from "./ChatDialogs";
@@ -58,7 +58,7 @@ import { roomAvatarUrl } from "./chatIcon";
 import { chatIconButton, ListPanelHeader } from "./ChatControls";
 import { StatusTicks } from "./ChatTicks";
 import { teamBadge } from "../team/teamBadge";
-import { listTime, messageTime } from "./chatFormat";
+import { listTime, messageTime, plainPreview } from "./chatFormat";
 import { ChatListSkeleton } from "./ChatSkeletons";
 import { NotificationsPrompt } from "./NotificationsPrompt";
 import { useHideOnScrollDown } from "./useHideOnScrollDown";
@@ -107,7 +107,7 @@ function SearchBox({
   return (
     <label className="mx-3 mb-2 flex h-10 shrink-0 items-center gap-3 rounded-full bg-(--chat-input) px-4 focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-(--accent)">
       <MagnifyingGlass
-        size={17}
+        size={18}
         className="shrink-0 text-(--muted)"
         aria-hidden="true"
       />
@@ -139,7 +139,7 @@ function SearchBox({
           aria-label="Clear search"
           className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
         >
-          <X size={15} />
+          <X size={16} />
         </button>
       ) : null}
     </label>
@@ -178,6 +178,8 @@ export function ChatList({
   onToast: (message: string) => void;
 }) {
   const [search, setSearch] = useState("");
+  const assistant = useAssistantInfo();
+  const assistantUserId = assistant.data?.assistant?.userId ?? null;
   const [filter, setFilter] = useState<Filter>("all");
   const filterBar = useHideOnScrollDown();
   const refreshRooms = useRefreshChatRooms();
@@ -268,7 +270,7 @@ export function ChatList({
               aria-label="Course groups"
               title="Course groups"
             >
-              <UsersThree size={22} />
+              <UsersThree size={24} />
             </button>
           ) : null}
           <button
@@ -278,30 +280,30 @@ export function ChatList({
             aria-label="New chat"
             title="New chat (Ctrl+Alt+N)"
           >
-            <NotePencil size={21} />
+            <NotePencil size={24} />
           </button>
           <DropdownMenu>
             <DropdownMenuTrigger className={chatIconButton} aria-label="Menu">
-              <DotsThreeVertical size={22} weight="bold" />
+              <DotsThreeVertical size={24} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56 min-w-0">
               {isStaff ? (
                 <DropdownMenuItem onClick={() => onPanel("groups")}>
-                  <UsersThree size={17} aria-hidden="true" /> Course groups
+                  <UsersThree size={18} aria-hidden="true" /> Course groups
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem onClick={() => onPanel("starred")}>
-                <Star size={17} aria-hidden="true" /> Starred messages
+                <Star size={18} aria-hidden="true" /> Starred messages
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onPanel("archived")}>
-                <Archive size={17} aria-hidden="true" /> Archived chats
+                <Archive size={18} aria-hidden="true" /> Archived chats
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => onPanel("settings")}>
-                <GearSix size={17} aria-hidden="true" /> Settings
+                <GearSix size={18} aria-hidden="true" /> Settings
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onShowShortcuts}>
-                <Keyboard size={17} aria-hidden="true" /> Keyboard shortcuts
+                <Keyboard size={18} aria-hidden="true" /> Keyboard shortcuts
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -343,7 +345,7 @@ export function ChatList({
             <LoadingSpinnerIcon size={22} className="text-(--accent-ink)" />
           ) : (
             <span ref={pull.iconRef} className="flex">
-              <ArrowClockwise size={22} weight="bold" />
+              <ArrowClockwise size={22} />
             </span>
           )}
         </div>
@@ -399,7 +401,7 @@ export function ChatList({
             >
               <span className="flex size-12 shrink-0 items-center justify-center">
                 <Archive
-                  size={21}
+                  size={22}
                   className="text-(--accent-ink)"
                   aria-hidden="true"
                 />
@@ -452,7 +454,11 @@ export function ChatList({
                         )}
                         className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
                       >
-                        <ChatAvatar name={person.name} url={person.avatarUrl} />
+                        <ChatAvatar
+                          name={person.name}
+                          url={person.avatarUrl}
+                          assistant={person.id === assistantUserId}
+                        />
                         <span className="min-w-0">
                           <span className="block truncate text-[0.98rem]">
                             {person.name}
@@ -514,20 +520,6 @@ export function ChatList({
         </div>
       </div>
     </div>
-  );
-}
-
-/** The list shows text, not the *bold* / _italic_ / ~strike~ / `code` marks. */
-function plainPreview(text: string): string {
-  return (
-    text
-      // A code block reads as its code, on one line (the server's preview
-      // is already one line: "```js const a = 1 ```").
-      .replace(
-        /```(?:(?:js|jsx|ts|tsx|javascript|typescript|py|python|java|c|cpp|cs|go|rust|rs|sql|html|css|json|bash|sh|shell|yaml|yml|php|rb|ruby|kotlin|swift|dart|md|txt)(?=\s))?\s*([^]*?)\s*(?:```|$)/gi,
-        "$1",
-      )
-      .replace(/([*_~`])(\S(?:[^]*?\S)?)\1/g, "$2")
   );
 }
 
@@ -682,6 +674,7 @@ function ChatRow({
           name={room.title}
           url={roomAvatarUrl(room)}
           group={room.kind !== "direct"}
+          assistant={room.id === assistantRoomId}
           onClose={() => setPhotoOpen(false)}
           onMessage={() => {
             setPhotoOpen(false);
@@ -835,14 +828,14 @@ function ChatRow({
               aria-label={`Chat options for ${room.title}`}
               className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
             >
-              <CaretDown size={18} weight="bold" />
+              <CaretDown size={18} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56 min-w-0">
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   onClick={() => setState({ archived: !room.me.archived })}
                 >
-                  <Archive size={17} aria-hidden="true" />
+                  <Archive size={18} aria-hidden="true" />
                   {room.me.archived ? "Unarchive chat" : "Archive chat"}
                 </DropdownMenuItem>
                 <DropdownMenuItem
@@ -850,13 +843,13 @@ function ChatRow({
                     muted ? setState({ muteFor: "off" }) : setChoosingMute(true)
                   }
                 >
-                  <BellSlash size={17} aria-hidden="true" />
+                  <BellSlash size={18} aria-hidden="true" />
                   {muted ? "Unmute notifications" : "Mute notifications"}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => setState({ pinned: !room.me.pinned })}
                 >
-                  <PushPin size={17} aria-hidden="true" />
+                  <PushPin size={18} aria-hidden="true" />
                   {room.me.pinned ? "Unpin chat" : "Pin chat"}
                 </DropdownMenuItem>
                 {unread ? (
@@ -866,7 +859,7 @@ function ChatRow({
                       markRoomRead(client, room.id, room.lastSeq);
                     }}
                   >
-                    <Checks size={17} aria-hidden="true" /> Mark as read
+                    <Checks size={18} aria-hidden="true" /> Mark as read
                   </DropdownMenuItem>
                 ) : null}
               </DropdownMenuGroup>
@@ -882,7 +875,7 @@ function ChatRow({
                       })
                     }
                   >
-                    <Prohibit size={17} aria-hidden="true" />
+                    <Prohibit size={18} aria-hidden="true" />
                     {room.me.cannotPostReason === "blocked"
                       ? "Unblock"
                       : "Block"}
@@ -891,7 +884,7 @@ function ChatRow({
                     className="text-red-500"
                     onClick={() => setConfirmDelete(true)}
                   >
-                    <Trash size={17} aria-hidden="true" /> Delete chat
+                    <Trash size={18} aria-hidden="true" /> Delete chat
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -902,7 +895,7 @@ function ChatRow({
                     className="text-red-500"
                     onClick={() => leave.mutate(room.id)}
                   >
-                    <SignOut size={17} aria-hidden="true" /> Exit group
+                    <SignOut size={18} aria-hidden="true" /> Exit group
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -918,7 +911,7 @@ function ChatRow({
             onClick={openMenu}
             className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
           >
-            <CaretDown size={18} weight="bold" />
+            <CaretDown size={18} />
           </button>
         )}
       </div>
@@ -972,6 +965,8 @@ function NewChatPanel({
   onStartDirect: (userId: string) => void;
 }) {
   const [search, setSearch] = useState("");
+  const assistant = useAssistantInfo();
+  const assistantUserId = assistant.data?.assistant?.userId ?? null;
   // One search per pause in typing, not per key.
   const term = useDebounce(search.trim(), 250);
   const candidates = useChatCandidates(term, true);
@@ -993,7 +988,11 @@ function NewChatPanel({
           title={formatPersonTooltip(p.name, p.username)}
           className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
         >
-          <ChatAvatar name={p.name} url={p.avatarUrl} />
+          <ChatAvatar
+            name={p.name}
+            url={p.avatarUrl}
+            assistant={p.id === assistantUserId}
+          />
           <span className="min-w-0">
             <span className="block truncate text-[0.98rem]">{p.name}</span>
             <span className="block truncate text-[0.8rem] text-(--muted)">

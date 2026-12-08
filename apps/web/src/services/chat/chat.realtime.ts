@@ -1,12 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type {
-  ChatMessage,
-  ChatRoomSummary,
-  ChatStreamGroupReadEvent,
-  ChatStreamPresenceEvent,
-  ChatStreamReadEvent,
-  ChatStreamReadyEvent,
-  ChatStreamTypingEvent,
+import {
+  chatPreviewText,
+  type ChatMessage,
+  type ChatRoomSummary,
+  type ChatStreamGroupReadEvent,
+  type ChatStreamPresenceEvent,
+  type ChatStreamReadEvent,
+  type ChatStreamReadyEvent,
+  type ChatStreamTypingEvent,
 } from "@veolms/contracts";
 
 import { setChatStreamCarriesNotifications } from "../../lib/tabLiveStream";
@@ -273,7 +274,7 @@ function alertFor(message: ChatMessage) {
   if (away && desktopAlertsOn() && !isWebPushActive()) {
     const who = message.sender?.name ?? "Someone";
     const body = prefs.previews
-      ? message.body ||
+      ? chatPreviewText(message.body) ||
         (message.attachments[0]?.kind === "audio" ? "Voice message" : "Media")
       : "New message";
     const icon = message.sender?.avatarUrl;
@@ -332,7 +333,7 @@ function reactionAlertFor(before: ChatMessage, after: ChatMessage) {
       if (!away || !desktopAlertsOn() || isWebPushActive()) return;
       const who = person.name;
       const what = prefs.previews
-        ? after.body ||
+        ? chatPreviewText(after.body) ||
           (after.attachments[0]?.kind === "audio" ? "Voice message" : "Media")
         : "your message";
       const alert = new Notification(

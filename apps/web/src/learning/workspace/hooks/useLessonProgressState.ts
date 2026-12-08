@@ -108,7 +108,7 @@ export function useLessonProgressState({
   // not hold had every read and every save refused (403), every few
   // seconds and on from the mini player after they left. The access answer
   // is the one the page already holds (no request of its own).
-  const courseAccess = useCourseAccess(courseOverview?.course.slug, {
+  const courseAccess = useCourseAccess(courseOverview?.course?.slug, {
     enabled: Boolean(userId),
     fromTabCopy: true,
   }).data;
@@ -127,11 +127,11 @@ export function useLessonProgressState({
     progressKnown,
     recordProgress,
   } = useLearningProgress({
-    courseKey: courseOverview?.course.slug,
+    courseKey: courseOverview?.course?.slug,
     userId,
     lessonIdsByNumber,
     enabled:
-      Boolean(courseOverview?.course.slug) &&
+      Boolean(courseOverview?.course?.slug) &&
       progressKept &&
       !(
         courseAccessRefused &&
@@ -141,7 +141,7 @@ export function useLessonProgressState({
   });
   // Handed to the persistent player so progress is still recorded while it
   // plays as the mini player, after this page has unmounted.
-  const progressCourseKey = courseOverview?.course.slug;
+  const progressCourseKey = courseOverview?.course?.slug;
   const detachedProgressTarget = useMemo(
     () =>
       userId && progressCourseKey && progressKept
@@ -241,7 +241,7 @@ export function useLessonProgressState({
       : undefined;
   const courseThumbnail = useMemo(() => {
     if (courseOverview) {
-      return courseOverview.course.thumbnailUrl || undefined;
+      return courseOverview?.course?.thumbnailUrl || undefined;
     }
     if (isCourseOverviewError) {
       return undefined;
@@ -249,7 +249,7 @@ export function useLessonProgressState({
     return isApiRoute ? undefined : getCourseThumbnail(courseSlug);
   }, [courseOverview, courseSlug, isApiRoute, isCourseOverviewError]);
   const courseThumbnailSrcSet =
-    courseOverview?.course.thumbnailSrcSet
+    courseOverview?.course?.thumbnailSrcSet
       ?.map(({ url, width }) => `${url} ${width}w`)
       .join(", ") ||
     (!isApiRoute && !isCourseOverviewError

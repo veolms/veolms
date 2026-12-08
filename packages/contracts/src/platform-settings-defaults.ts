@@ -56,6 +56,9 @@ export const DEFAULT_MAX_SIMULTANEOUS_STREAMS = 1;
 export const MIN_MAX_SIMULTANEOUS_STREAMS = 1;
 export const MAX_MAX_SIMULTANEOUS_STREAMS = 5;
 
+/** Default GST rate applied when GST is enabled on the academy's invoices. */
+export const DEFAULT_INVOICE_GST_RATE_PERCENT = 18;
+
 /**
  * What the academy prints on the invoices its students download. Empty text
  * leaves that line off the invoice; an empty company name prints the
@@ -66,6 +69,10 @@ export interface PlatformInvoiceSettings {
   companyName: string;
   /** The registered address, as it should read on the invoice. */
   address: string;
+  /** Whether GST details and tax breakdowns appear on invoices. */
+  gstEnabled: boolean;
+  /** Default GST rate (%) used when GST is enabled on invoices. */
+  gstRatePercent: number;
   /** The GST registration number, when the seller has one. */
   gstin: string;
   email: string;
@@ -113,6 +120,8 @@ export type PublicPlatformSettings = Omit<PlatformSettings, "invoice"> & {
 export const DEFAULT_PLATFORM_INVOICE_SETTINGS: PlatformInvoiceSettings = {
   companyName: "",
   address: "",
+  gstEnabled: false,
+  gstRatePercent: DEFAULT_INVOICE_GST_RATE_PERCENT,
   gstin: "",
   email: "",
   phone: "",

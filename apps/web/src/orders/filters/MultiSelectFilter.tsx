@@ -7,6 +7,8 @@ import { FilterDropdown } from "./FilterDropdown";
 export interface MultiSelectOption {
   id: string;
   label: string;
+  /** Extra search terms matched alongside `label` (e.g. `"US"` for United States). */
+  searchText?: string;
   /** Drawn before the label (a course's picture, a status dot). */
   leading?: ReactNode;
 }
@@ -89,8 +91,10 @@ export function MultiSelectFilter({
         .map((group) => ({
           ...group,
           options: term
-            ? group.options.filter((option) =>
-                option.label.toLowerCase().includes(term),
+            ? group.options.filter(
+                (option) =>
+                  option.label.toLowerCase().includes(term) ||
+                  Boolean(option.searchText?.toLowerCase().includes(term)),
               )
             : group.options,
         }))

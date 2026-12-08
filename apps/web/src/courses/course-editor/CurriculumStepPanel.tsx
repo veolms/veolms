@@ -1349,6 +1349,13 @@ export function CurriculumStepPanel({
                                 createLessonResourceMutation.isPending ||
                                 deleteLessonResourceMutation.isPending
                               }
+                              thumbnailState={[
+                                lessonThumbnail.thumbnailIdOf(les) ?? "",
+                                lessonThumbnail.busyLessonId === les.id
+                                  ? "busy"
+                                  : "",
+                                lessonThumbnail.errorOf(les.id) ?? "",
+                              ].join("|")}
                               isLessonEditorMounted={mountedLessonEditorIds.includes(
                                 les.id,
                               )}
