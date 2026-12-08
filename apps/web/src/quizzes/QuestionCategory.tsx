@@ -114,8 +114,9 @@ export function CategoryPicker({
 }
 
 /**
- * A question's category as a small text chip. Draws nothing for a question
- * without one. The words carry the meaning, not the colour.
+ * A question's category as a small chip: the name in the category's colour,
+ * its bars, and a soft glow at the category's strength. Draws nothing for a
+ * question without one. The words carry the meaning, not the colour.
  */
 export function CategoryChip({
   category,
@@ -127,8 +128,13 @@ export function CategoryChip({
   if (!category) return null;
   return (
     <span
-      className={`inline-flex items-center rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-0.5 text-[0.6875rem] font-semibold text-(--text-secondary) ${className ?? ""}`}
+      style={{
+        color: CATEGORY_LOOK[category].text,
+        boxShadow: categoryGlow(category),
+      }}
+      className={`inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-0.5 text-[0.6875rem] font-semibold ${className ?? ""}`}
     >
+      <CategoryBars category={category} />
       <span className="sr-only">Category: </span>
       {QUIZ_QUESTION_CATEGORY_LABELS[category]}
     </span>
