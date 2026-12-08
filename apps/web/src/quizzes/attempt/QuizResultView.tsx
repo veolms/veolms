@@ -37,6 +37,11 @@ type ReviewedAnswer = NonNullable<QuizResult["answers"]>[number];
 const FILTER_CHIP =
   "inline-flex h-8 cursor-pointer items-center rounded-full bg-(--card-surface-raised,var(--surface-strong)) px-3 text-xs font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_9%,transparent)] transition-colors ring-inset hover:bg-(--card-surface-hover,var(--hover)) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) aria-pressed:bg-[color-mix(in_srgb,var(--accent)_13%,var(--card-surface,var(--surface)))] aria-pressed:text-(--text) aria-pressed:ring-(--accent)";
 
+/** One "Your answer" / "Correct answer" / "Feedback" row: the label sits
+ *  above its text on a phone, so the text gets the full width, and beside
+ *  it from the small breakpoint up. */
+const ANSWER_ROW = "grid gap-0.5 sm:flex sm:gap-1.5";
+
 /** Why a question scored 0 without being answered wrong. */
 const INCOMPLETE_LABEL = {
   not_answered: "Not answered",
@@ -317,7 +322,9 @@ export function QuizResultView({
                       )}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-3">
+                      {/* On a phone the score goes under the question, so the
+                          question keeps the full width of the card. */}
+                      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                         <div className="flex min-w-0 gap-1.5 text-[0.9375rem] leading-snug font-semibold text-(--text)">
                           <span className="shrink-0 text-(--muted)">
                             {number}.
@@ -328,7 +335,7 @@ export function QuizResultView({
                             className="min-w-0 text-[0.9375rem]! leading-snug! text-(--text)! [&_strong]:font-extrabold"
                           />
                         </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:shrink-0 sm:flex-col sm:flex-nowrap sm:items-end sm:gap-1">
                           <p
                             className={`text-xs font-bold tabular-nums ${incompleteLabel ? "text-(--muted)" : quizToneText(answerTone)}`}
                           >
@@ -365,7 +372,7 @@ export function QuizResultView({
                         </div>
                       </div>
                       <dl className="mt-2 grid gap-1 text-[0.8125rem] leading-relaxed">
-                        <div className="flex gap-1.5">
+                        <div className={ANSWER_ROW}>
                           <dt className="shrink-0 font-semibold text-(--muted)">
                             Your answer
                           </dt>
@@ -379,7 +386,7 @@ export function QuizResultView({
                             date). */}
                         {!answer.isCorrect &&
                         answer.correctOptionTexts?.length ? (
-                          <div className="flex gap-1.5">
+                          <div className={ANSWER_ROW}>
                             <dt className="shrink-0 font-semibold text-(--muted)">
                               Correct answer
                             </dt>
@@ -389,7 +396,7 @@ export function QuizResultView({
                           </div>
                         ) : null}
                         {answer.writtenGrade?.feedback ? (
-                          <div className="flex gap-1.5">
+                          <div className={ANSWER_ROW}>
                             <dt className="shrink-0 font-semibold text-(--muted)">
                               Feedback
                             </dt>
