@@ -130,7 +130,7 @@ export function NoteBuilderPanel({
   const kind = shown?.kind === "lab" ? "Edit lab" : "Edit quiz";
   const resize = useEdgeResize({
     storageKey: "lesson-editor.edit-quiz-width",
-    label: "Resize Edit quiz panel",
+    label: `Resize ${kind} panel`,
     min: DRAWER_MIN_PX,
     max: () => window.innerWidth - RAIL_WIDTH_PX[rail],
     defaultWidth: () => Math.round(window.innerWidth * 0.6),
@@ -189,6 +189,9 @@ export function NoteBuilderPanel({
               />
               <Dialog.Popup
                 ref={popupRef}
+                // While tucked away, a click on the note does not close the
+                // question open in it (QuizReadingSheet.tsx).
+                data-quiz-tucked={away || undefined}
                 // Tucked away: focus goes to the tab that brings it back.
                 finalFocus={
                   drawer === "open"
@@ -233,7 +236,6 @@ export function NoteBuilderPanel({
                   <div className="hidden lg:contents">
                     <ResizeGrip
                       {...resize.gripProps}
-                      aria-label={`Resize ${kind} panel`}
                       resizing={resize.resizing}
                     />
                   </div>

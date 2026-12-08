@@ -44,7 +44,7 @@ export function SidePanel({
     >
       <div
         data-open={open}
-        className="lesson-editor-panel-content flex h-full w-(--lesson-editor-panel-open-w) flex-col overflow-y-auto"
+        className="lesson-editor-panel-content flex h-full w-full flex-col overflow-y-auto"
       >
         <div className="flex min-h-14 shrink-0 items-center gap-2 pt-3.5 pr-3.5 pb-3 pl-4.5">
           {tile ? (

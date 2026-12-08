@@ -66,6 +66,9 @@ export function QuizReadingSheet({
       if (!(target instanceof Element)) return;
       if (editingItemRef.current?.contains(target)) return;
       if (target.closest(FLOATING_PORTAL_SELECTOR)) return;
+      // The "Edit quiz" panel is tucked away (NoteBuilderPanel.tsx): the
+      // author's place in it is kept while they use the note.
+      if (editingItemRef.current?.closest("[data-quiz-tucked]")) return;
       onLeaveEditRef.current();
     };
     document.addEventListener("pointerdown", onPointerDown, true);

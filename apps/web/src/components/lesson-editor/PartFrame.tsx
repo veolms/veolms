@@ -33,9 +33,6 @@ export function PartFrame({
   const style = {
     "--lesson-editor-panel-w": panel?.open ? width : "0px",
   } as CSSProperties;
-  // The open width, for the panel's content only (it keeps that width
-  // while the panel closes, so nothing inside reflows on the way).
-  const panelStyle = { "--lesson-editor-panel-open-w": width } as CSSProperties;
   // Not a <main>: the app shell has one, and every opened part keeps its
   // frame. The part's own section names it.
   const main = (
@@ -62,11 +59,17 @@ export function PartFrame({
         )}
       </div>
       {panel ? (
-        <div
-          className="relative grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]"
-          style={panelStyle}
-        >
-          {panel.node}
+        // The cell takes the panel's width (0 closed) and clips; the panel
+        // inside keeps its open width, so nothing in it reflows on the way.
+        // The width is a plain style on the element that uses it (it is
+        // written at every step of a drag).
+        <div className="relative flex min-h-0 min-w-0 overflow-hidden">
+          <div
+            className="grid min-h-0 shrink-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]"
+            style={{ width }}
+          >
+            {panel.node}
+          </div>
           {panel.open ? panel.grip : null}
         </div>
       ) : (

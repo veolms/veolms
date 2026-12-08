@@ -166,8 +166,10 @@ export function useEdgeResize({
   const gripProps: EdgeResizeGripProps = {
     role: "separator",
     "aria-orientation": "vertical",
-    "aria-valuemin": min,
-    "aria-valuemax": Math.max(min, highest),
+    // When the room is narrower than `min`, the width is `max()`: the range
+    // reported then ends there too.
+    "aria-valuemin": Math.min(min, highest),
+    "aria-valuemax": highest,
     "aria-valuenow": width,
     "aria-label": label,
     tabIndex: 0,

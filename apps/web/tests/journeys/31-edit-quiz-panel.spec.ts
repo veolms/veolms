@@ -121,7 +121,8 @@ test("the Edit quiz panel closes to a side tab and reopens with the same quiz", 
   ).toBeVisible();
   await expect(tab).toBeHidden();
 
-  // While it is closed, the note behind can be used.
+  // While it is closed, the note behind can be used, and that does not
+  // close the question left open in the panel.
   await reopened.getByRole("button", { name: "Close panel" }).click();
   await expect(reopened).toBeHidden();
   await notes.getByText("It answers requests.").click();
@@ -130,6 +131,9 @@ test("the Edit quiz panel closes to a side tab and reopens with the same quiz", 
   await expect(
     reopened.getByRole("textbox", { name: "Quiz title" }),
   ).toHaveValue(QUIZ_TITLE);
+  await expect(
+    reopened.getByRole("textbox", { name: "Question prompt" }),
+  ).toBeVisible();
 
   // Done still ends the editing, and no tab is left behind.
   await reopened.getByRole("button", { name: "Done", exact: true }).click();
