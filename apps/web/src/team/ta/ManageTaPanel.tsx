@@ -1,4 +1,5 @@
 import { ArrowsClockwiseIcon as ArrowsClockwise } from "@phosphor-icons/react/ArrowsClockwise";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-icons/react/ClockCounterClockwise";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
@@ -8,6 +9,7 @@ import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircl
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
 import { SignInIcon as SignIn } from "@phosphor-icons/react/SignIn";
+import { TimerIcon as Timer } from "@phosphor-icons/react/Timer";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
@@ -16,7 +18,8 @@ import type {
   TaActivityEvent,
   TaAdminSignInResponse,
 } from "@veolms/contracts";
-import { useDeferredValue, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { Button } from "../../components/Button";
 import { filterChipClassName } from "../../components/FilterChips";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { SlideOverFrame } from "../../components/SlideOverPanel";
@@ -44,7 +47,9 @@ import {
 } from "../TeamBits";
 import { useTeamAccess } from "../useTeamAccess";
 
-const line = "border-(--border)";
+// The theme border is see-through on panels; this faint line shows in both themes.
+const line = "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
+const tint = "bg-[color-mix(in_srgb,var(--surface-strong)_45%,transparent)]";
 const card = `rounded-xl border bg-(--card-surface) p-3.5 ${line}`;
 
 type Tab = "account" | "activity";
@@ -175,14 +180,32 @@ export function ManageTaPanel({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** One line of the account card: what it is, its value, and its action. */
+function SettingRow({
+  label,
+  children,
+  action,
+}: {
+  label: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
   return (
-    <section className="mb-6 last:mb-0">
-      <h3 className="mb-2 text-sm font-semibold text-(--text)">{title}</h3>
+    <div className={`border-b px-4 py-3 last:border-b-0 ${line}`}>
+      <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2">
+        <p className="m-0 text-[11px] font-bold tracking-wider text-(--muted) uppercase">
+          {label}
+        </p>
+        {/* Buttons inherit their size (a global rule), so it is set here. */}
+        {action ? <div className="-mr-2 shrink-0 text-xs">{action}</div> : null}
+      </div>
       {children}
-    </section>
+    </div>
   );
 }
+
+const rowButtonClassName =
+  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:pointer-events-none disabled:opacity-55";
 
 function AccountTab({
   account,
@@ -203,6 +226,8 @@ function AccountTab({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const suspended = account.status === "suspended";
+  const linked =
+    account.main && account.mainState === "ok" ? account.main : null;
 
   const run = async (
     payload: Parameters<typeof update.mutateAsync>[0]["payload"],
@@ -240,8 +265,8 @@ function AccountTab({
   };
 
   return (
-    <>
-      <div className="mb-5 flex flex-wrap items-center gap-2">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-2">
         {suspended ? (
           <StatusChip tone="warning">Suspended</StatusChip>
         ) : account.mainState !== "ok" ? (
@@ -250,52 +275,61 @@ function AccountTab({
           <StatusChip tone="success">Active</StatusChip>
         )}
         <span className="text-xs text-(--muted)">
-          Last sign-in: {formatLastActive(account.lastSignInAt)}
+          Last sign-in {formatLastActive(account.lastSignInAt).toLowerCase()}
         </span>
       </div>
 
-      <Section title="Sign-in codes go to">
-        {account.main && account.mainState === "ok" ? (
-          <div className={`flex items-center gap-3 ${card}`}>
-            <PersonAvatar
-              name={account.main.displayName}
-              email={account.main.email ?? account.main.username}
-              avatarUrl={account.main.avatarUrl}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold text-(--text)">
-                {account.main.displayName}
+      {canChange ? (
+        <AdminSignInCard account={account} setNotice={setNotice} />
+      ) : null}
+
+      <div className={`overflow-hidden rounded-xl border ${tint} ${line}`}>
+        <SettingRow
+          label="Sign-in codes go to"
+          action={
+            canChange && !relinking ? (
+              <button
+                type="button"
+                onClick={() => setRelinking(true)}
+                className={rowButtonClassName}
+              >
+                <LinkSimple size={14} weight="bold" aria-hidden="true" />
+                {linked ? "Change" : "Link a learner"}
+              </button>
+            ) : null
+          }
+        >
+          {linked ? (
+            <div className="flex min-w-0 items-center gap-3">
+              <PersonAvatar
+                name={linked.displayName}
+                email={linked.email ?? linked.username}
+                avatarUrl={linked.avatarUrl}
+              />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold text-(--text)">
+                  {linked.displayName}
+                </span>
+                <span className="flex items-center gap-1 truncate text-xs text-(--muted)">
+                  <ChatCircleDots size={13} weight="bold" aria-hidden="true" />@
+                  {linked.username} · in their chats
+                </span>
               </span>
-              <span className="block truncate text-xs text-(--muted)">
-                @{account.main.username} · in their chats
-              </span>
-            </span>
-            <ChatCircleDots
-              size={18}
-              weight="bold"
-              aria-hidden="true"
-              className="shrink-0 text-(--accent)"
-            />
-          </div>
-        ) : (
-          <div
-            className={`flex items-start gap-3 ${card} border-rose-500/30 bg-rose-500/5`}
-          >
-            <WarningCircle
-              size={18}
-              weight="bold"
-              aria-hidden="true"
-              className="mt-0.5 shrink-0 text-rose-500"
-            />
-            <p className="m-0 text-sm text-(--text)">
+            </div>
+          ) : (
+            <p className="m-0 flex items-start gap-2 text-sm text-(--text)">
+              <WarningCircle
+                size={17}
+                weight="bold"
+                aria-hidden="true"
+                className="mt-0.5 shrink-0 text-rose-500"
+              />
               {account.mainState === "deleted"
-                ? "The learner's account was deleted, so the TA can't get sign-in codes. Link another learner."
-                : "No learner is linked, so the TA can't get sign-in codes. Link one."}
+                ? "The learner's account was deleted, so the TA can't get sign-in codes."
+                : "No learner is linked, so the TA can't get sign-in codes."}
             </p>
-          </div>
-        )}
-        {canChange ? (
-          relinking ? (
+          )}
+          {relinking ? (
             <RelinkPicker
               excludeUserIds={[
                 account.userId,
@@ -311,79 +345,75 @@ function AccountTab({
                 if (ok) setRelinking(false);
               }}
             />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRelinking(true)}
-              className="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-(--accent) hover:underline"
-            >
-              <LinkSimple size={14} weight="bold" aria-hidden="true" />
-              Link another learner
-            </button>
-          )
-        ) : null}
-      </Section>
-
-      <Section title="Roles and badge">
-        <div className={`flex flex-wrap items-center gap-3 ${card}`}>
-          <span className="min-w-0 flex-1">
-            <RoleChips roles={account.roles} />
-            <span className="mt-1.5 block text-xs text-(--muted)">
-              Badge:{" "}
-              <span className={chipClassName}>{account.title || "TA"}</span>
-              {account.hasExtraRoles
-                ? " · signs in with two-factor verification"
-                : null}
-            </span>
-          </span>
-          {canChange ? (
-            <button
-              type="button"
-              onClick={onEditRoles}
-              className={secondaryButtonClassName}
-            >
-              <PencilSimple size={15} weight="bold" aria-hidden="true" />
-              Edit
-            </button>
           ) : null}
-        </div>
-      </Section>
+        </SettingRow>
 
-      {canChange ? <AdminSignInSection account={account} /> : null}
-
-      {canChange ? (
-        <Section title="Name and picture">
-          <div className={`flex flex-wrap items-center gap-3 ${card}`}>
-            <p className="m-0 min-w-0 flex-1 text-xs text-(--muted)">
-              The TA can&apos;t change its own profile. Copy the learner&apos;s
-              current name and picture to it.
-            </p>
-            <button
-              type="button"
-              disabled={update.isPending || account.mainState !== "ok"}
-              onClick={() =>
-                void run(
-                  { refreshFromMain: true },
-                  "Name and picture copied from the learner.",
-                )
-              }
-              className={secondaryButtonClassName}
-            >
-              <ArrowsClockwise size={15} weight="bold" aria-hidden="true" />
-              Copy from learner
-            </button>
+        <SettingRow
+          label="Roles and badge"
+          action={
+            canChange ? (
+              <button
+                type="button"
+                onClick={onEditRoles}
+                className={rowButtonClassName}
+              >
+                <PencilSimple size={14} weight="bold" aria-hidden="true" />
+                Edit
+              </button>
+            ) : null
+          }
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <RoleChips roles={account.roles} />
+            <span className="text-xs text-(--muted)">
+              Badge{" "}
+              <span className={chipClassName}>{account.title || "TA"}</span>
+            </span>
           </div>
-        </Section>
-      ) : null}
+          {account.hasExtraRoles ? (
+            <p className="m-0 mt-1.5 text-xs text-(--muted)">
+              Signs in with two-factor verification.
+            </p>
+          ) : null}
+        </SettingRow>
+
+        <SettingRow
+          label="Name and picture"
+          action={
+            canChange ? (
+              <button
+                type="button"
+                disabled={update.isPending || account.mainState !== "ok"}
+                onClick={() =>
+                  void run(
+                    { refreshFromMain: true },
+                    "Name and picture copied from the learner.",
+                  )
+                }
+                className={rowButtonClassName}
+              >
+                <ArrowsClockwise size={14} weight="bold" aria-hidden="true" />
+                Copy from learner
+              </button>
+            ) : null
+          }
+        >
+          <p className="m-0 text-sm text-(--text-secondary)">
+            Same as the learner&apos;s. The TA can&apos;t change it.
+          </p>
+        </SettingRow>
+      </div>
 
       {error ? (
-        <p role="alert" className="mb-4 text-sm text-rose-500">
+        <p role="alert" className="m-0 text-sm text-rose-500">
           {error}
         </p>
       ) : null}
 
       {canChange || can("team.remove") ? (
-        <div className={`flex flex-wrap gap-2 border-t pt-5 ${line}`}>
+        <div
+          className={`flex flex-wrap items-center gap-2 border-t pt-4 text-sm ${line}`}
+        >
           {canChange ? (
             <button
               type="button"
@@ -434,8 +464,16 @@ function AccountTab({
         confirmLabel="Remove"
         pendingLabel="Removing…"
       />
-    </>
+    </div>
   );
+}
+
+/** "14:58": minutes and seconds left. */
+function formatLeft(ms: number) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
 /**
@@ -443,10 +481,35 @@ function AccountTab({
  * admin's own chats, so an admin can see the TA's chats and discussions as
  * the TA sees them. Not for an account holding more than the TA role.
  */
-function AdminSignInSection({ account }: { account: TaAccount }) {
+function AdminSignInCard({
+  account,
+  setNotice,
+}: {
+  account: TaAccount;
+  setNotice?: (message: ToastMessage) => void;
+}) {
   const request = useRequestTaAdminSignIn();
-  const [ready, setReady] = useState<TaAdminSignInResponse | null>(null);
+  const [ready, setReady] = useState<
+    (TaAdminSignInResponse & { endsAt: number }) | null
+  >(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const left = ready ? ready.endsAt - now : 0;
+  const open = ready !== null && left > 0;
+
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [ready]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
   const unavailable =
     account.status !== "active"
       ? "Resume the account to sign in to it."
@@ -459,7 +522,10 @@ function AdminSignInSection({ account }: { account: TaAccount }) {
   const ask = async () => {
     setError(null);
     try {
-      setReady(await request.mutateAsync(account.userId));
+      const answer = await request.mutateAsync(account.userId);
+      const at = Date.now();
+      setNow(at);
+      setReady({ ...answer, endsAt: at + answer.minutes * 60_000 });
     } catch (cause) {
       setError(
         (cause as { message?: string }).message ?? "Something went wrong.",
@@ -467,72 +533,126 @@ function AdminSignInSection({ account }: { account: TaAccount }) {
     }
   };
 
+  const copyEmail = async () => {
+    if (!ready) return;
+    const ok = await copyTextToClipboard(ready.email);
+    setCopied(ok);
+    setNotice?.(
+      ok
+        ? { type: "success", message: "Email copied" }
+        : { type: "error", message: "Couldn't copy the email." },
+    );
+  };
+
   return (
-    <Section title="Check what the TA did">
-      <div className={card}>
-        {ready ? (
-          <>
-            <p className="m-0 text-sm text-(--text)">
-              For the next {ready.minutes} minutes, this account&apos;s sign-in
-              codes come to <strong>your</strong> chats, not the learner&apos;s.
-            </p>
-            <ol className="mt-2 mb-0 list-decimal space-y-1 pl-5 text-xs text-(--muted)">
-              <li>
-                Open a private (incognito) window, so you stay signed in here.
-              </li>
-              <li>
-                Sign in there with{" "}
-                <span className="font-semibold text-(--text)">
-                  {ready.email}
-                </span>
-                .
-              </li>
-              <li>The code arrives in your chats here. Copy it there.</li>
-            </ol>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void copyTextToClipboard(ready.email)}
-                className={secondaryButtonClassName}
+    <section
+      aria-labelledby="ta-admin-sign-in-title"
+      className="rounded-xl border border-(--accent)/25 bg-(--accent)/6 p-4"
+    >
+      <div className="flex items-start gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+          <SignIn size={18} weight="bold" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3
+              id="ta-admin-sign-in-title"
+              className="m-0 text-sm font-semibold text-(--text)"
+            >
+              Check what the TA did
+            </h3>
+            {open ? (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-(--accent)/12 px-2 py-0.5 text-[11px] font-semibold text-(--accent) tabular-nums"
+                aria-label={`${formatLeft(left)} left`}
               >
-                <Copy size={15} weight="bold" aria-hidden="true" />
-                Copy email
-              </button>
-              <button
-                type="button"
-                disabled={request.isPending}
-                onClick={() => void ask()}
-                className={secondaryButtonClassName}
-              >
-                <ArrowsClockwise size={15} weight="bold" aria-hidden="true" />
-                Start again
-              </button>
-            </div>
-          </>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="m-0 min-w-0 flex-1 text-xs text-(--muted)">
-              {unavailable ??
-                "Sign in to this account to see its chats and discussions as the TA sees them. The code comes to your chats, and the activity log records it."}
-            </p>
+                <Timer size={12} weight="bold" aria-hidden="true" />
+                {formatLeft(left)} left
+              </span>
+            ) : null}
+          </div>
+          <p className="m-0 mt-0.5 text-xs leading-relaxed text-(--muted)">
+            {open
+              ? "Its sign-in codes come to your chats, not the learner's."
+              : (unavailable ??
+                "Sign in to this account to see its chats and discussions as the TA sees them. Logged in its activity.")}
+          </p>
+        </div>
+      </div>
+
+      {open ? (
+        <>
+          <div
+            className={`mt-3 flex items-center gap-2 rounded-lg border bg-(--card-surface) py-1.5 pr-1.5 pl-3 text-xs ${line}`}
+          >
+            <span className="min-w-0 flex-1 truncate font-mono text-sm text-(--text)">
+              {ready.email}
+            </span>
             <button
               type="button"
-              disabled={request.isPending || unavailable !== null}
-              onClick={() => void ask()}
-              className={secondaryButtonClassName}
+              onClick={() => void copyEmail()}
+              aria-label={copied ? "Email copied" : "Copy email"}
+              className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                copied
+                  ? "bg-emerald-500/12 text-emerald-500"
+                  : "bg-(--surface-strong) text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
+              }`}
             >
-              <SignIn size={15} weight="bold" aria-hidden="true" />
-              {request.isPending ? "Asking…" : "Sign in as this TA"}
+              {copied ? (
+                <Check size={14} weight="bold" aria-hidden="true" />
+              ) : (
+                <Copy size={14} weight="bold" aria-hidden="true" />
+              )}
+              {copied ? "Copied" : "Copy"}
             </button>
           </div>
-        )}
-        {error ? (
-          <p role="alert" className="mt-2 mb-0 text-sm text-rose-500">
-            {error}
-          </p>
-        ) : null}
-      </div>
-    </Section>
+          <ol className="m-0 mt-3 flex list-none flex-col gap-2 p-0">
+            {[
+              "Open a private (incognito) window, so you stay signed in here.",
+              "Sign in there with this email.",
+              "The code arrives in your chats here. Enter it there.",
+            ].map((step, index) => (
+              <li
+                key={step}
+                className="flex items-start gap-2.5 text-xs leading-relaxed text-(--text-secondary)"
+              >
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-[11px] font-bold text-(--accent)">
+                  {index + 1}
+                </span>
+                <span className="pt-0.5">{step}</span>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm sm:pl-12">
+          <Button
+            elevation="flat"
+            motion="static"
+            disabled={request.isPending || unavailable !== null}
+            onClick={() => void ask()}
+          >
+            <SignIn size={16} weight="bold" aria-hidden="true" />
+            {request.isPending
+              ? "Asking…"
+              : ready
+                ? "Sign in again"
+                : "Sign in as this TA"}
+          </Button>
+          {ready ? (
+            <span className="text-xs text-(--muted)">
+              Time&apos;s up. Codes go to the learner again.
+            </span>
+          ) : null}
+        </div>
+      )}
+
+      {error ? (
+        <p role="alert" className="m-0 mt-2 text-sm text-rose-500">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }
 
