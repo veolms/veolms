@@ -100,3 +100,20 @@ export function overallPercent(
       return 100;
   }
 }
+
+/**
+ * Percent while one encode run's output is uploaded and verified. Only the
+ * last run moves past encoding; an earlier run (`first_ready`) stays at the
+ * share of encoding done so far. Progress never goes back, so jumping to
+ * 92/98 after the first run would hold the job there while the remaining
+ * qualities encode.
+ */
+export function afterRunPercent(
+  stage: "uploading" | "verifying",
+  encodedFraction: number,
+  finalRun: boolean,
+): number {
+  return finalRun
+    ? overallPercent(stage)
+    : overallPercent("encoding", encodedFraction);
+}

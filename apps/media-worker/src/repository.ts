@@ -72,6 +72,23 @@ export async function upsertWorker(
   `.execute(db);
 }
 
+/** Ids of workers that sent a heartbeat within the last `seconds`. */
+export async function listLiveWorkerIds(
+  db: Db,
+  seconds: number,
+): Promise<Set<string>> {
+  const rows = await db
+    .selectFrom("media_workers")
+    .select("id")
+    .where(
+      "last_seen_at",
+      ">",
+      sql<Date>`now() - make_interval(secs => ${seconds})`,
+    )
+    .execute();
+  return new Set(rows.map((row) => row.id));
+}
+
 export async function deleteWorker(db: Db, id: string): Promise<void> {
   await db.deleteFrom("media_workers").where("id", "=", id).execute();
 }
@@ -339,7 +356,8 @@ export async function publishOutput(
 
 /**
  * Records a failed attempt (fenced): back to `queued` while attempts remain,
- * else `failed` with the media failed unless it is already playable.
+ * else `failed` with the media failed unless it is already playable. Open
+ * qualities go back to `pending` for the retry, or are marked failed.
  * Returns the outcome, or null when the lease was already lost.
  */
 export async function failJob(
@@ -377,6 +395,10 @@ export async function failJob(
       })
       .where("id", "=", fence.id)
       .execute();
+    // The next attempt encodes the open qualities again; only a job that
+    // failed for good marks them failed.
+    if (outcome === "queued") await resetOpenRenditions(trx, fence.id);
+    else await failOpenRenditions(trx, fence.id, input.code);
     // Audio media never changes status: its lesson plays the original.
     if (outcome === "failed" && job.kind === "video") {
       const media = await trx
@@ -397,8 +419,30 @@ export async function failJob(
   });
 }
 
+/**
+ * Qualities an attempt left encoding go back to `pending` when its job
+ * returns to the queue, as the API's lease sweeper does: nothing is
+ * encoding them until a worker claims the job again.
+ */
+async function resetOpenRenditions(db: Db, jobId: string): Promise<void> {
+  await db
+    .updateTable("video_renditions")
+    .set({ status: "pending", error_code: null, updated_at: new Date() })
+    .where("job_id", "=", jobId)
+    .where("status", "=", "processing")
+    .execute();
+}
+
 /** Gives a job back on shutdown; the attempt does not count. */
 export async function releaseJob(db: Db, fence: JobFence): Promise<boolean> {
+  return await db.transaction().execute(async (trx) => {
+    const released = await releaseJobRow(trx, fence);
+    if (released) await resetOpenRenditions(trx, fence.id);
+    return released;
+  });
+}
+
+async function releaseJobRow(db: Db, fence: JobFence): Promise<boolean> {
   const result = await db
     .updateTable("video_jobs")
     .set({

@@ -103,3 +103,28 @@ export function parseEncoders(
   }
   return [...found].sort();
 }
+
+/**
+ * Scratch folders (one per worker id) left by workers that died without
+ * cleaning up (SIGKILL, OOM, power loss): not this worker's, not a worker
+ * seen recently, and untouched for `minAgeMs`. Workers on one machine may
+ * share the scratch root, so a live worker's folder is never chosen.
+ */
+export function abandonedScratchDirs(
+  entries: readonly { name: string; modifiedMs: number }[],
+  input: {
+    selfId: string;
+    liveIds: ReadonlySet<string>;
+    nowMs: number;
+    minAgeMs: number;
+  },
+): string[] {
+  return entries
+    .filter(
+      (entry) =>
+        entry.name !== input.selfId &&
+        !input.liveIds.has(entry.name) &&
+        input.nowMs - entry.modifiedMs >= input.minAgeMs,
+    )
+    .map((entry) => entry.name);
+}

@@ -48,10 +48,13 @@ import {
   validateAudioSource,
   validateVideoSource,
 } from "./plan.ts";
-import { createProgressParser, overallPercent } from "./progress.ts";
+import {
+  afterRunPercent,
+  createProgressParser,
+  overallPercent,
+} from "./progress.ts";
 import {
   failJob,
-  failOpenRenditions,
   publishOutput,
   releaseJob,
   setRenditionStatus,
@@ -140,8 +143,6 @@ export async function runVideoJob(
     const { code, message } = classifyError(error);
     logger.error("Job failed", { code, error: message });
     try {
-      if (job.kind === "video")
-        await failOpenRenditions(context.db, job.id, code);
       const outcome = await failJob(context.db, fence, { code, message });
       if (outcome === null) return "lease_lost";
       logger.info(
@@ -412,10 +413,14 @@ async function runVideo(
       toJobFraction: (fraction) => before + fraction * weight,
     });
     doneWeight += weight;
+    const final = index === runs.length - 1;
 
     // Upload the renditions, then the (merged) master last.
     progress.stage = "uploading";
-    progress.percent = Math.max(progress.percent, overallPercent("uploading"));
+    progress.percent = Math.max(
+      progress.percent,
+      afterRunPercent("uploading", doneWeight, final),
+    );
     await updateJob(context.db, fence, {
       stage: "uploading",
       progressPercent: progress.percent,
@@ -435,7 +440,10 @@ async function runVideo(
     await uploadMaster(context, prefix, input.workDir, master);
 
     progress.stage = "verifying";
-    progress.percent = Math.max(progress.percent, overallPercent("verifying"));
+    progress.percent = Math.max(
+      progress.percent,
+      afterRunPercent("verifying", doneWeight, final),
+    );
     await updateJob(context.db, fence, {
       stage: "verifying",
       progressPercent: progress.percent,
@@ -456,7 +464,6 @@ async function runVideo(
       });
     }
 
-    const final = index === runs.length - 1;
     await setRenditionStatus(context.db, job.id, qualities, "ready", {
       playlistPaths: Object.fromEntries(
         qualities.map((quality) => [

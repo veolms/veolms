@@ -17,11 +17,16 @@ import {
 import type { WorkerConfig } from "./config.ts";
 import type { JobContext } from "./context.ts";
 import type { Logger } from "./logger.ts";
-import { parseEncoders, parseFfmpegVersion } from "./plan.ts";
+import {
+  abandonedScratchDirs,
+  parseEncoders,
+  parseFfmpegVersion,
+} from "./plan.ts";
 import {
   claimImageJob,
   claimVideoJob,
   deleteWorker,
+  listLiveWorkerIds,
   upsertWorker,
   type WorkerRow,
 } from "./repository.ts";
@@ -33,6 +38,11 @@ export const MEDIA_JOBS_CHANNEL = "veolms_media_jobs";
 const HEARTBEAT_MS = 10_000;
 /** Below this much free scratch space no new video job is taken. */
 const MIN_FREE_BYTES = 1024 ** 3;
+/**
+ * A scratch folder of a worker with no heartbeat for this long (and not
+ * modified for as long) belonged to a worker that died without cleaning up.
+ */
+const ABANDONED_SCRATCH_MS = 10 * 60 * 1000;
 
 function readPackageVersion(): string {
   try {
@@ -148,6 +158,7 @@ export async function startMediaWorker(
   let refillRequested = false;
 
   await upsertWorker(db, worker, 0);
+  await removeAbandonedScratch(db, path.dirname(scratchRoot), id, logger);
   logger.info("Media worker started", {
     name: config.name,
     ffmpeg: ffmpegPath,
@@ -328,4 +339,43 @@ export async function startMediaWorker(
   }
 
   return { id, stop };
+}
+
+/**
+ * Deletes the scratch folders of workers that died without cleaning up
+ * (a killed worker leaves its source copy and partial output behind; a
+ * restarted one gets a new id, so nothing else ever removes them).
+ */
+async function removeAbandonedScratch(
+  db: Parameters<typeof listLiveWorkerIds>[0],
+  root: string,
+  selfId: string,
+  logger: Logger,
+): Promise<void> {
+  try {
+    const liveIds = await listLiveWorkerIds(db, ABANDONED_SCRATCH_MS / 1000);
+    const dirents = await fsp.readdir(root, { withFileTypes: true });
+    const entries = await Promise.all(
+      dirents
+        .filter((entry) => entry.isDirectory())
+        .map(async (entry) => ({
+          name: entry.name,
+          modifiedMs: (await fsp.stat(path.join(root, entry.name))).mtimeMs,
+        })),
+    );
+    const abandoned = abandonedScratchDirs(entries, {
+      selfId,
+      liveIds,
+      nowMs: Date.now(),
+      minAgeMs: ABANDONED_SCRATCH_MS,
+    });
+    for (const name of abandoned) {
+      await fsp.rm(path.join(root, name), { recursive: true, force: true });
+    }
+    if (abandoned.length > 0) {
+      logger.info("Removed scratch folders of stopped workers", { abandoned });
+    }
+  } catch (error) {
+    logger.warn("Could not clean up old scratch folders", { err: error });
+  }
 }

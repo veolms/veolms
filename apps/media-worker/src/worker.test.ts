@@ -24,6 +24,7 @@ import {
   videoPosterKey,
 } from "./keys.ts";
 import {
+  abandonedScratchDirs,
   effectiveHwaccel,
   encodeRuns,
   parseEncoders,
@@ -31,7 +32,11 @@ import {
   runWeights,
   validateVideoSource,
 } from "./plan.ts";
-import { createProgressParser, overallPercent } from "./progress.ts";
+import {
+  afterRunPercent,
+  createProgressParser,
+  overallPercent,
+} from "./progress.ts";
 
 const DB = "postgres://user:pass@localhost:5432/veolms";
 
@@ -147,6 +152,15 @@ describe("FFmpeg progress", () => {
     assert.equal(overallPercent("encoding", 0.5), 47);
     assert.equal(overallPercent("uploading"), 92);
     assert.equal(overallPercent("completed"), 100);
+  });
+
+  it("keeps an earlier first_ready run at its share of encoding", () => {
+    // The lowest quality (a fifth of the work) is published first: the
+    // job must not read 98% while the other qualities still encode.
+    assert.equal(afterRunPercent("uploading", 0.2, false), 22);
+    assert.equal(afterRunPercent("verifying", 0.2, false), 22);
+    assert.equal(afterRunPercent("uploading", 1, true), 92);
+    assert.equal(afterRunPercent("verifying", 1, true), 98);
   });
 });
 
@@ -334,5 +348,27 @@ describe("job planning", () => {
       ["libx264", "libx265", "aac", "h264_nvenc"],
     );
     assert.deepEqual(encoders, ["aac", "libx264", "libx265"]);
+  });
+});
+
+describe("abandoned scratch folders", () => {
+  it("removes only old folders of workers no longer seen", () => {
+    const now = 1_000_000_000;
+    const old = now - 11 * 60 * 1000;
+    const dirs = abandonedScratchDirs(
+      [
+        { name: "me-1", modifiedMs: old },
+        { name: "live-2", modifiedMs: old },
+        { name: "dead-3", modifiedMs: old },
+        { name: "dead-4", modifiedMs: now - 60 * 1000 },
+      ],
+      {
+        selfId: "me-1",
+        liveIds: new Set(["live-2"]),
+        nowMs: now,
+        minAgeMs: 10 * 60 * 1000,
+      },
+    );
+    assert.deepEqual(dirs, ["dead-3"]);
   });
 });
