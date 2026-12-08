@@ -147,16 +147,21 @@ export async function listQuizSummaries(
   let query = database
     // Every quiz a published note links: a quiz block anywhere in the copy
     // learners read (inside toggles, ideas and their folds too). Read once
-    // for the whole list, not once per quiz.
+    // for the whole list, not once per quiz. A deleted lesson's or course's
+    // notes stay in the table but no learner reaches them, so they don't count.
     .with("note_quizzes", (db) =>
       db
-        .selectFrom("course_lesson_notes")
+        .selectFrom("course_lesson_notes as n")
+        .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
+        .innerJoin("courses as c", "c.id", "l.course_id")
         .select(
-          sql<string>`jsonb_path_query(published_doc, 'lax $.** ? (@.type == "quiz").quizId') #>> '{}'`.as(
+          sql<string>`jsonb_path_query(n.published_doc, 'lax $.** ? (@.type == "quiz").quizId') #>> '{}'`.as(
             "quiz_id",
           ),
         )
-        .where("published_doc", "is not", null)
+        .where("n.published_doc", "is not", null)
+        .where("l.deleted_at", "is", null)
+        .where("c.deleted_at", "is", null)
         .distinct(),
     )
     .selectFrom("quizzes as q")
