@@ -62,25 +62,26 @@ export function NoteCalloutBlock({ block }: { block: NoteCalloutBlockData }) {
       <div
         data-note-mistake={kind === "mistake" ? "" : undefined}
         // The line to remember sits close under the lines it sums up.
-        className={kind === "key" ? "font-bold [p+&]:-mt-3" : "text-(--muted)"}
+        className={`flex ${kind === "key" ? "font-bold [p+&]:-mt-3" : "text-(--muted)"}`}
       >
-        {block.content.length ? (
-          <p className="break-words whitespace-pre-wrap">
-            <span aria-hidden="true" className="mr-2 font-normal">
-              {typeof block.icon === "string" ? block.icon : null}
-            </span>
-            {kind === "mistake" ? (
-              <span className="sr-only">Mistake: </span>
-            ) : null}
-            <NoteInlineContent content={block.content} />
-          </p>
-        ) : null}
-        {block.children.length ? (
-          <NoteBlockList
-            blocks={block.children}
-            className={block.content.length ? "mt-1.5" : ""}
-          />
-        ) : null}
+        {/* The mark stays when the text is held in children. */}
+        <span aria-hidden="true" className="mr-2 shrink-0 font-normal">
+          {typeof block.icon === "string" ? block.icon : null}
+        </span>
+        {kind === "mistake" ? <span className="sr-only">Mistake: </span> : null}
+        <div className="min-w-0 flex-1">
+          {block.content.length ? (
+            <p className="break-words whitespace-pre-wrap">
+              <NoteInlineContent content={block.content} />
+            </p>
+          ) : null}
+          {block.children.length ? (
+            <NoteBlockList
+              blocks={block.children}
+              className={block.content.length ? "mt-1.5" : ""}
+            />
+          ) : null}
+        </div>
       </div>
     );
   }
