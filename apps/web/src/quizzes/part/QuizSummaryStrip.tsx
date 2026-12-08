@@ -77,8 +77,11 @@ export function QuizSummaryStrip({
   return (
     <section
       aria-label="Quiz summary"
-      className={`grid grid-cols-2 gap-2.5 sm:grid-cols-3 ${
-        required === undefined ? "xl:grid-cols-4" : "xl:grid-cols-5"
+      className={`grid grid-cols-2 gap-2.5 ${
+        // Four cards: two rows of two, then one row, never a lone card.
+        required === undefined
+          ? "sm:grid-cols-2 md:grid-cols-4"
+          : "sm:grid-cols-3 xl:grid-cols-5"
       }`}
     >
       <SummaryCard
