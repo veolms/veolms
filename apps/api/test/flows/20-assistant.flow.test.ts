@@ -410,6 +410,149 @@ await test("streamed replies: the card keeps the whole text, its message the end
   );
 });
 
+await test("replies in blocks: live changes counted, options reach the agent, renaming", async () => {
+  // Each person picks a model and effort; defaults are Opus, medium.
+  const before = await admin.get<{
+    options: { model: string; effort: string };
+    models: string[];
+    canEditProfile: boolean;
+  }>("/v1/assistant");
+  assert.deepEqual(before.body.data!.options, {
+    model: "opus",
+    effort: "medium",
+  });
+  assert.deepEqual(before.body.data!.models, ["opus", "sonnet", "haiku"]);
+  assert.equal(before.body.data!.canEditProfile, true);
+  assert.equal(
+    (await admin.patch("/v1/assistant/options", { model: "gpt" })).status,
+    400,
+  );
+  const chosen = await admin.patch<{
+    options: { model: string; effort: string };
+  }>("/v1/assistant/options", { model: "sonnet", effort: "high" });
+  assert.equal(chosen.status, 200, JSON.stringify(chosen.body));
+  assert.deepEqual(chosen.body.data!.options, {
+    model: "sonnet",
+    effort: "high",
+  });
+
+  const request = await send(admin, adminRoom, "why is the list slow?");
+  const requestSeq = request.body.data!.message.seq;
+  const item = (await inbox()).find(
+    (i) => i.kind === "message" && i.seq === requestSeq,
+  ) as (InboxItem & { options?: unknown }) | undefined;
+  assert.deepEqual(item?.options, { model: "sonnet", effort: "high" });
+  await agentPost("/v1/assistant/agent/inbox/ack", {
+    messages: [{ roomId: adminRoom, seq: requestSeq }],
+  });
+
+  const cardId = crypto.randomUUID();
+  const created = await agentPost<{ card: { messageSeq: number } }>(
+    "/v1/assistant/agent/cards",
+    {
+      id: cardId,
+      roomId: adminRoom,
+      requestSeq,
+      kind: "ask",
+      title: "Why is the list slow?",
+    },
+  );
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const messageSeq = created.body.data!.card.messageSeq;
+
+  type Brief = { card: { version: number; state: string } };
+  const started = await agentPatch<Brief>(
+    `/v1/assistant/agent/cards/${cardId}`,
+    {
+      state: "running",
+      model: "claude-sonnet-5-5",
+      effort: "high",
+      ops: [
+        { op: "append", id: "t1", text: "Looking " },
+        {
+          op: "put",
+          block: {
+            id: "plan",
+            type: "plan",
+            items: [
+              { text: "Read the list code", state: "active" },
+              { text: "Measure", state: "pending" },
+            ],
+          },
+        },
+      ],
+    },
+  );
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const v1 = started.body.data!.card.version;
+  const more = await agentPatch<Brief>(`/v1/assistant/agent/cards/${cardId}`, {
+    ops: [{ op: "append", id: "t1", text: "at it." }],
+  });
+  assert.equal(more.body.data!.card.version, v1 + 1, "every change counts");
+
+  const one = await admin.get<{
+    card: {
+      blocks: Array<{ id: string; type: string; text?: string }>;
+      version: number;
+      model: string | null;
+      effort: string | null;
+      startedAt: string | null;
+    };
+  }>(`/v1/assistant/cards/${cardId}`);
+  assert.equal(one.status, 200, JSON.stringify(one.body));
+  const card = one.body.data!.card;
+  assert.equal(card.version, v1 + 1);
+  assert.equal(card.model, "claude-sonnet-5-5");
+  assert.equal(card.effort, "high");
+  assert.ok(card.startedAt, "started");
+  assert.deepEqual(
+    card.blocks.map((b) => [b.id, b.type]),
+    [
+      ["t1", "text"],
+      ["plan", "plan"],
+    ],
+  );
+  assert.equal(card.blocks[0]!.text, "Looking at it.");
+  assert.equal(
+    (await instructor.get(`/v1/assistant/cards/${cardId}`)).status,
+    404,
+    "only the person's own cards",
+  );
+
+  const done = await agentPatch(`/v1/assistant/agent/cards/${cardId}`, {
+    state: "done",
+    ops: [{ op: "append", id: "t1", text: " It loads every row at once." }],
+  });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const messages = await admin.get<{
+    messages: Array<{ seq: number; body: string }>;
+  }>(`/v1/chat/rooms/${adminRoom}/messages`);
+  assert.equal(
+    messages.body.data!.messages.find((m) => m.seq === messageSeq)!.body,
+    "Looking at it. It loads every row at once.",
+    "the chat message has the reply's words",
+  );
+  const late = await agentPatch(`/v1/assistant/agent/cards/${cardId}`, {
+    ops: [{ op: "append", id: "t1", text: "more" }],
+  });
+  assert.equal(late.status, 409, "a finished reply never changes");
+
+  // Admins may rename Claude; instructors may not.
+  assert.equal(
+    (await instructor.patch("/v1/assistant/profile", { name: "Robo" })).status,
+    403,
+  );
+  const renamed = await admin.patch<{ name: string }>("/v1/assistant/profile", {
+    name: "Veo Claude",
+  });
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+  const info = await admin.get<{ assistant: { name: string } }>(
+    "/v1/assistant",
+  );
+  assert.equal(info.body.data!.assistant.name, "Veo Claude");
+  await admin.patch("/v1/assistant/profile", { name: "Claude" });
+});
+
 await test("the agent writes and attaches files as the assistant", async () => {
   const clientId = crypto.randomUUID();
   const reply = await agentPost<{ seq: number; duplicate: boolean }>(

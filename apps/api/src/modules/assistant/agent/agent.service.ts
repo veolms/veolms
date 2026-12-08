@@ -2,13 +2,17 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   ASSISTANT_LIMITS,
+  type AssistantCardEvent,
   type AssistantCardResponse,
   type AssistantCreateCardRequest,
+  type AssistantReplyOp,
+  type AssistantUpdateCardResponse,
   type AssistantHeartbeatRequest,
   type AssistantInboxAckRequest,
   type AssistantInboxMessage,
   type AssistantInboxResponse,
   type AssistantInboxStop,
+  type AssistantOptions,
   type AssistantSendRequest,
   type AssistantSendResponse,
   type AssistantUpdateCardRequest,
@@ -17,7 +21,9 @@ import {
 import { CLAUDE_ASSISTANT_USER_ID } from "@veolms/database";
 
 import { listPlatformRoleNames } from "../../authorization/index.ts";
+import { applyReplyOps } from "../shared/assistant.blocks.ts";
 import { AssistantErrors } from "../shared/assistant.errors.ts";
+import { optionsOf } from "../shared/assistant.options.ts";
 import {
   isFinishedState,
   presentCard,
@@ -29,6 +35,53 @@ import { isValidAck, planInboxPage } from "./agent.inbox.ts";
 
 /** How often a waiting inbox call looks again. */
 const POLL_INTERVAL_MS = 1500;
+
+/** How often a card's chat message follows the reply while it streams. */
+const MESSAGE_REDRAW_MS = 3000;
+
+/**
+ * The live change open chats apply (`assistant.card`). Changes the app
+ * cannot apply from blocks alone (title, steps, whole text) send none: the
+ * app loads the card.
+ */
+export function cardEvent(
+  before: AssistantCardRow,
+  after: AssistantCardRow,
+  ops: readonly AssistantReplyOp[],
+  patch: AssistantUpdateCardRequest,
+): AssistantCardEvent {
+  const base = {
+    roomId: after.room_id,
+    cardId: after.id,
+    version: after.version,
+  };
+  if (
+    patch.title !== undefined ||
+    patch.steps !== undefined ||
+    patch.text !== undefined
+  ) {
+    return { ...base, change: null };
+  }
+  const iso = (value: Date | null) => (value ? value.toISOString() : null);
+  const card = presentCard(after);
+  return {
+    ...base,
+    change: {
+      ops: [...ops],
+      ...(after.state !== before.state ? { state: after.state } : {}),
+      ...(patch.links !== undefined ? { links: card.links } : {}),
+      ...(after.model !== before.model ? { model: after.model } : {}),
+      ...(after.effort !== before.effort ? { effort: card.effort } : {}),
+      ...(iso(after.started_at) !== iso(before.started_at)
+        ? { startedAt: iso(after.started_at) }
+        : {}),
+      ...(iso(after.finished_at) !== iso(before.finished_at)
+        ? { finishedAt: iso(after.finished_at) }
+        : {}),
+      updatedAt: after.updated_at.toISOString(),
+    },
+  };
+}
 
 /** The first steps every new card shows. */
 const DEFAULT_STEPS = [{ label: "Queued", state: "done" as const }];
@@ -66,6 +119,7 @@ export function createAgentService(runtime: AssistantRuntime) {
   function toInboxMessage(
     message: ChatMessage,
     platformRoles: string[],
+    options: AssistantOptions,
   ): AssistantInboxMessage {
     return {
       kind: "message",
@@ -91,6 +145,7 @@ export function createAgentService(runtime: AssistantRuntime) {
         durationMs: attachment.durationMs,
       })),
       sentAt: message.createdAt,
+      options,
     };
   }
 
@@ -138,7 +193,7 @@ export function createAgentService(runtime: AssistantRuntime) {
           roles = await listPlatformRoleNames(database, senderId);
           rolesByUser.set(senderId, roles);
         }
-        items.push(toInboxMessage(message, roles));
+        items.push(toInboxMessage(message, roles, optionsOf(conversation)));
       }
     }
 
@@ -153,6 +208,57 @@ export function createAgentService(runtime: AssistantRuntime) {
       items.push(item);
     }
     return items;
+  }
+
+  /** When each card's chat message was last redrawn (this process). */
+  const lastEdits = new Map<string, number>();
+  const pendingEdits = new Map<string, NodeJS.Timeout>();
+
+  async function redrawMessage(cardId: string) {
+    const card = await repository.findCard(database, cardId);
+    if (!card || card.message_seq === null) return;
+    lastEdits.set(cardId, Date.now());
+    await chat.edit(
+      assistantId,
+      card.room_id,
+      Number(card.message_seq),
+      renderCardMessage(card),
+    );
+  }
+
+  /**
+   * The chat message (push, search, the chat list) follows the reply at
+   * most every few seconds; the open chat gets every change live through
+   * `assistant.card`. A skipped redraw happens when the wait is over.
+   */
+  async function redrawSoon(cardId: string, now: boolean) {
+    const timer = pendingEdits.get(cardId);
+    const since = Date.now() - (lastEdits.get(cardId) ?? 0);
+    if (now || since >= MESSAGE_REDRAW_MS) {
+      if (timer) clearTimeout(timer);
+      pendingEdits.delete(cardId);
+      await redrawMessage(cardId);
+      return;
+    }
+    if (timer) return;
+    pendingEdits.set(
+      cardId,
+      setTimeout(() => {
+        pendingEdits.delete(cardId);
+        redrawMessage(cardId).catch(() => undefined);
+      }, MESSAGE_REDRAW_MS - since).unref(),
+    );
+  }
+
+  function forgetCard(cardId: string) {
+    const timer = pendingEdits.get(cardId);
+    if (timer) clearTimeout(timer);
+    pendingEdits.delete(cardId);
+    lastEdits.delete(cardId);
+    if (lastEdits.size > 500) {
+      const old = Date.now() - 10 * 60_000;
+      for (const [id, at] of lastEdits) if (at < old) lastEdits.delete(id);
+    }
   }
 
   async function sendCardMessage(card: AssistantCardRow) {
@@ -255,44 +361,89 @@ export function createAgentService(runtime: AssistantRuntime) {
       return { card: presentCard(card) };
     },
 
-    /** Changes a card and redraws its message. Finished cards stay finished. */
+    /**
+     * Changes a card: its blocks (one locked change at a time, counted by
+     * `version`), state, links. Open chats get the change live; the chat
+     * message follows. Finished cards stay finished.
+     */
     async updateCard(
       cardId: string,
       patch: AssistantUpdateCardRequest,
-    ): Promise<AssistantCardResponse> {
-      const card = await repository.findCard(database, cardId);
-      if (!card) throw AssistantErrors.cardNotFound();
-      await assertConversation(card.room_id);
-      if (isFinishedState(card.state)) {
-        const changes =
-          (patch.state !== undefined && patch.state !== card.state) ||
-          patch.steps !== undefined ||
-          patch.links !== undefined ||
-          patch.text !== undefined ||
-          patch.title !== undefined;
-        if (changes) throw AssistantErrors.cardFinished();
-        return { card: presentCard(card) };
+    ): Promise<AssistantUpdateCardResponse> {
+      const ops = patch.ops ?? [];
+      const result = await database.transaction().execute(async (trx) => {
+        const card = await repository.lockCard(trx, cardId);
+        if (!card) throw AssistantErrors.cardNotFound();
+        await assertConversation(card.room_id);
+        if (isFinishedState(card.state)) {
+          const changes =
+            (patch.state !== undefined && patch.state !== card.state) ||
+            patch.steps !== undefined ||
+            patch.links !== undefined ||
+            patch.text !== undefined ||
+            patch.title !== undefined ||
+            ops.length > 0;
+          if (changes) throw AssistantErrors.cardFinished();
+          return { before: card, after: card, changed: false };
+        }
+        const blocks =
+          ops.length > 0
+            ? applyReplyOps(presentCard(card).blocks, ops)
+            : undefined;
+        const after =
+          (await repository.updateCard(trx, cardId, {
+            ...(patch.title !== undefined ? { title: patch.title } : {}),
+            ...(patch.state !== undefined ? { state: patch.state } : {}),
+            ...(patch.steps !== undefined ? { steps: patch.steps } : {}),
+            ...(patch.links !== undefined ? { links: patch.links } : {}),
+            ...(patch.text !== undefined ? { text: patch.text } : {}),
+            ...(blocks !== undefined ? { blocks } : {}),
+            ...(patch.model !== undefined ? { model: patch.model } : {}),
+            ...(patch.effort !== undefined ? { effort: patch.effort } : {}),
+            started:
+              patch.state === "running" || (ops.length > 0 && !card.started_at),
+            finished: patch.state !== undefined && isFinishedState(patch.state),
+            bumpVersion: true,
+          })) ?? card;
+        return { before: card, after, changed: true };
+      });
+
+      let { after } = result;
+      const { before } = result;
+      if (result.changed) {
+        await chat.publishCardChange({
+          roomId: after.room_id,
+          cardId: after.id,
+          version: after.version,
+          json: JSON.stringify(cardEvent(before, after, ops, patch)),
+        });
+        const finished = isFinishedState(after.state);
+        if (after.message_seq === null) {
+          after = await sendCardMessage(after);
+          lastEdits.set(after.id, Date.now());
+        } else {
+          // State, links, title and steps show at once; words may wait.
+          const now =
+            after.state !== before.state ||
+            patch.links !== undefined ||
+            patch.title !== undefined ||
+            patch.steps !== undefined ||
+            patch.text !== undefined ||
+            finished;
+          await redrawSoon(after.id, now);
+        }
+        if (finished) forgetCard(after.id);
       }
-      let updated =
-        (await repository.updateCard(database, cardId, {
-          ...(patch.title !== undefined ? { title: patch.title } : {}),
-          ...(patch.state !== undefined ? { state: patch.state } : {}),
-          ...(patch.steps !== undefined ? { steps: patch.steps } : {}),
-          ...(patch.links !== undefined ? { links: patch.links } : {}),
-          ...(patch.text !== undefined ? { text: patch.text } : {}),
-          finished: patch.state !== undefined && isFinishedState(patch.state),
-        })) ?? card;
-      if (updated.message_seq === null) {
-        updated = await sendCardMessage(updated);
-      } else {
-        await chat.edit(
-          assistantId,
-          updated.room_id,
-          Number(updated.message_seq),
-          renderCardMessage(updated),
-        );
-      }
-      return { card: presentCard(updated) };
+      return {
+        card: {
+          id: after.id,
+          messageSeq:
+            after.message_seq === null ? null : Number(after.message_seq),
+          state: after.state,
+          version: after.version,
+          stopRequested: after.stop_requested_at !== null,
+        },
+      };
     },
 
     async send(
