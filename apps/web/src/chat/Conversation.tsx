@@ -394,6 +394,14 @@ export function Conversation({
     return null;
   }
 
+  const copyCode = useCallback(
+    (code: string) => {
+      void copyTextToClipboard(code).then((copied) =>
+        onToast(copied ? "Code copied" : "Couldn't copy the code"),
+      );
+    },
+    [onToast],
+  );
   const ctx: BubbleContext = {
     viewerId,
     isGroup: room.kind !== "direct",
@@ -418,6 +426,7 @@ export function Conversation({
     ...(isAssistantRoom
       ? { assistantCards: assistantCards.bySeq, onAssistantError: onToast }
       : {}),
+    ...(room.notices ? { onCopyCode: copyCode } : {}),
   };
 
   const fail = (error: unknown) => onToast(getApiError(error).message);

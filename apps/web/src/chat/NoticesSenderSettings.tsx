@@ -15,7 +15,7 @@ const MAX_LOGO_BYTES = 20 * 1024 * 1024;
 
 /**
  * The name and picture of the chat that sends account notices (a TA
- * account's sign-in codes), the academy's name and logo to start with.
+ * account's sign-in codes), the academy's name and the app icon to start with.
  */
 export function NoticesSenderSettings({
   onToast,
@@ -126,19 +126,19 @@ export function NoticesSenderSettings({
         className="hidden"
         onChange={pickFile}
       />
-      {sender.data?.academyLogoUrl ? (
+      {sender.data?.appIconUrl ? (
         <SettingsRow
-          title="Use the academy logo"
-          note="The logo from your academy's settings"
+          title="Use the app icon"
+          note="The square icon learners see on their home screen"
           icon={<ArrowCounterClockwise size={22} />}
           onClick={
             busy
               ? undefined
               : () =>
                   update.mutate(
-                    { useAcademyLogo: true },
+                    { useAppIcon: true },
                     {
-                      onSuccess: () => onToast("Academy logo in use."),
+                      onSuccess: () => onToast("App icon in use."),
                       onError: (error) =>
                         onToast(error.message || "Couldn’t save that."),
                     },

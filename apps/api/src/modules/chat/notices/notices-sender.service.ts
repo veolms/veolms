@@ -27,8 +27,9 @@ interface AvatarUploads {
 }
 
 /**
- * The name and picture the notices chat shows ("ProCodrr" and its logo by
- * default): an admin may change them (Chat settings). They are the notices
+ * The name and picture the notices chat shows ("ProCodrr" and the app's
+ * square "P" icon by default; the academy logo is a wide wordmark that a
+ * round chat picture crops): an admin may change them (Chat settings). They are the notices
  * sender's own user row, so every chat, push and message shows them.
  */
 export function createNoticesSenderService({
@@ -36,11 +37,14 @@ export function createNoticesSenderService({
   notices,
   avatars,
   getAcademyBrand,
+  appIconUrl,
 }: {
   database: DatabaseExecutor;
   notices: ChatNotices;
   avatars: AvatarUploads;
   getAcademyBrand: () => Promise<AcademyBrandResponse>;
+  /** The app's square icon, an absolute address. */
+  appIconUrl: string;
 }) {
   async function read(): Promise<NoticesSender> {
     const [row, brand] = await Promise.all([
@@ -58,7 +62,7 @@ export function createNoticesSenderService({
       name: row.display_name,
       avatarUrl: row.avatar_data_url,
       academyName: brand.name,
-      academyLogoUrl: brand.logoUrl ?? null,
+      appIconUrl,
     };
   }
 
@@ -73,11 +77,26 @@ export function createNoticesSenderService({
   return {
     read,
 
+    /**
+     * Gives the chat the app icon when it has no picture, or still has the
+     * academy logo it started with (before the app icon was the default).
+     * A picture an admin uploaded stays.
+     */
+    async useAppIconByDefault(): Promise<void> {
+      const [row, brand] = await Promise.all([
+        repository.findSenderProfile(database),
+        getAcademyBrand(),
+      ]);
+      if (!row) return;
+      const current = row.avatar_data_url;
+      if (current && current !== brand.logoUrl) return;
+      await setProfile({ avatar_data_url: appIconUrl });
+    },
+
     async update(input: UpdateNoticesSenderRequest): Promise<NoticesSender> {
-      const brand = input.useAcademyLogo ? await getAcademyBrand() : null;
       await setProfile({
         ...(input.name ? { display_name: input.name } : {}),
-        ...(brand ? { avatar_data_url: brand.logoUrl ?? null } : {}),
+        ...(input.useAppIcon ? { avatar_data_url: appIconUrl } : {}),
       });
       return await read();
     },
