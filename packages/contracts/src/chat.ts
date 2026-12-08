@@ -334,6 +334,11 @@ export const chatRoomSummarySchema = z.object({
   title: z.string(),
   courseId: z.uuid().nullable(),
   /**
+   * The academy's notices chat (sign-in codes for TA accounts and other
+   * account notices): read-only, and it cannot be blocked or deleted.
+   */
+  notices: z.boolean().optional(),
+  /**
    * Groups: where their picture is read (an API path, like attachments):
    * the icon an admin set, else the course's picture; null for none.
    * Private chats use the person's picture.
@@ -420,6 +425,8 @@ export const chatRoomSummarySchema = z.object({
         "not_joined",
         /** A learner's chat with staff: the staff member writes first. */
         "staff_first",
+        /** The academy's notices chat: it writes, nobody replies. */
+        "notices",
       ])
       .nullable(),
     canModerate: z.boolean(),

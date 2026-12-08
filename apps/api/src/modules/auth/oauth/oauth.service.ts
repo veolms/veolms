@@ -27,6 +27,10 @@ import type { AuthService } from "../authentication/authentication.service.ts";
 import type { SessionService } from "../session/session.service.ts";
 import { type SessionLocation } from "../shared/request-location.ts";
 import type { Executor } from "../shared/repository.types.ts";
+import {
+  createTaSignInService,
+  taUsesChatCode,
+} from "../../ta-accounts/index.ts";
 
 const ALLOW_MOCK_OAUTH =
   config.NODE_ENV === "development" &&
@@ -98,6 +102,22 @@ export function createOauthService({
     githubClientId: config.GITHUB_CLIENT_ID,
     githubClientSecret: config.GITHUB_CLIENT_SECRET,
   };
+  const taSignIn = createTaSignInService(database);
+
+  /**
+   * A TA account signs in only with a code sent to its main account's
+   * chats. Google would otherwise link itself to the account by its email
+   * (procodrr.com may be a Google domain) and skip that.
+   */
+  async function assertNotTaAccount(
+    user: SessionUser | undefined,
+    provider: string,
+    request: { ip: string; userAgent: string | null },
+  ): Promise<void> {
+    if (!user || !(await taSignIn.isTaAccount(user.id))) return;
+    await taSignIn.refusedProvider(user.id, provider, request);
+    throw taUsesChatCode();
+  }
 
   function getPublicConfig() {
     return {
@@ -259,6 +279,7 @@ export function createOauthService({
       );
     let shouldSyncProviderAvatar = Boolean(user);
     assertAccountActive(user);
+    await assertNotTaAccount(user, provider, request);
 
     if (!user) {
       const existingUser =
@@ -268,6 +289,7 @@ export function createOauthService({
           "email",
         ));
       assertAccountActive(existingUser);
+      await assertNotTaAccount(existingUser, provider, request);
 
       if (existingUser) {
         await authService.linkOauthAccount({
@@ -342,6 +364,7 @@ export function createOauthService({
         "email",
       ));
     assertAccountActive(user);
+    await assertNotTaAccount(user, provider, requestMeta);
 
     let statusCode: 200 | 201 = 200;
 

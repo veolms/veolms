@@ -409,7 +409,9 @@ export function ProfileSettings({
   const storeUser = useAuthStore((state) => state.user);
   const activeUser =
     userProfileFetched && !userProfileError ? userProfile : storeUser;
-  const canEdit = isAuthenticated && Boolean(activeUser);
+  // A TA account's name, picture, email and phone are the admin's to set.
+  const managedByAdmin = Boolean(activeUser?.isTaAccount);
+  const canEdit = isAuthenticated && Boolean(activeUser) && !managedByAdmin;
   const queryClient = useQueryClient();
   const lastPublicProfileUsername = useRef(activeUser?.username ?? null);
   useEffect(() => {
@@ -1305,7 +1307,11 @@ export function ProfileSettings({
                       <CheckCircle size={14} weight="fill" /> Public-ready
                     </span>
                   </div>
-                  <p>This is how others will see your profile.</p>
+                  <p>
+                    {managedByAdmin
+                      ? "Your admin manages this profile. Ask them to change it."
+                      : "This is how others will see your profile."}
+                  </p>
                 </div>
               </header>
 

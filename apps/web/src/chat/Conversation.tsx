@@ -905,7 +905,7 @@ export function Conversation({
               >
                 Clear chat
               </DropdownMenuItem>
-              {room.kind === "direct" ? (
+              {room.kind === "direct" && !room.notices ? (
                 <DropdownMenuItem
                   className="text-red-500"
                   onClick={() =>
@@ -916,7 +916,8 @@ export function Conversation({
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuGroup>
-            {room.kind === "direct" && room.peer ? (
+            {/* The notices chat (sign-in codes) can't be blocked. */}
+            {room.kind === "direct" && room.peer && !room.notices ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

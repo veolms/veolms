@@ -39,6 +39,7 @@ export * from "./ai.ts";
 export * from "./permissions.ts";
 export * from "./permission-catalogue.ts";
 export * from "./team.ts";
+export * from "./ta-accounts.ts";
 export * from "./student.ts";
 export * from "./analytics.ts";
 export * from "./dashboard.ts";

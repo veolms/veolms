@@ -4,7 +4,10 @@ import type {
   ChatSenderRole,
 } from "@veolms/contracts";
 import { chatUploadMaxBytes } from "@veolms/contracts";
-import type { DatabaseExecutor as Executor } from "@veolms/database";
+import {
+  isSystemNoticesUserId,
+  type DatabaseExecutor as Executor,
+} from "@veolms/database";
 
 import { AppError } from "../../../lib/errors.ts";
 import { ROLE_LEVEL } from "./chat.access.ts";
@@ -278,13 +281,17 @@ export function createRoomViews(
         "ban",
         "mute",
       ]);
-      const reason = cannotPostReason(row, {
-        userId,
-        canModerate,
-        restrictions,
-        blocked: peer ? blockedWith.has(peer.id) : false,
-        lastSenderId: row.lm_sender_id,
-      });
+      // The academy's notices chat is read-only for the person it is with.
+      const notices = row.kind === "direct" && isSystemNoticesUserId(peer?.id);
+      const reason = notices
+        ? "notices"
+        : cannotPostReason(row, {
+            userId,
+            canModerate,
+            restrictions,
+            blocked: peer ? blockedWith.has(peer.id) : false,
+            lastSenderId: row.lm_sender_id,
+          });
       const peerRole: ChatSenderRole = peer
         ? (await access.isManager(db, peer.id))
           ? "admin"
@@ -306,6 +313,7 @@ export function createRoomViews(
                 : "Private chat"
               : (row.title ?? "Team"),
         courseId: row.course_id,
+        ...(notices ? { notices: true } : {}),
         iconUrl: chatRoomIconUrl(row),
         customIcon: row.kind !== "direct" && Boolean(row.icon_upload_id),
         peer: peer

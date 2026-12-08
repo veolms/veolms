@@ -110,7 +110,7 @@ export function createChatAccess(repository: ChatRepository) {
       if (course.status === "published" && isOpenFreeCourse(course)) {
         return true;
       }
-      return access.hasActiveAccess(db, userId, courseId);
+      return access.hasActiveAccess(db, userId, courseId, { grantsOnly: true });
     });
   }
 
@@ -130,7 +130,7 @@ export function createChatAccess(repository: ChatRepository) {
       if (!course || course.deleted_at !== null)
         return course?.creator_id === userId;
       if (course.creator_id === userId) return true;
-      return access.hasActiveAccess(db, userId, courseId);
+      return access.hasActiveAccess(db, userId, courseId, { grantsOnly: true });
     });
   }
 
@@ -160,7 +160,7 @@ export function createChatAccess(repository: ChatRepository) {
     return accessibleCoursesCache.fetch(userId, async () => {
       if (await isPlatformModerator(db, userId)) return "all";
       const [scopes, created] = await Promise.all([
-        access.listAccessScopes(db, userId),
+        access.listAccessScopes(db, userId, { grantsOnly: true }),
         repository.listCreatedCourseIds(db, userId),
       ]);
       return [...new Set([...scopes.keys(), ...created])];
