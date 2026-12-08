@@ -82,8 +82,6 @@ interface MemoizedLessonCardProps {
     setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
     isEditorOpen: boolean;
     setEditorOpen: React.Dispatch<React.SetStateAction<boolean>>;
-    isQuizOpen: boolean;
-    setQuizOpen: React.Dispatch<React.SetStateAction<boolean>>;
     lessonEditorRef: React.RefObject<LessonStudioEditorHandle | null>;
     isLessonEditorMounted: boolean;
     onLessonEditorOpen: (lessonId: string) => void;
@@ -100,7 +98,6 @@ export const MemoizedLessonCard = memo(
   }: MemoizedLessonCardProps) {
     const [isExpanded, setExpanded] = useState(lesson.isExpanded);
     const [isEditorOpen, setEditorOpen] = useState(Boolean(lesson.isExpanded));
-    const [isQuizOpen, setQuizOpen] = useState(false);
     const lessonEditorRef = useRef<LessonStudioEditorHandle>(null);
     const wasUrlFocusedRef = useRef(isUrlFocused);
 
@@ -119,7 +116,6 @@ export const MemoizedLessonCard = memo(
       } else if (wasUrlFocusedRef.current) {
         setExpanded(false);
         setEditorOpen(false);
-        setQuizOpen(false);
       }
       wasUrlFocusedRef.current = isUrlFocused;
     }, [isUrlFocused, lesson.id, onLessonEditorOpen]);
@@ -129,8 +125,6 @@ export const MemoizedLessonCard = memo(
       setExpanded,
       isEditorOpen,
       setEditorOpen,
-      isQuizOpen,
-      setQuizOpen,
       lessonEditorRef,
       isLessonEditorMounted,
       onLessonEditorOpen,

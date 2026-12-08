@@ -74,8 +74,6 @@ export interface NoteBuilderPanelProps {
   target: NoteBuilderTarget | null;
   /** Done, Escape, or the quiz or lab was deleted. */
   onDone: () => void;
-  /** "page": over the right of the Edit lesson page; "card": a large dialog. */
-  layout: "page" | "card";
   courseId: string;
   /** May edit the lab (coding.manage); otherwise it opens read only. */
   canManageLabs: boolean;
@@ -90,7 +88,8 @@ export interface NoteBuilderPanelProps {
 }
 
 /**
- * The quiz builder or a lab's editor over the notes, so a quiz or lab made
+ * The quiz builder or a lab's editor over the right of the Edit lesson
+ * page's notes, so a quiz or lab made
  * from the note is written without leaving it. It holds the same builder as
  * the Quiz and Practice parts, with their own save and publish; Done closes
  * it and the note stays where it was.
@@ -106,7 +105,6 @@ export interface NoteBuilderPanelProps {
 export function NoteBuilderPanel({
   target,
   onDone,
-  layout,
   courseId,
   canManageLabs,
   returnFocus,
@@ -122,7 +120,6 @@ export function NoteBuilderPanel({
   }
   if (!target && drawer !== "open") setDrawer("open");
   const open = target !== null;
-  const isPage = layout === "page";
   // Another part shown on the Edit lesson page: the editing ends as Done
   // ends it (the builder below has saved its open question first, its
   // effect running before this one). Tucked away, it would otherwise stay
@@ -174,7 +171,7 @@ export function NoteBuilderPanel({
     return () => cancelAnimationFrame(frame);
   }, [drawer]);
 
-  const away = isPage && drawer !== "open";
+  const away = drawer !== "open";
   const style = {
     "--note-builder-w": `${resize.width}px`,
   } as CSSProperties;
@@ -213,48 +210,34 @@ export function NoteBuilderPanel({
                     ? () => returnFocus() ?? true
                     : () => tabRef.current ?? true
                 }
-                style={isPage ? style : undefined}
+                style={style}
                 render={
                   <motion.div
-                    initial={
-                      isPage ? { x: "100%" } : { opacity: 0, scale: 0.98 }
-                    }
+                    initial={{ x: "100%" }}
                     animate={
-                      isPage
-                        ? away
-                          ? { x: "100%", transition: SLIDE_OUT }
-                          : { x: 0, transition: SLIDE }
-                        : { opacity: 1, scale: 1 }
-                    }
-                    exit={
-                      isPage
+                      away
                         ? { x: "100%", transition: SLIDE_OUT }
-                        : { opacity: 0, scale: 0.98 }
+                        : { x: 0, transition: SLIDE }
                     }
+                    exit={{ x: "100%", transition: SLIDE_OUT }}
                     transition={SLIDE}
                     onAnimationComplete={() => {
                       if (drawer === "closing") setDrawer("tucked");
                     }}
                   />
                 }
-                className={`fixed z-[1200] flex flex-col overflow-hidden border-(--border) shadow-[0_20px_48px_rgba(0,0,0,0.35)] outline-none ${
+                className={`fixed inset-y-0 right-0 z-[1200] flex w-full flex-col overflow-hidden border-l border-(--border) shadow-[0_20px_48px_rgba(0,0,0,0.35)] outline-none lg:w-(--note-builder-w) lg:rounded-l-[16px] ${
                   inLessonEditor
                     ? "lesson-editor-depth bg-(--main-surface)"
                     : "bg-(--surface)"
-                } ${
-                  isPage
-                    ? "inset-y-0 right-0 w-full border-l lg:w-(--note-builder-w) lg:rounded-l-[16px]"
-                    : "inset-0 m-auto h-[min(90dvh,64rem)] w-[min(72rem,calc(100vw-2rem))] rounded-[16px] border"
                 }`}
               >
-                {isPage ? (
-                  <div className="hidden lg:contents">
-                    <ResizeGrip
-                      {...resize.gripProps}
-                      resizing={resize.resizing}
-                    />
-                  </div>
-                ) : null}
+                <div className="hidden lg:contents">
+                  <ResizeGrip
+                    {...resize.gripProps}
+                    resizing={resize.resizing}
+                  />
+                </div>
                 <div className="flex shrink-0 items-start justify-between gap-4 border-b border-(--border) px-5 py-4">
                   <div className="min-w-0">
                     <Dialog.Title className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)">
@@ -271,22 +254,20 @@ export function NoteBuilderPanel({
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {isPage ? (
-                      <button
-                        type="button"
-                        aria-label="Close panel"
-                        data-keeps-question-open=""
-                        title="Close panel (your place is kept)"
-                        onClick={closePanel}
-                        className={LESSON_EDITOR_ICON_BUTTON}
-                      >
-                        <CaretDoubleRight
-                          size={16}
-                          weight="bold"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      aria-label="Close panel"
+                      data-keeps-question-open=""
+                      title="Close panel (your place is kept)"
+                      onClick={closePanel}
+                      className={LESSON_EDITOR_ICON_BUTTON}
+                    >
+                      <CaretDoubleRight
+                        size={16}
+                        weight="bold"
+                        aria-hidden="true"
+                      />
+                    </button>
                     <Button className="shrink-0" onClick={onDone}>
                       Done
                     </Button>

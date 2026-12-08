@@ -59,8 +59,9 @@ function Segmented<T extends string>({
 }
 
 /**
- * The Practice tab's create form: a title, a type and a language. Also the
- * notes' New lab, which makes a lab that lives only in the notes.
+ * The Practice part's create form (New lab on the Edit lesson page): a
+ * title, a type and a language. Also the notes' New lab, which makes a lab
+ * that lives only in the notes.
  */
 export function NewQuestionForm({
   courseId,
@@ -75,7 +76,7 @@ export function NewQuestionForm({
   /** The new exercise, and its assignment on this lesson. */
   onCreated: (exerciseId: string, assignmentId: string | null) => void;
   onCancel: () => void;
-  /** What the layout calls one: "question" on the card, "lab" on the page. */
+  /** What the form calls one: "lab" in the Practice part and the notes. */
   noun?: "question" | "lab";
   /** Made from a note: learners find it only in the note. */
   noteOnly?: boolean;

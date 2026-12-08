@@ -1,6 +1,6 @@
 /**
- * A one-idea lesson note. A course's owner writes the notes in the lesson
- * studio's Notes tab, one idea at a time: a question, the lines that answer
+ * A one-idea lesson note. A course's owner writes the notes in Notes on the
+ * lesson's Edit lesson page, one idea at a time: a question, the lines that answer
  * it, a quiz inside the idea, and a "Go deeper" fold for the rest. A learner
  * who opens the notes from the lesson card's Notes button sees each idea with its
  * place ("1 of 2"), and the fold stays closed until they open it.
@@ -41,25 +41,19 @@ async function noteQuiz(title: string) {
   if (!response.ok) throw new Error(`Note quiz: ${await response.text()}`);
 }
 
-/** The owner's lesson studio, with lesson 1's Notes tab open. */
+/** Lesson 1's Edit lesson page, open on Notes. */
 async function openNotesTab(page: Page, course: TestCourse) {
-  await page.goto(`/courses/${course.id}/edit/curriculum`);
-  await page.getByText("1. Lesson 1").click({ timeout: 90_000 });
-  await page.getByRole("button", { name: "Notes", exact: true }).click();
+  const lessonId = course.lessons[0]!.id;
+  await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}?part=notes`);
   await expect(page.getByRole("textbox", { name: "Lesson notes" })).toBeVisible(
     { timeout: 90_000 },
   );
 }
 
-/** Save or Publish of the notes, found beside the notes' save state. */
-function notesButton(page: Page, name: "Save" | "Publish") {
+/** Save or Publish of the notes, in the Edit lesson page's right panel. */
+function notesButton(page: Page, name: "Save" | "Publish note") {
   return page
-    .getByRole("status")
-    .filter({
-      hasText:
-        /^(No notes yet|Not saved|Draft saved|Published|Published, with unpublished changes)$/u,
-    })
-    .locator("..")
+    .getByRole("complementary", { name: "This note" })
     .getByRole("button", { name, exact: true });
 }
 
@@ -101,7 +95,7 @@ test("an owner writes a one-idea note and a learner reads it idea by idea", asyn
 
   await notesButton(page, "Save").click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
-  await notesButton(page, "Publish").click();
+  await notesButton(page, "Publish note").click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 
   // A learner opens the notes from the lesson card's Notes button.
