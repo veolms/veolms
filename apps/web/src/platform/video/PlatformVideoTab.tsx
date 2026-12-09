@@ -62,6 +62,19 @@ const CHANNEL_OPTIONS: readonly (readonly [
   ["stereo", "Stereo", "For music or recordings with stereo sound."],
 ];
 
+const CODEC_OPTIONS: readonly (readonly [
+  MediaProcessingSettings["audio"]["codec"],
+  string,
+  string,
+])[] = [
+  ["aac", "AAC", "Plays in every browser and device. Recommended."],
+  [
+    "opus",
+    "Opus",
+    "Smaller at the same quality. iPhones and Macs before iOS / macOS 17 play the original file instead.",
+  ],
+];
+
 const formatWidths = (widths: readonly number[]) => widths.join(", ");
 
 /** "320, 640 960" → [320, 640, 960]; anything unreadable is NaN for the schema. */
@@ -227,18 +240,21 @@ function VideoProcessingForm({
           title="Videos"
           description="Every new video is encoded with the site profile. Manage the profiles in Transcoding profiles."
         >
-          <SelectField
-            id="platform-video-site-profile"
-            label="Site profile"
-            value={draft.video.transcodingProfileId}
-            options={profileOptions}
-            disabled={readOnly}
-            onChange={(transcodingProfileId) =>
-              setVideo({ transcodingProfileId })
-            }
-            hint="Changing it affects new uploads only."
-            problem={problems.get("video.transcodingProfileId")}
-          />
+          {/* A third of the row is plenty for a profile name. */}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <SelectField
+              id="platform-video-site-profile"
+              label="Site profile"
+              value={draft.video.transcodingProfileId}
+              options={profileOptions}
+              disabled={readOnly}
+              onChange={(transcodingProfileId) =>
+                setVideo({ transcodingProfileId })
+              }
+              hint="Changing it affects new uploads only."
+              problem={problems.get("video.transcodingProfileId")}
+            />
+          </div>
           <ChoiceCards
             name="platform-video-playable-when"
             legend="When learners can play"
@@ -290,6 +306,13 @@ function VideoProcessingForm({
             options={CHANNEL_OPTIONS}
             value={draft.audio.channels}
             onChange={(channels) => setAudio({ channels })}
+          />
+          <ChoiceCards
+            name="platform-video-audio-codec"
+            legend="Codec"
+            options={CODEC_OPTIONS}
+            value={draft.audio.codec}
+            onChange={(codec) => setAudio({ codec })}
           />
           <label className="flex items-center justify-between gap-4 text-sm font-medium text-(--text)">
             <span>
@@ -349,47 +372,48 @@ function VideoProcessingForm({
               disabled={readOnly}
             />
           </div>
+          {/* Saves all three cards; kept in the last one, as the General
+              tab keeps its Save inside its card. */}
+          {firstProblem && isDirty ? (
+            <p className="text-xs text-rose-500" role="alert">
+              {firstProblem}
+            </p>
+          ) : null}
+          {saveError ? (
+            <p className="text-xs text-rose-500" role="alert">
+              {saveError}
+            </p>
+          ) : null}
+
+          {readOnly ? null : (
+            <div className="flex justify-end gap-2 border-t border-(--border) pt-4">
+              {isDirty ? (
+                <Button
+                  variant="quiet"
+                  motion="static"
+                  onClick={() => {
+                    update.reset();
+                    setDraft(saved);
+                    setWidthsText(formatWidths(saved.images.variantWidths));
+                  }}
+                >
+                  Discard
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                motion="static"
+                disabled={!isDirty || !parsed.success || update.isPending}
+              >
+                {update.isPending ? (
+                  <CircleNotch size={16} className="animate-spin" />
+                ) : null}
+                Save video processing
+              </Button>
+            </div>
+          )}
         </SettingsSection>
       </fieldset>
-
-      {firstProblem && isDirty ? (
-        <p className="text-xs text-rose-500" role="alert">
-          {firstProblem}
-        </p>
-      ) : null}
-      {saveError ? (
-        <p className="text-xs text-rose-500" role="alert">
-          {saveError}
-        </p>
-      ) : null}
-
-      {readOnly ? null : (
-        <div className="flex justify-end gap-2">
-          {isDirty ? (
-            <Button
-              variant="quiet"
-              motion="static"
-              onClick={() => {
-                update.reset();
-                setDraft(saved);
-                setWidthsText(formatWidths(saved.images.variantWidths));
-              }}
-            >
-              Discard
-            </Button>
-          ) : null}
-          <Button
-            type="submit"
-            motion="static"
-            disabled={!isDirty || !parsed.success || update.isPending}
-          >
-            {update.isPending ? (
-              <CircleNotch size={16} className="animate-spin" />
-            ) : null}
-            Save video processing
-          </Button>
-        </div>
-      )}
     </form>
   );
 }

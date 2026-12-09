@@ -311,6 +311,29 @@ describe("buildAudioEncodePlan", () => {
     hasAudio: true,
   };
 
+  it("encodes AAC unless the snapshot asks for Opus", () => {
+    const { args } = buildAudioEncodePlan({
+      snapshot: audio,
+      probe: audioProbe,
+      inputPath: "/in.m4a",
+      outputDir: "/out",
+    });
+    assert.equal(valueAfter(args, "-c:a"), "aac");
+    assert.ok(!args.includes("libopus"));
+  });
+
+  it("encodes Opus at 48 kHz when the snapshot asks for it", () => {
+    const { args } = buildAudioEncodePlan({
+      snapshot: { ...audio, codec: "opus" },
+      probe: audioProbe,
+      inputPath: "/in.m4a",
+      outputDir: "/out",
+    });
+    assert.equal(valueAfter(args, "-c:a"), "libopus");
+    assert.equal(valueAfter(args, "-ar"), "48000");
+    assert.equal(valueAfter(args, "-hls_segment_type"), "fmp4");
+  });
+
   it("writes one audio rendition per bitrate", () => {
     const { args } = buildAudioEncodePlan({
       snapshot: audio,

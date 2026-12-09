@@ -227,6 +227,15 @@ void test("an audio snapshot uses the audio settings and 6 s segments", () => {
   });
 });
 
+void test("an audio snapshot carries Opus when the site chose it", () => {
+  const snapshot = buildAudioProfileSnapshot({
+    ...DEFAULT_MEDIA_PROCESSING_SETTINGS,
+    audio: { ...DEFAULT_MEDIA_PROCESSING_SETTINGS.audio, codec: "opus" },
+  });
+  assert.equal(snapshot.codec, "opus");
+  assert.ok(mediaJobSnapshotSchema.safeParse(snapshot).success);
+});
+
 void test("a job plan never upscales a known source", () => {
   const snapshot = buildVideoProfileSnapshot(
     builtin(),

@@ -240,6 +240,14 @@ export type TranscodingPreviewResponse = z.infer<
 export const PLAYABLE_WHEN = ["all_ready", "first_ready"] as const;
 export type PlayableWhen = (typeof PLAYABLE_WHEN)[number];
 
+/**
+ * Audio lessons' codec: AAC plays everywhere; Opus is smaller at the same
+ * quality but HLS players before iOS / macOS 17 cannot play it (those
+ * learners get the original file).
+ */
+export const AUDIO_CODECS = ["aac", "opus"] as const;
+export type AudioCodec = (typeof AUDIO_CODECS)[number];
+
 export const mediaProcessingSettingsSchema = z.strictObject({
   video: z.strictObject({
     /** The site profile every new video uses. */
@@ -249,6 +257,7 @@ export const mediaProcessingSettingsSchema = z.strictObject({
   audio: z.strictObject({
     bitratesKbps: z.array(z.number().int().min(16).max(320)).min(1).max(4),
     channels: z.enum(["mono", "stereo"]),
+    codec: z.enum(AUDIO_CODECS),
     normalize: z.boolean(),
   }),
   images: z.strictObject({
@@ -364,6 +373,8 @@ export const audioProfileSnapshotSchema = z.strictObject({
   kind: z.literal("audio"),
   bitratesKbps: z.array(z.number().int().min(16).max(320)).min(1),
   channels: z.enum(["mono", "stereo"]),
+  /** Absent = AAC (also every job queued before the codec choice). */
+  codec: z.enum(AUDIO_CODECS).optional(),
   normalize: z.boolean(),
   segmentSeconds: z.number().int().min(2).max(10),
 });
@@ -544,7 +555,12 @@ export const DEFAULT_MEDIA_PROCESSING_SETTINGS: MediaProcessingSettings = {
     transcodingProfileId: BUILTIN_TRANSCODING_PROFILE_IDS.camera,
     playableWhen: "all_ready",
   },
-  audio: { bitratesKbps: [64, 128], channels: "stereo", normalize: true },
+  audio: {
+    bitratesKbps: [64, 128],
+    channels: "stereo",
+    codec: "aac",
+    normalize: true,
+  },
   images: { variantWidths: [320, 640, 960, 1280, 1920], quality: 80 },
 };
 

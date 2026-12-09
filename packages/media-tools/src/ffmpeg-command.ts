@@ -509,7 +509,7 @@ export function audioRenditionName(bitrateKbps: number): string {
 }
 
 /**
- * Audio lessons: one AAC fMP4 HLS rendition per bitrate (in
+ * Audio lessons: one AAC or Opus fMP4 HLS rendition per bitrate (in
  * `<outputDir>/<bitrate>k/`) and `<outputDir>/master.m3u8`.
  */
 export function buildAudioEncodePlan(input: AudioEncodeInput): {
@@ -531,7 +531,9 @@ export function buildAudioEncodePlan(input: AudioEncodeInput): {
   bitrates.forEach((_, i) =>
     args.push("-map", audioGraph ? `[aout${i}]` : "0:a:0"),
   );
-  args.push("-c:a", "aac");
+  // Opus runs at 48 kHz only.
+  if (snapshot.codec === "opus") args.push("-c:a", "libopus", "-ar", "48000");
+  else args.push("-c:a", "aac");
   bitrates.forEach((bitrate, i) => {
     args.push(
       `-b:a:${i}`,

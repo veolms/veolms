@@ -187,6 +187,8 @@ export function buildAudioProfileSnapshot(
     kind: "audio",
     bitratesKbps: settings.audio.bitratesKbps,
     channels: settings.audio.channels,
+    // AAC is the default and stays implicit in the snapshot.
+    ...(settings.audio.codec === "opus" ? { codec: "opus" } : {}),
     normalize: settings.audio.normalize,
     segmentSeconds: AUDIO_SEGMENT_SECONDS,
   });
