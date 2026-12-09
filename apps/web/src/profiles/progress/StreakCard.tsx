@@ -7,7 +7,7 @@ import { StreakFlame } from "./StreakFlame";
 import { StreakFlameOverlay } from "./StreakFlameOverlay";
 import { useCardSpotlight } from "./useCardSpotlight";
 
-/** A day of the week on show, with whether its goal was reached. */
+/** A day of the week on show, with whether it counted towards the streak. */
 interface WeekStar {
   date: string;
   qualified: boolean;
@@ -15,9 +15,9 @@ interface WeekStar {
 
 /**
  * The current-run card: the streak figure, the week's stars and the flame
- * behind them. Each star stands under its weekday, so the days a learner
- * reached the goal are the days they light. The card owns the pointer light,
- * so the flame, the spotlight and the rim all answer the same hover.
+ * behind them. Each star stands under its weekday, so the days a learner met
+ * the streak threshold are the days they light. The card owns the pointer
+ * light, so the flame, the spotlight and the rim all answer the same hover.
  */
 export function StreakCard({
   currentStreak,
@@ -26,7 +26,7 @@ export function StreakCard({
   currentStreak: number;
   weekStars: readonly WeekStar[];
 }) {
-  const weekGoals = weekStars.filter((day) => day.qualified).length;
+  const weekStreakDays = weekStars.filter((day) => day.qualified).length;
   const { spotlightRef, borderRef, ...pointerHandlers } = useCardSpotlight();
 
   return (
@@ -49,7 +49,7 @@ export function StreakCard({
         </p>
         <div
           role="img"
-          aria-label={`${weekGoals} of 7 goals completed this week`}
+          aria-label={`${weekStreakDays} of 7 streak days this week`}
           className="mt-4 flex items-start gap-1.5"
         >
           {weekStars.map((day) => (
