@@ -1,3 +1,4 @@
+import { LAB_CODE_THEME, labCodeTheme } from "./labCodePalette";
 import type {
   DynamicImportLanguageRegistration,
   GrammarState,
@@ -11,7 +12,7 @@ import { useEffect, useState } from "react";
  * colour with these, so code looks the same everywhere.
  */
 
-export type CodeTheme = "github-dark" | "github-light";
+export type CodeTheme = "github-dark" | "github-light" | typeof LAB_CODE_THEME;
 
 export interface HighlightedToken {
   content: string;
@@ -215,7 +216,7 @@ function getHighlighter() {
       createHighlighterCore({
         engine: createJavaScriptRegexEngine(),
         langs: [],
-        themes: [dark.default, light.default],
+        themes: [dark.default, light.default, labCodeTheme],
       }),
   );
   return highlighterPromise;

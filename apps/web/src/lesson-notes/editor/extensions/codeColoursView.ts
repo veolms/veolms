@@ -2,17 +2,16 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import {
-  currentCodeTheme,
   highlighterFor,
   highlightLines,
   resolveShikiLanguage,
   sameGrammarState,
-  watchCodeTheme,
   type HighlightedToken,
 } from "../../../components/code/shikiTokens";
+import { LAB_CODE_THEME } from "../../../components/code/labCodePalette";
 import {
   CODE_BLOCK,
-  codeBlockPositions,
+  codeBlockGrammar,
   codeColoursKey,
   tokenDecorations,
   type BlockMemo,
@@ -226,12 +225,12 @@ export function colouringView(view: EditorView, delayMs: number) {
     if (node?.type.name !== CODE_BLOCK) return true;
     if (view.composing) return false;
     const languageAttr = node.attrs.language as unknown;
-    const language = resolveShikiLanguage(
-      typeof languageAttr === "string" ? languageAttr : undefined,
-    );
+    const language = codeBlockGrammar(node);
     // "done" then drops its memo, and with it its colours.
     if (!language) return true;
-    const theme = currentCodeTheme();
+    // The labs' colours, as the reader shows them: one theme for light and
+    // dark, so a change of look needs no new colours.
+    const theme = LAB_CODE_THEME;
     const text = node.textContent;
     const { lines, lineStarts } = linesOf(pos, node);
     const contentStart = pos + 1;
@@ -283,12 +282,7 @@ export function colouringView(view: EditorView, delayMs: number) {
     }
     while (chunk < chunkCount) {
       await nextTask();
-      if (
-        destroyed ||
-        view.composing ||
-        view.state.doc !== doc ||
-        theme !== currentCodeTheme()
-      ) {
+      if (destroyed || view.composing || view.state.doc !== doc) {
         return false;
       }
       const fromLine = chunk * CHUNK_LINES;
@@ -399,9 +393,6 @@ export function colouringView(view: EditorView, delayMs: number) {
     }
   };
 
-  const stopWatching = watchCodeTheme(() =>
-    send({ type: "touch", positions: codeBlockPositions(view.state.doc) }),
-  );
   if (codeColoursKey.getState(view.state)?.pending.length) schedule();
 
   return {
@@ -438,7 +429,6 @@ export function colouringView(view: EditorView, delayMs: number) {
       window.removeEventListener("resize", onScroll);
       view.dom.removeEventListener("compositionend", onCompositionEnd);
       visibility?.disconnect();
-      stopWatching();
       for (const paint of livePaints) clearPaint(paint);
       livePaints.clear();
     },

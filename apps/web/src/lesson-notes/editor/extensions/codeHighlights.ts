@@ -1,4 +1,5 @@
 import type { EditorView } from "@tiptap/pm/view";
+import { LAB_CODE_COLOURS } from "../../../components/code/labCodePalette";
 import type { HighlightedToken } from "../../../components/code/shikiTokens";
 import { realign } from "./codeLines";
 
@@ -15,10 +16,15 @@ import { realign } from "./codeLines";
  * the colours are only known when Shiki returns them, so the rules go into
  * one stylesheet made here on first use. Tailwind cannot write rules for
  * names and colours that are not in the source. Only Shiki theme colours
- * (`#rrggbb`) ever reach it.
+ * (`#rrggbb`) and the labs' own colours (`LAB_CODE_COLOURS`, by name) ever
+ * reach it.
  */
 
 const SHIKI_COLOUR = /^#[0-9a-f]{3,8}$/i;
+/** The labs' colours are CSS, not hex: each gets a rule named after it. */
+const LAB_COLOUR_NAMES = new Map<string, string>(
+  Object.entries(LAB_CODE_COLOURS).map(([name, colour]) => [colour, name]),
+);
 const byColour = new Map<string, Highlight>();
 let sheet: CSSStyleSheet | null = null;
 
@@ -32,15 +38,18 @@ export function codeHighlightsSupported() {
 
 /** The page-wide highlight for a colour; every editor adds its own ranges. */
 function highlightFor(colour: string) {
-  if (!SHIKI_COLOUR.test(colour)) return null;
-  const key = colour.toLowerCase();
+  const labName = LAB_COLOUR_NAMES.get(colour);
+  if (!labName && !SHIKI_COLOUR.test(colour)) return null;
+  const key = labName ? colour : colour.toLowerCase();
   let highlight = byColour.get(key);
   if (!highlight) {
     if (!sheet) {
       sheet = new CSSStyleSheet();
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     }
-    const name = `note-code-${key.slice(1)}`;
+    const name = labName
+      ? `note-code-lab-${labName}`
+      : `note-code-${key.slice(1)}`;
     highlight = new Highlight();
     CSS.highlights.set(name, highlight);
     sheet.insertRule(
