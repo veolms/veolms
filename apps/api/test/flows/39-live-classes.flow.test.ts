@@ -26,6 +26,7 @@ import type {
 } from "@veolms/contracts";
 
 import { FakeLiveKit } from "./setup/fake-livekit.ts";
+import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
 
 // The API reads LIVE_NODES once, when its config is first imported, so the
 // fake server runs (and its address is known) before the app is loaded.
@@ -383,6 +384,94 @@ await test("the host turns off everyone's mic, or one person's camera", async ()
   });
   assert.equal(nobody.status, 404);
   assert.equal(nobody.body.error?.code, "LIVE_PARTICIPANT_NOT_FOUND");
+});
+
+await test("the host keeps one learner's mic off for the rest of the meeting", async () => {
+  const mic = livekit.publish(room, first.userId, "MICROPHONE");
+  const sourcesOf = () =>
+    livekit.rooms.get(room)!.get(first.userId)!.permission.canPublishSources ??
+    [];
+
+  const learnerBlock = await second.client.post(`${live}/moderate`, {
+    action: "block-mic",
+    userId: first.userId,
+  });
+  assert.equal(learnerBlock.status, 403);
+
+  const noTarget = await admin.post(`${live}/moderate`, {
+    action: "block-mic",
+  });
+  assert.equal(noTarget.status, 400);
+
+  const self = await admin.post(`${live}/moderate`, {
+    action: "block-mic",
+    userId: FLOW_ADMIN.id,
+  });
+  assert.equal(self.status, 400);
+  assert.equal(self.body.error?.code, "LIVE_BLOCK_SELF");
+
+  const blocked = await admin.post<LiveModerateResponse>(`${live}/moderate`, {
+    action: "block-mic",
+    userId: first.userId,
+  });
+  assert.equal(blocked.status, 200, JSON.stringify(blocked.body));
+  assert.equal(mic.muted, true);
+  assert.ok(!sourcesOf().includes("MICROPHONE"), JSON.stringify(sourcesOf()));
+  assert.ok(sourcesOf().includes("CAMERA"), JSON.stringify(sourcesOf()));
+  assert.deepEqual(livekit.metadataOf(room).micBlocked, [first.userId]);
+
+  // Coming back in doesn't give the mic back.
+  const rejoin = await first.client.post<LiveJoinResponse>(`${live}/join`);
+  assert.equal(rejoin.status, 200);
+  const sources = (
+    grantsOf(rejoin.body.data!.token!) as { canPublishSources?: string[] }
+  ).canPublishSources;
+  assert.ok(
+    sources && !sources.map(String).some((source) => /micro/i.test(source)),
+    JSON.stringify(sources),
+  );
+
+  // Nor does the host changing the room's locks.
+  const locked = await admin.put(`${live}/locks`, {
+    microphone: true,
+    camera: true,
+    chat: true,
+  });
+  assert.equal(locked.status, 200);
+  assert.ok(!sourcesOf().includes("MICROPHONE"), JSON.stringify(sourcesOf()));
+
+  const allowed = await admin.post<LiveModerateResponse>(`${live}/moderate`, {
+    action: "allow-mic",
+    userId: first.userId,
+  });
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+  assert.ok(sourcesOf().includes("MICROPHONE"), JSON.stringify(sourcesOf()));
+  assert.deepEqual(livekit.metadataOf(room).micBlocked, []);
+});
+
+await test("lowering the cap sends the quietest, latest learners to watching", async () => {
+  // Both learners on the call; the first has their camera on.
+  const back = await second.client.post<LiveJoinResponse>(`${live}/join`);
+  assert.equal(back.body.data?.seat, "live", JSON.stringify(back.body));
+  livekit.connect(room, second.userId, "live");
+  livekit.publish(room, first.userId, "CAMERA");
+
+  const lowered = await admin.put<LiveRoomStatus>(`${live}/seat-cap`, {
+    seatCap: 1,
+  });
+  assert.equal(lowered.status, 200, JSON.stringify(lowered.body));
+  const people = livekit.rooms.get(room)!;
+  assert.equal(people.get(second.userId)!.permission.hidden, true);
+  assert.equal(people.get(second.userId)!.permission.canPublish, false);
+  assert.equal(people.get(first.userId)!.permission.hidden, false);
+  assert.equal(lowered.body.data?.liveSeatsUsed, 1);
+  assert.equal(lowered.body.data?.viewers, 1);
+
+  const restored = await admin.put(`${live}/seat-cap`, { seatCap: 2 });
+  assert.equal(restored.status, 200);
+  // Out again, so the tests below start with nobody watching.
+  const removed = await admin.delete(`${live}/participants/${second.userId}`);
+  assert.equal(removed.status, 200);
 });
 
 await test("class pages report what went wrong for the server log", async () => {

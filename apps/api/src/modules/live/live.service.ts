@@ -92,6 +92,21 @@ function locksIn(metadata: string | undefined): LiveLocks {
   }
 }
 
+/** Learners whose mic a host turned off until the meeting ends. */
+function micBlockedIn(metadata: string | undefined): Set<string> {
+  try {
+    const list = (JSON.parse(metadata || "{}") as { micBlocked?: unknown })
+      .micBlocked;
+    return new Set(
+      Array.isArray(list)
+        ? list.filter((id): id is string => typeof id === "string")
+        : [],
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 /** The role a participant joined with, from the metadata the API signed. */
 function roleIn(participant: ParticipantInfo): LiveRole {
   try {
@@ -104,8 +119,16 @@ function roleIn(participant: ParticipantInfo): LiveRole {
   }
 }
 
-/** What someone may publish: hosts everything, learners as the locks allow. */
-function sourcesFor(role: LiveRole, onCall: boolean, locks: LiveLocks) {
+/**
+ * What someone may publish: hosts everything, learners as the locks allow,
+ * and no mic for a learner the host blocked.
+ */
+function sourcesFor(
+  role: LiveRole,
+  onCall: boolean,
+  locks: LiveLocks,
+  micBlocked = false,
+) {
   if (!onCall) return [];
   if (role !== "participant") {
     return [
@@ -117,7 +140,7 @@ function sourcesFor(role: LiveRole, onCall: boolean, locks: LiveLocks) {
   }
   return [
     ...(locks.camera ? [TrackSource.CAMERA] : []),
-    ...(locks.microphone ? [TrackSource.MICROPHONE] : []),
+    ...(locks.microphone && !micBlocked ? [TrackSource.MICROPHONE] : []),
     ...(locks.screen === true
       ? [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO]
       : []),
@@ -292,14 +315,235 @@ export function createLiveService(dependencies: {
     );
   }
 
+  /**
+   * Host: keep one learner's mic off until the meeting ends, or let them use
+   * it again. Kept on the room, so it holds after they rejoin; their mic is
+   * turned off now and LiveKit refuses a new one.
+   */
+  async function setMicBlock(
+    node: LiveNode,
+    room: string,
+    sessionId: string,
+    hostUserId: string,
+    userId: string,
+    block: boolean,
+  ): Promise<{ affected: number }> {
+    if (userId === hostUserId) {
+      throw new AppError(400, "LIVE_BLOCK_SELF", "You can't block yourself.");
+    }
+    const [{ locks, micBlocked }, people] = await Promise.all([
+      roomRules(node, room),
+      listParticipants(node, room),
+    ]);
+    const person = people.find(
+      (participant) => participant.identity === liveIdentity(userId),
+    );
+    if (person && roleIn(person) !== "participant") {
+      throw new AppError(
+        400,
+        "LIVE_BLOCK_HOST",
+        "Hosts and co-hosts keep their microphone.",
+      );
+    }
+    if (block) micBlocked.add(userId);
+    else micBlocked.delete(userId);
+    await patchRoomMetadata(node, room, { micBlocked: [...micBlocked] });
+    let affected = 0;
+    if (person && isLiveSeat(person)) {
+      await node.rooms
+        .updateParticipant(room, person.identity, {
+          permission: {
+            canPublish: true,
+            canSubscribe: true,
+            canPublishData: true,
+            hidden: false,
+            canPublishSources: sourcesFor("participant", true, locks, block),
+          },
+        })
+        .catch((error: unknown) =>
+          log.warn({ err: error, room }, "live: mic permission not updated"),
+        );
+      if (block) {
+        const mics = person.tracks.filter(
+          (track) => track.source === TrackSource.MICROPHONE && !track.muted,
+        );
+        await Promise.allSettled(
+          mics.map((track) =>
+            node.rooms.mutePublishedTrack(
+              room,
+              person.identity,
+              track.sid,
+              true,
+            ),
+          ),
+        );
+      }
+      affected = 1;
+    }
+    log.info(
+      { sessionId, by: hostUserId, userId, block },
+      block ? "live: mic blocked for the meeting" : "live: mic allowed again",
+    );
+    return { affected };
+  }
+
+  const streamStarts = new Map<string, number[]>();
+  function mayRestartStream(sessionId: string): boolean {
+    const now = Date.now();
+    const recent = (streamStarts.get(sessionId) ?? []).filter(
+      (at) => now - at < 5 * 60_000,
+    );
+    if (recent.length >= 4) {
+      streamStarts.set(sessionId, recent);
+      return false;
+    }
+    recent.push(now);
+    streamStarts.set(sessionId, recent);
+    if (streamStarts.size > 500) {
+      for (const [key, times] of streamStarts) {
+        if (times.every((at) => now - at >= 5 * 60_000)) {
+          streamStarts.delete(key);
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Puts one learner on the call or to watching: their token's rights, their
+   * attendance row, and the class stream when they now need it.
+   */
+  async function moveSeat(
+    session: Session,
+    targetUserId: string,
+    seat: LiveSeat,
+    by: string,
+  ): Promise<void> {
+    if (!session.live_room) return;
+    const sessionId = session.id;
+    const hostUserId = by;
+    const node = nodeOf(session);
+    const onCall = seat === "live";
+    const [{ locks, micBlocked }, profile] = await Promise.all([
+      roomRules(node, session.live_room),
+      profileOf(targetUserId),
+    ]);
+    try {
+      await node.rooms.updateParticipant(
+        session.live_room,
+        liveIdentity(targetUserId),
+        JSON.stringify({
+          role: "participant",
+          seat,
+          userId: targetUserId,
+          ...(profile.avatar ? { avatar: profile.avatar } : {}),
+        }),
+        {
+          canPublish: onCall,
+          canSubscribe: onCall,
+          canPublishData: true,
+          hidden: !onCall,
+          canPublishSources: sourcesFor(
+            "participant",
+            onCall,
+            locks,
+            micBlocked.has(targetUserId),
+          ),
+        },
+      );
+      log.info(
+        { sessionId, by: hostUserId, userId: targetUserId, seat },
+        onCall ? "live: let onto the call" : "live: moved to watching",
+      );
+    } catch (error) {
+      log.warn({ err: error, targetUserId }, "live: seat change failed");
+      throw new AppError(
+        404,
+        "LIVE_PARTICIPANT_NOT_FOUND",
+        "That person is not in the class right now.",
+      );
+    }
+    await database
+      .updateTable("live_attendance")
+      .set({ seat })
+      .where("session_id", "=", sessionId)
+      .where("user_id", "=", targetUserId)
+      .where("left_at", "is", null)
+      .execute();
+    // Watching needs the class stream: start it if nothing runs.
+    if (!onCall && !session.live_record) {
+      void oneAtATime(session.id, () => ensureStream(session, node)).catch(
+        (error: unknown) =>
+          log.warn({ err: error }, "live: stream check failed"),
+      );
+    }
+  }
+
+  /**
+   * The host lowered the cap below who is on the call: learners move to
+   * watching until it fits. Hosts never move. Those doing least move first:
+   * not presenting, then camera and mic off, and among equals the last to
+   * have joined. Returns how many moved.
+   */
+  async function fitSeatCap(session: Session, by: string): Promise<number> {
+    if (session.live_state !== "live" || !session.live_room) return 0;
+    const node = nodeOf(session);
+    const onCall = (await listParticipants(node, session.live_room)).filter(
+      isLiveSeat,
+    );
+    const over = onCall.length - seatCapOf(session);
+    if (over <= 0) return 0;
+    const live = (participant: ParticipantInfo, source: TrackSource) =>
+      participant.tracks.some(
+        (track) => track.source === source && !track.muted,
+      );
+    const busy = (participant: ParticipantInfo) =>
+      (live(participant, TrackSource.SCREEN_SHARE) ? 4 : 0) +
+      (live(participant, TrackSource.CAMERA) ? 2 : 0) +
+      (live(participant, TrackSource.MICROPHONE) ? 1 : 0);
+    const learners = onCall
+      .filter((participant) => roleIn(participant) === "participant")
+      .sort(
+        (a, b) =>
+          busy(a) - busy(b) ||
+          Number(b.joinedAt) - Number(a.joinedAt) ||
+          a.identity.localeCompare(b.identity),
+      )
+      .slice(0, over);
+    const results = await Promise.allSettled(
+      learners.map((participant) =>
+        moveSeat(session, participant.identity, "viewer", by),
+      ),
+    );
+    const moved = results.filter(
+      (result) => result.status === "fulfilled",
+    ).length;
+    log.info(
+      { sessionId: session.id, by, moved, over },
+      "live: seat cap lowered, moved learners to watching",
+    );
+    return moved;
+  }
+
   /** The room's locks; open when the room can't be read. */
   async function roomLocks(node: LiveNode, room: string): Promise<LiveLocks> {
+    return (await roomRules(node, room)).locks;
+  }
+
+  /** The room's locks and who may not use their mic; open when unreadable. */
+  async function roomRules(
+    node: LiveNode,
+    room: string,
+  ): Promise<{ locks: LiveLocks; micBlocked: Set<string> }> {
     try {
       const [info] = await node.rooms.listRooms([room]);
-      return locksIn(info?.metadata);
+      return {
+        locks: locksIn(info?.metadata),
+        micBlocked: micBlockedIn(info?.metadata),
+      };
     } catch (error) {
       log.warn({ err: error, room }, "live: could not read the room's locks");
-      return OPEN_LOCKS;
+      return { locks: OPEN_LOCKS, micBlocked: new Set() };
     }
   }
 
@@ -378,6 +622,7 @@ export function createLiveService(dependencies: {
     role: LiveRole,
     seat: LiveSeat,
     locks: LiveLocks,
+    micBlocked = false,
   ): Promise<string> {
     const profile = await profileOf(userId);
     const token = new AccessToken(node.apiKey, node.apiSecret, {
@@ -401,7 +646,7 @@ export function createLiveService(dependencies: {
       hidden: !onCall,
       canUpdateOwnMetadata: false,
       roomAdmin: role !== "participant",
-      canPublishSources: sourcesFor(role, onCall, locks),
+      canPublishSources: sourcesFor(role, onCall, locks, micBlocked),
     });
     return await token.toJwt();
   }
@@ -784,7 +1029,7 @@ export function createLiveService(dependencies: {
       // The seat count, the earlier-seat lookup and (on a real join) the
       // class stream check run side by side: joining waits for the slowest,
       // not for all three in turn.
-      const [participants, hadSeat, , locks] = await Promise.all([
+      const [participants, hadSeat, , rules] = await Promise.all([
         (options.peek ? cachedParticipants : listParticipants)(
           node,
           session.live_room,
@@ -806,7 +1051,9 @@ export function createLiveService(dependencies: {
           : ensureStream(session as Session, node).catch((error: unknown) =>
               log.warn({ err: error }, "live: stream check failed"),
             ),
-        options.peek ? OPEN_LOCKS : roomLocks(node, session.live_room),
+        options.peek
+          ? { locks: OPEN_LOCKS, micBlocked: new Set<string>() }
+          : roomRules(node, session.live_room),
       ]);
       const identity = liveIdentity(userId);
       // From here to holding the seat there is no await: joins arriving
@@ -846,7 +1093,15 @@ export function createLiveService(dependencies: {
       }
       const [, token] = await Promise.all([
         openAttendance(sessionId, userId, seat, role),
-        tokenFor(node, session.live_room, userId, role, seat, locks),
+        tokenFor(
+          node,
+          session.live_room,
+          userId,
+          role,
+          seat,
+          rules.locks,
+          rules.micBlocked.has(userId),
+        ),
       ]);
       // One line per join: with a full class, the log shows who got a
       // seat, who was sent to watch, and how long joining took.
@@ -881,6 +1136,22 @@ export function createLiveService(dependencies: {
       userId: string,
     ): Promise<LiveStream> {
       const { session } = await access(workshopId, sessionId, userId);
+      // A watcher is waiting and no stream runs (it never started, or the
+      // recorder stopped): start it, so nobody waits on "starting…".
+      if (
+        session.live_state === "live" &&
+        session.live_room &&
+        !session.live_egress_id
+      ) {
+        const node = nodes.get(session.live_node);
+        if (node && mayRestartStream(session.id)) {
+          void oneAtATime(session.id, () =>
+            ensureStream(session as Session, node),
+          ).catch((error: unknown) =>
+            log.warn({ err: error }, "live: stream check failed"),
+          );
+        }
+      }
       const stream =
         session.live_state === "live" || session.live_record
           ? streamFor(
@@ -968,7 +1239,9 @@ export function createLiveService(dependencies: {
         .set({ live_seat_cap: seatCap, updated_at: new Date() })
         .where("id", "=", sessionId)
         .execute();
-      return await status(await reload(sessionId));
+      const fresh = await reload(sessionId);
+      await fitSeatCap(fresh, userId);
+      return await status(fresh);
     },
 
     /** Host: move a viewer onto the call (or back to watching). */
@@ -984,49 +1257,7 @@ export function createLiveService(dependencies: {
       if (session.live_state !== "live" || !session.live_room) {
         throw new AppError(409, "LIVE_NOT_RUNNING", "The class is not live.");
       }
-      const node = nodeOf(session);
-      const onCall = seat === "live";
-      const [locks, profile] = await Promise.all([
-        roomLocks(node, session.live_room),
-        profileOf(targetUserId),
-      ]);
-      try {
-        await node.rooms.updateParticipant(
-          session.live_room,
-          liveIdentity(targetUserId),
-          JSON.stringify({
-            role: "participant",
-            seat,
-            userId: targetUserId,
-            ...(profile.avatar ? { avatar: profile.avatar } : {}),
-          }),
-          {
-            canPublish: onCall,
-            canSubscribe: onCall,
-            canPublishData: true,
-            hidden: !onCall,
-            canPublishSources: sourcesFor("participant", onCall, locks),
-          },
-        );
-        log.info(
-          { sessionId, by: hostUserId, userId: targetUserId, seat },
-          onCall ? "live: let onto the call" : "live: moved to watching",
-        );
-      } catch (error) {
-        log.warn({ err: error, targetUserId }, "live: seat change failed");
-        throw new AppError(
-          404,
-          "LIVE_PARTICIPANT_NOT_FOUND",
-          "That person is not in the class right now.",
-        );
-      }
-      await database
-        .updateTable("live_attendance")
-        .set({ seat })
-        .where("session_id", "=", sessionId)
-        .where("user_id", "=", targetUserId)
-        .where("left_at", "is", null)
-        .execute();
+      await moveSeat(session as Session, targetUserId, seat, hostUserId);
       return await status(session);
     },
 
@@ -1070,6 +1301,16 @@ export function createLiveService(dependencies: {
       }
       const node = nodeOf(session);
       const room = session.live_room;
+      if (request.action === "block-mic" || request.action === "allow-mic") {
+        return await setMicBlock(
+          node,
+          room,
+          sessionId,
+          hostUserId,
+          request.userId!,
+          request.action === "block-mic",
+        );
+      }
       const source =
         request.action === "mute" ? TrackSource.MICROPHONE : TrackSource.CAMERA;
       const self = liveIdentity(hostUserId);
@@ -1131,7 +1372,11 @@ export function createLiveService(dependencies: {
       const node = nodeOf(session);
       const room = session.live_room;
       await patchRoomMetadata(node, room, { workshopId, sessionId, locks });
-      const learners = (await listParticipants(node, room)).filter(
+      const [listed, { micBlocked }] = await Promise.all([
+        listParticipants(node, room),
+        roomRules(node, room),
+      ]);
+      const learners = listed.filter(
         (participant) =>
           isLiveSeat(participant) && roleIn(participant) === "participant",
       );
@@ -1146,7 +1391,12 @@ export function createLiveService(dependencies: {
                 canSubscribe: true,
                 canPublishData: true,
                 hidden: false,
-                canPublishSources: sourcesFor("participant", true, locks),
+                canPublishSources: sourcesFor(
+                  "participant",
+                  true,
+                  locks,
+                  micBlocked.has(participant.identity),
+                ),
               },
             }),
           ),
@@ -1291,6 +1541,39 @@ export function createLiveService(dependencies: {
             .set({ live_peak_participants: count })
             .where("id", "=", session.id)
             .execute();
+        }
+      } else if (
+        event.event === "egress_ended" &&
+        session.live_state === "live" &&
+        event.egressInfo?.egressId &&
+        event.egressInfo.egressId === session.live_egress_id
+      ) {
+        const node = nodes.get(session.live_node);
+        await database
+          .updateTable("workshop_sessions")
+          .set({ live_egress_id: null })
+          .where("id", "=", session.id)
+          .where("live_egress_id", "=", event.egressInfo.egressId)
+          .execute();
+        log.warn(
+          {
+            sessionId: session.id,
+            egressId: event.egressInfo.egressId,
+            error: event.egressInfo.error || null,
+          },
+          "live: class stream ended while the class runs",
+        );
+        // Needed when a replay is kept, or someone is watching.
+        const watching =
+          node &&
+          (session.live_record ||
+            (await listParticipants(node, roomName)).some(
+              (participant) =>
+                !participant.permission?.recorder && !isLiveSeat(participant),
+            ));
+        if (node && watching && mayRestartStream(session.id)) {
+          const fresh = await reload(session.id);
+          await oneAtATime(session.id, () => ensureStream(fresh, node));
         }
       } else if (
         event.event === "room_finished" &&

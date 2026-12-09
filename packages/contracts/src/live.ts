@@ -109,12 +109,22 @@ export type LiveStreamSettingsRequest = z.infer<
 /**
  * Host: turn off someone's mic or camera, or everyone's (learners only:
  * other hosts keep theirs). Only they can turn it back on.
+ * `block-mic`: turn one learner's mic off and keep it off until the
+ * meeting ends (they cannot turn it back on, also after rejoining);
+ * `allow-mic` lifts that. Both need `userId`.
  */
-export const liveModerateRequestSchema = z.strictObject({
-  action: z.enum(["mute", "camera-off"]),
-  /** One person; everyone on the call when left out. */
-  userId: z.uuid().optional(),
-});
+export const liveModerateRequestSchema = z
+  .strictObject({
+    action: z.enum(["mute", "camera-off", "block-mic", "allow-mic"]),
+    /** One person; everyone on the call when left out. */
+    userId: z.uuid().optional(),
+  })
+  .refine(
+    (request) =>
+      (request.action !== "block-mic" && request.action !== "allow-mic") ||
+      request.userId !== undefined,
+    { message: "Choose who.", path: ["userId"] },
+  );
 export type LiveModerateRequest = z.infer<typeof liveModerateRequestSchema>;
 
 export const liveModerateResponseSchema = z.strictObject({
