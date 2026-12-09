@@ -1,17 +1,21 @@
 /**
- * Platform → Video processing, Transcoding profiles and Media workers: what
- * an administrator chooses and what stays saved. The encoding itself needs
+ * Platform → Media processing (Video processing, Transcoding profiles and
+ * Media workers, one after another): what an administrator chooses and
+ * what stays saved. The encoding itself needs
  * a worker and FFmpeg, which the browser tests do not run (they have no
  * file storage); the worker's own tests cover it.
  */
 import { expect, openLesson, test } from "./support/test";
 
-test("the administrator picks the Slides / PPT video site profile and finds it saved on reopening", async ({
+test("the administrator picks the Slides / PPT video site profile and Opus for audio, and finds them saved on reopening", async ({
   page,
   academy,
 }) => {
   await academy.signInAsAdmin();
-  await page.goto("/platform/video");
+  await page.goto("/platform");
+  await page
+    .getByRole("tab", { name: "Media processing", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Video processing", exact: true }),
   ).toBeVisible();
@@ -24,6 +28,10 @@ test("the administrator picks the Slides / PPT video site profile and finds it s
   await siteProfile.click();
   await page.getByRole("option", { name: /Slides \/ PPT video/u }).click();
   await expect(siteProfile).toContainText("Slides / PPT video");
+  const opus = page.getByRole("radio", { name: /^Opus/u });
+  await expect(opus).not.toBeChecked();
+  await page.getByText("Opus", { exact: true }).click();
+  await expect(opus).toBeChecked();
   await save.click();
   await expect(
     page.getByText("Video processing settings saved."),
@@ -33,6 +41,7 @@ test("the administrator picks the Slides / PPT video site profile and finds it s
   await expect(
     page.getByRole("button", { name: /^Site profile:/u }),
   ).toContainText("Slides / PPT video");
+  await expect(page.getByRole("radio", { name: /^Opus/u })).toBeChecked();
 
   // The profile list marks it as the one every new video uses.
   await page.goto("/platform/transcoding");
@@ -45,7 +54,10 @@ test("the administrator duplicates Camera as an Advanced profile, changes a qual
   academy,
 }) => {
   await academy.signInAsAdmin();
-  await page.goto("/platform/transcoding");
+  await page.goto("/platform");
+  await page
+    .getByRole("tab", { name: "Media processing", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Transcoding profiles", exact: true }),
   ).toBeVisible();
@@ -95,7 +107,11 @@ test("with no media worker running, a waiting video makes the Media workers page
     lessons: [{ title: "Waiting video", video: "queued" }],
   });
   await academy.signInAsAdmin();
+  // A link to the workers opens Media processing.
   await page.goto("/platform/workers");
+  await expect(
+    page.getByRole("tab", { name: "Media processing", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   await expect(
     page.getByRole("heading", { name: "Media workers", exact: true }),
   ).toBeVisible();
