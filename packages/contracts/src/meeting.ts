@@ -19,6 +19,36 @@ export const MEETING_MAX_SEATS = 300;
 export const MEETING_DEFAULT_SEATS = 25;
 
 /**
+ * A meeting started "now" has no planned end: it runs until the host ends
+ * it or the last person leaves. Its session is stored with this length, an
+ * outer limit no scheduled session uses, and is shown without an end time.
+ */
+export const MEETING_OPEN_ENDED_MINUTES = 720;
+
+/** Whether a session is an open-ended (started now) meeting. */
+export function isOpenEndedSession(
+  startsAt: string | Date,
+  endsAt: string | Date,
+): boolean {
+  return (
+    new Date(endsAt).getTime() - new Date(startsAt).getTime() ===
+    MEETING_OPEN_ENDED_MINUTES * 60_000
+  );
+}
+
+/** The end a calendar entry gets: an hour for an open-ended meeting. */
+export function calendarEndsAt(startsAt: Date, endsAt: Date): Date;
+export function calendarEndsAt(startsAt: string, endsAt: string): string;
+export function calendarEndsAt(
+  startsAt: string | Date,
+  endsAt: string | Date,
+): string | Date {
+  if (!isOpenEndedSession(startsAt, endsAt)) return endsAt;
+  const end = new Date(new Date(startsAt).getTime() + 60 * 60_000);
+  return typeof startsAt === "string" ? end.toISOString() : end;
+}
+
+/**
  * How the people added hear of it: a calendar invitation by email (lands
  * in their calendar), a plain email with the link, or only in the app.
  */
@@ -28,8 +58,9 @@ export type MeetingNotify = z.infer<typeof meetingNotifySchema>;
 export const createMeetingRequestSchema = z.strictObject({
   /** Empty: "Meeting with <host>". */
   title: z.string().trim().max(160).optional(),
-  /** Absent: starts now. */
+  /** Absent: starts now, and runs until it is ended (no duration). */
   startsAt: z.iso.datetime().optional(),
+  /** For a scheduled meeting. */
   durationMinutes: z.number().int().min(15).max(480).default(60),
   timeZone: workshopTimeZoneSchema,
   linkAccess: meetingLinkAccessSchema.default("invited"),

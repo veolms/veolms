@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { MEETING_OPEN_ENDED_MINUTES } from "@veolms/contracts";
 import type {
   CalendarConsent,
   Meeting,
@@ -43,6 +44,12 @@ await test("staff start a meeting now: published, one live room, the invitee is 
     new Date(meeting.workshop.sessions[0]!.startsAt).getTime() <=
       Date.now() + 60_000,
     "starts now",
+  );
+  // Started now: no planned end, only the open-ended outer limit.
+  const session = meeting.workshop.sessions[0]!;
+  assert.equal(
+    new Date(session.endsAt).getTime() - new Date(session.startsAt).getTime(),
+    MEETING_OPEN_ENDED_MINUTES * 60_000,
   );
   assert.match(meeting.joinPath, /^\/workshops\/.+\/live\//);
   assert.deepEqual(

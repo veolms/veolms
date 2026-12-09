@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 
 import {
   workshopSlugSchema,
+  MEETING_OPEN_ENDED_MINUTES,
   type CreateMeetingRequest,
   type Meeting,
   type MeetingNotify,
@@ -129,9 +130,11 @@ export function createMeetingsService({
     if (startsAt.getTime() < now.getTime() - 5 * 60_000) {
       throw new AppError(400, "MEETING_IN_PAST", "Pick a time from now on.");
     }
-    const endsAt = new Date(
-      startsAt.getTime() + request.durationMinutes * 60_000,
-    );
+    // Started now: no planned end; it runs until it is ended.
+    const minutes = request.startsAt
+      ? request.durationMinutes
+      : MEETING_OPEN_ENDED_MINUTES;
+    const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
     const title = request.title?.trim() || `Meeting with ${actor.name}`;
     const id = crypto.randomUUID();
     const slug = await uniqueSlug(title);

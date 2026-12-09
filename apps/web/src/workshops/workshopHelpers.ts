@@ -1,6 +1,7 @@
 import {
   WORKSHOP_DEFAULT_TIME_ZONE,
   formatMoney,
+  isOpenEndedSession,
   type WorkshopAdminListItem,
   type WorkshopPublicState,
   type WorkshopSessionState,
@@ -138,12 +139,27 @@ export function timeZoneShortName(
 }
 
 /** "Wed, 12 Nov 2026 · 7:00 PM – 8:30 PM IST" */
+/**
+ * "2:30 – 3:30 PM IST", or "Started 2:30 PM IST" for a meeting started
+ * now, which has no planned end.
+ */
+export function formatTimeRange(
+  startsAt: string,
+  endsAt: string,
+  timeZone: string,
+): string {
+  const zone = timeZoneShortName(timeZone, new Date(startsAt));
+  return isOpenEndedSession(startsAt, endsAt)
+    ? `Started ${formatSessionTime(startsAt, timeZone)} ${zone}`
+    : `${formatSessionTime(startsAt, timeZone)} – ${formatSessionTime(endsAt, timeZone)} ${zone}`;
+}
+
 export function formatSessionWhen(
   startsAt: string,
   endsAt: string,
   timeZone: string,
 ): string {
-  return `${formatSessionDay(startsAt, timeZone)} · ${formatSessionTime(startsAt, timeZone)} – ${formatSessionTime(endsAt, timeZone)} ${timeZoneShortName(timeZone, new Date(startsAt))}`;
+  return `${formatSessionDay(startsAt, timeZone)} · ${formatTimeRange(startsAt, endsAt, timeZone)}`;
 }
 
 export function durationMinutes(startsAt: string, endsAt: string): number {

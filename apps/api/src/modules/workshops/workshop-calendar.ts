@@ -1,3 +1,5 @@
+import { calendarEndsAt } from "@veolms/contracts";
+
 /**
  * The .ics file a registrant downloads: one event per session, in UTC, so
  * every calendar app shows it in the learner's own zone.
@@ -63,7 +65,7 @@ export function workshopCalendar(input: {
       `UID:${session.id}@${input.uidDomain}`,
       `DTSTAMP:${icsStamp(input.now)}`,
       `DTSTART:${icsStamp(session.startsAt)}`,
-      `DTEND:${icsStamp(session.endsAt)}`,
+      `DTEND:${icsStamp(calendarEndsAt(session.startsAt, session.endsAt))}`,
       `SUMMARY:${icsText(summary)}`,
       `DESCRIPTION:${icsText(description)}`,
       `URL:${input.pageUrl}`,
@@ -140,7 +142,7 @@ export function workshopInvite(input: {
       `SEQUENCE:${input.sequence}`,
       `DTSTAMP:${icsStamp(input.now)}`,
       `DTSTART:${icsStamp(session.startsAt)}`,
-      `DTEND:${icsStamp(session.endsAt)}`,
+      `DTEND:${icsStamp(calendarEndsAt(session.startsAt, session.endsAt))}`,
       `SUMMARY:${icsText(summary)}`,
       `DESCRIPTION:${icsText(description)}`,
       `URL:${input.pageUrl}`,

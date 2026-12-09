@@ -1,5 +1,7 @@
+import { CalendarPlusIcon as CalendarPlus } from "@phosphor-icons/react/CalendarPlus";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
+import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { GlobeHemisphereEastIcon as Globe } from "@phosphor-icons/react/GlobeHemisphereEast";
 import { LockSimpleIcon as Lock } from "@phosphor-icons/react/LockSimple";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
@@ -7,6 +9,7 @@ import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamer
 import { XIcon as X } from "@phosphor-icons/react/X";
 import {
   MEETING_DEFAULT_SEATS,
+  calendarEndsAt,
   MEETING_MAX_SEATS,
   type Meeting,
   type MeetingLinkAccess,
@@ -17,6 +20,7 @@ import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../components/Button";
+import { ToggleSwitch } from "../components/ToggleSwitch";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { ThemedSelect } from "../ThemedSelect";
 import { copyTextToClipboard } from "../lib/clipboard";
@@ -193,7 +197,7 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
       {
         ...(title.trim() ? { title: title.trim() } : {}),
         ...(start ? { startsAt: start } : {}),
-        durationMinutes: Number(duration),
+        ...(start ? { durationMinutes: Number(duration) } : {}),
         timeZone: zone,
         linkAccess: access,
         inviteeUserIds: people.map((person) => person.userId),
@@ -362,7 +366,7 @@ function MeetingReady({ meeting }: { meeting: Meeting }) {
             event={{
               title: meeting.workshop.title,
               startsAt: session.startsAt,
-              endsAt: session.endsAt,
+              endsAt: calendarEndsAt(session.startsAt, session.endsAt),
               url: link,
             }}
           />
@@ -491,7 +495,11 @@ function SeatsChoice({
   );
 }
 
-/** How the people added hear of it. */
+/**
+ * How the people added hear of it. They always get a notice in the app;
+ * the two switches add an email, and a calendar invite (which comes by
+ * email, so it turns the email on too).
+ */
 function NotifyChoice({
   value,
   onChange,
@@ -499,27 +507,59 @@ function NotifyChoice({
   value: MeetingNotify;
   onChange: (value: MeetingNotify) => void;
 }) {
+  const calendar = value === "calendar";
+  const email = value !== "app";
+  const row = (
+    icon: React.ReactNode,
+    title: string,
+    hint: string,
+    checked: boolean,
+    set: (checked: boolean) => void,
+    disabled = false,
+  ) => (
+    <div className="flex items-center gap-3 px-3.5 py-3">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[0.86rem] font-semibold text-(--text)">
+          {title}
+        </span>
+        <span className="block text-[0.76rem] leading-5 text-(--muted)">
+          {hint}
+        </span>
+      </span>
+      <ToggleSwitch
+        checked={checked}
+        onChange={set}
+        label={title}
+        disabled={disabled}
+      />
+    </div>
+  );
   return (
     <div className="grid gap-2">
-      <p className="m-0 text-[0.8rem] font-semibold text-(--muted)">
-        Tell them by
-      </p>
-      <Segmented
-        label="Tell them by"
-        value={value}
-        onChange={onChange}
-        options={[
-          ["calendar", "Calendar invite"],
-          ["email", "Email"],
-          ["app", "In app"],
-        ]}
-      />
-      <p className="m-0 text-[0.78rem] text-(--muted)">
-        {value === "calendar"
-          ? "Each person gets an email that adds the meeting to their calendar, and a notice here."
-          : value === "email"
-            ? "Each person gets an email with the link, and a notice here."
-            : "Only a notice here, no email."}
+      <div className="grid divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]">
+        {row(
+          <CalendarPlus size={17} weight="bold" />,
+          "Add to their calendar",
+          "A calendar invite by email, so it shows in their calendar.",
+          calendar,
+          (on) => onChange(on ? "calendar" : "email"),
+        )}
+        {row(
+          <EnvelopeSimple size={17} weight="bold" />,
+          "Send email",
+          calendar
+            ? "On with the calendar invite."
+            : "An email with the meeting link.",
+          email,
+          (on) => onChange(on ? "email" : "app"),
+          calendar,
+        )}
+      </div>
+      <p className="m-0 text-[0.76rem] text-(--muted)">
+        Everyone added also gets a notice in the app.
       </p>
     </div>
   );

@@ -1,4 +1,8 @@
-import { formatMoney, googleCalendarUrl } from "@veolms/contracts";
+import {
+  calendarEndsAt,
+  formatMoney,
+  googleCalendarUrl,
+} from "@veolms/contracts";
 import {
   discussionMentionEmail,
   discussionReplyEmail,
@@ -218,7 +222,7 @@ function workshopRegisteredEmail(
       ? googleCalendarUrl({
           title,
           startsAt,
-          endsAt,
+          endsAt: calendarEndsAt(startsAt, endsAt),
           ...(pageUrl
             ? { details: `Join from ${pageUrl}`, location: pageUrl }
             : {}),
@@ -295,7 +299,7 @@ function workshopAnnouncedEmail(
       ? googleCalendarUrl({
           title,
           startsAt,
-          endsAt,
+          endsAt: calendarEndsAt(startsAt, endsAt),
           ...(pageUrl
             ? { details: `Join from ${pageUrl}`, location: pageUrl }
             : {}),

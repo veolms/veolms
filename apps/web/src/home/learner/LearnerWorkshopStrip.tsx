@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { WorkshopHomeCard } from "@veolms/contracts";
+import { isOpenEndedSession, type WorkshopHomeCard } from "@veolms/contracts";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
@@ -16,6 +16,7 @@ import {
   browserTimeZone,
   formatSessionDay,
   formatSessionTime,
+  formatTimeRange,
   formatWorkshopPrice,
   timeZoneShortName,
 } from "../../workshops/workshopHelpers";
@@ -191,10 +192,12 @@ export function LearnerWorkshopStrip({
   const step = (by: number) =>
     setIndex((at + by + cards.length) % cards.length);
   const meta =
-    card.state === "live"
-      ? `ends ${formatSessionTime(card.endsAt, timeZone)} ${timeZoneShortName(timeZone, new Date(card.endsAt))}`
-      : // The time it runs, not only the zone: "1:30 – 2:30 PM IST".
-        `${formatSessionTime(card.startsAt, timeZone)} – ${formatSessionTime(card.endsAt, timeZone)} ${timeZoneShortName(timeZone, new Date(card.startsAt))}`;
+    card.state === "live" && isOpenEndedSession(card.startsAt, card.endsAt)
+      ? `started ${formatSessionTime(card.startsAt, timeZone)} ${timeZoneShortName(timeZone, new Date(card.startsAt))}`
+      : card.state === "live"
+        ? `ends ${formatSessionTime(card.endsAt, timeZone)} ${timeZoneShortName(timeZone, new Date(card.endsAt))}`
+        : // The time it runs, not only the zone: "1:30 – 2:30 PM IST".
+          formatTimeRange(card.startsAt, card.endsAt, timeZone);
 
   return (
     <section aria-label="Your workshops" className="w-full min-w-0">

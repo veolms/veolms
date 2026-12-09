@@ -33,6 +33,7 @@ import { WorkshopJoinButton } from "./WorkshopJoinButton";
 import {
   browserTimeZone,
   formatSessionTime,
+  formatTimeRange,
   formatWorkshopPrice,
   surfaceClass,
   timeZoneShortName,
@@ -520,11 +521,9 @@ function FeaturedCard({
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                {formatSessionTime(startsAt, timeZone)}
                 {item.nextSessionEndsAt
-                  ? ` – ${formatSessionTime(item.nextSessionEndsAt, timeZone)}`
-                  : ""}{" "}
-                {timeZoneShortName(timeZone, new Date(startsAt))}
+                  ? formatTimeRange(startsAt, item.nextSessionEndsAt, timeZone)
+                  : `${formatSessionTime(startsAt, timeZone)} ${timeZoneShortName(timeZone, new Date(startsAt))}`}
               </span>
               {!live ? (
                 <>

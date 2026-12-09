@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { calendarEndsAt } from "@veolms/contracts";
 import type {
   WorkshopPublic,
   WorkshopSessionPublic,
@@ -48,6 +49,8 @@ import { LIVE_PAGE_CLASS, ListCardHeader } from "./LivePageParts";
 import {
   browserTimeZone,
   formatSessionDay,
+  formatSessionWhen,
+  formatTimeRange,
   formatSessionTime,
   surfaceClass,
   timeZoneShortName,
@@ -61,13 +64,7 @@ export interface WorkshopDetailPageProps {
 }
 
 function whenLabel(session: WorkshopSessionPublic, timeZone: string): string {
-  return `${formatSessionDay(session.startsAt, timeZone)} · ${formatSessionTime(
-    session.startsAt,
-    timeZone,
-  )} – ${formatSessionTime(session.endsAt, timeZone)} ${timeZoneShortName(
-    timeZone,
-    new Date(session.startsAt),
-  )}`;
+  return formatSessionWhen(session.startsAt, session.endsAt, timeZone);
 }
 
 /**
@@ -230,7 +227,7 @@ export function WorkshopDetailPage({
               event={{
                 title: workshop.title,
                 startsAt: upcoming.startsAt,
-                endsAt: upcoming.endsAt,
+                endsAt: calendarEndsAt(upcoming.startsAt, upcoming.endsAt),
                 url: absoluteClassUrl(`/workshops/${workshop.slug}`),
                 ...(workshop.summary ? { details: workshop.summary } : {}),
               }}
@@ -296,11 +293,11 @@ export function WorkshopDetailPage({
                     <span className="sr-only">Time</span>
                   </dt>
                   <dd className="m-0 font-medium text-(--text)">
-                    {formatSessionTime(upcoming.startsAt, timeZone)} –{" "}
-                    {formatSessionTime(upcoming.endsAt, timeZone)}{" "}
-                    <span className="font-normal text-(--muted)">
-                      {timeZoneShortName(timeZone, new Date(upcoming.startsAt))}
-                    </span>
+                    {formatTimeRange(
+                      upcoming.startsAt,
+                      upcoming.endsAt,
+                      timeZone,
+                    )}
                   </dd>
                 </div>
               </dl>
