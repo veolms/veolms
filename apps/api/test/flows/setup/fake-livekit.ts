@@ -17,6 +17,8 @@ export interface FakeTrack {
 export interface FakeParticipant {
   identity: string;
   metadata: string;
+  /** When they entered (seconds; here an order, later joins larger). */
+  joinedAt: string;
   tracks: FakeTrack[];
   permission: {
     canPublish: boolean;
@@ -116,9 +118,11 @@ export class FakeLiveKit {
     const room = this.rooms.get(roomName);
     if (!room) throw new Error(`No room ${roomName}`);
     const live = seat === "live";
+    this.counter += 1;
     room.set(identity, {
       identity,
       metadata: "",
+      joinedAt: String(this.counter),
       tracks: [],
       permission: {
         canPublish: live,

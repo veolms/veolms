@@ -162,7 +162,9 @@ export function useWorkshopHomeList(options: { enabled: boolean }) {
           item.state !== "upcoming" ||
           new Date(item.startsAt).getTime() - Date.now() < HOME_WATCH_MS,
       );
-      return near ? 30 * 1000 : false;
+      // Otherwise a slow check, so a new class or meeting shows up in the
+      // menu (a learner's Live) without a reload.
+      return near ? 30 * 1000 : 5 * 60 * 1000;
     },
     refetchIntervalInBackground: false,
   });

@@ -7,7 +7,11 @@ import {
 } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { LiveJoinResponse, LiveStream } from "@veolms/contracts";
+import type {
+  LiveJoinResponse,
+  LiveModerateRequest,
+  LiveStream,
+} from "@veolms/contracts";
 import { Room } from "livekit-client";
 import { CloudSlashIcon as CloudSlash } from "@phosphor-icons/react/CloudSlash";
 import { DoorOpenIcon as DoorOpen } from "@phosphor-icons/react/DoorOpen";
@@ -59,6 +63,7 @@ import { LiveStreamPlayer } from "./LiveStreamPlayer";
 import { useLiveRoom } from "./useLiveRoom";
 
 import { LIVE_WORKSHOPS_PATH as WORKSHOPS_PATH } from "./liveClassLink";
+import { forgetOnCall, recallOnCall, rememberOnCall } from "./liveRejoinMemory";
 
 type Dialog =
   | { kind: "leave" }
@@ -282,6 +287,17 @@ export function LiveClassPage() {
         next.setReporter((events) =>
           liveClassService.report(workshopId, sessionId, events),
         );
+        // The call shows now, while the browser connects to the live server
+        // (1-2 s): people see the room at once instead of "Joining…". A
+        // rejoin keeps its own screen until it is back in.
+        const enter = () => {
+          setStream(access.stream);
+          setController(next);
+          setPanel(null);
+          setPinned(null);
+          setPhase("call");
+        };
+        if (!quiet) enter();
         await next.connect(
           access.serverUrl,
           access.token,
@@ -299,16 +315,17 @@ export function LiveClassPage() {
             "The call filled up just now. You're watching the class and can ask to join.",
           );
         }
-        setStream(access.stream);
-        setController(next);
-        setPanel(null);
-        setPinned(null);
-        setPhase("call");
+        if (quiet) enter();
         return "joined";
       } catch (error) {
         stopPreview();
         controllerRef.current?.dispose();
         controllerRef.current = null;
+        // Back to the lobby from the early call view.
+        if (!quiet) {
+          setController(null);
+          setPhase((current) => (current === "call" ? "lobby" : current));
+        }
         const apiError = getApiError(error);
         // For the server log: why this person couldn't get in.
         void liveClassService
@@ -356,6 +373,28 @@ export function LiveClassPage() {
     refetchPeekRef.current = peek.refetch;
   });
 
+  // This tab was on the call a moment ago (the page reloaded, e.g. after
+  // allowing the camera in the browser's site settings): back in at once,
+  // mic and camera as they were, instead of the lobby.
+  const recalled = useRef(false);
+  useEffect(() => {
+    if (recalled.current || !sessionId || !workshopId || !user) return;
+    recalled.current = true;
+    const wants = recallOnCall(sessionId);
+    if (!wants) return;
+    rejoinRef.current = wants;
+    setPhase("rejoining");
+  }, [sessionId, user, workshopId]);
+
+  // While on the call, keep what to come back with if the page reloads.
+  useEffect(() => {
+    if (phase !== "call" || !controller || !sessionId) return;
+    const save = () => rememberOnCall(sessionId, controller.wants);
+    save();
+    window.addEventListener("pagehide", save);
+    return () => window.removeEventListener("pagehide", save);
+  }, [controller, phase, sessionId]);
+
   // The line dropped for good mid-class: come back in by itself, as Meet
   // does, waiting for the network when it is gone. Only after every try
   // fails does the page show "You lost your connection".
@@ -376,6 +415,7 @@ export function LiveClassPage() {
         if (result === "closed") break;
       }
       if (cancelled) return;
+      forgetOnCall();
       setLeftReason("lost");
       setPhase("after");
       void refetchPeekRef.current();
@@ -482,6 +522,7 @@ export function LiveClassPage() {
             setPhase("rejoining");
             return;
           }
+          forgetOnCall();
           setLeftReason(reason);
           setPhase("after");
           void peek.refetch();
@@ -500,12 +541,13 @@ export function LiveClassPage() {
     body = (
       <StateScreen
         icon={<LoadingSpinnerIcon size={24} />}
-        title="Reconnecting to the class…"
-        note="Your connection dropped. You'll be back in as soon as it returns."
+        title="Rejoining the class…"
+        note="You'll be back in as soon as the connection is ready."
       >
         <Button
           variant="quiet"
           onClick={() => {
+            forgetOnCall();
             setLeftReason("lost");
             setPhase("after");
           }}
@@ -1033,9 +1075,26 @@ function LiveCall({
   // Host: turn off someone's mic or camera (or every learner's). LiveKit
   // shows it on every screen as soon as it happens; the person is told who.
   const moderate = (
-    action: "mute" | "camera-off",
+    action: LiveModerateRequest["action"],
     target?: { userId: string; name: string },
   ) => {
+    if (action === "block-mic" || action === "allow-mic") {
+      if (!target) return;
+      const block = action === "block-mic";
+      liveClassService
+        .moderate(workshopId, sessionId, { action, userId: target.userId })
+        .then(() =>
+          setNotice(
+            block
+              ? `${target.name} can't use their microphone for the rest of this meeting.`
+              : `${target.name} can use their microphone again.`,
+          ),
+        )
+        .catch(() =>
+          setNotice(`Couldn't do that. ${target.name} may have left.`),
+        );
+      return;
+    }
     const what = action === "mute" ? "microphone" : "camera";
     liveClassService
       .moderate(workshopId, sessionId, {
@@ -1160,6 +1219,7 @@ function LiveCall({
               onPin={setPinned}
               onSendToWatching={sendToWatching}
               onRemove={remove}
+              onModerate={moderate}
             />
           ) : stream ? (
             <LiveStreamPlayer
