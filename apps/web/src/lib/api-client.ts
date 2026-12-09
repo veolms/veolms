@@ -374,6 +374,12 @@ async function request<T>(
   if (data !== undefined) {
     if (typeof FormData !== "undefined" && data instanceof FormData) {
       body = data; // fetch sets the multipart boundary header itself.
+    } else if (typeof Blob !== "undefined" && data instanceof Blob) {
+      // Raw bytes (a Speak to text recording part), sent as they are.
+      if (!headers.has("Content-Type") && data.type) {
+        headers.set("Content-Type", data.type);
+      }
+      body = data;
     } else {
       if (config.simple) {
         headers.set("Content-Type", "text/plain;charset=UTF-8");
