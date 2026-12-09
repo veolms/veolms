@@ -6,6 +6,7 @@ import { systemClock, type Clock } from "../../lib/clock.ts";
 import {
   createPlatformSettingsService,
   type PlatformSettingsService,
+  type StreakThresholdPolicy,
 } from "../platform/index.ts";
 import * as learningProgressRepository from "./learning-progress.repository.ts";
 import {
@@ -67,18 +68,22 @@ export function createLearningActivityCredit({
         courseId: string;
         seconds: number;
         completions: number;
+        /**
+         * Read by {@link loadThresholdPolicy} before the caller opens its
+         * transaction, so this write needs no second connection.
+         */
+        thresholdPolicy: StreakThresholdPolicy;
       },
     ) {
-      // Read the policy and accrue against one instant, so a save that lands
-      // between them cannot be judged by a different day boundary.
+      // Judge and accrue against one instant, so a save that lands between
+      // them cannot be judged by a different day boundary.
       const now = clock.now();
-      const thresholdPolicy = await platformSettings.getStreakThresholdPolicy();
       const accrual = await learningProgressRepository.accrueDailyActivity(
         executor,
         {
           ...input,
           defaultGoalMinutes: DEFAULT_DAILY_GOAL_MINUTES,
-          thresholdPolicy,
+          thresholdPolicy: input.thresholdPolicy,
           now,
         },
       );
@@ -86,6 +91,14 @@ export function createLearningActivityCredit({
         await rebuildSafely(input.userId, executor);
       }
       return accrual;
+    },
+    /**
+     * The threshold in force now. Read it before opening a transaction and
+     * pass it to {@link credit}, so the transaction never reaches for a
+     * second connection while it holds one.
+     */
+    async loadThresholdPolicy() {
+      return await platformSettings.getStreakThresholdPolicy();
     },
     /** The zone the learner's days are counted in (UTC until they set one). */
     async timeZone(executor: DatabaseExecutor, userId: string) {

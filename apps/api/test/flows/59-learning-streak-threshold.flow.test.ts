@@ -121,15 +121,17 @@ await test("the threshold is a whole number from 1 to 100, and only staff may se
   assert.equal(refused.status, 403);
 
   // The refusals left the saved value alone.
-  const reset = await admin.patch("/v1/platform/settings", {
-    learning: { streakThresholdPercent: 80 },
-  });
-  assert.equal(reset.status, 200, JSON.stringify(reset.body));
   const saved = await admin.get<{
     settings: { learning: { streakThresholdPercent: number } };
   }>("/v1/platform/settings");
   assert.equal(saved.status, 200);
   assert.equal(saved.body.data!.settings.learning.streakThresholdPercent, 80);
+
+  // Leave the shared academy on the default for the next file.
+  const reset = await admin.patch("/v1/platform/settings", {
+    learning: { streakThresholdPercent: 80 },
+  });
+  assert.equal(reset.status, 200, JSON.stringify(reset.body));
 });
 
 await flow.close();
