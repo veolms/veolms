@@ -790,6 +790,19 @@ const serverConfigSchema = z.object({
         .filter(Boolean),
     ),
   /**
+   * The Claude models people may choose in the assistant chat, comma
+   * separated (opus, sonnet, haiku). Opus is the default when offered.
+   */
+  ASSISTANT_MODELS: z
+    .string()
+    .default("opus,sonnet,haiku")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((part) => part.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  /**
    * Optional exact list of user ids allowed on top of the roles (comma
    * separated). Set during a test phase to limit the assistant to named
    * people; unset, everyone holding an allowed role may use it.

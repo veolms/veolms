@@ -190,3 +190,45 @@ await test("presence carries the person and their private chats", () => {
     roomIds: [ROOM],
   });
 });
+
+await test("an assistant card change round-trips; too big sends a pointer", () => {
+  const CARD = "33333333-3333-4333-8333-333333333333";
+  const json = JSON.stringify({
+    roomId: ROOM,
+    cardId: CARD,
+    version: 4,
+    change: { ops: [{ op: "append", id: "t", text: "a|b" }], updatedAt: "x" },
+  });
+  const [payload] = encodeChatEvent({
+    type: "assistant_card",
+    roomId: ROOM,
+    cardId: CARD,
+    version: 4,
+    json,
+  });
+  assert.deepEqual(decodeChatEvent(payload!), {
+    type: "assistant_card",
+    roomId: ROOM,
+    cardId: CARD,
+    version: 4,
+    json,
+  });
+
+  const huge = JSON.stringify({
+    roomId: ROOM,
+    cardId: CARD,
+    version: 5,
+    change: { ops: [{ op: "append", id: "t", text: "x".repeat(9000) }] },
+  });
+  const [pointer] = encodeChatEvent({
+    type: "assistant_card",
+    roomId: ROOM,
+    cardId: CARD,
+    version: 5,
+    json: huge,
+  });
+  assert.ok(Buffer.byteLength(pointer!) <= MAX_CHAT_PAYLOAD_BYTES);
+  const decoded = decodeChatEvent(pointer!);
+  assert.equal(decoded?.type, "assistant_card");
+  assert.equal(JSON.parse((decoded as { json: string }).json).change, null);
+});

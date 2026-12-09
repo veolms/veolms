@@ -1,4 +1,10 @@
-import { LESSON_DOCUMENT_MAX_BYTES, type Permission } from "@veolms/contracts";
+import {
+  LESSON_DOCUMENT_MAX_BYTES,
+  type NoteQuiz,
+  type NoteQuizCheckRequest,
+  type NoteQuizCheckResponse,
+  type Permission,
+} from "@veolms/contracts";
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
@@ -35,6 +41,7 @@ import {
   type PublicCourseContent,
 } from "../shared/course-content-cache.ts";
 import { AppError } from "../../../lib/errors.ts";
+import { checkNoteQuestion, loadNoteQuiz } from "../../quizzes/index.ts";
 import type { AppServices } from "../../../services/index.ts";
 import {
   slugify,
@@ -1983,6 +1990,59 @@ export function createCourseService({
   }
 
   /**
+   * A quiz the lesson's published notes link to, for whoever may read the
+   * notes. Any other quiz is 404 `NOTE_QUIZ_NOT_FOUND`: a note cannot be
+   * used to reach a quiz it does not show.
+   */
+  async function getLessonNoteQuiz(
+    courseId: string,
+    lessonId: string,
+    quizId: string,
+    user?: OverviewViewer,
+  ): Promise<NoteQuiz> {
+    await requireLinkedNoteQuiz(courseId, lessonId, quizId, user);
+    return await loadNoteQuiz(
+      database,
+      quizId,
+      user ? `${user.id}:${quizId}` : quizId,
+    );
+  }
+
+  /** Checks one question of a note's quiz. Stores nothing. */
+  async function checkLessonNoteQuiz(
+    courseId: string,
+    lessonId: string,
+    quizId: string,
+    body: NoteQuizCheckRequest,
+    user?: OverviewViewer,
+  ): Promise<NoteQuizCheckResponse> {
+    await requireLinkedNoteQuiz(courseId, lessonId, quizId, user);
+    return await checkNoteQuestion(database, quizId, body);
+  }
+
+  async function requireLinkedNoteQuiz(
+    courseId: string,
+    lessonId: string,
+    quizId: string,
+    user?: OverviewViewer,
+  ) {
+    const lesson = await findReadableLesson(
+      courseId,
+      lessonId,
+      user,
+      () => false,
+    );
+    const refs = await lessonNotesService.publishedLinkRefs(lesson.id);
+    if (!refs.some((ref) => ref.kind === "quiz" && ref.id === quizId)) {
+      throw new AppError(
+        404,
+        "NOTE_QUIZ_NOT_FOUND",
+        "This quiz is not available.",
+      );
+    }
+  }
+
+  /**
    * A short-lived address of a picture in a lesson's published notes, for
    * whoever may read the notes. Only a picture those notes show is given
    * (404 `NOTE_MEDIA_NOT_FOUND` for any other id).
@@ -2350,6 +2410,8 @@ export function createCourseService({
     getLessonDocument,
     getLessonMediaLink,
     getLessonNotes,
+    getLessonNoteQuiz,
+    checkLessonNoteQuiz,
     getLessonNoteMediaLink,
     deleteCourse,
     findLessonById,

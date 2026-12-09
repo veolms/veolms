@@ -111,6 +111,8 @@ export const setLessonContentRequestSchema = z
   .object({
     mediaId: z.uuid().nullable().optional(),
     body: z.string().max(LESSON_DOCUMENT_BODY_MAX_LENGTH).nullable().optional(),
+    /** The `detailsVersion` the editor loaded; checked when `body` is given. */
+    expectedDetailsVersion: z.number().int().nonnegative().optional(),
   })
   .refine((data) => data.mediaId !== undefined || data.body !== undefined, {
     message: "Give the media, the text, or both.",
@@ -125,6 +127,7 @@ export const lessonContentsResponseSchema = z.object({
   contentType: lessonContentTypeSchema,
   contentMediaId: z.uuid().nullable(),
   contents: z.array(lessonContentSchema),
+  detailsVersion: z.number().int().nonnegative(),
 });
 export type LessonContentsResponse = z.infer<
   typeof lessonContentsResponseSchema

@@ -4,10 +4,14 @@ import type {
   CodingExercise,
   CodingExerciseKind,
   CourseCodingExercise,
+  LessonNoteDoc,
+  CodingAssignment,
   CreateCodingExerciseRequest,
   PublishCodingExerciseRequest,
+  UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
+import { noteLinkRefs } from "@veolms/lesson-notes";
 import { AppError } from "../../../lib/errors.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
@@ -54,6 +58,19 @@ export interface NewExercise {
   topics: string[];
   content: CodingContent;
   createdWithAi: boolean;
+  /** Lives only in the lesson's notes (then it is never required). */
+  noteOnly?: boolean;
+}
+
+/** Lab ids that a note's blocks link to, wherever they sit in the note. */
+export function labIdsInNote(doc: unknown): string[] {
+  try {
+    return noteLinkRefs(doc as LessonNoteDoc)
+      .filter((ref) => ref.kind === "lab")
+      .map((ref) => ref.id);
+  } catch {
+    return []; // a note saved under an older shape links nothing we can read
+  }
 }
 
 /**
@@ -184,10 +201,22 @@ export function createAuthoringService(options: CodingServiceOptions) {
   ): Promise<CourseCodingExercise[]> {
     const course = await requireCourse(courseId);
     await assertCanManageCourse(database, actor, course, "coding.read");
-    const [rows, links] = await Promise.all([
+    const [rows, links, notes] = await Promise.all([
       repo.listCourseExercises(database, courseId),
       repo.listCourseLinks(database, courseId),
+      repo.listCourseNoteDocs(database, courseId),
     ]);
+    // Per lesson: the labs its draft note or its published note links.
+    const linked = new Map<string, Set<string>>();
+    for (const note of notes) {
+      linked.set(
+        note.lesson_id,
+        new Set([
+          ...labIdsInNote(note.doc),
+          ...labIdsInNote(note.published_doc),
+        ]),
+      );
+    }
     return rows.map((row) => ({
       id: row.id,
       title: row.title,
@@ -205,6 +234,8 @@ export function createAuthoringService(options: CodingServiceOptions) {
           assignmentId: link.id,
           lessonId: link.lesson_id,
           lessonTitle: link.lesson_title,
+          noteOnly: link.note_only,
+          linkedFromNote: linked.get(link.lesson_id)?.has(link.id) ?? false,
         })),
       updatedAt: row.updated_at.toISOString(),
     }));
@@ -225,6 +256,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
       topics: [],
       content: templateFor(payload.kind, payload.language ?? "javascript"),
       createdWithAi: false,
+      noteOnly: payload.noteOnly ?? false,
     });
   }
 
@@ -275,6 +307,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
         course_id: courseId,
         lesson_id: fresh.lessonId,
         required: false,
+        note_only: fresh.noteOnly ?? false,
         // The editorial opens after three failed submits or a pass; the
         // author can change it.
         solution_policy: "after_failed_submits",
@@ -515,6 +548,47 @@ export function createAuthoringService(options: CodingServiceOptions) {
     return { success: true as const };
   }
 
+  /**
+   * Moves a lab between the lesson's lab list and its notes only. Turning
+   * note-only on is refused once anyone has submitted it, so nobody's lab
+   * count changes under them. Either way it ends up not required, as a new
+   * lab is.
+   */
+  async function updatePlacement(
+    actor: CodingActor,
+    assignmentId: string,
+    payload: UpdateCodingAssignmentPlacementRequest,
+  ): Promise<CodingAssignment> {
+    const assignment = await repo.findAssignmentRow(database, assignmentId);
+    if (!assignment) throw CodingErrors.assignmentNotFound();
+    const course = await requireCourse(assignment.course_id);
+    await assertCanManageCourse(database, actor, course, "coding.manage");
+    if (assignment.lesson_id === null) throw CodingErrors.assignmentNotFound();
+    const changed = await repo.updateAssignmentPlacement(
+      database,
+      assignmentId,
+      payload.noteOnly,
+      new Date(),
+    );
+    // Already note-only stays so, even with submissions.
+    if (!changed && !(payload.noteOnly && assignment.note_only)) {
+      throw new AppError(
+        409,
+        "NOTE_ONLY_HAS_SUBMISSIONS",
+        "Learners have already submitted this lab, so it cannot move to the notes only.",
+      );
+    }
+    const live = await repo.findAssignment(database, assignmentId);
+    return presentAssignment(
+      live ?? {
+        ...assignment,
+        note_only: payload.noteOnly,
+        required: false,
+        version_number: null,
+      },
+    );
+  }
+
   async function requireManagedLesson(
     actor: CodingActor,
     courseId: string,
@@ -532,6 +606,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
     listCourse,
     create,
     createExercise,
+    updatePlacement,
     requireManagedLesson,
     requireEditable,
     get,

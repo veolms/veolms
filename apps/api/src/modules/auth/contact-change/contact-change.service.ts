@@ -16,6 +16,7 @@ import { deleteUserOauthAccounts } from "../oauth/oauth.repository.ts";
 import { revokeOtherUserSessions } from "../session/session.repository.ts";
 import { normalizePhoneIdentifier } from "../shared/auth.utils.ts";
 import { evictCachedUserSessions } from "../shared/session-auth-cache.ts";
+import { createTaSignInService } from "../../ta-accounts/index.ts";
 import { createContactNotices, maskContact } from "./contact-change.notice.ts";
 import * as repo from "./contact-change.repository.ts";
 import {
@@ -204,6 +205,7 @@ export function createContactChangeService({
 }): ContactChangeService {
   const codeSeconds = config.OTP_TTL_MINUTES * 60;
   const sendNotice = createContactNotices({ services, getAcademyBrand, log });
+  const taSignIn = createTaSignInService(database);
 
   function toResponse(
     change: ChangeRow,
@@ -222,6 +224,14 @@ export function createContactChangeService({
   async function accountOf(userId: string): Promise<AccountRow> {
     const account = await repo.findAccountContact(database, userId);
     if (!account) throw accountNotFound();
+    // A TA account's email is the admin's to set (TA_ROLE_PLAN.md §6).
+    if (await taSignIn.isTaAccount(userId)) {
+      throw new AppError(
+        403,
+        "PROFILE_MANAGED_BY_ADMIN",
+        "Your admin manages this profile.",
+      );
+    }
     return account;
   }
 

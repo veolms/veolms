@@ -18,6 +18,9 @@ import {
   coursePublicCurriculumSchema,
   lessonDescriptionParamsSchema,
   learnerLessonNoteSchema,
+  noteQuizSchema,
+  noteQuizCheckRequestSchema,
+  noteQuizCheckResponseSchema,
   lessonMediaLinkResponseSchema,
   lessonDescriptionResponseSchema,
   courseDeleteResponseSchema,
@@ -33,7 +36,10 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createCoursesContext } from "../shared/courses.context.ts";
 import { createCourseController } from "./course.controller.ts";
 import { createCourseService } from "./course.service.ts";
-import { perAccountWhenSearching } from "../../../lib/rate-limits.ts";
+import {
+  perAccount,
+  perAccountWhenSearching,
+} from "../../../lib/rate-limits.ts";
 
 const courseRoutes: RoutePlugin = async (app, options) => {
   const ctx = createCoursesContext(options);
@@ -437,6 +443,65 @@ const courseRoutes: RoutePlugin = async (app, options) => {
       ],
     },
     controller.getLessonNotes,
+  );
+
+  app.get(
+    "/courses/:courseId/lessons/:lessonId/notes/quizzes/:quizId",
+    {
+      schema: {
+        operationId: "getLessonNoteQuiz",
+        tags: ["Courses"],
+        summary: "Get a quiz shown in a lesson's notes",
+        description:
+          "For whoever may open the lesson. Only a quiz the published notes link to is given, and never its answer key; any other id is 404 NOTE_QUIZ_NOT_FOUND. 409 NOTE_QUIZ_GRADED once a lesson uses the quiz for grading. Never cached.",
+        params: lessonDescriptionParamsSchema.extend({ quizId: z.uuid() }),
+        response: {
+          200: jsonResponse("The quiz", noteQuizSchema),
+          401: errorResponse("Sign in to open this lesson."),
+          403: errorResponse(
+            "The viewer does not have the course, or MFA step-up is required.",
+          ),
+          404: errorResponse("No such course, lesson or quiz for this viewer."),
+          409: errorResponse("A lesson now uses this quiz for grading."),
+        },
+      },
+      preHandler: [
+        ctx.middleware.authenticate,
+        ctx.middleware.requireMfaVerifiedIfAuthenticated,
+      ],
+    },
+    controller.getLessonNoteQuiz,
+  );
+
+  app.post(
+    "/courses/:courseId/lessons/:lessonId/notes/quizzes/:quizId/check",
+    {
+      schema: {
+        operationId: "checkLessonNoteQuiz",
+        tags: ["Courses"],
+        summary: "Check one question of a quiz shown in a lesson's notes",
+        description:
+          "Says whether the picked options are right and gives the reason for them. Stores nothing, so a learner may check as often as they like. 400 NOTE_QUIZ_INVALID_ANSWER for an option of another question; 409 NOTE_QUIZ_CHANGED when the question is no longer in the quiz; 409 NOTE_QUIZ_GRADED once a lesson uses the quiz for grading. Never cached.",
+        params: lessonDescriptionParamsSchema.extend({ quizId: z.uuid() }),
+        body: noteQuizCheckRequestSchema,
+        response: {
+          200: jsonResponse("The verdict", noteQuizCheckResponseSchema),
+          400: errorResponse("An option is not part of the question."),
+          401: errorResponse("Sign in to open this lesson."),
+          403: errorResponse(
+            "The viewer does not have the course, or MFA step-up is required.",
+          ),
+          404: errorResponse("No such course, lesson or quiz for this viewer."),
+          409: errorResponse("The quiz was changed or is now graded."),
+        },
+      },
+      config: { rateLimit: perAccount(30, "1 minute") },
+      preHandler: [
+        ctx.middleware.authenticate,
+        ctx.middleware.requireMfaVerifiedIfAuthenticated,
+      ],
+    },
+    controller.checkLessonNoteQuiz,
   );
 
   app.get(

@@ -1,5 +1,6 @@
 import {
   codingAiStreamEventSchema,
+  codingAssignmentSchema,
   codingAssignmentAnalyticsSchema,
   codingPracticeStatsSchema,
   practiceCoursesResponseSchema,
@@ -18,6 +19,7 @@ import {
   type PublishCodingExerciseRequest,
   type SaveCodingDraftRequest,
   type SubmitCodingRequest,
+  type UpdateCodingAssignmentPlacementRequest,
   type UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { api, getApiError, getApiRequestUrl } from "../../lib/api-client";
@@ -119,6 +121,17 @@ export const codingPracticeService = {
     codingExerciseSchema.parse(
       await api.post<unknown>(
         `/coding-exercises/${id(exerciseId)}/publish`,
+        payload,
+      ),
+    ),
+  /** Moves a lab between the lesson's lab list and its notes only. */
+  updatePlacement: async (
+    assignmentId: string,
+    payload: UpdateCodingAssignmentPlacementRequest,
+  ) =>
+    codingAssignmentSchema.parse(
+      await api.patch<unknown>(
+        `/coding-assignments/${id(assignmentId)}/placement`,
         payload,
       ),
     ),

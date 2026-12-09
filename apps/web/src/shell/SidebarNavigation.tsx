@@ -24,6 +24,14 @@ import type { SidebarTooltip } from "./academyShellTypes";
 import { NavCountBadge } from "./NavCountBadge";
 import { useHydrated } from "../courses/viewerCourseState";
 
+/**
+ * An admin's item in the menu the page is built with (see
+ * getPrerenderedNavigationItems): hidden unless the document's head found
+ * that this browser's account opens on the admin's dashboard.
+ */
+const ADMIN_HINT_ONLY_ITEM_CLASS =
+  "[:root:not([data-session-hint=signed-in][data-home-hint=admin-dashboard])_&]:hidden!";
+
 export interface SidebarNavigationProps {
   navigationScrollFade: { top: boolean; bottom: boolean; overflow: boolean };
   navigationRef: RefObject<HTMLElement | null>;
@@ -157,7 +165,7 @@ export function SidebarNavigation({
             <a
               href={navigationHref(getNavigationDestination(item))}
               data-control-radius-surface=""
-              className={`${active ? "is-active " : ""}${SIDEBAR_NAV_ITEM_SQUIRCLE_CLASS}`}
+              className={`${active ? "is-active " : ""}${item[2]?.adminHintOnly ? `${ADMIN_HINT_ONLY_ITEM_CLASS} ` : ""}${SIDEBAR_NAV_ITEM_SQUIRCLE_CLASS}`}
               style={
                 {
                   "--nav-icon-color": getNavigationIconColor(

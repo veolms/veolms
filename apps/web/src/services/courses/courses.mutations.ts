@@ -337,7 +337,7 @@ export function useUpdateCourseLesson() {
   const queryClient = useQueryClient();
 
   return useMutation<
-    { success: boolean },
+    { success: boolean; detailsVersion: number },
     ApiError,
     {
       courseId: string;

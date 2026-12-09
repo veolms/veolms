@@ -94,6 +94,8 @@ import {
   matchAssistantCommands,
   type AssistantCommand,
 } from "./assistant/assistantCommands";
+import { AssistantAttachmentTray } from "./assistant/AssistantAttachmentTray";
+import { AssistantOptionsBar } from "./assistant/AssistantOptionsBar";
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void;
@@ -151,6 +153,7 @@ const CANNOT_POST_TEXT: Record<string, string> = {
   direct_not_allowed: "You can't send messages to this person.",
   blocked: "You can't send messages to this person.",
   not_joined: "Join this course to send messages in its group.",
+  notices: "This chat sends you account notices. You can't reply here.",
   staff_first:
     "Your instructor messages you first. Until then, ask in your course group.",
 };
@@ -249,8 +252,11 @@ export const Composer = forwardRef<
   const lastTypingRef = useRef(0);
   const recorder = useVoiceRecorder();
   const isGroup = room.kind !== "direct";
-  /** Files are picked: the box is the send screen's caption. */
-  const staged = files.length > 0 && mediaSlot !== null;
+  /**
+   * Files are picked: the box is the send screen's caption. Not in
+   * Claude's chat: there they wait in the box, as in the Claude app.
+   */
+  const staged = files.length > 0 && mediaSlot !== null && !assistant;
 
   function clearMentionQuery() {
     mentionStartRef.current = null;
@@ -508,7 +514,7 @@ export const Composer = forwardRef<
       return;
     }
     // The send screen is fetched while the files are read.
-    void preloadMediaScreen().catch(() => {});
+    if (!assistant) void preloadMediaScreen().catch(() => {});
     const room_left = CHAT_MAX_ATTACHMENTS_PER_MESSAGE - files.length;
     for (const file of picked.slice(0, room_left)) {
       try {
@@ -660,7 +666,10 @@ export const Composer = forwardRef<
       return;
     }
     // Edited photos: the bubble shows them as edited from the start.
-    const editor = files.length > 0 ? loadedMediaScreen() : null;
+    // Claude's chat has no editor, and Claude gets screenshots in HD so
+    // their text stays readable.
+    const editor = files.length > 0 && !assistant ? loadedMediaScreen() : null;
+    const sendQuality: SendQuality = assistant ? "hd" : quality;
     if (editor && !finished && !editor.previewsReady(files)) {
       if (finishingRef.current) return;
       finishingRef.current = true;
@@ -670,7 +679,7 @@ export const Composer = forwardRef<
       });
       return;
     }
-    const outgoing = editor ? editor.takeEdited(files, quality) : files;
+    const outgoing = editor ? editor.takeEdited(files, sendQuality) : files;
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
       .map(([id, name]) => ({ id, name }));
@@ -691,7 +700,7 @@ export const Composer = forwardRef<
       mentioned,
       mentionAll: room.me.canModerate && /(^|\s)@everyone\b/.test(body),
       files: outgoing,
-      quality,
+      quality: sendQuality,
     });
     setText("");
     drafts.delete(room.id);
@@ -803,7 +812,8 @@ export const Composer = forwardRef<
       : null;
 
   const commandOptions: readonly AssistantCommand[] =
-    assistant && files.length === 0 && !editing && commandsClosedFor !== text
+    // Files wait in the box in Claude's chat, so "fix:" works with them.
+    assistant && !editing && commandsClosedFor !== text
       ? matchAssistantCommands(text)
       : [];
   const showCommands =
@@ -884,13 +894,16 @@ export const Composer = forwardRef<
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pickCommand(command)}
               className={cn(
-                "flex w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left hover:bg-(--chat-hover)",
+                "grid w-full cursor-pointer grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left hover:bg-(--chat-hover)",
                 command === activeCommand && "bg-(--chat-hover)",
               )}
             >
-              <code className="shrink-0 rounded-md bg-(--accent-soft) px-1.5 py-0.5 text-[0.8rem] font-semibold text-(--accent-ink)">
-                /{command.word}
-              </code>
+              {/* One column width for every word, so the labels line up. */}
+              <span>
+                <code className="rounded-md bg-(--accent-soft) px-1.5 py-0.5 text-[0.8rem] font-semibold text-(--accent-ink)">
+                  /{command.word}
+                </code>
+              </span>
               <span className="min-w-0">
                 <span className="block text-[0.88rem] text-(--text)">
                   {command.label}
@@ -993,10 +1006,10 @@ export const Composer = forwardRef<
         placeholder={
           listening
             ? "Listening… speak now"
-            : files.length > 0
-              ? "Add a caption"
-              : assistant
-                ? "Message Claude, or type / for commands"
+            : assistant
+              ? "Message Claude, or type / for commands"
+              : files.length > 0
+                ? "Add a caption"
                 : "Type a message"
         }
         onChange={(event) => updateText(event.target.value, true)}
@@ -1247,7 +1260,20 @@ export const Composer = forwardRef<
       data-chat-composer=""
       className="relative z-30 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
     >
+      {assistant && !staged && !editing ? (
+        <AssistantOptionsBar onError={onError} />
+      ) : null}
       {staged ? null : replyBar}
+      {assistant && !staged ? (
+        <AssistantAttachmentTray
+          files={files}
+          onRemove={(localId) => {
+            const gone = files.find((f) => f.localId === localId);
+            if (gone) letGo(gone);
+            setFiles((current) => current.filter((f) => f.localId !== localId));
+          }}
+        />
+      ) : null}
 
       {staged
         ? createPortal(

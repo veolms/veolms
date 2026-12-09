@@ -1,5 +1,6 @@
-import { Suspense } from "react";
-import { PrefetchPageLinks } from "react-router";
+import { Suspense, useEffect } from "react";
+import { PrefetchPageLinks, useLocation } from "react-router";
+import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import type {
   CourseListResponse,
@@ -79,6 +80,7 @@ import { useSidebarTooltip } from "./shell/hooks/useSidebarTooltip";
 import { useSidebarGestures } from "./shell/hooks/useSidebarGestures";
 import { useSidebarResize } from "./shell/hooks/useSidebarResize";
 import { useSidebarControls } from "./shell/hooks/useSidebarControls";
+import { useMountWhenSettled } from "./components/ui/useMountWhenSettled";
 import { useShellPageEffects } from "./shell/hooks/useShellPageEffects";
 interface CoursesPageProps {
   initialPublishedCoursePage?: CourseListResponse;
@@ -197,6 +199,9 @@ export function CoursesPage({
     academyTheme,
     setAcademyTheme,
   } = useShellWorkspaceState({});
+  // The Edit lesson page covers the shell; the hidden sidebar's edge must
+  // not slide the sidebar over it.
+  const onLessonEditPage = isCourseLessonEditPath(useLocation().pathname);
   const {
     appliedAcademyTheme,
     setAppliedAcademyTheme,
@@ -1075,6 +1080,16 @@ export function CoursesPage({
     resetSidebarWidth,
   });
 
+  // On a phone the "You" sheet is built once the page has settled and kept
+  // while closed: built on the tap, it stood still for 0.8 s the first time
+  // and 0.2 s after at phone speed before it moved (8 Dec 2026).
+  const keepMobileSheetBuilt = useMountWhenSettled(
+    compactNavigation && !mobileSidebarNavigationActive,
+  );
+  useEffect(() => {
+    if (keepMobileSheetBuilt) setMobileNavigationSheetMounted(true);
+  }, [keepMobileSheetBuilt, setMobileNavigationSheetMounted]);
+
   return (
     <div
       ref={coursesAppRef}
@@ -1100,7 +1115,7 @@ export function CoursesPage({
     >
       {sidebarAvailable && (
         <>
-          {sidebarPresentedAsOverlay && (
+          {sidebarPresentedAsOverlay && !onLessonEditPage && (
             <div
               className="sidebar-edge-trigger"
               aria-hidden="true"
@@ -1434,6 +1449,7 @@ export function CoursesPage({
             triggerId="mobile-navigation-trigger"
           >
             <DrawerContent
+              keepMounted={keepMobileSheetBuilt}
               ref={mobileSheetSizeRef}
               id="mobile-navigation-sheet"
               aria-labelledby="mobile-navigation-title"

@@ -3,7 +3,11 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import type { AssistantInfoResponse } from "@veolms/contracts";
+import {
+  ASSISTANT_DEFAULT_OPTIONS,
+  type AssistantInfoResponse,
+  type AssistantOptionsRequest,
+} from "@veolms/contracts";
 
 import { chatKeys } from "../chat/chat.keys";
 import { assistantKeys } from "./assistant.keys";
@@ -67,5 +71,65 @@ export function useRemoveAssistantAvatar() {
   return useMutation({
     mutationFn: () => assistantService.removeAvatarPhoto(),
     onSuccess: ({ avatarUrl }) => syncAssistantAvatar(queryClient, avatarUrl),
+  });
+}
+
+/** Your model and effort for the next requests: shown at once, then saved. */
+export function useSetAssistantOptions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AssistantOptionsRequest) =>
+      assistantService.setOptions(input),
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({ queryKey: assistantKeys.info() });
+      const before = queryClient.getQueryData<AssistantInfoResponse | null>(
+        assistantKeys.info(),
+      );
+      queryClient.setQueryData<AssistantInfoResponse | null>(
+        assistantKeys.info(),
+        (current) =>
+          current
+            ? {
+                ...current,
+                options: {
+                  ...(current.options ?? ASSISTANT_DEFAULT_OPTIONS),
+                  ...input,
+                },
+              }
+            : current,
+      );
+      return { before };
+    },
+    onError: (_error, _input, context) => {
+      if (context) {
+        queryClient.setQueryData(assistantKeys.info(), context.before);
+      }
+    },
+    onSuccess: ({ options }) =>
+      queryClient.setQueryData<AssistantInfoResponse | null>(
+        assistantKeys.info(),
+        (current) => (current ? { ...current, options } : current),
+      ),
+  });
+}
+
+/** Renames the assistant for everyone (admins). */
+export function useRenameAssistant() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => assistantService.rename(name),
+    onSuccess: async ({ name }) => {
+      queryClient.setQueryData<AssistantInfoResponse | null>(
+        assistantKeys.info(),
+        (current) =>
+          current?.assistant
+            ? { ...current, assistant: { ...current.assistant, name } }
+            : current,
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: chatKeys.rooms() }),
+        queryClient.invalidateQueries({ queryKey: [...chatKeys.all, "room"] }),
+      ]);
+    },
   });
 }

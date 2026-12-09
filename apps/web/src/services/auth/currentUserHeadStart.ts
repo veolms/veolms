@@ -84,11 +84,12 @@ function startFromHead(config: {
       session,
     };
     const home = document.documentElement.getAttribute("data-home-hint");
-    if (
-      (home === "dashboard" || home === "admin-dashboard") &&
-      /^\/((home|dashboard)\/?)?$/.test(location.pathname)
-    ) {
-      started.capabilities = ask("/me/capabilities");
+    const staff = home === "dashboard" || home === "admin-dashboard";
+    // What the account may do: every staff page waits for it, after the
+    // session check, before it shows anything (Orders at phone speed: asked
+    // at 2.3 s, once the app had started, 8 Dec 2026).
+    if (staff) started.capabilities = ask("/me/capabilities");
+    if (staff && /^\/((home|dashboard)\/?)?$/.test(location.pathname)) {
       started.dashboard = ask("/analytics/dashboard?range=30d");
     } else if (/^\/(home\/?)?$/.test(location.pathname)) {
       try {
