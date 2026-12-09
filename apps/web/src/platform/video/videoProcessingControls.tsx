@@ -14,9 +14,8 @@ import { ThemedSelect, type ThemedSelectOption } from "../../ThemedSelect";
  * above), so these tabs read like the rest of Platform.
  */
 
-/** The one line that starts the worker beside the API (see ecosystem.config.cjs). */
-export const MEDIA_WORKER_START_COMMAND =
-  "pm2 start ecosystem.config.cjs --only veolms-media-worker";
+/** The one line that starts the worker beside the API (see media-worker.config.cjs). */
+export const MEDIA_WORKER_START_COMMAND = "pm2 start media-worker.config.cjs";
 
 /**
  * Whether the signed-in account is an administrator. The API keeps saving

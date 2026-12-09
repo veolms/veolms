@@ -121,9 +121,7 @@ test("with no media worker running, a waiting video makes the Media workers page
   });
   await expect(warning).toBeVisible();
   await expect(
-    warning.getByText(
-      "pm2 start ecosystem.config.cjs --only veolms-media-worker",
-    ),
+    warning.getByText("pm2 start media-worker.config.cjs"),
   ).toBeVisible();
 });
 

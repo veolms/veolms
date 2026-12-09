@@ -114,10 +114,11 @@ With `VIDEO_DISPATCH_STRATEGY=worker` the API only queues `video_jobs`
 worker (`apps/media-worker`) claims and processes them with FFmpeg. Nothing
 encodes until a worker runs. See `apps/media-worker/README.md` for setup.
 
-- **Same VPS (pm2):** not started with the API. Start it once with
-  `pm2 start ecosystem.config.cjs --only veolms-media-worker && pm2 save`;
-  after a deploy run `pm2 restart veolms-media-worker --update-env`
-  (`pm2 reload --only veolms-api` does not touch it).
+- **Same VPS (pm2):** its own pm2 file, `media-worker.config.cjs`, separate
+  from the API's `ecosystem.config.cjs`. Start it once with
+  `pm2 start media-worker.config.cjs && pm2 save`; after a deploy run
+  `pm2 restart media-worker.config.cjs --update-env` (reloading the API does
+  not touch it).
 - **Other machines:** the `veolms/media-worker` Docker image or
   `pnpm media-worker:start`, with `DATABASE_URL` (the restricted
   `veolms_media_worker` role from `scripts/media-worker-role.sql`) and the

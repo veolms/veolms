@@ -31,7 +31,7 @@ try {
     // This check reads settings only; the API logs a warning at run time
     // when jobs wait and no worker has been seen for 5 minutes.
     console.log(
-      "note: VIDEO_DISPATCH_STRATEGY=worker needs a running media worker (pm2 start ecosystem.config.cjs --only veolms-media-worker, or the veolms/media-worker image).",
+      "note: VIDEO_DISPATCH_STRATEGY=worker needs a running media worker (pm2 start media-worker.config.cjs, or the veolms/media-worker image).",
     );
   }
   process.exit(0);

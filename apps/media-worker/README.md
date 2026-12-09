@@ -13,13 +13,13 @@ one worker in either mode.
 
 FFmpeg on the VPS (`apt install ffmpeg`; when missing the worker downloads a
 static build into `~/.veolms/bin`). The worker reads the same `.env` as the
-API. It is a second app in `ecosystem.config.cjs`, **not started with the
-API**:
+API. It has its own pm2 file, `media-worker.config.cjs`, so the API's
+`ecosystem.config.cjs` neither starts nor reloads it:
 
 ```bash
-pm2 start ecosystem.config.cjs --only veolms-media-worker && pm2 save
+pm2 start media-worker.config.cjs && pm2 save
 # after a deploy (running jobs drain, then are given back):
-pm2 restart veolms-media-worker --update-env
+pm2 restart media-worker.config.cjs --update-env
 ```
 
 Keep `MEDIA_WORKER_CONCURRENCY=1` and the default `MEDIA_WORKER_NICE=10` so

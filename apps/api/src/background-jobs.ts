@@ -473,7 +473,7 @@ function startMediaJobSweeper(
           lastNoWorkerWarning = Date.now();
           app.log.warn(
             { job: MEDIA_JOB_SWEEP_JOB },
-            "Media jobs are waiting but no media worker has been seen for 5 minutes. Start one: pm2 start ecosystem.config.cjs --only veolms-media-worker",
+            "Media jobs are waiting but no media worker has been seen for 5 minutes. Start one: pm2 start media-worker.config.cjs",
           );
         }
       } catch (error) {

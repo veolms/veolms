@@ -41,10 +41,10 @@ Postgres is the only queue. The API writes a `video_jobs` row; any running worke
 
 `VIDEO_DISPATCH_STRATEGY=worker` replaces the `direct` stub. Its `dispatch()` only sends `NOTIFY veolms_media_jobs`; workers `LISTEN` and also poll every `MEDIA_WORKER_POLL_SECONDS` (default 5).
 
-| Mode                   | How it runs                                                                                                                                                             | Needs                                                                                              |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| A. Same VPS as the API | Second pm2 app `veolms-media-worker` in `ecosystem.config.cjs`. **Not started with the API**: operator runs `pm2 start ecosystem.config.cjs --only veolms-media-worker` | Same `.env`, FFmpeg on the VPS (auto-download if missing)                                          |
-| B. Another machine     | Docker image `veolms/media-worker`, or `pnpm --filter @veolms/media-worker start`                                                                                       | `DATABASE_URL` (restricted `veolms_media_worker` role), storage credentials, outbound network only |
+| Mode                   | How it runs                                                                                                                                                                | Needs                                                                                              |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A. Same VPS as the API | pm2 app `veolms-media-worker` in its own file `media-worker.config.cjs` (the API's `ecosystem.config.cjs` is unchanged). Operator runs `pm2 start media-worker.config.cjs` | Same `.env`, FFmpeg on the VPS (auto-download if missing)                                          |
+| B. Another machine     | Docker image `veolms/media-worker`, or `pnpm --filter @veolms/media-worker start`                                                                                          | `DATABASE_URL` (restricted `veolms_media_worker` role), storage credentials, outbound network only |
 
 ### Worker configuration
 
