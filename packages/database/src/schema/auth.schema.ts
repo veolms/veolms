@@ -66,6 +66,8 @@ export interface UserTable {
   mfa_mandatory: Generated<boolean>;
   /** The badge an admin gave this team member ("Lead Engineer"); null = default. */
   team_title: Generated<string | null>;
+  /** Add live classes and meetings to my calendar: null = not asked yet. */
+  calendar_invites: Generated<boolean | null>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

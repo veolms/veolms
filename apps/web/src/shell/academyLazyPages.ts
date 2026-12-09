@@ -179,6 +179,26 @@ export const CouponsAccessDenied = lazy(() =>
     default: module.CouponsAccessDenied,
   })),
 );
+export const WorkshopBuilderPage = lazy(() =>
+  import("../workshops/WorkshopBuilderPage").then((module) => ({
+    default: module.WorkshopBuilderPage,
+  })),
+);
+export const WorkshopsAccessDenied = lazy(() =>
+  import("../workshops/WorkshopsAccessDenied").then((module) => ({
+    default: module.WorkshopsAccessDenied,
+  })),
+);
+export const WorkshopsHome = lazy(() =>
+  import("../workshops/WorkshopsHome").then((module) => ({
+    default: module.WorkshopsHome,
+  })),
+);
+export const WorkshopDetailPage = lazy(() =>
+  import("../workshops/WorkshopDetailPage").then((module) => ({
+    default: module.WorkshopDetailPage,
+  })),
+);
 export const TeamPage = teamPageBody.Body;
 export const InvitePage = lazy(() =>
   import("../team/invite/InvitePage").then((module) => ({

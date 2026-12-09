@@ -99,12 +99,22 @@ export function listNotificationRecipientsByIds(
 ) {
   if (userIds.length === 0) {
     return Promise.resolve(
-      [] as { id: string; email: string | null; isDeleted: boolean }[],
+      [] as {
+        id: string;
+        email: string | null;
+        isDeleted: boolean;
+        calendarInvites: boolean | null;
+      }[],
     );
   }
   return database
     .selectFrom("users")
-    .select(["id", "email", "is_deleted as isDeleted"])
+    .select([
+      "id",
+      "email",
+      "is_deleted as isDeleted",
+      "calendar_invites as calendarInvites",
+    ])
     .where("id", "in", [...userIds])
     .execute();
 }
