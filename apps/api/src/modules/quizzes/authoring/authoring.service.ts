@@ -169,6 +169,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         question_id: questionRows[questionIndex]!.id,
         option_text: option.text,
         is_correct: option.isCorrect,
+        feedback: option.feedback || null,
         weight: option.weight ?? (option.isCorrect ? 1 : 0),
         position: option.position ?? position,
         created_at: now,
@@ -221,6 +222,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
       updatedAt: row.updated_at.toISOString(),
       questionCount: Number(row.question_count ?? 0),
       publishedVersionCount: Number(row.published_version_count ?? 0),
+      inNote: Boolean(row.in_note),
     }));
   }
 
@@ -271,6 +273,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
                   id: option.id,
                   text: option.option_text,
                   isCorrect: option.is_correct,
+                  feedback: option.feedback,
                 })),
               importance: question.importance,
               category: question.category,
@@ -358,6 +361,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
             question_id: id,
             option_text: option.option_text,
             is_correct: option.is_correct,
+            feedback: option.feedback,
             weight: option.weight,
             position: option.position,
             created_at: now,
@@ -485,6 +489,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
           question_id: questionId,
           option_text: option.text,
           is_correct: option.isCorrect,
+          feedback: option.feedback || null,
           weight: option.weight ?? (option.isCorrect ? 1 : 0),
           position: option.position ?? position,
           created_at: new Date(),
@@ -521,6 +526,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
           currentOptions.map((option) => ({
             text: option.option_text,
             isCorrect: option.is_correct,
+            feedback: option.feedback,
             weight: Number(option.weight),
             position: option.position,
           })),
@@ -561,6 +567,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
             question_id: editable.question.id,
             option_text: option.text,
             is_correct: option.isCorrect,
+            feedback: option.feedback || null,
             weight: option.weight ?? (option.isCorrect ? 1 : 0),
             position: option.position ?? position,
             created_at: new Date(),

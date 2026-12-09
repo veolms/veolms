@@ -42,6 +42,13 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "course-edit",
       caseSensitive: true,
     }),
+    // One lesson on its own full page (opened in a new tab from the
+    // curriculum). The page renders its own route inside the shell.
+    route(
+      "courses/:courseId/edit/lessons/:lessonId",
+      "routes/course-lesson-edit.tsx",
+      { id: "course-lesson-edit", caseSensitive: true },
+    ),
     route("wishlist", marker, { id: "wishlist", caseSensitive: true }),
     route("students", marker, { id: "students", caseSensitive: true }),
     route("students/:username", marker, {

@@ -17,6 +17,7 @@ import {
 import {
   isCourseCreateEditorPath,
   isCourseEditEditorPath,
+  isCourseLessonEditPath,
 } from "../courses/courseEditorRouting";
 import { getCatalogueRouteIdFromPath } from "../courses/catalogueRoutes";
 import { getShellPageContribution } from "../lib/web-contributions";
@@ -198,6 +199,13 @@ export const routeDescriptors = {
     section: "Edit Course",
     title: "Edit Course",
     description: "Edit and publish a ProCodrr course.",
+  },
+  // One lesson on its own full page; it renders its own route.
+  "course-lesson-edit": {
+    kind: "shell",
+    page: "extension",
+    title: "Edit lesson",
+    description: "Edit every part of one lesson.",
   },
   // course-overview is now handled by a dedicated RouteDescriptor kind;
   // the shell descriptor entry is kept only for routeId lookup / meta.
@@ -806,7 +814,9 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "team") {
-    return /^\/team(?:\/(?:members|roles|invitations))?$/.test(normalizedPath)
+    return /^\/team(?:\/(?:members|ta-accounts|roles|invitations))?$/.test(
+      normalizedPath,
+    )
       ? routeId
       : "home-fallback";
   }
@@ -961,6 +971,10 @@ export const getEffectiveRouteId = (
 
   if (routeId === "course-edit") {
     return isCourseEditEditorPath(normalizedPath) ? routeId : "home-fallback";
+  }
+
+  if (routeId === "course-lesson-edit") {
+    return isCourseLessonEditPath(normalizedPath) ? routeId : "home-fallback";
   }
 
   const canonicalPath = hasOwn(canonicalPathsByRouteId, routeId)

@@ -41,6 +41,14 @@ export function useAssistantCards(roomId: string | null) {
     queryFn: () => assistantService.listCards(roomId!),
     enabled: Boolean(roomId),
     staleTime: 10_000,
+    // Live changes come over the chat stream; while a reply is running a
+    // slow check catches anything the stream missed.
+    refetchInterval: (query) =>
+      query.state.data?.cards.some(
+        (card) => !["done", "failed", "stopped"].includes(card.state),
+      )
+        ? 20_000
+        : false,
   });
   const bySeq = useMemo(() => {
     const map = new Map<number, AssistantCard>();

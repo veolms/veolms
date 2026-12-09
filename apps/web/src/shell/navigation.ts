@@ -22,6 +22,12 @@ export interface NavigationItemMetadata {
   routeLink: string;
   parentId: string | null;
   source: "default";
+  /**
+   * In the menu the page is built and hydrated with only, shown where this
+   * browser's account opens on the admin's dashboard (see
+   * getPrerenderedNavigationItems).
+   */
+  adminHintOnly?: true;
 }
 
 export type NavigationItem = readonly [
@@ -164,6 +170,33 @@ export function getRoleNavigationItems(
       : creatorNavigation;
   }
   return adminNavigation.filter(opens);
+}
+
+/**
+ * The menu the page is built and hydrated with, before anything about the
+ * session is known: a learner's, with the admin's other items in their
+ * places (a learner's items are all in an admin's menu, in the same order).
+ * Those are shown only where the document's head found that this browser's
+ * account opens on the admin's dashboard (`data-home-hint`, see
+ * store/homeHint.ts; SidebarNavigation hides them otherwise). An admin's
+ * sidebar then has its items from the first paint, not from when the app has
+ * started (0.4 to 0.5 s later on a laptop, 2 Dec 2026); anyone else's is as
+ * it was. A phone's bottom bar is not concerned: its four items are the same
+ * for both. Once the page runs, the menu is the account's own
+ * (getRoleNavigationItems).
+ */
+const prerenderedNavigation: readonly NavigationItem[] = adminNavigation.map(
+  (item) =>
+    studentNavigation.find(([label]) => label === item[0]) ??
+    ([
+      item[0],
+      item[1],
+      { ...(item[2] as NavigationItemMetadata), adminHintOnly: true },
+    ] as const),
+);
+
+export function getPrerenderedNavigationItems(): readonly NavigationItem[] {
+  return prerenderedNavigation;
 }
 
 /** Public visitors get the same navigation as a student while `/auth/me` is resolving. */

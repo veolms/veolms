@@ -29,6 +29,23 @@ export function isCourseEditEditorPath(pathname: string): boolean {
   ).test(path);
 }
 
+/** `/courses/<id>/edit/lessons/<lessonId>`: one lesson on its own page. */
+export function isCourseLessonEditPath(pathname: string): boolean {
+  return /^\/courses\/[^/]+\/edit\/lessons\/[^/]+$/.test(
+    normalizeEditorPath(pathname),
+  );
+}
+
+/** The Edit lesson page of a lesson, with one part chosen (`?part=`). */
+export function getLessonEditPath(
+  courseId: string,
+  lessonId: string,
+  part?: string,
+): string {
+  const path = `/courses/${encodeURIComponent(courseId)}/edit/lessons/${encodeURIComponent(lessonId)}`;
+  return part ? `${path}?part=${encodeURIComponent(part)}` : path;
+}
+
 export function isCourseEditorPath(pathname: string): boolean {
   return isCourseCreateEditorPath(pathname) || isCourseEditEditorPath(pathname);
 }

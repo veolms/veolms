@@ -55,3 +55,45 @@ export function handleRovingTabKeyDown(event: KeyboardEvent<HTMLElement>) {
   nextTab?.focus({ preventScroll: true });
   nextTab?.click();
 }
+
+const RADIO_SELECTOR = '[role="radio"]:not([disabled])';
+
+/**
+ * The WAI-ARIA radio group keyboard model for a group of `radio` buttons
+ * (a set of choices drawn as buttons or tiles): the arrow keys move to the
+ * next or previous choice and pick it; Home and End go to the first and
+ * last. The group gives only the checked radio `tabIndex={0}`, the rest
+ * `-1`, so Tab enters and leaves the group in one step.
+ */
+export function handleRovingRadioKeyDown(event: KeyboardEvent<HTMLElement>) {
+  const { key } = event;
+  if (
+    key !== "ArrowLeft" &&
+    key !== "ArrowRight" &&
+    key !== "ArrowUp" &&
+    key !== "ArrowDown" &&
+    key !== "Home" &&
+    key !== "End"
+  )
+    return;
+
+  const group = event.currentTarget.closest<HTMLElement>('[role="radiogroup"]');
+  if (!group) return;
+  const radios = [...group.querySelectorAll<HTMLElement>(RADIO_SELECTOR)];
+  const currentIndex = radios.indexOf(event.currentTarget);
+  if (currentIndex < 0) return;
+
+  event.preventDefault();
+  const nextIndex =
+    key === "Home"
+      ? 0
+      : key === "End"
+        ? radios.length - 1
+        : (currentIndex +
+            (key === "ArrowRight" || key === "ArrowDown" ? 1 : -1) +
+            radios.length) %
+          radios.length;
+  const next = radios[nextIndex];
+  next?.focus();
+  next?.click();
+}

@@ -9,6 +9,16 @@ import {
   settingsPageBody,
   workspacePageBody,
 } from "../routing/prerenderedBodies";
+import {
+  analyticsDashboardPageBody,
+  couponsPageBody,
+  notificationsPageBody,
+  ordersPageBody,
+  platformPageBody,
+  studentDetailsPageBody,
+  studentsPageBody,
+  teamPageBody,
+} from "../routing/staffPageBodies";
 
 // The mobile navigation sheet is the only shell consumer of the Base UI
 // drawer stack (~70KB). Loading it lazily keeps that out of the startup
@@ -81,11 +91,7 @@ export const DrawerContent = drawerContentBody.Body;
 export const DrawerTitle = drawerTitleBody.Body;
 export const DrawerDescription = drawerDescriptionBody.Body;
 
-export const OrdersPageRoute = lazy(() =>
-  import("../orders/OrdersPage").then((module) => ({
-    default: module.OrdersPage,
-  })),
-);
+export const OrdersPageRoute = ordersPageBody.Body;
 export const OrderHistoryPageRoute = lazy(() =>
   import("../order-history/OrderHistoryPage").then((module) => ({
     default: module.OrderHistoryPage,
@@ -103,11 +109,7 @@ export const SettingsQuickMenu = lazy(() =>
   })),
 );
 export const CourseOverviewPage = courseOverviewBody.Body;
-export const AnalyticsDashboardPage = lazy(() =>
-  import("../analytics/AnalyticsDashboardPage").then((module) => ({
-    default: module.AnalyticsDashboardPage,
-  })),
-);
+export const AnalyticsDashboardPage = analyticsDashboardPageBody.Body;
 
 export const loadCourseCreatePage = () => import("../courses/CourseCreatePage");
 
@@ -137,16 +139,8 @@ export const ReviewsPage = lazy(() =>
     default: module.ReviewsPage,
   })),
 );
-export const CouponsPage = lazy(() =>
-  import("../coupons/CouponsPage").then((module) => ({
-    default: module.CouponsPage,
-  })),
-);
-export const NotificationsPage = lazy(() =>
-  import("../notifications/NotificationsPage").then((module) => ({
-    default: module.NotificationsPage,
-  })),
-);
+export const CouponsPage = couponsPageBody.Body;
+export const NotificationsPage = notificationsPageBody.Body;
 export const QuizAnalyticsPage = lazy(() =>
   import("../quizzes/QuizAnalyticsPage").then((module) => ({
     default: module.QuizAnalyticsPage,
@@ -162,16 +156,8 @@ export const QuizDirectAttemptPage = lazy(() =>
     default: module.QuizDirectAttemptPage,
   })),
 );
-export const StudentsPage = lazy(() =>
-  import("../students/StudentsPage").then((module) => ({
-    default: module.StudentsPage,
-  })),
-);
-export const StudentDetailsPage = lazy(() =>
-  import("../students/StudentDetailsPage").then((module) => ({
-    default: module.StudentDetailsPage,
-  })),
-);
+export const StudentsPage = studentsPageBody.Body;
+export const StudentDetailsPage = studentDetailsPageBody.Body;
 export const ProgressPage = lazy(() =>
   import("../progress/ProgressPage").then((module) => ({
     default: module.ProgressPage,
@@ -182,11 +168,7 @@ export const PublicProfilePageRoute = lazy(() =>
     default: module.PublicProfilePage,
   })),
 );
-export const PlatformPage = lazy(() =>
-  import("../platform/PlatformPage").then((module) => ({
-    default: module.PlatformPage,
-  })),
-);
+export const PlatformPage = platformPageBody.Body;
 export const CouponBuilderPage = lazy(() =>
   import("../coupons/CouponBuilderPage").then((module) => ({
     default: module.CouponBuilderPage,
@@ -217,11 +199,7 @@ export const WorkshopDetailPage = lazy(() =>
     default: module.WorkshopDetailPage,
   })),
 );
-export const TeamPage = lazy(() =>
-  import("../team/TeamPage").then((module) => ({
-    default: module.TeamPage,
-  })),
-);
+export const TeamPage = teamPageBody.Body;
 export const InvitePage = lazy(() =>
   import("../team/invite/InvitePage").then((module) => ({
     default: module.InvitePage,

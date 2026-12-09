@@ -9,6 +9,9 @@
  * if the gateway fails the refund the learner gets everything back.
  * Preserve access keeps it all.
  */
+// First: points the API at the flow tests' own database before any
+// module reads its config (see setup/flow-env.ts).
+import "./setup/flow-env.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

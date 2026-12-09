@@ -14,7 +14,11 @@ import {
   usePublishLessonNote,
   useSaveLessonNoteDraft,
 } from "../../services/lesson-notes";
-import { checkNotesBeforeSave, notesErrorMessage } from "./noteSaveErrors";
+import {
+  checkNotesBeforeSave,
+  checkTimelinesBeforeSave,
+  notesErrorMessage,
+} from "./noteSaveErrors";
 
 /** A change the editor makes itself (heading ids): not an edit by the owner. */
 export const INTERNAL_CHANGE = "lessonNotesInternal";
@@ -61,9 +65,10 @@ export function currentNoteWithChanges(editor: Editor): {
 } {
   const { doc, changes } = toDocWithChanges(editor.getJSON() as TiptapNode);
   const ids = noteHeadings(doc).map((heading) => heading.id);
+  // Ideas share the headings' ids and stand among them in document order.
   const positions: { pos: number; id: string | null }[] = [];
   editor.state.doc.descendants((node, pos) => {
-    if (node.type.name === N.heading) {
+    if (node.type.name === N.heading || node.type.name === N.idea) {
       positions.push({ pos, id: node.attrs.id as string | null });
     }
     return true;
@@ -141,6 +146,11 @@ export function useNotesSaving({
   const saveNow =
     useCallback(async (): Promise<LessonNoteDraftResponse | null> => {
       if (!editor || editor.isDestroyed) return null;
+      const undated = checkTimelinesBeforeSave(editor.getJSON() as TiptapNode);
+      if (undated) {
+        setProblem(undated);
+        return null;
+      }
       const { doc, changes } = currentNoteWithChanges(editor);
       const check = checkNotesBeforeSave(doc);
       if (check) {
@@ -194,9 +204,14 @@ export function useNotesSaving({
       setSaved(await publishMutation.mutateAsync());
       setProblem(null);
     } catch (error) {
-      setProblem(notesErrorMessage(error));
+      setProblem(
+        notesErrorMessage(
+          error,
+          editor && !editor.isDestroyed ? currentNote(editor) : undefined,
+        ),
+      );
     }
-  }, [dirty, publishMutation, save, saved]);
+  }, [dirty, editor, publishMutation, save, saved]);
 
   const remove = useCallback(async () => {
     try {

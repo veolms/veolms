@@ -25,6 +25,17 @@ export interface CourseDescriptionEditorProps {
   minHeightClassName?: string;
   /** What the counter counts: characters against the limit, or words. */
   counter?: "characters" | "words";
+  /**
+   * The Edit lesson page's look: the formatting tools always shown, in a
+   * strip above the text (no arrow to open them), a field's colours, and a
+   * box that grows with its text. Off: today's look, tools at the bottom.
+   */
+  toolsOnTop?: boolean;
+  /**
+   * Fill the space it is given (the Edit lesson page's Description part):
+   * the box takes its parent's full height and still grows with its text.
+   */
+  fill?: boolean;
 }
 
 const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
@@ -50,6 +61,8 @@ export function CourseDescriptionEditor({
   documentTools = false,
   minHeightClassName = "min-h-[140px]",
   counter = "characters",
+  toolsOnTop = false,
+  fill = false,
 }: CourseDescriptionEditorProps) {
   const [draft, setDraft] = useState(() => createDiscussionDraft(value));
   const [controller, setController] =
@@ -99,6 +112,41 @@ export function CourseDescriptionEditor({
     onChangeRef.current(nextDraft.markdown);
   }, []);
 
+  const toolbar = (
+    <div
+      data-comment-toolbar
+      className={
+        toolsOnTop
+          ? "flex shrink-0 items-center justify-between gap-1.5 border-b border-(--le-field-line) bg-(--le-strip) px-2.5 py-2 sm:gap-2 sm:px-3"
+          : "flex shrink-0 items-center justify-between gap-1.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_3%,transparent)] px-2.5 py-2 sm:gap-2 sm:px-3"
+      }
+    >
+      {/* On top, the strip is drawn at once, so the text does not move
+          down when the editor is in place. */}
+      {(controller || toolsOnTop) && (
+        <CommentFormattingToolbar
+          editor={controller}
+          formattingState={formattingState}
+          attachmentsEnabled={false}
+          documentTools={documentTools}
+          toolsAlwaysOpen={documentTools || toolsOnTop}
+          leadingDivider={!documentTools && !toolsOnTop}
+          ariaLabel={documentTools ? "Reading formatting" : undefined}
+        />
+      )}
+      <div
+        className={`shrink-0 pl-2 text-[0.76rem] font-medium transition-colors ${
+          isOverLimit ? "text-(--danger)" : "text-(--muted)"
+        }`}
+        aria-live="polite"
+      >
+        {counter === "words"
+          ? `${countWords(value).toLocaleString()} ${countWords(value) === 1 ? "word" : "words"}`
+          : `${value.length} / ${maxLength}`}
+      </div>
+    </div>
+  );
+
   return (
     <div
       ref={containerRef}
@@ -107,7 +155,15 @@ export function CourseDescriptionEditor({
       data-course-description-editor={id}
       data-base-ui-swipe-ignore=""
       data-tab-swipe-ignore=""
-      className={`learning-comment-editor relative isolate flex flex-col overflow-hidden rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] shadow-[0_1px_0_color-mix(in_srgb,var(--text)_6%,transparent)] transition-[border-color,box-shadow] duration-150 focus-within:border-(--accent) focus-within:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_14%,transparent)] ${
+      className={`learning-comment-editor relative isolate flex flex-col overflow-hidden ${fill ? "flex-1" : ""} rounded-[10px] border transition-[border-color,box-shadow] duration-150 focus-within:border-(--accent) ${
+        toolsOnTop
+          ? `bg-(--le-field) focus-within:shadow-[0_0_0_3px_var(--accent-shadow)] ${
+              isOverLimit
+                ? ""
+                : "border-(--le-field-line) hover:border-(--le-field-line-hover)"
+            }`
+          : "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] shadow-[0_1px_0_color-mix(in_srgb,var(--text)_6%,transparent)] focus-within:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_14%,transparent)]"
+      } ${
         disabled ? "cursor-not-allowed opacity-60 pointer-events-none" : ""
       } ${
         isOverLimit
@@ -115,46 +171,44 @@ export function CourseDescriptionEditor({
           : ""
       }`}
     >
-      <div className={`relative flex-1 ${minHeightClassName}`}>
+      {toolsOnTop ? toolbar : null}
+      {/* Filling the part, the box has room below the text: a press there
+          puts the cursor in the text, and long text grows the box (no
+          inner scroll), so the part itself scrolls. */}
+      <div
+        className={`relative flex-1 ${
+          fill
+            ? "flex cursor-text flex-col [--atomic-editor-max-height:none]"
+            : ""
+        } ${minHeightClassName}`}
+        onMouseDown={
+          fill
+            ? (event) => {
+                if (
+                  disabled ||
+                  (event.target as HTMLElement).closest(".cm-content")
+                )
+                  return;
+                event.preventDefault();
+                controller?.focus();
+              }
+            : undefined
+        }
+      >
         <DiscussionEditor
           documentId={id}
           value={draft}
           label={label}
           placeholderText={placeholder}
           invalid={isOverLimit}
-          className={minHeightClassName}
+          className={`${minHeightClassName} ${fill ? "flex-1" : ""}`}
           onChange={handleDraftChange}
           onControllerChange={setController}
           onFormattingStateChange={setFormattingState}
         />
       </div>
 
-      <div
-        data-comment-toolbar
-        className="flex shrink-0 items-center justify-between gap-1.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_3%,transparent)] px-2.5 py-2 sm:gap-2 sm:px-3"
-      >
-        {controller && (
-          <CommentFormattingToolbar
-            editor={controller}
-            formattingState={formattingState}
-            attachmentsEnabled={false}
-            documentTools={documentTools}
-            toolsAlwaysOpen={documentTools}
-            leadingDivider={!documentTools}
-            ariaLabel={documentTools ? "Reading formatting" : undefined}
-          />
-        )}
-        <div
-          className={`shrink-0 pl-2 text-[0.76rem] font-medium transition-colors ${
-            isOverLimit ? "text-[#ff5252]" : "text-(--muted)"
-          }`}
-          aria-live="polite"
-        >
-          {counter === "words"
-            ? `${countWords(value).toLocaleString()} ${countWords(value) === 1 ? "word" : "words"}`
-            : `${value.length} / ${maxLength}`}
-        </div>
-      </div>
+      {toolsOnTop ? null : toolbar}
     </div>
   );
 }

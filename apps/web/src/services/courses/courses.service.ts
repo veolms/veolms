@@ -323,8 +323,8 @@ export const coursesService = {
     courseId: string,
     lessonId: string,
     payload: UpdateCourseLessonRequest,
-  ): Promise<{ success: boolean }> => {
-    return api.patch<{ success: boolean }>(
+  ): Promise<{ success: boolean; detailsVersion: number }> => {
+    return api.patch<{ success: boolean; detailsVersion: number }>(
       `/courses/${courseId}/lessons/${lessonId}`,
       payload,
     );

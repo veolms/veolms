@@ -18,6 +18,7 @@
     "test:browser:watch": "playwright test --headed",
     "test:browser:report": "playwright show-report",
     "check:old-safari": "node scripts/check-old-safari-syntax.mjs",
+    "check:button-contrast": "node scripts/check-button-contrast.mjs",
     "check": "pnpm typecheck",
     "check:ci": "pnpm typecheck"
   },

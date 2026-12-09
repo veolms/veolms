@@ -5,13 +5,24 @@ export {
   newHeadingId,
   noteByteSize,
   noteDocDepth,
+  noteHasLinkBlocks,
   noteHeadings,
+  noteLinkRefs,
   noteMediaIds,
   notePlainText,
   walkNoteBlocks,
   withFreshHeadingIds,
   type NoteHeading,
+  type NoteLinkRef,
 } from "./doc.ts";
+export {
+  countWords,
+  ideaFromHeading,
+  NOTE_IDEA_WORD_HINT,
+  noteHasIdeaBlocks,
+  noteHasIdeas,
+  noteIdeaNumbers,
+} from "./ideas.ts";
 export {
   checkNoteDoc,
   type NoteDocCheck,
