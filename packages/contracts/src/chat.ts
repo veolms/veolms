@@ -947,9 +947,13 @@ export const chatUpdateSettingsRequestSchema = z
       .optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Nothing to change");
+export type ChatUpdateSettingsRequest = z.infer<
+  typeof chatUpdateSettingsRequestSchema
+>;
 export const chatSettingsResponseSchema = z.object({
   settings: chatSettingsSchema,
 });
+export type ChatSettingsResponse = z.infer<typeof chatSettingsResponseSchema>;
 
 /**
  * Events on GET /chat/stream (`event:` name → `data:` JSON). The stream
