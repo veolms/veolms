@@ -304,6 +304,8 @@ export const workshopRegisteredEventSchema = z.strictObject({
       inviterName: z.string(),
       sessionId: z.uuid(),
       startsNow: z.boolean(),
+      /** calendar: invite by email; email: link only; app: no email. */
+      notify: z.enum(["calendar", "email", "app"]).optional(),
     })
     .optional(),
 });

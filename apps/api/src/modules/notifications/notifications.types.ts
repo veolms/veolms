@@ -72,7 +72,12 @@ export interface NotificationIntent {
    * A workshop calendar invitation sent as part of the email: built for the
    * recipient when the email goes out.
    */
-  emailCalendar?: { workshopId: string; method: "REQUEST" | "CANCEL" };
+  emailCalendar?: {
+    workshopId: string;
+    method: "REQUEST" | "CANCEL";
+    /** Attach even if the person never said yes to calendar invites. */
+    always?: boolean;
+  };
   /**
    * False keeps it off phones even when the type is pushed (a course-wide
    * event with NOTIFICATION_COURSE_WIDE_PUSH off). Which types are pushed at

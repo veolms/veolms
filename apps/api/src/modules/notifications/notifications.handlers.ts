@@ -643,13 +643,29 @@ const notificationHandlers: Record<string, NotificationHandler> = {
               }
             : {}),
         },
-        channels: commonChannels,
+        // The host chose how a meeting's people hear of it: in the app only,
+        // or also by email (with a calendar invitation, or just the link).
+        channels:
+          event.meeting?.notify === "app"
+            ? (["in_app"] as const)
+            : commonChannels,
         mandatory: false,
         // A meeting opens straight in its room.
         deepLink: event.meeting
           ? `/workshops/${event.workshopSlug}/live/${event.meeting.sessionId}`
           : `/workshops/${event.workshopSlug}`,
-        emailCalendar: { workshopId: event.workshopId, method: "REQUEST" },
+        ...(event.meeting?.notify === "email"
+          ? {}
+          : {
+              emailCalendar: {
+                workshopId: event.workshopId,
+                method: "REQUEST" as const,
+                // The host asked for it to land in their calendars.
+                ...(event.meeting?.notify === "calendar"
+                  ? { always: true }
+                  : {}),
+              },
+            }),
       },
     ];
   },

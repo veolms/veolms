@@ -5,10 +5,13 @@ import { LockSimpleIcon as Lock } from "@phosphor-icons/react/LockSimple";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import type {
-  Meeting,
-  MeetingLinkAccess,
-  MeetingPerson,
+import {
+  MEETING_DEFAULT_SEATS,
+  MEETING_MAX_SEATS,
+  type Meeting,
+  type MeetingLinkAccess,
+  type MeetingNotify,
+  type MeetingPerson,
 } from "@veolms/contracts";
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
@@ -151,6 +154,11 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
   const [duration, setDuration] = useState("60");
   const [access, setAccess] = useState<MeetingLinkAccess>("anyone");
   const [people, setPeople] = useState<Person[]>([]);
+  const [seats, setSeats] = useState<SeatChoice>(
+    String(MEETING_DEFAULT_SEATS) as SeatChoice,
+  );
+  const [customSeats, setCustomSeats] = useState("");
+  const [notify, setNotify] = useState<MeetingNotify>("calendar");
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const create = useCreateMeeting();
@@ -172,6 +180,15 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
       }
       start = instant.toISOString();
     }
+    const seatCap = seats === "custom" ? Number(customSeats) : Number(seats);
+    if (
+      !Number.isInteger(seatCap) ||
+      seatCap < 2 ||
+      seatCap > MEETING_MAX_SEATS
+    ) {
+      setError(`Pick between 2 and ${MEETING_MAX_SEATS} people.`);
+      return;
+    }
     create.mutate(
       {
         ...(title.trim() ? { title: title.trim() } : {}),
@@ -180,6 +197,8 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
         timeZone: zone,
         linkAccess: access,
         inviteeUserIds: people.map((person) => person.userId),
+        seatCap,
+        notify,
       },
       {
         onSuccess: onCreated,
@@ -236,6 +255,13 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
 
         <AccessChoice value={access} onChange={setAccess} />
 
+        <SeatsChoice
+          value={seats}
+          onChange={setSeats}
+          custom={customSeats}
+          onCustomChange={setCustomSeats}
+        />
+
         <PeoplePicker
           selected={people}
           onTypedChange={setTyped}
@@ -252,6 +278,9 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
             )
           }
         />
+        {people.length > 0 ? (
+          <NotifyChoice value={notify} onChange={setNotify} />
+        ) : null}
 
         {error ? (
           <p className="m-0 text-[0.82rem] text-rose-500" role="alert">
@@ -283,6 +312,7 @@ function MeetingReady({ meeting }: { meeting: Meeting }) {
   const [copied, setCopied] = useState(false);
   const update = useUpdateMeeting();
   const invite = useInviteToMeeting();
+  const [notify, setNotify] = useState<MeetingNotify>("calendar");
   const [error, setError] = useState<string | null>(null);
   const startsSoon = session
     ? new Date(session.startsAt).getTime() - Date.now() < 15 * 60_000
@@ -355,11 +385,16 @@ function MeetingReady({ meeting }: { meeting: Meeting }) {
         busy={invite.isPending}
         onAdd={(person) =>
           invite.mutate(
-            { meetingId: meeting.workshop.id, userIds: [person.userId] },
+            {
+              meetingId: meeting.workshop.id,
+              userIds: [person.userId],
+              notify,
+            },
             { onError: (failure) => setError(getApiError(failure).message) },
           )
         }
       />
+      <NotifyChoice value={notify} onChange={setNotify} />
 
       {error ? (
         <p className="m-0 text-[0.82rem] text-rose-500" role="alert">
@@ -403,6 +438,89 @@ function Segmented<Value extends string>({
           {text}
         </button>
       ))}
+    </div>
+  );
+}
+
+type SeatChoice = "10" | "25" | "50" | "100" | "custom";
+
+/** How many can be on the call: books only the seats the meeting needs. */
+function SeatsChoice({
+  value,
+  onChange,
+  custom,
+  onCustomChange,
+}: {
+  value: SeatChoice;
+  onChange: (value: SeatChoice) => void;
+  custom: string;
+  onCustomChange: (value: string) => void;
+}) {
+  return (
+    <div className="grid gap-2">
+      <p className="m-0 text-[0.8rem] font-semibold text-(--muted)">
+        Up to how many on the call
+      </p>
+      <Segmented
+        label="Up to how many on the call"
+        value={value}
+        onChange={onChange}
+        options={[
+          ["10", "10"],
+          ["25", "25"],
+          ["50", "50"],
+          ["100", "100"],
+          ["custom", "Custom"],
+        ]}
+      />
+      {value === "custom" ? (
+        <input
+          className={fieldClass}
+          type="number"
+          inputMode="numeric"
+          min={2}
+          max={MEETING_MAX_SEATS}
+          value={custom}
+          onChange={(event) => onCustomChange(event.target.value)}
+          placeholder={`How many people (up to ${MEETING_MAX_SEATS})`}
+          aria-label="How many people"
+          autoFocus
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** How the people added hear of it. */
+function NotifyChoice({
+  value,
+  onChange,
+}: {
+  value: MeetingNotify;
+  onChange: (value: MeetingNotify) => void;
+}) {
+  return (
+    <div className="grid gap-2">
+      <p className="m-0 text-[0.8rem] font-semibold text-(--muted)">
+        Tell them by
+      </p>
+      <Segmented
+        label="Tell them by"
+        value={value}
+        onChange={onChange}
+        options={[
+          ["calendar", "Calendar invite"],
+          ["email", "Email"],
+          ["app", "In app"],
+        ]}
+      />
+      <p className="m-0 text-[0.78rem] text-(--muted)">
+        {value === "calendar"
+          ? "Each person gets an email that adds the meeting to their calendar, and a notice here."
+          : value === "email"
+            ? "Each person gets an email with the link, and a notice here."
+            : "Only a notice here, no email."}
+      </p>
     </div>
   );
 }

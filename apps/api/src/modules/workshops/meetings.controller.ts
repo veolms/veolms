@@ -1,8 +1,11 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type {
   CreateMeetingRequest,
+  InviteMeetingRequest,
   UpdateMeetingRequest,
 } from "@veolms/contracts";
+
+type InviteMeetingBody = InviteMeetingRequest;
 
 import type { MeetingsService } from "./meetings.service.ts";
 
@@ -40,8 +43,9 @@ export function createMeetingsController(meetings: MeetingsService) {
     async invite(request: FastifyRequest) {
       return await meetings.invite(
         meetingIdOf(request),
-        (request.body as { userIds: string[] }).userIds,
+        (request.body as InviteMeetingBody).userIds,
         actorOf(request).name,
+        (request.body as InviteMeetingBody).notify ?? "calendar",
       );
     },
     async calendarConsent(request: FastifyRequest) {

@@ -14,6 +14,17 @@ import {
 
 export const MEETING_MAX_INVITEES = 200;
 
+/** Call seats a meeting may book (the host picks; 25 unless they change it). */
+export const MEETING_MAX_SEATS = 300;
+export const MEETING_DEFAULT_SEATS = 25;
+
+/**
+ * How the people added hear of it: a calendar invitation by email (lands
+ * in their calendar), a plain email with the link, or only in the app.
+ */
+export const meetingNotifySchema = z.enum(["calendar", "email", "app"]);
+export type MeetingNotify = z.infer<typeof meetingNotifySchema>;
+
 export const createMeetingRequestSchema = z.strictObject({
   /** Empty: "Meeting with <host>". */
   title: z.string().trim().max(160).optional(),
@@ -23,6 +34,13 @@ export const createMeetingRequestSchema = z.strictObject({
   timeZone: workshopTimeZoneSchema,
   linkAccess: meetingLinkAccessSchema.default("invited"),
   inviteeUserIds: z.array(z.uuid()).max(MEETING_MAX_INVITEES).default([]),
+  seatCap: z
+    .number()
+    .int()
+    .min(2)
+    .max(MEETING_MAX_SEATS)
+    .default(MEETING_DEFAULT_SEATS),
+  notify: meetingNotifySchema.default("calendar"),
 });
 export type CreateMeetingRequest = z.input<typeof createMeetingRequestSchema>;
 
@@ -36,8 +54,9 @@ export type UpdateMeetingRequest = z.infer<typeof updateMeetingRequestSchema>;
 
 export const inviteMeetingRequestSchema = z.strictObject({
   userIds: z.array(z.uuid()).min(1).max(MEETING_MAX_INVITEES),
+  notify: meetingNotifySchema.default("calendar"),
 });
-export type InviteMeetingRequest = z.infer<typeof inviteMeetingRequestSchema>;
+export type InviteMeetingRequest = z.input<typeof inviteMeetingRequestSchema>;
 
 /** A meeting with what the share panel needs. */
 export const meetingSchema = z.strictObject({

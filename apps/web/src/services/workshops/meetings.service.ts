@@ -3,6 +3,7 @@ import type {
   CalendarConsent,
   CreateMeetingRequest,
   Meeting,
+  MeetingNotify,
   MeetingPeopleResponse,
   UpdateMeetingRequest,
 } from "@veolms/contracts";
@@ -21,8 +22,12 @@ export const meetingsService = {
     meetingId: string,
     payload: UpdateMeetingRequest,
   ): Promise<Meeting> => api.patch<Meeting>(`/meetings/${meetingId}`, payload),
-  invite: (meetingId: string, userIds: string[]): Promise<Meeting> =>
-    api.post<Meeting>(`/meetings/${meetingId}/invite`, { userIds }),
+  invite: (
+    meetingId: string,
+    userIds: string[],
+    notify: MeetingNotify,
+  ): Promise<Meeting> =>
+    api.post<Meeting>(`/meetings/${meetingId}/invite`, { userIds, notify }),
   people: (search: string): Promise<MeetingPeopleResponse> =>
     api.get<MeetingPeopleResponse>("/meetings/people", { params: { search } }),
   calendarConsent: (): Promise<CalendarConsent> =>
@@ -82,8 +87,9 @@ export function useUpdateMeeting() {
 }
 
 export function useInviteToMeeting() {
-  return useMeetingWrite((input: { meetingId: string; userIds: string[] }) =>
-    meetingsService.invite(input.meetingId, input.userIds),
+  return useMeetingWrite(
+    (input: { meetingId: string; userIds: string[]; notify: MeetingNotify }) =>
+      meetingsService.invite(input.meetingId, input.userIds, input.notify),
   );
 }
 

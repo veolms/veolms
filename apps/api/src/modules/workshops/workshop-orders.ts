@@ -72,7 +72,13 @@ export async function createRegistration(
     /** False for a course learner noted on Join: no confirmation email. */
     notify?: boolean;
     /** A meeting invitation: worded as one, with a link to the room. */
-    meeting?: { inviterName: string; sessionId: string; startsNow: boolean };
+    meeting?: {
+      inviterName: string;
+      sessionId: string;
+      startsNow: boolean;
+      /** calendar: invite by email; email: link only; app: no email. */
+      notify?: "calendar" | "email" | "app";
+    };
     now: Date;
   },
 ): Promise<repository.WorkshopRegistrationRow> {

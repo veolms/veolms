@@ -4,6 +4,7 @@ import {
   workshopSlugSchema,
   type CreateMeetingRequest,
   type Meeting,
+  type MeetingNotify,
   type MeetingPeopleResponse,
   type UpdateMeetingRequest,
   type WorkshopAdmin,
@@ -17,9 +18,6 @@ import { displayAvatarUrl } from "../avatars/index.ts";
 import { workshopSlugFromTitle } from "./workshop-rules.ts";
 import { createRegistration } from "./workshop-orders.ts";
 import * as repository from "./workshops.repository.ts";
-
-/** Call seats a new meeting books; the host can change it in the call. */
-const MEETING_SEATS = 25;
 
 /**
  * Meetings: a live room the team opens in a few seconds for the people
@@ -87,6 +85,7 @@ export function createMeetingsService({
     meetingId: string,
     userIds: readonly string[],
     inviterName: string,
+    notify: MeetingNotify,
   ): Promise<void> {
     const row = await loadMeeting(meetingId);
     if (row.status === "cancelled") {
@@ -113,7 +112,7 @@ export function createMeetingsService({
           source: "admin",
           orderId: null,
           ...(current ? { existingId: current.id } : {}),
-          meeting: { inviterName, sessionId: session.id, startsNow },
+          meeting: { inviterName, sessionId: session.id, startsNow, notify },
           now,
         });
       });
@@ -176,9 +175,9 @@ export function createMeetingsService({
             join_url_encrypted: null,
             passcode: null,
             delivery: "live",
-            // A meeting is small: it books 25 call seats (the host can raise it
-            // in the call), not the class default.
-            live_seat_cap: MEETING_SEATS,
+            // The size the host picked (25 unless changed), not the class
+            // default: a meeting books only the call seats it needs.
+            live_seat_cap: request.seatCap,
             live_stream_mode: "low-delay",
             // A meeting keeps no replay unless the host turns it on.
             live_record: false,
@@ -188,7 +187,7 @@ export function createMeetingsService({
       );
     });
     if (request.inviteeUserIds.length > 0) {
-      await invite(id, request.inviteeUserIds, actor.name);
+      await invite(id, request.inviteeUserIds, actor.name, request.notify);
     }
     return await present(id);
   }
@@ -271,8 +270,9 @@ export function createMeetingsService({
       meetingId: string,
       userIds: readonly string[],
       inviterName: string,
+      notify: MeetingNotify,
     ) => {
-      await invite(meetingId, userIds, inviterName);
+      await invite(meetingId, userIds, inviterName, notify);
       return await present(meetingId);
     },
     people,
