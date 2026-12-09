@@ -130,7 +130,9 @@ export function publicActivityLevel(
   day: PublicProgressDay | undefined,
   fallbackGoalMinutes: number,
 ): PublicActivityLevel {
-  if (!day || day.seconds <= 0) return "none";
+  if (!day) return "none";
+  // A finished lesson with no watch time (a quiz, say) is still learning.
+  if (day.seconds <= 0) return day.completions > 0 ? "low" : "none";
   const goalSeconds = (day.goalMinutes || fallbackGoalMinutes) * 60;
   const share = day.seconds / goalSeconds;
   if (share > 1) return "over";

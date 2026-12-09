@@ -11,7 +11,7 @@ import { ElevatedCard } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
 import { EmptyState } from "../components/analytics/StatTiles";
 import { getApiError } from "../lib/api-error";
-import { useCapabilities } from "../services/authorization/authorization.queries";
+import { useCapabilities } from "../services/authorization";
 import {
   useLearningCommunity,
   useLearningHistory,
@@ -86,10 +86,10 @@ function ProgressView({
   // (Monday to Sunday), with a day to spare either side for a learner whose
   // calendar is a day ahead of or behind this device's.
   const currentMonth = monthOf(deviceDay);
-  // The previous month as well, so Last Week and This Month always have
-  // their days even when a week crosses a month boundary.
-  const historyStart = firstDayOf(addMonths(currentMonth, -1));
-  const monthStart = firstDayOf(currentMonth);
+  // Two months back, so Last Month and Last Week have their days even for a
+  // learner whose calendar is a day behind this device's (their last month
+  // can be the one before the device's previous month).
+  const historyStart = firstDayOf(addMonths(currentMonth, -2));
   const tomorrow = addDays(deviceDay, 1);
   const monthEnd = lastDayOf(currentMonth);
   const weekEnd = addDays(weekStart(deviceDay), 6);
@@ -98,11 +98,15 @@ function ProgressView({
   );
   const recent = useLearningHistory({
     username: learnerUsername,
-    from: historyStart < monthStart ? historyStart : monthStart,
+    from: historyStart,
     to: historyEnd,
   });
 
-  const shownMonth = pickedMonth ?? currentMonth;
+  // Follow the learner's day, not the device's: on the first or last day of
+  // a month in another zone the two can name different months.
+  const shownMonth = pickedMonth ?? monthOf(recent.data?.today ?? deviceDay);
+  // `recent` holds the device month and the two before it, which covers
+  // Last Month and Last Week; any other month is fetched.
   const isCurrentMonth = shownMonth === currentMonth;
   const earlier = useLearningHistory(
     {

@@ -325,11 +325,10 @@ async function seedLearningStreaks(
         seconds: number;
         completions: number;
         qualified: boolean;
-        partial?: boolean;
       },
     ) => {
       const qualifiedAt =
-        legacy || input.partial
+        legacy || !input.qualified
           ? null
           : new Date(
               Math.min(localDayInstant(day).getTime(), seededNow.getTime()),
@@ -381,7 +380,6 @@ async function seedLearningStreaks(
         seconds: scenario.partialTodaySeconds,
         completions: 0,
         qualified: false,
-        partial: true,
       });
     }
 

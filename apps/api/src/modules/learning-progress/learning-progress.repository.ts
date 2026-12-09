@@ -498,10 +498,10 @@ export async function upsertProgressAndAccrueActivity(
           select h.percent
           from jsonb_to_recordset(
             ${JSON.stringify(thresholdPolicy.history)}::jsonb
-          ) as h(seq int, percent int, changed_at timestamptz)
-          where h.changed_at <=
+          ) as h(seq int, percent int, "changedAt" timestamptz)
+          where h."changedAt" <=
             (day.activity_date::timestamp at time zone day.time_zone)
-          order by h.changed_at desc, h.seq desc
+          order by h."changedAt" desc, h.seq desc
           limit 1
         ),
         ${thresholdPolicy.currentPercent}::int
@@ -912,9 +912,9 @@ export async function getLearningSummaryAggregates(
           select h.percent
           from jsonb_to_recordset(
             ${JSON.stringify(input.thresholdPolicy.history)}::jsonb
-          ) as h(seq int, percent int, changed_at timestamptz)
-          where h.changed_at <= (lt.today::timestamp at time zone lt.zone)
-          order by h.changed_at desc, h.seq desc
+          ) as h(seq int, percent int, "changedAt" timestamptz)
+          where h."changedAt" <= (lt.today::timestamp at time zone lt.zone)
+          order by h."changedAt" desc, h.seq desc
           limit 1
         ),
         ${input.thresholdPolicy.currentPercent}::int
@@ -1069,10 +1069,10 @@ export async function accrueDailyActivity(
           select h.percent
           from jsonb_to_recordset(
             ${JSON.stringify(input.thresholdPolicy.history)}::jsonb
-          ) as h(seq int, percent int, changed_at timestamptz)
-          where h.changed_at <=
+          ) as h(seq int, percent int, "changedAt" timestamptz)
+          where h."changedAt" <=
             (day.activity_date::timestamp at time zone day.time_zone)
-          order by h.changed_at desc, h.seq desc
+          order by h."changedAt" desc, h.seq desc
           limit 1
         ),
         ${input.thresholdPolicy.currentPercent}::int

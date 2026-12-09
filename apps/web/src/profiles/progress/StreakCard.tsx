@@ -44,7 +44,7 @@ export function StreakCard({
             Learning Streak
           </p>
         </div>
-        <p className="mt-2 bg-linear-to-r from-amber-200 via-amber-300 to-orange-300 bg-clip-text text-4xl leading-none font-extrabold tracking-tight text-transparent sm:text-5xl">
+        <p className="mt-2 bg-linear-to-r from-amber-200 via-amber-300 to-orange-300 bg-clip-text text-4xl leading-none font-extrabold tracking-tight text-transparent sm:text-5xl [:root[data-theme=light]_&]:from-amber-500 [:root[data-theme=light]_&]:via-amber-600 [:root[data-theme=light]_&]:to-orange-600">
           {currentStreak} Day{currentStreak === 1 ? "" : "s"}
         </p>
         <div

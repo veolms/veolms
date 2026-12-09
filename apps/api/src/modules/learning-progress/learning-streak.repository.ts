@@ -59,12 +59,21 @@ export async function findUserLearningStreak(
       to_char(s.best_streak_end_date, 'YYYY-MM-DD') as best_streak_end_date,
       to_char(s.last_qualified_date, 'YYYY-MM-DD') as last_qualified_date,
       s.total_qualified_days,
-      exists (
-        select 1 from learning_daily_activity a
+      -- Compare against the ledger itself, not the last calculation time: a
+      -- row can commit after the snapshot with an older qualified_at (its
+      -- request began earlier), and a timestamp check would miss it. A new
+      -- or removed qualifying day is what changes a run, and that changes
+      -- the count. This also catches a rebuild that never committed.
+      (
+        select count(*)::int
+        from learning_daily_activity a
         where a.user_id = s.user_id
-          and a.qualified_at is not null
-          and a.qualified_at > s.last_calculated_at
-      ) as stale
+          and case
+            when a.qualification_rule = 'legacy_v1'
+              then (a.seconds >= 60 or a.completions >= 1)
+            else a.qualified
+          end
+      ) is distinct from s.total_qualified_days as stale
     from user_learning_streaks s
     where s.user_id = ${userId}::uuid
   `.execute(database);

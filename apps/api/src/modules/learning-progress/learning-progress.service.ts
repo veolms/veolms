@@ -1109,14 +1109,17 @@ export function createLearningProgressService({
     const streak = await streakService.getSnapshot(user.id, {
       localToday: aggregates.today || undefined,
     });
+    const todayGoalMinutes = aggregates.todayGoalMinutes ?? dailyGoalMinutes;
+    // The day keeps the goal it began with, so today's share and what is
+    // left are measured against that, not a goal changed since.
+    const todayGoalSeconds = todayGoalMinutes * 60;
     const todayPct =
-      goalSeconds > 0
+      todayGoalSeconds > 0
         ? Math.min(
             100,
-            Math.floor((aggregates.todaySeconds / goalSeconds) * 100),
+            Math.floor((aggregates.todaySeconds / todayGoalSeconds) * 100),
           )
         : 0;
-    const todayGoalMinutes = aggregates.todayGoalMinutes ?? dailyGoalMinutes;
 
     return {
       configured: chosenGoalMinutes !== null,
@@ -1124,9 +1127,9 @@ export function createLearningProgressService({
       todaySeconds: aggregates.todaySeconds,
       todayCompletions: aggregates.todayCompletions,
       todayPct,
-      remainingSeconds: Math.max(0, goalSeconds - aggregates.todaySeconds),
+      remainingSeconds: Math.max(0, todayGoalSeconds - aggregates.todaySeconds),
       goalCompletedToday:
-        goalSeconds > 0 && aggregates.todaySeconds >= goalSeconds,
+        todayGoalSeconds > 0 && aggregates.todaySeconds >= todayGoalSeconds,
       weekSeconds: aggregates.weekSeconds,
       weekTargetSeconds: goalSeconds * 7,
       currentStreakDays: streak.currentStreakDays,

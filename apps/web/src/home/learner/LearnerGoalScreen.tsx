@@ -287,8 +287,12 @@ export function LearnerGoalScreen({
 }) {
   // An API that predates the default goal answers with none; the figures
   // are worked out here either way, so the two cannot disagree.
-  const goalMinutes = summary?.dailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES;
-  const editor = useGoalEditor(goalMinutes);
+  const currentGoalMinutes =
+    summary?.dailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES;
+  // The day keeps the goal it began with; a change since applies from the
+  // learner's next local day.
+  const goalMinutes = summary?.todayGoalMinutes ?? currentGoalMinutes;
+  const editor = useGoalEditor(currentGoalMinutes);
   if (!summary) {
     return (
       <LaptopScreen busy={isLoading}>

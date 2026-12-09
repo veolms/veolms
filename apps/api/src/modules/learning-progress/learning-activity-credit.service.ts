@@ -1,6 +1,6 @@
 import { DEFAULT_DAILY_GOAL_MINUTES } from "@veolms/contracts";
 import type { Database, DatabaseExecutor } from "@veolms/database";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 
 import { systemClock, type Clock } from "../../lib/clock.ts";
 import {
@@ -31,6 +31,34 @@ export function createLearningActivityCredit({
   platformSettings?: Pick<PlatformSettingsService, "getStreakThresholdPolicy">;
   streakService?: Pick<LearningStreakService, "rebuild">;
 }) {
+  /**
+   * Rebuilds the streak row from the ledger through the caller's executor.
+   * Inside a transaction the rebuild runs under a savepoint: a failed rebuild
+   * must not abort the draft or accrual the transaction is saving. The read
+   * model is self-healing, so the next read rebuilds it from the ledger
+   * anyway.
+   */
+  async function rebuildSafely(userId: string, executor: DatabaseExecutor) {
+    if (!executor.isTransaction) {
+      try {
+        await streakService.rebuild(userId, executor);
+      } catch {
+        // A later read rebuilds the durable row from the ledger.
+      }
+      return;
+    }
+    await sql`savepoint rebuild_learning_streak`.execute(executor);
+    try {
+      await streakService.rebuild(userId, executor);
+      await sql`release savepoint rebuild_learning_streak`.execute(executor);
+    } catch {
+      // Undo only the failed rebuild; the caller's work stays committable.
+      await sql`rollback to savepoint rebuild_learning_streak`.execute(
+        executor,
+      );
+    }
+  }
+
   return {
     async credit(
       executor: DatabaseExecutor,
@@ -41,6 +69,9 @@ export function createLearningActivityCredit({
         completions: number;
       },
     ) {
+      // Read the policy and accrue against one instant, so a save that lands
+      // between them cannot be judged by a different day boundary.
+      const now = clock.now();
       const thresholdPolicy = await platformSettings.getStreakThresholdPolicy();
       const accrual = await learningProgressRepository.accrueDailyActivity(
         executor,
@@ -48,16 +79,11 @@ export function createLearningActivityCredit({
           ...input,
           defaultGoalMinutes: DEFAULT_DAILY_GOAL_MINUTES,
           thresholdPolicy,
-          now: clock.now(),
+          now,
         },
       );
       if (accrual && !accrual.previous_qualified && accrual.qualified) {
-        try {
-          // Same transaction: the day's qualifying row is uncommitted.
-          await streakService.rebuild(input.userId, executor);
-        } catch {
-          // A later read rebuilds the durable row from the ledger.
-        }
+        await rebuildSafely(input.userId, executor);
       }
       return accrual;
     },

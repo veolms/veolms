@@ -3,7 +3,7 @@ import { TargetIcon as Target } from "@phosphor-icons/react/Target";
 import { useId, useState } from "react";
 
 import { Button } from "../components/Button";
-import { inputClass } from "../coupons/couponHelpers";
+import { inputClass } from "../components/formStyles";
 import { SettingRow } from "../settings/SettingsControls";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
 import { usePlatformSettingsEditor } from "./usePlatformSettingsEditor";
@@ -91,8 +91,10 @@ export function PlatformLearningTab({
                 save(
                   { learning: { streakThresholdPercent: percent } },
                   `A streak day now needs ${percent}% of the daily goal.`,
+                  // Keep what the admin typed if the save fails, so the
+                  // optimistic value never replaces the input with the old one.
+                  () => setDraft(null),
                 );
-                setDraft(null);
               }}
             >
               <input

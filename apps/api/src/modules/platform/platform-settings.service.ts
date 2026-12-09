@@ -24,6 +24,7 @@ import { systemClock, type Clock } from "../../lib/clock.ts";
 import {
   findPlatformSettings,
   isMissingPlatformSettingsTable,
+  lockPlatformSettings,
   savePlatformSettings,
 } from "./platform-settings.repository.ts";
 
@@ -320,68 +321,93 @@ export function createPlatformSettingsService({
     },
     updatedBy: string | null,
   ): Promise<PlatformSettingsResponse> {
-    // Read fresh, so a change saved by another process is not written over.
-    cachedSettings.delete(SETTINGS_KEY);
-    const current = await readSettings();
-    // Only the settings named in the request are written; the others keep
-    // following their defaults (the phone rule follows the server's
-    // configuration until an admin sets it here).
-    const document: StoredDocument = {
-      ...current.document,
-      ...(changes.appearance
-        ? {
-            appearance: {
-              ...current.document.appearance,
-              ...changes.appearance,
-            },
-          }
-        : {}),
-      ...(changes.security
-        ? { security: { ...current.document.security, ...changes.security } }
-        : {}),
-      ...(changes.invoice
-        ? { invoice: { ...current.document.invoice, ...changes.invoice } }
-        : {}),
-      ...(changes.learning
-        ? { learning: { ...current.document.learning, ...changes.learning } }
-        : {}),
-    };
-
-    if (changes.learning) {
-      // The current value and its history are saved together in one upsert,
-      // so a day start can always resolve against them atomically.
-      const previousPercent = current.settings.learning.streakThresholdPercent;
-      const nextLearning = resolveLearningSettings(document.learning ?? {});
-      const history = readThresholdHistory(document.learning ?? {});
-      const baseline =
-        history.length > 0
-          ? history
-          : [
-              {
-                seq: 1,
-                percent: previousPercent,
-                changedAt: new Date(0),
-              },
-            ];
-      if (nextLearning.streakThresholdPercent !== previousPercent) {
-        baseline.push({
-          seq: (baseline.at(-1)?.seq ?? 0) + 1,
-          percent: nextLearning.streakThresholdPercent,
-          changedAt: clock.now(),
-        });
-      }
-      document.learning = {
-        ...document.learning,
-        ...nextLearning,
-        streakThresholdHistory: toStoredHistory(baseline),
-      };
-    }
-
-    let row: Awaited<ReturnType<typeof savePlatformSettings>>;
+    let result: { current: StoredSettings; saved: StoredSettings };
     try {
-      row = await savePlatformSettings(database, {
-        settings: document,
-        updatedBy,
+      result = await database.transaction().execute(async (trx) => {
+        // Hold the row until the write commits: two admins (or two
+        // processes) changing different settings otherwise read the same
+        // document, and the second save drops the first.
+        const row = await lockPlatformSettings(trx);
+        const storedDocument = readDocument(row?.settings);
+        const stored: StoredSettings = {
+          document: storedDocument,
+          settings: resolveSettings(storedDocument),
+          updatedAt: row?.updatedAt ?? null,
+        };
+        // Only the settings named in the request are written; the others keep
+        // following their defaults (the phone rule follows the server's
+        // configuration until an admin sets it here).
+        const document: StoredDocument = {
+          ...stored.document,
+          ...(changes.appearance
+            ? {
+                appearance: {
+                  ...stored.document.appearance,
+                  ...changes.appearance,
+                },
+              }
+            : {}),
+          ...(changes.security
+            ? {
+                security: {
+                  ...stored.document.security,
+                  ...changes.security,
+                },
+              }
+            : {}),
+          ...(changes.invoice
+            ? { invoice: { ...stored.document.invoice, ...changes.invoice } }
+            : {}),
+          ...(changes.learning
+            ? { learning: { ...stored.document.learning, ...changes.learning } }
+            : {}),
+        };
+
+        if (changes.learning) {
+          // The current value and its history are saved together in one
+          // upsert, so a day start can always resolve against them
+          // atomically.
+          const previousPercent =
+            stored.settings.learning.streakThresholdPercent;
+          const nextLearning = resolveLearningSettings(document.learning ?? {});
+          const history = readThresholdHistory(document.learning ?? {});
+          const baseline =
+            history.length > 0
+              ? history
+              : [
+                  {
+                    seq: 1,
+                    percent: previousPercent,
+                    changedAt: new Date(0),
+                  },
+                ];
+          if (nextLearning.streakThresholdPercent !== previousPercent) {
+            baseline.push({
+              seq: (baseline.at(-1)?.seq ?? 0) + 1,
+              percent: nextLearning.streakThresholdPercent,
+              changedAt: clock.now(),
+            });
+          }
+          document.learning = {
+            ...document.learning,
+            ...nextLearning,
+            streakThresholdHistory: toStoredHistory(baseline),
+          };
+        }
+
+        const written = await savePlatformSettings(trx, {
+          settings: document,
+          updatedBy,
+        });
+        const writtenDocument = readDocument(written.settings);
+        return {
+          current: stored,
+          saved: {
+            document: writtenDocument,
+            settings: resolveSettings(writtenDocument),
+            updatedAt: written.updatedAt,
+          },
+        };
       });
     } catch (error) {
       if (!isMissingPlatformSettingsTable(error)) throw error;
@@ -392,11 +418,7 @@ export function createPlatformSettingsService({
       );
     }
 
-    const saved: StoredSettings = {
-      document: readDocument(row.settings),
-      settings: resolveSettings(readDocument(row.settings)),
-      updatedAt: row.updatedAt,
-    };
+    const { current, saved } = result;
     // Every other process reads the saved settings again; this one keeps
     // what it just wrote.
     invalidateCache([cacheTags.site]);

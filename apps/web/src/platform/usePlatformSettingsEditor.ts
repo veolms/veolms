@@ -16,9 +16,16 @@ export function usePlatformSettingsEditor(
   const query = usePlatformSettings();
   const update = useUpdatePlatformSettings();
 
-  const save = (changes: UpdatePlatformSettingsRequest, saved: string) =>
+  const save = (
+    changes: UpdatePlatformSettingsRequest,
+    saved: string,
+    onSaved?: () => void,
+  ) =>
     update.mutate(changes, {
-      onSuccess: () => setNotice?.(saved),
+      onSuccess: () => {
+        setNotice?.(saved);
+        onSaved?.();
+      },
       onError: (error) =>
         setNotice?.(
           getApiError(error).message || "The change could not be saved.",

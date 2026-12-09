@@ -84,7 +84,13 @@ function dayAriaLabel(
   today: string,
 ) {
   const seconds = day?.seconds ?? 0;
-  const time = seconds > 0 ? formatDuration(seconds) : "No learning";
+  const completions = day?.completions ?? 0;
+  const time =
+    seconds > 0
+      ? formatDuration(seconds)
+      : completions > 0
+        ? `${completions} ${completions === 1 ? "lesson" : "lessons"} completed`
+        : "No learning";
   return `${formatDay(date)}: ${time}${day?.qualified ? ", streak day" : ""}${
     date === today ? ", today" : ""
   }`;
@@ -223,6 +229,7 @@ export function LearningActivityGraph({
 
   const hoveredDay = hovered ? dayByDate.get(hovered.date) : undefined;
   const hoveredSeconds = hoveredDay?.seconds ?? 0;
+  const hoveredCompletions = hoveredDay?.completions ?? 0;
   let hoveredNote: string | null = null;
   if (hovered && !hoveredDay?.qualified) {
     if (hovered.date === today) {
@@ -231,7 +238,14 @@ export function LearningActivityGraph({
       const previousDate = addDays(hovered.date, -1);
       if (dayByDate.get(previousDate)?.qualified) {
         const run = runEndingAt(previousDate, dayByDate, graphStart);
-        hoveredNote = `Broke a ${run}-day streak.`;
+        // A run that reaches the first square may have begun before the
+        // twelve months on show, so its length is a lower bound.
+        const reach = addDays(previousDate, -(run - 1));
+        const clipped =
+          reach <= graphStart && Boolean(dayByDate.get(graphStart)?.qualified);
+        hoveredNote = clipped
+          ? `Broke a streak of at least ${run} days.`
+          : `Broke a ${run}-day streak.`;
       }
     }
   }
@@ -318,6 +332,7 @@ export function LearningActivityGraph({
                     <span
                       key={date}
                       role="img"
+                      tabIndex={0}
                       aria-label={dayAriaLabel(date, day, today)}
                       onMouseEnter={(event) =>
                         scheduleHover({
@@ -326,7 +341,20 @@ export function LearningActivityGraph({
                         })
                       }
                       onMouseLeave={clearHover}
-                      className={`aspect-square rounded-[2px] ${activityClasses[level]} transition-[box-shadow] hover:ring-1 hover:ring-(--text)/25`}
+                      onFocus={(event) => {
+                        // The keyboard reaches a day's tooltip at once, with
+                        // no hover delay.
+                        if (hoverTimer.current !== null) {
+                          window.clearTimeout(hoverTimer.current);
+                          hoverTimer.current = null;
+                        }
+                        setHovered({
+                          date,
+                          rect: event.currentTarget.getBoundingClientRect(),
+                        });
+                      }}
+                      onBlur={clearHover}
+                      className={`aspect-square rounded-[2px] ${activityClasses[level]} transition-[box-shadow] hover:ring-1 hover:ring-(--text)/25 focus-visible:ring-1 focus-visible:ring-(--accent) focus-visible:outline-none`}
                     />
                   );
                 })}
@@ -365,7 +393,11 @@ export function LearningActivityGraph({
               <p className="font-semibold text-(--text)">
                 {hoveredSeconds > 0
                   ? `${formatDuration(hoveredSeconds)} on ${formatDay(hovered.date)}`
-                  : `No study on ${formatDay(hovered.date)}`}
+                  : hoveredCompletions > 0
+                    ? `${hoveredCompletions} ${
+                        hoveredCompletions === 1 ? "lesson" : "lessons"
+                      } completed on ${formatDay(hovered.date)}`
+                    : `No study on ${formatDay(hovered.date)}`}
               </p>
               {hoveredNote ? (
                 <p className="mt-0.5 text-(--muted)">{hoveredNote}</p>

@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { ProgressRing } from "../components/ProgressRing";
 import { dayOfMonth, formatWeekday } from "./progressDates";
-import { formatDuration, hairlineClasses } from "./progressFormat";
+import { dayStanding, formatDuration, hairlineClasses } from "./progressFormat";
 
 type Period = "this-week" | "last-week" | "this-month" | "last-month";
 
@@ -31,20 +31,22 @@ function secondsAcross(
   );
 }
 
-/** How many of the given days reached their streak goal. */
+/** How many of the given days reached their daily goal. */
 function goalsAcross(
   dates: readonly string[],
   dayByDate: ReadonlyMap<string, LearningHistoryDay>,
 ) {
-  return dates.reduce(
-    (count, date) => (dayByDate.get(date)?.qualified ? count + 1 : count),
-    0,
-  );
+  return dates.reduce((count, date) => {
+    const standing = dayStanding(dayByDate.get(date));
+    return standing === "completed" || standing === "beyond"
+      ? count + 1
+      : count;
+  }, 0);
 }
 
 /**
  * The selected period's learning as an area chart, with the total time and
- * the share of days that reached the streak goal. Weeks are drawn Monday to
+ * the share of days that reached their daily goal. Weeks are drawn Monday to
  * Sunday; a month is drawn day by day, the whole month through.
  */
 export function StreakOverview({
@@ -138,7 +140,7 @@ export function StreakOverview({
               ? "No learning recorded last month."
               : `No learning recorded in ${periodLabel.toLowerCase()} yet.`
           }
-          yTickFormatter={(value) => `${value}m`}
+          yTickFormatter={(value) => `${Math.round(value)}m`}
           valueFormatter={(value) => formatDuration(value * 60)}
         />
       </div>
@@ -176,7 +178,7 @@ export function StreakOverview({
               {goalsCompleted} / {dates.length} days
             </span>
             <span className="mt-0.5 block text-[0.62rem] leading-3 text-(--muted)">
-              Streak Goal
+              Daily Goal
             </span>
           </span>
         </div>
@@ -191,7 +193,7 @@ export function StreakOverview({
           aria-hidden="true"
           className="mr-1 inline-block align-[-2px]"
         />
-        A day counts when it meets the streak goal.
+        A day counts when it meets its daily goal.
       </p>
     </ElevatedCard>
   );

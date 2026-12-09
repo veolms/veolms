@@ -4,9 +4,10 @@ import { sql, type Kysely } from "kysely";
  * Learning streaks: a durable read model, and the rule the day was judged by.
  *
  * Existing `learning_daily_activity` rows become `legacy_v1` and keep the old
- * ">= 60 seconds or >= 1 completion" rule forever. Only rows created after
- * this migration default to `percentage_v1`, so no historical day is silently
- * re-judged.
+ * ">= 60 seconds or >= 1 completion" rule forever. The column default stays
+ * `legacy_v1`: the accrual writes `percentage_v1` explicitly, so a writer that
+ * forgets the rule falls back to the old seconds-based behavior rather than
+ * creating a day that can never qualify.
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
@@ -16,13 +17,6 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       add column if not exists streak_threshold_percent smallint,
       add column if not exists qualification_rule text not null
         default 'legacy_v1'
-  `.execute(database);
-
-  // Rows created from now on use the percentage rule; existing rows keep the
-  // legacy label written above.
-  await sql`
-    alter table learning_daily_activity
-      alter column qualification_rule set default 'percentage_v1'
   `.execute(database);
 
   await sql`

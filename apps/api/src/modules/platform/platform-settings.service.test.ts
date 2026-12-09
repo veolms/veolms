@@ -25,8 +25,18 @@ function fakeDatabase(stored?: unknown) {
   const database = {
     selectFrom: () => ({
       select: () => ({
-        where: () => ({ executeTakeFirst: async () => row ?? undefined }),
+        where: () => {
+          const builder = {
+            forUpdate: () => builder,
+            executeTakeFirst: async () => row ?? undefined,
+          };
+          return builder;
+        },
       }),
+    }),
+    transaction: () => ({
+      execute: async (work: (trx: unknown) => Promise<unknown>) =>
+        await work(database),
     }),
     insertInto: () => ({
       values: (values: { settings: RawBuilder<unknown> }) => ({
