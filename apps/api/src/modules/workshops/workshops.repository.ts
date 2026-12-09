@@ -1006,11 +1006,16 @@ export async function findWorkshopAudienceInfo(
   database: DatabaseExecutor,
   workshopId: string,
 ): Promise<
-  { course_id: string | null; price_minor: number | null } | undefined
+  | {
+      course_id: string | null;
+      price_minor: number | null;
+      kind: "workshop" | "meeting";
+    }
+  | undefined
 > {
   return await database
     .selectFrom("workshops")
-    .select(["course_id", "price_minor"])
+    .select(["course_id", "price_minor", "kind"])
     .where("id", "=", workshopId)
     .executeTakeFirst();
 }
