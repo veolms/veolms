@@ -686,6 +686,10 @@ export const Curriculum = memo(function Curriculum({
         );
         const lessonList = lessonListRef.current;
         if (!targetElement || !curriculum || !lessonList) return false;
+        // A list in a sheet kept built while closed is not laid out until
+        // the sheet opens (`display: none`): nothing can be measured or
+        // scrolled yet, so it is looked for again on the next frame.
+        if (curriculum.getClientRects().length === 0) return false;
 
         const targetTop = measureItemTop(targetElement, curriculum);
         // A page just opened had its list put at the lesson before it was
@@ -750,8 +754,11 @@ export const Curriculum = memo(function Curriculum({
       // list has first been put at an item, it is kept out of sight
       // meanwhile (the panel's frame stays), so it is first seen at the
       // item, never at its top.
+      const notLaidOut = curriculumRef.current?.getClientRects().length === 0;
       const placing =
-        instant && !listPlacedRef.current ? curriculumRef.current : null;
+        instant && (!listPlacedRef.current || notLaidOut)
+          ? curriculumRef.current
+          : null;
       placing?.setAttribute("data-curriculum-placing", "");
       // Shown again whatever happens: a measure that throws, or frames
       // that stop coming, must not leave the panel an empty frame (a
@@ -779,7 +786,11 @@ export const Curriculum = memo(function Curriculum({
         if (tries < 30) window.requestAnimationFrame(retry);
         else placed();
       };
-      window.requestAnimationFrame(() => window.requestAnimationFrame(retry));
+      // A sheet that is opening is laid out before its first frame: the
+      // list is put at the item before that frame is painted.
+      if (notLaidOut) window.requestAnimationFrame(retry);
+      else
+        window.requestAnimationFrame(() => window.requestAnimationFrame(retry));
     },
     [measureItemTop, scrollItemToTop],
   );

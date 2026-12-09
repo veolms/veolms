@@ -209,11 +209,6 @@ export function useLessonDrawerControls({
     showLessonDrawer,
   ]);
 
-  const openLessonDrawerAtTop = useCallback(
-    () => showLessonDrawer("top"),
-    [showLessonDrawer],
-  );
-
   const closeLessonDrawer = useCallback(() => {
     setLessonDrawer(false);
     setLessonDrawerForcedFloating(false);
@@ -264,8 +259,11 @@ export function useLessonDrawerControls({
       }
 
       setFullscreenLessonPanelOpen(false);
+      // Opens at the lesson being played, as the side panel does. It asked
+      // for the top of the list, and the list was put at the lesson and
+      // sent back to the top a frame later (9 Dec 2026).
       if (lessonDrawer) closeLessonDrawer();
-      else openLessonDrawerAtTop();
+      else openLessonDrawer();
     },
     [
       closeLessonDrawer,
@@ -274,7 +272,6 @@ export function useLessonDrawerControls({
       isCourseContentDrawerLayout,
       lessonDrawer,
       openLessonDrawer,
-      openLessonDrawerAtTop,
       setCurriculumCollapsed,
       setCurriculumFocusRequest,
       setFullscreenCurriculumFocusRequest,
