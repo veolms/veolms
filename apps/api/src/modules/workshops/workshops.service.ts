@@ -112,6 +112,8 @@ export interface WorkshopsService {
   ): Promise<WorkshopAdmin>;
   remove(workshopId: string): Promise<void>;
   listPublic(): Promise<WorkshopPublicListResponse>;
+  /** The meetings the person hosts or is invited to. */
+  listMyMeetings(userId: string): Promise<WorkshopPublicListResponse>;
   getPublic(slug: string): Promise<WorkshopPublic>;
   viewer(slug: string, userId: string | null): Promise<WorkshopViewer>;
   register(
@@ -717,6 +719,18 @@ export function createWorkshopsService({
   async function listPublic(): Promise<WorkshopPublicListResponse> {
     const now = new Date();
     const rows = await repository.listPublicWorkshops(database, now);
+    const items = rows.map((row) => presentWorkshopPublicListItem(row, now));
+    return {
+      upcoming: items.filter((item) => item.state !== "ended"),
+      past: items.filter((item) => item.state === "ended"),
+    };
+  }
+
+  async function listMyMeetings(
+    userId: string,
+  ): Promise<WorkshopPublicListResponse> {
+    const now = new Date();
+    const rows = await repository.listMyMeetings(database, userId, now);
     const items = rows.map((row) => presentWorkshopPublicListItem(row, now));
     return {
       upcoming: items.filter((item) => item.state !== "ended"),
@@ -1691,6 +1705,7 @@ export function createWorkshopsService({
     cancel,
     remove,
     listPublic,
+    listMyMeetings,
     getPublic,
     viewer,
     register,

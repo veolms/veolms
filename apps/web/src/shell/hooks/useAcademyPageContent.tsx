@@ -724,7 +724,7 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "workshops-browse" || isSectionPage("Workshops")) {
+    if (surfacePage === "workshops-browse" || isSectionPage("Live")) {
       return (
         <Suspense fallback={<AcademyPageFallback />}>
           <WorkshopsHome

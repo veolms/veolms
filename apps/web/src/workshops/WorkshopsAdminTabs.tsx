@@ -8,6 +8,7 @@ import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
   SearchShortcutHint,
 } from "../searchShortcut";
+import { SegmentTabs } from "./LivePageParts";
 import { inputClass } from "./workshopHelpers";
 
 export const WORKSHOPS_SEARCH_INPUT_ID = "workshops-search-input";
@@ -26,49 +27,32 @@ export function WorkshopsAdminTabs({
   counts,
   searchQuery,
   onSearchChange,
+  tabIds,
 }: {
   activeTab: WorkshopAdminTab;
   onTabChange: (tab: WorkshopAdminTab) => void;
   counts: WorkshopAdminListResponse["counts"] | undefined;
   searchQuery: string;
   onSearchChange: (query: string) => void;
+  /** The tabs to offer; all of them when unset. */
+  tabIds?: readonly WorkshopAdminTab[];
 }) {
-  const tabs = (Object.keys(TAB_LABELS) as WorkshopAdminTab[]).map((id) => ({
-    id,
-    label: TAB_LABELS[id],
-    count: counts?.[id],
-  }));
+  const tabs = (tabIds ?? (Object.keys(TAB_LABELS) as WorkshopAdminTab[])).map(
+    (id) => ({ id, label: TAB_LABELS[id], count: counts?.[id] }),
+  );
 
   return (
-    <div className="flex flex-col gap-3 px-3 pb-3 mt-4 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:pb-5">
-      <div
-        className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-[10px] sm:rounded-[12px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_80%,var(--surface))] p-1 shadow-[inset_0_1px_2px_color-mix(in_srgb,black_10%,transparent)]"
-        role="tablist"
-        aria-label="Workshop status"
-      >
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => onTabChange(tab.id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md sm:rounded-[8px] px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                isActive
-                  ? "bg-(--card-surface,var(--surface)) text-(--text) shadow-(--card-compact-shadow)"
-                  : "text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_5%,transparent)]"
-              }`}
-            >
-              <span>{tab.label}</span>
-              {tab.count !== undefined ? (
-                <span className="text-[0.68rem] opacity-70">{tab.count}</span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+    <div className="mt-4 flex flex-col gap-3 px-3 pb-3 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:pb-5">
+      {tabs.length > 1 ? (
+        <SegmentTabs
+          label="Workshop status"
+          tabs={tabs}
+          value={activeTab}
+          onChange={onTabChange}
+        />
+      ) : (
+        <span />
+      )}
 
       <label className="relative flex min-w-0 items-center sm:w-72">
         <MagnifyingGlass

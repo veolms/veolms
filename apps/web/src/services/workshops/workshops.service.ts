@@ -144,6 +144,10 @@ export const workshopsPublicService = {
   viewer: (slug: string): Promise<WorkshopViewer> =>
     api.get<WorkshopViewer>(`/workshops/${encodeURIComponent(slug)}/me`),
 
+  /** The meetings the signed-in person hosts or is invited to. */
+  myMeetings: (): Promise<WorkshopPublicListResponse> =>
+    api.get<WorkshopPublicListResponse>("/workshops/me/meetings"),
+
   standings: (): Promise<WorkshopStandingsResponse> =>
     api.get<WorkshopStandingsResponse>("/workshops/me/standings"),
 

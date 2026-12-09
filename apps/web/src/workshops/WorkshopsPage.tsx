@@ -3,27 +3,39 @@ import type {
   WorkshopPublicListItem,
   WorkshopStandingsResponse,
 } from "@veolms/contracts";
-import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CalendarCheckIcon as CalendarCheck } from "@phosphor-icons/react/CalendarCheck";
+import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
+import { CrownSimpleIcon as CrownSimple } from "@phosphor-icons/react/CrownSimple";
 import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
-import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
+import { AccentGlow } from "../components/AccentGlow";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import { liveClassPath } from "../live/liveClassLink";
 import type { NavigateTo } from "../routing/navigation";
 import { useCurrentUser } from "../services/auth";
 import {
+  useMyMeetings,
   useWorkshopStandings,
   useWorkshopsPublic,
 } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
+import {
+  LIVE_PAGE_CLASS,
+  ListCardHeader,
+  LiveKindTabs,
+  LivePageHeader,
+  SegmentTabs,
+  type LiveKind,
+} from "./LivePageParts";
+import { WorkshopHostAvatar } from "./WorkshopHostAvatar";
+import { WorkshopJoinButton } from "./WorkshopJoinButton";
 import {
   browserTimeZone,
   formatSessionTime,
   formatWorkshopPrice,
   surfaceClass,
   timeZoneShortName,
-  workshopJoinUrl,
 } from "./workshopHelpers";
 import { formatCountdown, JOIN_OPENS_MS, useNow } from "./useNow";
 
@@ -36,20 +48,26 @@ export interface WorkshopsPageProps {
 
 type Standing = WorkshopStandingsResponse["items"][number] | undefined;
 
+/** The half of the page last looked at, so coming back keeps it. */
+const KIND_KEY = "veolms.live.kind";
+
+function storedKind(): LiveKind | null {
+  try {
+    const value = sessionStorage.getItem(KIND_KEY);
+    return value === "meetings" || value === "workshops" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 function dayParts(iso: string, timeZone: string) {
   const date = new Date(iso);
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-IN", { ...options, timeZone }).format(date);
   return {
-    day: new Intl.DateTimeFormat("en-IN", { day: "numeric", timeZone }).format(
-      date,
-    ),
-    month: new Intl.DateTimeFormat("en-IN", {
-      month: "short",
-      timeZone,
-    }).format(date),
-    weekday: new Intl.DateTimeFormat("en-IN", {
-      weekday: "short",
-      timeZone,
-    }).format(date),
+    day: part({ day: "numeric" }),
+    month: part({ month: "short" }),
+    weekday: part({ weekday: "short" }),
   };
 }
 
@@ -64,29 +82,51 @@ function groupOf(iso: string, now: number, timeZone: string): string {
   return "Later";
 }
 
+/** Whether the item can be joined now: live, or about to start. */
+function joinOpen(item: WorkshopPublicListItem, now: number): boolean {
+  if (!item.nextSessionId || !item.nextSessionAt) return false;
+  if (item.state === "live") return true;
+  const ends = item.nextSessionEndsAt
+    ? new Date(item.nextSessionEndsAt).getTime()
+    : Infinity;
+  return (
+    new Date(item.nextSessionAt).getTime() - now <= JOIN_OPENS_MS && ends > now
+  );
+}
+
 function DateBlock({
   iso,
   timeZone,
   live,
+  large,
 }: {
   iso: string;
   timeZone: string;
   live?: boolean;
+  large?: boolean;
 }) {
   const parts = dayParts(iso, timeZone);
   return (
     <div
-      className={`flex w-14 shrink-0 flex-col items-center rounded-xl border py-1.5 ${
+      className={`flex shrink-0 flex-col items-center justify-center rounded-xl border ${
+        large ? "w-16 py-2 sm:w-18" : "w-13 py-1.5"
+      } ${
         live
           ? "border-emerald-500/40 bg-emerald-500/10"
-          : "border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--canvas)"
+          : "border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_80%,var(--surface))]"
       }`}
       aria-hidden="true"
     >
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-(--muted)">
+      <span
+        className={`text-[10px] font-semibold uppercase tracking-wide ${
+          live ? "text-emerald-600 dark:text-emerald-400" : "text-(--muted)"
+        }`}
+      >
         {parts.weekday}
       </span>
-      <span className="text-lg font-bold leading-tight text-(--text)">
+      <span
+        className={`font-bold leading-tight text-(--text) ${large ? "text-2xl" : "text-lg"}`}
+      >
         {parts.day}
       </span>
       <span className="text-[11px] text-(--muted)">{parts.month}</span>
@@ -94,41 +134,73 @@ function DateBlock({
   );
 }
 
-/** What the learner can do with a workshop right now, as one short label. */
+function LivePill() {
+  return (
+    <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-rose-500/12 px-2.5 text-[11px] font-bold tracking-wide text-rose-600 uppercase dark:text-rose-400">
+      <span className="relative inline-flex size-1.5">
+        <span className="absolute inset-0 animate-ping rounded-full bg-rose-500 opacity-60" />
+        <span className="relative size-1.5 rounded-full bg-rose-500" />
+      </span>
+      Live now
+    </span>
+  );
+}
+
+const chip =
+  "inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold";
+
+/** Where the person stands with it, as one short label. */
 function StandingBadge({
   workshop,
   standing,
-  signedIn,
+  userId,
 }: {
   workshop: WorkshopPublicListItem;
   standing: Standing;
-  signedIn: boolean;
+  userId: string | undefined;
 }) {
+  if (workshop.kind === "meeting") {
+    return workshop.host.userId === userId ? (
+      <span className={`${chip} bg-(--accent)/12 text-(--accent)`}>
+        <CrownSimple size={12} weight="fill" />
+        You host
+      </span>
+    ) : (
+      <span
+        className={`${chip} bg-emerald-500/12 text-emerald-600 dark:text-emerald-400`}
+      >
+        <CalendarCheck size={12} weight="bold" />
+        Invited
+      </span>
+    );
+  }
   if (standing?.attending) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-1 text-[11px] font-semibold text-emerald-600">
-        <CalendarCheck size={13} weight="bold" />
+      <span
+        className={`${chip} bg-emerald-500/12 text-emerald-600 dark:text-emerald-400`}
+      >
+        <CalendarCheck size={12} weight="bold" />
         You&apos;re in
       </span>
     );
   }
   if (standing?.declined) {
     return (
-      <span className="rounded-full bg-(--canvas) px-2.5 py-1 text-[11px] font-semibold text-(--muted)">
-        Not going
-      </span>
+      <span className={`${chip} bg-(--canvas) text-(--muted)`}>Not going</span>
     );
   }
-  if (workshop.courseId && (!signedIn || !standing?.attending)) {
+  if (workshop.courseId) {
     return (
-      <span className="rounded-full bg-(--canvas) px-2.5 py-1 text-[11px] font-semibold text-(--muted)">
+      <span
+        className={`${chip} max-w-48 truncate bg-(--canvas) text-(--muted)`}
+      >
         {workshop.courseTitle ? `For ${workshop.courseTitle}` : "Course only"}
       </span>
     );
   }
   if (workshop.priceMinor) {
     return (
-      <span className="rounded-full bg-(--accent)/12 px-2.5 py-1 text-[11px] font-semibold text-(--accent)">
+      <span className={`${chip} bg-(--accent)/12 text-(--accent)`}>
         {formatWorkshopPrice(workshop.priceMinor, workshop.currency)}
       </span>
     );
@@ -137,19 +209,37 @@ function StandingBadge({
 }
 
 /**
- * Learners' workshops: the one coming up next, with the action that matters
- * now, then the rest as a short agenda grouped by day. Nobody registers:
- * whoever a workshop is for is in, and it is already in their calendar.
+ * The Live page for team members and learners: their meetings (hosted or
+ * invited to) and the academy's workshops, each with the one coming up
+ * next on top and the rest as an agenda grouped by day.
  */
 export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
   const { data: authUser, isFetched } = useCurrentUser();
   const storeUser = useAuthStore((state) => state.user);
   const user = isFetched ? authUser : storeUser;
+  const signedIn = Boolean(user);
   const workshops = useWorkshopsPublic();
-  const standings = useWorkshopStandings({ enabled: Boolean(user) });
-  const [tab, setTab] = useState<"upcoming" | "recordings">("upcoming");
+  const meetings = useMyMeetings({ enabled: signedIn });
+  const standings = useWorkshopStandings({ enabled: signedIn });
+  const [chosenKind, setChosenKind] = useState<LiveKind | null>(storedKind);
+  const [when, setWhen] = useState<"upcoming" | "past">("upcoming");
   const now = useNow();
   const timeZone = browserTimeZone();
+
+  const meetingsUpcoming = meetings.data?.upcoming ?? [];
+  // Meetings first when one is coming up; else the workshops.
+  const kind: LiveKind = !signedIn
+    ? "workshops"
+    : (chosenKind ?? (meetingsUpcoming.length > 0 ? "meetings" : "workshops"));
+  const chooseKind = (next: LiveKind) => {
+    setChosenKind(next);
+    setWhen("upcoming");
+    try {
+      sessionStorage.setItem(KIND_KEY, next);
+    } catch {
+      // Private mode: the choice just isn't kept.
+    }
+  };
 
   const standingOf = useMemo(() => {
     const map = new Map(
@@ -158,11 +248,13 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
     return (id: string): Standing => map.get(id);
   }, [standings.data]);
 
-  const upcoming = workshops.data?.upcoming ?? [];
-  const past = workshops.data?.past ?? [];
-  // The hero: the next workshop the learner is in, else the next of all.
-  const featured =
-    upcoming.find((item) => standingOf(item.id)?.attending) ?? upcoming[0];
+  const source = kind === "meetings" ? meetings : workshops;
+  const upcoming = source.data?.upcoming ?? [];
+  const past = source.data?.past ?? [];
+  const isIn = (item: WorkshopPublicListItem) =>
+    item.kind === "meeting" || Boolean(standingOf(item.id)?.attending);
+  // The hero: the next one the person is in, else the next of all.
+  const featured = upcoming.find(isIn) ?? upcoming[0];
   const rest = upcoming.filter((item) => item.id !== featured?.id);
 
   const groups = useMemo(() => {
@@ -179,214 +271,288 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
   const open = (item: WorkshopPublicListItem) =>
     onNavigatePage?.(`${WORKSHOPS_PATH}/${item.slug}`);
 
-  if (workshops.isLoading) {
-    return (
-      <main className="mx-auto w-full max-w-[1100px]">
-        <CenteredLoadingSpinner
-          label="Loading workshops"
-          className="min-h-52 py-24"
-        />
-      </main>
-    );
-  }
+  const loading = workshops.isLoading || (signedIn && meetings.isLoading);
+  const noun = kind === "meetings" ? "meeting" : "workshop";
 
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] gap-6">
-      <header className="border-b border-(--border) pt-2 pb-4.5 sm:pt-0 sm:pb-6">
-        <h1 className="m-0 text-[clamp(1.8rem,2.4vw,2.15rem)] font-bold leading-tight tracking-[-0.035em] text-(--text)">
-          Workshops
-        </h1>
-        <p className="mt-1.5 mb-0 text-[0.88rem] leading-6 text-(--muted)">
-          Live sessions with the instructors, added to your calendar for you.
-        </p>
-      </header>
+    <main className={LIVE_PAGE_CLASS} aria-labelledby="live-page-title">
+      <LivePageHeader
+        id="live-page-title"
+        title="Live"
+        description={
+          signedIn
+            ? "Your meetings and the academy's workshops. They're in your calendar, and you join them from here."
+            : "Live workshops with the instructors. Join one and it goes in your calendar."
+        }
+      />
 
-      {featured ? (
-        <FeaturedWorkshop
-          workshop={featured}
-          standing={standingOf(featured.id)}
-          signedIn={Boolean(user)}
-          now={now}
-          timeZone={timeZone}
-          onOpen={() => open(featured)}
+      {signedIn ? (
+        <LiveKindTabs
+          value={kind}
+          onChange={chooseKind}
+          meetings={meetings.data ? meetingsUpcoming.length : undefined}
+          workshops={workshops.data?.upcoming.length}
         />
       ) : null}
 
-      <section className={`${surfaceClass} p-2 sm:p-3`}>
-        <div className="flex gap-1 p-1" role="tablist">
-          {(
-            [
-              ["upcoming", `Upcoming${rest.length ? ` ${rest.length}` : ""}`],
-              ["recordings", "Past and recordings"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={tab === value}
-              onClick={() => setTab(value)}
-              className={`cursor-pointer rounded-lg px-3 py-1.5 text-[13px] font-semibold ${
-                tab === value
-                  ? "bg-(--surface-strong) text-(--text)"
-                  : "text-(--muted) hover:text-(--text)"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      {loading ? (
+        <CenteredLoadingSpinner label="Loading" className="min-h-52 py-24" />
+      ) : (
+        <>
+          {featured ? (
+            <FeaturedCard
+              item={featured}
+              standing={standingOf(featured.id)}
+              userId={user?.id}
+              isIn={isIn(featured)}
+              now={now}
+              timeZone={timeZone}
+              onOpen={() => open(featured)}
+            />
+          ) : null}
 
-        {tab === "upcoming" ? (
-          rest.length === 0 ? (
-            <EmptyState
-              text={
-                featured
-                  ? "Nothing else is scheduled yet."
-                  : "No workshops are scheduled yet. New ones appear here and in your calendar."
+          <section
+            className={surfaceClass}
+            aria-label={kind === "meetings" ? "Your meetings" : "Workshops"}
+          >
+            <ListCardHeader
+              title={kind === "meetings" ? "Your meetings" : "Workshops"}
+              description={
+                kind === "meetings"
+                  ? "Meetings you host or were invited to."
+                  : "Live classes from the instructors."
               }
             />
-          ) : (
-            groups.map(([group, items]) => (
-              <div key={group} className="mt-2">
-                <p className="px-3 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-(--muted)">
-                  {group}
-                </p>
-                <ul className="grid">
-                  {items.map((item) => (
-                    <AgendaRow
-                      key={item.id}
-                      workshop={item}
-                      standing={standingOf(item.id)}
-                      signedIn={Boolean(user)}
-                      timeZone={timeZone}
-                      onOpen={() => open(item)}
-                    />
-                  ))}
-                </ul>
-              </div>
-            ))
-          )
-        ) : past.length === 0 ? (
-          <EmptyState text="Past workshops and their recordings appear here." />
-        ) : (
-          <ul className="mt-2 grid">
-            {past.map((item) => (
-              <AgendaRow
-                key={item.id}
-                workshop={item}
-                standing={standingOf(item.id)}
-                signedIn={Boolean(user)}
-                timeZone={timeZone}
-                past
-                onOpen={() => open(item)}
+            <div className="mt-4 px-3 pb-3 sm:px-7 sm:pb-4">
+              <SegmentTabs
+                label={`Upcoming or past ${noun}s`}
+                value={when}
+                onChange={setWhen}
+                tabs={[
+                  {
+                    id: "upcoming",
+                    label: featured ? "Also coming up" : "Upcoming",
+                    count: rest.length,
+                  },
+                  { id: "past", label: "Past", count: past.length },
+                ]}
               />
-            ))}
-          </ul>
-        )}
-      </section>
+            </div>
+
+            {when === "upcoming" ? (
+              rest.length === 0 ? (
+                <EmptyState
+                  title={
+                    featured
+                      ? "Nothing else coming up"
+                      : kind === "meetings"
+                        ? "No meetings yet"
+                        : "No workshops scheduled"
+                  }
+                  text={
+                    kind === "meetings"
+                      ? "When someone invites you to a meeting, it shows here and in your calendar."
+                      : "New workshops show here and in your calendar."
+                  }
+                />
+              ) : (
+                groups.map(([group, items]) => (
+                  <div key={group}>
+                    <p className="m-0 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-(--muted) sm:px-7">
+                      {group}
+                    </p>
+                    <ul className="m-0 grid list-none p-0">
+                      {items.map((item) => (
+                        <AgendaRow
+                          key={item.id}
+                          item={item}
+                          standing={standingOf(item.id)}
+                          userId={user?.id}
+                          isIn={isIn(item)}
+                          now={now}
+                          timeZone={timeZone}
+                          onOpen={() => open(item)}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                ))
+              )
+            ) : past.length === 0 ? (
+              <EmptyState
+                title={`No past ${noun}s`}
+                text={
+                  kind === "meetings"
+                    ? "Meetings you were in show here once they end."
+                    : "Past workshops and their recordings show here."
+                }
+              />
+            ) : (
+              <ul className="m-0 grid list-none border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] p-0">
+                {past.map((item) => (
+                  <AgendaRow
+                    key={item.id}
+                    item={item}
+                    standing={standingOf(item.id)}
+                    userId={user?.id}
+                    isIn={isIn(item)}
+                    now={now}
+                    timeZone={timeZone}
+                    past
+                    onOpen={() => open(item)}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
     </main>
   );
 }
 
-function EmptyState({ text }: { text: string }) {
+function EmptyState({ title, text }: { title: string; text: string }) {
   return (
-    <div className="grid place-items-center gap-2 px-4 py-10 text-center">
-      <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
-        <VideoConference size={22} weight="duotone" />
+    <div className="grid place-items-center border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] p-6 text-center sm:p-12">
+      <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent) sm:size-11">
+        <VideoConference size={22} weight="bold" />
       </span>
-      <p className="m-0 max-w-sm text-sm text-(--muted)">{text}</p>
+      <h3 className="mt-3 text-sm font-semibold">{title}</h3>
+      <p className="mt-1 max-w-sm text-xs leading-5 text-(--muted)">{text}</p>
     </div>
   );
 }
 
-function FeaturedWorkshop({
-  workshop,
+function JoinAction({
+  item,
+  size,
+  now,
+}: {
+  item: WorkshopPublicListItem;
+  size: "sm" | "md";
+  now: number;
+}) {
+  const started =
+    item.state === "live" ||
+    (item.nextSessionAt !== null &&
+      new Date(item.nextSessionAt).getTime() <= now);
+  return (
+    <WorkshopJoinButton
+      workshopId={item.id}
+      joinable={{ sessionId: item.nextSessionId!, passcode: null }}
+      size={size}
+      label={started ? "Join now" : "Join"}
+      {...(item.kind === "meeting"
+        ? { liveHref: liveClassPath(item.slug, item.nextSessionId!) }
+        : {})}
+    />
+  );
+}
+
+/** The next one, large, with the action that matters now. */
+function FeaturedCard({
+  item,
   standing,
-  signedIn,
+  userId,
+  isIn,
   now,
   timeZone,
   onOpen,
 }: {
-  workshop: WorkshopPublicListItem;
+  item: WorkshopPublicListItem;
   standing: Standing;
-  signedIn: boolean;
+  userId: string | undefined;
+  isIn: boolean;
   now: number;
   timeZone: string;
   onOpen: () => void;
 }) {
-  const startsAt = workshop.nextSessionAt;
-  const live = workshop.state === "live";
-  const joinOpen =
-    standing?.attending &&
-    workshop.nextSessionId &&
-    startsAt &&
-    new Date(startsAt).getTime() - now <= JOIN_OPENS_MS &&
-    (!workshop.nextSessionEndsAt ||
-      new Date(workshop.nextSessionEndsAt).getTime() > now);
+  const startsAt = item.nextSessionAt;
+  const live = item.state === "live";
+  const canJoin = isIn && joinOpen(item, now);
+  const label =
+    item.kind === "meeting"
+      ? live
+        ? "Meeting in progress"
+        : "Your next meeting"
+      : isIn
+        ? "Your next workshop"
+        : "Coming up";
 
   return (
     <section
-      aria-labelledby="featured-workshop"
-      className={`${surfaceClass} flex flex-wrap items-center gap-4 p-4 sm:p-5 ${
+      aria-labelledby="live-featured"
+      className={`${surfaceClass} relative isolate flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:gap-5 sm:p-6 ${
         live ? "ring-1 ring-emerald-500/40" : ""
       }`}
     >
-      {startsAt ? (
-        <DateBlock iso={startsAt} timeZone={timeZone} live={live} />
-      ) : null}
-      <button
-        type="button"
-        onClick={onOpen}
-        className="min-w-0 flex-1 cursor-pointer text-left"
-      >
-        <p
-          className={`m-0 text-[11px] font-bold uppercase tracking-wider ${
-            live ? "text-emerald-600" : "text-(--muted)"
-          }`}
-        >
-          {live
-            ? "Live now"
-            : standing?.attending
-              ? "Your next workshop"
-              : "Coming up"}
-        </p>
-        <h2
-          id="featured-workshop"
-          className="m-0 mt-0.5 truncate text-lg font-bold tracking-tight text-(--text)"
-        >
-          {workshop.title}
-        </h2>
+      <AccentGlow className="opacity-70" />
+      <div className="flex min-w-0 flex-1 items-center gap-4">
         {startsAt ? (
-          <p className="m-0 mt-0.5 text-[13px] text-(--muted)">
-            {formatSessionTime(startsAt, timeZone)}{" "}
-            {timeZoneShortName(timeZone, new Date(startsAt))} ·{" "}
-            {workshop.host.name}
-            {!live ? ` · starts ${formatCountdown(startsAt, now)}` : ""}
-          </p>
+          <DateBlock iso={startsAt} timeZone={timeZone} live={live} large />
         ) : null}
-      </button>
-      <div className="flex shrink-0 items-center gap-2">
-        {joinOpen ? (
-          <a
-            href={workshopJoinUrl(workshop.id, workshop.nextSessionId!)}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
+        <button
+          type="button"
+          onClick={onOpen}
+          className="min-w-0 flex-1 cursor-pointer text-left"
+        >
+          <span className="flex flex-wrap items-center gap-2">
+            {live ? <LivePill /> : null}
+            <span className="text-[11px] font-bold uppercase tracking-wider text-(--muted)">
+              {label}
+            </span>
+          </span>
+          <h2
+            id="live-featured"
+            className="m-0 mt-1 truncate text-lg font-bold tracking-tight text-(--text) sm:text-xl"
           >
-            <VideoCamera size={17} weight="fill" />
-            Join now
-          </a>
+            {item.title}
+          </h2>
+          {startsAt ? (
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-(--muted)">
+              <span className="inline-flex items-center gap-1.5">
+                <WorkshopHostAvatar
+                  name={item.host.name}
+                  avatarUrl={item.host.avatarUrl}
+                  size={18}
+                />
+                {item.host.name}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {formatSessionTime(startsAt, timeZone)}
+                {item.nextSessionEndsAt
+                  ? ` – ${formatSessionTime(item.nextSessionEndsAt, timeZone)}`
+                  : ""}{" "}
+                {timeZoneShortName(timeZone, new Date(startsAt))}
+              </span>
+              {!live ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-(--text)">
+                    {formatCountdown(startsAt, now) === "now"
+                      ? "Starting now"
+                      : `Starts ${formatCountdown(startsAt, now)}`}
+                  </span>
+                </>
+              ) : null}
+            </span>
+          ) : null}
+        </button>
+      </div>
+      <div className="flex shrink-0 items-center gap-2 sm:justify-end">
+        {canJoin ? (
+          <JoinAction item={item} size="md" now={now} />
         ) : (
           <>
             <StandingBadge
-              workshop={workshop}
+              workshop={item}
               standing={standing}
-              signedIn={signedIn}
+              userId={userId}
             />
-            <Button onClick={onOpen} variant="quiet" elevation="flat">
-              Open
-              <ArrowRight size={15} weight="bold" />
+            <Button onClick={onOpen} variant="quiet">
+              Details
+              <CaretRight size={14} weight="bold" />
             </Button>
           </>
         )}
@@ -396,56 +562,94 @@ function FeaturedWorkshop({
 }
 
 function AgendaRow({
-  workshop,
+  item,
   standing,
-  signedIn,
+  userId,
+  isIn,
+  now,
   timeZone,
   past,
   onOpen,
 }: {
-  workshop: WorkshopPublicListItem;
+  item: WorkshopPublicListItem;
   standing: Standing;
-  signedIn: boolean;
+  userId: string | undefined;
+  isIn: boolean;
+  now: number;
   timeZone: string;
   past?: boolean;
   onOpen: () => void;
 }) {
-  const at = workshop.nextSessionAt ?? workshop.lastSessionEndsAt;
+  const at = item.nextSessionAt ?? item.lastSessionEndsAt;
+  const canJoin = !past && isIn && joinOpen(item, now);
   return (
-    <li>
+    <li className="flex items-center gap-3 px-3 py-3 transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] sm:gap-4 sm:px-7">
       <button
         type="button"
         onClick={onOpen}
-        className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-(--hover)"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left sm:gap-4"
       >
-        {at ? <DateBlock iso={at} timeZone={timeZone} /> : null}
+        {at ? (
+          <DateBlock
+            iso={at}
+            timeZone={timeZone}
+            live={item.state === "live"}
+          />
+        ) : null}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-(--text)">
-            {workshop.title}
+          <span className="flex items-center gap-2">
+            <span className="truncate text-sm font-semibold text-(--text) sm:text-[15px]">
+              {item.title}
+            </span>
+            {item.state === "live" ? <LivePill /> : null}
           </span>
-          <span className="block truncate text-[12px] text-(--muted)">
-            {at && !past
-              ? `${formatSessionTime(at, timeZone)} ${timeZoneShortName(timeZone, new Date(at))}`
-              : "Ended"}
-            {workshop.sessionCount > 1
-              ? ` · ${workshop.sessionCount} sessions`
-              : ""}
-            {` · ${workshop.host.name}`}
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] text-(--muted)">
+            <WorkshopHostAvatar
+              name={item.host.name}
+              avatarUrl={item.host.avatarUrl}
+              size={16}
+            />
+            <span className="truncate">
+              {item.host.name}
+              {" · "}
+              {at && !past
+                ? `${formatSessionTime(at, timeZone)} ${timeZoneShortName(timeZone, new Date(at))}`
+                : "Ended"}
+              {item.sessionCount > 1 ? ` · ${item.sessionCount} sessions` : ""}
+            </span>
           </span>
         </span>
-        {past ? (
-          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-(--accent)">
+      </button>
+      <div className="flex shrink-0 items-center gap-2">
+        {canJoin ? (
+          <JoinAction item={item} size="sm" now={now} />
+        ) : past ? (
+          <button
+            type="button"
+            onClick={onOpen}
+            className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-semibold text-(--accent)"
+          >
             <PlayCircle size={15} weight="fill" />
             Open
-          </span>
+          </button>
         ) : (
-          <StandingBadge
-            workshop={workshop}
-            standing={standing}
-            signedIn={signedIn}
-          />
+          <span className="hidden sm:inline-flex">
+            <StandingBadge
+              workshop={item}
+              standing={standing}
+              userId={userId}
+            />
+          </span>
         )}
-      </button>
+        {!canJoin ? (
+          <CaretRight
+            size={14}
+            weight="bold"
+            className="hidden text-(--muted) sm:block"
+            aria-hidden="true"
+          />
+        ) : null}
+      </div>
     </li>
   );
 }

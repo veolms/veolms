@@ -21,4 +21,5 @@ export const workshopPublicKeys = {
     [...workshopPublicKeys.all, "viewer", slug] as const,
   home: () => [...workshopPublicKeys.all, "home"] as const,
   standings: () => [...workshopPublicKeys.all, "standings"] as const,
+  myMeetings: () => [...workshopPublicKeys.all, "my-meetings"] as const,
 };

@@ -464,6 +464,38 @@ export async function listPublicWorkshops(
     .execute()) as WorkshopListRow[];
 }
 
+/**
+ * The meetings a person hosts or is invited to (published), the ones still
+ * to come first.
+ */
+export async function listMyMeetings(
+  database: Kysely<Database>,
+  userId: string,
+  now: Date,
+): Promise<WorkshopListRow[]> {
+  return (await withJoins(database)
+    .select(listAggregates(now))
+    .where("workshops.status", "=", "published")
+    .where("workshops.kind", "=", "meeting")
+    .where((eb) =>
+      eb.or([
+        eb("workshops.host_user_id", "=", userId),
+        eb.exists(
+          eb
+            .selectFrom("workshop_registrations as r")
+            .select("r.id")
+            .whereRef("r.workshop_id", "=", "workshops.id")
+            .where("r.user_id", "=", userId)
+            .where("r.cancelled_at", "is", null),
+        ),
+      ]),
+    )
+    .orderBy(sql`next_session_at`, "asc")
+    .orderBy(sql`last_session_ends_at`, "desc")
+    .limit(ADMIN_LIST_LIMIT)
+    .execute()) as WorkshopListRow[];
+}
+
 /** A published or cancelled workshop by its address; drafts are nobody's. */
 export async function findPublicBySlug(
   database: Kysely<Database>,

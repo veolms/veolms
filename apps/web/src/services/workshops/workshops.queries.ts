@@ -87,6 +87,16 @@ export function useWorkshopsPublic(options?: { enabled?: boolean }) {
   });
 }
 
+/** The meetings the signed-in person hosts or is invited to. */
+export function useMyMeetings(options?: { enabled?: boolean }) {
+  return useQuery<WorkshopPublicListResponse, ApiError>({
+    queryKey: workshopPublicKeys.myMeetings(),
+    queryFn: () => workshopsPublicService.myMeetings(),
+    enabled: options?.enabled ?? true,
+    staleTime: 30 * 1000,
+  });
+}
+
 export function useWorkshopPublic(slug: string | null | undefined) {
   return useQuery<WorkshopPublic, ApiError>({
     queryKey: workshopPublicKeys.detail(slug ?? ""),

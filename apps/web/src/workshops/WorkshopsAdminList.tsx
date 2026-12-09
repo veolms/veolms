@@ -86,6 +86,7 @@ export function WorkshopsAdminList({
   canManage,
   onOpen,
   onCreate,
+  onNewMeeting,
 }: {
   items: WorkshopAdminListItem[];
   tab: WorkshopAdminTab;
@@ -93,6 +94,7 @@ export function WorkshopsAdminList({
   canManage: boolean;
   onOpen: (workshop: WorkshopAdminListItem) => void;
   onCreate?: () => void;
+  onNewMeeting?: () => void;
 }) {
   if (isLoading) return <WorkshopsListLoadingRows />;
 
@@ -110,6 +112,11 @@ export function WorkshopsAdminList({
         {canManage && onCreate && tab === "drafts" ? (
           <div className="mt-4">
             <Button onClick={onCreate}>Create workshop</Button>
+          </div>
+        ) : null}
+        {canManage && onNewMeeting && tab === "meetings" ? (
+          <div className="mt-4">
+            <Button onClick={onNewMeeting}>New meeting</Button>
           </div>
         ) : null}
       </div>

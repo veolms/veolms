@@ -103,6 +103,10 @@ export function createWorkshopsController({
     return await service.listPublic();
   }
 
+  async function myMeetings(request: FastifyRequest) {
+    return await service.listMyMeetings(request.user!.id);
+  }
+
   async function getPublic(
     request: FastifyRequest<{ Params: { slug: string } }>,
   ) {
@@ -292,6 +296,7 @@ export function createWorkshopsController({
     cancel,
     remove,
     listPublic,
+    myMeetings,
     getPublic,
     viewer,
     register,

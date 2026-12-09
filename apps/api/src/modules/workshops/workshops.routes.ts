@@ -542,6 +542,27 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.get(
+    "/workshops/me/meetings",
+    {
+      preHandler: signedIn,
+      schema: {
+        operationId: "listMyMeetings",
+        tags,
+        summary:
+          "The meetings the signed-in person hosts or is invited to: upcoming and past",
+        response: {
+          200: jsonResponse(
+            "Upcoming and past.",
+            workshopPublicListResponseSchema,
+          ),
+          401: errorResponse("Authentication required"),
+        },
+      },
+    },
+    controller.myMeetings,
+  );
+
+  app.get(
     "/workshops/me/home",
     {
       preHandler: signedIn,

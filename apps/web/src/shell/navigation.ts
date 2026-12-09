@@ -59,7 +59,7 @@ const studentNavigation: readonly NavigationItem[] = [
   // the next one, and can be closed.
   createNavigationItem(
     "student-workshops",
-    "Workshops",
+    "Live",
     VideoConference,
     "/workshops",
   ),
@@ -93,7 +93,7 @@ const creatorNavigation: readonly NavigationItem[] = [
   createNavigationItem("creator-orders", "Orders", Tote, "/orders"),
   createNavigationItem(
     "creator-workshops",
-    "Workshops",
+    "Live",
     VideoConference,
     "/workshops",
   ),
@@ -125,7 +125,7 @@ const adminNavigation: readonly NavigationItem[] = [
   // Live sessions: schedule, publish, run.
   createNavigationItem(
     "admin-workshops",
-    "Workshops",
+    "Live",
     VideoConference,
     "/workshops",
   ),

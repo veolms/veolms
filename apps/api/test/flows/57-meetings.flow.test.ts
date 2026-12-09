@@ -295,4 +295,31 @@ await test("'Email' sends the link without a calendar entry; 'In app' sends no e
   assert.equal(notice.length, 1, "a notice in the app");
 });
 
+await test("'my meetings' lists the ones a person hosts or is invited to, nobody else's", async () => {
+  const mine = await invited.client.get<WorkshopPublicListResponse>(
+    "/v1/workshops/me/meetings",
+  );
+  assert.equal(mine.status, 200, JSON.stringify(mine.body));
+  const titles = [...mine.body.data!.upcoming, ...mine.body.data!.past].map(
+    (item) => item.title,
+  );
+  assert.ok(titles.includes("Calendar invite meeting"));
+  assert.ok(!titles.includes("Usual size"), "not invited to that one");
+  assert.ok(
+    [...mine.body.data!.upcoming, ...mine.body.data!.past].every(
+      (item) => item.kind === "meeting",
+    ),
+  );
+
+  const outsider = await signedUpLearner(flow, "meetoutsider");
+  const none = await outsider.client.get<WorkshopPublicListResponse>(
+    "/v1/workshops/me/meetings",
+  );
+  assert.equal(none.body.data?.upcoming.length, 0);
+  assert.equal(none.body.data?.past.length, 0);
+
+  const anonymous = await flow.visitor().get("/v1/workshops/me/meetings");
+  assert.equal(anonymous.status, 401);
+});
+
 await flow.close();

@@ -22,6 +22,13 @@ import {
   WORKSHOPS_SEARCH_INPUT_ID,
   WorkshopsAdminTabs,
 } from "./WorkshopsAdminTabs";
+import {
+  LIVE_PAGE_CLASS,
+  ListCardHeader,
+  LiveKindTabs,
+  LivePageHeader,
+  type LiveKind,
+} from "./LivePageParts";
 import { surfaceClass } from "./workshopHelpers";
 
 export const WORKSHOPS_ADMIN_PATH = "/workshops";
@@ -49,7 +56,10 @@ export function WorkshopsAdminPage({
   );
   const canManage = Boolean(user && can("workshop.manage"));
 
-  const [tab, setTab] = useState<WorkshopAdminTab>("upcoming");
+  const [kind, setKind] = useState<LiveKind>("meetings");
+  const [workshopTab, setWorkshopTab] =
+    useState<Exclude<WorkshopAdminTab, "meetings">>("upcoming");
+  const tab: WorkshopAdminTab = kind === "meetings" ? "meetings" : workshopTab;
   const [search, setSearch] = useState("");
   const list = useWorkshopsAdminList({ tab, search, enabled: canRead });
   // null: closed; "new": a new meeting; otherwise the meeting shown.
@@ -79,54 +89,69 @@ export function WorkshopsAdminPage({
   }
 
   return (
-    <main
-      className="mx-auto grid w-full max-w-[1800px] gap-6"
-      aria-labelledby="workshops-page-title"
-    >
+    <main className={LIVE_PAGE_CLASS} aria-labelledby="workshops-page-title">
       {onNavigatePage ? (
         <PageTopWorkshopStrip onNavigatePage={onNavigatePage} />
       ) : null}
-      <header className="flex flex-col gap-3.5 border-b border-(--border) pt-2 pb-4.5 sm:gap-5 sm:pt-0 sm:pb-7 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1
-            id="workshops-page-title"
-            className="text-[clamp(1.8rem,2.4vw,2.15rem)] font-bold leading-tight tracking-[-0.035em] text-(--text)"
-          >
-            Workshops
-          </h1>
-          <p className="mt-1.5 max-w-2xl text-[0.88rem] leading-6 text-(--muted)">
-            Live classes and quick meetings, right here.
-          </p>
-        </div>
-        {canManage ? (
-          <div className="flex shrink-0 flex-wrap gap-2 pt-2 pb-0.5 sm:py-0">
-            <Button variant="quiet" onClick={() => setMeeting("new")}>
-              <VideoCamera size={16} weight="bold" />
-              New meeting
-            </Button>
-            <Button onClick={openCreate}>
-              <Plus size={16} weight="bold" />
-              Create workshop
-            </Button>
-          </div>
-        ) : null}
-      </header>
+      <LivePageHeader
+        id="workshops-page-title"
+        title="Live"
+        description="Meetings with your team and learners, and the workshops you run. Start one, schedule one, join from here."
+        actions={
+          canManage ? (
+            <>
+              <Button
+                variant={kind === "meetings" ? "primary" : "quiet"}
+                onClick={() => setMeeting("new")}
+              >
+                <VideoCamera size={16} weight="bold" />
+                New meeting
+              </Button>
+              <Button
+                variant={kind === "workshops" ? "primary" : "quiet"}
+                onClick={openCreate}
+              >
+                <Plus size={16} weight="bold" />
+                Create workshop
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
 
-      <section className={surfaceClass} aria-label="Workshop list">
-        <div className="flex items-start justify-between gap-3 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 py-2.5 sm:p-7">
-          <div>
-            <h2 className="text-base font-bold tracking-tight text-(--text) sm:text-lg">
-              {tab === "meetings" ? "Meetings" : "All workshops"}
-            </h2>
-          </div>
-        </div>
+      <LiveKindTabs
+        value={kind}
+        onChange={setKind}
+        meetings={list.data?.counts.meetings}
+        workshops={list.data?.counts.upcoming}
+      />
+
+      <section
+        className={surfaceClass}
+        aria-label={kind === "meetings" ? "Meetings" : "Workshops"}
+      >
+        <ListCardHeader
+          title={kind === "meetings" ? "Meetings" : "Workshops"}
+          description={
+            kind === "meetings"
+              ? "Quick calls: open one now or for later, and share the link."
+              : "Scheduled live classes, with sign-ups, reminders and recordings."
+          }
+        />
 
         <WorkshopsAdminTabs
           activeTab={tab}
-          onTabChange={setTab}
+          onTabChange={(next) => {
+            if (next !== "meetings") setWorkshopTab(next);
+          }}
           counts={list.data?.counts}
           searchQuery={search}
           onSearchChange={setSearch}
+          tabIds={
+            kind === "meetings"
+              ? ["meetings"]
+              : ["upcoming", "past", "drafts", "cancelled"]
+          }
         />
 
         {list.isError ? (
@@ -152,6 +177,7 @@ export function WorkshopsAdminPage({
             canManage={canManage}
             onOpen={openWorkshop}
             onCreate={canManage ? openCreate : undefined}
+            onNewMeeting={canManage ? () => setMeeting("new") : undefined}
           />
         )}
       </section>

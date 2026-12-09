@@ -482,31 +482,32 @@ export const routeDescriptors = {
   "workshop-create": {
     kind: "shell",
     page: "workshop-builder",
-    section: "Workshops",
+    section: "Live",
     title: "Create workshop",
     description: "Schedule a new live workshop for your learners.",
   },
   "workshop-edit": {
     kind: "shell",
     page: "workshop-builder",
-    section: "Workshops",
+    section: "Live",
     title: "Edit workshop",
     description: "Change a workshop's sessions, links and details.",
   },
   workshops: {
     kind: "shell",
     page: "workshops-browse",
-    section: "Workshops",
-    title: "Workshops",
+    section: "Live",
+    title: "Live",
     description:
-      "Live sessions with the instructors, in your calendar, joined from here.",
+      "Your meetings and the academy's workshops, in your calendar, joined from here.",
   },
   "workshop-detail": {
     kind: "shell",
     page: "workshop-detail",
-    section: "Workshops",
-    title: "Workshop",
-    description: "A live workshop: sessions, host, and how to join.",
+    section: "Live",
+    title: "Live",
+    description:
+      "A meeting or workshop: when it is, who hosts it, and how to join.",
   },
   // Help and feedback: pages that render their own route inside the shell.
   support: {
@@ -544,7 +545,7 @@ export const routeDescriptors = {
   "workshop-live": {
     kind: "shell",
     page: "extension",
-    section: "Workshops",
+    section: "Live",
     title: "Live class",
     description: "Join a live class: the call, or the class stream.",
   },

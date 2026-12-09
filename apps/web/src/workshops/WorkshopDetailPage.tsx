@@ -4,16 +4,20 @@ import type {
   WorkshopSessionPublic,
   WorkshopViewer,
 } from "@veolms/contracts";
-import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
+import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { CalendarCheckIcon as CalendarCheck } from "@phosphor-icons/react/CalendarCheck";
+import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { LinkIcon as Link } from "@phosphor-icons/react/Link";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
+import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { WifiSlashIcon as WifiSlash } from "@phosphor-icons/react/WifiSlash";
+import { AccentGlow } from "../components/AccentGlow";
 import { Button } from "../components/Button";
+import { PageBackButton } from "../components/PageBackButton";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
 import { getApiError } from "../lib/api-error";
@@ -40,6 +44,7 @@ import { CalendarConsentPrompt } from "./CalendarConsentPrompt";
 import { absoluteClassUrl } from "./calendarLinks";
 import { workshopEditPath } from "./WorkshopsAdminPage";
 import { WORKSHOPS_PATH } from "./WorkshopsPage";
+import { LIVE_PAGE_CLASS, ListCardHeader } from "./LivePageParts";
 import {
   browserTimeZone,
   formatSessionDay,
@@ -54,10 +59,6 @@ export interface WorkshopDetailPageProps {
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }
-
-const panelClass = `${surfaceClass} p-5 sm:p-6`;
-const rowBorder =
-  "border border-[color-mix(in_srgb,var(--text)_10%,transparent)]";
 
 function whenLabel(session: WorkshopSessionPublic, timeZone: string): string {
   return `${formatSessionDay(session.startsAt, timeZone)} · ${formatSessionTime(
@@ -100,11 +101,8 @@ export function WorkshopDetailPage({
   const workshop = workshopQuery.data;
   if (workshopQuery.isLoading) {
     return (
-      <main className="mx-auto w-full max-w-[1100px]">
-        <CenteredLoadingSpinner
-          label="Loading workshop"
-          className="min-h-52 py-24"
-        />
+      <main className={LIVE_PAGE_CLASS}>
+        <CenteredLoadingSpinner label="Loading" className="min-h-52 py-24" />
       </main>
     );
   }
@@ -114,22 +112,22 @@ export function WorkshopDetailPage({
     const missing =
       !workshopQuery.isError || getApiError(workshopQuery.error).status === 404;
     return (
-      <main className="mx-auto grid w-full max-w-[1100px] gap-4">
+      <main className={LIVE_PAGE_CLASS}>
         {missing ? (
           <WorkshopStateCard
             icon={<VideoConference size={26} weight="duotone" />}
-            title="Workshop not found"
-            message="It may have been taken down, or the address is mistyped."
+            title="Not found"
+            message="This meeting or workshop may have been taken down, or the address is mistyped."
           >
             <Button onClick={() => onNavigatePage?.(WORKSHOPS_PATH)}>
-              All workshops
+              Back to Live
             </Button>
           </WorkshopStateCard>
         ) : (
           <WorkshopStateCard
             role="alert"
             icon={<WifiSlash size={26} weight="duotone" />}
-            title="Couldn't load this workshop"
+            title="Couldn't load this page"
             message="Check your connection, then try again."
           >
             <Button
@@ -142,7 +140,7 @@ export function WorkshopDetailPage({
               variant="quiet"
               onClick={() => onNavigatePage?.(WORKSHOPS_PATH)}
             >
-              All workshops
+              Back to Live
             </Button>
           </WorkshopStateCard>
         )}
@@ -170,206 +168,246 @@ export function WorkshopDetailPage({
     setRecordingSessionId(session.id);
   };
 
-  return (
-    <main className="mx-auto grid w-full max-w-[1100px] gap-5">
-      <div className="flex items-center justify-between gap-3">
-        <button
-          type="button"
-          // Learners have no Workshops page in their menu: they come back
-          // to their home, where the banner is.
-          onClick={() => onNavigatePage?.(isStaff ? WORKSHOPS_PATH : "/")}
-          className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-(--muted) hover:text-(--text)"
-        >
-          <ArrowLeft size={16} weight="bold" />
-          {isStaff ? "All workshops" : "Home"}
-        </button>
-        {can("workshop.manage") ? (
-          <Button
-            variant="quiet"
-            elevation="flat"
-            onClick={() => onNavigatePage?.(workshopEditPath(workshop.id))}
-          >
-            <PencilSimple size={15} />
-            Edit workshop
-          </Button>
-        ) : null}
-      </div>
+  const isMeeting = workshop.kind === "meeting";
+  const noun = isMeeting ? "meeting" : "workshop";
+  const sectionRow =
+    "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 
-      <section
-        className={`${panelClass} grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start`}
-      >
-        <div className="flex min-w-0 gap-4">
-          {workshop.coverUrl ? (
-            <img
-              src={workshop.coverUrl}
-              alt=""
-              className="hidden aspect-video w-44 shrink-0 rounded-xl object-cover sm:block"
+  return (
+    <main className={LIVE_PAGE_CLASS} aria-labelledby="workshop-title">
+      <header className="flex flex-col gap-3.5 border-b border-(--border) pt-2 pb-4.5 sm:gap-5 sm:pt-0 sm:pb-7 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <div className="flex min-h-9 min-w-0 items-center gap-2.5">
+            <PageBackButton
+              onClick={() => onNavigatePage?.(WORKSHOPS_PATH)}
+              label="Back to Live"
+              title="Back to Live"
             />
-          ) : null}
-          <div className="min-w-0">
-            <p className="m-0 flex items-center gap-2 text-[12px] text-(--muted)">
+            <h1
+              id="workshop-title"
+              className="min-w-0 text-[clamp(1.6rem,2.4vw,2.15rem)] font-bold leading-tight tracking-[-0.035em] break-words text-(--text)"
+            >
+              {workshop.title}
+            </h1>
+          </div>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[0.88rem] text-(--muted)">
+            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-(--accent)/12 px-2.5 text-[11px] font-semibold text-(--accent)">
+              {isMeeting ? (
+                <UsersThree size={13} weight="bold" />
+              ) : (
+                <ChalkboardTeacher size={13} weight="bold" />
+              )}
+              {isMeeting ? "Meeting" : "Workshop"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
               <WorkshopHostAvatar
                 name={workshop.host.name}
                 avatarUrl={workshop.host.avatarUrl}
-                size={18}
+                size={20}
               />
-              {workshop.host.name}
-              {workshop.courseTitle ? ` · ${workshop.courseTitle}` : ""}
+              Hosted by {workshop.host.name}
+            </span>
+            {workshop.courseTitle ? (
+              <span>· For {workshop.courseTitle}</span>
+            ) : null}
+            {viewer?.registered ? (
+              <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
+                <CalendarCheck size={15} weight="bold" />
+                You&apos;re in
+              </span>
+            ) : null}
+          </p>
+          {workshop.summary ? (
+            <p className="mt-1.5 max-w-3xl text-[0.88rem] leading-6 text-(--muted)">
+              {workshop.summary}
             </p>
-            <h1 className="m-0 mt-1 text-[clamp(1.5rem,2.2vw,1.9rem)] font-bold leading-tight tracking-[-0.03em] text-(--text)">
-              {workshop.title}
-            </h1>
-            {workshop.summary ? (
-              <p className="m-0 mt-1.5 text-[0.92rem] leading-6 text-(--muted)">
-                {workshop.summary}
-              </p>
-            ) : null}
-            {upcoming ? (
-              <p className="m-0 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-(--text)">
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock size={15} className="text-(--muted)" />
-                  {whenLabel(upcoming, timeZone)}
-                </span>
-                {viewer?.registered ? (
-                  <span className="inline-flex items-center gap-1.5 text-emerald-600">
-                    <CalendarCheck size={15} weight="bold" />
-                    You&apos;re in
-                  </span>
-                ) : null}
-              </p>
-            ) : null}
-            {upcoming ? (
-              <div className="mt-3">
-                <AddToCalendarButton
-                  uid={`${upcoming.id}@veolms`}
-                  event={{
-                    title: workshop.title,
-                    startsAt: upcoming.startsAt,
-                    endsAt: upcoming.endsAt,
-                    url: absoluteClassUrl(`/workshops/${workshop.slug}`),
-                    ...(workshop.summary ? { details: workshop.summary } : {}),
-                  }}
-                />
-              </div>
-            ) : null}
-          </div>
+          ) : null}
         </div>
-
-        <ActionPanel
-          workshop={workshop}
-          viewer={viewer}
-          signedIn={Boolean(user)}
-          upcoming={upcoming}
-          now={now}
-          onNavigatePage={onNavigatePage}
-          setNotice={setNotice}
-          onWatch={() => {
-            const first = workshop.sessions.find(
-              (session) => session.hasRecording,
-            );
-            if (first) openRecording(first);
-          }}
-        />
-      </section>
+        <div className="flex shrink-0 flex-wrap gap-2 pt-1 sm:py-0">
+          {upcoming ? (
+            <AddToCalendarButton
+              uid={`${upcoming.id}@veolms`}
+              event={{
+                title: workshop.title,
+                startsAt: upcoming.startsAt,
+                endsAt: upcoming.endsAt,
+                url: absoluteClassUrl(`/workshops/${workshop.slug}`),
+                ...(workshop.summary ? { details: workshop.summary } : {}),
+              }}
+            />
+          ) : null}
+          {can("workshop.manage") && !isMeeting ? (
+            <Button
+              variant="quiet"
+              onClick={() => onNavigatePage?.(workshopEditPath(workshop.id))}
+            >
+              <PencilSimple size={15} />
+              Edit workshop
+            </Button>
+          ) : null}
+        </div>
+      </header>
 
       <CalendarConsentPrompt enabled={Boolean(user && viewer?.registered)} />
 
-      {recordingSession ? (
-        <section className={panelClass}>
-          <WorkshopRecordingPlayer
-            workshopId={workshop.id}
-            sessionId={recordingSession.id}
-            title={
-              recordingSession.title ??
-              formatSessionDay(recordingSession.startsAt, timeZone)
-            }
-            onClose={() => setRecordingSessionId(null)}
-          />
-        </section>
-      ) : null}
-
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-        <section className={panelClass} aria-labelledby="workshop-sessions">
-          <h2
-            id="workshop-sessions"
-            className="m-0 text-base font-bold tracking-tight text-(--text)"
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
+        <aside className="grid gap-4 xl:sticky xl:top-4 xl:order-2">
+          <section
+            aria-label={`Join this ${noun}`}
+            className={`${surfaceClass} relative isolate grid gap-4 p-5 sm:p-6`}
           >
-            {workshop.sessions.length === 1
-              ? "Session"
-              : `${workshop.sessions.length} sessions`}
-          </h2>
-          <ol className="m-0 mt-3 grid list-none gap-2 p-0">
-            {workshop.sessions.map((session, index) => (
-              <SessionRow
-                key={session.id}
-                workshopId={workshop.id}
-                workshopSlug={workshop.slug}
-                canHost={canHost}
-                session={session}
-                index={index}
-                viewer={viewer}
-                canWatch={canWatch}
-                now={now}
-                timeZone={timeZone}
-                onWatch={() => openRecording(session)}
+            <AccentGlow className="opacity-80" />
+            {workshop.coverUrl ? (
+              <img
+                src={workshop.coverUrl}
+                alt=""
+                className="aspect-video w-full rounded-xl object-cover"
               />
-            ))}
-          </ol>
-        </section>
-
-        {workshop.resources.length > 0 ? (
-          <section className={panelClass} aria-labelledby="workshop-resources">
-            <h2
-              id="workshop-resources"
-              className="m-0 text-base font-bold tracking-tight text-(--text)"
-            >
-              Resources
-            </h2>
-            <ul className="m-0 mt-3 grid list-none gap-2 p-0">
-              {workshop.resources.map((resource) => (
-                <li key={resource.url}>
-                  <a
-                    href={resource.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={`flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-(--text) hover:border-(--accent) ${rowBorder}`}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Link size={15} className="shrink-0 text-(--muted)" />
-                      <span className="truncate">{resource.title}</span>
-                    </span>
-                    <ArrowSquareOut
-                      size={15}
-                      className="shrink-0 text-(--muted)"
-                    />
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-      </div>
-
-      {workshop.description ? (
-        <section className={panelClass} aria-labelledby="workshop-about">
-          <h2
-            id="workshop-about"
-            className="m-0 text-base font-bold tracking-tight text-(--text)"
-          >
-            About this workshop
-          </h2>
-          <div className="mt-3">
-            <DiscussionMarkdown
-              label="Workshop description"
-              content={{
-                format: "markdown",
-                markdown: workshop.description,
-                plainText: workshop.description,
+            ) : null}
+            <ActionPanel
+              workshop={workshop}
+              viewer={viewer}
+              signedIn={Boolean(user)}
+              upcoming={upcoming}
+              now={now}
+              onNavigatePage={onNavigatePage}
+              setNotice={setNotice}
+              onWatch={() => {
+                const first = workshop.sessions.find(
+                  (session) => session.hasRecording,
+                );
+                if (first) openRecording(first);
               }}
             />
-          </div>
-        </section>
-      ) : null}
+            {upcoming ? (
+              <dl className="m-0 grid gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_70%,transparent)] p-3.5 text-[13px]">
+                <div className="flex items-center gap-2.5">
+                  <dt className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+                    <CalendarBlank size={15} weight="bold" />
+                    <span className="sr-only">Date</span>
+                  </dt>
+                  <dd className="m-0 font-medium text-(--text)">
+                    {formatSessionDay(upcoming.startsAt, timeZone)}
+                  </dd>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <dt className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+                    <Clock size={15} weight="bold" />
+                    <span className="sr-only">Time</span>
+                  </dt>
+                  <dd className="m-0 font-medium text-(--text)">
+                    {formatSessionTime(upcoming.startsAt, timeZone)} –{" "}
+                    {formatSessionTime(upcoming.endsAt, timeZone)}{" "}
+                    <span className="font-normal text-(--muted)">
+                      {timeZoneShortName(timeZone, new Date(upcoming.startsAt))}
+                    </span>
+                  </dd>
+                </div>
+              </dl>
+            ) : null}
+          </section>
+        </aside>
+
+        <div className="grid min-w-0 gap-6 xl:order-1">
+          {recordingSession ? (
+            <section className={`${surfaceClass} p-4 sm:p-6`}>
+              <WorkshopRecordingPlayer
+                workshopId={workshop.id}
+                sessionId={recordingSession.id}
+                title={
+                  recordingSession.title ??
+                  formatSessionDay(recordingSession.startsAt, timeZone)
+                }
+                onClose={() => setRecordingSessionId(null)}
+              />
+            </section>
+          ) : null}
+
+          <section className={surfaceClass} aria-labelledby="workshop-sessions">
+            <ListCardHeader
+              id="workshop-sessions"
+              title={
+                workshop.sessions.length === 1
+                  ? "Session"
+                  : `${workshop.sessions.length} sessions`
+              }
+              description={
+                isMeeting
+                  ? "Join from here when it's time. Everyone invited can come in."
+                  : "Each session, and its recording once it's over."
+              }
+            />
+            <ol className="m-0 grid list-none p-0">
+              {workshop.sessions.map((session, index) => (
+                <SessionRow
+                  key={session.id}
+                  workshopId={workshop.id}
+                  workshopSlug={workshop.slug}
+                  canHost={canHost}
+                  session={session}
+                  index={index}
+                  viewer={viewer}
+                  canWatch={canWatch}
+                  now={now}
+                  timeZone={timeZone}
+                  onWatch={() => openRecording(session)}
+                />
+              ))}
+            </ol>
+          </section>
+
+          {workshop.resources.length > 0 ? (
+            <section
+              className={surfaceClass}
+              aria-labelledby="workshop-resources"
+            >
+              <ListCardHeader id="workshop-resources" title="Resources" />
+              <ul className="m-0 grid list-none p-0">
+                {workshop.resources.map((resource, index) => (
+                  <li key={resource.url} className={index ? sectionRow : ""}>
+                    <a
+                      href={resource.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-3 px-3 py-3 text-sm font-medium text-(--text) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] sm:px-7"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/10 text-(--accent)">
+                          <Link size={15} weight="bold" />
+                        </span>
+                        <span className="truncate">{resource.title}</span>
+                      </span>
+                      <ArrowSquareOut
+                        size={15}
+                        className="shrink-0 text-(--muted)"
+                      />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {workshop.description ? (
+            <section className={surfaceClass} aria-labelledby="workshop-about">
+              <ListCardHeader
+                id="workshop-about"
+                title={`About this ${noun}`}
+              />
+              <div className="px-3 py-4 sm:px-7 sm:py-5">
+                <DiscussionMarkdown
+                  label={`About this ${noun}`}
+                  content={{
+                    format: "markdown",
+                    markdown: workshop.description,
+                    plainText: workshop.description,
+                  }}
+                />
+              </div>
+            </section>
+          ) : null}
+        </div>
+      </div>
     </main>
   );
 }
@@ -451,7 +489,7 @@ function SessionRow({
   }
   return (
     <li
-      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-3 ${rowBorder}`}
+      className={`flex flex-wrap items-center justify-between gap-3 px-3 py-3.5 sm:px-7 ${index ? "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]" : ""}`}
     >
       <div className="flex min-w-0 items-center gap-3">
         <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-xs font-bold text-(--accent)">
@@ -558,9 +596,7 @@ function ActionPanel({
   };
 
   const frame = (children: React.ReactNode) => (
-    <div
-      className={`grid gap-3 rounded-2xl bg-(--canvas) p-4 sm:p-5 ${rowBorder}`}
-    >
+    <div className="grid gap-3">
       {children}
       {error ? (
         <p className="m-0 text-[13px] text-rose-500" role="alert">
@@ -588,7 +624,10 @@ function ActionPanel({
   // A meeting: no registration and no waiting for the host. The room says
   // so itself when someone was not invited.
   if (workshop.kind === "meeting" && upcoming && signedIn) {
-    const liveNow = upcoming.liveState === "live";
+    // Past its start it is on, whether or not anyone is in the room yet.
+    const liveNow =
+      upcoming.liveState === "live" ||
+      now >= new Date(upcoming.startsAt).getTime();
     return frame(
       <>
         <JoinStatus
