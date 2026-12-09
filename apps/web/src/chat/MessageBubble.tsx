@@ -275,9 +275,6 @@ export const MessageBubble = memo(function MessageBubble({
   const roleLabel = message.sender
     ? teamBadge(message.sender.role, message.sender.title)
     : undefined;
-  const mentionsMe = Boolean(
-    ctx.viewerId && message.mentions.includes(ctx.viewerId),
-  );
   const reactions = Object.entries(message.reactions).filter(
     ([, count]) => count > 0,
   );
@@ -658,7 +655,6 @@ export const MessageBubble = memo(function MessageBubble({
               >
                 <MessageText
                   text={shownBody}
-                  mentionsMe={mentionsMe}
                   mentions={{
                     people: message.mentioned ?? [],
                     everyone: message.mentionAll,
