@@ -97,7 +97,7 @@ await test("a draft gets an address from its title and keeps its meeting link pr
   assert.equal(reserved.status, 400, "reserved addresses are refused");
 });
 
-await test("publishing needs a summary, a future session and every meeting link", async () => {
+await test("publishing needs a future session and every meeting link, not a summary", async () => {
   const draft = await createDraft(admin, {
     title: "Node internals",
     sessions: [session(inDays(2), null)],
@@ -108,10 +108,10 @@ await test("publishing needs a summary, a future session and every meeting link"
   }>(`/v1/workshops/admin/${draft.id}/publish-check`);
   assert.equal(check.status, 200);
   assert.equal(check.body.data?.canPublish, false);
-  assert.deepEqual(check.body.data?.issues.map((issue) => issue.field).sort(), [
-    "joinUrl",
-    "summary",
-  ]);
+  assert.deepEqual(
+    check.body.data?.issues.map((issue) => issue.field),
+    ["joinUrl"],
+  );
 
   const refused = await admin.post(`/v1/workshops/admin/${draft.id}/publish`);
   assert.equal(refused.status, 400);

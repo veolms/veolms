@@ -498,6 +498,7 @@ export function WorkshopBuilderPage({
       (a, b) => a.instants!.startsAt.getTime() - b.instants!.startsAt.getTime(),
     )[0];
   const hasExtras = Boolean(
+    form.summary ||
     form.description ||
     form.cover.coverUrl ||
     form.isPaid ||
@@ -568,27 +569,6 @@ export function WorkshopBuilderPage({
               </div>
 
               <div className="min-w-0">
-                <FieldLabel
-                  htmlFor="workshop-summary"
-                  hint={`${form.summary.length}/300`}
-                >
-                  One-line summary
-                </FieldLabel>
-                <input
-                  id="workshop-summary"
-                  type="text"
-                  value={form.summary}
-                  onChange={(event) =>
-                    patch({ summary: event.target.value.slice(0, 300) })
-                  }
-                  placeholder="What learners will get from it"
-                  maxLength={300}
-                  disabled={readOnly}
-                  className={`${fieldClass} w-full`}
-                />
-              </div>
-
-              <div className="min-w-0">
                 <FieldLabel>When</FieldLabel>
                 <WorkshopSessionsField
                   sessions={form.sessions}
@@ -645,7 +625,7 @@ export function WorkshopBuilderPage({
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-(--text) [&::-webkit-details-marker]:hidden">
                   <span>More options</span>
                   <span className="flex items-center gap-1.5 text-[12px] font-normal text-(--muted)">
-                    Description, cover, host, price
+                    Summary, cover, host, price
                     <CaretRight
                       size={13}
                       weight="bold"
@@ -654,6 +634,27 @@ export function WorkshopBuilderPage({
                   </span>
                 </summary>
                 <div className="grid gap-5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] p-4">
+                  <div className="min-w-0">
+                    <FieldLabel
+                      htmlFor="workshop-summary"
+                      hint={`${form.summary.length}/300`}
+                    >
+                      One-line summary
+                    </FieldLabel>
+                    <input
+                      id="workshop-summary"
+                      type="text"
+                      value={form.summary}
+                      onChange={(event) =>
+                        patch({ summary: event.target.value.slice(0, 300) })
+                      }
+                      placeholder="What learners will get from it"
+                      maxLength={300}
+                      disabled={readOnly}
+                      className={`${fieldClass} w-full`}
+                    />
+                  </div>
+
                   <div className="min-w-0">
                     <FieldLabel htmlFor="workshop-description">
                       Description

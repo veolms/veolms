@@ -1,8 +1,9 @@
 import type { WorkshopPublishIssue } from "@veolms/contracts";
 
 /**
- * What a draft needs before learners may see it. Pure, so the admin form
- * can show the same list the publish button checks.
+ * What a draft needs before learners may see it: a title and a time (the
+ * summary is optional). Pure, so the admin form can show the same list the
+ * publish button checks.
  */
 export function workshopPublishIssues(
   workshop: {
@@ -23,12 +24,6 @@ export function workshopPublishIssues(
   const issues: WorkshopPublishIssue[] = [];
   if (workshop.title.trim().length < 3) {
     issues.push({ field: "title", message: "Give the workshop a title." });
-  }
-  if (!workshop.summary?.trim()) {
-    issues.push({
-      field: "summary",
-      message: "Add a one-line summary; it is what learners see on the card.",
-    });
   }
   if (sessions.length === 0) {
     issues.push({ field: "sessions", message: "Add at least one session." });

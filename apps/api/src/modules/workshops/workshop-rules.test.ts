@@ -23,11 +23,15 @@ await test("a complete draft has nothing in its way", () => {
   assert.deepEqual(workshopPublishIssues(ready, [tomorrow], now), []);
 });
 
-await test("a draft without sessions, summary or links is told what is missing", () => {
+await test("a draft without sessions or links is told what is missing; no summary is fine", () => {
   const issues = workshopPublishIssues({ ...ready, summary: "  " }, [], now);
   assert.deepEqual(
     issues.map((issue) => issue.field),
-    ["summary", "sessions"],
+    ["sessions"],
+  );
+  assert.deepEqual(
+    workshopPublishIssues({ ...ready, summary: null }, [tomorrow], now),
+    [],
   );
   const noLink = workshopPublishIssues(
     ready,
