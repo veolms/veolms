@@ -1,11 +1,19 @@
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 
 import { cn } from "../../lib/utils";
 import { whenNear } from "../../lib/whenNear";
 import { detectLanguage, languageLabel } from "./detectLanguage";
 import { hasQuietParts, quietCodeLines } from "./quietCodeParts";
+import { LAB_CODE_THEME } from "./labCodePalette";
+import { terminalSession } from "./terminalSession";
 import {
   cachedTokens,
   highlightCode,
@@ -51,10 +59,12 @@ interface HighlightedCodeBlockProps {
   lineNumbers?: boolean;
   /**
    * The quiet look of lesson notes in the ideas look: no bar across the
-   * top, no syntax colours (strings and comments grey), and Copy shown on
-   * hover or keyboard focus (a tap on a touch screen).
+   * top, and Copy shown on hover or keyboard focus. Code keeps its syntax
+   * colours; a plain terminal session has its commands coloured as shell.
    */
   quiet?: boolean;
+  /** The coding labs' colours instead of GitHub's (lesson notes). */
+  labColours?: boolean;
 }
 
 export function HighlightedCodeBlock({
@@ -65,9 +75,17 @@ export function HighlightedCodeBlock({
   fileName,
   lineNumbers = false,
   quiet = false,
+  labColours = false,
 }: HighlightedCodeBlockProps) {
-  const theme = useResolvedCodeTheme();
-  const [tokens, setTokens] = useState<HighlightedToken[][] | null>(null);
+  const pageTheme = useResolvedCodeTheme();
+  const theme = labColours ? LAB_CODE_THEME : pageTheme;
+  // The colours keep the code they were made for: a block given new code
+  // shows it uncoloured, not the old code, until its colours come in.
+  const [coloured, setColoured] = useState<{
+    code: string;
+    lines: HighlightedToken[][];
+  } | null>(null);
+  const tokens = coloured?.code === code ? coloured.lines : null;
   const [copied, setCopied] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
   // A block without a language name is coloured by what it looks like.
@@ -79,21 +97,47 @@ export function HighlightedCodeBlock({
   const label = languageLabel(
     language || (detected && resolvedLanguage ? detected : "text"),
   );
+  // Lesson notes: a plain block of prompts and output is a terminal session.
+  const session = useMemo(
+    () =>
+      (quiet || labColours) && !resolvedLanguage ? terminalSession(code) : null,
+    [quiet, labColours, resolvedLanguage, code],
+  );
 
   useEffect(() => {
     let active = true;
-    if (!resolvedLanguage || quiet) {
-      setTokens(null);
+    // A session's commands are coloured as shell, all together.
+    const shell = session
+      ? session
+          .map((line) => ("command" in line ? line.command : ""))
+          .join("\n")
+      : null;
+    const source = shell ?? code;
+    const grammar = shell === null ? resolvedLanguage : "bash";
+    if (!grammar) {
+      setColoured(null);
       return undefined;
     }
+    // Its prompts are grey and its output keeps the text colour.
+    const place = (coloured: HighlightedToken[][]) =>
+      session
+        ? session.map((line, index) =>
+            "command" in line
+              ? [
+                  { content: line.prompt, color: "var(--muted)" },
+                  ...(coloured[index] ?? []),
+                ]
+              : [{ content: line.output }],
+          )
+        : coloured;
 
     const colour = () =>
-      void highlightCode(code, resolvedLanguage, theme).then((nextTokens) => {
-        if (active) setTokens(nextTokens);
+      void highlightCode(source, grammar, theme).then((nextTokens) => {
+        if (active) setColoured({ code, lines: place(nextTokens) });
       });
-    const known = cachedTokens(code, resolvedLanguage, theme);
+    const known = cachedTokens(source, grammar, theme);
     if (known) {
-      setTokens(known);
+      setColoured({ code, lines: place(known) });
       return undefined;
     }
     // As it comes near the screen: colouring every block of a long chat at
@@ -106,7 +150,7 @@ export function HighlightedCodeBlock({
       active = false;
       stopWaiting?.();
     };
-  }, [code, resolvedLanguage, theme, quiet]);
+  }, [code, resolvedLanguage, theme, session]);
 
   const copyCode = async () => {
     await navigator.clipboard?.writeText(code);
@@ -115,9 +159,19 @@ export function HighlightedCodeBlock({
   };
 
   if (quiet) {
-    const lines = hasQuietParts(language || detected)
-      ? quietCodeLines(code)
-      : code.split("\n").map((line) => [{ text: line, quiet: false }]);
+    // Until the colours come in, strings and comments are grey.
+    const lines: { text: string; quiet: boolean; style?: CSSProperties }[][] =
+      tokens
+        ? tokens.map((line) =>
+            line.map((token) => ({
+              text: token.content,
+              quiet: false,
+              style: tokenStyle(token),
+            })),
+          )
+        : hasQuietParts(language || detected)
+          ? quietCodeLines(code)
+          : code.split("\n").map((line) => [{ text: line, quiet: false }]);
     return (
       <div
         ref={frameRef}
@@ -151,6 +205,7 @@ export function HighlightedCodeBlock({
                 <span
                   key={partIndex}
                   className={part.quiet ? "text-(--muted)" : undefined}
+                  style={part.style}
                 >
                   {part.text}
                 </span>
@@ -209,15 +264,7 @@ export function HighlightedCodeBlock({
         <code>
           {(tokens ?? fallbackTokens(code)).map((line, lineIndex) => {
             const text = line.map((token, tokenIndex) => (
-              <span
-                key={tokenIndex}
-                style={{
-                  color: token.color,
-                  // fontStyle is a set of flags: 1 italic, 2 bold.
-                  fontStyle: (token.fontStyle ?? 0) & 1 ? "italic" : undefined,
-                  fontWeight: (token.fontStyle ?? 0) & 2 ? 700 : undefined,
-                }}
-              >
+              <span key={tokenIndex} style={tokenStyle(token)}>
                 {token.content}
               </span>
             ));
@@ -243,6 +290,15 @@ export function HighlightedCodeBlock({
       </pre>
     </div>
   );
+}
+
+function tokenStyle(token: HighlightedToken): CSSProperties {
+  return {
+    color: token.color,
+    // fontStyle is a set of flags: 1 italic, 2 bold.
+    fontStyle: (token.fontStyle ?? 0) & 1 ? "italic" : undefined,
+    fontWeight: (token.fontStyle ?? 0) & 2 ? 700 : undefined,
+  };
 }
 
 function fallbackTokens(code: string): HighlightedToken[][] {
