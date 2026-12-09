@@ -1,4 +1,5 @@
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
+import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
@@ -37,6 +38,8 @@ import {
   type RowMenuItem,
 } from "../TeamBits";
 import { useTeamAccess } from "../useTeamAccess";
+import { useTaAccounts } from "../../services/ta-accounts";
+import { ManageTaPanel } from "../ta/ManageTaPanel";
 import { EditRolesPanel } from "./EditRolesPanel";
 
 type Pending = { kind: "remove" | "cancel"; member: TeamMember } | null;
@@ -94,6 +97,13 @@ export function MembersTab({
   const [editing, setEditing] = useState<TeamMember | null>(null);
   const [confirming, setConfirming] = useState<Pending>(null);
   const removeMember = useRemoveTeamMember();
+  // TA accounts are looked after in their own panel (sign-in, removal).
+  const taAccounts = useTaAccounts({ enabled: can("team.read") });
+  const taUserIds = useMemo(
+    () => new Set((taAccounts.data?.accounts ?? []).map((ta) => ta.userId)),
+    [taAccounts.data],
+  );
+  const [managingTa, setManagingTa] = useState<string | null>(null);
   const revokeInvitation = useRevokeTeamInvitation();
   const extendAccess = useResendTeamInvitation();
 
@@ -203,6 +213,16 @@ export function MembersTab({
       ];
     }
     const editable = canAssign && manages(member);
+    if (member.userId && taUserIds.has(member.userId)) {
+      const taUserId = member.userId;
+      return [
+        {
+          label: "Manage TA account",
+          icon: ChalkboardTeacher,
+          onSelect: () => setManagingTa(taUserId),
+        },
+      ];
+    }
     return [
       ...(editable
         ? [
@@ -342,6 +362,11 @@ export function MembersTab({
                             <StatusChip tone="accent">You</StatusChip>
                           ) : null}
                         </span>
+                        {member.userId && taUserIds.has(member.userId) ? (
+                          <span className="mt-0.5 block truncate text-xs text-(--muted)">
+                            TA account
+                          </span>
+                        ) : null}
                         {member.title ? (
                           <span className="mt-0.5 block truncate text-xs font-semibold text-(--text-secondary)">
                             {member.title}
@@ -415,6 +440,14 @@ export function MembersTab({
         <EditRolesPanel
           member={editing}
           onClose={() => setEditing(null)}
+          setNotice={setNotice}
+        />
+      ) : null}
+
+      {managingTa ? (
+        <ManageTaPanel
+          userId={managingTa}
+          onClose={() => setManagingTa(null)}
           setNotice={setNotice}
         />
       ) : null}

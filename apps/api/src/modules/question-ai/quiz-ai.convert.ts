@@ -10,7 +10,6 @@ interface AiQuestion {
   prompt?: unknown;
   explanation?: unknown;
   options?: unknown;
-  importance?: unknown;
   category?: unknown;
 }
 
@@ -20,15 +19,6 @@ const EXPLANATION_MAX = 2_000;
 
 const text = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
-
-/**
- * The AI's suggested stars: a number is rounded and held to 1 to 5 (the
- * author can change it); anything else leaves the question unrated.
- */
-const importance = (value: unknown) =>
-  typeof value === "number" && Number.isFinite(value)
-    ? Math.min(5, Math.max(1, Math.round(value)))
-    : null;
 
 /**
  * The AI's suggested category (the author can change it); anything that is
@@ -108,7 +98,8 @@ export function convertQuestion(
       points: 1,
       position,
       explanation,
-      importance: importance(raw.importance),
+      // The AI gives no stars; the author may rate the question later.
+      importance: null,
       category: category(raw.category),
       // True/False always in that order, as the editor shows them.
       options: (type === "true_false"

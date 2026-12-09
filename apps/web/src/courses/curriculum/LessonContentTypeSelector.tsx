@@ -1,4 +1,10 @@
 import type { CSSProperties } from "react";
+import type { Icon } from "@phosphor-icons/react";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { FileTextIcon } from "@phosphor-icons/react/FileText";
+import { HeadphonesIcon } from "@phosphor-icons/react/Headphones";
+import { ImageIcon } from "@phosphor-icons/react/Image";
+import { VideoCameraIcon } from "@phosphor-icons/react/VideoCamera";
 import audio44 from "../../assets/content-type-icons/audio-44.webp";
 import audio88 from "../../assets/content-type-icons/audio-88.webp";
 import audio132 from "../../assets/content-type-icons/audio-132.webp";
@@ -11,6 +17,9 @@ import image132 from "../../assets/content-type-icons/image-132.webp";
 import video44 from "../../assets/content-type-icons/video-44.webp";
 import video88 from "../../assets/content-type-icons/video-88.webp";
 import video132 from "../../assets/content-type-icons/video-132.webp";
+import { handleRovingRadioKeyDown } from "../../accessibility/rovingTabFocus";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import type { TileColour } from "../../components/lesson-editor/partIdentity";
 
 export type StudioLessonContentType = "video" | "audio" | "image" | "document";
 
@@ -20,6 +29,14 @@ export interface LessonContentTypeSelectorProps {
   disabled?: boolean;
   /** The types that already hold content (marked with a dot). */
   filledTypes?: ReadonlySet<StudioLessonContentType>;
+  /**
+   * "cards": the curriculum's large cards with their title and line.
+   * "compact": four tiles in two rows, each with its own solid tile and
+   * "Added" or "Empty" under its name, for a panel that names it (Content
+   * settings on the Edit lesson page). The same radios and names either
+   * way.
+   */
+  variant?: "cards" | "compact";
 }
 
 interface ContentTypeItem {
@@ -71,12 +88,95 @@ const CONTENT_TYPES: readonly ContentTypeItem[] = [
   },
 ] as const;
 
+/** Each type's glyph on its tile (the compact tiles). */
+const COMPACT_GLYPHS: Record<StudioLessonContentType, Icon> = {
+  video: VideoCameraIcon,
+  audio: HeadphonesIcon,
+  image: ImageIcon,
+  document: FileTextIcon,
+};
+
+/** Each type's tile colour (the compact tiles). */
+const TILE_COLOURS: Record<StudioLessonContentType, TileColour> = {
+  video: "sky",
+  audio: "violet",
+  image: "teal",
+  document: "amber",
+};
+
 export function LessonContentTypeSelector({
   value,
   onChange,
   disabled = false,
   filledTypes,
+  variant = "cards",
 }: LessonContentTypeSelectorProps) {
+  if (variant === "compact") {
+    return (
+      <div
+        role="radiogroup"
+        aria-label="Content type"
+        className="grid grid-cols-2 gap-2"
+      >
+        {CONTENT_TYPES.map((type) => {
+          const isSelected = value === type.id;
+          const isFilled = filledTypes?.has(type.id) ?? false;
+          return (
+            <button
+              key={type.id}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              aria-label={`${type.label}${isFilled ? ", has content" : ""}`}
+              // One stop for Tab; the arrow keys move between the tiles.
+              tabIndex={isSelected ? 0 : -1}
+              disabled={disabled}
+              onClick={() => onChange(type.id)}
+              onKeyDown={handleRovingRadioKeyDown}
+              className={`grid min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-xl border border-solid px-3 py-2.75 text-left transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-50 ${
+                isSelected
+                  ? "border-(--accent) bg-(--selected)"
+                  : "border-(--le-field-line) bg-(--le-field-panel) hover:border-(--le-field-line-hover)"
+              }`}
+            >
+              <IconTile
+                colour={TILE_COLOURS[type.id]}
+                icon={COMPACT_GLYPHS[type.id]}
+                size="md"
+              />
+              <span className="grid min-w-0">
+                <span className="truncate text-[0.8125rem] font-semibold text-(--text)">
+                  {type.label}
+                </span>
+                <span className="inline-flex items-center gap-1.25 text-[0.71875rem] text-(--le-text-4)">
+                  {isFilled ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="size-1.75 shrink-0 rounded-full bg-(--status-live)"
+                      />
+                      Added
+                    </>
+                  ) : (
+                    "Empty"
+                  )}
+                </span>
+              </span>
+              {isSelected ? (
+                <Check
+                  size={15}
+                  weight="bold"
+                  aria-hidden="true"
+                  className="text-(--accent-ink,var(--accent))"
+                />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center gap-1">

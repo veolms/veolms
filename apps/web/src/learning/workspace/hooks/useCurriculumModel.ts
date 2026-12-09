@@ -135,7 +135,7 @@ export function useCurriculumModel({
   const courseAccessRefused =
     playbackBootstrapError?.code === "COURSE_ACCESS_DENIED";
   const courseQuizAssignments = useCourseQuizAssignments(
-    courseOverview?.course.id,
+    courseOverview?.course?.id,
     { enabled: isAuthenticated && !courseAccessRefused },
   );
   const [activeLessonView, setActiveLessonView] =

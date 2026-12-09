@@ -150,7 +150,7 @@ export function createChatAccess(repository: ChatRepository) {
 
   /**
    * Courses whose groups a person sees in their chat list: every course for
-   * platform moderators; otherwise the courses they hold and created. (Open
+   * platform moderators; otherwise the courses they hold (a TA: every published one) and created. (Open
    * free courses they never joined are readable but not listed.)
    */
   async function listedCourseIds(

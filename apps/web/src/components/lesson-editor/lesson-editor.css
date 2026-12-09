@@ -1,0 +1,448 @@
+@import "./field-tokens.css";
+
+/* The lesson editor's kit (Edit lesson page): part colours, chip colours,
+   and the three width motions (the rail, the right panel, the inner lists).
+
+   Plain CSS because Tailwind cannot reasonably express it: the colours are
+   theme tokens that change with :root[data-theme], read by several
+   components, and the three grid motions share one curve, their durations
+   and one reduced-motion off-switch, which belong in one place so the
+   later parts (Notes, Quiz, Practice, Content) move the same way. Every
+   other style of the kit is Tailwind in its component.
+
+   Part colours are solid and appear only on a part's tile (in the rail and
+   in its part header), never as text and never translucent. Contrast, dark
+   (ocean): each tile at least 5.5:1 against the work area (#1e242d), the
+   glyph (#0d1219) at least 6.7:1 on its tile. Light (ocean): each tile at
+   least 3.6:1 against --canvas, --header, --main-surface and --selected,
+   the white glyph at least 4.5:1 on its tile.
+
+   Depth (spec 2.1): inside the page (`lesson-editor-depth`) the work area,
+   cards and fields take five clear steps instead of the site's near-equal
+   greys. Ocean dark has hand-picked values; other dark themes get the same
+   steps by formula from their own tokens; light themes keep their own
+   surfaces. The rail, inner lists and right panels (`lesson-editor-chrome`)
+   get the site's values back, so they look exactly as before. Contrast,
+   dark (ocean): purpose line (#cdd8ea) 11.5:1 on the work (#1a1f27) and
+   10.1:1 on a card (#232a35); helper text (#a3b3ca) 6.8:1 on a card; quiet
+   facts (#93a5c0) 6.6:1 on the work and 5.8:1 on a card; a field value
+   (#cdd8ea) 11.3:1 on a field (#1b212a); the changes dot (#fbbf24) 9.9:1 on
+   the work. Indigo (#8c9cf7) and red (#e5675f) tiles 6.5:1 and 5.1:1 on the
+   work, the glyph 7.4:1 and 5.8:1 on them (light values: see below).
+   Light (ocean): --text-secondary
+   10.2:1 on a card, --muted 4.7:1 on the work. */
+
+/* The field, text-step and category tokens live in field-tokens.css
+   (imported above), because the date pickers and the category look load
+   them without this kit. */
+
+:root {
+  --part-content: #6fa6dc;
+  --part-description: #9babc2;
+  --part-resources: #4fb5a5;
+  --part-notes: #dfb04e;
+  --part-quiz: #a48ce6;
+  --part-practice: #62bd82;
+  --part-glyph: #0d1219;
+
+  /* Status words: a dot (or a ring) beside the word. */
+  --status-live: #4ade80;
+  --status-changes: #fbbf24;
+  --status-draft: var(--muted);
+
+  /* Level words in a lab row (Easy, Medium, Hard; "Only in notes" uses
+     medium): the status colour mixed toward the theme's text so the word
+     reads at 4.5:1 or more on --canvas, --surface and --selected in every
+     palette, dark and light (scripts/check-button-contrast.mjs). */
+  --level-easy: color-mix(in srgb, var(--status-live) 75%, var(--text));
+  --level-medium: color-mix(in srgb, var(--status-changes) 75%, var(--text));
+  --level-hard: color-mix(in srgb, var(--danger) 50%, var(--text));
+
+  --lesson-editor-ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Notice, the calm blue note (Notice.tsx). Defined on :root so a window
+     drawn in a portal reaches them too. */
+  --le-notice-bg: #1f2b40;
+  --le-notice-border: #34476b;
+  --le-notice-icon: #9db4ff;
+  --le-notice-title: #eef2f8;
+
+  /* Two more tile colours of the family (TILE_FILLS in partIdentity.ts). */
+  --tile-indigo: #8c9cf7;
+  --tile-red: var(--danger);
+
+  /* The theme's own surfaces, captured here before the page sets them
+     again: custom properties inherit their computed value, so these hold
+     the theme's colours, not a reference to the page's. */
+  --le-theme-main-surface: var(--main-surface);
+  --le-theme-surface: var(--surface);
+  --le-theme-track: var(--track);
+
+  /* Depth steps, dark themes: the theme's surfaces moved toward black by
+     the same share as ocean's hand-picked values. */
+  --le-work: color-mix(in srgb, var(--main-surface) 86.5%, #000);
+  --le-card: color-mix(in srgb, var(--surface) 89%, #000);
+  --le-card-line: color-mix(in srgb, var(--text) 7%, transparent);
+  --le-strip: color-mix(in srgb, var(--surface) 84%, #000);
+
+  /* The bar on a right panel's resize grip (ResizeGrip.tsx). */
+  --le-grip: color-mix(in srgb, var(--text) 32%, transparent);
+}
+
+/* Ocean dark, the owner's theme: the hand-picked values of spec 2.1. */
+:root[data-palette="ocean"]:not([data-theme="light"]) {
+  --le-work: #1a1f27;
+  --le-card: #232a35;
+  --le-card-line: rgba(255, 255, 255, 0.07);
+  --le-strip: #202733;
+  --le-grip: #5d6b80;
+}
+
+:root[data-theme="light"] {
+  --part-content: #2f78c0;
+  --part-description: #5f779b;
+  --part-resources: #368175;
+  --part-notes: #976f1b;
+  --part-quiz: #8160dc;
+  --part-practice: #388452;
+  --part-glyph: #ffffff;
+
+  --status-live: #15803d;
+  --status-changes: #b45309;
+
+  /* The two extra tiles, deeper for the white glyph: 5.0:1 and 5.1:1 for
+     it, 4.6:1 and 4.7:1 against the ocean light work (#f2f6fa), at least
+     4.2:1 against the greyest light work (#ebebee). */
+  --tile-indigo: #5b63d3;
+  --tile-red: #c2413a;
+
+  --le-notice-bg: #eaf0fc;
+  --le-notice-border: #b9c9ee;
+  --le-notice-icon: #2f55c8;
+  --le-notice-title: var(--text);
+
+  /* Light themes keep their own surfaces on the page. */
+  --le-work: var(--main-surface);
+  --le-card: var(--surface);
+  --le-strip: var(--surface-strong);
+  --le-card-line: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+/* The page's depth: on its root (and the note builder's), every shared
+   piece drawn inside reads the work, card and field colours through the
+   site's own tokens. */
+.lesson-editor-depth {
+  --main-surface: var(--le-work);
+  --surface: var(--le-card);
+  --track: var(--le-field);
+}
+
+/* On light themes, the contract's --danger (#e5675f) reads 3.3:1 on white;
+   darkening it inside the page keeps error copy and dangerOutline buttons
+   at 4.5:1+ without changing the rest of the site. */
+:root[data-theme="light"] .lesson-editor-depth {
+  --danger: #b8322b;
+}
+
+/* The chrome (the rail, inner lists, right panels) keeps the site's. */
+.lesson-editor-chrome {
+  --main-surface: var(--le-theme-main-surface);
+  --surface: var(--le-theme-surface);
+  --track: var(--le-theme-track);
+}
+
+/* A card on the page: its 1px outline. Only inside the page, so a shared
+   card drawn elsewhere (the quiz or lab builder) is unchanged. */
+.lesson-editor-depth .le-card {
+  outline: 1px solid var(--le-card-line);
+  outline-offset: -1px;
+}
+
+/* A field on a card (le-field) or on a rail or panel (le-field-panel):
+   one small step darker than what it sits on. */
+.le-field,
+.le-field-panel {
+  border: 1px solid var(--le-field-line);
+  transition: border-color 150ms linear;
+}
+
+.le-field {
+  background-color: var(--le-field);
+}
+
+.le-field-panel {
+  background-color: var(--le-field-panel);
+}
+
+.le-field:hover,
+.le-field-panel:hover {
+  border-color: var(--le-field-line-hover);
+}
+
+.le-field:is(:focus-visible, :has(:focus-visible)),
+.le-field-panel:is(:focus-visible, :has(:focus-visible)) {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px var(--accent-shadow);
+}
+
+/* The page's dropdown (DescribedSelect, spec 2.11), drawn on ThemedSelect's
+   classes: two classes each, so these win over controls.css. The list is
+   portalled to the body, so it reads only :root tokens. */
+.described-select__trigger.themed-select__trigger {
+  min-height: 38px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--le-field-line);
+  border-radius: 10px;
+  background: var(--le-field);
+  box-shadow: none;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  transition: border-color 150ms linear;
+}
+
+.described-select__trigger--panel.themed-select__trigger {
+  background: var(--le-field-panel);
+}
+
+.described-select__trigger.themed-select__trigger:hover {
+  border-color: var(--le-field-line-hover);
+  background: var(--le-field);
+}
+
+.described-select__trigger--panel.themed-select__trigger:hover {
+  background: var(--le-field-panel);
+}
+
+.described-select__trigger.themed-select__trigger:is(
+    :focus-visible,
+    [data-state="open"]
+  ) {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px var(--accent-shadow);
+}
+
+.described-select__trigger .themed-select__trigger-value {
+  gap: 8px;
+}
+
+/* The chevron chip. */
+.described-select__trigger .themed-select__caret {
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--le-text-4);
+}
+
+.described-select__trigger .themed-select__caret svg {
+  width: 12px;
+  height: 12px;
+}
+
+.described-select__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.described-select__dot[data-tone="live"] {
+  background: var(--status-live);
+}
+
+.described-select__dot[data-tone="changes"] {
+  background: var(--status-changes);
+}
+
+.described-select__dot[data-tone="draft"] {
+  box-shadow: inset 0 0 0 1.5px var(--status-draft);
+}
+
+/* The open list: a raised panel that fades in (opacity only). */
+.described-select__content.themed-select__content,
+.described-select__content.themed-select__content[data-side] {
+  border: 1px solid var(--le-field-line-hover);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--le-field-panel) 70%, var(--le-card));
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  animation: described-select-in 120ms linear;
+}
+
+:root[data-theme="light"] .described-select__content.themed-select__content,
+:root[data-theme="light"]
+  .described-select__content.themed-select__content[data-side] {
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
+}
+
+.described-select__content .themed-select__viewport {
+  gap: 2px;
+  padding: 5px;
+}
+
+.described-select__content .themed-select__item {
+  min-height: 0;
+  padding: 8px 34px 8px 10px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 150ms linear;
+}
+
+.described-select__content .themed-select__item:is(:hover, :focus-visible) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.described-select__content .themed-select__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.described-select__content .themed-select__item[data-state="checked"] {
+  color: var(--text);
+  background: var(--selected);
+  font-weight: 600;
+}
+
+/* The dot sits on the label's line, the description under the label. */
+.described-select__content .themed-select__item-content {
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.described-select__content .themed-select__item-flag {
+  height: 1.25em;
+}
+
+.described-select__content .themed-select__item-description {
+  display: block;
+  margin-top: 1px;
+  color: var(--le-text-4);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.described-select__content .themed-select__indicator {
+  right: 10px;
+  color: var(--accent-ink, var(--accent));
+}
+
+/* A lab tab's body when the tab changes: fades in and rises 3px. */
+.lesson-editor-tab-in {
+  animation: lesson-editor-tab-in 180ms ease-out;
+}
+
+@keyframes lesson-editor-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes described-select-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The page: the rail (232px, or 64px on icons) and the work. From 1024px;
+   below that the rail is the parts menu in the top bar. */
+.lesson-editor-rail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) {
+  .lesson-editor-rail-grid {
+    grid-template-columns: 232px minmax(0, 1fr);
+    transition: grid-template-columns 240ms var(--lesson-editor-ease);
+  }
+
+  .lesson-editor-rail-grid[data-rail="icons"] {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+}
+
+/* A part: its work and its right panel (its width when open, 0 closed).
+   The width changes at once while the panel's grip is dragged. The width
+   is written on the grid at every step of a drag and read only there, so
+   it does not inherit (it would restyle the whole part at each step). */
+@property --lesson-editor-panel-w {
+  syntax: "*";
+  inherits: false;
+}
+
+.lesson-editor-panel-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--lesson-editor-panel-w, 0px);
+  transition: grid-template-columns 280ms var(--lesson-editor-ease);
+}
+
+.lesson-editor-panel-grid[data-resizing] {
+  transition: none;
+}
+
+/* The "Edit quiz" drawer's width from 1024px (NoteBuilderPanel.tsx):
+   written at every step of a drag and read only by the drawer. */
+@property --note-builder-w {
+  syntax: "*";
+  inherits: false;
+}
+
+.lesson-editor-panel-content {
+  transition: opacity 160ms linear;
+}
+
+.lesson-editor-panel-content[data-open="false"] {
+  opacity: 0;
+}
+
+/* A part's inner list (quizzes, labs): 260px, a 60px strip, or 0. */
+.lesson-editor-list-grid {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  transition: grid-template-columns 240ms var(--lesson-editor-ease);
+}
+
+.lesson-editor-list-grid[data-list-state="strip"] {
+  grid-template-columns: 60px minmax(0, 1fr);
+}
+
+.lesson-editor-list-grid[data-list-state="closed"] {
+  grid-template-columns: 0px minmax(0, 1fr);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lesson-editor-rail-grid,
+  .lesson-editor-panel-grid,
+  .lesson-editor-panel-content,
+  .lesson-editor-list-grid,
+  .le-field,
+  .le-field-panel,
+  .described-select__trigger.themed-select__trigger,
+  .described-select__content .themed-select__item {
+    transition: none;
+  }
+
+  .described-select__content.themed-select__content,
+  .described-select__content.themed-select__content[data-side],
+  .lesson-editor-tab-in {
+    animation: none;
+  }
+}

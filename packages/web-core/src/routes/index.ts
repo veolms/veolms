@@ -1,4 +1,4 @@
-import type { RouteConfigEntry } from "@veolms/plugin-sdk";
+import { route, type RouteConfigEntry } from "@veolms/plugin-sdk";
 
 import { getAcademyRoutes } from "./academy.routes.ts";
 import { getAuthRoutes } from "./auth.routes.ts";
@@ -9,5 +9,16 @@ export * from "./auth.routes.ts";
 export * from "./public.routes.ts";
 
 export function getCoreRoutes(): RouteConfigEntry[] {
-  return [getAcademyRoutes(), getAuthRoutes(), ...getPublicRoutes()];
+  return [
+    getAcademyRoutes(),
+    getAuthRoutes(),
+    ...getPublicRoutes(),
+    // A live class: a page of its own, outside the academy layout, so the
+    // class window has no sidebar and loads none of the app shell.
+    route(
+      "workshops/:workshopSlug/live/:sessionId",
+      "routes/workshops/live.tsx",
+      { id: "workshop-live", caseSensitive: true },
+    ),
+  ];
 }

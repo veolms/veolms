@@ -13,6 +13,12 @@ import {
 } from "../store/chatPrefs.store";
 import { formatDuration } from "./chatFormat";
 import { resolveMediaLength } from "./chatMedia";
+import {
+  createSeekGesture,
+  shouldSeekOnPointerUp,
+  stepSeekGesture,
+  type SeekGestureState,
+} from "./voiceSeekGesture";
 
 /** Bars drawn: the stored waveform is averaged down to fit the bubble. */
 const BAR_COUNT = 36;
@@ -168,6 +174,10 @@ export function VoiceMessage({
   const [duration, setDuration] = useState((durationMs ?? 0) / 1000);
   const durationRef = useRef(duration);
   durationRef.current = duration;
+  const seekGestureRef = useRef<{
+    state: SeekGestureState;
+    box: DOMRect;
+  } | null>(null);
   const bars = fitBars(blank ? decoded : waveform);
 
   /**
@@ -278,15 +288,11 @@ export function VoiceMessage({
     };
   });
 
-  function seek(event: React.PointerEvent<HTMLDivElement>) {
+  function seekAtClientX(clientX: number, box: DOMRect) {
     const audio = audioRef.current;
     const length = audio ? lengthOf(audio) : 0;
-    if (!audio || !length) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const fraction = Math.min(
-      1,
-      Math.max(0, (event.clientX - box.left) / box.width),
-    );
+    if (!audio || !length || box.width <= 0) return;
+    const fraction = Math.min(1, Math.max(0, (clientX - box.left) / box.width));
     audio.currentTime = fraction * length;
     setProgress(fraction);
     setElapsed(fraction * length);
@@ -361,11 +367,62 @@ export function VoiceMessage({
           aria-valuemax={100}
           aria-valuenow={Math.round(progress * 100)}
           onPointerDown={(event) => {
-            event.currentTarget.setPointerCapture(event.pointerId);
-            seek(event);
+            if (event.pointerType === "mouse" && event.button !== 0) return;
+            seekGestureRef.current = {
+              state: createSeekGesture(
+                event.pointerId,
+                event.pointerType,
+                event.clientX,
+                event.clientY,
+              ),
+              box: event.currentTarget.getBoundingClientRect(),
+            };
           }}
           onPointerMove={(event) => {
-            if (event.buttons === 1) seek(event);
+            const active = seekGestureRef.current;
+            if (!active || active.state.pointerId !== event.pointerId) return;
+            const decision = stepSeekGesture(
+              active.state,
+              event.clientX,
+              event.clientY,
+            );
+            active.state.mode = decision.nextMode;
+            if (decision.shouldCapture) {
+              active.box = event.currentTarget.getBoundingClientRect();
+              try {
+                event.currentTarget.setPointerCapture(event.pointerId);
+              } catch {
+                // Pointer may already be released or cancelled by scroll.
+              }
+            }
+            if (decision.shouldSeek) {
+              seekAtClientX(event.clientX, active.box);
+            }
+          }}
+          onPointerUp={(event) => {
+            const active = seekGestureRef.current;
+            if (!active || active.state.pointerId !== event.pointerId) return;
+            seekGestureRef.current = null;
+            try {
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId);
+              }
+            } catch {
+              // Ignore if capture was never acquired or already released.
+            }
+            if (
+              shouldSeekOnPointerUp(active.state, {
+                isPlaying,
+                hasProgress: progress > 0,
+              })
+            ) {
+              seekAtClientX(event.clientX, active.box);
+            }
+          }}
+          onPointerCancel={(event) => {
+            if (seekGestureRef.current?.state.pointerId === event.pointerId) {
+              seekGestureRef.current = null;
+            }
           }}
           onKeyDown={(event) => {
             const audio = audioRef.current;
@@ -376,7 +433,7 @@ export function VoiceMessage({
             if (event.key === "ArrowLeft")
               audio.currentTime = Math.max(0, audio.currentTime - 5);
           }}
-          className="flex h-7 cursor-pointer touch-none items-center justify-between gap-[2px] overflow-hidden"
+          className="flex h-7 cursor-pointer touch-pan-y touch-pinch-zoom items-center justify-between gap-[2px] overflow-hidden"
         >
           {bars.map((bar, index) => (
             <span

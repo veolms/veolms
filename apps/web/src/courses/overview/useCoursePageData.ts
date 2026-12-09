@@ -12,6 +12,7 @@ import { keepCoursePrice } from "../liveCoursePrices";
 import { useHydrated } from "../viewerCourseState";
 import {
   curriculumToOverview,
+  hasValidCourseCurriculum,
   type CourseCurriculumPreview,
 } from "../staticCurriculum";
 import {
@@ -108,6 +109,7 @@ export function useCoursePageData({
   const seeded =
     preview &&
     courseSlug &&
+    hasValidCourseCurriculum(preview.curriculum) &&
     (preview.curriculum.course.slug === courseSlug ||
       preview.curriculum.course.id === courseSlug)
       ? preview
@@ -170,7 +172,7 @@ export function useCoursePageData({
     !isManager &&
     (seeded ? !seeded.complete && wantsAllSections : Boolean(courseSlug));
   const fileQuery = useStaticCurriculum(
-    seeded?.curriculum.course.slug ?? courseSlug,
+    seeded?.curriculum?.course?.slug ?? courseSlug,
     seeded ? seeded.curriculum.version : null,
     { enabled: needsFile },
   );
@@ -229,7 +231,7 @@ export function useCoursePageData({
   const overviewIsWhole =
     overview === personal.data ? Boolean(personal.data) : sectionsComplete;
   const totalSections = overviewIsWhole
-    ? overview?.sections.length
+    ? overview?.sections?.length
     : seeded?.totalSections;
 
   const requestAllSections = useCallback(() => setWantsAllSections(true), []);

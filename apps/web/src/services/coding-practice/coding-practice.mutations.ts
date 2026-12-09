@@ -10,6 +10,7 @@ import type {
   CreateCodingExerciseRequest,
   PublishCodingExerciseRequest,
   SubmitCodingRequest,
+  UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { getApiError } from "../../lib/api-error";
@@ -64,6 +65,32 @@ export function usePublishCodingExercise() {
       qc.setQueryData(codingKeys.exercise(data.id), data);
       // Lectures that held it as a draft now show it to learners.
       void qc.invalidateQueries({ queryKey: courseListPrefix });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "lecture-practice"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "course-practice"],
+      });
+    },
+  });
+}
+
+/** "Show in the lesson's lab list": a note-only lab becomes a normal one, or back. */
+export function useUpdateCodingAssignmentPlacement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      assignmentId,
+      payload,
+    }: {
+      assignmentId: string;
+      payload: UpdateCodingAssignmentPlacementRequest;
+    }) => codingPracticeService.updatePlacement(assignmentId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: courseListPrefix });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "exercise"],
+      });
       void qc.invalidateQueries({
         queryKey: [...codingKeys.all, "lecture-practice"],
       });

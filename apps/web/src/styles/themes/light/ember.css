@@ -20,4 +20,7 @@
   --app-shell: #ebe4df;
   --main-surface: #fbf5f1;
   --surface-strong: #f7ede6;
+  --button-primary: #b84308;
+  --button-primary-hover: #a93e07;
+  --on-button-primary: #ffffff;
 }

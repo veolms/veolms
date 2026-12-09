@@ -136,6 +136,8 @@ export const quizSummarySchema = z.strictObject({
   /** Questions in the newest version. */
   questionCount: z.number().int().nonnegative(),
   publishedVersionCount: z.number().int().nonnegative(),
+  /** A lesson's published notes link it (a quiz made for a note). */
+  inNote: z.boolean(),
 });
 export const quizAuthoringQuestionSchema = z.strictObject({
   id: uuid,
@@ -148,6 +150,8 @@ export const quizAuthoringQuestionSchema = z.strictObject({
       id: uuid,
       text: z.string().min(1),
       isCorrect: z.boolean(),
+      /** A one-line reason shown on a graded result; null when none. */
+      feedback: z.string().nullable(),
     }),
   ),
   importance: quizImportanceSchema,
@@ -211,6 +215,7 @@ export const quizOptionInputSchema = z.strictObject({
   id: uuid.optional(),
   text: z.string().trim().min(1).max(1_000),
   isCorrect: z.boolean(),
+  feedback: z.string().trim().max(300).nullable().optional(),
   weight: z.number().finite().min(0).max(1).optional(),
   position: z.number().int().nonnegative().optional(),
 });
@@ -411,6 +416,13 @@ export const quizResultSchema = z.strictObject({
         /** What the question is worth, for "4 / 5 pts". */
         pointsPossible: nonNegativeNumber.optional(),
         explanation: z.string().nullable(),
+        /**
+         * The one-line reasons on the options the learner picked. Filled
+         * only where the explanation is revealed, otherwise empty.
+         */
+        pickedOptionFeedback: z
+          .array(z.strictObject({ optionId: uuid, text: z.string() }))
+          .default([]),
         importance: quizImportanceSchema,
         category: questionCategoryField,
         /**

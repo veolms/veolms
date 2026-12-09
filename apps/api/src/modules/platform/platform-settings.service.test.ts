@@ -173,17 +173,29 @@ await test("a save writes only what was set, so the phone rule keeps following t
 
 await test("invoice details are saved field by field, and a field that no longer reads falls back alone", async () => {
   const { database, writes } = fakeDatabase({
-    invoice: { companyName: "PROCODRR LABS LLP", gstin: "not a gstin" },
+    invoice: {
+      companyName: "PROCODRR LABS LLP",
+      gstin: "not a gstin",
+    },
   });
   const service = createPlatformSettingsService({ database });
 
   const before = await service.getInvoiceSettings();
   assert.equal(before.companyName, "PROCODRR LABS LLP");
   assert.equal(before.gstin, "", "an unreadable GSTIN is left off");
+  assert.equal(before.gstEnabled, false);
+  assert.equal(before.gstRatePercent, 18);
   assert.equal(before.numberPrefix, "INV");
 
   const saved = await service.updateSettings(
-    { invoice: { numberPrefix: "2e50", showLogo: false } },
+    {
+      invoice: {
+        numberPrefix: "2e50",
+        showLogo: false,
+        gstEnabled: true,
+        gstRatePercent: 12,
+      },
+    },
     null,
   );
   assert.deepEqual(writes, [
@@ -193,11 +205,21 @@ await test("invoice details are saved field by field, and a field that no longer
         gstin: "not a gstin",
         numberPrefix: "2e50",
         showLogo: false,
+        gstEnabled: true,
+        gstRatePercent: 12,
       },
     },
   ]);
   assert.equal(saved.settings.invoice.numberPrefix, "2e50");
   assert.equal(saved.settings.invoice.showLogo, false);
+  assert.equal(saved.settings.invoice.gstEnabled, true);
+  assert.equal(saved.settings.invoice.gstRatePercent, 12);
+
+  // Older settings with a valid GSTIN infer GST enabled unless toggled off.
+  const legacyWithGstin = createPlatformSettingsService({
+    database: fakeDatabase({ invoice: { gstin: "29ABCDE1234F1Z5" } }).database,
+  });
+  assert.equal((await legacyWithGstin.getInvoiceSettings()).gstEnabled, true);
 });
 
 await test("visitors are not sent the invoice details", async () => {

@@ -6,6 +6,7 @@ import {
 import type {
   AssignQuizRequest,
   CreateQuizQuestionRequest,
+  CreateQuizRequest,
   CreateQuizWithQuestionsRequest,
   SetQuizCoursePricingRequest,
   UpdateQuizAssignmentRequest,
@@ -15,6 +16,16 @@ import type {
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService } from "./quizzes.service";
 import { trackAnalyticsEvent } from "../../lib/analytics-track";
+export function useCreateQuiz() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateQuizRequest) => quizzesService.create(payload),
+    onSuccess: (data) => {
+      qc.setQueryData(quizKeys.detail(data.id), data);
+      void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+    },
+  });
+}
 export function useCreateQuizWithQuestions() {
   const qc = useQueryClient();
   return useMutation({

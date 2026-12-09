@@ -159,13 +159,39 @@ export function useAppearanceControls({
         ":scope > button, :scope > a, :scope > .sidebar-palette-wrap",
       ),
     ];
-    const nextRects = controls.map((control) =>
-      control.getBoundingClientRect(),
-    );
+    const measure = () =>
+      controls.map((control) => control.getBoundingClientRect());
     const previousRects = appearanceControlRectsRef.current;
     const layoutChanged =
       appearanceLayoutRef.current !== null &&
       appearanceLayoutRef.current !== appearanceControlsHorizontal;
+    appearanceLayoutRef.current = appearanceControlsHorizontal;
+
+    // Where the buttons stand is needed only to animate them from there when
+    // the dock turns (wide to narrow sidebar). Measured here on every width
+    // change, it laid the whole page out in the middle of each render while
+    // a page opened: 0.57 s of a 600-lesson lesson page at phone speed (8
+    // Dec 2026). It is now kept once each frame has been drawn, when the
+    // reading is free, and measured here only when the dock does turn.
+    let afterFrame = 0;
+    let afterFrameTimer = 0;
+    const keepPositionsAfterFrame = () => {
+      afterFrame = window.requestAnimationFrame(() => {
+        afterFrameTimer = window.setTimeout(() => {
+          if (group.isConnected) appearanceControlRectsRef.current = measure();
+        }, 0);
+      });
+    };
+    const stopKeeping = () => {
+      window.cancelAnimationFrame(afterFrame);
+      window.clearTimeout(afterFrameTimer);
+    };
+
+    if (!layoutChanged) {
+      keepPositionsAfterFrame();
+      return stopKeeping;
+    }
+    const nextRects = measure();
 
     if (
       layoutChanged &&
@@ -207,7 +233,8 @@ export function useAppearanceControls({
     }
 
     appearanceControlRectsRef.current = nextRects;
-    appearanceLayoutRef.current = appearanceControlsHorizontal;
+    keepPositionsAfterFrame();
+    return stopKeeping;
   }, [
     appearanceControlsHorizontal,
     sidebarResizePreviewWidth,

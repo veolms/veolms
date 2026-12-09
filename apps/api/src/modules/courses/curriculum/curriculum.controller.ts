@@ -136,7 +136,7 @@ export function createCurriculumController({
 
     // 202 tells the editor the new video still has to be processed.
     if (result.accepted) reply.code(202);
-    return { success: true };
+    return { success: true, detailsVersion: result.detailsVersion };
   }
 
   async function deleteCourseLesson(

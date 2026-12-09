@@ -25,6 +25,7 @@ import { cn } from "../lib/utils";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
 import { AssistantAvatarMenu } from "./assistant/AssistantAvatarControl";
+import { AssistantNameEditor } from "./assistant/AssistantNameEditor";
 import {
   chatKeys,
   chatService,
@@ -325,6 +326,9 @@ export function RoomInfoPanel({
           <h3 className="m-0 mt-3 text-[1.2rem] font-semibold text-(--text)">
             {room.title}
           </h3>
+          {canEditAssistantAvatar ? (
+            <AssistantNameEditor name={room.title} onToast={onToast} />
+          ) : null}
           {!isGroup && room.peer?.username ? (
             <p className="m-0 mt-0.5 text-[0.84rem] text-(--muted)">
               @{room.peer.username}

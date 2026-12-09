@@ -3,6 +3,7 @@ import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { ImagesIcon as Images } from "@phosphor-icons/react/Images";
 import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { StopIcon as Stop } from "@phosphor-icons/react/Stop";
+import { SubtitlesIcon as Subtitles } from "@phosphor-icons/react/Subtitles";
 import { WaveformIcon as Waveform } from "@phosphor-icons/react/Waveform";
 import { MusicNotesIcon as MusicNotes } from "@phosphor-icons/react/MusicNotes";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
@@ -88,12 +89,16 @@ import {
   preloadMediaScreen,
 } from "./MediaSendLoader";
 import { tidyDictation, useDictation } from "./useDictation";
+import { SpeakToTextBar } from "./SpeakToTextBar";
+import { fitSpeech, useSpeakToText } from "./useSpeakToText";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
 import { looksLikeAudioFile, useVoiceRecorder } from "./useVoiceRecorder";
 import {
   matchAssistantCommands,
   type AssistantCommand,
 } from "./assistant/assistantCommands";
+import { AssistantAttachmentTray } from "./assistant/AssistantAttachmentTray";
+import { AssistantOptionsBar } from "./assistant/AssistantOptionsBar";
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void;
@@ -151,6 +156,7 @@ const CANNOT_POST_TEXT: Record<string, string> = {
   direct_not_allowed: "You can't send messages to this person.",
   blocked: "You can't send messages to this person.",
   not_joined: "Join this course to send messages in its group.",
+  notices: "This chat sends you account notices. You can't reply here.",
   staff_first:
     "Your instructor messages you first. Until then, ask in your course group.",
 };
@@ -249,8 +255,11 @@ export const Composer = forwardRef<
   const lastTypingRef = useRef(0);
   const recorder = useVoiceRecorder();
   const isGroup = room.kind !== "direct";
-  /** Files are picked: the box is the send screen's caption. */
-  const staged = files.length > 0 && mediaSlot !== null;
+  /**
+   * Files are picked: the box is the send screen's caption. Not in
+   * Claude's chat: there they wait in the box, as in the Claude app.
+   */
+  const staged = files.length > 0 && mediaSlot !== null && !assistant;
 
   function clearMentionQuery() {
     mentionStartRef.current = null;
@@ -389,6 +398,40 @@ export const Composer = forwardRef<
     dictation.start();
     textareaRef.current?.focus({ preventScroll: true });
   }
+  // Speak to text (staff): the words come back as text after what is in
+  // the box. Past one message's length, the rest waits and goes in the box
+  // once this one is sent.
+  const speechLeftoverRef = useRef("");
+  const speech = useSpeakToText({
+    enabled: !assistant,
+    onError,
+    onText: (said) => {
+      const base = text;
+      const gap = base && !/\s$/.test(base) ? " " : "";
+      const { fits, rest } = fitSpeech(
+        said,
+        CHAT_BODY_MAX_CHARS - base.length - gap.length,
+      );
+      speechLeftoverRef.current = rest;
+      updateText(base + gap + fits);
+      if (rest) {
+        onError(
+          "That's longer than one message. The rest goes in the box after you send this.",
+        );
+      }
+      requestAnimationFrame(() => {
+        const area = textareaRef.current;
+        if (!area) return;
+        area.focus({ preventScroll: true });
+        area.setSelectionRange(area.value.length, area.value.length);
+        area.scrollTop = area.scrollHeight;
+      });
+    },
+  });
+  // Another chat opened mid-recording: that recording is dropped.
+  const cancelSpeechRef = useRef(speech.cancel);
+  cancelSpeechRef.current = speech.cancel;
+  useEffect(() => () => cancelSpeechRef.current(), [room.id]);
   const editMessage = useEditMessage();
   // Settings › Chats › Enter is send (off: Enter starts a new line and
   // Ctrl/⌘ + Enter sends). On a phone Enter starts a new line unless
@@ -412,6 +455,7 @@ export const Composer = forwardRef<
   // Each chat keeps its own draft; on desktop the box is ready to type in.
   useEffect(() => {
     filesRoomRef.current = room.id;
+    speechLeftoverRef.current = "";
     setText(drafts.get(room.id) ?? "");
     setFiles(chatDraftFiles.get<OutgoingFile>(room.id));
     setMentions(new Map());
@@ -508,7 +552,7 @@ export const Composer = forwardRef<
       return;
     }
     // The send screen is fetched while the files are read.
-    void preloadMediaScreen().catch(() => {});
+    if (!assistant) void preloadMediaScreen().catch(() => {});
     const room_left = CHAT_MAX_ATTACHMENTS_PER_MESSAGE - files.length;
     for (const file of picked.slice(0, room_left)) {
       try {
@@ -660,7 +704,10 @@ export const Composer = forwardRef<
       return;
     }
     // Edited photos: the bubble shows them as edited from the start.
-    const editor = files.length > 0 ? loadedMediaScreen() : null;
+    // Claude's chat has no editor, and Claude gets screenshots in HD so
+    // their text stays readable.
+    const editor = files.length > 0 && !assistant ? loadedMediaScreen() : null;
+    const sendQuality: SendQuality = assistant ? "hd" : quality;
     if (editor && !finished && !editor.previewsReady(files)) {
       if (finishingRef.current) return;
       finishingRef.current = true;
@@ -670,7 +717,7 @@ export const Composer = forwardRef<
       });
       return;
     }
-    const outgoing = editor ? editor.takeEdited(files, quality) : files;
+    const outgoing = editor ? editor.takeEdited(files, sendQuality) : files;
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
       .map(([id, name]) => ({ id, name }));
@@ -691,10 +738,14 @@ export const Composer = forwardRef<
       mentioned,
       mentionAll: room.me.canModerate && /(^|\s)@everyone\b/.test(body),
       files: outgoing,
-      quality,
+      quality: sendQuality,
     });
-    setText("");
-    drafts.delete(room.id);
+    // The rest of a long Speak to text, ready for the next message.
+    const leftover = speechLeftoverRef.current;
+    speechLeftoverRef.current = "";
+    setText(leftover);
+    if (leftover) drafts.set(room.id, leftover);
+    else drafts.delete(room.id);
     setFiles([]);
     setMentions(new Map());
     clearMentionQuery();
@@ -803,7 +854,8 @@ export const Composer = forwardRef<
       : null;
 
   const commandOptions: readonly AssistantCommand[] =
-    assistant && files.length === 0 && !editing && commandsClosedFor !== text
+    // Files wait in the box in Claude's chat, so "fix:" works with them.
+    assistant && !editing && commandsClosedFor !== text
       ? matchAssistantCommands(text)
       : [];
   const showCommands =
@@ -884,13 +936,16 @@ export const Composer = forwardRef<
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pickCommand(command)}
               className={cn(
-                "flex w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left hover:bg-(--chat-hover)",
+                "grid w-full cursor-pointer grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left hover:bg-(--chat-hover)",
                 command === activeCommand && "bg-(--chat-hover)",
               )}
             >
-              <code className="shrink-0 rounded-md bg-(--accent-soft) px-1.5 py-0.5 text-[0.8rem] font-semibold text-(--accent-ink)">
-                /{command.word}
-              </code>
+              {/* One column width for every word, so the labels line up. */}
+              <span>
+                <code className="rounded-md bg-(--accent-soft) px-1.5 py-0.5 text-[0.8rem] font-semibold text-(--accent-ink)">
+                  /{command.word}
+                </code>
+              </span>
               <span className="min-w-0">
                 <span className="block text-[0.88rem] text-(--text)">
                   {command.label}
@@ -993,10 +1048,10 @@ export const Composer = forwardRef<
         placeholder={
           listening
             ? "Listening… speak now"
-            : files.length > 0
-              ? "Add a caption"
-              : assistant
-                ? "Message Claude, or type / for commands"
+            : assistant
+              ? "Message Claude, or type / for commands"
+              : files.length > 0
+                ? "Add a caption"
                 : "Type a message"
         }
         onChange={(event) => updateText(event.target.value, true)}
@@ -1173,7 +1228,25 @@ export const Composer = forwardRef<
         }}
         className="max-h-38 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
       />
-      {dictation.supported ? (
+      {speech.available ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.preventDefault();
+            void speech.start();
+          }}
+          disabled={speech.secondsLeft <= 0}
+          aria-label="Speak to text"
+          title={
+            speech.secondsLeft <= 0
+              ? "You've used today's Speak to text minutes"
+              : "Speak to text: speak, then edit the text before sending"
+          }
+          className="relative -mr-1.5 mb-1 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Subtitles size={22} />
+        </button>
+      ) : dictation.supported ? (
         <button
           type="button"
           onClick={(event) => {
@@ -1247,7 +1320,20 @@ export const Composer = forwardRef<
       data-chat-composer=""
       className="relative z-30 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
     >
+      {assistant && !staged && !editing ? (
+        <AssistantOptionsBar onError={onError} />
+      ) : null}
       {staged ? null : replyBar}
+      {assistant && !staged ? (
+        <AssistantAttachmentTray
+          files={files}
+          onRemove={(localId) => {
+            const gone = files.find((f) => f.localId === localId);
+            if (gone) letGo(gone);
+            setFiles((current) => current.filter((f) => f.localId !== localId));
+          }}
+        />
+      ) : null}
 
       {staged
         ? createPortal(
@@ -1299,7 +1385,9 @@ export const Composer = forwardRef<
           )
         : pickers}
 
-      {recorder.state === "recording" ? (
+      {speech.phase !== "idle" ? (
+        <SpeakToTextBar speech={speech} iconButton={iconButton} />
+      ) : recorder.state === "recording" ? (
         <div className="flex items-center gap-3 py-1">
           <button
             type="button"

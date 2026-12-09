@@ -4,7 +4,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../components/ui/popover";
-import { notesToolClass } from "./NotesToolButton";
+import { notesToolClass, useNotesToolPopoverSide } from "./NotesToolButton";
 
 /**
  * A toolbar tool that asks for a web address (a link, an embed) in a small
@@ -30,6 +30,7 @@ export function NotesAddressTool({
   onRemove?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const side = useNotesToolPopoverSide();
   const [value, setValue] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const inputId = useId();
@@ -56,7 +57,7 @@ export function NotesAddressTool({
         {icon}
       </PopoverTrigger>
       {open ? (
-        <PopoverContent align="start" className="w-80 p-3">
+        <PopoverContent align="start" side={side} className="w-80 p-3">
           <form
             className="flex flex-col gap-2"
             onSubmit={(event) => {

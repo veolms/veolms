@@ -102,6 +102,8 @@ export function LoginView({
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  // Where the last code went: a TA account's goes to a chat, not by email.
+  const [codeSentToChat, setCodeSentToChat] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [primaryVerifiedIdentifier, setPrimaryVerifiedIdentifier] =
     useState<AuthIdentifier | null>(null);
@@ -143,6 +145,9 @@ export function LoginView({
   const isJoiningDiscussion =
     isReturningToDiscussions ||
     searchParams.get(LOGIN_PURPOSE_PARAM) === "discussion";
+  // Asked to log in from a workshop's page ("Join for free", say).
+  const isJoiningWorkshop =
+    searchParams.get(LOGIN_PURPOSE_PARAM) === "workshop";
   // A browser that has signed in with Google before is greeted back, and
   // its account leads the card (see SocialLoginActions).
   const { account: rememberedGoogleAccount } = useLastGoogleAccount();
@@ -202,6 +207,7 @@ export function LoginView({
     try {
       const sent = await sendOtpMutation.mutateAsync(sendPayload(identifier));
       rememberCodeSent(identifier, sent.codeExpiresInSeconds);
+      setCodeSentToChat(sent.channel === "chat");
       dispatch({ type: "OTP_SENT" });
     } catch (err: unknown) {
       // The visitor asked for a code, closed the pop-up and came back within
@@ -231,6 +237,7 @@ export function LoginView({
     try {
       const sent = await sendOtpMutation.mutateAsync(sendPayload(identifier));
       rememberCodeSent(identifier, sent.codeExpiresInSeconds);
+      setCodeSentToChat(sent.channel === "chat");
       setOtpNotice(null);
       dispatch({ type: "OTP_SENT" });
     } catch (err: unknown) {
@@ -473,6 +480,7 @@ export function LoginView({
           onSubmit={(code) => handleVerifyCode(otpStep.identifier, code)}
           resending={otpStep.status === "sendingOtp"}
           sendCount={otpStep.sendCount}
+          sentToChat={codeSentToChat}
           sentAt={codeSentAt(otpStep.identifier)}
           status={otpStep.status === "verifyingOtp" ? "verifying" : "idle"}
         />
@@ -519,6 +527,7 @@ export function LoginView({
             onResend={() => undefined}
             onSubmit={() => undefined}
             sendCount={snapshot.sendCount}
+            sentToChat={codeSentToChat}
             status="verifying"
           />
         );
@@ -597,9 +606,13 @@ export function LoginView({
       ? isReturningVisitor
         ? "Log in to join the discussion"
         : "Log in or sign up to join the discussion"
-      : isReturningVisitor
-        ? "Log in to continue"
-        : "Log in or sign up to continue";
+      : isJoiningWorkshop
+        ? isReturningVisitor
+          ? "Log in to join the workshop"
+          : "Log in or sign up to join the workshop"
+        : isReturningVisitor
+          ? "Log in to continue"
+          : "Log in or sign up to continue";
 
     return (
       <div className="flex w-full flex-col gap-6">

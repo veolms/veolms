@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import {
   Popover,
@@ -25,6 +25,7 @@ export interface FilterDropdownProps {
   side?: "top" | "bottom";
   align?: "start" | "center" | "end";
   contentClassName?: string;
+  finalFocus?: ComponentProps<typeof PopoverContent>["finalFocus"];
   children: ReactNode;
 }
 
@@ -44,6 +45,7 @@ export function FilterDropdown({
   side = "bottom",
   align = "start",
   contentClassName = "",
+  finalFocus,
   children,
 }: FilterDropdownProps) {
   const phone = useSidePanelVariant() === "phone";
@@ -79,6 +81,7 @@ export function FilterDropdown({
         <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
           <DrawerContent
             aria-label={label}
+            finalFocus={finalFocus}
             className="bg-(--surface) data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)]"
           >
             <DrawerTitle className="sr-only">{label}</DrawerTitle>
@@ -103,6 +106,7 @@ export function FilterDropdown({
       <PopoverContent
         side={side}
         align={align}
+        finalFocus={finalFocus}
         // Clipped, not `overflow: hidden`: a hidden box can still be scrolled
         // by focus (a checkbox low in the list, ticked), and stayed shifted
         // with its search box off the top, out of the user's reach.

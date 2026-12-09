@@ -86,7 +86,7 @@ export const NeedsRefundNotice = memo(function NeedsRefundNotice({
         </div>
       </div>
 
-      <ul className="max-h-96 overflow-y-auto overscroll-contain">
+      <ul className="max-h-96 overflow-y-auto overscroll-auto">
         {entries.map((entry) => {
           const lines = describeNeedsRefundEntry(entry);
           return (

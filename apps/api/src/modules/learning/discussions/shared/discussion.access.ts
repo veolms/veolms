@@ -163,6 +163,28 @@ export function createDiscussionAccess(): DiscussionAccess {
     return hasAcademyPermission(db, actor.userId, "discussion.read");
   }
 
+  /**
+   * A TA (`discussion.respond`): reads every learner's public posts and
+   * answers them in every published course. Never a draft or a deleted
+   * course, never a private note, and no moderation.
+   */
+  function respondsInPublishedCourses(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+  ) {
+    return hasAcademyPermission(db, actor.userId, "discussion.respond");
+  }
+
+  async function listPublishedCourses(db: DatabaseExecutor) {
+    return db.isTransaction
+      ? await discussionRepo.listPublishedCourseOpenness(db)
+      : await publishedCourseOpenness.fetch(
+          "all",
+          () => discussionRepo.listPublishedCourseOpenness(db),
+          { tags: [cacheTags.catalog, cacheTags.site] },
+        );
+  }
+
   function moderatesEveryCourse(db: DatabaseExecutor, actor: DiscussionActor) {
     return hasAcademyPermission(db, actor.userId, "discussion.moderate");
   }
@@ -192,6 +214,12 @@ export function createDiscussionAccess(): DiscussionAccess {
     if (course.deleted_at !== null) return false;
 
     if (course.status === "published" && isOpenFreeCourse(course)) {
+      return true;
+    }
+    if (
+      course.status === "published" &&
+      (await respondsInPublishedCourses(db, actor))
+    ) {
       return true;
     }
 
@@ -227,6 +255,12 @@ export function createDiscussionAccess(): DiscussionAccess {
       if (await readsEveryCourse(db, actor)) return;
       if (await isCourseCreator(db, actor.userId, courseId)) return;
       if (await access.hasActiveAccess(db, actor.userId, courseId)) return;
+      if (await respondsInPublishedCourses(db, actor)) {
+        const course = await discussionRepo.findCourseAccessState(db, courseId);
+        if (course?.status === "published" && course.deleted_at === null) {
+          return;
+        }
+      }
       throw DiscussionErrors.courseAccessDenied();
     },
 
@@ -340,18 +374,14 @@ export function createDiscussionAccess(): DiscussionAccess {
     async listAccessibleCourseIds(db, actor) {
       if (await readsEveryCourse(db, actor)) return "all";
 
-      // Three independent reads: one parallel round trip instead of three
+      // Independent reads: one parallel round trip instead of several
       // serial ones on every notes, threads, workspace and bookmarks listing.
-      const [grants, created, publishedCourses] = await Promise.all([
+      const [grants, created, publishedCourses, browses] = await Promise.all([
         access.listUserGrants(db, actor.userId),
         discussionRepo.listCreatedCourseIds(db, actor.userId),
-        db.isTransaction
-          ? discussionRepo.listPublishedCourseOpenness(db)
-          : publishedCourseOpenness.fetch(
-              "all",
-              () => discussionRepo.listPublishedCourseOpenness(db),
-              { tags: [cacheTags.catalog, cacheTags.site] },
-            ),
+        listPublishedCourses(db),
+        // A TA reads every published course's discussions.
+        respondsInPublishedCourses(db, actor),
       ]);
 
       const now = new Date();
@@ -363,7 +393,7 @@ export function createDiscussionAccess(): DiscussionAccess {
       }
       for (const course of created) ids.add(course.id);
       for (const course of publishedCourses) {
-        if (isOpenFreeCourse(course)) ids.add(course.id);
+        if (browses || isOpenFreeCourse(course)) ids.add(course.id);
       }
 
       return [...ids];
@@ -389,7 +419,13 @@ export function createDiscussionAccess(): DiscussionAccess {
         db,
         actor.userId,
       );
-      return rows.map((row) => row.id);
+      const ids = new Set(rows.map((row) => row.id));
+      if (await respondsInPublishedCourses(db, actor)) {
+        for (const course of await listPublishedCourses(db)) {
+          ids.add(course.id);
+        }
+      }
+      return [...ids];
     },
 
     async canModerateCourse(db, actor, courseId) {

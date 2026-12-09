@@ -27,6 +27,7 @@ export interface AssignmentRow {
   course_id: string;
   lesson_id: string | null;
   required: boolean;
+  note_only: boolean;
   solution_policy: CodingSolutionPolicy;
   solution_after_failed_submits: number;
   version_number: number | null;
@@ -93,6 +94,7 @@ export function presentAssignment(row: AssignmentRow): CodingAssignment {
     courseId: row.course_id,
     lessonId: row.lesson_id,
     required: row.required,
+    noteOnly: row.note_only,
     solutionPolicy: row.solution_policy,
     solutionAfterFailedSubmits: row.solution_after_failed_submits,
   };

@@ -20,6 +20,7 @@ import { resolveQuizCharge } from "../../commerce/pricing/quiz-pricing.amount.ts
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
 import { isAdmin, type QuizServiceOptions } from "../shared/quiz.types.ts";
 import { cleanQuizTextAnswer } from "../shared/quiz.text.ts";
+import { stableShuffle } from "../shared/stable-shuffle.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import {
   ANSWER_SAVE_GRACE_MS,
@@ -64,23 +65,6 @@ const ATTEMPT_HISTORY_LIMIT = 500;
 
 function toIso(value: Date | null | undefined) {
   return value?.toISOString() ?? null;
-}
-
-function stableHash(value: string) {
-  let hash = 2_166_136_261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16_777_619);
-  }
-  return hash >>> 0;
-}
-
-function stableShuffle<T extends { id: string }>(items: T[], seed: string) {
-  return [...items].sort((left, right) => {
-    const hashDifference =
-      stableHash(`${seed}:${left.id}`) - stableHash(`${seed}:${right.id}`);
-    return hashDifference || left.id.localeCompare(right.id);
-  });
 }
 
 function isUniqueViolation(error: unknown) {
@@ -733,6 +717,7 @@ export function createAttemptService(options: QuizServiceOptions) {
           repo.listKeyOptions(
             database,
             questions.map((question) => question.id),
+            { feedback: scope.revealAnswers },
           ),
           repo.listAnswers(database, attempt.id),
         ])

@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Edit lesson: Notes (mock-up)</title>
+    <link rel="stylesheet" href="base.css" />
+    <style>
+      /* ----- The note ----- */
+      .note-wrap {
+        display: grid;
+        grid-template-columns: 40px minmax(0, 68ch);
+        gap: 28px;
+        justify-content: center;
+        padding: 28px 32px 120px;
+      }
+      .toolrail {
+        position: sticky;
+        top: 96px;
+        align-self: start;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 4px;
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .toolrail .icon-btn {
+        width: 32px;
+        height: 32px;
+        color: var(--muted);
+      }
+      .toolrail .icon-btn:hover {
+        color: var(--text);
+      }
+      .toolrail hr {
+        border: 0;
+        height: 1px;
+        margin: 4px 6px;
+        background: var(--line);
+      }
+      .toolrail .ic {
+        width: 16px;
+        height: 16px;
+      }
+
+      .doc {
+        font-size: 16px;
+        line-height: 1.7;
+        color: var(--text-2);
+        max-width: 68ch;
+      }
+      .doc .lead {
+        font-size: 18px;
+        color: var(--text);
+        line-height: 1.6;
+      }
+      .idea {
+        margin-top: 44px;
+      }
+      .idea-meta {
+        display: flex;
+        gap: 14px;
+        font-size: 12.5px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .idea h3 {
+        font-size: 23px;
+        line-height: 1.3;
+        color: var(--text);
+        margin: 6px 0 16px;
+        letter-spacing: -0.015em;
+      }
+      .doc p + p,
+      .doc .blk + p,
+      .doc p + .blk,
+      .doc .blk + .blk {
+        margin-top: 16px;
+      }
+      .blk {
+        position: relative;
+        border-radius: 12px;
+        cursor: text;
+      }
+      .blk[data-active="true"] {
+        box-shadow: 0 0 0 2px var(--accent);
+      }
+      p.blk {
+        margin-left: -10px;
+        margin-right: -10px;
+        padding: 2px 10px;
+        border-radius: 8px;
+      }
+      p.blk[data-active="true"] {
+        box-shadow: inset 0 0 0 1.5px var(--accent);
+      }
+
+      .embed {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 14px 14px 14px 16px;
+        background: var(--card);
+        border-radius: 12px;
+      }
+      .embed .who {
+        flex: 1;
+        min-width: 0;
+      }
+      .embed .kind {
+        font-size: 12.5px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .embed .title {
+        font-size: 15px;
+        color: var(--text);
+        font-weight: 700;
+        line-height: 1.35;
+      }
+      .embed .facts {
+        margin-top: 4px;
+        gap: 6px 14px;
+      }
+      .only-notes {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12.5px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .only-notes .ic {
+        width: 14px;
+        height: 14px;
+        color: var(--c-notes);
+      }
+
+      /* ----- Panel (option B) ----- */
+      .note-actions {
+        padding: 4px 18px 16px;
+        display: grid;
+        gap: 12px;
+      }
+      .note-actions .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .note-actions .row .btn {
+        flex: 1;
+        justify-content: center;
+      }
+      .note-actions .states {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+      }
+      .note-actions .saved {
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .panel-tabs {
+        padding: 14px 18px 0;
+        border-top: 1px solid var(--line);
+      }
+      .block-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 16px 0 14px;
+      }
+      .block-head .ic {
+        color: var(--muted);
+      }
+      .block-head strong {
+        font-size: 14px;
+      }
+      .block-head span {
+        display: block;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .view {
+        padding: 0 18px 20px;
+      }
+      .outline {
+        list-style: none;
+        margin: 14px 0 0;
+        padding: 0;
+        display: grid;
+        gap: 2px;
+      }
+      .outline button {
+        width: 100%;
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+        text-align: left;
+        border: 0;
+        background: transparent;
+        padding: 8px 10px;
+        border-radius: 10px;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--text-2);
+      }
+      .outline button:hover {
+        background: var(--hover);
+        color: var(--text);
+      }
+      .outline .n {
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        width: 14px;
+        flex: none;
+      }
+      .outline .sub {
+        list-style: none;
+        padding: 0 0 6px 34px;
+        margin: 0;
+        display: grid;
+        gap: 2px;
+      }
+      .outline .sub li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        color: var(--muted);
+        padding: 3px 0;
+      }
+      .outline .sub .ic {
+        width: 14px;
+        height: 14px;
+      }
+      .hint {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 14px;
+      }
+
+      /* ----- Closed-panel pill ----- */
+      .closed-pill {
+        position: absolute;
+        right: 20px;
+        top: calc(100% + 14px);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 5px 5px 5px 14px;
+        border-radius: 999px;
+        background: var(--card);
+        box-shadow:
+          0 0 0 1px var(--line),
+          0 10px 28px rgba(0, 0, 0, 0.4);
+        opacity: 0;
+        transform: translateY(-4px);
+        visibility: hidden;
+        pointer-events: none;
+        transition:
+          opacity 160ms linear,
+          transform 220ms var(--ease),
+          visibility 0s 220ms;
+      }
+      .closed-pill.show {
+        opacity: 1;
+        transform: none;
+        visibility: visible;
+        pointer-events: auto;
+        transition:
+          opacity 200ms linear 120ms,
+          transform 260ms var(--ease) 120ms;
+      }
+      .closed-pill .btn {
+        height: 30px;
+        border-radius: 999px;
+      }
+      .closed-pill .icon-btn {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+      }
+      .mirror {
+        transform: scaleX(-1);
+      }
+
+      @media (max-width: 1199px) {
+        .note-wrap {
+          padding: 24px 20px 120px;
+          gap: 18px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="btn quiet" href="curriculum-card.html"
+        ><i data-i="ArrowLeft"></i>Curriculum</a
+      >
+      <span class="sep"></span>
+      <div class="title-edit">
+        <h1 contenteditable="true" spellcheck="false" aria-label="Lesson title">
+          Modules: sharing code
+        </h1>
+        <button
+          class="icon-btn"
+          aria-label="Rename lesson"
+          title="Rename lesson"
+          onclick="this.previousElementSibling.focus()"
+        >
+          <i data-i="PencilSimple"></i>
+        </button>
+      </div>
+      <span class="status">Published</span>
+      <span class="spacer"></span>
+      <a class="btn quiet" href="learner-entry.html"
+        ><i data-i="ArrowSquareOut"></i>Preview as learner</a
+      >
+      <button class="btn primary">
+        <i data-i="FloppyDisk"></i>Save lesson
+      </button>
+    </header>
+
+    <div class="editor" id="ed" data-auto-rail>
+      <nav class="rail" aria-label="Lesson parts">
+        <div class="rail-head">
+          <button class="side-toggle" data-toggle-rail="#ed"></button>
+          <span class="label">Lesson parts</span>
+        </div>
+        <a class="rail-item" href="edit-content.html#content"
+          ><span class="tile t-content"><i data-i="PlayCircle"></i></span
+          ><span class="name">Content</span><span class="count">Video</span></a
+        >
+        <a class="rail-item" href="edit-content.html#description"
+          ><span class="tile t-description"><i data-i="TextAlignLeft"></i></span
+          ><span class="name">Description</span></a
+        >
+        <a class="rail-item" href="edit-content.html#resources"
+          ><span class="tile t-resources"><i data-i="Paperclip"></i></span
+          ><span class="name">Resources</span><span class="count">2</span></a
+        >
+        <div class="rail-group">Learn and practise</div>
+        <a class="rail-item" href="edit-notes.html" aria-current="page"
+          ><span class="tile t-notes"><i data-i="Notepad"></i></span
+          ><span class="name">Notes</span
+          ><span class="dot" title="Unsaved changes"></span
+          ><span class="count">2 ideas</span></a
+        >
+        <a class="rail-item" href="edit-quiz.html"
+          ><span class="tile t-quiz"><i data-i="ListChecks"></i></span
+          ><span class="name">Quiz</span><span class="count">2</span></a
+        >
+        <a class="rail-item" href="edit-practice.html"
+          ><span class="tile t-practice"><i data-i="Code"></i></span
+          ><span class="name">Practice</span
+          ><span class="count">3 labs</span></a
+        >
+      </nav>
+
+      <main class="work" id="work">
+        <div class="part-head">
+          <span class="tile lg t-notes"><i data-i="Notepad"></i></span>
+          <div class="who">
+            <h2>Notes</h2>
+            <div class="facts">
+              <span class="fact"><b>2</b> ideas</span>
+              <span class="fact"><b>1</b> quiz</span>
+              <span class="fact"><b>1</b> lab</span>
+              <span class="status changes">Unsaved changes</span>
+            </div>
+          </div>
+          <div class="actions">
+            <button
+              class="icon-btn"
+              data-toggle-panel="#ed"
+              aria-label="Note panel"
+              title="Note panel"
+            >
+              <i data-i="SidebarSimple" class="mirror"></i>
+            </button>
+          </div>
+          <div class="closed-pill" role="group" aria-label="Note actions">
+            <span class="status">Published</span>
+            <button class="btn primary">
+              <i data-i="UploadSimple"></i>Publish note
+            </button>
+            <button
+              class="icon-btn"
+              data-toggle-panel="#ed"
+              data-panel-action="open"
+              data-keep-label
+              aria-label="Open panel"
+              title="Open panel"
+            >
+              <i data-i="SidebarSimple" class="mirror"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="note-wrap">
+          <div
+            class="toolrail"
+            role="toolbar"
+            aria-label="Write"
+            aria-orientation="vertical"
+          >
+            <button class="icon-btn" aria-label="Undo" title="Undo">
+              <i data-i="ArrowCounterClockwise"></i>
+            </button>
+            <button class="icon-btn" aria-label="Redo" title="Redo">
+              <i data-i="ArrowClockwise"></i>
+            </button>
+            <hr />
+            <button
+              class="icon-btn"
+              aria-label="Idea heading"
+              title="Idea heading"
+            >
+              <i data-i="TextHTwo"></i>
+            </button>
+            <button
+              class="icon-btn"
+              aria-label="Small heading"
+              title="Small heading"
+            >
+              <i data-i="TextHThree"></i>
+            </button>
+            <hr />
+            <button class="icon-btn" aria-label="Bold" title="Bold">
+              <i data-i="TextB"></i>
+            </button>
+            <button class="icon-btn" aria-label="Italic" title="Italic">
+              <i data-i="TextItalic"></i>
+            </button>
+            <button
+              class="icon-btn"
+              aria-label="Inline code"
+              title="Inline code"
+            >
+              <i data-i="Code"></i>
+            </button>
+            <button class="icon-btn" aria-label="Link" title="Link">
+              <i data-i="Link"></i>
+            </button>
+            <hr />
+            <button
+              class="icon-btn"
+              aria-label="Bulleted list"
+              title="Bulleted list"
+            >
+              <i data-i="ListBullets"></i>
+            </button>
+            <button
+              class="icon-btn"
+              aria-label="Numbered list"
+              title="Numbered list"
+            >
+              <i data-i="ListNumbers"></i>
+            </button>
+            <button class="icon-btn" aria-label="Tip" title="Tip">
+              <i data-i="Lightbulb"></i>
+            </button>
+            <hr />
+            <button class="icon-btn" aria-label="Code block" title="Code block">
+              <i data-i="CodeBlock"></i>
+            </button>
+            <button class="icon-btn" aria-label="Picture" title="Picture">
+              <i data-i="Image"></i>
+            </button>
+            <button class="icon-btn" aria-label="Table" title="Table">
+              <i data-i="Table"></i>
+            </button>
+            <hr />
+            <button class="icon-btn" aria-label="Add a quiz" title="Add a quiz">
+              <i data-i="ListChecks"></i>
+            </button>
+            <button class="icon-btn" aria-label="Add a lab" title="Add a lab">
+              <i data-i="Flask"></i>
+            </button>
+          </div>
+
+          <article class="doc" aria-label="Note">
+            <p class="lead blk" data-block="para">
+              One file can use code that another file shares.
+            </p>
+
+            <section class="idea" id="idea-1">
+              <div class="idea-meta">
+                <span>Idea 1 of 2</span><span>35 words</span>
+              </div>
+              <h3>How does a file share a function?</h3>
+              <p class="blk" data-block="para">
+                A file keeps its functions to itself. To share one, put it on
+                <code class="inl">module.exports</code>.
+              </p>
+              <div class="code blk" data-block="code" data-active="true">
+                <div class="code-head">
+                  <span class="file">math.js</span
+                  ><span class="lang">JavaScript</span
+                  ><span class="spacer"></span
+                  ><button
+                    class="icon-btn"
+                    aria-label="Copy code"
+                    title="Copy code"
+                  >
+                    <i data-i="Copy" class="s14"></i>
+                  </button>
+                </div>
+                <pre><span class="l"><span class="c">// math.js</span></span><span class="l"><span class="k">function</span> <span class="f">add</span>(a, b) {</span><span class="l">  <span class="k">return</span> a <span class="k">+</span> b;</span><span class="l">}</span><span class="l"><span class="n">module</span>.<span class="n">exports</span> <span class="k">=</span> { add };</span></pre>
+              </div>
+              <p class="blk" data-block="para">
+                Whatever a file puts in
+                <code class="inl">module.exports</code> is what other files can
+                use.
+              </p>
+              <div class="embed blk" data-block="quiz">
+                <span class="tile md t-quiz"><i data-i="ListChecks"></i></span>
+                <div class="who">
+                  <div class="kind">Check yourself</div>
+                  <div class="title">Modules: check yourself</div>
+                  <div class="facts">
+                    <span class="fact">2 questions</span
+                    ><span class="status">Published</span>
+                  </div>
+                </div>
+                <a class="btn quiet" href="edit-quiz.html"
+                  ><i data-i="PencilSimple"></i>Edit quiz</a
+                >
+              </div>
+            </section>
+
+            <section class="idea" id="idea-2">
+              <div class="idea-meta">
+                <span>Idea 2 of 2</span><span>28 words</span>
+              </div>
+              <h3>How does another file use it?</h3>
+              <p class="blk" data-block="para">
+                Another file calls <code class="inl">require</code> with the
+                path. It gets back the same object that
+                <code class="inl">math.js</code> exported.
+              </p>
+              <div class="code blk" data-block="code2">
+                <div class="code-head">
+                  <span class="file">app.js</span
+                  ><span class="lang">JavaScript</span
+                  ><span class="spacer"></span
+                  ><button
+                    class="icon-btn"
+                    aria-label="Copy code"
+                    title="Copy code"
+                  >
+                    <i data-i="Copy" class="s14"></i>
+                  </button>
+                </div>
+                <pre><span class="l"><span class="c">// app.js</span></span><span class="l"><span class="k">const</span> { add } <span class="k">=</span> <span class="f">require</span>(<span class="s">'./math'</span>);</span><span class="l"><span class="n">console</span>.<span class="f">log</span>(<span class="f">add</span>(<span class="n">2</span>, <span class="n">3</span>)); <span class="c">// 5</span></span></pre>
+              </div>
+              <div class="embed blk" data-block="lab">
+                <span class="tile md t-practice"><i data-i="Code"></i></span>
+                <div class="who">
+                  <div class="kind">Lab</div>
+                  <div class="title">Share an add function</div>
+                  <div class="facts">
+                    <span class="pill easy">Easy</span
+                    ><span class="status">Live</span
+                    ><span class="only-notes"
+                      ><i data-i="Notepad"></i>Only in notes</span
+                    >
+                  </div>
+                </div>
+                <a class="btn quiet" href="edit-practice.html"
+                  ><i data-i="PencilSimple"></i>Edit lab</a
+                >
+              </div>
+            </section>
+          </article>
+        </div>
+      </main>
+
+      <aside class="panel" aria-label="Note panel">
+        <div class="panel-inner">
+          <div class="panel-head">
+            <h3>This note</h3>
+            <button
+              class="icon-btn"
+              data-toggle-panel="#ed"
+              data-panel-action="close"
+              data-keep-label
+              aria-label="Close panel"
+              title="Close panel"
+            >
+              <i data-i="X"></i>
+            </button>
+          </div>
+          <div class="note-actions">
+            <div class="states">
+              <span class="status">Published</span
+              ><span class="status changes">Unpublished changes</span>
+            </div>
+            <button class="btn primary lg block">
+              <i data-i="UploadSimple"></i>Publish note
+            </button>
+            <div class="row">
+              <button class="btn"><i data-i="FloppyDisk"></i>Save</button>
+              <button class="btn"><i data-i="Eye"></i>Preview</button>
+              <div class="menu-wrap">
+                <button
+                  class="icon-btn"
+                  data-menu="note-menu"
+                  aria-label="More note actions"
+                  title="More note actions"
+                  style="background: var(--raised)"
+                >
+                  <i data-i="DotsThree"></i>
+                </button>
+                <div class="menu" id="note-menu" role="menu">
+                  <button role="menuitem" class="danger">
+                    <i data-i="Trash"></i>Delete notes
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="saved">
+              Saved 2 minutes ago. Learners see the published version.
+            </div>
+          </div>
+
+          <div class="panel-tabs">
+            <div class="seg full" role="tablist" aria-label="Panel view">
+              <button
+                role="tab"
+                aria-selected="true"
+                aria-controls="v-block"
+                id="t-block"
+              >
+                Block
+              </button>
+              <button
+                role="tab"
+                aria-selected="false"
+                aria-controls="v-outline"
+                id="t-outline"
+                tabindex="-1"
+              >
+                Outline
+              </button>
+            </div>
+          </div>
+
+          <div
+            class="view"
+            id="v-block"
+            role="tabpanel"
+            aria-labelledby="t-block"
+          >
+            <div data-bview="code">
+              <div class="block-head">
+                <i data-i="CodeBlock" class="s18"></i>
+                <div>
+                  <strong>Code block</strong><span>Idea 1, first block</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-lang">Language</label>
+                <select class="select" id="f-lang">
+                  <option selected>JavaScript</option>
+                  <option>TypeScript</option>
+                  <option>JSON</option>
+                  <option>Shell</option>
+                  <option>Plain text</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-file">File name</label
+                ><input class="input" id="f-file" value="math.js" />
+              </div>
+              <div class="switch-row">
+                <div class="txt">
+                  <strong>Line numbers</strong
+                  ><span>Learners see a number on each line.</span>
+                </div>
+                <button
+                  class="switch"
+                  aria-checked="true"
+                  aria-label="Line numbers"
+                  id="sw-ln"
+                ></button>
+              </div>
+            </div>
+            <div data-bview="para" hidden>
+              <div class="block-head">
+                <i data-i="TextAlignLeft" class="s18"></i>
+                <div>
+                  <strong>Paragraph</strong><span>Text in this idea</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-col">Colour</label
+                ><select class="select" id="f-col">
+                  <option>None</option>
+                  <option>Tip</option>
+                  <option>Warning</option>
+                </select>
+              </div>
+            </div>
+            <div data-bview="quiz" hidden>
+              <div class="block-head">
+                <i data-i="ListChecks" class="s18"></i>
+                <div>
+                  <strong>Check yourself</strong
+                  ><span>A quiz inside the note</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-quiz">Quiz</label
+                ><select class="select" id="f-quiz">
+                  <option>Modules: check yourself</option>
+                  <option>Untitled quiz</option>
+                </select>
+              </div>
+              <a class="btn block" href="edit-quiz.html"
+                ><i data-i="PencilSimple"></i>Edit questions</a
+              >
+            </div>
+            <div data-bview="lab" hidden>
+              <div class="block-head">
+                <i data-i="Code" class="s18"></i>
+                <div>
+                  <strong>Lab</strong><span>A lab inside the note</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-lab">Lab</label
+                ><select class="select" id="f-lab">
+                  <option>Share an add function</option>
+                  <option>Find a file's extension</option>
+                  <option>Sum of two numbers</option>
+                </select>
+              </div>
+              <a class="btn block" href="edit-practice.html"
+                ><i data-i="PencilSimple"></i>Edit lab</a
+              >
+            </div>
+            <p class="hint">Settings follow the block the cursor is in.</p>
+          </div>
+
+          <div
+            class="view"
+            id="v-outline"
+            role="tabpanel"
+            aria-labelledby="t-outline"
+            hidden
+          >
+            <ol class="outline">
+              <li>
+                <button data-goto="idea-1">
+                  <span class="n">1</span>How does a file share a function?
+                </button>
+                <ul class="sub">
+                  <li><i data-i="CodeBlock"></i>math.js</li>
+                  <li><i data-i="ListChecks"></i>Check yourself</li>
+                </ul>
+              </li>
+              <li>
+                <button data-goto="idea-2">
+                  <span class="n">2</span>How does another file use it?
+                </button>
+                <ul class="sub">
+                  <li><i data-i="CodeBlock"></i>app.js</li>
+                  <li><i data-i="Code"></i>Lab: Share an add function</li>
+                </ul>
+              </li>
+            </ol>
+            <button class="btn quiet" style="margin-top: 10px">
+              <i data-i="Plus"></i>New idea
+            </button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
+    <script>
+      // Block settings follow the clicked block.
+      document.querySelectorAll(".blk").forEach(function (b) {
+        b.addEventListener("click", function () {
+          document.querySelectorAll(".blk").forEach(function (o) {
+            o.removeAttribute("data-active");
+          });
+          b.setAttribute("data-active", "true");
+          var kind = b.getAttribute("data-block");
+          if (kind === "code2") kind = "code";
+          document.querySelectorAll("[data-bview]").forEach(function (v) {
+            v.hidden = v.getAttribute("data-bview") !== kind;
+          });
+          var fn = document.getElementById("f-file");
+          fn.value =
+            b.getAttribute("data-block") === "code2" ? "app.js" : "math.js";
+          var sub = document.querySelector(
+            '[data-bview="code"] .block-head span',
+          );
+          sub.textContent =
+            b.getAttribute("data-block") === "code2"
+              ? "Idea 2, first block"
+              : "Idea 1, first block";
+          document.getElementById("t-block").click();
+        });
+      });
+      // Line numbers switch shows on the active code block.
+      document.getElementById("sw-ln").addEventListener("click", function () {
+        var on = this.getAttribute("aria-checked") === "true";
+        var active = document.querySelector('.code[data-active="true"]');
+        if (active) active.classList.toggle("no-ln", !on);
+      });
+      document.querySelectorAll("[data-goto]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var t = document.getElementById(b.getAttribute("data-goto"));
+          document.getElementById("work").scrollTo({
+            top: t.offsetTop - 90,
+            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+              ? "auto"
+              : "smooth",
+          });
+        });
+      });
+    </script>
+  </body>
+</html>

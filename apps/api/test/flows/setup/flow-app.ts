@@ -39,6 +39,8 @@ export interface SentEmail {
   text: string;
   /** Files sent with it (an invoice, a certificate). */
   attachments: { filename: string; contentType: string; content: Buffer }[];
+  /** A calendar invitation sent with it (a workshop or meeting). */
+  calendar?: unknown;
 }
 
 /** Keeps every email the API sends; nothing leaves the machine. */
@@ -48,13 +50,17 @@ class CapturingEmailService implements EmailService {
   async send(
     to: string,
     content: EmailContent,
-    options?: { attachments?: readonly SentEmail["attachments"][number][] },
+    options?: {
+      attachments?: readonly SentEmail["attachments"][number][];
+      calendar?: unknown;
+    },
   ) {
     this.sent.push({
       to: to.toLowerCase(),
       subject: content.subject,
       text: `${content.text ?? ""}\n${content.html ?? ""}`,
       attachments: [...(options?.attachments ?? [])],
+      ...(options?.calendar ? { calendar: options.calendar } : {}),
     });
     return { status: "logged" as const };
   }
@@ -460,6 +466,13 @@ export async function signedInAdmin(flow: FlowApp): Promise<FlowClient> {
     .where("identifier", "=", FLOW_ADMIN.email.toLowerCase())
     .execute();
   const client = flow.visitor();
+  // Every flow file signs the admin in once, from a fresh process but into
+  // the same database, so the codes of the earlier files would count
+  // against the admin's daily limit; they are spent, so they go.
+  await flow.database
+    .deleteFrom("otp_codes")
+    .where("identifier", "=", FLOW_ADMIN.email)
+    .execute();
   const response = await client.signIn(FLOW_ADMIN.email);
   if (response.status !== 200) {
     throw new Error(
