@@ -2,8 +2,10 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { PluginKey, type StateField, type Transaction } from "@tiptap/pm/state";
 import { AttrStep, type Mapping } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { terminalSession } from "../../../components/code/terminalSession";
 import {
   resolveShikiLanguage,
+  type ShikiLanguage,
   type CodeGrammarState,
   type CodeTheme,
   type HighlightedToken,
@@ -18,6 +20,20 @@ import type { BlockPaint } from "./codeHighlights";
  */
 
 export const CODE_BLOCK = "codeBlock";
+
+/**
+ * The grammar a code block is coloured with: its language, or shell for a
+ * plain block that starts lines with a prompt ("> node index.js"), as the
+ * reader colours a terminal session.
+ */
+export function codeBlockGrammar(node: PmNode): ShikiLanguage | undefined {
+  const attr = node.attrs.language as unknown;
+  const language = resolveShikiLanguage(
+    typeof attr === "string" ? attr : undefined,
+  );
+  if (language) return language;
+  return terminalSession(node.textContent) ? "bash" : undefined;
+}
 
 /** What a block was last coloured from, kept to colour only what changed. */
 export interface BlockMemo {
@@ -218,12 +234,7 @@ function clearBlockIfPlain(
 ): CodeColoursState {
   const node = doc.nodeAt(pos);
   if (node?.type.name !== CODE_BLOCK) return state;
-  const language = node.attrs.language as unknown;
-  if (
-    resolveShikiLanguage(typeof language === "string" ? language : undefined)
-  ) {
-    return state;
-  }
+  if (codeBlockGrammar(node)) return state;
   const memos = new Map(state.memos);
   memos.delete(pos);
   const found = state.decorations.find(pos + 1, pos + node.nodeSize - 1);

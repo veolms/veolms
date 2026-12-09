@@ -20,7 +20,12 @@ export function NoteIdeaBlock({ block }: { block: NoteIdeaBlockData }) {
     text: inlineText(block.question).trim(),
   });
   return (
-    <section data-note-idea="" className="flex min-w-0 flex-col">
+    <section
+      data-note-idea=""
+      // After a Go deeper fold the next idea sits twice as far (80px, not
+      // 40px), so each idea reads as its own.
+      className={`flex min-w-0 flex-col ${block.deeper?.length ? "mb-10" : ""}`}
+    >
       <div>
         {number !== undefined && ideas ? (
           <p className="mb-2.5 text-[0.875rem] leading-normal font-medium text-(--muted)">
