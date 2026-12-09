@@ -422,6 +422,7 @@ function startMediaJobSweeper(
   const sweeper = createMediaJobSweeper({
     database,
     logger: app.log,
+    storage: services.storage,
     // The worker writes straight to Postgres, so what the MediaConvert
     // webhook does after publishing (analytics, chapters) happens here.
     afterPublish: async (job) => {
@@ -457,7 +458,9 @@ function startMediaJobSweeper(
             result.videoFailed +
             result.imageRequeued +
             result.imageFailed +
-            result.postProcessed >
+            result.postProcessed +
+            result.jobsCleaned +
+            result.outputsRemoved >
           0;
         app.log[changed ? "info" : "debug"](
           { job: MEDIA_JOB_SWEEP_JOB, ...result },

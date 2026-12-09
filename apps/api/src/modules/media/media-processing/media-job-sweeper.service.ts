@@ -55,6 +55,73 @@ export function shouldWarnNoWorker(
   );
 }
 
+/**
+ * A finished job's files are cleaned this long after its last change: a
+ * worker that lost the job notices within one heartbeat (10 s) and stops
+ * uploading, so nothing writes there any more.
+ */
+export const FINISHED_JOB_CLEANUP_AFTER_MS = 10 * 60 * 1000;
+/**
+ * An output replaced by a re-process is deleted this long after the new
+ * one was published, so learners already playing the old one can finish.
+ */
+export const SUPERSEDED_OUTPUT_GRACE_MS = 24 * 60 * 60 * 1000;
+
+/** The storage calls the cleanup needs. */
+export interface MediaCleanupStorage {
+  listObjectSizes(prefix: string): Promise<Map<string, number>>;
+  deleteObjects(keys: string[]): Promise<void>;
+  deletePrefix(prefix: string): Promise<void>;
+}
+
+/**
+ * The attempt folder (`<vis>/transcoded/<video>/j-<job>/a<n>`) a worker
+ * output's master playlist lives in, or null when the path is not one the
+ * built-in worker wrote for this video.
+ */
+export function workerAttemptFolderOf(
+  masterPlaylistPath: string,
+  videoId: string,
+): string | null {
+  const key = masterPlaylistPath.split("?")[0]!.replace(/^\/+/u, "");
+  const match =
+    /^((?:public|protected)\/transcoded\/([^/]+)\/j-[^/]+\/a\d+)\/[^/]+\.m3u8$/u.exec(
+      key,
+    );
+  if (!match || match[2] !== videoId) return null;
+  return match[1]!;
+}
+
+/** Whether a job's output prefix is the worker's own `j-<job>` folder. */
+export function isWorkerJobPrefix(
+  outputPrefix: string,
+  videoId: string,
+  jobId: string,
+): boolean {
+  const prefix = outputPrefix.replace(/^\/+|\/+$/gu, "");
+  return (
+    prefix === `public/transcoded/${videoId}/j-${jobId}` ||
+    prefix === `protected/transcoded/${videoId}/j-${jobId}`
+  );
+}
+
+/**
+ * Keys under a finished job's folder that nothing plays: everything except
+ * the attempt folders a published output still points at.
+ */
+export function leftoverJobKeys(
+  keys: Iterable<string>,
+  jobPrefix: string,
+  keptFolders: readonly string[],
+): string[] {
+  const prefix = `${jobPrefix.replace(/\/+$/u, "")}/`;
+  const kept = keptFolders.map((folder) => `${folder}/`);
+  return [...keys].filter(
+    (key) =>
+      key.startsWith(prefix) && !kept.some((folder) => key.startsWith(folder)),
+  );
+}
+
 export interface MediaJobSweepResult {
   videoRequeued: number;
   videoFailed: number;
@@ -65,6 +132,10 @@ export interface MediaJobSweepResult {
   noWorker: boolean;
   /** Completed jobs whose after-publish side effects ran this tick. */
   postProcessed: number;
+  /** Finished jobs whose unplayed files were removed this tick. */
+  jobsCleaned: number;
+  /** Replaced outputs (files and row) removed this tick. */
+  outputsRemoved: number;
 }
 
 /**
@@ -95,9 +166,15 @@ export async function handleEachJob<T extends { id: string }>(
 export function createMediaJobSweeper({
   database,
   afterPublish,
+  storage,
   logger,
 }: {
   database: Kysely<Database>;
+  /**
+   * Removes files nothing plays: what cancelled, failed or killed attempts
+   * left, and outputs a re-process replaced. Omitted: files are kept.
+   */
+  storage?: MediaCleanupStorage;
   /**
    * Runs the after-publish side effects (analytics event, chapters) for a
    * job the worker completed. Omitted: completed jobs are left alone.
@@ -105,6 +182,99 @@ export function createMediaJobSweeper({
   afterPublish?: (job: repo.UnprocessedCompletedJob) => Promise<void>;
   logger?: Pick<FastifyBaseLogger, "warn">;
 }) {
+  /** Deletes what a finished job left outside its published output. */
+  async function cleanFinishedJob(
+    store: MediaCleanupStorage,
+    job: repo.FinishedJobToClean,
+  ): Promise<void> {
+    if (!isWorkerJobPrefix(job.output_prefix, job.video_id, job.id)) return;
+    const outputs = await repo.listVideoOutputs(database, job.video_id);
+    const kept = outputs
+      .map((output) =>
+        workerAttemptFolderOf(output.master_playlist_path, job.video_id),
+      )
+      .filter((folder): folder is string => folder !== null);
+    const prefix = `${job.output_prefix.replace(/\/+$/u, "")}/`;
+    const keys = await store.listObjectSizes(prefix);
+    const leftovers = leftoverJobKeys(keys.keys(), prefix, kept);
+    for (let start = 0; start < leftovers.length; start += 1000) {
+      await store.deleteObjects(leftovers.slice(start, start + 1000));
+    }
+  }
+
+  /** Deletes an output a newer one replaced: its folder, then its row. */
+  async function removeSupersededOutput(
+    store: MediaCleanupStorage,
+    output: repo.SupersededOutput,
+  ): Promise<boolean> {
+    const folder = workerAttemptFolderOf(
+      output.master_playlist_path,
+      output.video_id,
+    );
+    if (!folder) return false;
+    // Never the folder the newest output plays from.
+    const [newest] = await repo.listVideoOutputs(database, output.video_id);
+    if (
+      newest &&
+      workerAttemptFolderOf(newest.master_playlist_path, output.video_id) ===
+        folder
+    ) {
+      await repo.deleteVideoOutput(database, output.id);
+      return true;
+    }
+    await store.deletePrefix(`${folder}/`);
+    await repo.deleteVideoOutput(database, output.id);
+    return true;
+  }
+
+  async function cleanStorage(
+    store: MediaCleanupStorage,
+    now: Date,
+  ): Promise<{ jobsCleaned: number; outputsRemoved: number }> {
+    let jobsCleaned = 0;
+    let outputsRemoved = 0;
+    try {
+      const jobs = await database
+        .transaction()
+        .execute((trx) =>
+          repo.claimFinishedJobsToClean(
+            trx,
+            new Date(now.getTime() - FINISHED_JOB_CLEANUP_AFTER_MS),
+            now,
+          ),
+        );
+      for (const job of jobs) {
+        try {
+          await cleanFinishedJob(store, job);
+          jobsCleaned += 1;
+        } catch (err) {
+          logger?.warn(
+            { err, jobId: job.id },
+            "[media-job-sweeper] Removing a finished job's leftover files failed",
+          );
+          await repo.releaseJobToClean(database, job.id).catch(() => {});
+        }
+      }
+      const superseded = await repo.findSupersededWorkerOutputs(
+        database,
+        new Date(now.getTime() - SUPERSEDED_OUTPUT_GRACE_MS),
+      );
+      for (const output of superseded) {
+        try {
+          if (await removeSupersededOutput(store, output)) outputsRemoved += 1;
+        } catch (err) {
+          logger?.warn(
+            { err, outputId: output.id, mediaId: output.video_id },
+            "[media-job-sweeper] Removing a replaced output failed",
+          );
+        }
+      }
+    } catch (err) {
+      logger?.warn({ err }, "[media-job-sweeper] Storage cleanup failed");
+    }
+    return { jobsCleaned, outputsRemoved };
+  }
+
   async function sweep(now = new Date()): Promise<MediaJobSweepResult> {
     const video = await database.transaction().execute(async (trx) => {
       const expired = await repo.lockExpiredVideoJobs(trx, now);
@@ -165,6 +335,10 @@ export function createMediaJobSweeper({
       }
     }
 
+    const cleanup = storage
+      ? await cleanStorage(storage, now)
+      : { jobsCleaned: 0, outputsRemoved: 0 };
+
     return {
       videoRequeued: video.requeued,
       videoFailed: video.failed,
@@ -173,6 +347,7 @@ export function createMediaJobSweeper({
       workersRemoved,
       noWorker: shouldWarnNoWorker(health, now),
       postProcessed,
+      ...cleanup,
     };
   }
 

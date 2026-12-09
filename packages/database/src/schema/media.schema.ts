@@ -88,6 +88,8 @@ export interface VideoJobTable {
   > | null;
   /** When the API ran the after-publish side effects (worker jobs only). */
   post_processed_at: Date | null;
+  /** When the API removed the unplayed files a finished worker job left. */
+  storage_cleaned_at: Date | null;
   /** The built-in worker's lease; expired leases are swept back to queued. */
   lease_expires_at: Date | null;
   heartbeat_at: Date | null;

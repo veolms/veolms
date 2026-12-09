@@ -240,3 +240,126 @@ export async function claimUnprocessedCompletedJobs(
     .execute();
   return jobs;
 }
+
+/** At most this many finished jobs or old outputs are cleaned per run. */
+const CLEANUP_BATCH = 10;
+
+export interface FinishedJobToClean {
+  id: string;
+  video_id: string;
+  output_prefix: string;
+}
+
+/**
+ * Finished worker jobs (completed, failed, cancelled) last changed before
+ * `before` whose leftover files were not cleaned yet, marked cleaned in
+ * this transaction so another API server skips them. A cleanup that fails
+ * afterwards hands them back with `releaseJobsToClean`.
+ */
+export async function claimFinishedJobsToClean(
+  trx: Transaction<Database>,
+  before: Date,
+  now: Date,
+): Promise<FinishedJobToClean[]> {
+  const rows = await trx
+    .selectFrom("video_jobs")
+    .select(["id", "video_id", "output_prefix"])
+    .where("profile_snapshot", "is not", null)
+    .where("status", "in", ["completed", "failed", "cancelled"])
+    .where("storage_cleaned_at", "is", null)
+    .where("output_prefix", "is not", null)
+    .where("updated_at", "<", before)
+    .orderBy("updated_at", "asc")
+    .limit(CLEANUP_BATCH)
+    .forUpdate()
+    .skipLocked()
+    .execute();
+  const jobs = rows.filter(
+    (row): row is FinishedJobToClean => typeof row.output_prefix === "string",
+  );
+  if (jobs.length === 0) return jobs;
+  await trx
+    .updateTable("video_jobs")
+    .set({ storage_cleaned_at: now })
+    .where(
+      "id",
+      "in",
+      jobs.map((job) => job.id),
+    )
+    .execute();
+  return jobs;
+}
+
+/** Hands a job back for the next run after its cleanup failed. */
+export async function releaseJobToClean(
+  database: Kysely<Database>,
+  jobId: string,
+): Promise<void> {
+  await database
+    .updateTable("video_jobs")
+    .set({ storage_cleaned_at: null })
+    .where("id", "=", jobId)
+    .execute();
+}
+
+/** Every published output of a video, newest first. */
+export async function listVideoOutputs(
+  database: Kysely<Database>,
+  videoId: string,
+): Promise<{ id: string; master_playlist_path: string; created_at: Date }[]> {
+  return database
+    .selectFrom("video_outputs")
+    .select(["id", "master_playlist_path", "created_at"])
+    .where("video_id", "=", videoId)
+    .orderBy("created_at", "desc")
+    .orderBy("id", "desc")
+    .execute();
+}
+
+export interface SupersededOutput {
+  id: string;
+  video_id: string;
+  master_playlist_path: string;
+}
+
+/**
+ * Worker-made outputs (under `/transcoded/<video>/j-`) that a newer output
+ * of the same video replaced before `before`: learners still playing the
+ * old one have had that long to finish.
+ */
+export async function findSupersededWorkerOutputs(
+  database: Kysely<Database>,
+  before: Date,
+): Promise<SupersededOutput[]> {
+  return (
+    database
+      .selectFrom("video_outputs as old")
+      .select(["old.id", "old.video_id", "old.master_playlist_path"])
+      // Only paths the worker writes: <vis>/transcoded/<video>/j-<job>/a<n>/x.m3u8
+      .where(
+        sql<boolean>`old.master_playlist_path ~ ${"^/?(public|protected)/transcoded/[^/]+/j-[^/]+/a[0-9]+/[^/?]+[.]m3u8([?].*)?$"}`,
+      )
+      .where(({ exists, selectFrom }) =>
+        exists(
+          selectFrom("video_outputs as newer")
+            .select(sql`1`.as("one"))
+            .whereRef("newer.video_id", "=", "old.video_id")
+            .whereRef("newer.created_at", ">", "old.created_at")
+            .where("newer.created_at", "<", before),
+        ),
+      )
+      .orderBy("old.created_at", "asc")
+      .limit(CLEANUP_BATCH)
+      .execute()
+  );
+}
+
+export async function deleteVideoOutput(
+  database: Kysely<Database>,
+  outputId: string,
+): Promise<void> {
+  await database
+    .deleteFrom("video_outputs")
+    .where("id", "=", outputId)
+    .execute();
+}

@@ -425,6 +425,8 @@ export async function requeueWorkerVideoJob(
       error_code: null,
       error_message: null,
       failed_at: null,
+      // Cleaned again once this run finishes.
+      storage_cleaned_at: null,
       updated_at: new Date(),
     })
     .where("id", "=", jobId)
