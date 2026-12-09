@@ -23,8 +23,8 @@ export function NoteIdeaBlock({ block }: { block: NoteIdeaBlockData }) {
     <section
       data-note-idea=""
       // After a Go deeper fold the next idea sits twice as far (80px, not
-      // 40px), so each idea reads as its own.
-      className={`flex min-w-0 flex-col ${block.deeper?.length ? "mb-10" : ""}`}
+      // 40px), so each idea reads as its own. The last idea adds none.
+      className={`flex min-w-0 flex-col ${block.deeper?.length ? "mb-10 last:mb-0" : ""}`}
     >
       <div>
         {number !== undefined && ideas ? (
