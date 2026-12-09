@@ -23,6 +23,7 @@ export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
 export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
+export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
@@ -134,6 +135,7 @@ import type {
   NotificationTable,
   NotificationDeliveryTable,
   NotificationPreferenceTable,
+  EmailSuppressionTable,
   PushDeviceTable,
   PushDeliveryTable,
   PushActionTokenTable,
@@ -199,6 +201,12 @@ import type {
   SupportMessageTable,
   SupportTicketTable,
 } from "./support.schema.ts";
+import type {
+  WorkshopRegistrationTable,
+  LiveAttendanceTable,
+  WorkshopSessionTable,
+  WorkshopTable,
+} from "./workshops.schema.ts";
 import type {
   ChatHiddenMessageTable,
   ChatMemberTable,
@@ -328,6 +336,7 @@ export interface Database {
   notifications: NotificationTable;
   notification_deliveries: NotificationDeliveryTable;
   notification_preferences: NotificationPreferenceTable;
+  email_suppressions: EmailSuppressionTable;
   push_devices: PushDeviceTable;
   push_deliveries: PushDeliveryTable;
   push_action_tokens: PushActionTokenTable;
@@ -387,6 +396,12 @@ export interface Database {
   // TA accounts (sign-in codes by chat) and what they did
   ta_accounts: TaAccountTable;
   staff_audit_events: StaffAuditEventTable;
+
+  // Workshops
+  workshops: WorkshopTable;
+  workshop_sessions: WorkshopSessionTable;
+  workshop_registrations: WorkshopRegistrationTable;
+  live_attendance: LiveAttendanceTable;
 
   // Chat
   chat_settings: ChatSettingsTable;

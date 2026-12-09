@@ -34,6 +34,7 @@ import type {
   CreateQuizQuestionRequest,
   Quiz,
   QuizAssignment,
+  WorkshopAdmin,
 } from "@veolms/contracts";
 
 import type { CdnRequest } from "./cdn-server.ts";
@@ -45,6 +46,7 @@ import {
 } from "../flows/setup/flow-app.ts";
 import {
   createCourse,
+  enrollForFree,
   type FlowCourseOptions,
 } from "../flows/setup/flow-courses.ts";
 import { FLOW_ADMIN } from "../flows/setup/flow-fixtures.ts";
@@ -359,6 +361,75 @@ export function startControlServer(
       const { label } = await readJson(request);
       const { client, learner, userId } = await signedUpLearner(flow, label);
       return { ...learner, userId, session: sessionOf(client) };
+    },
+
+    // A course workshop with one live session (our own room, not a meeting
+    // link) that is open for joining now, and a learner who has the course
+    // and registered for the workshop.
+    "POST /live-classes": async (_url, request) => {
+      const { label } = await readJson(request);
+      const author = await staff();
+      const course = await createCourse(flow, {
+        title: "Live class course",
+        pricing: "free",
+      });
+      const minute = 60_000;
+      const created = await author.post<WorkshopAdmin>("/v1/workshops/admin", {
+        title: "Live class",
+        summary: "A class in our own room.",
+        courseId: course.id,
+        sessions: [
+          {
+            startsAt: new Date(Date.now() + 10 * minute).toISOString(),
+            endsAt: new Date(Date.now() + 70 * minute).toISOString(),
+            timeZone: "Asia/Kolkata",
+            delivery: "live",
+            liveSeatCap: 100,
+            joinUrl: null,
+            passcode: null,
+          },
+        ],
+      });
+      if (created.status !== 201 || !created.body.data) {
+        throw new Error(
+          `Creating the workshop answered ${created.status}: ${JSON.stringify(created.body)}`,
+        );
+      }
+      const published = await author.post<WorkshopAdmin>(
+        `/v1/workshops/admin/${created.body.data.id}/publish`,
+      );
+      const workshop = published.body.data;
+      if (published.status !== 200 || !workshop) {
+        throw new Error(`Publishing the workshop answered ${published.status}`);
+      }
+      const { client, learner, userId } = await signedUpLearner(flow, label);
+      const enrolled = await enrollForFree(client, course);
+      const registered = await client.post(
+        `/v1/workshops/${workshop.id}/register`,
+      );
+      if (enrolled.status !== 200 || registered.status !== 201) {
+        throw new Error(
+          `Enrolling answered ${enrolled.status}, registering ${registered.status}`,
+        );
+      }
+      return {
+        workshopId: workshop.id,
+        workshopSlug: workshop.slug,
+        sessionId: workshop.sessions[0]!.id,
+        learner: { ...learner, userId, session: sessionOf(client) },
+      };
+    },
+
+    // The host presses Start class.
+    "POST /live-classes/start": async (_url, request) => {
+      const { workshopId, sessionId } = await readJson(request);
+      const started = await (
+        await staff()
+      ).post(`/v1/workshops/${workshopId}/sessions/${sessionId}/live/start`);
+      if (started.status !== 200) {
+        throw new Error(`Starting the class answered ${started.status}`);
+      }
+      return { ok: true };
     },
 
     "POST /sessions": async (_url, request) => {
