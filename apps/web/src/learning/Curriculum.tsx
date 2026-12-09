@@ -352,6 +352,18 @@ function ClosingSectionLessons({
  * panel being dragged wider is one), and everything it is given is stable
  * across those.
  */
+/**
+ * A closed section is not styled or laid out while it is off screen. Built
+ * in a sheet kept while closed and shown by a tap, the 29 closed headings
+ * of a 30-section course were most of what that tap restyled (1,570 of
+ * the sheet's elements, against 580 without them: 9 Dec 2026). They stand
+ * at a heading's height meanwhile (79px; 103 when the title takes two
+ * lines). Not while something in it has focus: the skipping clips to the
+ * section's edges, and its heading's focus ring is drawn just outside.
+ */
+const CLOSED_SECTION_OFF_SCREEN_CLASSES =
+  "[&:not(:focus-within)]:[content-visibility:auto] [contain-intrinsic-size:auto_79px]";
+
 export const Curriculum = memo(function Curriculum({
   selectedLesson,
   sections = EMPTY_CURRICULUM_SECTIONS,
@@ -417,7 +429,12 @@ export const Curriculum = memo(function Curriculum({
         onExpandedSectionIdsChange(resolveNext(expandedRef.current));
         return;
       }
-      setUncontrolledExpandedSectionIds((current) => [...resolveNext(current)]);
+      // The same list when nothing changes: a copy drew every section again,
+      // as each time the sheet opened at a section already open (9 Dec 2026).
+      setUncontrolledExpandedSectionIds((current) => {
+        const next = resolveNext(current);
+        return next === current ? current : [...next];
+      });
     },
     [onExpandedSectionIdsChange],
   );
@@ -686,6 +703,10 @@ export const Curriculum = memo(function Curriculum({
         );
         const lessonList = lessonListRef.current;
         if (!targetElement || !curriculum || !lessonList) return false;
+        // A list in a sheet kept built while closed is not laid out until
+        // the sheet opens (`display: none`): nothing can be measured or
+        // scrolled yet, so it is looked for again on the next frame.
+        if (curriculum.getClientRects().length === 0) return false;
 
         const targetTop = measureItemTop(targetElement, curriculum);
         // A page just opened had its list put at the lesson before it was
@@ -714,9 +735,14 @@ export const Curriculum = memo(function Curriculum({
             currentRevealSpace -
             curriculum.clientHeight,
         );
-        const nextRevealSpace = Math.ceil(
-          Math.max(0, targetTop - maximumScrollWithoutRevealSpace) + 4,
-        );
+        const shortBy = targetTop - maximumScrollWithoutRevealSpace;
+        // A list with no room added yet whose item can be reached without
+        // it gets none: writing it laid the list out again on top of the
+        // sheet opening (twice the layout of the tap, 9 Dec 2026).
+        const nextRevealSpace =
+          currentRevealSpace === 0 && shortBy <= -4
+            ? 0
+            : Math.ceil(Math.max(0, shortBy) + 4);
 
         if (nextRevealSpace !== currentRevealSpace) {
           lessonList.dataset.revealSpace = String(nextRevealSpace);
@@ -750,8 +776,11 @@ export const Curriculum = memo(function Curriculum({
       // list has first been put at an item, it is kept out of sight
       // meanwhile (the panel's frame stays), so it is first seen at the
       // item, never at its top.
+      const notLaidOut = curriculumRef.current?.getClientRects().length === 0;
       const placing =
-        instant && !listPlacedRef.current ? curriculumRef.current : null;
+        instant && (!listPlacedRef.current || notLaidOut)
+          ? curriculumRef.current
+          : null;
       placing?.setAttribute("data-curriculum-placing", "");
       // Shown again whatever happens: a measure that throws, or frames
       // that stop coming, must not leave the panel an empty frame (a
@@ -779,7 +808,11 @@ export const Curriculum = memo(function Curriculum({
         if (tries < 30) window.requestAnimationFrame(retry);
         else placed();
       };
-      window.requestAnimationFrame(() => window.requestAnimationFrame(retry));
+      // A sheet that is opening is laid out before its first frame: the
+      // list is put at the item before that frame is painted.
+      if (notLaidOut) window.requestAnimationFrame(retry);
+      else
+        window.requestAnimationFrame(() => window.requestAnimationFrame(retry));
     },
     [measureItemTop, scrollItemToTop],
   );
@@ -1521,7 +1554,7 @@ export const Curriculum = memo(function Curriculum({
                   className={
                     hideHero
                       ? "learning-curriculum__section relative after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-bottom after:scale-y-50 after:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] after:content-['']"
-                      : `learning-curriculum__section relative transition-[margin] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${isOpen ? "-mx-[13px] phone-sheet:mx-0" : "mx-0"}`
+                      : `learning-curriculum__section relative transition-[margin] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${isOpen ? "-mx-[13px] phone-sheet:mx-0" : `mx-0 ${CLOSED_SECTION_OFF_SCREEN_CLASSES}`}`
                   }
                   data-fixed-radius={hideHero ? undefined : ""}
                   // The lessons it numbers, and whether every one is done,

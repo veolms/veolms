@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { Kysely } from "kysely";
 import { permissions, type Permission } from "@veolms/contracts";
 import type { Database } from "../schema/index.ts";
@@ -253,6 +255,9 @@ export const ROLE_CAPABILITY_MAPPINGS: Record<
     // limited to learners they teach, and admins are told.
     "chat.moderate",
     "chat.restrict_platform",
+    // Workshops: run their own live sessions.
+    "workshop.read",
+    "workshop.manage",
     // Short links on the site's own domain (Settings > Links).
     "link.manage",
   ],
@@ -770,10 +775,18 @@ export async function seedRolesAndPermissions(
 
     // A permission a migration added keeps the id it was given there, which
     // need not be its place in this list (two branches can each add one).
+    // Its place in the list can also be an id a migration already gave to
+    // another key (a branch adding keys moves the ones after them); the key
+    // then gets a fresh id, as the migrations do. Every lookup is by key.
+    const holder = await database
+      .selectFrom("permissions")
+      .select("permission_key")
+      .where("id", "=", permId)
+      .executeTakeFirst();
     const stored = await database
       .insertInto("permissions")
       .values({
-        id: permId,
+        id: holder && holder.permission_key !== key ? randomUUID() : permId,
         permission_key: key,
         domain,
         description: `Permission to perform ${key}`,

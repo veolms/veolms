@@ -362,3 +362,26 @@ export function useChatRestrictions(roomId: string | null, enabled: boolean) {
     staleTime: 30_000,
   });
 }
+
+/**
+ * Speak to text: shown only to staff when the server has it turned on.
+ * Minutes left change as it is used; the answer to each part updates them.
+ */
+export function useChatSpeechStatus(enabled = true) {
+  return useQuery({
+    queryKey: chatKeys.speech(),
+    queryFn: () => chatService.speechStatus(),
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/** The academy's chat settings (Settings › Speak to text; chat managers). */
+export function useChatPlatformSettings(enabled = true) {
+  return useQuery({
+    queryKey: chatKeys.platformSettings(),
+    queryFn: async () => (await chatService.getPlatformSettings()).settings,
+    enabled,
+  });
+}

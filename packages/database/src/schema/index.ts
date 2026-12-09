@@ -23,6 +23,7 @@ export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
 export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
+export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
@@ -138,6 +139,7 @@ import type {
   NotificationTable,
   NotificationDeliveryTable,
   NotificationPreferenceTable,
+  EmailSuppressionTable,
   PushDeviceTable,
   PushDeliveryTable,
   PushActionTokenTable,
@@ -204,6 +206,12 @@ import type {
   SupportTicketTable,
 } from "./support.schema.ts";
 import type {
+  WorkshopRegistrationTable,
+  LiveAttendanceTable,
+  WorkshopSessionTable,
+  WorkshopTable,
+} from "./workshops.schema.ts";
+import type {
   ChatHiddenMessageTable,
   ChatMemberTable,
   ChatMessageTable,
@@ -215,6 +223,7 @@ import type {
   ChatRestrictionTable,
   ChatRoomTable,
   ChatSettingsTable,
+  ChatSpeechUsageTable,
   ChatStarTable,
   ChatUploadTable,
   ChatUserBlockTable,
@@ -336,6 +345,7 @@ export interface Database {
   notifications: NotificationTable;
   notification_deliveries: NotificationDeliveryTable;
   notification_preferences: NotificationPreferenceTable;
+  email_suppressions: EmailSuppressionTable;
   push_devices: PushDeviceTable;
   push_deliveries: PushDeliveryTable;
   push_action_tokens: PushActionTokenTable;
@@ -396,6 +406,12 @@ export interface Database {
   ta_accounts: TaAccountTable;
   staff_audit_events: StaffAuditEventTable;
 
+  // Workshops
+  workshops: WorkshopTable;
+  workshop_sessions: WorkshopSessionTable;
+  workshop_registrations: WorkshopRegistrationTable;
+  live_attendance: LiveAttendanceTable;
+
   // Chat
   chat_settings: ChatSettingsTable;
   chat_rooms: ChatRoomTable;
@@ -406,6 +422,7 @@ export interface Database {
   chat_receipt_marks: ChatReceiptMarkTable;
   chat_reactions: ChatReactionTable;
   chat_stars: ChatStarTable;
+  chat_speech_usage: ChatSpeechUsageTable;
   chat_hidden_messages: ChatHiddenMessageTable;
   chat_restrictions: ChatRestrictionTable;
   chat_user_blocks: ChatUserBlockTable;

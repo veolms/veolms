@@ -509,7 +509,6 @@ export function LearningWorkspace({
     setLocalLessonProgress,
     setAutoPlayOnLessonChange,
     setAutoplayEnabled,
-    lessonDrawer,
     setLessonDrawer,
     phoneLessonDrawer,
     playerWrapRef,
