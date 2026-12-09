@@ -219,6 +219,7 @@ import type {
   ChatRestrictionTable,
   ChatRoomTable,
   ChatSettingsTable,
+  ChatSpeechUsageTable,
   ChatStarTable,
   ChatUploadTable,
   ChatUserBlockTable,
@@ -413,6 +414,7 @@ export interface Database {
   chat_receipt_marks: ChatReceiptMarkTable;
   chat_reactions: ChatReactionTable;
   chat_stars: ChatStarTable;
+  chat_speech_usage: ChatSpeechUsageTable;
   chat_hidden_messages: ChatHiddenMessageTable;
   chat_restrictions: ChatRestrictionTable;
   chat_user_blocks: ChatUserBlockTable;

@@ -105,6 +105,9 @@ export function createModerationController({
           courseRetentionMonths?: number;
           maxDirectRequestsPerDay?: number;
           maxHelpersPerRoom?: number;
+          speechToTextEnabled?: boolean;
+          speechMinutesPerDay?: number;
+          speechKeyterms?: string[];
         };
       }>,
     ) {
