@@ -126,6 +126,13 @@ export const learningSummaryResponseSchema = z.strictObject({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullable(),
+  /** The last day with anything recorded; null when none ever has. */
+  lastActivityDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable(),
+  /** Every second ever credited, all time. */
+  totalSeconds: z.number().int().nonnegative(),
   /** Every day that qualified under its own rule. */
   totalQualifiedDays: z.number().int().nonnegative(),
   /** Today's preserved goal, or the current goal when today has no row. */

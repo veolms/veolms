@@ -4,11 +4,13 @@ import type {
   LearningHistoryQuery,
   LearningHistoryResponse,
   ProgressSharingResponse,
+  PublicLearningGraphResponse,
   UpdateProgressSharingRequest,
 } from "@veolms/contracts";
 import {
   DEFAULT_DAILY_GOAL_MINUTES,
   LEARNING_HISTORY_MAX_DAYS,
+  PUBLIC_LEARNING_GRAPH_WEEKS,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
@@ -25,6 +27,10 @@ import {
   createLearningProgressService,
   type LearningProgressService,
 } from "./learning-progress.service.ts";
+import {
+  createLearningStreakService,
+  type LearningStreakService,
+} from "./learning-streak.service.ts";
 
 type Viewer = { id: string; roles: readonly string[] };
 
@@ -51,6 +57,16 @@ function parseDay(value: string): number | null {
   if (Number.isNaN(time)) return null;
   // `Date` rolls 2026-02-31 over into March; a real day reads back the same.
   return new Date(time).toISOString().slice(0, 10) === value ? time : null;
+}
+
+/** The Monday that opens the public graph: 52 whole weeks before this one. */
+function publicGraphStart(today: string): string {
+  const time = parseDay(today);
+  if (time === null) return today;
+  const monday = time - ((new Date(time).getUTCDay() + 6) % 7) * DAY_MS;
+  return new Date(monday - (PUBLIC_LEARNING_GRAPH_WEEKS - 1) * 7 * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
 }
 
 type UserCard = Awaited<ReturnType<AuthService["listUserCardsByIds"]>>[number];
@@ -82,6 +98,7 @@ export function createLearningHistoryService({
     services,
     clock,
   }),
+  streakService = createLearningStreakService({ database, clock }),
 }: {
   database: Kysely<Database>;
   services: AppServices;
@@ -89,6 +106,7 @@ export function createLearningHistoryService({
   authService?: AuthService;
   courseService?: CourseService;
   progressService?: Pick<LearningProgressService, "resolveSupportedTimeZone">;
+  streakService?: Pick<LearningStreakService, "getSnapshot">;
 }) {
   async function getHistory(
     viewer: Viewer,
@@ -247,6 +265,57 @@ export function createLearningHistoryService({
     };
   }
 
+  /**
+   * A member's learning for their public profile, for anyone to read.
+   *
+   * The profile's showcase is public, so this does not consult the member's
+   * community-sharing choice: the same year of days and all-time streaks is
+   * answered for every visitor. A member with nothing recorded answers with
+   * no days and zero streaks.
+   */
+  async function getPublicGraph(
+    username: string,
+  ): Promise<PublicLearningGraphResponse> {
+    const user = await authService.findUserCardByUsername(username);
+    if (!user) {
+      throw new AppError(
+        404,
+        "LEARNER_NOT_FOUND",
+        "This learner could not be found.",
+      );
+    }
+    const calendar = await historyRepository.findLearnerCalendar(
+      database,
+      user.id,
+      clock.now(),
+    );
+    const goalMinutes = calendar.dailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES;
+
+    const from = publicGraphStart(calendar.today);
+    const [dayRows, streak] = await Promise.all([
+      historyRepository.listDailyActivity(database, {
+        userId: user.id,
+        from,
+        to: calendar.today,
+        defaultGoalMinutes: goalMinutes,
+      }),
+      streakService.getSnapshot(user.id, { localToday: calendar.today }),
+    ]);
+    return {
+      today: calendar.today,
+      goalMinutes,
+      currentStreakDays: streak.currentStreakDays,
+      bestStreakDays: streak.bestStreakDays,
+      days: dayRows.map((row) => ({
+        date: row.activity_date,
+        seconds: row.seconds,
+        completions: row.completions,
+        goalMinutes: row.goal_minutes ?? goalMinutes,
+        qualified: row.qualified,
+      })),
+    };
+  }
+
   async function updateSharing(
     viewer: Viewer,
     input: UpdateProgressSharingRequest,
@@ -264,7 +333,7 @@ export function createLearningHistoryService({
     return { shared };
   }
 
-  return { getHistory, listCommunity, updateSharing };
+  return { getHistory, listCommunity, getPublicGraph, updateSharing };
 }
 
 export type LearningHistoryService = ReturnType<

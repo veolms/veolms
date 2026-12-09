@@ -53,6 +53,8 @@ await test("a day counts only once it reaches the admin's share of the day's goa
   assert.equal(summary.currentStreakDays, 0);
   assert.equal(summary.bestStreakDays, 0);
   assert.equal(summary.lastQualifiedDate, null);
+  assert.equal(summary.lastActivityDate, "2026-12-01");
+  assert.equal(summary.totalSeconds, 2700);
   assert.equal(summary.totalQualifiedDays, 0);
 
   // Three more minutes take it to 48, the 80% line.
@@ -66,6 +68,8 @@ await test("a day counts only once it reaches the admin's share of the day's goa
   assert.equal(summary.bestStreakStartDate, "2026-12-01");
   assert.equal(summary.bestStreakEndDate, "2026-12-01");
   assert.equal(summary.lastQualifiedDate, "2026-12-01");
+  assert.equal(summary.lastActivityDate, "2026-12-01");
+  assert.equal(summary.totalSeconds, 2880);
   assert.equal(summary.totalQualifiedDays, 1);
 });
 
@@ -84,6 +88,8 @@ await test("a run that ended yesterday still shows today, and breaks after a mis
   assert.equal(summary.todaySeconds, 0);
   assert.equal(summary.currentStreakDays, 1, "the day is not over yet");
   assert.equal(summary.lastQualifiedDate, "2026-12-01");
+  assert.equal(summary.lastActivityDate, "2026-12-01");
+  assert.equal(summary.totalSeconds, 2880);
 
   // Qualifying again makes it two.
   await firstWatch(client, course, 300);
@@ -93,6 +99,8 @@ await test("a run that ended yesterday still shows today, and breaks after a mis
   assert.equal(summary.currentStreakStartDate, "2026-12-01");
   assert.equal(summary.bestStreakDays, 2);
   assert.equal(summary.bestStreakEndDate, "2026-12-02");
+  assert.equal(summary.lastActivityDate, "2026-12-02");
+  assert.equal(summary.totalSeconds, 5760);
 
   // A day with no learning at all breaks the run once it is over.
   clock.set(localInstant("2026-12-04", "08:00"));
@@ -102,6 +110,8 @@ await test("a run that ended yesterday still shows today, and breaks after a mis
   assert.equal(summary.bestStreakDays, 2, "the best run is remembered");
   assert.equal(summary.bestStreakStartDate, "2026-12-01");
   assert.equal(summary.bestStreakEndDate, "2026-12-02");
+  assert.equal(summary.lastActivityDate, "2026-12-02");
+  assert.equal(summary.totalSeconds, 5760);
   assert.equal(summary.totalQualifiedDays, 2);
 });
 
@@ -192,6 +202,8 @@ await test("days recorded before the percentage rule keep the old rule", async (
   assert.equal(summary.bestStreakDays, 2);
   assert.equal(summary.totalQualifiedDays, 2);
   assert.equal(summary.lastQualifiedDate, "2026-12-09");
+  assert.equal(summary.lastActivityDate, "2026-12-09");
+  assert.equal(summary.totalSeconds, 91);
   assert.equal(summary.todayQualified, false);
   assert.equal(summary.todayRequiredSeconds, 2880);
 

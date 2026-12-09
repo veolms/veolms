@@ -25,6 +25,8 @@ export interface LearningSummary {
   bestStreakStartDate: string | null;
   bestStreakEndDate: string | null;
   lastQualifiedDate: string | null;
+  lastActivityDate: string | null;
+  totalSeconds: number;
   totalQualifiedDays: number;
   todayGoalMinutes: number;
   todayRequiredSeconds: number | null;

@@ -879,6 +879,10 @@ export async function getLearningSummaryAggregates(
   todayQualificationRule: string | null;
   todayQualified: boolean;
   todayRequiredSeconds: number | null;
+  /** The last day with something recorded, or null. */
+  lastActivityDate: string | null;
+  /** Every second credited, all time. */
+  totalSeconds: number;
 }> {
   const result = await sql<{
     today: string;
@@ -890,6 +894,8 @@ export async function getLearningSummaryAggregates(
     today_qualification_rule: string | null;
     today_qualified: boolean;
     today_required_seconds: number | null;
+    last_activity_date: string | null;
+    total_seconds: number;
   }>`
     with local_today as (
       -- Same day the accrual credits to, so today's ring shows it.
@@ -968,7 +974,18 @@ export async function getLearningSummaryAggregates(
             ${input.goalMinutesFallback}::int * 60
             * (select percent from day_threshold) / 100.0
           )::int
-      end as today_required_seconds
+      end as today_required_seconds,
+      (
+        select to_char(max(a.activity_date), 'YYYY-MM-DD')
+        from learning_daily_activity a
+        where a.user_id = ${input.userId}::uuid
+          and (a.seconds > 0 or a.completions > 0)
+      ) as last_activity_date,
+      coalesce((
+        select sum(a.seconds)
+        from learning_daily_activity a
+        where a.user_id = ${input.userId}::uuid
+      ), 0)::bigint as total_seconds
     from local_today lt
   `.execute(database);
 
@@ -994,6 +1011,8 @@ export async function getLearningSummaryAggregates(
       row?.today_required_seconds === undefined
         ? null
         : Number(row.today_required_seconds),
+    lastActivityDate: row?.last_activity_date ?? null,
+    totalSeconds: Number(row?.total_seconds ?? 0),
   };
 }
 

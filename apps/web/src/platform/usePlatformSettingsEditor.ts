@@ -25,5 +25,10 @@ export function usePlatformSettingsEditor(
         ),
     });
 
-  return { query, settings: query.data?.settings, save };
+  return {
+    query,
+    settings: query.data?.settings,
+    save,
+    saving: update.isPending,
+  };
 }

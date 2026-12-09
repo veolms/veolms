@@ -116,6 +116,23 @@ function localDayInstant(localDate: string): Date {
   return new Date(`${localDate}T19:00:00+05:30`);
 }
 
+/** A steady fraction in [0, 1) from the given parts, so seeds repeat. */
+function seedFraction(...parts: Array<string | number>): number {
+  let hash = 2166136261;
+  for (const character of parts.join("|")) {
+    hash ^= character.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  // Dates differ only in their last characters, so mix the bits before
+  // taking the fraction; otherwise whole months land on the same side.
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d);
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 0x846ca68b);
+  hash ^= hash >>> 16;
+  return (hash >>> 0) / 0x1_0000_0000;
+}
+
 interface SeedStreakRun {
   /** The run's newest day, counted back from the seed's local today. */
   endOffset: number;
@@ -133,8 +150,9 @@ interface SeedStreakScenario {
 
 /**
  * Current/highest streaks the demo students show. The first four match the
- * reviewed examples: 30/30, 15/45, 7/12, 3/3. The rest cover short, broken,
- * inactive and high-historical runs.
+ * reviewed examples: 30/30, 15/45, 7/12, 3/3. The last one is a clean
+ * 15/15 run for anyone who wants an exact 15-day streak to test with.
+ * The rest cover short, broken, inactive and high-historical runs.
  */
 const streakScenarios: SeedStreakScenario[] = [
   { runs: [{ endOffset: 0, length: 30 }] },
@@ -160,6 +178,7 @@ const streakScenarios: SeedStreakScenario[] = [
   { runs: [{ endOffset: 0, length: 45 }] },
   { runs: [{ endOffset: 10, length: 30 }] },
   { runs: [{ endOffset: 5, length: 10 }], legacy: true },
+  { runs: [{ endOffset: 0, length: 15 }] },
 ];
 
 interface DerivedStreak {
@@ -275,6 +294,8 @@ async function seedLearningStreaks(
     const legacy = scenario.legacy === true;
     const qualifying: string[] = [];
     const qualifiedInstants: Date[] = [];
+    /** Days already written for this learner, so a fill-in cannot repeat one. */
+    const usedDays = new Set<string>();
     let dayOrdinal = 0;
 
     await tx
@@ -284,6 +305,7 @@ async function seedLearningStreaks(
         daily_goal_minutes: goalMinutes,
         time_zone: SEED_TIME_ZONE,
         accrual_floor_date: null,
+        progress_shared: true,
         updated_at: seededNow,
       })
       .onConflict((conflict) =>
@@ -291,6 +313,7 @@ async function seedLearningStreaks(
           daily_goal_minutes: goalMinutes,
           time_zone: SEED_TIME_ZONE,
           accrual_floor_date: null,
+          progress_shared: true,
           updated_at: seededNow,
         }),
       )
@@ -324,6 +347,7 @@ async function seedLearningStreaks(
       });
       if (qualifiedAt) qualifiedInstants.push(qualifiedAt);
       if (input.qualified) qualifying.push(day);
+      usedDays.add(day);
       const courseIndex = courseChoices[dayOrdinal % courseChoices.length] ?? 0;
       courseRows.push({
         user_id: userId,
@@ -359,6 +383,32 @@ async function seedLearningStreaks(
         qualified: false,
         partial: true,
       });
+    }
+
+    // Fill the rest of the year with shorter sessions. They stay under the
+    // day's bar on purpose, so the graph looks lived-in without changing
+    // the current and best runs the scenarios are about. The inactive
+    // learner (no runs at all) stays empty, to show a profile with nothing.
+    for (
+      let offset = 0;
+      offset < (scenario.runs.length > 0 ? 365 : 0);
+      offset++
+    ) {
+      const day = shiftLocalDate(today, -offset);
+      if (usedDays.has(day)) continue;
+      // Roughly half of the remaining days have some learning.
+      if (seedFraction("active", userId, day) > 0.5) continue;
+      const seconds = legacy
+        ? 10 + Math.floor(seedFraction("seconds", userId, day) * 49)
+        : Math.max(
+            30,
+            Math.floor(
+              goalMinutes *
+                60 *
+                (0.08 + seedFraction("share", userId, day) * 0.71),
+            ),
+          );
+      addDay(day, { seconds, completions: 0, qualified: false });
     }
 
     const derived = deriveStreak(qualifying);

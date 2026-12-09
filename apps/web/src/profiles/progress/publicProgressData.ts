@@ -1,4 +1,8 @@
-import type { LearningHistoryDay } from "@veolms/contracts";
+import type {
+  LearningHistoryDay,
+  PublicLearningGraphResponse,
+} from "@veolms/contracts";
+import { PUBLIC_LEARNING_GRAPH_WEEKS } from "@veolms/contracts";
 
 import { addDays, daysBetween, weekStart } from "../../progress/progressDates";
 
@@ -11,32 +15,26 @@ export type PublicProgressMilestone =
 /** The weekly activity bar has seven days. */
 export const PUBLIC_PROGRESS_WEEK_DAYS = 7;
 
-/** The public graph shows twelve months, ending with the current week. */
-const PUBLIC_PROGRESS_GRAPH_WEEKS = 53;
-
 /**
- * The history the public card asks for. The API allows at most 400 days, and
- * a learner can be a day ahead of or behind this device, so the range keeps a
- * day of room at either end.
+ * The part of a day the public showcase draws: its square and the figures
+ * that come from it. The public answer leaves out the courses.
  */
-export function publicProgressHistoryRange(deviceDay: string) {
-  return {
-    from: addDays(deviceDay, -398),
-    to: addDays(deviceDay, 1),
-  };
-}
+export type PublicProgressDay = Pick<
+  LearningHistoryDay,
+  "date" | "seconds" | "completions" | "goalMinutes" | "qualified"
+>;
 
 /** The first day of the graph: the Monday 52 weeks before this week. */
 export function publicProgressGraphStart(today: string) {
-  return addDays(weekStart(today), -(PUBLIC_PROGRESS_GRAPH_WEEKS - 1) * 7);
+  return addDays(weekStart(today), -(PUBLIC_LEARNING_GRAPH_WEEKS - 1) * 7);
 }
 
 export interface PublicProgressMetrics {
-  dayByDate: ReadonlyMap<string, LearningHistoryDay>;
+  dayByDate: ReadonlyMap<string, PublicProgressDay>;
   /** The run ending today, or yesterday while today is still in progress. */
   currentStreak: number;
   longestStreak: number;
-  bestDay: LearningHistoryDay | null;
+  bestDay: PublicProgressDay | null;
   totalSeconds: number;
   qualifiedDays: number;
   weekDates: readonly string[];
@@ -56,11 +54,11 @@ export function publicProgressMetrics({
   today,
   graphStart,
 }: {
-  days: readonly LearningHistoryDay[];
+  days: readonly PublicProgressDay[];
   today: string;
   graphStart: string;
 }): PublicProgressMetrics {
-  const dayByDate = new Map<string, LearningHistoryDay>();
+  const dayByDate = new Map<string, PublicProgressDay>();
   for (const day of days) {
     if (day.date >= graphStart && day.date <= today) {
       dayByDate.set(day.date, day);
@@ -78,7 +76,7 @@ export function publicProgressMetrics({
   let run = 0;
   let totalSeconds = 0;
   let qualifiedDays = 0;
-  let bestDay: LearningHistoryDay | null = null;
+  let bestDay: PublicProgressDay | null = null;
   for (const date of daysBetween(graphStart, today)) {
     const day = dayByDate.get(date);
     if (!day) {
@@ -129,7 +127,7 @@ export type PublicActivityLevel =
 
 /** How a day's time sits against the goal it was judged by. */
 export function publicActivityLevel(
-  day: LearningHistoryDay | undefined,
+  day: PublicProgressDay | undefined,
   fallbackGoalMinutes: number,
 ): PublicActivityLevel {
   if (!day || day.seconds <= 0) return "none";
@@ -155,4 +153,41 @@ export function publicProgressWeeks(graphStart: string, today: string) {
     weeks.push(week);
   }
   return weeks;
+}
+
+/** Everything the public showcase draws, filled from the member's answer. */
+export interface PublicProgressShowcase extends PublicProgressMetrics {
+  today: string;
+  goalMinutes: number;
+}
+
+/**
+ * The public answer, as the showcase reads it.
+ *
+ * The streaks are the member's all-time ones, kept by the API beyond the
+ * twelve months the graph shows; the rest of the figures come from the days
+ * themselves. The graph is aligned so today's week is the last column.
+ */
+export function publicProgressShowcase(
+  graph: PublicLearningGraphResponse,
+): PublicProgressShowcase {
+  const graphStart = publicProgressGraphStart(graph.today);
+  const metrics = publicProgressMetrics({
+    days: graph.days,
+    today: graph.today,
+    graphStart,
+  });
+  const currentStreak = graph.currentStreakDays;
+  const nextMilestone =
+    PUBLIC_PROGRESS_MILESTONES.find((milestone) => milestone > currentStreak) ??
+    null;
+  return {
+    ...metrics,
+    today: graph.today,
+    goalMinutes: graph.goalMinutes,
+    currentStreak,
+    longestStreak: graph.bestStreakDays,
+    nextMilestone,
+    daysToNextMilestone: nextMilestone ? nextMilestone - currentStreak : 0,
+  };
 }

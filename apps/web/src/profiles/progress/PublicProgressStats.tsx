@@ -6,14 +6,14 @@ import type { CSSProperties, ReactNode } from "react";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { GoalRing } from "../../progress/GoalRing";
 import { formatDuration, formatGoal } from "../../progress/progressFormat";
-import type { PublicProgressShowcase } from "./publicProgressDemo";
+import type { PublicProgressShowcase } from "./publicProgressData";
 import { SpotlightLayers } from "./SpotlightLayers";
 import { StreakCard } from "./StreakCard";
 import { useCardSpotlight } from "./useCardSpotlight";
 
 const bestDayFormat = new Intl.DateTimeFormat("en", {
-  month: "short",
   day: "numeric",
+  month: "short",
   year: "numeric",
   timeZone: "UTC",
 });
@@ -87,7 +87,7 @@ function MetricCard({
       {...pointerHandlers}
       aria-label={ariaLabel}
       style={style}
-      className="metric-card spotlight-card relative isolate flex min-w-0 flex-col overflow-hidden p-4 sm:p-5"
+      className="metric-card spotlight-card relative isolate flex min-w-0 flex-col overflow-hidden p-4"
     >
       <SpotlightLayers spotlightRef={spotlightRef} borderRef={borderRef} />
       <div className="relative z-10 flex items-center gap-3">
@@ -166,10 +166,13 @@ export function PublicProgressStats({
 
       <StreakCard
         currentStreak={data.currentStreak}
-        weekGoals={data.weekGoals}
+        weekStars={data.weekDates.map((date) => ({
+          date,
+          qualified: data.dayByDate.get(date)?.qualified ?? false,
+        }))}
       />
 
-      <div className="grid min-w-0 gap-3 sm:grid-cols-3 md:col-span-2 lg:col-span-1 lg:col-start-2 lg:row-start-2">
+      <div className="grid min-w-0 gap-2 sm:grid-cols-3 md:col-span-2 lg:col-span-1 lg:col-start-2 lg:row-start-2">
         <MetricCard
           label="Longest Streak"
           icon={<Trophy size={24} weight="fill" />}
@@ -178,7 +181,7 @@ export function PublicProgressStats({
           detail={data.longestStreak > 0 ? "Personal Best" : "No best yet"}
         />
         <MetricCard
-          label="Total Study Day"
+          label="Best Study Hour"
           icon={<Star size={24} weight="fill" />}
           tone="green"
           value={data.bestDay ? formatDuration(data.bestDay.seconds) : "—"}

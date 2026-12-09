@@ -3,6 +3,7 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  ReferenceDot,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -26,6 +27,10 @@ export function TrendChart({
   height = 260,
   emptyMessage,
   valueFormatter,
+  yTickFormatter,
+  highlightMax = false,
+  showAllXTicks = false,
+  showPoints = false,
   tone = "accent",
   name,
 }: {
@@ -33,6 +38,14 @@ export function TrendChart({
   height?: number;
   emptyMessage?: string;
   valueFormatter?: (value: number) => string;
+  /** Axis labels; defaults to a compact number. */
+  yTickFormatter?: (value: number) => string;
+  /** Mark the tallest point with a dot. */
+  highlightMax?: boolean;
+  /** Show every label on the time axis, even on a narrow chart. */
+  showAllXTicks?: boolean;
+  /** Draw a dot on every point, not only the tallest. */
+  showPoints?: boolean;
   tone?: KpiTone;
   /** Series name shown in the tooltip. */
   name?: string;
@@ -40,6 +53,13 @@ export function TrendChart({
   const fillId = useId();
   if (data.length === 0) return <ChartEmptyState message={emptyMessage} />;
   const color = KPI_TONE_COLORS[tone];
+  const tallest = highlightMax
+    ? data.reduce<ChartDatum | null>(
+        (best, point) =>
+          best === null || point.value > best.value ? point : best,
+        null,
+      )
+    : null;
 
   return (
     <ResponsiveContainer width="100%" height={height}>
@@ -60,14 +80,15 @@ export function TrendChart({
           tick={AXIS_TICK_STYLE}
           tickLine={false}
           axisLine={false}
-          minTickGap={24}
+          minTickGap={showAllXTicks ? 0 : 24}
+          interval={showAllXTicks ? 0 : "preserveEnd"}
         />
         <YAxis
           tick={AXIS_TICK_STYLE}
           tickLine={false}
           axisLine={false}
           width={44}
-          tickFormatter={formatCompactNumber}
+          tickFormatter={yTickFormatter ?? formatCompactNumber}
         />
         <Tooltip content={<ThemedTooltip valueFormatter={valueFormatter} />} />
         <Area
@@ -77,7 +98,27 @@ export function TrendChart({
           stroke={color}
           strokeWidth={2}
           fill={`url(#${fillId})`}
+          dot={
+            showPoints
+              ? {
+                  r: 2.5,
+                  fill: color,
+                  stroke: "var(--card-surface, var(--surface))",
+                  strokeWidth: 1.5,
+                }
+              : false
+          }
         />
+        {tallest && tallest.value > 0 ? (
+          <ReferenceDot
+            x={tallest.label}
+            y={tallest.value}
+            r={4}
+            fill={color}
+            stroke="var(--card-surface, var(--surface))"
+            strokeWidth={2}
+          />
+        ) : null}
       </AreaChart>
     </ResponsiveContainer>
   );

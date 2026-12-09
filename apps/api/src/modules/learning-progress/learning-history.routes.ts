@@ -3,6 +3,8 @@ import {
   learningHistoryQuerySchema,
   learningHistoryResponseSchema,
   progressSharingResponseSchema,
+  publicLearningGraphResponseSchema,
+  publicProfileUsernameParamsSchema,
   updateProgressSharingRequestSchema,
 } from "@veolms/contracts";
 
@@ -55,6 +57,37 @@ const learningHistoryRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.getHistory,
+  );
+
+  app.get(
+    "/learning/public/:username",
+    {
+      // Unauthenticated and keyed by a guessable username: cap per-IP so a
+      // year of someone's learning cannot be read in bulk.
+      config: {
+        rateLimit: {
+          max: 60,
+          timeWindow: "1 minute",
+        },
+      },
+      schema: {
+        operationId: "getPublicLearningGraph",
+        tags: ["Learning Progress"],
+        summary: "Get a member's learning, for their public profile",
+        description:
+          "Returns a year of the member's learning days and their all-time streaks for their public profile. " +
+          "The showcase is public, so it does not depend on the member's community progress-sharing choice.",
+        params: publicProfileUsernameParamsSchema,
+        response: {
+          200: jsonResponse(
+            "The member's learning days and streaks.",
+            publicLearningGraphResponseSchema,
+          ),
+          404: errorResponse("Learner not found"),
+        },
+      },
+    },
+    controller.getPublicGraph,
   );
 
   app.get(

@@ -23,10 +23,10 @@ import {
 } from "../routing/routeDescriptors";
 import { useDocumentTitle } from "../routing/useDocumentTitle";
 import { usePublicProfile } from "../services/auth";
+import { usePublicLearningGraph } from "../services/learning-goals";
 import { resolvePublicProfileView } from "./publicProfileView";
 import "../styles/features/profile.css";
 import PublicProgressCard from "./PublicProgressCard";
-import { createPublicProgressDemo } from "./progress/publicProgressDemo";
 import { PublicStreakBadge } from "./progress/PublicStreakBadge";
 
 // The app's own not-found screen, the one an address no page answers to
@@ -141,15 +141,15 @@ export function PublicProfilePage({
     profileId: profile?.id,
     onNavigatePage: navigateTo,
   });
+  const learningGraph = usePublicLearningGraph(profile?.username, {
+    enabled: Boolean(profile),
+  });
   const view = resolvePublicProfileView({
     isLoading,
     isError,
     errorStatus: error?.status,
     hasProfile: Boolean(profile),
   });
-  // The showcase is still the demo's; the badge and the figures below it
-  // read the same one so they never disagree.
-  const [progressDemo] = useState(createPublicProgressDemo);
   // Any one-word address can be a username, so the route is titled as a
   // profile until the profile turns out not to exist. Both titles are set
   // here, so going on to a member who does exist titles the tab again.
@@ -226,7 +226,11 @@ export function PublicProfilePage({
             bio={profile.bio}
             badge={profile.teamTitle}
             streakBadge={
-              <PublicStreakBadge currentStreak={progressDemo.currentStreak} />
+              learningGraph.data && learningGraph.data.currentStreakDays ? (
+                <PublicStreakBadge
+                  currentStreak={learningGraph.data.currentStreakDays}
+                />
+              ) : undefined
             }
             links={<PublicProfileLinks profile={profile} />}
             verifiedIcon={
@@ -279,7 +283,9 @@ export function PublicProfilePage({
               ) : undefined
             }
           />
-          <PublicProgressCard data={progressDemo} />
+          {learningGraph.data ? (
+            <PublicProgressCard graph={learningGraph.data} />
+          ) : null}
         </>
       )}
     </main>

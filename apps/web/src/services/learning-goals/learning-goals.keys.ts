@@ -8,4 +8,7 @@ export const learningGoalKeys = {
   history: (username: string | null, from: string, to: string) =>
     [...learningGoalKeys.histories(), username ?? "", from, to] as const,
   community: () => [...learningGoalKeys.all, "community"] as const,
+  /** One member's shared learning, as their public profile shows it. */
+  publicGraph: (username: string) =>
+    [...learningGoalKeys.all, "public-graph", username] as const,
 };

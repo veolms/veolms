@@ -1135,6 +1135,8 @@ export function createLearningProgressService({
       bestStreakStartDate: streak.bestStreakStartDate,
       bestStreakEndDate: streak.bestStreakEndDate,
       lastQualifiedDate: streak.lastQualifiedDate,
+      lastActivityDate: aggregates.lastActivityDate,
+      totalSeconds: aggregates.totalSeconds,
       totalQualifiedDays: streak.totalQualifiedDays,
       todayGoalMinutes,
       todayRequiredSeconds: aggregates.todayRequiredSeconds,

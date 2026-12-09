@@ -1,23 +1,32 @@
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 
 import { ElevatedCard } from "../../components/ElevatedCard";
+import { formatWeekday } from "../../progress/progressDates";
 import { SpotlightLayers } from "./SpotlightLayers";
 import { StreakFlame } from "./StreakFlame";
 import { StreakFlameOverlay } from "./StreakFlameOverlay";
 import { useCardSpotlight } from "./useCardSpotlight";
 
+/** A day of the week on show, with whether its goal was reached. */
+interface WeekStar {
+  date: string;
+  qualified: boolean;
+}
+
 /**
  * The current-run card: the streak figure, the week's stars and the flame
- * behind them. The card owns the pointer light, so the flame, the spotlight
- * and the rim all answer the same hover.
+ * behind them. Each star stands under its weekday, so the days a learner
+ * reached the goal are the days they light. The card owns the pointer light,
+ * so the flame, the spotlight and the rim all answer the same hover.
  */
 export function StreakCard({
   currentStreak,
-  weekGoals,
+  weekStars,
 }: {
   currentStreak: number;
-  weekGoals: number;
+  weekStars: readonly WeekStar[];
 }) {
+  const weekGoals = weekStars.filter((day) => day.qualified).length;
   const { spotlightRef, borderRef, ...pointerHandlers } = useCardSpotlight();
 
   return (
@@ -41,20 +50,26 @@ export function StreakCard({
         <div
           role="img"
           aria-label={`${weekGoals} of 7 goals completed this week`}
-          className="mt-4 flex items-center gap-1.5"
+          className="mt-4 flex items-start gap-1.5"
         >
-          {Array.from({ length: 7 }, (_, index) => {
-            const filled = index < weekGoals;
-            return (
+          {weekStars.map((day) => (
+            <span
+              key={day.date}
+              className="flex min-w-0 flex-col items-center gap-1"
+            >
               <Star
-                key={index}
                 size={24}
-                weight={filled ? "fill" : "regular"}
+                weight={day.qualified ? "fill" : "regular"}
                 aria-hidden="true"
-                className={filled ? "text-amber-400" : "text-(--text)/20"}
+                className={
+                  day.qualified ? "text-amber-400" : "text-(--text)/20"
+                }
               />
-            );
-          })}
+              <span className="text-[0.6rem] leading-3 font-medium text-(--muted)">
+                {formatWeekday(day.date)}
+              </span>
+            </span>
+          ))}
         </div>
       </div>
     </ElevatedCard>

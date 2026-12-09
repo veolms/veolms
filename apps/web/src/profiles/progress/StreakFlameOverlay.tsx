@@ -25,10 +25,10 @@ export function StreakFlameOverlay() {
   return (
     <svg
       viewBox="0 0 800 400"
-      preserveAspectRatio="xMaxYMid slice"
+      preserveAspectRatio="xMaxYMid meet"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="streak-flame-overlay absolute inset-y-0 right-0 h-full w-[76%] origin-right max-sm:scale-[0.5] sm:w-[66%] md:hidden lg:block lg:w-[62%]"
+      className="streak-flame-overlay absolute inset-0 h-full w-full"
       aria-hidden="true"
     >
       <defs>
