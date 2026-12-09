@@ -13,7 +13,7 @@ import { whenNear } from "../../lib/whenNear";
 import { detectLanguage, languageLabel } from "./detectLanguage";
 import { hasQuietParts, quietCodeLines } from "./quietCodeParts";
 import { LAB_CODE_THEME } from "./labCodePalette";
-import { terminalSession } from "./terminalSession";
+import { maySessionBe, terminalSession } from "./terminalSession";
 import {
   cachedTokens,
   highlightCode,
@@ -97,10 +97,13 @@ export function HighlightedCodeBlock({
   const label = languageLabel(
     language || (detected && resolvedLanguage ? detected : "text"),
   );
-  // Lesson notes: a plain block of prompts and output is a terminal session.
+  // Lesson notes: a plain or shell block of prompts and output is a
+  // terminal session.
   const session = useMemo(
     () =>
-      (quiet || labColours) && !resolvedLanguage ? terminalSession(code) : null,
+      (quiet || labColours) && maySessionBe(resolvedLanguage)
+        ? terminalSession(code)
+        : null,
     [quiet, labColours, resolvedLanguage, code],
   );
 
@@ -113,7 +116,8 @@ export function HighlightedCodeBlock({
           .join("\n")
       : null;
     const source = shell ?? code;
-    const grammar = shell === null ? resolvedLanguage : "bash";
+    const grammar =
+      shell === null ? resolvedLanguage : (resolvedLanguage ?? "bash");
     if (!grammar) {
       setColoured(null);
       return undefined;

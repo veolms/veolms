@@ -2,7 +2,11 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { PluginKey, type StateField, type Transaction } from "@tiptap/pm/state";
 import { AttrStep, type Mapping } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { terminalSession } from "../../../components/code/terminalSession";
+import {
+  maySessionBe,
+  terminalSession,
+  type TerminalLine,
+} from "../../../components/code/terminalSession";
 import {
   resolveShikiLanguage,
   type ShikiLanguage,
@@ -33,6 +37,18 @@ export function codeBlockGrammar(node: PmNode): ShikiLanguage | undefined {
   );
   if (language) return language;
   return terminalSession(node.textContent) ? "bash" : undefined;
+}
+
+/**
+ * A plain or shell block's terminal session, as the reader finds it: its
+ * prompts grey, its commands coloured, its output plain. Null otherwise.
+ */
+export function codeBlockSession(node: PmNode): TerminalLine[] | null {
+  const attr = node.attrs.language as unknown;
+  const language = resolveShikiLanguage(
+    typeof attr === "string" ? attr : undefined,
+  );
+  return maySessionBe(language) ? terminalSession(node.textContent) : null;
 }
 
 /** What a block was last coloured from, kept to colour only what changed. */
