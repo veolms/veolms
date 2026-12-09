@@ -100,7 +100,7 @@ const learningHistoryRoutes: RoutePlugin = async (app, options) => {
         summary: "List the members who share their progress",
         response: {
           200: jsonResponse(
-            "Members who share their progress, with their last seven days.",
+            "Members who share their progress, with their current week so far.",
             learningCommunityResponseSchema,
           ),
           401: errorResponse("Authentication required"),

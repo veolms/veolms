@@ -233,7 +233,7 @@ export function createLearningHistoryService({
     };
   }
 
-  /** The members who share their progress, with their last seven days. */
+  /** The members who share their progress, with their current week so far. */
   async function listCommunity(
     viewer: Viewer,
   ): Promise<LearningCommunityResponse> {

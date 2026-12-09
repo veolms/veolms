@@ -171,8 +171,8 @@ export async function setProgressShared(
 }
 
 /**
- * The members who share their progress, each with their last seven days
- * (in their own calendar), the one who learned most first.
+ * The members who share their progress, each with their current week so far
+ * (Monday to Sunday, in their own calendar), the one who learned most first.
  */
 export async function listSharingLearners(
   database: DatabaseExecutor,
@@ -204,9 +204,15 @@ export async function listSharingLearners(
         coalesce(s.accrual_floor_date, '-infinity'::date)
       ) as today
     ) day
+    cross join lateral (
+      -- Monday of the learner's current week, so the list reads the same
+      -- week the Progress page draws.
+      select day.today - (extract(isodow from day.today)::int - 1)
+        as week_start
+    ) week
     left join learning_daily_activity a
       on a.user_id = s.user_id
-      and a.activity_date >= day.today - 6
+      and a.activity_date >= week.week_start
       and a.activity_date <= day.today
     where s.progress_shared
     group by s.user_id, s.daily_goal_minutes

@@ -143,16 +143,16 @@ export type LearningHistoryResponse = z.infer<
   typeof learningHistoryResponseSchema
 >;
 
-/** One member who shares their progress, with their last seven days. */
+/** One member who shares their progress, with their current week so far. */
 export const learningCommunityLearnerSchema = z.strictObject({
   learner: learningHistoryLearnerSchema,
   /** The viewer themself: they are listed with the others when they share. */
   isYou: z.boolean(),
   goalMinutes: z.number().int().positive(),
   todaySeconds: z.number().int().nonnegative(),
-  /** The last seven days, today included. */
+  /** This calendar week (Monday to Sunday so far), today included. */
   weekSeconds: z.number().int().nonnegative(),
-  /** How many of those seven days met the goal of the day. */
+  /** How many of this week's days so far met the goal of the day. */
   weekGoalsMet: z.number().int().min(0).max(7),
 });
 export type LearningCommunityLearner = z.infer<
@@ -160,7 +160,7 @@ export type LearningCommunityLearner = z.infer<
 >;
 
 export const learningCommunityResponseSchema = z.strictObject({
-  /** Most time in the last seven days first. */
+  /** Most time this week first. */
   learners: z.array(learningCommunityLearnerSchema),
 });
 export type LearningCommunityResponse = z.infer<
@@ -198,7 +198,8 @@ z.globalRegistry.add(publicLearningGraphResponseSchema, {
 });
 z.globalRegistry.add(learningCommunityResponseSchema, {
   id: "LearningCommunityResponse",
-  description: "Members who share their progress, with their last seven days.",
+  description:
+    "Members who share their progress, with their current week so far.",
 });
 z.globalRegistry.add(progressSharingResponseSchema, {
   id: "ProgressSharingResponse",
