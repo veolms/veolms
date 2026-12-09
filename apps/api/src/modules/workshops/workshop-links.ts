@@ -8,11 +8,16 @@ export function lessonPathOf(
     : null;
 }
 
-/** Who a workshop is for: a course's learners, buyers, or every learner. */
+/**
+ * Who a workshop is for: a course's learners, buyers, or every learner. A
+ * meeting is for the people invited to it.
+ */
 export function audienceOf(row: {
   course_id: string | null;
   price_minor: number | null;
-}): "everyone" | "course" | "paid" {
+  kind?: "workshop" | "meeting";
+}): "everyone" | "course" | "paid" | "invited" {
+  if (row.kind === "meeting") return "invited";
   if (row.course_id) return "course";
   if (row.price_minor !== null && row.price_minor > 0) return "paid";
   return "everyone";

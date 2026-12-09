@@ -2,6 +2,8 @@ import type { Generated, JSONColumnType } from "kysely";
 
 export type WorkshopStatus = "draft" | "published" | "cancelled";
 export type WorkshopRegistrationSource = "free" | "order" | "admin" | "course";
+export type WorkshopKind = "workshop" | "meeting";
+export type MeetingLinkAccess = "invited" | "anyone";
 export type WorkshopSessionDelivery = "external" | "live";
 export type LiveSessionState = "idle" | "live" | "ended";
 export type LiveSeat = "live" | "viewer";
@@ -36,6 +38,10 @@ export interface WorkshopTable {
   /** Null: unlimited. */
   capacity: number | null;
   resources: JSONColumnType<WorkshopResourceJson[]>;
+  /** workshop: listed, has an audience. meeting: invited people only, never listed. */
+  kind: Generated<WorkshopKind>;
+  /** A meeting: only the invited may join, or anyone signed in with the link. */
+  link_access: Generated<MeetingLinkAccess>;
   cancel_reason: string | null;
   created_by: string;
   published_at: Date | null;

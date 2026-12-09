@@ -1,0 +1,86 @@
+import { z } from "zod";
+
+import {
+  meetingLinkAccessSchema,
+  workshopAdminSchema,
+  workshopTimeZoneSchema,
+} from "./workshop.ts";
+
+/**
+ * Meetings: a live room the team opens in a few seconds, for the people
+ * they invite (or anyone signed in with the link). Stored as a workshop of
+ * kind "meeting" with one live session; never listed for learners.
+ */
+
+export const MEETING_MAX_INVITEES = 200;
+
+export const createMeetingRequestSchema = z.strictObject({
+  /** Empty: "Meeting with <host>". */
+  title: z.string().trim().max(160).optional(),
+  /** Absent: starts now. */
+  startsAt: z.iso.datetime().optional(),
+  durationMinutes: z.number().int().min(15).max(480).default(60),
+  timeZone: workshopTimeZoneSchema,
+  linkAccess: meetingLinkAccessSchema.default("invited"),
+  inviteeUserIds: z.array(z.uuid()).max(MEETING_MAX_INVITEES).default([]),
+});
+export type CreateMeetingRequest = z.input<typeof createMeetingRequestSchema>;
+
+export const updateMeetingRequestSchema = z.strictObject({
+  title: z.string().trim().min(1).max(160).optional(),
+  startsAt: z.iso.datetime().optional(),
+  durationMinutes: z.number().int().min(15).max(480).optional(),
+  linkAccess: meetingLinkAccessSchema.optional(),
+});
+export type UpdateMeetingRequest = z.infer<typeof updateMeetingRequestSchema>;
+
+export const inviteMeetingRequestSchema = z.strictObject({
+  userIds: z.array(z.uuid()).min(1).max(MEETING_MAX_INVITEES),
+});
+export type InviteMeetingRequest = z.infer<typeof inviteMeetingRequestSchema>;
+
+/** A meeting with what the share panel needs. */
+export const meetingSchema = z.strictObject({
+  workshop: workshopAdminSchema,
+  sessionId: z.uuid(),
+  /** The class page, relative to the site. */
+  joinPath: z.string(),
+  invitees: z.array(
+    z.strictObject({
+      userId: z.uuid(),
+      name: z.string(),
+      avatarUrl: z.string().nullable(),
+    }),
+  ),
+});
+export type Meeting = z.infer<typeof meetingSchema>;
+
+export const meetingPeopleQuerySchema = z.strictObject({
+  search: z.string().trim().min(1).max(120),
+});
+
+/** People the team can invite: anyone with an account. */
+export const meetingPersonSchema = z.strictObject({
+  userId: z.uuid(),
+  name: z.string(),
+  email: z.string().nullable(),
+  avatarUrl: z.string().nullable(),
+});
+export type MeetingPerson = z.infer<typeof meetingPersonSchema>;
+export const meetingPeopleResponseSchema = z.strictObject({
+  items: z.array(meetingPersonSchema),
+});
+export type MeetingPeopleResponse = z.infer<typeof meetingPeopleResponseSchema>;
+
+/**
+ * "Add classes and meetings to my calendar": null = not asked yet. Yes:
+ * every class or meeting they are in arrives as a calendar invitation by
+ * email, which Google, Outlook and Apple calendars add on their own.
+ */
+export const calendarConsentSchema = z.strictObject({
+  autoAdd: z.boolean().nullable(),
+});
+export type CalendarConsent = z.infer<typeof calendarConsentSchema>;
+export const setCalendarConsentRequestSchema = z.strictObject({
+  autoAdd: z.boolean(),
+});

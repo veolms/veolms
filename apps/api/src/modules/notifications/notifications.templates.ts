@@ -224,20 +224,34 @@ function workshopRegisteredEmail(
             : {}),
         })
       : null;
-  const subject = `You're registered: ${title}`;
-  const lines = [
-    `You're registered for ${title}.`,
-    when
-      ? sessionCount > 1
-        ? `First session: ${when} (${sessionCount} sessions in all).`
-        : `When: ${when}.`
-      : null,
-    "The Join button appears on the workshop page 15 minutes before the start. We'll remind you a day before and an hour before.",
-  ].filter((line): line is string => Boolean(line));
+  const meeting = Boolean(optionalString(data, "meeting"));
+  const inviter = optionalString(data, "inviterName") ?? "The team";
+  const startsNow = Boolean(optionalString(data, "startsNow"));
+  const subject = meeting
+    ? startsNow
+      ? `Join now: ${title}`
+      : `Meeting invite: ${title}`
+    : `You're registered: ${title}`;
+  const lines = meeting
+    ? [
+        `${inviter} invited you to ${title}.`,
+        startsNow ? "It is starting now." : when ? `When: ${when}.` : null,
+        "Open the link to join from your browser or the app.",
+      ].filter((line): line is string => Boolean(line))
+    : [
+        `You're registered for ${title}.`,
+        when
+          ? sessionCount > 1
+            ? `First session: ${when} (${sessionCount} sessions in all).`
+            : `When: ${when}.`
+          : null,
+        "The Join button appears on the workshop page 15 minutes before the start. We'll remind you a day before and an hour before.",
+      ].filter((line): line is string => Boolean(line));
+  const openLabel = meeting ? "Join the meeting" : "Open the workshop";
   const settingsUrl = settingsPageUrl();
   const text = [
     ...lines,
-    pageUrl ? `\nOpen the workshop: ${pageUrl}` : null,
+    pageUrl ? `\n${openLabel}: ${pageUrl}` : null,
     calendarUrl ? `Add to Google Calendar: ${calendarUrl}` : null,
     `\nManage which emails you receive: ${settingsUrl}`,
   ]
@@ -247,7 +261,7 @@ function workshopRegisteredEmail(
     .map((line) => `<p>${escapeHtml(line)}</p>`)
     .join("")}${
     pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">Open the workshop</a></p>`
+      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">${escapeHtml(openLabel)}</a></p>`
       : ""
   }${
     calendarUrl
@@ -583,6 +597,19 @@ export function renderNotificationTemplate(
     case "workshop.registered": {
       const workshopTitle = stringValue(data, "workshopTitle");
       const when = workshopWhenLabel(data);
+      if (optionalString(data, "meeting")) {
+        const inviter = optionalString(data, "inviterName") ?? "The team";
+        inApp = optionalString(data, "startsNow")
+          ? {
+              title: `${inviter} invited you to a meeting`,
+              body: `${workshopTitle} is starting now. Tap to join.`,
+            }
+          : {
+              title: `${inviter} invited you to a meeting`,
+              body: when ? `${workshopTitle} · ${when}` : workshopTitle,
+            };
+        break;
+      }
       inApp = {
         title: "You're registered",
         body: when

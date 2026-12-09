@@ -31,7 +31,16 @@ import {
   workshopSlugParamsSchema,
   workshopUnregisterResponseSchema,
   workshopViewerSchema,
+  calendarConsentSchema,
+  createMeetingRequestSchema,
+  inviteMeetingRequestSchema,
+  meetingPeopleQuerySchema,
+  meetingPeopleResponseSchema,
+  meetingSchema,
+  setCalendarConsentRequestSchema,
+  updateMeetingRequestSchema,
 } from "@veolms/contracts";
+import { z } from "zod";
 
 import { errorResponse } from "../../lib/errors.ts";
 import { perAccount } from "../../lib/rate-limits.ts";
@@ -47,6 +56,8 @@ import { createStudentCreationService } from "../students/student-creation.servi
 import { createWorkshopsController } from "./workshops.controller.ts";
 import { createWorkshopsService } from "./workshops.service.ts";
 import { createWorkshopCourseLessons } from "./workshop-course-lessons.ts";
+import { createMeetingsService } from "./meetings.service.ts";
+import { createMeetingsController } from "./meetings.controller.ts";
 
 /**
  * Workshops: the admin side (/workshops/admin) and the learner side (list,
@@ -734,6 +745,152 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.recordingPlaybackToken,
+  );
+
+  // --- Meetings: the team opens a live room for the people they invite ---
+
+  const meetings = createMeetingsService({
+    database: options.database,
+    getAdmin: (workshopId) => service.getAdmin(workshopId),
+  });
+  const meetingsController = createMeetingsController(meetings);
+  const meetingTags = ["Meetings"];
+  const meetingParams = z.strictObject({ meetingId: z.uuid() });
+
+  app.post(
+    "/meetings",
+    {
+      preHandler: manages,
+      config: { rateLimit: perAccount(30, "1 minute") },
+      schema: {
+        operationId: "createMeeting",
+        tags: meetingTags,
+        summary: "Start or schedule a meeting and invite people",
+        body: createMeetingRequestSchema,
+        response: {
+          201: jsonResponse("The meeting, with its link.", meetingSchema),
+          ...common,
+        },
+      },
+    },
+    meetingsController.create,
+  );
+
+  app.get(
+    "/meetings/people",
+    {
+      preHandler: manages,
+      config: { rateLimit: perAccount(120, "1 minute") },
+      schema: {
+        operationId: "searchMeetingPeople",
+        tags: meetingTags,
+        summary: "People to invite, by name, username or email",
+        querystring: meetingPeopleQuerySchema,
+        response: {
+          200: jsonResponse("Up to 20 matches.", meetingPeopleResponseSchema),
+          ...common,
+        },
+      },
+    },
+    meetingsController.people,
+  );
+
+  app.get(
+    "/meetings/:meetingId",
+    {
+      preHandler: reads,
+      schema: {
+        operationId: "getMeeting",
+        tags: meetingTags,
+        summary: "A meeting with its link and invitees",
+        params: meetingParams,
+        response: {
+          200: jsonResponse("The meeting.", meetingSchema),
+          ...common,
+          404: errorResponse("Meeting not found"),
+        },
+      },
+    },
+    meetingsController.getOne,
+  );
+
+  app.patch(
+    "/meetings/:meetingId",
+    {
+      preHandler: manages,
+      schema: {
+        operationId: "updateMeeting",
+        tags: meetingTags,
+        summary: "Rename, move or open/close a meeting's link",
+        params: meetingParams,
+        body: updateMeetingRequestSchema,
+        response: {
+          200: jsonResponse("The meeting.", meetingSchema),
+          ...common,
+          404: errorResponse("Meeting not found"),
+        },
+      },
+    },
+    meetingsController.update,
+  );
+
+  app.post(
+    "/meetings/:meetingId/invite",
+    {
+      preHandler: manages,
+      config: { rateLimit: perAccount(60, "1 minute") },
+      schema: {
+        operationId: "inviteToMeeting",
+        tags: meetingTags,
+        summary: "Invite more people; each is told",
+        params: meetingParams,
+        body: inviteMeetingRequestSchema,
+        response: {
+          200: jsonResponse("The meeting.", meetingSchema),
+          ...common,
+          404: errorResponse("Meeting not found"),
+        },
+      },
+    },
+    meetingsController.invite,
+  );
+
+  // --- "Add my classes to my calendar" ---
+
+  app.get(
+    "/workshops/me/calendar",
+    {
+      preHandler: signedIn,
+      schema: {
+        operationId: "getCalendarConsent",
+        tags,
+        summary: "Whether classes and meetings go to the learner's calendar",
+        response: {
+          200: jsonResponse("null: not asked yet.", calendarConsentSchema),
+          401: errorResponse("Authentication required"),
+        },
+      },
+    },
+    meetingsController.calendarConsent,
+  );
+
+  app.put(
+    "/workshops/me/calendar",
+    {
+      preHandler: signedIn,
+      config: { rateLimit: perAccount(30, "1 minute") },
+      schema: {
+        operationId: "setCalendarConsent",
+        tags,
+        summary: "Yes or no to calendar invitations by email",
+        body: setCalendarConsentRequestSchema,
+        response: {
+          200: jsonResponse("Saved.", calendarConsentSchema),
+          401: errorResponse("Authentication required"),
+        },
+      },
+    },
+    meetingsController.setCalendarConsent,
   );
 };
 

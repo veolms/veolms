@@ -751,7 +751,12 @@ function startInlineNotificationLoop(
       findRecipient: async (userId) => {
         const user = await auth.findUserByIdForNotification(userId);
         return user
-          ? { id: user.id, email: user.email, isDeleted: user.is_deleted }
+          ? {
+              id: user.id,
+              email: user.email,
+              isDeleted: user.is_deleted,
+              calendarInvites: user.calendar_invites,
+            }
           : undefined;
       },
       findRecipients: (userIds) =>

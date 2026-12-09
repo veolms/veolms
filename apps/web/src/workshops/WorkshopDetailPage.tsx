@@ -35,6 +35,9 @@ import { WorkshopJoinButton } from "./WorkshopJoinButton";
 import { WorkshopPayButton } from "./WorkshopPayButton";
 import { WorkshopRecordingPlayer } from "./WorkshopRecordingPlayer";
 import { WorkshopStateCard } from "./WorkshopStateCard";
+import { AddToCalendarButton } from "./AddToCalendarButton";
+import { CalendarConsentPrompt } from "./CalendarConsentPrompt";
+import { absoluteClassUrl } from "./calendarLinks";
 import { workshopEditPath } from "./WorkshopsAdminPage";
 import { WORKSHOPS_PATH } from "./WorkshopsPage";
 import {
@@ -235,6 +238,20 @@ export function WorkshopDetailPage({
                 ) : null}
               </p>
             ) : null}
+            {upcoming ? (
+              <div className="mt-3">
+                <AddToCalendarButton
+                  uid={`${upcoming.id}@veolms`}
+                  event={{
+                    title: workshop.title,
+                    startsAt: upcoming.startsAt,
+                    endsAt: upcoming.endsAt,
+                    url: absoluteClassUrl(`/workshops/${workshop.slug}`),
+                    ...(workshop.summary ? { details: workshop.summary } : {}),
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -254,6 +271,8 @@ export function WorkshopDetailPage({
           }}
         />
       </section>
+
+      <CalendarConsentPrompt enabled={Boolean(user && viewer?.registered)} />
 
       {recordingSession ? (
         <section className={panelClass}>

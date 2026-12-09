@@ -601,7 +601,9 @@ export function createNotificationService({
                   subject: emailContent.subject,
                   text: emailContent.text,
                   html: emailContent.html,
-                  ...(intent.emailCalendar
+                  // The calendar invitation goes only to people who asked
+                  // for it; everyone else has the Add to calendar link.
+                  ...(intent.emailCalendar && recipient.calendarInvites === true
                     ? {
                         calendar: {
                           kind: "workshop-invite",

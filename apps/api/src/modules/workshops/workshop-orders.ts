@@ -71,6 +71,8 @@ export async function createRegistration(
     existingId?: string;
     /** False for a course learner noted on Join: no confirmation email. */
     notify?: boolean;
+    /** A meeting invitation: worded as one, with a link to the room. */
+    meeting?: { inviterName: string; sessionId: string; startsNow: boolean };
     now: Date;
   },
 ): Promise<repository.WorkshopRegistrationRow> {
@@ -103,6 +105,7 @@ export async function createRegistration(
       endsAt: next ? next.ends_at.toISOString() : null,
       timeZone: next?.time_zone ?? null,
       sessionCount: sessions.length,
+      ...(input.meeting ? { meeting: input.meeting } : {}),
     },
   });
   return registration;

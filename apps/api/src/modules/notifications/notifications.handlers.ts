@@ -635,10 +635,20 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           endsAt: event.endsAt ?? "",
           timeZone: event.timeZone ?? "",
           sessionCount: event.sessionCount,
+          ...(event.meeting
+            ? {
+                meeting: "yes",
+                inviterName: event.meeting.inviterName,
+                startsNow: event.meeting.startsNow ? "yes" : "",
+              }
+            : {}),
         },
         channels: commonChannels,
         mandatory: false,
-        deepLink: `/workshops/${event.workshopSlug}`,
+        // A meeting opens straight in its room.
+        deepLink: event.meeting
+          ? `/workshops/${event.workshopSlug}/live/${event.meeting.sessionId}`
+          : `/workshops/${event.workshopSlug}`,
         emailCalendar: { workshopId: event.workshopId, method: "REQUEST" },
       },
     ];

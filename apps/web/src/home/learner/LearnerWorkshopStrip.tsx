@@ -229,7 +229,7 @@ export function LearnerWorkshopStrip({
               size={18}
             />
             <span className="truncate">
-              {card.hostName} · {meta}
+              {card.kind === "meeting" ? "Meeting" : card.hostName} · {meta}
               {!card.registered && card.priceMinor
                 ? ` · ${formatWorkshopPrice(card.priceMinor, card.currency)}`
                 : ""}

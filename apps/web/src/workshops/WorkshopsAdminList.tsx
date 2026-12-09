@@ -35,6 +35,10 @@ const EMPTY_COPY: Record<WorkshopAdminTab, { title: string; body: string }> = {
     title: "Nothing cancelled",
     body: "Cancelled workshops stay here with the reason you gave.",
   },
+  meetings: {
+    title: "No meetings yet",
+    body: "Press New meeting to get a link in one step.",
+  },
 };
 
 export function WorkshopsListLoadingRows() {
@@ -141,11 +145,15 @@ export function WorkshopsAdminList({
                 </div>
                 <p className="mt-0.5 truncate text-xs text-(--muted)">
                   {workshop.host.name}
-                  {workshop.audience === "course"
-                    ? ` · ${workshop.courseTitle ?? "Course"} learners`
-                    : workshop.audience === "paid"
-                      ? " · Paid seats"
-                      : " · Everyone signed up"}
+                  {workshop.kind === "meeting"
+                    ? workshop.linkAccess === "anyone"
+                      ? " · Anyone with the link"
+                      : " · Invited people"
+                    : workshop.audience === "course"
+                      ? ` · ${workshop.courseTitle ?? "Course"} learners`
+                      : workshop.audience === "paid"
+                        ? " · Paid seats"
+                        : " · Everyone signed up"}
                 </p>
                 <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--text-secondary,var(--muted))">
                   <span className="inline-flex items-center gap-1.5">
@@ -182,7 +190,13 @@ export function WorkshopsAdminList({
                   <span />
                 )}
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-(--accent)">
-                  {canManage ? "Edit" : "View"}
+                  {workshop.kind === "meeting"
+                    ? workshop.live
+                      ? "Live · Open"
+                      : "Open"
+                    : canManage
+                      ? "Edit"
+                      : "View"}
                   <ArrowRight size={14} weight="bold" />
                 </span>
               </div>

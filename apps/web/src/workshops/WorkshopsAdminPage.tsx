@@ -4,6 +4,7 @@ import type {
   WorkshopAdminTab,
 } from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
+import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
@@ -15,6 +16,7 @@ import { useAuthStore } from "../store/auth.store";
 import type { NavigateTo } from "../routing/navigation";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
 import { WorkshopsAdminList } from "./WorkshopsAdminList";
+import { MeetingDialog } from "./MeetingDialog";
 import {
   WORKSHOPS_SEARCH_INPUT_ID,
   WorkshopsAdminTabs,
@@ -49,12 +51,16 @@ export function WorkshopsAdminPage({
   const [tab, setTab] = useState<WorkshopAdminTab>("upcoming");
   const [search, setSearch] = useState("");
   const list = useWorkshopsAdminList({ tab, search, enabled: canRead });
+  // null: closed; "new": a new meeting; otherwise the meeting shown.
+  const [meeting, setMeeting] = useState<string | null>(null);
 
   usePageSearchShortcut(WORKSHOPS_SEARCH_INPUT_ID);
 
   const openCreate = () => onNavigatePage?.("/workshops/new");
   const openWorkshop = (workshop: WorkshopAdminListItem) =>
-    onNavigatePage?.(workshopEditPath(workshop.id));
+    workshop.kind === "meeting"
+      ? setMeeting(workshop.id)
+      : onNavigatePage?.(workshopEditPath(workshop.id));
 
   if (!isAuthReady) {
     return (
@@ -85,11 +91,15 @@ export function WorkshopsAdminPage({
             Workshops
           </h1>
           <p className="mt-1.5 max-w-2xl text-[0.88rem] leading-6 text-(--muted)">
-            Schedule live sessions on Zoom, Google Meet or YouTube Live.
+            Live classes and quick meetings, right here.
           </p>
         </div>
         {canManage ? (
-          <div className="shrink-0 pt-2 pb-0.5 sm:py-0">
+          <div className="flex shrink-0 flex-wrap gap-2 pt-2 pb-0.5 sm:py-0">
+            <Button variant="quiet" onClick={() => setMeeting("new")}>
+              <VideoCamera size={16} weight="bold" />
+              New meeting
+            </Button>
             <Button onClick={openCreate}>
               <Plus size={16} weight="bold" />
               Create workshop
@@ -102,13 +112,8 @@ export function WorkshopsAdminPage({
         <div className="flex items-start justify-between gap-3 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 py-2.5 sm:p-7">
           <div>
             <h2 className="text-base font-bold tracking-tight text-(--text) sm:text-lg">
-              All workshops
+              {tab === "meetings" ? "Meetings" : "All workshops"}
             </h2>
-            <p className="mt-0.5 text-xs text-(--muted)">
-              {canManage
-                ? "Open a workshop to edit its sessions, publish or cancel it."
-                : "Open a workshop to see its sessions and attendance."}
-            </p>
           </div>
         </div>
 
@@ -146,6 +151,12 @@ export function WorkshopsAdminPage({
           />
         )}
       </section>
+
+      <MeetingDialog
+        open={meeting !== null}
+        meetingId={meeting === "new" ? null : meeting}
+        onClose={() => setMeeting(null)}
+      />
     </main>
   );
 }

@@ -178,6 +178,11 @@ export interface NotificationRecipient {
    * must reach them) but receive nothing optional.
    */
   isDeleted?: boolean;
+  /**
+   * Said yes to "add classes and meetings to my calendar": only then does
+   * a workshop email carry the calendar invitation. Null: not asked yet.
+   */
+  calendarInvites?: boolean | null;
 }
 
 export interface NotificationRecipientDirectory {

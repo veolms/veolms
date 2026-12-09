@@ -12,12 +12,29 @@ export const workshopStatuses = ["draft", "published", "cancelled"] as const;
 export const workshopStatusSchema = z.enum(workshopStatuses);
 export type WorkshopStatus = z.infer<typeof workshopStatusSchema>;
 
+/** Who a workshop is for; a meeting is for the people invited to it. */
+export const workshopAudienceSchema = z.enum([
+  "everyone",
+  "course",
+  "paid",
+  "invited",
+]);
+export type WorkshopAudience = z.infer<typeof workshopAudienceSchema>;
+
+/** workshop: listed with an audience. meeting: a quick room for invited people. */
+export const workshopKindSchema = z.enum(["workshop", "meeting"]);
+export type WorkshopKind = z.infer<typeof workshopKindSchema>;
+/** A meeting: only the invited may join, or anyone signed in with the link. */
+export const meetingLinkAccessSchema = z.enum(["invited", "anyone"]);
+export type MeetingLinkAccess = z.infer<typeof meetingLinkAccessSchema>;
+
 /** The admin list's tabs. "upcoming" and "past" are published workshops. */
 export const workshopAdminTabs = [
   "upcoming",
   "past",
   "drafts",
   "cancelled",
+  "meetings",
 ] as const;
 export const workshopAdminTabSchema = z.enum(workshopAdminTabs);
 export type WorkshopAdminTab = z.infer<typeof workshopAdminTabSchema>;
@@ -198,6 +215,8 @@ export const workshopAdminSchema = z.strictObject({
   capacity: z.number().int().positive().nullable(),
   resources: z.array(workshopResourceSchema),
   cancelReason: z.string().nullable(),
+  kind: workshopKindSchema,
+  linkAccess: meetingLinkAccessSchema,
   sessions: z.array(workshopSessionAdminSchema),
   registrationCount: z.number().int().nonnegative(),
   publishedAt: z.iso.datetime().nullable(),
@@ -221,10 +240,16 @@ export const workshopAdminListItemSchema = z.strictObject({
   sessionCount: z.number().int().nonnegative(),
   /** The next session still to start, or the first one when all have ended. */
   nextSessionAt: z.iso.datetime().nullable(),
+  /** That session, for a meeting's link. */
+  nextSessionId: z.uuid().nullable(),
   lastSessionEndsAt: z.iso.datetime().nullable(),
+  kind: workshopKindSchema,
+  linkAccess: meetingLinkAccessSchema,
+  /** A meeting room running now. */
+  live: z.boolean(),
   registrationCount: z.number().int().nonnegative(),
   /** Who it is for. */
-  audience: z.enum(["everyone", "course", "paid"]),
+  audience: workshopAudienceSchema,
   /** People sent the invitation: its audience, less those not going. */
   invitedCount: z.number().int().nonnegative(),
   /** People who pressed Join at least once. */
@@ -248,6 +273,7 @@ export const workshopAdminListResponseSchema = z.strictObject({
     past: z.number().int().nonnegative(),
     drafts: z.number().int().nonnegative(),
     cancelled: z.number().int().nonnegative(),
+    meetings: z.number().int().nonnegative(),
   }),
 });
 export type WorkshopAdminListResponse = z.infer<
@@ -400,6 +426,7 @@ export const workshopRegistrationReasons = [
   "sign_in",
   "registered",
   "course_required",
+  "invite_required",
   "full",
   "payment_required",
   "ended",
@@ -427,7 +454,7 @@ export const workshopViewerSchema = z.strictObject({
   /** In through the workshop's course, not a registration of their own. */
   viaCourse: z.boolean(),
   /** Who the workshop is for. */
-  audience: z.enum(["everyone", "course", "paid"]),
+  audience: workshopAudienceSchema,
   /** Said "I'm not going": no reminders; may still join. */
   declined: z.boolean(),
 });
@@ -572,6 +599,7 @@ export const workshopHomeCardSchema = z.strictObject({
   delivery: workshopSessionDeliverySchema,
   hostName: z.string(),
   hostAvatarUrl: z.string().nullable(),
+  kind: workshopKindSchema,
 });
 export type WorkshopHomeCard = z.infer<typeof workshopHomeCardSchema>;
 

@@ -298,6 +298,14 @@ export const workshopRegisteredEventSchema = z.strictObject({
   endsAt: z.iso.datetime().nullable(),
   timeZone: z.string().nullable(),
   sessionCount: z.number().int().nonnegative(),
+  /** Set for a meeting invitation: who invited them and the room. */
+  meeting: z
+    .strictObject({
+      inviterName: z.string(),
+      sessionId: z.uuid(),
+      startsNow: z.boolean(),
+    })
+    .optional(),
 });
 
 export const workshopReminderEventSchema = z.strictObject({
@@ -312,7 +320,7 @@ export const workshopReminderEventSchema = z.strictObject({
   /** A day before, an hour before, or at the start. */
   window: z.enum(["day", "hour", "now"]),
   /** Who the workshop is for; "everyone" is reminded in the app only. */
-  audience: z.enum(["everyone", "course", "paid"]).optional(),
+  audience: z.enum(["everyone", "course", "paid", "invited"]).optional(),
 });
 
 export const workshopRecordingReadyEventSchema = z.strictObject({

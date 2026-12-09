@@ -39,6 +39,7 @@ function toCard(
     delivery: row.delivery,
     hostName: row.host_name,
     hostAvatarUrl: displayAvatarUrl(row.host_avatar),
+    kind: row.kind,
   };
 }
 

@@ -17,6 +17,7 @@ const TAB_LABELS: Record<WorkshopAdminTab, string> = {
   past: "Past",
   drafts: "Drafts",
   cancelled: "Cancelled",
+  meetings: "Meetings",
 };
 
 export function WorkshopsAdminTabs({
@@ -79,7 +80,7 @@ export function WorkshopsAdminTabs({
           type="search"
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Search workshops"
+          placeholder="Search"
           aria-label="Search workshops"
           aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
           data-search-shortcut-target=""

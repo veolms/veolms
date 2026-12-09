@@ -52,7 +52,7 @@ function statusCopy(
     case "draft":
       return workshop
         ? "Only the team can see this draft. Publish it when the sessions and meeting links are set."
-        : "It saves on its own once it has a title, its course and a session time. Then you can publish it.";
+        : "It saves on its own once it has a title and a time.";
     case "upcoming":
       return "Published. It is in its learners' workshops and calendars.";
     case "live":

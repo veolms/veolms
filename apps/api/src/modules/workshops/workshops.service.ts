@@ -749,6 +749,7 @@ export function createWorkshopsService({
     if (member?.eligible) return member.declined ? "declined" : "registered";
     const audience = audienceOf(row);
     if (audience === "course") return "course_required";
+    if (audience === "invited") return "invite_required";
     if (row.capacity !== null && Number(row.seats_taken) >= row.capacity) {
       return "full";
     }
@@ -764,6 +765,12 @@ export function createWorkshopsService({
           403,
           "WORKSHOP_COURSE_REQUIRED",
           "This workshop is for learners of its course.",
+        );
+      case "invite_required":
+        return new AppError(
+          403,
+          "MEETING_INVITE_REQUIRED",
+          "This meeting is for the people invited to it. Ask the host to add you.",
         );
       case "full":
         return new AppError(409, "WORKSHOP_FULL", "No seats are left.");
@@ -803,6 +810,8 @@ export function createWorkshopsService({
       id: string;
       course_id: string | null;
       price_minor: number | null;
+      kind?: "workshop" | "meeting";
+      link_access?: "invited" | "anyone";
     },
     userId: string,
   ): Promise<Membership> {
@@ -823,7 +832,10 @@ export function createWorkshopsService({
     ) {
       via = audience === "everyone" ? "everyone" : "added";
     } else if (audience === "everyone") via = "everyone";
-    else if (
+    // A meeting with an open link: anyone signed in who has it.
+    else if (audience === "invited" && row.link_access === "anyone") {
+      via = "everyone";
+    } else if (
       audience === "course" &&
       row.course_id &&
       (await access.hasActiveAccess(database, userId, row.course_id))
@@ -835,7 +847,13 @@ export function createWorkshopsService({
 
   /** May join: anyone in the audience, whether or not they said they'd come. */
   async function attends(
-    row: { id: string; course_id: string | null; price_minor: number | null },
+    row: {
+      id: string;
+      course_id: string | null;
+      price_minor: number | null;
+      kind?: "workshop" | "meeting";
+      link_access?: "invited" | "anyone";
+    },
     userId: string,
   ): Promise<Membership | null> {
     const member = await membership(row, userId);
@@ -1092,6 +1110,9 @@ export function createWorkshopsService({
     const isHost = workshop.host_user_id === userId;
     if (isHost || options.staff) return { workshop, session, isHost };
     const attendance = await attends(workshop, userId);
+    if (!attendance && workshop.kind === "meeting") {
+      throw reasonError("invite_required");
+    }
     if (!attendance) {
       throw new AppError(
         403,

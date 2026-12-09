@@ -3,6 +3,7 @@ import type {
   WorkshopSessionAdmin,
   WorkshopSessionDelivery,
 } from "@veolms/contracts";
+import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
@@ -13,7 +14,6 @@ import {
   DURATION_OPTIONS,
   durationMinutes,
   fieldClass,
-  formatSessionTime,
   instantToWallValue,
   selectTriggerClass,
   sessionStateLabel,
@@ -43,13 +43,8 @@ export interface SessionDraft {
   state?: WorkshopSessionAdmin["state"];
 }
 
-const DELIVERY_OPTIONS: readonly [WorkshopSessionDelivery, string][] = [
-  ["live", "Live in VeoLMS"],
-  ["external", "Zoom, Meet or another link"],
-];
-
 const SEAT_CAP_OPTIONS: readonly [string, string][] = [
-  ["", "School default"],
+  ["", "Default"],
   ["10", "10 on the call"],
   ["25", "25 on the call"],
   ["50", "50 on the call"],
@@ -106,7 +101,7 @@ export function newSessionDraft(
     timeZone: after?.timeZone ?? timeZone,
     joinUrl: "",
     passcode: "",
-    delivery: after?.delivery ?? "external",
+    delivery: after?.delivery ?? "live",
     liveSeatCap: after?.liveSeatCap ?? "",
     liveStreamMode: after?.liveStreamMode ?? "low-delay",
     liveRecord: after?.liveRecord ?? "yes",
@@ -152,6 +147,14 @@ function durationOptionsFor(minutes: number): readonly [string, string][] {
     : [...DURATION_OPTIONS, [String(minutes), `${minutes} minutes`]];
 }
 
+function SmallLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
+      {children}
+    </span>
+  );
+}
+
 export function WorkshopSessionsField({
   sessions,
   onChange,
@@ -175,10 +178,7 @@ export function WorkshopSessionsField({
   return (
     <div className="grid gap-4">
       {sessions.length === 0 ? (
-        <p className="text-[13px] text-(--muted)">
-          A workshop needs at least one session. Most have one; a bootcamp has a
-          few on consecutive days.
-        </p>
+        <p className="text-[13px] text-(--muted)">Add at least one session.</p>
       ) : null}
 
       {sessions.map((session, index) => {
@@ -188,55 +188,51 @@ export function WorkshopSessionsField({
             key={session.key}
             className="grid gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,transparent)] p-3.5 sm:p-4"
           >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--accent)/12 text-[11px] font-bold text-(--accent)">
-                  {index + 1}
-                </span>
-                <input
-                  type="text"
-                  value={session.title}
-                  onChange={(event) =>
-                    update(session.key, { title: event.target.value })
-                  }
-                  placeholder={
-                    sessions.length > 1
-                      ? `Day ${index + 1}`
-                      : "Session title (optional)"
-                  }
-                  maxLength={160}
-                  disabled={disabled}
-                  aria-label={`Session ${index + 1} title`}
-                  className="h-9 w-full min-w-0 rounded-lg border-0 bg-transparent px-1 text-sm font-semibold text-(--text) outline-none placeholder:font-normal placeholder:text-(--muted) focus:bg-[color-mix(in_srgb,var(--text)_5%,transparent)]"
-                />
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {session.state ? (
-                  <span className="hidden rounded-full bg-(--canvas) px-2 py-0.5 text-[11px] font-semibold text-(--muted) sm:inline-flex">
-                    {sessionStateLabel(session.state)}
+            {sessions.length > 1 ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--accent)/12 text-[11px] font-bold text-(--accent)">
+                    {index + 1}
                   </span>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChange(
-                      sessions.filter((item) => item.key !== session.key),
-                    )
-                  }
-                  disabled={disabled}
-                  aria-label={`Remove session ${index + 1}`}
-                  className="inline-flex size-9 items-center justify-center rounded-lg text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer disabled:opacity-50"
-                >
-                  <Trash size={17} />
-                </button>
+                  <input
+                    type="text"
+                    value={session.title}
+                    onChange={(event) =>
+                      update(session.key, { title: event.target.value })
+                    }
+                    placeholder={`Day ${index + 1}`}
+                    maxLength={160}
+                    disabled={disabled}
+                    aria-label={`Session ${index + 1} title`}
+                    className="h-9 w-full min-w-0 rounded-lg border-0 bg-transparent px-1 text-sm font-semibold text-(--text) outline-none placeholder:font-normal placeholder:text-(--muted) focus:bg-[color-mix(in_srgb,var(--text)_5%,transparent)]"
+                  />
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {session.state ? (
+                    <span className="hidden rounded-full bg-(--canvas) px-2 py-0.5 text-[11px] font-semibold text-(--muted) sm:inline-flex">
+                      {sessionStateLabel(session.state)}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange(
+                        sessions.filter((item) => item.key !== session.key),
+                      )
+                    }
+                    disabled={disabled}
+                    aria-label={`Remove session ${index + 1}`}
+                    className="inline-flex size-9 items-center justify-center rounded-lg text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash size={17} />
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : null}
 
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
               <div className="min-w-0">
-                <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                  Starts
-                </span>
+                <SmallLabel>Starts</SmallLabel>
                 <ThemedDateTimePicker
                   id={`session-${session.key}-starts`}
                   value={session.startsWall}
@@ -245,14 +241,12 @@ export function WorkshopSessionsField({
                   }
                   disabled={disabled}
                   ariaLabel={`Session ${index + 1} start`}
-                  placeholder="dd/mm/yyyy --:--"
+                  placeholder="Date and time"
                   className="w-full"
                 />
               </div>
               <div className="min-w-0">
-                <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                  Duration
-                </span>
+                <SmallLabel>Duration</SmallLabel>
                 <div className={`${fieldClass} flex w-full items-center`}>
                   <ThemedSelect
                     id={`session-${session.key}-duration`}
@@ -267,182 +261,156 @@ export function WorkshopSessionsField({
                   />
                 </div>
               </div>
-              <div className="min-w-0">
-                <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                  Time zone
-                </span>
-                <div className={`${fieldClass} flex w-full items-center`}>
-                  <ThemedSelect
-                    id={`session-${session.key}-zone`}
-                    value={session.timeZone}
-                    onValueChange={(value) =>
-                      update(session.key, { timeZone: value })
-                    }
-                    options={zones}
-                    searchable
-                    searchPlaceholder="Search time zones"
-                    defaultLimit={8}
-                    disabled={disabled}
-                    ariaLabel={`Session ${index + 1} time zone`}
-                    triggerClassName={selectTriggerClass}
-                  />
-                </div>
-              </div>
             </div>
+            {instants ? null : (
+              <p className="-mt-1 text-[12px] text-rose-500">
+                Pick a start date and time.
+              </p>
+            )}
 
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,0.8fr)]">
-              <div className="min-w-0">
-                <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                  Where it happens
+            <details className="group/more">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[12.5px] font-semibold text-(--muted) hover:text-(--text) [&::-webkit-details-marker]:hidden">
+                <CaretRight
+                  size={12}
+                  weight="bold"
+                  className="transition-transform group-open/more:rotate-90"
+                />
+                More
+                <span className="font-normal">
+                  {" · "}
+                  {session.timeZone.replace(/_/g, " ")}
+                  {session.delivery === "external" ? " · Outside link" : ""}
                 </span>
-                <div className={`${fieldClass} flex w-full items-center`}>
-                  <ThemedSelect
-                    id={`session-${session.key}-delivery`}
-                    value={session.delivery}
-                    onValueChange={(value) =>
-                      update(session.key, { delivery: value })
-                    }
-                    options={DELIVERY_OPTIONS}
-                    disabled={disabled}
-                    ariaLabel={`Session ${index + 1}: where it happens`}
-                    triggerClassName={selectTriggerClass}
-                  />
-                </div>
-              </div>
-              {session.delivery === "live" ? (
+              </summary>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <div className="min-w-0">
-                  <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                    Seats on the call
-                  </span>
+                  <SmallLabel>Time zone</SmallLabel>
                   <div className={`${fieldClass} flex w-full items-center`}>
                     <ThemedSelect
-                      id={`session-${session.key}-seats`}
-                      value={session.liveSeatCap}
+                      id={`session-${session.key}-zone`}
+                      value={session.timeZone}
                       onValueChange={(value) =>
-                        update(session.key, { liveSeatCap: value })
+                        update(session.key, { timeZone: value })
                       }
-                      options={seatCapOptionsFor(session.liveSeatCap)}
+                      options={zones}
+                      searchable
+                      searchPlaceholder="Search time zones"
+                      defaultLimit={8}
                       disabled={disabled}
-                      ariaLabel={`Session ${index + 1} seats on the call`}
+                      ariaLabel={`Session ${index + 1} time zone`}
                       triggerClassName={selectTriggerClass}
                     />
                   </div>
                 </div>
-              ) : null}
-            </div>
-            {session.delivery === "live" ? (
-              <>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                      Everyone else watches with
-                    </span>
-                    <div className={`${fieldClass} flex w-full items-center`}>
-                      <ThemedSelect
-                        id={`session-${session.key}-stream`}
-                        value={session.liveStreamMode}
-                        onValueChange={(value) =>
-                          update(session.key, { liveStreamMode: value })
+                {session.delivery === "live" ? (
+                  <>
+                    <div className="min-w-0">
+                      <SmallLabel>On camera</SmallLabel>
+                      <div className={`${fieldClass} flex w-full items-center`}>
+                        <ThemedSelect
+                          id={`session-${session.key}-seats`}
+                          value={session.liveSeatCap}
+                          onValueChange={(value) =>
+                            update(session.key, { liveSeatCap: value })
+                          }
+                          options={seatCapOptionsFor(session.liveSeatCap)}
+                          disabled={disabled}
+                          ariaLabel={`Session ${index + 1} seats on the call`}
+                          triggerClassName={selectTriggerClass}
+                        />
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <SmallLabel>Others watch with</SmallLabel>
+                      <div className={`${fieldClass} flex w-full items-center`}>
+                        <ThemedSelect
+                          id={`session-${session.key}-stream`}
+                          value={session.liveStreamMode}
+                          onValueChange={(value) =>
+                            update(session.key, { liveStreamMode: value })
+                          }
+                          options={STREAM_MODE_OPTIONS}
+                          disabled={disabled}
+                          ariaLabel={`Session ${index + 1}: watchers' delay`}
+                          triggerClassName={selectTriggerClass}
+                        />
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <SmallLabel>Replay</SmallLabel>
+                      <div className={`${fieldClass} flex w-full items-center`}>
+                        <ThemedSelect
+                          id={`session-${session.key}-record`}
+                          value={session.liveRecord}
+                          onValueChange={(value) =>
+                            update(session.key, { liveRecord: value })
+                          }
+                          options={RECORD_OPTIONS}
+                          disabled={disabled}
+                          ariaLabel={`Session ${index + 1}: replay`}
+                          triggerClassName={selectTriggerClass}
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="min-w-0">
+                      <SmallLabel>Outside meeting link</SmallLabel>
+                      <div
+                        className={`${fieldClass} flex w-full items-center gap-2`}
+                      >
+                        <VideoCamera
+                          size={16}
+                          className="shrink-0 text-(--muted)"
+                        />
+                        <input
+                          type="url"
+                          value={session.joinUrl}
+                          onChange={(event) =>
+                            update(session.key, { joinUrl: event.target.value })
+                          }
+                          placeholder="https://…"
+                          maxLength={2048}
+                          disabled={disabled}
+                          aria-label={`Session ${index + 1} meeting link`}
+                          className="w-full min-w-0 border-0 bg-transparent outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <SmallLabel>Passcode</SmallLabel>
+                      <input
+                        type="text"
+                        value={session.passcode}
+                        onChange={(event) =>
+                          update(session.key, { passcode: event.target.value })
                         }
-                        options={STREAM_MODE_OPTIONS}
+                        placeholder="Optional"
+                        maxLength={64}
                         disabled={disabled}
-                        ariaLabel={`Session ${index + 1}: watchers' delay`}
-                        triggerClassName={selectTriggerClass}
+                        aria-label={`Session ${index + 1} passcode`}
+                        className={`${fieldClass} w-full`}
                       />
                     </div>
-                  </div>
-                  <div className="min-w-0">
-                    <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                      Replay
-                    </span>
-                    <div className={`${fieldClass} flex w-full items-center`}>
-                      <ThemedSelect
-                        id={`session-${session.key}-record`}
-                        value={session.liveRecord}
-                        onValueChange={(value) =>
-                          update(session.key, { liveRecord: value })
-                        }
-                        options={RECORD_OPTIONS}
-                        disabled={disabled}
-                        ariaLabel={`Session ${index + 1}: replay`}
-                        triggerClassName={selectTriggerClass}
-                      />
-                    </div>
-                  </div>
-                </div>
-                <p className="-mt-1 text-[12px] text-(--muted)">
-                  The class runs in VeoLMS. Up to the seat number join the call
-                  with camera and mic; everyone else watches it live and can
-                  raise a hand to join. The host can change all of this during
-                  the class.
-                </p>
-              </>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,0.8fr)]">
-                <div className="min-w-0">
-                  <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                    Meeting link
-                  </span>
-                  <div
-                    className={`${fieldClass} flex w-full items-center gap-2`}
-                  >
-                    <VideoCamera
-                      size={16}
-                      className="shrink-0 text-(--muted)"
-                    />
-                    <input
-                      type="url"
-                      value={session.joinUrl}
-                      onChange={(event) =>
-                        update(session.key, { joinUrl: event.target.value })
-                      }
-                      placeholder="https://zoom.us/j/… or meet.google.com/…"
-                      maxLength={2048}
-                      disabled={disabled}
-                      aria-label={`Session ${index + 1} meeting link`}
-                      className="w-full min-w-0 border-0 bg-transparent outline-none"
-                    />
-                  </div>
-                  <p className="mt-1 text-[12px] text-(--muted)">
-                    Learners never see this address; the Join button opens it
-                    for registrants from 15 minutes before the start.
-                  </p>
-                </div>
-                <div className="min-w-0">
-                  <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary,var(--muted))">
-                    Passcode (optional)
-                  </span>
-                  <input
-                    type="text"
-                    value={session.passcode}
-                    onChange={(event) =>
-                      update(session.key, { passcode: event.target.value })
-                    }
-                    placeholder="Shown next to Join"
-                    maxLength={64}
-                    disabled={disabled}
-                    aria-label={`Session ${index + 1} passcode`}
-                    className={`${fieldClass} w-full`}
-                  />
-                </div>
-              </div>
-            )}
-
-            {instants ? (
-              <p className="text-[12px] text-(--muted)">
-                Ends at{" "}
-                {formatSessionTime(
-                  instants.endsAt.toISOString(),
-                  session.timeZone,
+                  </>
                 )}
-                {" · "}
-                {session.timeZone.replace(/_/g, " ")}
-              </p>
-            ) : (
-              <p className="text-[12px] text-rose-500">
-                Pick a start date and time.
-              </p>
-            )}
+              </div>
+              <label className="mt-3 flex cursor-pointer items-center gap-2 text-[12.5px] text-(--muted)">
+                <input
+                  type="checkbox"
+                  checked={session.delivery === "external"}
+                  onChange={(event) =>
+                    update(session.key, {
+                      delivery: event.target.checked ? "external" : "live",
+                    })
+                  }
+                  disabled={disabled}
+                  className="size-4 accent-(--accent)"
+                />
+                Use an outside link (Zoom, Meet…) instead
+              </label>
+            </details>
           </div>
         );
       })}
@@ -460,7 +428,7 @@ export function WorkshopSessionsField({
           }
         >
           <Plus size={16} weight="bold" />
-          {sessions.length === 0 ? "Add a session" : "Add another session"}
+          {sessions.length === 0 ? "Add a session" : "Add a day"}
         </Button>
       </div>
     </div>

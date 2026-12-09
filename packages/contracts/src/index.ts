@@ -46,6 +46,7 @@ export * from "./dashboard.ts";
 export * from "./support.ts";
 export * from "./workshop.ts";
 export * from "./live.ts";
+export * from "./meeting.ts";
 export * from "./chat.ts";
 export * from "./assistant.ts";
 export * from "./storage.ts";

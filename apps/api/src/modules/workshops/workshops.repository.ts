@@ -38,6 +38,8 @@ export interface WorkshopListRow extends WorkshopDetailRow {
   next_session_ends_at?: Date | null;
   first_session_at: Date | null;
   last_session_ends_at: Date | null;
+  /** A session's live room is running now. */
+  live_now?: boolean;
 }
 
 const ADMIN_LIST_LIMIT = 200;
@@ -307,6 +309,15 @@ export async function listAdminWorkshops(
     sql<number>`(
       select count(*)::int from workshop_sessions s where s.workshop_id = workshops.id
     )`.as("session_count"),
+    sql<string | null>`(
+      select s.id from workshop_sessions s
+      where s.workshop_id = workshops.id and s.ends_at > ${now}
+      order by s.starts_at asc limit 1
+    )`.as("next_session_id"),
+    sql<boolean>`exists (
+      select 1 from workshop_sessions s
+      where s.workshop_id = workshops.id and s.live_state = 'live'
+    )`.as("live_now"),
     sql<Date | null>`(
       select min(s.starts_at) from workshop_sessions s
       where s.workshop_id = workshops.id and s.ends_at > ${now}
@@ -319,7 +330,18 @@ export async function listAdminWorkshops(
     )`.as("last_session_ends_at"),
   ]);
 
+  query =
+    input.tab === "meetings"
+      ? query.where("workshops.kind", "=", "meeting")
+      : query.where("workshops.kind", "=", "workshop");
   switch (input.tab) {
+    case "meetings":
+      // Running and coming up first, then the most recent ones.
+      query = query
+        .where("workshops.status", "=", "published")
+        .orderBy(sql`next_session_at asc nulls last`)
+        .orderBy(sql`last_session_ends_at`, "desc");
+      break;
     case "drafts":
       query = query
         .where("workshops.status", "=", "draft")
@@ -358,6 +380,7 @@ export async function countAdminTabs(
   past: number;
   drafts: number;
   cancelled: number;
+  meetings: number;
 }> {
   const row = await database
     .selectFrom("workshops")
@@ -380,12 +403,21 @@ export async function countAdminTabs(
       ),
     ])
     .where("deleted_at", "is", null)
+    .where("kind", "=", "workshop")
+    .executeTakeFirstOrThrow();
+  const meetings = await database
+    .selectFrom("workshops")
+    .select(sql<number>`count(*)::int`.as("count"))
+    .where("deleted_at", "is", null)
+    .where("kind", "=", "meeting")
+    .where("status", "=", "published")
     .executeTakeFirstOrThrow();
   return {
     upcoming: Number(row.upcoming),
     past: Number(row.past),
     drafts: Number(row.drafts),
     cancelled: Number(row.cancelled),
+    meetings: Number(meetings.count),
   };
 }
 
@@ -425,6 +457,7 @@ export async function listPublicWorkshops(
   return (await withJoins(database)
     .select(listAggregates(now))
     .where("workshops.status", "=", "published")
+    .where("workshops.kind", "=", "workshop")
     .orderBy(sql`next_session_at`, "asc")
     .orderBy(sql`last_session_ends_at`, "desc")
     .limit(ADMIN_LIST_LIMIT)
@@ -801,6 +834,7 @@ export interface HomeSessionRow {
   live_state: LiveSessionState;
   host_name: string;
   host_avatar: string | null;
+  kind: "workshop" | "meeting";
 }
 
 const homeSessionColumns = [
@@ -818,6 +852,7 @@ const homeSessionColumns = [
   "s.live_state",
   "host.display_name as host_name",
   "host.avatar_data_url as host_avatar",
+  "w.kind",
 ] as const;
 
 /**
@@ -858,7 +893,10 @@ export async function listHomeSessions(
               ? [eb("w.course_id", "in", [...courseIds])]
               : []),
           ])
-        : eb("w.course_id", "is", null),
+        : eb.and([
+            eb("w.course_id", "is", null),
+            eb("w.kind", "=", "workshop"),
+          ]),
     )
     .where("w.status", "=", "published")
     .where("w.deleted_at", "is", null)
@@ -1029,4 +1067,111 @@ export async function listRegistrantsPage(
     rows: rows as WorkshopRegistrantRow[],
     total: Number(total?.total ?? 0),
   };
+}
+
+// --- Meetings ---
+
+/** People with an account whose name, username or email matches. */
+export async function searchPeople(
+  database: DatabaseExecutor,
+  search: string,
+  limit: number,
+): Promise<
+  {
+    id: string;
+    display_name: string | null;
+    username: string | null;
+    email: string | null;
+    avatar_data_url: string | null;
+  }[]
+> {
+  const pattern = `%${search.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+  return await database
+    .selectFrom("users")
+    .select(["id", "display_name", "username", "email", "avatar_data_url"])
+    .where("is_deleted", "=", false)
+    .where((eb) =>
+      eb.or([
+        eb("display_name", "ilike", pattern),
+        eb("username", "ilike", pattern),
+        eb("email", "ilike", pattern),
+      ]),
+    )
+    .orderBy("display_name", "asc")
+    .limit(limit)
+    .execute();
+}
+
+/** Accounts among these ids that exist and are not deleted. */
+export async function listExistingUserIds(
+  database: DatabaseExecutor,
+  userIds: readonly string[],
+): Promise<string[]> {
+  if (userIds.length === 0) return [];
+  const rows = await database
+    .selectFrom("users")
+    .select("id")
+    .where("id", "in", [...userIds])
+    .where("is_deleted", "=", false)
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+/** Everyone invited to a meeting (active registrations), by name. */
+export async function listMeetingInvitees(
+  database: DatabaseExecutor,
+  workshopId: string,
+): Promise<
+  {
+    user_id: string;
+    display_name: string | null;
+    avatar_data_url: string | null;
+  }[]
+> {
+  return await database
+    .selectFrom("workshop_registrations as r")
+    .innerJoin("users as u", "u.id", "r.user_id")
+    .select(["r.user_id", "u.display_name", "u.avatar_data_url"])
+    .where("r.workshop_id", "=", workshopId)
+    .where("r.cancelled_at", "is", null)
+    .orderBy("r.registered_at", "asc")
+    .execute();
+}
+
+export async function setMeetingFields(
+  database: DatabaseExecutor,
+  workshopId: string,
+  fields: { kind?: "workshop" | "meeting"; link_access?: "invited" | "anyone" },
+): Promise<void> {
+  await database
+    .updateTable("workshops")
+    .set(fields)
+    .where("id", "=", workshopId)
+    .execute();
+}
+
+// --- Calendar consent ---
+
+export async function findCalendarConsent(
+  database: DatabaseExecutor,
+  userId: string,
+): Promise<boolean | null> {
+  const row = await database
+    .selectFrom("users")
+    .select("calendar_invites")
+    .where("id", "=", userId)
+    .executeTakeFirst();
+  return row?.calendar_invites ?? null;
+}
+
+export async function setCalendarConsent(
+  database: DatabaseExecutor,
+  userId: string,
+  autoAdd: boolean,
+): Promise<void> {
+  await database
+    .updateTable("users")
+    .set({ calendar_invites: autoAdd })
+    .where("id", "=", userId)
+    .execute();
 }

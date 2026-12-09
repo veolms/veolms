@@ -8,6 +8,7 @@ import {
   type WorkshopSessionInput,
 } from "@veolms/contracts";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
@@ -98,28 +99,21 @@ function FieldLabel({
   );
 }
 
-type EditorTab =
-  "details" | "sessions" | "audience" | "recordings" | "attendance";
+type EditorTab = "details" | "recordings" | "attendance";
 
 const EDITOR_TABS: readonly (readonly [EditorTab, string])[] = [
-  ["details", "Details"],
-  ["sessions", "Sessions"],
-  ["audience", "Audience and price"],
+  ["details", "Setup"],
   ["recordings", "Recordings"],
-  ["attendance", "Attendance"],
+  ["attendance", "People"],
 ];
 
-/**
- * The editor in tabs: one concern on screen at a time, and the recordings
- * and attendance only load when opened. Those two need a saved workshop.
- */
+/** Shown once saved: recordings and people need a workshop to exist. */
 function EditorTabs({
   value,
   onChange,
 }: {
   value: EditorTab;
   onChange: (tab: EditorTab) => void;
-  saved: boolean;
 }) {
   return (
     <div
@@ -144,30 +138,6 @@ function EditorTabs({
         </button>
       ))}
     </div>
-  );
-}
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="grid gap-4">
-      <div>
-        <h2 className="text-base font-bold tracking-tight text-(--text)">
-          {title}
-        </h2>
-        {description ? (
-          <p className="mt-0.5 text-[13px] text-(--muted)">{description}</p>
-        ) : null}
-      </div>
-      {children}
-    </section>
   );
 }
 
@@ -209,8 +179,8 @@ function emptyForm(timeZone: string): FormState {
     description: "",
     cover: { coverMediaId: null, coverUrl: null },
     hostUserId: "",
-    // Most workshops are for a course's learners; every learner is a choice.
-    access: "course",
+    // Everyone by default, so a title and a time are enough to save.
+    access: "everyone",
     courseId: "",
     isPaid: false,
     priceRupees: "",
@@ -293,7 +263,7 @@ function buildPayload(form: FormState): CreateWorkshopRequest | string {
   const sessions = sessionsPayload(form.sessions);
   if (typeof sessions === "string") return sessions;
   if (form.access === "course" && !form.courseId) {
-    return "Choose the course this workshop is for, or make it for everyone who has signed up.";
+    return "Pick the course, or choose everyone.";
   }
   let priceMinor: number | null = null;
   if (form.isPaid && form.access !== "course") {
@@ -527,6 +497,12 @@ export function WorkshopBuilderPage({
     .sort(
       (a, b) => a.instants!.startsAt.getTime() - b.instants!.startsAt.getTime(),
     )[0];
+  const hasExtras = Boolean(
+    form.description ||
+    form.cover.coverUrl ||
+    form.isPaid ||
+    form.resources.length > 0,
+  );
   const previewPriceMinor = form.isPaid
     ? Math.round((Number(form.priceRupees) || 0) * 100)
     : null;
@@ -546,7 +522,7 @@ export function WorkshopBuilderPage({
           {isEditMode ? form.title || "Edit workshop" : "Create workshop"}
         </h1>
         <p className="mt-1.5 mb-0 text-[0.88rem] leading-6 text-(--muted)">
-          Set the sessions and meeting links, then publish when it is ready.
+          Name it, pick a time, publish. It saves as you type.
         </p>
       </header>
 
@@ -568,16 +544,11 @@ export function WorkshopBuilderPage({
           }}
           className={`${surfaceClass} flex min-w-0 flex-col gap-8 p-5 sm:p-6`}
         >
-          <EditorTabs
-            value={editorTab}
-            onChange={setEditorTab}
-            saved={Boolean(workshop)}
-          />
+          {workshop ? (
+            <EditorTabs value={editorTab} onChange={setEditorTab} />
+          ) : null}
           {editorTab === "details" ? (
-            <Section
-              title="Basics"
-              description="The title and summary are what learners see first."
-            >
+            <div className="grid gap-6">
               <div className="min-w-0">
                 <FieldLabel htmlFor="workshop-title" required>
                   Title
@@ -591,6 +562,7 @@ export function WorkshopBuilderPage({
                   maxLength={160}
                   required
                   disabled={readOnly}
+                  autoFocus={!isEditMode}
                   className={`${fieldClass} w-full`}
                 />
               </div>
@@ -598,10 +570,9 @@ export function WorkshopBuilderPage({
               <div className="min-w-0">
                 <FieldLabel
                   htmlFor="workshop-summary"
-                  required
                   hint={`${form.summary.length}/300`}
                 >
-                  Summary
+                  One-line summary
                 </FieldLabel>
                 <input
                   id="workshop-summary"
@@ -610,7 +581,7 @@ export function WorkshopBuilderPage({
                   onChange={(event) =>
                     patch({ summary: event.target.value.slice(0, 300) })
                   }
-                  placeholder="One afternoon on rendering, memoisation and profiling, with a live code review."
+                  placeholder="What learners will get from it"
                   maxLength={300}
                   disabled={readOnly}
                   className={`${fieldClass} w-full`}
@@ -618,266 +589,219 @@ export function WorkshopBuilderPage({
               </div>
 
               <div className="min-w-0">
-                <FieldLabel htmlFor="workshop-description">
-                  Description
-                </FieldLabel>
-                <QuizRichTextField
-                  label="Workshop description"
-                  value={form.description}
-                  onChange={(value) =>
-                    patch({ description: value.slice(0, 10_000) })
-                  }
-                  documentId={`workshop-${workshopId ?? "new"}-description`}
-                  placeholder="What you will cover, who it is for, what to prepare."
-                  minHeight="min-h-32"
+                <FieldLabel>When</FieldLabel>
+                <WorkshopSessionsField
+                  sessions={form.sessions}
+                  onChange={(sessions) => patch({ sessions })}
+                  disabled={readOnly}
+                  defaultTimeZone={defaultZone}
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                <div className="min-w-0">
-                  <FieldLabel>Cover image</FieldLabel>
-                  <WorkshopCoverUpload
-                    value={form.cover}
-                    onChange={(cover) => patch({ cover })}
-                    disabled={readOnly}
-                  />
-                </div>
-                <div className="grid content-start gap-4">
-                  <div className="min-w-0">
-                    <FieldLabel htmlFor="workshop-host">Host</FieldLabel>
-                    <div className={`${fieldClass} flex w-full items-center`}>
-                      <ThemedSelect
-                        id="workshop-host"
-                        value={form.hostUserId || user?.id || ""}
-                        onValueChange={(value) => patch({ hostUserId: value })}
-                        options={hosts}
-                        searchable={hosts.length > 8}
-                        searchPlaceholder="Search the team"
-                        disabled={readOnly}
-                        ariaLabel="Host"
-                        triggerClassName={selectTriggerClass}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </Section>
-          ) : null}
-
-          {editorTab === "sessions" ? (
-            <Section
-              title="Sessions"
-              description="Each session has its own time and meeting link. Times are saved in the session's time zone and shown to every learner in theirs."
-            >
-              <WorkshopSessionsField
-                sessions={form.sessions}
-                onChange={(sessions) => patch({ sessions })}
-                disabled={readOnly}
-                defaultTimeZone={defaultZone}
-              />
-            </Section>
-          ) : null}
-
-          {editorTab === "recordings" ? (
-            <Section
-              title="Recordings"
-              description="Upload each session's recording or import it from YouTube, usually after it ends. It goes through the same video processing as lessons; learners are told once it is ready."
-            >
-              {workshop && workshop.sessions.length > 0 ? (
-                <div className="grid gap-3">
-                  {workshop.sessions.map((session, index) => (
-                    <WorkshopRecordingField
-                      key={session.id}
-                      workshopId={workshop.id}
-                      course={
-                        workshop.courseId
-                          ? {
-                              id: workshop.courseId,
-                              title: workshop.courseTitle ?? "the course",
-                            }
-                          : null
+              <div className="min-w-0">
+                <FieldLabel htmlFor="workshop-access">
+                  Who it&apos;s for
+                </FieldLabel>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className={`${fieldClass} flex w-full items-center`}>
+                    <ThemedSelect
+                      id="workshop-access"
+                      value={form.access}
+                      onValueChange={(value) =>
+                        patch({ access: value as FormState["access"] })
                       }
-                      session={session}
-                      index={index}
-                      disabled={!canManage}
+                      options={[
+                        ["everyone", "Everyone signed up"],
+                        ["course", "One course's learners"],
+                      ]}
+                      disabled={readOnly}
+                      ariaLabel="Who it's for"
+                      triggerClassName={selectTriggerClass}
                     />
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-(--muted)">
-                  Each session gets its own recording slot here once the
-                  workshop has saved (a title, its course and a session time).
-                </p>
-              )}
-            </Section>
-          ) : null}
-
-          {editorTab === "attendance" && !workshop ? (
-            <Section
-              title="Attendance"
-              description="Who joined and who you added."
-            >
-              <p className="text-sm text-(--muted)">
-                Once the workshop has saved (a title, its course and a session
-                time), its learners are listed here and you can add more.
-              </p>
-            </Section>
-          ) : null}
-          {editorTab === "attendance" && workshop ? (
-            <Section
-              title="Attendance"
-              description="Who joined and who you added."
-            >
-              <WorkshopRegistrantsSection
-                workshop={workshop}
-                canManage={canManage}
-              />
-            </Section>
-          ) : null}
-
-          {editorTab === "audience" ? (
-            <Section
-              title="Audience and price"
-              description="Everyone it is for gets the calendar invitation by email when you publish."
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <div className="min-w-0">
-                    <FieldLabel htmlFor="workshop-access">
-                      Who it&apos;s for
-                    </FieldLabel>
+                  </div>
+                  {form.access === "course" ? (
                     <div className={`${fieldClass} flex w-full items-center`}>
                       <ThemedSelect
-                        id="workshop-access"
-                        value={form.access}
-                        onValueChange={(value) =>
-                          patch({ access: value as FormState["access"] })
-                        }
-                        options={[
-                          ["course", "Learners of one course"],
-                          ["everyone", "Everyone who has signed up"],
-                        ]}
-                        disabled={readOnly}
-                        ariaLabel="Who it's for"
+                        id="workshop-course"
+                        value={form.courseId}
+                        onValueChange={(value) => patch({ courseId: value })}
+                        options={courses}
+                        searchable
+                        searchPlaceholder="Search courses"
+                        defaultLimit={6}
+                        disabled={readOnly || courses.length === 0}
+                        ariaLabel="Course"
                         triggerClassName={selectTriggerClass}
                       />
                     </div>
-                    {form.access === "course" ? (
-                      <div
-                        className={`${fieldClass} mt-2 flex w-full items-center`}
-                      >
-                        <ThemedSelect
-                          id="workshop-course"
-                          value={form.courseId}
-                          onValueChange={(value) => patch({ courseId: value })}
-                          options={courses}
-                          searchable
-                          searchPlaceholder="Search courses"
-                          defaultLimit={6}
-                          disabled={readOnly || courses.length === 0}
-                          ariaLabel="Course"
-                          triggerClassName={selectTriggerClass}
-                        />
+                  ) : null}
+                </div>
+              </div>
+
+              <details
+                className="group/more rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)]"
+                open={hasExtras || undefined}
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-(--text) [&::-webkit-details-marker]:hidden">
+                  <span>More options</span>
+                  <span className="flex items-center gap-1.5 text-[12px] font-normal text-(--muted)">
+                    Description, cover, host, price
+                    <CaretRight
+                      size={13}
+                      weight="bold"
+                      className="transition-transform group-open/more:rotate-90"
+                    />
+                  </span>
+                </summary>
+                <div className="grid gap-5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] p-4">
+                  <div className="min-w-0">
+                    <FieldLabel htmlFor="workshop-description">
+                      Description
+                    </FieldLabel>
+                    <QuizRichTextField
+                      label="Workshop description"
+                      value={form.description}
+                      onChange={(value) =>
+                        patch({ description: value.slice(0, 10_000) })
+                      }
+                      documentId={`workshop-${workshopId ?? "new"}-description`}
+                      placeholder="What you will cover and what to prepare."
+                      minHeight="min-h-28"
+                    />
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <FieldLabel>Cover image</FieldLabel>
+                      <WorkshopCoverUpload
+                        value={form.cover}
+                        onChange={(cover) => patch({ cover })}
+                        disabled={readOnly}
+                      />
+                    </div>
+                    <div className="grid content-start gap-4">
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="workshop-host">Host</FieldLabel>
+                        <div
+                          className={`${fieldClass} flex w-full items-center`}
+                        >
+                          <ThemedSelect
+                            id="workshop-host"
+                            value={form.hostUserId || user?.id || ""}
+                            onValueChange={(value) =>
+                              patch({ hostUserId: value })
+                            }
+                            options={hosts}
+                            searchable={hosts.length > 8}
+                            searchPlaceholder="Search the team"
+                            disabled={readOnly}
+                            ariaLabel="Host"
+                            triggerClassName={selectTriggerClass}
+                          />
+                        </div>
                       </div>
-                    ) : null}
+                      {form.access === "everyone" ? (
+                        <div className="grid gap-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-[13px] font-medium text-(--text)">
+                              Paid
+                            </span>
+                            <ToggleSwitch
+                              checked={form.isPaid}
+                              onChange={(isPaid) => patch({ isPaid })}
+                              label="Paid workshop"
+                              disabled={readOnly}
+                            />
+                          </div>
+                          {form.isPaid ? (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div
+                                className={`${fieldClass} flex w-full items-center gap-2`}
+                              >
+                                <span className="text-sm font-semibold text-(--muted)">
+                                  ₹
+                                </span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  step="1"
+                                  value={form.priceRupees}
+                                  onChange={(event) =>
+                                    patch({ priceRupees: event.target.value })
+                                  }
+                                  placeholder="499"
+                                  disabled={readOnly}
+                                  aria-label="Price in rupees"
+                                  className="w-full border-0 bg-transparent outline-none"
+                                />
+                              </div>
+                              <input
+                                type="number"
+                                min={1}
+                                step="1"
+                                value={form.capacity}
+                                onChange={(event) =>
+                                  patch({
+                                    capacity: event.target.value,
+                                    hasCapacity: event.target.value !== "",
+                                  })
+                                }
+                                placeholder="Seats: no limit"
+                                disabled={readOnly}
+                                aria-label="Number of seats"
+                                className={`${fieldClass} w-full`}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <FieldLabel>Links for learners</FieldLabel>
+                    <WorkshopResourcesField
+                      resources={form.resources}
+                      onChange={(resources) => patch({ resources })}
+                      disabled={readOnly}
+                    />
                   </div>
                 </div>
-                {form.access === "course" ? (
-                  <p className="rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] p-3.5 text-[13px] leading-5 text-(--muted)">
-                    Free for the course&apos;s learners. They are told by email,
-                    with the calendar invitation, when you publish.
-                  </p>
-                ) : (
-                  <div className="grid gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] p-3.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm font-medium text-(--text)">
-                        Paid workshop
-                      </span>
-                      <ToggleSwitch
-                        checked={form.isPaid}
-                        onChange={(isPaid) => patch({ isPaid })}
-                        label="Paid workshop"
-                        disabled={readOnly}
-                      />
-                    </div>
-                    {form.isPaid ? (
-                      <div
-                        className={`${fieldClass} flex w-full items-center gap-2`}
-                      >
-                        <span className="text-sm font-semibold text-(--muted)">
-                          ₹
-                        </span>
-                        <input
-                          type="number"
-                          min={1}
-                          step="1"
-                          value={form.priceRupees}
-                          onChange={(event) =>
-                            patch({ priceRupees: event.target.value })
-                          }
-                          placeholder="499"
-                          disabled={readOnly}
-                          aria-label="Price in rupees"
-                          className="w-full border-0 bg-transparent outline-none"
-                        />
-                      </div>
-                    ) : (
-                      <p className="text-[12px] text-(--muted)">
-                        Free: everyone who has signed up is in and gets the
-                        invitation.
-                      </p>
-                    )}
-                  </div>
-                )}
-                {form.isPaid && form.access !== "course" ? (
-                  <div className="grid gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] p-3.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm font-medium text-(--text)">
-                        Limit seats
-                      </span>
-                      <ToggleSwitch
-                        checked={form.hasCapacity}
-                        onChange={(hasCapacity) => patch({ hasCapacity })}
-                        label="Limit seats"
-                        disabled={readOnly}
-                      />
-                    </div>
-                    {form.hasCapacity ? (
-                      <input
-                        type="number"
-                        min={1}
-                        step="1"
-                        value={form.capacity}
-                        onChange={(event) =>
-                          patch({ capacity: event.target.value })
-                        }
-                        placeholder="100"
-                        disabled={readOnly}
-                        aria-label="Number of seats"
-                        className={`${fieldClass} w-full`}
-                      />
-                    ) : (
-                      <p className="text-[12px] text-(--muted)">
-                        Unlimited seats.
-                      </p>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            </Section>
+              </details>
+            </div>
           ) : null}
 
-          {editorTab === "details" ? (
-            <Section
-              title="Resources"
-              description="Links learners see on the workshop page: slides, a repository, reading."
-            >
-              <WorkshopResourcesField
-                resources={form.resources}
-                onChange={(resources) => patch({ resources })}
-                disabled={readOnly}
-              />
-            </Section>
+          {editorTab === "recordings" && workshop ? (
+            workshop.sessions.length > 0 ? (
+              <div className="grid gap-3">
+                {workshop.sessions.map((session, index) => (
+                  <WorkshopRecordingField
+                    key={session.id}
+                    workshopId={workshop.id}
+                    course={
+                      workshop.courseId
+                        ? {
+                            id: workshop.courseId,
+                            title: workshop.courseTitle ?? "the course",
+                          }
+                        : null
+                    }
+                    session={session}
+                    index={index}
+                    disabled={!canManage}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-(--muted)">No sessions yet.</p>
+            )
+          ) : null}
+
+          {editorTab === "attendance" && workshop ? (
+            <WorkshopRegistrantsSection
+              workshop={workshop}
+              canManage={canManage}
+            />
           ) : null}
 
           {canManage ? (
