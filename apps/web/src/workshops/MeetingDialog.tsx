@@ -151,11 +151,18 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
   const [duration, setDuration] = useState("60");
   const [access, setAccess] = useState<MeetingLinkAccess>("anyone");
   const [people, setPeople] = useState<Person[]>([]);
+  const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const create = useCreateMeeting();
 
   const submit = () => {
     setError(null);
+    if (typed.trim()) {
+      setError(
+        "Tap the person's name in the list to add them, or clear the search.",
+      );
+      return;
+    }
     let start: string | undefined;
     if (when === "later") {
       const instant = wallValueToInstant(startsAt, zone);
@@ -231,6 +238,7 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
 
         <PeoplePicker
           selected={people}
+          onTypedChange={setTyped}
           onAdd={(person) =>
             setPeople((current) =>
               current.some((item) => item.userId === person.userId)
@@ -459,14 +467,21 @@ function PeoplePicker({
   selected,
   onAdd,
   onRemove,
+  onTypedChange,
   busy = false,
 }: {
   selected: Person[];
   onAdd: (person: Person) => void;
   onRemove?: (userId: string) => void;
+  /** What is typed in the search and not yet picked. */
+  onTypedChange?: (typed: string) => void;
   busy?: boolean;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQueryState] = useState("");
+  const setQuery = (value: string) => {
+    setQueryState(value);
+    onTypedChange?.(value);
+  };
   const [search, setSearch] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setSearch(query.trim()), 250);
@@ -494,6 +509,16 @@ function PeoplePicker({
           placeholder="Add people by name or email"
           type="search"
           disabled={busy}
+          onKeyDown={(event) => {
+            // Enter adds the first match.
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            const first = matches[0];
+            if (first) {
+              onAdd(first);
+              setQuery("");
+            }
+          }}
         />
       </label>
 

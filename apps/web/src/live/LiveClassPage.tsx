@@ -79,28 +79,33 @@ function savedLayout(): LiveLayout {
   }
 }
 
-const leaveWords: Record<
-  LiveLeaveReason,
-  { title: string; note: string | null }
-> = {
-  left: { title: "You left the class", note: null },
-  ended: {
-    title: "The host ended the class",
-    note: "Thanks for joining. The replay will be on the workshop page.",
-  },
-  removed: {
-    title: "You were removed from the class",
-    note: "The host removed you. Ask them if you think this was a mistake.",
-  },
-  replaced: {
-    title: "You joined from another window",
-    note: "The class is open somewhere else. You can bring it back here.",
-  },
-  lost: {
-    title: "You lost your connection",
-    note: "Check your internet connection, then rejoin.",
-  },
-};
+/** "class" or "meeting": the words on the call screen follow what it is. */
+function leaveWordsFor(
+  noun: "class" | "meeting",
+): Record<LiveLeaveReason, { title: string; note: string | null }> {
+  return {
+    left: { title: `You left the ${noun}`, note: null },
+    ended: {
+      title: `The host ended the ${noun}`,
+      note:
+        noun === "meeting"
+          ? "Thanks for joining."
+          : "Thanks for joining. The replay will be on the workshop page.",
+    },
+    removed: {
+      title: `You were removed from the ${noun}`,
+      note: "The host removed you. Ask them if you think this was a mistake.",
+    },
+    replaced: {
+      title: "You joined from another window",
+      note: `The ${noun} is open somewhere else. You can bring it back here.`,
+    },
+    lost: {
+      title: "You lost your connection",
+      note: "Check your internet connection, then rejoin.",
+    },
+  };
+}
 
 /** Waits until the browser is online again (at once when it is). */
 function untilOnline(): Promise<void> {
@@ -404,6 +409,8 @@ export function LiveClassPage() {
   if (!sessionId || !workshopSlug) return null;
 
   const title = peek.data?.title ?? workshop.data?.title ?? "Class";
+  const meeting = peek.data?.meeting === true;
+  const noun = meeting ? "meeting" : "class";
   let body: ReactNode;
   if (workshop.isError || peek.isError) {
     const error = getApiError(workshop.error ?? peek.error);
@@ -457,6 +464,7 @@ export function LiveClassPage() {
         workshopId={workshopId!}
         sessionId={sessionId}
         title={title}
+        meeting={meeting}
         stream={stream}
         phone={phone}
         variant={variant}
@@ -516,22 +524,29 @@ export function LiveClassPage() {
         />
       </div>
     );
-  } else if (phase === "after" || peek.data.state === "ended") {
+  } else if (
+    phase === "after" ||
+    (peek.data.state === "ended" &&
+      // A meeting can be opened again until its time is up.
+      !(peek.data.meeting && Date.parse(peek.data.endsAt) > Date.now()))
+  ) {
     const ended = peek.data.state === "ended";
     // Just left a class that ended: the replay is still being made, so
     // only someone opening the class later gets the player.
     const replay = ended && !leftReason ? peek.data.stream : null;
     const words =
       leftReason && !(ended && leftReason === "left")
-        ? leaveWords[leftReason]
+        ? leaveWordsFor(noun)[leftReason]
         : ended
           ? {
-              title: "This class has ended",
+              title: peek.data.meeting
+                ? "This meeting has ended"
+                : "This class has ended",
               note: peek.data.stream
                 ? "Watch the replay below."
                 : "The replay will be on the workshop page once it's ready.",
             }
-          : leaveWords.left;
+          : leaveWordsFor(noun).left;
     const canRejoin =
       !ended && leftReason !== "removed" && leftReason !== "ended";
     body = (
@@ -603,8 +618,8 @@ export function LiveClassPage() {
       <ToastNotification message={notice} onDismiss={() => setNotice(null)} />
       {dialog?.kind === "leave" && live ? (
         <LiveModal
-          title="Leave the class?"
-          description="You can leave and let the class go on, or end it for everyone."
+          title={`Leave the ${noun}?`}
+          description={`You can leave and let the ${noun} go on, or end it for everyone.`}
           onClose={closeDialog}
           actions={
             <>
@@ -624,7 +639,7 @@ export function LiveClassPage() {
                 variant="danger"
                 onClick={() => setDialog({ kind: "end" })}
               >
-                End class for all
+                End {noun} for all
               </Button>
             </>
           }
@@ -632,8 +647,12 @@ export function LiveClassPage() {
       ) : null}
       {dialog?.kind === "end" && workshopId ? (
         <LiveModal
-          title="End the class for everyone?"
-          description="Everyone leaves the call and the class stream stops. The replay stays on the workshop page."
+          title={`End the ${noun} for everyone?`}
+          description={
+            meeting
+              ? "Everyone leaves the call."
+              : "Everyone leaves the call and the class stream stops. The replay stays on the workshop page."
+          }
           onClose={closeDialog}
           actions={
             <>
@@ -647,11 +666,11 @@ export function LiveClassPage() {
                   liveClassService
                     .end(workshopId, sessionId)
                     .catch(() =>
-                      setNotice("Couldn't end the class. Try again."),
+                      setNotice(`Couldn't end the ${noun}. Try again.`),
                     );
                 }}
               >
-                End class for all
+                End {noun} for all
               </Button>
             </>
           }
@@ -660,7 +679,11 @@ export function LiveClassPage() {
       {dialog?.kind === "remove" && workshopId ? (
         <LiveModal
           title={`Remove ${dialog.name}?`}
-          description="They leave the class at once. They can join again from the workshop page."
+          description={
+            meeting
+              ? "They leave the meeting at once. They can join again with the link."
+              : "They leave the class at once. They can join again from the workshop page."
+          }
           onClose={closeDialog}
           actions={
             <>
@@ -877,6 +900,7 @@ function LiveCall({
   workshopId,
   sessionId,
   title,
+  meeting,
   stream,
   phone,
   variant,
@@ -894,6 +918,7 @@ function LiveCall({
   workshopId: string;
   sessionId: string;
   title: string;
+  meeting: boolean;
   stream: LiveStream | null;
   phone: boolean;
   variant: "desktop" | "tablet" | "phone";
@@ -978,8 +1003,8 @@ function LiveCall({
   // The tab title shows the class, and a dot when chat is waiting.
   useEffect(() => {
     const unread = controller.unreadChat > 0 ? "● " : "";
-    document.title = `${unread}${title} · Live class`;
-  }, [controller.unreadChat, title]);
+    document.title = `${unread}${title} · ${meeting ? "Meeting" : "Live class"}`;
+  }, [controller.unreadChat, meeting, title]);
 
   const sendToWatching = (userId: string, name: string) => {
     liveClassService
@@ -1091,6 +1116,7 @@ function LiveCall({
         controller={controller}
         workshopId={workshopId}
         sessionId={sessionId}
+        meeting={meeting}
         onEndForAll={() => setDialog({ kind: "end" })}
         onAdmit={admit}
         setNotice={setNotice}

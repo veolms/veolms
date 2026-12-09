@@ -166,6 +166,7 @@ export function presentWorkshopPublicListItem(
     state: publicState(row, now),
     nextSessionId: row.next_session_id ?? null,
     nextSessionEndsAt: isoOrNull(row.next_session_ends_at ?? null),
+    kind: row.kind,
   };
 }
 

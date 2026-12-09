@@ -48,6 +48,8 @@ export const liveJoinResponseSchema = z.strictObject({
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),
   title: z.string(),
+  /** A meeting opens for whoever joins first; a class waits for its host. */
+  meeting: z.boolean(),
 });
 export type LiveJoinResponse = z.infer<typeof liveJoinResponseSchema>;
 
@@ -59,6 +61,11 @@ export const liveLocksSchema = z.strictObject({
   microphone: z.boolean(),
   camera: z.boolean(),
   chat: z.boolean(),
+  /**
+   * Learners may share their screen. Missing means no: off in a class
+   * unless the host allows it, on in a meeting.
+   */
+  screen: z.boolean().optional(),
 });
 export type LiveLocks = z.infer<typeof liveLocksSchema>;
 

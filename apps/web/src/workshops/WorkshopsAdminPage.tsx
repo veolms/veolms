@@ -17,6 +17,7 @@ import type { NavigateTo } from "../routing/navigation";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
 import { WorkshopsAdminList } from "./WorkshopsAdminList";
 import { MeetingDialog } from "./MeetingDialog";
+import { LearnerWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
 import {
   WORKSHOPS_SEARCH_INPUT_ID,
   WorkshopsAdminTabs,
@@ -82,6 +83,11 @@ export function WorkshopsAdminPage({
       className="mx-auto grid w-full max-w-[1800px] gap-6"
       aria-labelledby="workshops-page-title"
     >
+      {onNavigatePage ? (
+        <div className="empty:hidden">
+          <LearnerWorkshopStrip enabled onNavigatePage={onNavigatePage} />
+        </div>
+      ) : null}
       <header className="flex flex-col gap-3.5 border-b border-(--border) pt-2 pb-4.5 sm:gap-5 sm:pt-0 sm:pb-7 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1

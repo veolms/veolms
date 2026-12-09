@@ -64,18 +64,8 @@ export function icsFile(event: CalendarEvent, uid: string): string {
   ].join("\r\n");
 }
 
-export function downloadIcs(event: CalendarEvent, uid: string): void {
-  const blob = new Blob([icsFile(event, uid)], {
-    type: "text/calendar;charset=utf-8",
-  });
-  const href = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = href;
-  link.download = `${event.title.replace(/[^\w-]+/g, "-").slice(0, 60) || "event"}.ics`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(href), 10_000);
+export function icsFileName(event: CalendarEvent): string {
+  return `${event.title.replace(/[^\w-]+/g, "-").slice(0, 60) || "event"}.ics`;
 }
 
 /** The class page as an absolute link. */

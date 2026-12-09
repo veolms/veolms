@@ -881,6 +881,8 @@ export async function listHomeSessions(
     .where((eb) =>
       input.mine
         ? eb.or([
+            // What they host: their meetings and classes.
+            eb("w.host_user_id", "=", userId),
             eb.exists(
               eb
                 .selectFrom("workshop_registrations as r")

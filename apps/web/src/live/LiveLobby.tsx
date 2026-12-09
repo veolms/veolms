@@ -281,7 +281,16 @@ export function LiveLobby({
   let action: React.ReactNode;
   const big =
     "h-14 min-w-52 rounded-full px-10 text-base font-semibold sm:min-w-60";
-  if (peek.state === "idle") {
+  if (peek.meeting && peek.state !== "live") {
+    // A meeting opens for whoever joins first.
+    heading = "Ready to join?";
+    note = "No one else is here yet.";
+    action = (
+      <Button className={big} disabled={busy} onClick={join}>
+        {busy ? "Joining…" : "Join now"}
+      </Button>
+    );
+  } else if (peek.state === "idle") {
     if (isHost) {
       heading = "Ready to start?";
       note = "Starting opens the class for everyone who's registered.";
@@ -353,7 +362,7 @@ export function LiveLobby({
               {peek.title}
             </p>
             <p className="m-0 truncate text-[13px] text-(--muted)">
-              Live class
+              {peek.meeting ? "Meeting" : "Live class"}
             </p>
           </div>
         </div>

@@ -266,15 +266,16 @@ export class LiveRoomController {
         microphone: locks.microphone !== false,
         camera: locks.camera !== false,
         chat: locks.chat !== false,
+        screen: locks.screen === true,
       };
     } catch {
-      return { microphone: true, camera: true, chat: true };
+      return { microphone: true, camera: true, chat: true, screen: false };
     }
   }
 
   /** Whether this person may use the mic, camera or chat right now. */
   allowed(what: keyof LiveLocks): boolean {
-    return this.isHost || this.locks[what];
+    return this.isHost || this.locks[what] === true;
   }
 
   /** A host asked this person to turn their mic or camera on. */
@@ -1138,14 +1139,19 @@ export class LiveRoomController {
       microphone: true,
       camera: true,
       chat: true,
+      screen: locks.screen,
     };
     this.lastLocks = locks;
     if (!this.isHost) {
       const words: string[] = [];
-      for (const key of ["microphone", "camera", "chat"] as const) {
-        if (locks[key] === before[key]) continue;
+      for (const key of ["microphone", "camera", "chat", "screen"] as const) {
+        if (Boolean(locks[key]) === Boolean(before[key])) continue;
         const thing =
-          key === "chat" ? "Chat" : `${key[0]!.toUpperCase()}${key.slice(1)}s`;
+          key === "chat"
+            ? "Chat"
+            : key === "screen"
+              ? "Screen sharing"
+              : `${key[0]!.toUpperCase()}${key.slice(1)}s`;
         words.push(`${thing} ${locks[key] ? "turned back on" : "turned off"}`);
       }
       if (words.length > 0) this.notice = `The host: ${words.join(", ")}`;

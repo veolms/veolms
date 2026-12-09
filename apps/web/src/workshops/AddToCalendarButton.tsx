@@ -8,12 +8,17 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import {
-  downloadIcs,
   googleCalendarUrl,
+  icsFile,
+  icsFileName,
   type CalendarEvent,
 } from "./calendarLinks";
 
-/** One button: Google Calendar, or a file for Apple and Outlook. */
+/**
+ * One button: Google Calendar, or a file for Apple and Outlook. Both are
+ * plain links (a new tab, a download), so the browser handles them even if
+ * the menu closes in the same moment.
+ */
 export function AddToCalendarButton({
   event,
   uid,
@@ -26,6 +31,7 @@ export function AddToCalendarButton({
   compact?: boolean;
   className?: string;
 }) {
+  const ics = `data:text/calendar;charset=utf-8,${encodeURIComponent(icsFile(event, uid))}`;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -37,14 +43,20 @@ export function AddToCalendarButton({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56 min-w-0">
         <DropdownMenuItem
-          onClick={() =>
-            window.open(googleCalendarUrl(event), "_blank", "noopener")
+          render={
+            <a
+              href={googleCalendarUrl(event)}
+              target="_blank"
+              rel="noopener noreferrer"
+            />
           }
         >
           <GoogleLogo size={18} aria-hidden="true" />
           Google Calendar
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => downloadIcs(event, uid)}>
+        <DropdownMenuItem
+          render={<a href={ics} download={icsFileName(event)} />}
+        >
           <DownloadSimple size={18} aria-hidden="true" />
           Apple or Outlook (.ics)
         </DropdownMenuItem>

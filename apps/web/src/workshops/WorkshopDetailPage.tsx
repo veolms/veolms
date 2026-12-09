@@ -495,9 +495,7 @@ function JoinStatus({
           </span>
           Live now
         </span>
-        <span className="text-[13px] text-(--muted)">
-          The class has started
-        </span>
+        <span className="text-[13px] text-(--muted)">It has started</span>
       </div>
     );
   }
@@ -583,6 +581,28 @@ function ActionPanel({
             {workshop.cancelReason}
           </p>
         ) : null}
+      </>,
+    );
+  }
+
+  // A meeting: no registration and no waiting for the host. The room says
+  // so itself when someone was not invited.
+  if (workshop.kind === "meeting" && upcoming && signedIn) {
+    const liveNow = upcoming.liveState === "live";
+    return frame(
+      <>
+        <JoinStatus
+          liveNow={liveNow}
+          waitingForHost={false}
+          startsIn={formatCountdown(upcoming.startsAt, now)}
+        />
+        <WorkshopJoinButton
+          workshopId={workshop.id}
+          joinable={{ sessionId: upcoming.id, passcode: null }}
+          size="lg"
+          liveHref={liveClassPath(workshop.slug, upcoming.id)}
+          label="Join now"
+        />
       </>,
     );
   }

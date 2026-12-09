@@ -84,6 +84,8 @@ function locksIn(metadata: string | undefined): LiveLocks {
       microphone: locks.microphone !== false,
       camera: locks.camera !== false,
       chat: locks.chat !== false,
+      // Only when the host allowed it (or the room is a meeting).
+      ...(typeof locks.screen === "boolean" ? { screen: locks.screen } : {}),
     };
   } catch {
     return OPEN_LOCKS;
@@ -116,6 +118,9 @@ function sourcesFor(role: LiveRole, onCall: boolean, locks: LiveLocks) {
   return [
     ...(locks.camera ? [TrackSource.CAMERA] : []),
     ...(locks.microphone ? [TrackSource.MICROPHONE] : []),
+    ...(locks.screen === true
+      ? [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO]
+      : []),
   ];
 }
 
@@ -609,6 +614,107 @@ export function createLiveService(dependencies: {
       .executeTakeFirstOrThrow()) as Session;
   }
 
+  /**
+   * LiveKit makes a room afresh, without its settings, when everyone left
+   * for a moment; a meeting then gets screen sharing back on the next join.
+   */
+  async function meetingScreenOn(session: Session): Promise<void> {
+    const node = nodes.get(session.live_node);
+    if (!node || !session.live_room) return;
+    try {
+      const [info] = await node.rooms.listRooms([session.live_room]);
+      const parsed = JSON.parse(info?.metadata || "{}") as {
+        locks?: { screen?: unknown };
+      };
+      if (parsed.locks && typeof parsed.locks.screen === "boolean") return;
+      await patchRoomMetadata(node, session.live_room, {
+        workshopId: session.workshop_id,
+        sessionId: session.id,
+        locks: { ...locksIn(info?.metadata), screen: true },
+      });
+    } catch (error) {
+      log.warn(
+        { err: error, room: session.live_room },
+        "live: meeting settings",
+      );
+    }
+  }
+
+  /** Opens the session's room and its stream. Idempotent while live. */
+  async function openRoom(
+    workshopId: string,
+    sessionId: string,
+    session: Session,
+    /** A meeting: everyone on the call may share their screen. */
+    meeting: boolean,
+  ): Promise<Session> {
+    if (nodes.list().length === 0) throw liveOff();
+    if (session.live_state === "live") return session;
+
+    const wanted = seatCapOf(session);
+    const pick = pickLiveNode(nodes.list(), await bookedSeats(), wanted);
+    if (!pick) {
+      throw new AppError(
+        503,
+        "LIVE_NO_ROOM",
+        "Every live server is full right now. Try again in a few minutes.",
+      );
+    }
+    const node = nodes.get(pick.id)!;
+    const room = liveRoomName(sessionId);
+    await node.rooms.createRoom({
+      name: room,
+      emptyTimeout: 10 * 60,
+      departureTimeout: 60,
+      metadata: JSON.stringify({
+        workshopId,
+        sessionId,
+        locks: meeting ? { ...OPEN_LOCKS, screen: true } : OPEN_LOCKS,
+      }),
+    });
+    const runId = Date.now().toString(36);
+    const prefix = `${config.streamFolder}/${sessionId}/${runId}`;
+    const now = new Date();
+    await database
+      .updateTable("workshop_sessions")
+      .set({
+        live_state: "live",
+        live_node: node.id,
+        live_room: room,
+        live_started_at: now,
+        live_ended_at: null,
+        live_stream_prefix: prefix,
+        live_egress_id: null,
+        // A smaller cap when the server has fewer free seats.
+        live_seat_cap:
+          pick.seatCap < wanted ? pick.seatCap : session.live_seat_cap,
+        updated_at: now,
+      })
+      .where("id", "=", sessionId)
+      .execute();
+    const egressId = session.live_record
+      ? await startStream(node, room, prefix, session.live_stream_mode)
+      : null;
+    if (egressId) {
+      await database
+        .updateTable("workshop_sessions")
+        .set({ live_egress_id: egressId })
+        .where("id", "=", sessionId)
+        .execute();
+    }
+    log.info(
+      {
+        sessionId,
+        node: node.id,
+        egressId,
+        mode: session.live_stream_mode,
+        record: session.live_record,
+      },
+      "live: class started",
+    );
+    return await reload(sessionId);
+  }
+
   return {
     /** Host: open the room, start the class stream. Idempotent while live. */
     async start(
@@ -618,67 +724,9 @@ export function createLiveService(dependencies: {
     ): Promise<LiveRoomStatus> {
       const { session, role } = await access(workshopId, sessionId, userId);
       requireHost(role);
-      if (nodes.list().length === 0) throw liveOff();
-      if (session.live_state === "live") return await status(session);
-
-      const wanted = seatCapOf(session);
-      const pick = pickLiveNode(nodes.list(), await bookedSeats(), wanted);
-      if (!pick) {
-        throw new AppError(
-          503,
-          "LIVE_NO_ROOM",
-          "Every live server is full right now. Try again in a few minutes.",
-        );
-      }
-      const node = nodes.get(pick.id)!;
-      const room = liveRoomName(sessionId);
-      await node.rooms.createRoom({
-        name: room,
-        emptyTimeout: 10 * 60,
-        departureTimeout: 60,
-        metadata: JSON.stringify({ workshopId, sessionId }),
-      });
-      const runId = Date.now().toString(36);
-      const prefix = `${config.streamFolder}/${sessionId}/${runId}`;
-      const now = new Date();
-      await database
-        .updateTable("workshop_sessions")
-        .set({
-          live_state: "live",
-          live_node: node.id,
-          live_room: room,
-          live_started_at: now,
-          live_ended_at: null,
-          live_stream_prefix: prefix,
-          live_egress_id: null,
-          // A smaller cap when the server has fewer free seats.
-          live_seat_cap:
-            pick.seatCap < wanted ? pick.seatCap : session.live_seat_cap,
-          updated_at: now,
-        })
-        .where("id", "=", sessionId)
-        .execute();
-      const egressId = session.live_record
-        ? await startStream(node, room, prefix, session.live_stream_mode)
-        : null;
-      if (egressId) {
-        await database
-          .updateTable("workshop_sessions")
-          .set({ live_egress_id: egressId })
-          .where("id", "=", sessionId)
-          .execute();
-      }
-      log.info(
-        {
-          sessionId,
-          node: node.id,
-          egressId,
-          mode: session.live_stream_mode,
-          record: session.live_record,
-        },
-        "live: class started",
+      return await status(
+        await openRoom(workshopId, sessionId, session, false),
       );
-      return await status(await reload(sessionId));
     },
 
     /**
@@ -693,11 +741,22 @@ export function createLiveService(dependencies: {
       options: { peek?: boolean } = {},
     ): Promise<LiveJoinResponse> {
       const startedAt = Date.now();
-      const { workshop, session, role } = await access(
-        workshopId,
-        sessionId,
-        userId,
-      );
+      const granted = await access(workshopId, sessionId, userId);
+      const { workshop, role } = granted;
+      let session = granted.session;
+      // A meeting has no host gate: the first person to join opens it.
+      const meeting = workshop.kind === "meeting";
+      if (
+        meeting &&
+        !options.peek &&
+        session.live_state !== "live" &&
+        session.ends_at.getTime() > Date.now()
+      ) {
+        session = await openRoom(workshopId, sessionId, session, true);
+      }
+      if (meeting && !options.peek && session.live_state === "live") {
+        await meetingScreenOn(session);
+      }
       const base = {
         sessionId,
         role,
@@ -705,6 +764,7 @@ export function createLiveService(dependencies: {
         startsAt: session.starts_at.toISOString(),
         endsAt: session.ends_at.toISOString(),
         title: session.title ?? workshop.title,
+        meeting,
       };
       const node = nodes.get(session.live_node);
       if (session.live_state !== "live" || !node || !session.live_room) {

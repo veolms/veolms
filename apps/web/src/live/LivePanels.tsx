@@ -27,6 +27,7 @@ import { FilmStripIcon as FilmStrip } from "@phosphor-icons/react/FilmStrip";
 import { HandPalmIcon as HandPalm } from "@phosphor-icons/react/HandPalm";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
+import { MonitorArrowUpIcon as MonitorArrowUp } from "@phosphor-icons/react/MonitorArrowUp";
 import { MicrophoneSlashIcon as MicrophoneSlash } from "@phosphor-icons/react/MicrophoneSlash";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
 import { PowerIcon as Power } from "@phosphor-icons/react/Power";
@@ -940,9 +941,11 @@ function ReactionPicker({
                 onPick(emoji);
                 setOpen(false);
               }}
-              className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full text-[24px] leading-none transition-transform duration-150 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:scale-125 hover:bg-(--hover)"
+              className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full leading-none transition-transform duration-150 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:scale-125 hover:bg-(--hover)"
             >
-              {emoji}
+              <span aria-hidden="true" className="leading-none text-[24px]">
+                {emoji}
+              </span>
             </button>
           ))}
         </div>
@@ -1042,9 +1045,11 @@ function ChatMessage({
                   setPicking(false);
                   void controller.reactToChat(message.id, emoji);
                 }}
-                className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-lg active:scale-110 active:bg-(--hover)"
+                className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full active:scale-110 active:bg-(--hover)"
               >
-                {emoji}
+                <span aria-hidden="true" className="leading-none text-lg">
+                  {emoji}
+                </span>
               </button>
             ))}
           </div>
@@ -1304,9 +1309,11 @@ function EmojiInsert({ onPick }: { onPick: (emoji: string) => void }) {
                   onPick(emoji);
                   setOpen(false);
                 }}
-                className="inline-flex size-12 cursor-pointer items-center justify-center rounded-xl text-[28px] leading-none transition-transform hover:scale-110 hover:bg-(--hover)"
+                className="inline-flex size-12 cursor-pointer items-center justify-center rounded-xl leading-none transition-transform hover:scale-110 hover:bg-(--hover)"
               >
-                {emoji}
+                <span aria-hidden="true" className="leading-none text-[28px]">
+                  {emoji}
+                </span>
               </button>
             ),
           )}
@@ -1356,6 +1363,7 @@ export function LiveHostPanel({
   controller,
   workshopId,
   sessionId,
+  meeting,
   onEndForAll,
   onAdmit,
   setNotice,
@@ -1363,6 +1371,8 @@ export function LiveHostPanel({
   controller: LiveRoomController;
   workshopId: string;
   sessionId: string;
+  /** A meeting: no class stream or replay settings, "End meeting". */
+  meeting: boolean;
   onEndForAll: () => void;
   onAdmit: (userId: string, name: string) => void;
   setNotice: (message: string) => void;
@@ -1459,27 +1469,30 @@ export function LiveHostPanel({
         />
       </div>
 
-      <div className="mt-2 flex items-center gap-3 rounded-2xl bg-(--surface-strong) px-3 py-2.5">
-        <Broadcast size={18} weight="bold" className="text-(--muted)" />
-        <span className="flex-1 text-sm font-medium">Class stream</span>
-        {status.data ? (
-          <span
-            className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ${
-              status.data.streaming
-                ? "bg-emerald-500/15 text-emerald-500"
-                : status.data.record
-                  ? "bg-amber-400/15 text-amber-500"
-                  : "bg-(--hover) text-(--muted)"
-            }`}
-          >
-            <span
-              className={`size-1.5 rounded-full ${status.data.streaming ? "animate-pulse bg-emerald-500" : status.data.record ? "bg-amber-500" : "bg-(--muted)"}`}
-            />
-            {streamLabel}
-          </span>
-        ) : null}
-      </div>
-
+      {meeting ? null : (
+        <>
+          <div className="mt-2 flex items-center gap-3 rounded-2xl bg-(--surface-strong) px-3 py-2.5">
+            <Broadcast size={18} weight="bold" className="text-(--muted)" />
+            <span className="flex-1 text-sm font-medium">Class stream</span>
+            {status.data ? (
+              <span
+                className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ${
+                  status.data.streaming
+                    ? "bg-emerald-500/15 text-emerald-500"
+                    : status.data.record
+                      ? "bg-amber-400/15 text-amber-500"
+                      : "bg-(--hover) text-(--muted)"
+                }`}
+              >
+                <span
+                  className={`size-1.5 rounded-full ${status.data.streaming ? "animate-pulse bg-emerald-500" : status.data.record ? "bg-amber-500" : "bg-(--muted)"}`}
+                />
+                {streamLabel}
+              </span>
+            ) : null}
+          </div>
+        </>
+      )}
       <SectionTitle>Seats on the call</SectionTitle>
       <div
         role="radiogroup"
@@ -1506,37 +1519,41 @@ export function LiveHostPanel({
         ))}
       </div>
 
-      <SectionTitle>Watchers see the class</SectionTitle>
-      <div
-        role="radiogroup"
-        aria-label="Watchers see the class"
-        className="grid grid-cols-2 gap-1 rounded-2xl bg-(--surface-strong) p-1"
-      >
-        {STREAM_MODES.map(([mode, label, hint]) => (
-          <button
-            key={mode}
-            type="button"
-            role="radio"
-            aria-checked={mode === streamMode}
-            disabled={!status.data}
-            onClick={() => {
-              if (mode !== streamMode) void changeStream({ mode });
-            }}
-            className={`flex cursor-pointer flex-col items-start rounded-xl px-3 py-2 text-left transition-colors disabled:cursor-default ${focusRing} ${
-              mode === streamMode
-                ? "bg-(--accent) text-(--on-accent)"
-                : "text-(--text) hover:bg-(--hover)"
-            }`}
+      {meeting ? null : (
+        <>
+          <SectionTitle>Watchers see the class</SectionTitle>
+          <div
+            role="radiogroup"
+            aria-label="Watchers see the class"
+            className="grid grid-cols-2 gap-1 rounded-2xl bg-(--surface-strong) p-1"
           >
-            <span className="text-[13px] font-semibold">{label}</span>
-            <span
-              className={`text-[11.5px] leading-tight ${mode === streamMode ? "opacity-85" : "text-(--muted)"}`}
-            >
-              {hint}
-            </span>
-          </button>
-        ))}
-      </div>
+            {STREAM_MODES.map(([mode, label, hint]) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={mode === streamMode}
+                disabled={!status.data}
+                onClick={() => {
+                  if (mode !== streamMode) void changeStream({ mode });
+                }}
+                className={`flex cursor-pointer flex-col items-start rounded-xl px-3 py-2 text-left transition-colors disabled:cursor-default ${focusRing} ${
+                  mode === streamMode
+                    ? "bg-(--accent) text-(--on-accent)"
+                    : "text-(--text) hover:bg-(--hover)"
+                }`}
+              >
+                <span className="text-[13px] font-semibold">{label}</span>
+                <span
+                  className={`text-[11.5px] leading-tight ${mode === streamMode ? "opacity-85" : "text-(--muted)"}`}
+                >
+                  {hint}
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <label className="mt-1.5 flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl bg-(--surface-strong) px-3">
         <FilmStrip
           size={18}
@@ -1557,13 +1574,14 @@ export function LiveHostPanel({
         />
       </label>
 
-      <SectionTitle>Learners can</SectionTitle>
+      <SectionTitle>{meeting ? "Others can" : "Learners can"}</SectionTitle>
       <div className="overflow-hidden rounded-2xl bg-(--surface-strong)">
         {(
           [
             ["microphone", "Turn on their microphone", Microphone],
             ["camera", "Turn on their camera", VideoCamera],
             ["chat", "Send chat messages", ChatCircleText],
+            ["screen", "Share their screen", MonitorArrowUp],
           ] as const
         ).map(([what, label, Icon], index) => (
           <label
@@ -1574,7 +1592,7 @@ export function LiveHostPanel({
             <span className="flex-1 text-sm font-medium">{label}</span>
             <ToggleSwitch
               label={label}
-              checked={locks?.[what] ?? true}
+              checked={locks?.[what] ?? what !== "screen"}
               disabled={!locks}
               onChange={(allowed) => void changeLock(what, allowed)}
             />
@@ -1623,7 +1641,7 @@ export function LiveHostPanel({
           className={`flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-rose-500/12 text-sm font-semibold text-rose-500 ring-1 ring-rose-500/30 transition-colors hover:bg-rose-500 hover:text-white ${focusRing}`}
         >
           <Power size={18} weight="bold" />
-          End class for all
+          {meeting ? "End meeting for all" : "End class for all"}
         </button>
       </div>
     </div>

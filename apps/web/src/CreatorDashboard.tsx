@@ -26,6 +26,7 @@ import { useDashboard } from "./services/analytics";
 import { useAuthStore } from "./store/auth.store";
 import { useCapabilities } from "./services/authorization/authorization.queries";
 import { rememberDashboardTitle } from "./store/homeHint";
+import { LearnerWorkshopStrip } from "./home/learner/LearnerWorkshopStrip";
 import "./styles/features/creator-dashboard.css";
 import "./styles/features/dashboard-discussion-preview.css";
 
@@ -179,6 +180,13 @@ export const CreatorDashboard = memo(function CreatorDashboard({
 
   return (
     <div className="creator-dashboard">
+      {/* Classes and meetings running now or coming up that this team
+          member hosts or was invited to, with Join now. */}
+      {onNavigatePage ? (
+        <div className="empty:hidden">
+          <LearnerWorkshopStrip enabled onNavigatePage={onNavigatePage} />
+        </div>
+      ) : null}
       <header className="creator-dashboard-heading">
         <div>
           <h1>

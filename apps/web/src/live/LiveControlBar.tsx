@@ -248,9 +248,16 @@ function ReactionButton({
               type="button"
               aria-label={`React ${emoji}`}
               onClick={() => void controller.sendReaction(emoji)}
-              className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full leading-none transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:-translate-y-1 hover:scale-125 hover:bg-(--hover) active:scale-95 ${phone ? "size-11 text-[28px]" : "size-13 text-[34px]"}`}
+              className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full leading-none transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:-translate-y-1 hover:scale-125 hover:bg-(--hover) active:scale-95 ${phone ? "size-11" : "size-12"}`}
             >
-              {emoji}
+              {/* The size sits on the span: the global "button { font:
+                  inherit }" rule outranks text-* on a button. */}
+              <span
+                aria-hidden="true"
+                className={`leading-none ${phone ? "text-[28px]" : "text-[32px]"}`}
+              >
+                {emoji}
+              </span>
             </button>
           ))}
         </div>
@@ -344,10 +351,12 @@ export function LiveControlBar({
   const peopleCount = controller.remotes.length + (onCall ? 1 : 0);
   const waiting = isHost && controller.asks.size > 0;
   const presenting = local.isScreenShareEnabled;
-  // Hosts present from the bar on a computer. On a phone it sits in More
-  // options, and says why when the phone's browser can't share a screen.
+  // Hosts present from the bar on a computer, and anyone the host lets (in
+  // a meeting, everyone). On a phone it sits in More options, and says why
+  // when the phone's browser can't share a screen.
+  const mayPresent = onCall && controller.allowed("screen");
   const canPresent =
-    onCall && isHost && (presenting || LiveRoomController.canShareScreen);
+    mayPresent && (presenting || LiveRoomController.canShareScreen);
   const hand = controller.handRaised;
   const micOn = controller.micOn;
   const camOn = controller.camOn;
@@ -391,7 +400,7 @@ export function LiveControlBar({
               Host controls
             </DropdownMenuItem>
           ) : null}
-          {onCall && isHost ? (
+          {mayPresent ? (
             <DropdownMenuItem
               onClick={() => void controller.togglePresenting()}
             >
