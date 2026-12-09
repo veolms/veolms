@@ -12,7 +12,7 @@ import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircl
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/SlidersHorizontal";
 import { SquaresFourIcon as SquaresFour } from "@phosphor-icons/react/SquaresFour";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
-import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
+import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import type { Icon } from "@phosphor-icons/react";
 import type { SidebarPreferences } from "../settings/settingsPreferences";
 import { canOpenNavigationPath } from "./navigationPermissions";
@@ -57,12 +57,7 @@ const studentNavigation: readonly NavigationItem[] = [
   createNavigationItem("student-chat", "Chats", ChatsCircle, "/chat"),
   // Every workshop open to them, live ones first: the home banner shows only
   // the next one, and can be closed.
-  createNavigationItem(
-    "student-workshops",
-    "Live",
-    VideoConference,
-    "/workshops",
-  ),
+  createNavigationItem("student-workshops", "Live", VideoCamera, "/workshops"),
   // No Coding Lab item (owner, 25 Nov 2026): practice is opened from its
   // lecture, and the overview with every course's questions is on Progress.
   createNavigationItem("student-settings", "Settings", GearSix, "/settings"),
@@ -91,12 +86,7 @@ const creatorNavigation: readonly NavigationItem[] = [
     "/analytics",
   ),
   createNavigationItem("creator-orders", "Orders", Tote, "/orders"),
-  createNavigationItem(
-    "creator-workshops",
-    "Live",
-    VideoConference,
-    "/workshops",
-  ),
+  createNavigationItem("creator-workshops", "Live", VideoCamera, "/workshops"),
   createNavigationItem("creator-settings", "Settings", GearSix, "/settings"),
 ];
 
@@ -123,12 +113,7 @@ const adminNavigation: readonly NavigationItem[] = [
   // their attempts and results.
   createNavigationItem("admin-quizzes", "Quizzes", Exam, "/quizzes"),
   // Live sessions: schedule, publish, run.
-  createNavigationItem(
-    "admin-workshops",
-    "Live",
-    VideoConference,
-    "/workshops",
-  ),
+  createNavigationItem("admin-workshops", "Live", VideoCamera, "/workshops"),
   // Problems learners report and the feedback they send.
   createNavigationItem("admin-support", "Support", Lifebuoy, "/support-inbox"),
   // Academy-wide settings, the home page among them.
@@ -207,6 +192,8 @@ const navigationTones: Record<string, string> = {
   "Purchase History": "#d68eea",
   Messages: "#63c8d5",
   Chats: "#25d0a8",
+  // Live: the red of an on-air light.
+  Live: "#ef4444",
   Notifications: "#f1be4b",
   Settings: "#a16cff",
   // Dock controls that are not pages.

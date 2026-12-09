@@ -54,7 +54,7 @@ export function WorkshopsListLoadingRows() {
   );
 }
 
-function CoverThumb({
+export function CoverThumb({
   coverUrl,
   title,
 }: {
