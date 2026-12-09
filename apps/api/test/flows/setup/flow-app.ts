@@ -36,6 +36,8 @@ export interface SentEmail {
   text: string;
   /** Files sent with it (an invoice, a certificate). */
   attachments: { filename: string; contentType: string; content: Buffer }[];
+  /** A calendar invitation sent with it (a workshop or meeting). */
+  calendar?: unknown;
 }
 
 /** Keeps every email the API sends; nothing leaves the machine. */
@@ -45,13 +47,17 @@ class CapturingEmailService implements EmailService {
   async send(
     to: string,
     content: EmailContent,
-    options?: { attachments?: readonly SentEmail["attachments"][number][] },
+    options?: {
+      attachments?: readonly SentEmail["attachments"][number][];
+      calendar?: unknown;
+    },
   ) {
     this.sent.push({
       to: to.toLowerCase(),
       subject: content.subject,
       text: `${content.text ?? ""}\n${content.html ?? ""}`,
       attachments: [...(options?.attachments ?? [])],
+      ...(options?.calendar ? { calendar: options.calendar } : {}),
     });
     return { status: "logged" as const };
   }

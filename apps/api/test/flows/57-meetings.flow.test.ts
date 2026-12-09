@@ -149,4 +149,150 @@ await test("calendar consent starts unasked and keeps the learner's answer", asy
   assert.equal(after.body.data?.autoAdd, true);
 });
 
+// --- The host's choices: call size, and how invitees hear of it ---
+
+const { config } = await import("../../src/config.ts");
+const { createNotificationProcessor } =
+  await import("../../src/modules/notifications/index.ts");
+const { createWorkshopInviteBuilder } =
+  await import("../../src/modules/workshops/workshop-invites.ts");
+
+const quiet = {
+  level: "silent",
+  fatal() {},
+  error() {},
+  warn() {},
+  info() {},
+  debug() {},
+  trace() {},
+  silent() {},
+  child() {
+    return quiet;
+  },
+} as never;
+
+/** The notification worker, as it runs beside the API. */
+const worker = createNotificationProcessor({
+  database: flow.database,
+  email: flow.email,
+  logger: quiet,
+  config,
+  calendarInvites: createWorkshopInviteBuilder({
+    database: flow.database,
+    from: config.EMAIL_FROM,
+  }),
+  handlers: { listActiveCourseRecipientUserIds: async () => [] },
+  recipients: {
+    findRecipient: async (id: string) => {
+      const user = await flow.database
+        .selectFrom("users")
+        .select(["id", "email", "calendar_invites"])
+        .where("id", "=", id)
+        .executeTakeFirst();
+      return user
+        ? {
+            id: user.id,
+            email: user.email,
+            calendarInvites: user.calendar_invites,
+          }
+        : undefined;
+    },
+  },
+} as never);
+
+async function runWorker() {
+  for (let round = 0; round < 50; round += 1) {
+    const result = await worker.process();
+    if (result.outbox.processed === 0 && result.email.sent === 0) return;
+  }
+}
+
+/** The emails a person got for the meeting with this title. */
+function mailsFor(email: string, title: string) {
+  return flow.email.sent.filter(
+    (mail) => mail.to === email.toLowerCase() && mail.text.includes(title),
+  );
+}
+
+await test("the host picks how many can be on the call: 25 unless changed, at most 300", async () => {
+  const usual = await admin.post<Meeting>("/v1/meetings", {
+    title: "Usual size",
+    timeZone: "Asia/Kolkata",
+  });
+  assert.equal(usual.status, 201, JSON.stringify(usual.body));
+  assert.equal(usual.body.data?.workshop.sessions[0]?.liveSeatCap, 25);
+
+  const small = await admin.post<Meeting>("/v1/meetings", {
+    title: "Small size",
+    timeZone: "Asia/Kolkata",
+    seatCap: 10,
+  });
+  assert.equal(small.status, 201, JSON.stringify(small.body));
+  assert.equal(small.body.data?.workshop.sessions[0]?.liveSeatCap, 10);
+
+  const tooBig = await admin.post("/v1/meetings", {
+    title: "Too big",
+    timeZone: "Asia/Kolkata",
+    seatCap: 301,
+  });
+  assert.equal(tooBig.status, 400);
+});
+
+await test("a calendar invite reaches everyone invited, even those who never turned on auto-add", async () => {
+  // The invitee said no to adding classes on their own.
+  const saved = await invited.client.put<CalendarConsent>(
+    "/v1/workshops/me/calendar",
+    { autoAdd: false },
+  );
+  assert.equal(saved.status, 200);
+  await runWorker();
+
+  const created = await admin.post<Meeting>("/v1/meetings", {
+    title: "Calendar invite meeting",
+    timeZone: "Asia/Kolkata",
+    inviteeUserIds: [invited.userId],
+    notify: "calendar",
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  await runWorker();
+  const mails = mailsFor(invited.learner.email, "Calendar invite meeting");
+  assert.equal(mails.length, 1, "one email");
+  assert.ok(mails[0]!.calendar, "it carries the calendar invitation");
+});
+
+await test("'Email' sends the link without a calendar entry; 'In app' sends no email", async () => {
+  const byEmail = await admin.post<Meeting>("/v1/meetings", {
+    title: "Email only meeting",
+    timeZone: "Asia/Kolkata",
+    inviteeUserIds: [invited.userId],
+    notify: "email",
+  });
+  assert.equal(byEmail.status, 201, JSON.stringify(byEmail.body));
+  const inApp = await admin.post<Meeting>("/v1/meetings", {
+    title: "In app meeting",
+    timeZone: "Asia/Kolkata",
+    inviteeUserIds: [invited.userId],
+    notify: "app",
+  });
+  assert.equal(inApp.status, 201, JSON.stringify(inApp.body));
+  await runWorker();
+
+  const emailed = mailsFor(invited.learner.email, "Email only meeting");
+  assert.equal(emailed.length, 1, "one email");
+  assert.equal(emailed[0]!.calendar, undefined, "no calendar entry");
+  assert.equal(
+    mailsFor(invited.learner.email, "In app meeting").length,
+    0,
+    "no email",
+  );
+  const notice = await flow.database
+    .selectFrom("notifications")
+    .select("id")
+    .where("recipient_user_id", "=", invited.userId)
+    .where("type", "=", "workshop.registered")
+    .where("deep_link", "=", inApp.body.data!.joinPath)
+    .execute();
+  assert.equal(notice.length, 1, "a notice in the app");
+});
+
 await flow.close();
