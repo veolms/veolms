@@ -88,11 +88,9 @@ function mentionAt(
 
 export function MessageText({
   text,
-  mentionsMe = false,
   mentions,
 }: {
   text: string;
-  mentionsMe?: boolean;
   /** Who it really mentions; without it, no "@word" is a mention. */
   mentions?: MessageMentions;
 }) {
@@ -119,17 +117,9 @@ export function MessageText({
     blocks.push(
       <Lines key={`t${at}`} text={text.slice(at)} mentions={mentions} />,
     );
-  return (
-    <span
-      className={
-        mentionsMe
-          ? "rounded-sm bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]"
-          : undefined
-      }
-    >
-      {blocks}
-    </span>
-  );
+  // Only the mentioned names stand out (bold, accent colour), as in
+  // WhatsApp: the rest of a message that mentions you is not tinted.
+  return <>{blocks}</>;
 }
 
 const LIST_LINE = /^(\s*)([-*]|\d{1,3}\.) +(.*)$/;
