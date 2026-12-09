@@ -1,7 +1,15 @@
 import type { ReactNode } from "react";
 import type { Icon } from "@phosphor-icons/react";
 import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
+import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
+import { XIcon as X } from "@phosphor-icons/react/X";
+import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
+import {
+  SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
+  SearchShortcutHint,
+} from "../searchShortcut";
+import { inputClass } from "./workshopHelpers";
 
 /**
  * The Live pages (meetings and workshops) in the app's own layout: the
@@ -183,6 +191,70 @@ export function ListCardHeader({
         ) : null}
       </div>
       {children}
+    </div>
+  );
+}
+
+export const LIVE_SEARCH_INPUT_ID = "live-search-input";
+
+/** The page's search box, with the Ctrl K shortcut. */
+export function LiveSearch({
+  value,
+  onChange,
+  label,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+}) {
+  usePageSearchShortcut(LIVE_SEARCH_INPUT_ID);
+  return (
+    <label className="relative flex min-w-0 items-center sm:w-72">
+      <MagnifyingGlass
+        size={16}
+        className="pointer-events-none absolute left-3 text-(--muted)"
+      />
+      <input
+        id={LIVE_SEARCH_INPUT_ID}
+        type="search"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="Search"
+        aria-label={label}
+        aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
+        data-search-shortcut-target=""
+        className={`${inputClass} w-full pl-9! pr-16!`}
+      />
+      {value ? (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-label="Clear search"
+          className="absolute right-2.5 flex size-6 cursor-pointer items-center justify-center rounded-md text-(--muted) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text)"
+        >
+          <X size={14} weight="bold" />
+        </button>
+      ) : (
+        <span className="pointer-events-none absolute right-3 flex items-center">
+          <SearchShortcutHint />
+        </span>
+      )}
+    </label>
+  );
+}
+
+/** Meetings | Workshops on the left, the search box on the right. */
+export function LiveToolbar({
+  tabs,
+  search,
+}: {
+  tabs: ReactNode;
+  search: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {tabs}
+      {search}
     </div>
   );
 }

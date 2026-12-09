@@ -8,7 +8,6 @@ import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamer
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
-import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useWorkshopsAdminList } from "../services/workshops";
@@ -18,15 +17,14 @@ import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
 import { WorkshopsAdminList } from "./WorkshopsAdminList";
 import { MeetingDialog } from "./MeetingDialog";
 import { PageTopWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
-import {
-  WORKSHOPS_SEARCH_INPUT_ID,
-  WorkshopsAdminTabs,
-} from "./WorkshopsAdminTabs";
+import { WorkshopsAdminTabs } from "./WorkshopsAdminTabs";
 import {
   LIVE_PAGE_CLASS,
   ListCardHeader,
   LiveKindTabs,
   LivePageHeader,
+  LiveSearch,
+  LiveToolbar,
   type LiveKind,
 } from "./LivePageParts";
 import { surfaceClass } from "./workshopHelpers";
@@ -64,8 +62,6 @@ export function WorkshopsAdminPage({
   const list = useWorkshopsAdminList({ tab, search, enabled: canRead });
   // null: closed; "new": a new meeting; otherwise the meeting shown.
   const [meeting, setMeeting] = useState<string | null>(null);
-
-  usePageSearchShortcut(WORKSHOPS_SEARCH_INPUT_ID);
 
   const openCreate = () => onNavigatePage?.("/workshops/new");
   const openWorkshop = (workshop: WorkshopAdminListItem) =>
@@ -119,11 +115,22 @@ export function WorkshopsAdminPage({
         }
       />
 
-      <LiveKindTabs
-        value={kind}
-        onChange={setKind}
-        meetings={list.data?.counts.meetings}
-        workshops={list.data?.counts.upcoming}
+      <LiveToolbar
+        tabs={
+          <LiveKindTabs
+            value={kind}
+            onChange={setKind}
+            meetings={list.data?.counts.meetings}
+            workshops={list.data?.counts.upcoming}
+          />
+        }
+        search={
+          <LiveSearch
+            value={search}
+            onChange={setSearch}
+            label={kind === "meetings" ? "Search meetings" : "Search workshops"}
+          />
+        }
       />
 
       <section
@@ -145,8 +152,6 @@ export function WorkshopsAdminPage({
             if (next !== "meetings") setWorkshopTab(next);
           }}
           counts={list.data?.counts}
-          searchQuery={search}
-          onSearchChange={setSearch}
           tabIds={
             kind === "meetings"
               ? ["meetings"]

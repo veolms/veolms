@@ -5,9 +5,7 @@ import type {
 } from "@veolms/contracts";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
-import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import { PageTopWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
 import { liveClassPath } from "../live/liveClassLink";
 import type { NavigateTo } from "../routing/navigation";
@@ -23,6 +21,8 @@ import {
   ListCardHeader,
   LiveKindTabs,
   LivePageHeader,
+  LiveSearch,
+  LiveToolbar,
   SegmentTabs,
   type LiveKind,
 } from "./LivePageParts";
@@ -33,7 +33,6 @@ import {
   formatSessionDay,
   formatTimeRange,
   formatWorkshopPrice,
-  inputClass,
   surfaceClass,
   workshopStatusClass,
   workshopStatusLabel,
@@ -174,14 +173,27 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
         }
       />
 
-      {signedIn ? (
-        <LiveKindTabs
-          value={kind}
-          onChange={chooseKind}
-          meetings={meetings.data ? meetingsUpcoming.length : undefined}
-          workshops={workshops.data?.upcoming.length}
-        />
-      ) : null}
+      <LiveToolbar
+        tabs={
+          signedIn ? (
+            <LiveKindTabs
+              value={kind}
+              onChange={chooseKind}
+              meetings={meetings.data ? meetingsUpcoming.length : undefined}
+              workshops={workshops.data?.upcoming.length}
+            />
+          ) : (
+            <span />
+          )
+        }
+        search={
+          <LiveSearch
+            value={search}
+            onChange={setSearch}
+            label={`Search ${noun}s`}
+          />
+        }
+      />
 
       <section
         className={surfaceClass}
@@ -196,7 +208,7 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
           }
         />
 
-        <div className="mt-4 flex flex-col gap-3 px-3 pb-3 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:pb-5">
+        <div className="px-3 pt-3 sm:px-7 sm:pt-5">
           <SegmentTabs
             label={`Upcoming or past ${noun}s`}
             value={when}
@@ -214,30 +226,6 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
               },
             ]}
           />
-          <label className="relative flex min-w-0 items-center sm:w-72">
-            <MagnifyingGlass
-              size={16}
-              className="pointer-events-none absolute left-3 text-(--muted)"
-            />
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search"
-              aria-label={`Search ${noun}s`}
-              className={`${inputClass} w-full pl-9! pr-9!`}
-            />
-            {search ? (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                aria-label="Clear search"
-                className="absolute right-2.5 flex size-6 cursor-pointer items-center justify-center rounded-md text-(--muted) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text)"
-              >
-                <X size={14} weight="bold" />
-              </button>
-            ) : null}
-          </label>
         </div>
 
         {loading ? (
