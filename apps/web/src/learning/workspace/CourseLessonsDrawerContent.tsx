@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/drawer";
 import type { TouchEvent as ReactTouchEvent } from "react";
 import { useLessonListTheme } from "../player/useLearningPlayerTheme";
+import { useMountWhenSettled } from "@/components/ui/useMountWhenSettled";
 
 export interface CourseLessonsDrawerContentProps {
   lessonDrawerSurfaceRef: RefObject<HTMLDivElement | null>;
@@ -150,14 +151,25 @@ export function CourseLessonsDrawerContent({
   lessonDrawerHeroControlProps,
 }: CourseLessonsDrawerContentProps) {
   const lessonTheme = useLessonListTheme("drawer");
+  // On a phone the lessons are built once the page has settled and kept
+  // while the sheet is closed: built on the tap (1,250 elements for a
+  // 30-section course), the sheet stood still for 0.8 to 1 s at phone
+  // speed before it moved, and 0.55 s on every later tap (9 Dec 2026).
+  const keepBuilt = useMountWhenSettled(phoneLessonDrawer);
   // prettier-ignore
   return (
     <DrawerContent
+      keepMounted={keepBuilt}
       data-lesson-theme={lessonTheme}
       ref={lessonDrawerSurfaceRef}
       viewportClassName={DRAWER_SWIPE_THROUGH_VIEWPORT_CLASS}
       aria-label="Course lessons"
-      initialFocus
+      // The sheet itself takes focus as it opens (it is announced as
+      // "Course lessons", and Tab goes on into the list). Its first control
+      // did before: looking for it checked every card of the list, and
+      // focusing it scrolled the list back to its top after it had been put
+      // at the lesson being played (9 Dec 2026).
+      initialFocus={lessonDrawerSurfaceRef}
       finalFocus={() => {
         if (lessonDrawerSkipFinalFocusRef.current) {
           lessonDrawerSkipFinalFocusRef.current = false;
