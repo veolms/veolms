@@ -429,7 +429,12 @@ export const Curriculum = memo(function Curriculum({
         onExpandedSectionIdsChange(resolveNext(expandedRef.current));
         return;
       }
-      setUncontrolledExpandedSectionIds((current) => [...resolveNext(current)]);
+      // The same list when nothing changes: a copy drew every section again,
+      // as each time the sheet opened at a section already open (9 Dec 2026).
+      setUncontrolledExpandedSectionIds((current) => {
+        const next = resolveNext(current);
+        return next === current ? current : [...next];
+      });
     },
     [onExpandedSectionIdsChange],
   );
