@@ -3,6 +3,7 @@ import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { ImagesIcon as Images } from "@phosphor-icons/react/Images";
 import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { StopIcon as Stop } from "@phosphor-icons/react/Stop";
+import { SubtitlesIcon as Subtitles } from "@phosphor-icons/react/Subtitles";
 import { WaveformIcon as Waveform } from "@phosphor-icons/react/Waveform";
 import { MusicNotesIcon as MusicNotes } from "@phosphor-icons/react/MusicNotes";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
@@ -88,6 +89,8 @@ import {
   preloadMediaScreen,
 } from "./MediaSendLoader";
 import { tidyDictation, useDictation } from "./useDictation";
+import { SpeakToTextBar } from "./SpeakToTextBar";
+import { fitSpeech, useSpeakToText } from "./useSpeakToText";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
 import { looksLikeAudioFile, useVoiceRecorder } from "./useVoiceRecorder";
 import {
@@ -395,6 +398,40 @@ export const Composer = forwardRef<
     dictation.start();
     textareaRef.current?.focus({ preventScroll: true });
   }
+  // Speak to text (staff): the words come back as text after what is in
+  // the box. Past one message's length, the rest waits and goes in the box
+  // once this one is sent.
+  const speechLeftoverRef = useRef("");
+  const speech = useSpeakToText({
+    enabled: !assistant,
+    onError,
+    onText: (said) => {
+      const base = text;
+      const gap = base && !/\s$/.test(base) ? " " : "";
+      const { fits, rest } = fitSpeech(
+        said,
+        CHAT_BODY_MAX_CHARS - base.length - gap.length,
+      );
+      speechLeftoverRef.current = rest;
+      updateText(base + gap + fits);
+      if (rest) {
+        onError(
+          "That's longer than one message. The rest goes in the box after you send this.",
+        );
+      }
+      requestAnimationFrame(() => {
+        const area = textareaRef.current;
+        if (!area) return;
+        area.focus({ preventScroll: true });
+        area.setSelectionRange(area.value.length, area.value.length);
+        area.scrollTop = area.scrollHeight;
+      });
+    },
+  });
+  // Another chat opened mid-recording: that recording is dropped.
+  const cancelSpeechRef = useRef(speech.cancel);
+  cancelSpeechRef.current = speech.cancel;
+  useEffect(() => () => cancelSpeechRef.current(), [room.id]);
   const editMessage = useEditMessage();
   // Settings › Chats › Enter is send (off: Enter starts a new line and
   // Ctrl/⌘ + Enter sends). On a phone Enter starts a new line unless
@@ -418,6 +455,7 @@ export const Composer = forwardRef<
   // Each chat keeps its own draft; on desktop the box is ready to type in.
   useEffect(() => {
     filesRoomRef.current = room.id;
+    speechLeftoverRef.current = "";
     setText(drafts.get(room.id) ?? "");
     setFiles(chatDraftFiles.get<OutgoingFile>(room.id));
     setMentions(new Map());
@@ -702,8 +740,12 @@ export const Composer = forwardRef<
       files: outgoing,
       quality: sendQuality,
     });
-    setText("");
-    drafts.delete(room.id);
+    // The rest of a long Speak to text, ready for the next message.
+    const leftover = speechLeftoverRef.current;
+    speechLeftoverRef.current = "";
+    setText(leftover);
+    if (leftover) drafts.set(room.id, leftover);
+    else drafts.delete(room.id);
     setFiles([]);
     setMentions(new Map());
     clearMentionQuery();
@@ -1186,7 +1228,25 @@ export const Composer = forwardRef<
         }}
         className="max-h-38 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
       />
-      {dictation.supported ? (
+      {speech.available ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.preventDefault();
+            void speech.start();
+          }}
+          disabled={speech.secondsLeft <= 0}
+          aria-label="Speak to text"
+          title={
+            speech.secondsLeft <= 0
+              ? "You've used today's Speak to text minutes"
+              : "Speak to text: speak, then edit the text before sending"
+          }
+          className="relative -mr-1.5 mb-1 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Subtitles size={22} />
+        </button>
+      ) : dictation.supported ? (
         <button
           type="button"
           onClick={(event) => {
@@ -1325,7 +1385,9 @@ export const Composer = forwardRef<
           )
         : pickers}
 
-      {recorder.state === "recording" ? (
+      {speech.phase !== "idle" ? (
+        <SpeakToTextBar speech={speech} iconButton={iconButton} />
+      ) : recorder.state === "recording" ? (
         <div className="flex items-center gap-3 py-1">
           <button
             type="button"

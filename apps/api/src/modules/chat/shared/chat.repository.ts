@@ -245,6 +245,9 @@ export function createChatRepository() {
           course_retention_months: 120,
           max_direct_requests_per_day: 10,
           max_helpers_per_room: 10,
+          speech_to_text_enabled: true,
+          speech_minutes_per_day: 60,
+          speech_keyterms: [] as string[],
           updated_by: null,
           updated_at: new Date(0),
         }
@@ -258,6 +261,9 @@ export function createChatRepository() {
         course_retention_months?: number;
         max_direct_requests_per_day?: number;
         max_helpers_per_room?: number;
+        speech_to_text_enabled?: boolean;
+        speech_minutes_per_day?: number;
+        speech_keyterms?: string[];
       },
       userId: string,
     ) {

@@ -11,6 +11,8 @@ import type {
   ChatRestrictionType,
   ChatRoomDetail,
   ChatRoomSummary,
+  ChatSpeechOutput,
+  ChatSpeechStatus,
 } from "@veolms/contracts";
 
 import { applyMessages, type ChatThread } from "./chat.cache";
@@ -389,5 +391,82 @@ export function useLiftRestriction() {
       void client.invalidateQueries({
         queryKey: [...chatKeys.all, "restrictions"],
       }),
+  });
+}
+
+/** How many parts of a Speak to text recording are converted at once. */
+const SPEECH_PARALLEL = 4;
+
+/** A blip worth one more try: no answer, or the speech service down. */
+function isRetryable(error: unknown) {
+  const status = (error as { status?: number }).status ?? 0;
+  return status === 0 || status === 502 || status === 503 || status >= 504;
+}
+
+/**
+ * Speak to text: the parts of one recording to text, side by side (a
+ * 3-minute recording is 7 parts, back in about the time of one), each
+ * tried a second time after a blip. Their texts are joined in order.
+ */
+export function useConvertSpeech() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      parts,
+      output,
+      signal,
+    }: {
+      parts: Blob[];
+      output: ChatSpeechOutput;
+      signal?: AbortSignal;
+    }) => {
+      const texts = new Array<string>(parts.length).fill("");
+      let next = 0;
+      let secondsLeft: number | null = null;
+      const worker = async () => {
+        while (next < parts.length) {
+          const index = next;
+          next += 1;
+          const convert = () =>
+            chatService.speechToText(parts[index]!, output, signal);
+          const answer = await convert().catch(async (error: unknown) => {
+            if (signal?.aborted || !isRetryable(error)) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            return convert();
+          });
+          texts[index] = answer.text;
+          secondsLeft =
+            secondsLeft === null
+              ? answer.secondsLeftToday
+              : Math.min(secondsLeft, answer.secondsLeftToday);
+        }
+      };
+      try {
+        await Promise.all(
+          Array.from(
+            { length: Math.min(SPEECH_PARALLEL, parts.length) },
+            worker,
+          ),
+        );
+      } finally {
+        if (secondsLeft !== null) {
+          const left: number = secondsLeft;
+          client.setQueryData<ChatSpeechStatus>(chatKeys.speech(), (status) =>
+            status ? { ...status, secondsLeftToday: left } : status,
+          );
+        }
+      }
+      return texts
+        .map((text) => text.trim())
+        .filter(Boolean)
+        .join(" ");
+    },
+    onError: (error) => {
+      // Used up today, or turned off: the button reflects it.
+      const status = (error as { status?: number }).status;
+      if (status === 429 || status === 403) {
+        void client.invalidateQueries({ queryKey: chatKeys.speech() });
+      }
+    },
   });
 }

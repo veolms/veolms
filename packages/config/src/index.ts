@@ -759,6 +759,15 @@ const serverConfigSchema = z.object({
       typeof value === "string" && value.trim() === "" ? undefined : value,
     z.string().trim().min(20).optional(),
   ),
+  /**
+   * Sarvam AI's key for "Speak to text" in chat (staff speak, get English,
+   * Hindi or Hinglish text to send). Without it the feature is hidden.
+   */
+  SARVAM_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
 
   // Chat assistants ("Claude" in chat; PRD "Claude Assistant in VeoLMS Chat")
   /**

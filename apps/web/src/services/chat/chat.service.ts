@@ -18,6 +18,9 @@ import type {
   ChatRoomDetail,
   ChatRoomSummary,
   ChatSenderRole,
+  ChatSpeechOutput,
+  ChatSpeechResponse,
+  ChatSpeechStatus,
   ChatUploadKind,
 } from "@veolms/contracts";
 
@@ -293,6 +296,16 @@ async function putParts(
 }
 
 export const chatService = {
+  /** Speak to text: whether you may use it, and seconds left today. */
+  speechStatus: () => api.get<ChatSpeechStatus>("/chat/speech-to-text"),
+  /** One part of a Speak to text recording (16 kHz mono WAV) to text. */
+  speechToText: (part: Blob, output: ChatSpeechOutput, signal?: AbortSignal) =>
+    api.post<ChatSpeechResponse>("/chat/speech-to-text", part, {
+      params: { output },
+      headers: { "Content-Type": "audio/wav" },
+      timeout: 45_000,
+      ...(signal ? { signal } : {}),
+    }),
   listRooms: () => api.get<ChatRoomList>("/chat/rooms"),
   getProfile: () => api.get<ChatProfile>("/chat/me/profile"),
   updateProfile: (patch: Partial<ChatProfile>) =>
