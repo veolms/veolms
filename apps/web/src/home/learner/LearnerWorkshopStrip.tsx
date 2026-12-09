@@ -193,7 +193,8 @@ export function LearnerWorkshopStrip({
   const meta =
     card.state === "live"
       ? `ends ${formatSessionTime(card.endsAt, timeZone)} ${timeZoneShortName(timeZone, new Date(card.endsAt))}`
-      : timeZoneShortName(timeZone, new Date(card.startsAt));
+      : // The time it runs, not only the zone: "1:30 – 2:30 PM IST".
+        `${formatSessionTime(card.startsAt, timeZone)} – ${formatSessionTime(card.endsAt, timeZone)} ${timeZoneShortName(timeZone, new Date(card.startsAt))}`;
 
   return (
     <section aria-label="Your workshops" className="w-full min-w-0">
@@ -262,5 +263,28 @@ export function LearnerWorkshopStrip({
         <BarAction card={card} href={href} onOpen={open} short={phone} />
       </div>
     </section>
+  );
+}
+
+/**
+ * The same bar at the top of a padded staff page (Home dashboard,
+ * Workshops): it reaches out over the page's padding so it runs edge to
+ * edge across the top, as on the learner's home. Nothing when there is
+ * no class or meeting to show.
+ */
+export function PageTopWorkshopStrip({
+  onNavigatePage,
+  className = "",
+}: {
+  onNavigatePage: NavigateTo;
+  /** Space below the bar, where the page has no gap of its own. */
+  className?: string;
+}) {
+  return (
+    <div
+      className={`-mx-(--application-page-inline-gutter) -mt-(--application-page-block-start) empty:hidden ${className}`}
+    >
+      <LearnerWorkshopStrip enabled onNavigatePage={onNavigatePage} />
+    </div>
   );
 }
