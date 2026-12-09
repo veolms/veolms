@@ -22,6 +22,7 @@ import {
 } from "../services/notifications";
 import { SettingRow, SettingsToggle } from "./SettingsControls";
 import { ChatChannelRow } from "./ChatChannelRow";
+import { CalendarInvitesRow } from "./CalendarInvitesRow";
 
 // The type names come from the list the API sends from, so a toggle here
 // always controls notifications that actually exist.
@@ -156,6 +157,7 @@ export function NotificationSettings({
             />
           </SettingRow>
           {isAuthenticated ? <ChatChannelRow /> : null}
+          {isAuthenticated ? <CalendarInvitesRow /> : null}
         </div>
       </section>
 

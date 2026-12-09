@@ -11,13 +11,22 @@ import { z } from "zod";
 export const ORDER_FILTER_MAX_IDS = 200;
 
 /** Default page size for the admin Orders screen. */
-export const ORDERS_DEFAULT_PAGE_SIZE = 10;
+export const ORDERS_DEFAULT_PAGE_SIZE = 20;
 
 /** Quick row-count presets shown by the Orders "Rows per page" menu. */
-export const ORDERS_PAGE_SIZE_PRESETS = [10, 30, 50, 100] as const;
+export const ORDERS_PAGE_SIZE_PRESETS = [10, 20, 30, 50, 100] as const;
 
 /** Maximum rows per page accepted for admin orders pagination (presets + custom). */
 export const ORDERS_MAX_PAGE_SIZE = 500;
+
+/** Collapse middle rows once one Orders page holds more than this many orders. */
+export const ORDERS_COLLAPSE_THRESHOLD = 25;
+
+/** Rows shown initially at the top of a collapsed Orders page. */
+export const ORDERS_COLLAPSED_HEAD_COUNT = 5;
+
+/** Rows shown initially at the bottom of a collapsed Orders page. */
+export const ORDERS_COLLAPSED_TAIL_COUNT = 15;
 
 /** Sentinel filter value matching orders whose country is unknown (`null`). */
 export const ORDER_COUNTRY_UNKNOWN = "unknown" as const;

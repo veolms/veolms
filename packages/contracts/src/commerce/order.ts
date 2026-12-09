@@ -67,7 +67,12 @@ export const updateBundleRequestSchema = z.strictObject({
 });
 export type UpdateBundleRequest = z.infer<typeof updateBundleRequestSchema>;
 
-export const orderItemTypeSchema = z.enum(["course", "bundle", "quiz"]);
+export const orderItemTypeSchema = z.enum([
+  "course",
+  "bundle",
+  "quiz",
+  "workshop",
+]);
 export type OrderItemType = z.infer<typeof orderItemTypeSchema>;
 
 /** Lowest voluntary contribution, in major currency units (e.g. ₹1). */
@@ -87,6 +92,7 @@ export const cartItemInputSchema = z
     courseId: z.uuid().optional(),
     bundleId: z.uuid().optional(),
     quizPricingId: z.uuid().optional(),
+    workshopId: z.uuid().optional(),
     customAmount: z
       .number()
       .int()
@@ -101,18 +107,26 @@ export const cartItemInputSchema = z
       (data.itemType === "course" &&
         !!data.courseId &&
         !data.bundleId &&
-        !data.quizPricingId) ||
+        !data.quizPricingId &&
+        !data.workshopId) ||
       (data.itemType === "bundle" &&
         !!data.bundleId &&
         !data.courseId &&
-        !data.quizPricingId) ||
+        !data.quizPricingId &&
+        !data.workshopId) ||
       (data.itemType === "quiz" &&
         !!data.quizPricingId &&
         !data.courseId &&
-        !data.bundleId),
+        !data.bundleId &&
+        !data.workshopId) ||
+      (data.itemType === "workshop" &&
+        !!data.workshopId &&
+        !data.courseId &&
+        !data.bundleId &&
+        !data.quizPricingId),
     {
       message:
-        "Either courseId, bundleId, or quizPricingId must be provided matching itemType",
+        "Either courseId, bundleId, quizPricingId, or workshopId must be provided matching itemType",
     },
   )
   .refine(
@@ -549,6 +563,7 @@ export const purchaseItemSnapshotSchema = z.strictObject({
   courseId: z.uuid().nullable().optional(),
   bundleId: z.uuid().nullable().optional(),
   quizPricingId: z.uuid().nullable().optional(),
+  workshopId: z.uuid().nullable().optional(),
   titleSnapshot: z.string(),
   unitPrice: z.number().int().nonnegative(),
   discountAmount: z.number().int().nonnegative().default(0),
@@ -865,6 +880,39 @@ export const ordersListQuerySchema = z.object({
    * by cursor (`cursor` is ignored) and the response carries `total`.
    */
   page: z.coerce.number().int().min(1).max(10_000).optional(),
+  /**
+   * Optional progressive window (only with `page`): when a page holds more
+   * than `ORDERS_COLLAPSE_THRESHOLD` rows, return only the first `windowHead`
+   * and last `windowTail` rows plus `window` counts.
+   */
+  windowHead: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ORDERS_MAX_PAGE_SIZE)
+    .optional(),
+  windowTail: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ORDERS_MAX_PAGE_SIZE)
+    .optional(),
+  /**
+   * Optional 0-based slice within `page` (only with `page`): return rows
+   * starting `sliceOffset` into the page up to `sliceLimit` rows.
+   */
+  sliceOffset: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(ORDERS_MAX_PAGE_SIZE - 1)
+    .optional(),
+  sliceLimit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ORDERS_MAX_PAGE_SIZE)
+    .optional(),
 });
 export type OrdersListQueryInput = z.input<typeof ordersListQuerySchema>;
 export type OrdersListQueryOutput = z.output<typeof ordersListQuerySchema>;
@@ -885,6 +933,13 @@ export const adminOrdersListResponseSchema = z.strictObject({
   nextCursor: z.string().nullable(),
   /** Every order matching the filters; sent when paged by number. */
   total: z.number().int().nonnegative().optional(),
+  /** Present when a large page was collapsed to top and bottom rows on the server. */
+  window: z
+    .strictObject({
+      headCount: z.number().int().nonnegative(),
+      tailCount: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type AdminOrdersListResponse = z.infer<
   typeof adminOrdersListResponseSchema

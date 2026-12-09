@@ -45,7 +45,10 @@ import { useFloatingLessonDrawerResize } from "./workspace/hooks/useFloatingLess
 import { useCurriculumResize } from "./workspace/hooks/useCurriculumResize";
 import { usePlayerCourseLessons } from "./workspace/hooks/usePlayerCourseLessons";
 import { useLessonPlayerProps } from "./workspace/hooks/useLessonPlayerProps";
-import { useLessonEditPath } from "./workspace/hooks/useLessonEditPath";
+import {
+  useLessonEditHrefOf,
+  useLessonEditPath,
+} from "./workspace/hooks/useLessonEditPath";
 import { useLessonHeader } from "./workspace/hooks/useLessonHeader";
 import { useShownAfterFirstPaint } from "./workspace/hooks/useShownAfterFirstPaint";
 import { useStageCoversPlayer } from "./workspace/hooks/useStageCoversPlayer";
@@ -771,14 +774,27 @@ export function LearningWorkspace({
       fullscreenCoursePanel,
     });
 
-  const lessonEditPath = useLessonEditPath({
+  const lessonEditHref = useLessonEditPath({
     user: resolvedAuthUser,
     course: courseOverview?.course,
-    sectionId: curriculumSections.find((section) =>
-      section.lessons.some(([lessonNumber]) => lessonNumber === selectedLesson),
-    )?.sectionId,
     lessonId: backendLessonId,
   });
+  // "Edit lesson" in each lesson card's More menu: the lesson's Edit lesson
+  // page on Content, in the same tab. The same gate as the header's "Edit".
+  const lessonEditHrefOf = useLessonEditHrefOf({
+    user: resolvedAuthUser,
+    course: courseOverview?.course,
+  });
+  const editLessonOf = useMemo(() => {
+    if (!onOpenEditor || !lessonEditHrefOf) return undefined;
+    return (lessonNumber: number) => {
+      const lessonUuid = getLessonUuid(lessonNumber);
+      if (!lessonUuid) return null;
+      return {
+        onOpen: () => onOpenEditor(lessonEditHrefOf(lessonUuid, "content")),
+      };
+    };
+  }, [getLessonUuid, lessonEditHrefOf, onOpenEditor]);
 
   // Opened inside the app, the page draws the video first and the parts
   // below and beside it a frame later.
@@ -838,7 +854,8 @@ export function LearningWorkspace({
     selectLesson,
     openLessonDrawerInPlace,
     lessonPlayerProps,
-    lessonEditPath: onOpenEditor ? lessonEditPath : null,
+    lessonEditHref: onOpenEditor ? lessonEditHref : null,
+    notesOpen: notesStageShown,
     onOpenLessonEditor: onOpenEditor,
   });
 
@@ -886,6 +903,7 @@ export function LearningWorkspace({
             currentLessonUuid={currentLessonUuid}
             selectedLesson={selectedLesson}
             courseId={courseId}
+            courseSlug={courseSlug}
             resumeLessonVideoPlayback={resumeLessonVideoPlayback}
             updateSelectedLessonProgress={updateSelectedLessonProgress}
             nextLessonId={nextLessonId}
@@ -946,6 +964,7 @@ export function LearningWorkspace({
         <CurriculumColumn
           lessonPractice={lessonPractice.marks}
           lessonNotes={lessonNotes}
+          editLessonOf={editLessonOf}
           splitPaneRef={splitPaneRef}
           theaterMode={theaterMode}
           curriculumCollapsed={curriculumCollapsed}
@@ -1029,6 +1048,7 @@ export function LearningWorkspace({
         <CourseLessonsDrawerContent
           lessonPractice={lessonPractice.marks}
           lessonNotes={lessonNotes}
+          editLessonOf={editLessonOf}
           lessonDrawerSurfaceRef={lessonDrawerSurfaceRef}
           lessonDrawerSkipFinalFocusRef={lessonDrawerSkipFinalFocusRef}
           previousFocusRef={previousFocusRef}
@@ -1088,8 +1108,8 @@ export function LearningWorkspace({
       {upgradeOpen && courseOverview ? (
         <Suspense fallback={null}>
           <UpgradeCourseDialog
-            courseId={courseOverview.course.id}
-            courseTitle={courseOverview.course.title}
+            courseId={courseOverview.course?.id ?? ""}
+            courseTitle={courseOverview.course?.title ?? "this course"}
             onClose={() => setUpgradeOpen(false)}
             onUnlocked={() => {
               setUpgradeOpen(false);

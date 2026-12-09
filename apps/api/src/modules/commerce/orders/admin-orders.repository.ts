@@ -20,13 +20,17 @@ const PAID_EVER = sql`('paid', 'partially_refunded', 'refunded')`;
 /** Orders that count as sales (as the existing statistics count them). */
 const SUCCESSFUL = sql`('paid', 'partially_refunded')`;
 
-export async function listAdminOrdersPage(
+/** Fetches an arbitrary offset/limit slice of matching admin orders. */
+export async function listAdminOrdersSlice(
   database: Executor,
   scope: OrderScope,
   filters: AdminOrderFilters,
-  page: { number: number; size: number; sortOrder: OrderSortOrder },
+  slice: { offset: number; limit: number; sortOrder: OrderSortOrder },
 ) {
-  const direction = page.sortOrder === "asc" ? sql`asc` : sql`desc`;
+  if (slice.limit <= 0) {
+    return [];
+  }
+  const direction = slice.sortOrder === "asc" ? sql`asc` : sql`desc`;
   return await database
     .selectFrom("orders as o")
     .select([
@@ -48,9 +52,22 @@ export async function listAdminOrdersPage(
     ])
     .where(allOf(adminOrderConditions(scope, filters)))
     .orderBy(sql`o.created_at ${direction}, o.id ${direction}`)
-    .limit(page.size)
-    .offset((page.number - 1) * page.size)
+    .limit(slice.limit)
+    .offset(slice.offset)
     .execute();
+}
+
+export async function listAdminOrdersPage(
+  database: Executor,
+  scope: OrderScope,
+  filters: AdminOrderFilters,
+  page: { number: number; size: number; sortOrder: OrderSortOrder },
+) {
+  return await listAdminOrdersSlice(database, scope, filters, {
+    offset: (page.number - 1) * page.size,
+    limit: page.size,
+    sortOrder: page.sortOrder,
+  });
 }
 
 export async function countAdminOrders(

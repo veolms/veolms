@@ -334,6 +334,11 @@ export const chatRoomSummarySchema = z.object({
   title: z.string(),
   courseId: z.uuid().nullable(),
   /**
+   * The academy's notices chat (sign-in codes for TA accounts and other
+   * account notices): read-only, and it cannot be blocked or deleted.
+   */
+  notices: z.boolean().optional(),
+  /**
    * Groups: where their picture is read (an API path, like attachments):
    * the icon an admin set, else the course's picture; null for none.
    * Private chats use the person's picture.
@@ -420,6 +425,8 @@ export const chatRoomSummarySchema = z.object({
         "not_joined",
         /** A learner's chat with staff: the staff member writes first. */
         "staff_first",
+        /** The academy's notices chat: it writes, nobody replies. */
+        "notices",
       ])
       .nullable(),
     canModerate: z.boolean(),
@@ -869,11 +876,56 @@ export const chatStarListResponseSchema = z.object({
   ),
 });
 
+/**
+ * Speak to text (staff only): record, get English, Hindi (Devanagari) or
+ * Hinglish (Hindi with English words in English letters) text in the box,
+ * edit, send as a normal message. No audio is kept.
+ *
+ * The browser cuts the recording into parts of at most
+ * CHAT_SPEECH_PART_MAX_SECONDS (16 kHz mono 16-bit WAV, cut at a pause)
+ * and sends them side by side; the text of each comes back separately.
+ */
+export const CHAT_SPEECH_MAX_SECONDS = 180;
+export const CHAT_SPEECH_PART_MAX_SECONDS = 29;
+export const CHAT_SPEECH_SAMPLE_RATE = 16_000;
+/** A 29 s part at 16 kHz mono 16-bit, plus its WAV header, with room. */
+export const CHAT_SPEECH_PART_MAX_BYTES = 1_000_000;
+export const CHAT_SPEECH_KEYTERMS_MAX = 50;
+
+export const chatSpeechOutputSchema = z.enum(["en", "hi", "hinglish"]);
+export type ChatSpeechOutput = z.infer<typeof chatSpeechOutputSchema>;
+
+export const chatSpeechQuerySchema = z.strictObject({
+  output: chatSpeechOutputSchema,
+});
+export const chatSpeechResponseSchema = z.object({
+  text: z.string(),
+  /** Seconds of speech in this part (counted against the daily allowance). */
+  seconds: z.number(),
+  secondsLeftToday: z.number().int(),
+});
+export type ChatSpeechResponse = z.infer<typeof chatSpeechResponseSchema>;
+export const chatSpeechStatusResponseSchema = z.object({
+  /** Off when the server has no key, the academy turned it off, or you aren't staff. */
+  available: z.boolean(),
+  maxSeconds: z.number().int(),
+  partSeconds: z.number().int(),
+  secondsLeftToday: z.number().int(),
+});
+export type ChatSpeechStatus = z.infer<typeof chatSpeechStatusResponseSchema>;
+
+const speechKeytermSchema = z.string().trim().min(1).max(60);
+
 export const chatSettingsSchema = z.object({
   directPolicy: chatDirectPolicySchema,
   courseRetentionMonths: z.number().int(),
   maxDirectRequestsPerDay: z.number().int(),
   maxHelpersPerRoom: z.number().int(),
+  speechToTextEnabled: z.boolean(),
+  /** Speak to text minutes each staff member may use in 24 hours. */
+  speechMinutesPerDay: z.number().int(),
+  /** Names and words the speech service should spell right (ProCodrr, Claude…). */
+  speechKeyterms: z.array(z.string()),
 });
 export type ChatSettings = z.infer<typeof chatSettingsSchema>;
 export const chatUpdateSettingsRequestSchema = z
@@ -882,11 +934,26 @@ export const chatUpdateSettingsRequestSchema = z
     courseRetentionMonths: z.number().int().min(1).max(120).optional(),
     maxDirectRequestsPerDay: z.number().int().min(0).max(1_000).optional(),
     maxHelpersPerRoom: z.number().int().min(0).max(100).optional(),
+    speechToTextEnabled: z.boolean().optional(),
+    speechMinutesPerDay: z
+      .number()
+      .int()
+      .min(0)
+      .max(24 * 60)
+      .optional(),
+    speechKeyterms: z
+      .array(speechKeytermSchema)
+      .max(CHAT_SPEECH_KEYTERMS_MAX)
+      .optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Nothing to change");
+export type ChatUpdateSettingsRequest = z.infer<
+  typeof chatUpdateSettingsRequestSchema
+>;
 export const chatSettingsResponseSchema = z.object({
   settings: chatSettingsSchema,
 });
+export type ChatSettingsResponse = z.infer<typeof chatSettingsResponseSchema>;
 
 /**
  * Events on GET /chat/stream (`event:` name → `data:` JSON). The stream

@@ -126,6 +126,9 @@ export const permissions = [
   "chat.moderate",
   "chat.manage",
   "chat.restrict_platform",
+  // Workshops: live sessions with registration, reminders and recordings.
+  "workshop.read",
+  "workshop.manage",
 
   // Short links on the site's own domain (Settings > Links).
   "link.manage",
@@ -139,6 +142,12 @@ export const permissions = [
   // blocks (Settings > Student storage).
   "storage.read",
   "storage.manage",
+
+  // TA accounts: open every published course in the learning space without
+  // buying it (never drafts), and see and answer every learner's discussion
+  // posts in published courses (no moderation).
+  "learning.browse",
+  "discussion.respond",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */

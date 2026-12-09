@@ -16,7 +16,7 @@ const PRESET_SET = new Set<number>(ORDERS_PAGE_SIZE_PRESETS);
 
 /**
  * YouTube-Studio-inspired "Rows per page" selector for the Orders footer:
- * presets (10, 30, 50, 100) plus an inline custom row-count option.
+ * presets (10, 20, 30, 50, 100) plus an inline custom row-count option.
  */
 export function RowsPerPageControl({
   value,
@@ -28,6 +28,7 @@ export function RowsPerPageControl({
   const [customDraft, setCustomDraft] = useState("");
   const [customError, setCustomError] = useState<string | null>(null);
   const customInputRef = useRef<HTMLInputElement>(null);
+  const suppressFocusReturnRef = useRef(false);
   const labelId = useId();
   const inputId = useId();
 
@@ -35,6 +36,7 @@ export function RowsPerPageControl({
 
   const openChange = (next: boolean) => {
     if (next) {
+      suppressFocusReturnRef.current = false;
       setCustomExpanded(isCustomActive);
       setCustomDraft(String(value));
       setCustomError(null);
@@ -50,6 +52,7 @@ export function RowsPerPageControl({
   }, [open, customExpanded]);
 
   const pickPreset = (preset: number) => {
+    if (preset !== value) suppressFocusReturnRef.current = true;
     setOpen(false);
     if (preset !== value) onChange(preset);
   };
@@ -69,6 +72,7 @@ export function RowsPerPageControl({
       return;
     }
     setCustomError(null);
+    if (parsed !== value) suppressFocusReturnRef.current = true;
     setOpen(false);
     if (parsed !== value) onChange(parsed);
   };
@@ -85,6 +89,7 @@ export function RowsPerPageControl({
         label={`Rows per page: ${value}`}
         side="top"
         align="end"
+        finalFocus={() => (suppressFocusReturnRef.current ? false : true)}
         triggerClassName="h-9! min-w-[4.25rem] justify-between rounded-lg! px-2.5! text-sm font-semibold tabular-nums"
         contentClassName="w-56"
         trigger={<span className="tabular-nums">{value}</span>}

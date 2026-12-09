@@ -47,6 +47,8 @@ interface ResultOption {
   question_id: string;
   option_text: string;
   is_correct: boolean;
+  /** Read only where the result will show it. */
+  feedback?: string | null;
 }
 interface ResultAnswer extends StoredGrade {
   question_id: string;
@@ -223,6 +225,13 @@ export function presentAttemptResult(input: {
                 explanation: scope.revealAnswers
                   ? (question.explanation ?? null)
                   : null,
+                pickedOptionFeedback: scope.revealAnswers
+                  ? questionOptions.flatMap((option) =>
+                      selected.includes(option.id) && option.feedback
+                        ? [{ optionId: option.id, text: option.feedback }]
+                        : [],
+                    )
+                  : [],
                 importance: question.importance ?? null,
                 category: question.category ?? null,
                 incompleteReason: reason,

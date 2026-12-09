@@ -394,8 +394,8 @@ export function CourseQuestionAiCard({
                 {confirmPublish ? (
                   <p className="m-0 text-xs text-(--muted)">
                     Students will see these quizzes on their lectures. Coding
-                    questions are checked and published one by one in each
-                    lecture&apos;s Practice tab.
+                    questions are checked and published one by one on each
+                    lecture&apos;s Edit lesson page, in Practice.
                   </p>
                 ) : null}
                 {publish.error ? (

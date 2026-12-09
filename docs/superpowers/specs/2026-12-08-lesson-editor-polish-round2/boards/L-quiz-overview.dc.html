@@ -1,0 +1,944 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Quiz part at a glance</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          .cap {
+            font-size: 13px;
+            color: #93a5c0;
+            margin: 0;
+            line-height: 1.45;
+          }
+          .lbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: #93a5c0;
+            margin: 0 0 8px;
+          }
+          .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            height: 34px;
+            padding: 0 12px;
+            border-radius: 10px;
+            background: #1b212a;
+            border: 1px solid #2d3644;
+            font-size: 13px;
+            font-weight: 600;
+            color: #dbe4f3;
+            white-space: nowrap;
+          }
+          .q {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            border: 1px solid transparent;
+          }
+          .n {
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 800;
+            flex: none;
+          }
+          .pt {
+            font-size: 14px;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .btn {
+            box-sizing: border-box;
+            height: 36px;
+            border-radius: 10px;
+            padding: 0 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+            font:
+              600 14px Manrope,
+              sans-serif;
+          }
+          .opt {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-height: 42px;
+            padding: 0 12px;
+            border-radius: 10px;
+            border: 1px solid #2d3644;
+            background: #161b22;
+            font-size: 14px;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1440px;
+          height: 1150px;
+          box-sizing: border-box;
+          background: #1a1f27;
+          color: #eef2f8;
+          font-family: Manrope, sans-serif;
+          padding: 56px 64px;
+          display: flex;
+          flex-direction: column;
+          gap: 26px;
+        "
+      >
+        <div
+          style="
+            max-width: 1040px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          "
+        >
+          <h1 style="margin: 0; font-size: 34px; font-weight: 800">
+            New: the Quiz part at a glance
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 16px;
+              line-height: 1.55;
+              color: #cdd8ea;
+            "
+          >
+            Two additions for the busiest part. A row of small summary cards
+            under the title says what the quiz is at a glance; each has a softly
+            glowing round icon. The question list shows each question's category
+            bars and a tick once it is ready, or what it still needs. You see
+            what is left to do without opening every question.
+          </p>
+        </div>
+
+        <section
+          style="
+            background: #202733;
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 18px;
+            overflow: hidden;
+          "
+          aria-label="Quiz part"
+        >
+          <div
+            style="
+              display: flex;
+              align-items: center;
+              gap: 14px;
+              padding: 18px 22px;
+              border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+            "
+          >
+            <span
+              style="
+                width: 40px;
+                height: 40px;
+                border-radius: 11px;
+                background: #a48ce6;
+                color: #0d1219;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                flex: none;
+              "
+              ><svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.6"
+                aria-hidden="true"
+              >
+                <path
+                  d="M10 6h10M10 12h10M10 18h10M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"
+                /></svg
+            ></span>
+            <div>
+              <div style="font-size: 19px; font-weight: 800">Quiz</div>
+              <div class="cap" style="margin-top: 2px">
+                Check what learners understood.
+              </div>
+            </div>
+            <div style="margin-left: auto; display: flex; gap: 10px">
+              <button
+                class="btn"
+                style="
+                  background: #1b212a;
+                  color: #eef2f8;
+                  border: 1px solid #2d3644;
+                "
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="3" /></svg
+                >Preview</button
+              ><button
+                class="btn"
+                style="background: #7193ff; color: #0f1420; border: 0"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 256 256"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M224 144v64a8 8 0 0 1-8 8H40a8 8 0 0 1-8-8v-64a8 8 0 0 1 16 0v56h160v-56a8 8 0 0 1 16 0ZM93.66 77.66 120 51.31V144a8 8 0 0 0 16 0V51.31l26.34 26.35a8 8 0 0 0 11.32-11.32l-40-40a8 8 0 0 0-11.32 0l-40 40a8 8 0 0 0 11.32 11.32Z"
+                  /></svg
+                >Publish changes
+              </button>
+            </div>
+          </div>
+
+          <div
+            style="
+              display: flex;
+              flex-wrap: wrap;
+              gap: 12px;
+              padding: 16px 22px;
+              border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+            "
+            aria-label="Quiz summary"
+          >
+            <div
+              style="
+                flex: 1;
+                min-width: 150px;
+                background: #1b212a;
+                border: 1px solid #2d3644;
+                border-radius: 14px;
+                padding: 12px 14px;
+                display: flex;
+                align-items: center;
+                gap: 12px;
+              "
+            >
+              <span
+                style="
+                  width: 36px;
+                  height: 36px;
+                  border-radius: 50%;
+                  background: rgba(160, 120, 255, 0.16);
+                  box-shadow: 0 0 16px rgba(150, 110, 255, 0.25);
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  flex: none;
+                "
+                ><svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#c9b3ff"
+                  stroke-width="2.4"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M10 6h10M10 12h10M10 18h10M4 6h.01M4 12h.01M4 18h.01"
+                  /></svg
+              ></span>
+              <div style="min-width: 0">
+                <div style="font-size: 12px; font-weight: 600; color: #93a5c0">
+                  Questions
+                </div>
+                <div
+                  style="font-size: 18px; font-weight: 800; line-height: 1.2"
+                >
+                  4
+                </div>
+                <div style="font-size: 12px; color: #93a5c0">3 ready</div>
+              </div>
+            </div>
+            <div
+              style="
+                flex: 1;
+                min-width: 150px;
+                background: #1b212a;
+                border: 1px solid #2d3644;
+                border-radius: 14px;
+                padding: 12px 14px;
+                display: flex;
+                align-items: center;
+                gap: 12px;
+              "
+            >
+              <span
+                style="
+                  width: 36px;
+                  height: 36px;
+                  border-radius: 50%;
+                  background: rgba(113, 147, 255, 0.16);
+                  box-shadow: 0 0 16px rgba(113, 147, 255, 0.22);
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  flex: none;
+                "
+                ><svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#9db4ff"
+                  stroke-width="2.4"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <circle cx="12" cy="12" r="5" />
+                  <circle cx="12" cy="12" r="1.5" fill="#9db4ff" /></svg
+              ></span>
+              <div style="min-width: 0">
+                <div style="font-size: 12px; font-weight: 600; color: #93a5c0">
+                  Points
+                </div>
+                <div
+                  style="font-size: 18px; font-weight: 800; line-height: 1.2"
+                >
+                  40
+                </div>
+                <div style="font-size: 12px; color: #93a5c0">10 each</div>
+              </div>
+            </div>
+            <div
+              style="
+                flex: 1;
+                min-width: 150px;
+                background: #1b212a;
+                border: 1px solid #2d3644;
+                border-radius: 14px;
+                padding: 12px 14px;
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                border-color: rgba(255, 175, 70, 0.55);
+              "
+            >
+              <span
+                style="
+                  width: 36px;
+                  height: 36px;
+                  border-radius: 50%;
+                  background: rgba(255, 160, 50, 0.14);
+                  box-shadow: 0 0 16px rgba(255, 150, 40, 0.35);
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  flex: none;
+                "
+                ><svg
+                  width="18"
+                  height="16"
+                  viewBox="0 0 16 14"
+                  aria-hidden="true"
+                >
+                  <rect
+                    x="1"
+                    y="9"
+                    width="3"
+                    height="5"
+                    rx="1"
+                    fill="#ffa53d"
+                  />
+                  <rect
+                    x="6.5"
+                    y="5"
+                    width="3"
+                    height="9"
+                    rx="1"
+                    fill="#ffa53d"
+                  />
+                  <rect
+                    x="12"
+                    y="1"
+                    width="3"
+                    height="13"
+                    rx="1"
+                    fill="#ffa53d"
+                  /></svg
+              ></span>
+              <div style="min-width: 0">
+                <div style="font-size: 12px; font-weight: 600; color: #93a5c0">
+                  Must know
+                </div>
+                <div
+                  style="font-size: 18px; font-weight: 800; line-height: 1.2"
+                >
+                  2
+                </div>
+                <div style="font-size: 12px; color: #93a5c0">
+                  of 4 questions
+                </div>
+              </div>
+            </div>
+            <div
+              style="
+                flex: 1;
+                min-width: 150px;
+                background: #1b212a;
+                border: 1px solid #2d3644;
+                border-radius: 14px;
+                padding: 12px 14px;
+                display: flex;
+                align-items: center;
+                gap: 12px;
+              "
+            >
+              <span
+                style="
+                  width: 36px;
+                  height: 36px;
+                  border-radius: 50%;
+                  background: rgba(40, 220, 150, 0.14);
+                  box-shadow: 0 0 16px rgba(40, 220, 150, 0.22);
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  flex: none;
+                "
+                ><svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#7cf0c4"
+                  stroke-width="2.4"
+                  aria-hidden="true"
+                >
+                  <path d="m5 12 5 5 9-10" /></svg
+              ></span>
+              <div style="min-width: 0">
+                <div style="font-size: 12px; font-weight: 600; color: #93a5c0">
+                  Required
+                </div>
+                <div
+                  style="font-size: 18px; font-weight: 800; line-height: 1.2"
+                >
+                  Yes
+                </div>
+                <div style="font-size: 12px; color: #93a5c0">
+                  to finish the lesson
+                </div>
+              </div>
+            </div>
+            <div
+              style="
+                flex: 1;
+                min-width: 150px;
+                background: #1b212a;
+                border: 1px solid #2d3644;
+                border-radius: 14px;
+                padding: 12px 14px;
+                display: flex;
+                align-items: center;
+                gap: 12px;
+              "
+            >
+              <span
+                style="
+                  width: 36px;
+                  height: 36px;
+                  border-radius: 50%;
+                  background: rgba(255, 170, 60, 0.14);
+                  box-shadow: 0 0 16px rgba(255, 160, 50, 0.28);
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  flex: none;
+                "
+                ><svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#ffc56a"
+                  stroke-width="2.4"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v6M12 16h.01" /></svg
+              ></span>
+              <div style="min-width: 0">
+                <div style="font-size: 12px; font-weight: 600; color: #93a5c0">
+                  Needs work
+                </div>
+                <div
+                  style="font-size: 18px; font-weight: 800; line-height: 1.2"
+                >
+                  1
+                </div>
+                <div style="font-size: 12px; color: #93a5c0">question 3</div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            style="display: grid; grid-template-columns: 400px minmax(0, 1fr)"
+          >
+            <div
+              style="
+                border-right: 1px solid rgba(255, 255, 255, 0.07);
+                padding: 16px;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+              "
+              aria-label="Questions"
+            >
+              <div
+                style="display: flex; align-items: center; padding: 0 4px 6px"
+              >
+                <span style="font-size: 14px; font-weight: 700">Questions</span
+                ><button
+                  class="btn"
+                  style="
+                    margin-left: auto;
+                    height: 30px;
+                    padding: 0 10px;
+                    font-size: 13px;
+                    background: transparent;
+                    color: #9db4ff;
+                    border: 1px solid #2d3644;
+                  "
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 5v14M5 12h14" /></svg
+                  >Add question
+                </button>
+              </div>
+
+              <div
+                class="q"
+                style="
+                  background: #293b58;
+                  border-color: #3d5582;
+                  box-shadow: 0 0 22px rgba(113, 147, 255, 0.22);
+                "
+              >
+                <span class="n" style="background: #5b78e6; color: #fff"
+                  >1</span
+                >
+                <div style="flex: 1; min-width: 0">
+                  <div class="pt">What does typeof null return?</div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-top: 3px;
+                    "
+                  >
+                    <svg
+                      width="13"
+                      height="11"
+                      viewBox="0 0 16 14"
+                      aria-hidden="true"
+                    >
+                      <rect
+                        x="1"
+                        y="9"
+                        width="3"
+                        height="5"
+                        rx="1"
+                        fill="#ffa53d"
+                      />
+                      <rect
+                        x="6.5"
+                        y="5"
+                        width="3"
+                        height="9"
+                        rx="1"
+                        fill="#ffa53d"
+                      />
+                      <rect
+                        x="12"
+                        y="1"
+                        width="3"
+                        height="13"
+                        rx="1"
+                        fill="#ffa53d"
+                      /></svg
+                    ><span class="cap"
+                      ><b style="color: #ffc56a">Must know</b>, one answer, 10
+                      pts</span
+                    >
+                  </div>
+                </div>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#4ade80"
+                  stroke-width="2.6"
+                  aria-label="Ready"
+                  role="img"
+                >
+                  <path d="m5 12 5 5 9-10" />
+                </svg>
+              </div>
+
+              <div class="q">
+                <span class="n" style="background: #2f3846; color: #cdd8ea"
+                  >2</span
+                >
+                <div style="flex: 1; min-width: 0">
+                  <div class="pt" style="color: #dbe4f3">
+                    Which keyword declares a constant?
+                  </div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-top: 3px;
+                    "
+                  >
+                    <svg
+                      width="13"
+                      height="11"
+                      viewBox="0 0 16 14"
+                      aria-hidden="true"
+                    >
+                      <rect
+                        x="1"
+                        y="9"
+                        width="3"
+                        height="5"
+                        rx="1"
+                        fill="#ffa53d"
+                      />
+                      <rect
+                        x="6.5"
+                        y="5"
+                        width="3"
+                        height="9"
+                        rx="1"
+                        fill="#ffa53d"
+                      />
+                      <rect
+                        x="12"
+                        y="1"
+                        width="3"
+                        height="13"
+                        rx="1"
+                        fill="#ffa53d"
+                      /></svg
+                    ><span class="cap"
+                      ><b style="color: #ffc56a">Must know</b>, one answer, 10
+                      pts</span
+                    >
+                  </div>
+                </div>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#4ade80"
+                  stroke-width="2.6"
+                  aria-label="Ready"
+                  role="img"
+                >
+                  <path d="m5 12 5 5 9-10" />
+                </svg>
+              </div>
+
+              <div class="q">
+                <span class="n" style="background: #2f3846; color: #cdd8ea"
+                  >3</span
+                >
+                <div style="flex: 1; min-width: 0">
+                  <div class="pt" style="color: #dbe4f3">
+                    Which of these run on the event loop?
+                  </div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-top: 3px;
+                    "
+                  >
+                    <svg
+                      width="13"
+                      height="11"
+                      viewBox="0 0 16 14"
+                      aria-hidden="true"
+                    >
+                      <rect
+                        x="1"
+                        y="9"
+                        width="3"
+                        height="5"
+                        rx="1"
+                        fill="#ad8bff"
+                      />
+                      <rect
+                        x="6.5"
+                        y="5"
+                        width="3"
+                        height="9"
+                        rx="1"
+                        fill="#ad8bff"
+                      />
+                      <rect
+                        x="12"
+                        y="1"
+                        width="3"
+                        height="13"
+                        rx="1"
+                        fill="#3b4759"
+                      /></svg
+                    ><span class="cap"
+                      ><b style="color: #cdb6ff">Important</b>, many answers, 10
+                      pts</span
+                    >
+                  </div>
+                  <div
+                    style="
+                      font-size: 12px;
+                      font-weight: 700;
+                      color: #f6d79a;
+                      margin-top: 4px;
+                    "
+                  >
+                    Needs a right answer
+                  </div>
+                </div>
+                <span
+                  style="
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 50%;
+                    background: #f2b84b;
+                    flex: none;
+                  "
+                  aria-label="Needs work"
+                  role="img"
+                ></span>
+              </div>
+
+              <div class="q">
+                <span class="n" style="background: #2f3846; color: #cdd8ea"
+                  >4</span
+                >
+                <div style="flex: 1; min-width: 0">
+                  <div class="pt" style="color: #dbe4f3">
+                    Explain hoisting in your own words.
+                  </div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-top: 3px;
+                    "
+                  >
+                    <svg
+                      width="13"
+                      height="11"
+                      viewBox="0 0 16 14"
+                      aria-hidden="true"
+                    >
+                      <rect
+                        x="1"
+                        y="9"
+                        width="3"
+                        height="5"
+                        rx="1"
+                        fill="#34e0a1"
+                      />
+                      <rect
+                        x="6.5"
+                        y="5"
+                        width="3"
+                        height="9"
+                        rx="1"
+                        fill="#3b4759"
+                      />
+                      <rect
+                        x="12"
+                        y="1"
+                        width="3"
+                        height="13"
+                        rx="1"
+                        fill="#3b4759"
+                      /></svg
+                    ><span class="cap"
+                      ><b style="color: #7cf0c4">Extra practice</b>, written, 10
+                      pts</span
+                    >
+                  </div>
+                </div>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#4ade80"
+                  stroke-width="2.6"
+                  aria-label="Ready"
+                  role="img"
+                >
+                  <path d="m5 12 5 5 9-10" />
+                </svg>
+              </div>
+            </div>
+
+            <div
+              style="
+                padding: 20px 24px;
+                display: flex;
+                flex-direction: column;
+                gap: 14px;
+              "
+            >
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span class="n" style="background: #5b78e6; color: #fff">1</span
+                ><span style="font-size: 16px; font-weight: 700"
+                  >Question 1</span
+                ><span class="cap" style="margin-left: auto"
+                  >Ready: has a right answer and points</span
+                >
+              </div>
+              <div
+                style="
+                  box-sizing: border-box;
+                  min-height: 42px;
+                  border-radius: 10px;
+                  background: #161b22;
+                  border: 1px solid #2d3644;
+                  padding: 10px 12px;
+                  font-size: 15px;
+                "
+              >
+                What does typeof null return?
+              </div>
+              <div
+                class="opt"
+                style="
+                  border-color: rgba(60, 225, 160, 0.5);
+                  background: rgba(40, 220, 150, 0.08);
+                  box-shadow: 0 0 18px rgba(40, 220, 150, 0.18);
+                "
+              >
+                <span
+                  style="
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 50%;
+                    background: #4ade80;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex: none;
+                  "
+                  ><svg
+                    width="11"
+                    height="11"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#0d1219"
+                    stroke-width="3.5"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 5 5 9-10" /></svg></span
+                >"object"<span
+                  style="
+                    margin-left: auto;
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: #4ade80;
+                  "
+                  >Right answer</span
+                >
+              </div>
+              <div class="opt">
+                <span
+                  style="
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 50%;
+                    border: 1.5px solid #3b4759;
+                    box-sizing: border-box;
+                    flex: none;
+                  "
+                ></span
+                >"null"
+              </div>
+              <div class="opt">
+                <span
+                  style="
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 50%;
+                    border: 1.5px solid #3b4759;
+                    box-sizing: border-box;
+                    flex: none;
+                  "
+                ></span
+                >"undefined"
+              </div>
+              <p class="cap">
+                The rest of the editor (Question details, Explanation) is on
+                board E F G I.
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":1150}}'
+    >
+      class Component extends DCLogic {
+      renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

@@ -1,3 +1,5 @@
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import type { ReactNode } from "react";
 
 import { HighlightedCodeBlock } from "../components/code/HighlightedCodeBlock";
@@ -86,11 +88,9 @@ function mentionAt(
 
 export function MessageText({
   text,
-  mentionsMe = false,
   mentions,
 }: {
   text: string;
-  mentionsMe?: boolean;
   /** Who it really mentions; without it, no "@word" is a mention. */
   mentions?: MessageMentions;
 }) {
@@ -117,20 +117,14 @@ export function MessageText({
     blocks.push(
       <Lines key={`t${at}`} text={text.slice(at)} mentions={mentions} />,
     );
-  return (
-    <span
-      className={
-        mentionsMe
-          ? "rounded-sm bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]"
-          : undefined
-      }
-    >
-      {blocks}
-    </span>
-  );
+  // Only the mentioned names stand out (bold, accent colour), as in
+  // WhatsApp: the rest of a message that mentions you is not tinted.
+  return <>{blocks}</>;
 }
 
 const LIST_LINE = /^(\s*)([-*]|\d{1,3}\.) +(.*)$/;
+/** A Markdown task item's box after the marker: "- [ ] to do", "- [x] done". */
+const TASK_BOX = /^\[([ xX])\] +(.*)$/;
 const QUOTE_LINE = /^> ?(.*)$/;
 const HEADING_LINE = /^(#{1,6}) +(.*)$/;
 const HR_LINE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
@@ -280,6 +274,40 @@ function Lines({
       const level = Math.min(Math.floor(indent / 2), 4);
       const marker = listed[2] ?? "";
       const bullet = marker === "-" || marker === "*";
+      const task = TASK_BOX.exec(listed[3] ?? "");
+      if (task) {
+        const done = task[1] !== " ";
+        out.push(
+          <span
+            key={out.length}
+            className={cn(
+              "relative block",
+              done &&
+                "text-(--muted) line-through decoration-(--chat-line-strong)",
+            )}
+            style={{ paddingLeft: `${22 + level * 14}px` }}
+          >
+            {done ? (
+              <CheckCircle
+                size={16}
+                weight="fill"
+                className="absolute top-[0.2em] text-(--success)"
+                style={{ left: `${level * 14}px` }}
+                aria-label="Done"
+              />
+            ) : (
+              <Circle
+                size={16}
+                className="absolute top-[0.2em] text-(--muted)"
+                style={{ left: `${level * 14}px` }}
+                aria-label="To do"
+              />
+            )}
+            <Inline text={task[2] ?? ""} mentions={mentions} />
+          </span>,
+        );
+        continue;
+      }
       out.push(
         <span
           key={out.length}

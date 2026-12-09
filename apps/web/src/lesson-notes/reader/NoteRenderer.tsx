@@ -1,7 +1,16 @@
 import { useMemo, type ComponentType, type ReactNode } from "react";
-import type { LessonNoteDoc } from "@veolms/contracts";
-import { noteHeadings } from "@veolms/lesson-notes";
+import type {
+  LessonNoteDoc,
+  NoteLabBlock,
+  NoteQuizBlock,
+} from "@veolms/contracts";
 import {
+  noteHasIdeas,
+  noteHeadings,
+  noteIdeaNumbers,
+} from "@veolms/lesson-notes";
+import {
+  NOTE_IDEAS_ROOT_CLASS,
   NOTE_ROOT_CLASS,
   NoteBlockList,
   NoteBlocksProvider,
@@ -17,6 +26,8 @@ interface NoteRendererProps {
   renderHeadingAction?: (heading: { id: string; text: string }) => ReactNode;
   /** Put before each heading's id and its contents link (`NoteBlocksEnvironment`). */
   headingIdPrefix?: string;
+  /** Draws a quiz or lab block (`NoteBlocksEnvironment`). */
+  renderLinkBlock?: (block: NoteQuizBlock | NoteLabBlock) => ReactNode;
   className?: string;
 }
 
@@ -26,16 +37,37 @@ export function NoteRenderer({
   MediaImage,
   renderHeadingAction,
   headingIdPrefix,
+  renderLinkBlock,
   className = "",
 }: NoteRendererProps) {
   const headings = useMemo(() => noteHeadings(doc), [doc]);
+  const ideas = useMemo(
+    () => (noteHasIdeas(doc) ? noteIdeaNumbers(doc) : undefined),
+    [doc],
+  );
   const environment = useMemo<NoteBlocksEnvironment>(
-    () => ({ MediaImage, headings, renderHeadingAction, headingIdPrefix }),
-    [MediaImage, headings, renderHeadingAction, headingIdPrefix],
+    () => ({
+      MediaImage,
+      headings,
+      renderHeadingAction,
+      headingIdPrefix,
+      renderLinkBlock,
+      ideas,
+    }),
+    [
+      MediaImage,
+      headings,
+      renderHeadingAction,
+      headingIdPrefix,
+      renderLinkBlock,
+      ideas,
+    ],
   );
   return (
     <NoteBlocksProvider value={environment}>
-      <div className={`${NOTE_ROOT_CLASS} ${className}`}>
+      <div
+        className={`${ideas ? NOTE_IDEAS_ROOT_CLASS : NOTE_ROOT_CLASS} ${className}`}
+      >
         <NoteBlockList blocks={doc.blocks} />
       </div>
     </NoteBlocksProvider>

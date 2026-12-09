@@ -55,6 +55,75 @@ const publishedVersions = createCache<{
   maxBytes: 16 * 1024 * 1024,
 });
 
+/**
+ * Why a lab cannot sit in a lesson's note, or null when it can. Answers for
+ * the notes feature so it never reads coding tables itself.
+ */
+export async function noteLabProblem(
+  db: DatabaseExecutor,
+  assignmentId: string,
+  lessonId: string,
+): Promise<"other_lesson" | "unpublished" | "deleted" | null> {
+  const row = await repo.findAssignmentRow(db, assignmentId);
+  if (!row) return "deleted";
+  if (row.lesson_id !== lessonId) return "other_lesson";
+  if (row.exercise_version_id === null) return "unpublished";
+  return null;
+}
+
+/**
+ * Title and kind of each lab of this lesson. A deleted lab and a lab of
+ * another lesson are left out: its problem says why, and its title is not
+ * shown to someone who may not see that lesson's labs.
+ */
+export async function noteLabDetails(
+  db: DatabaseExecutor,
+  lessonId: string,
+  assignmentIds: readonly string[],
+): Promise<
+  Map<string, { title: string; kind: CodingExerciseKind; noteOnly: boolean }>
+> {
+  const found = new Map<
+    string,
+    { title: string; kind: CodingExerciseKind; noteOnly: boolean }
+  >();
+  for (const id of assignmentIds) {
+    const row = await repo.findAssignmentRow(db, id);
+    if (!row || row.lesson_id !== lessonId) continue;
+    const exercise = await repo.findExercise(db, row.exercise_id);
+    if (exercise) {
+      found.set(id, {
+        title: exercise.title,
+        kind: exercise.kind as CodingExerciseKind,
+        noteOnly: row.note_only,
+      });
+    }
+  }
+  return found;
+}
+
+/** The lesson's published labs, note-only ones too, for the notes editor's picker. */
+export async function listNoteLabs(
+  db: DatabaseExecutor,
+  lessonId: string,
+  userId: string,
+) {
+  const rows = await repo.listLecturePractice(
+    db,
+    lessonId,
+    userId,
+    false,
+    true,
+  );
+  return rows.map((row) => ({
+    assignmentId: row.id,
+    title: row.title,
+    kind: row.kind as CodingExerciseKind,
+    estimatedMinutes: row.estimated_minutes,
+    noteOnly: row.note_only,
+  }));
+}
+
 const SUBMISSION_HISTORY_LIMIT = 20;
 /** Coding seconds the first save of a question may count. */
 const FIRST_ACTIVITY_ALLOWANCE_SECONDS = 120;

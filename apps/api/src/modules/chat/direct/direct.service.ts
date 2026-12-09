@@ -1,5 +1,5 @@
 import type { ChatSenderRole } from "@veolms/contracts";
-import { isAssistantUserId } from "@veolms/database";
+import { isAssistantUserId, isSystemNoticesUserId } from "@veolms/database";
 
 import { encodeChatEvent } from "../realtime/chat-bus.ts";
 import { directKey } from "../shared/chat.access.ts";
@@ -180,7 +180,12 @@ export function createDirectService(runtime: ChatRuntime) {
       if (peerId === userId) throw ChatErrors.self();
       // Assistant chats open only through the assistant's own route, which
       // checks who may use it; here the assistant does not exist.
-      if (isAssistantUserId(peerId) || isAssistantUserId(userId)) {
+      if (
+        isAssistantUserId(peerId) ||
+        isAssistantUserId(userId) ||
+        isSystemNoticesUserId(peerId) ||
+        isSystemNoticesUserId(userId)
+      ) {
         throw ChatErrors.userNotFound();
       }
       const [peer] = await repository.getPeople(database, [peerId]);
@@ -478,6 +483,8 @@ export function createDirectService(runtime: ChatRuntime) {
 
     async block(userId: string, targetId: string) {
       if (targetId === userId) throw ChatErrors.self();
+      // Account notices (sign-in codes) must always arrive.
+      if (isSystemNoticesUserId(targetId)) throw ChatErrors.noticesOnly();
       const [target] = await repository.getPeople(database, [targetId]);
       if (!target) throw ChatErrors.userNotFound();
       await repository.block(database, userId, targetId);

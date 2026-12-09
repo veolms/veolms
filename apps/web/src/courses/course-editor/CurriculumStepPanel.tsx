@@ -7,14 +7,10 @@ import {
   type SetStateAction,
   type RefObject,
 } from "react";
-import {
-  LessonResourceManager,
-  type LessonResourceItem,
-} from "../lesson-resources/LessonResourceManager";
-import { LessonDescriptionEditor } from "../CourseDescriptionEditor";
-import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
-import { InlineLessonPractice } from "../../coding-practice/authoring/InlineLessonPractice";
-import { NotesEditorLazy } from "../../lesson-notes/editor/NotesEditorLazy";
+import type { LessonResourceItem } from "../lesson-resources/LessonResourceManager";
+import { LessonDescriptionPart } from "../lesson-edit/parts/LessonDescriptionPart";
+import { LessonResourcesPart } from "../lesson-edit/parts/LessonResourcesPart";
+import { EditLessonLink } from "../lesson-edit/EditLessonLink";
 import {
   LessonContentTypeIcon,
   LessonStudioEditor,
@@ -29,7 +25,6 @@ import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
-import { PuzzlePieceIcon as PuzzlePiece } from "@phosphor-icons/react/PuzzlePiece";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { VideoIcon as Video } from "@phosphor-icons/react/Video";
@@ -73,22 +68,8 @@ import {
 } from "./uploadLessonContent";
 import { coursesService } from "../../services/courses/courses.service";
 
-/**
- * Reads the PDF a lesson's Doc holds through its editor's address (it need
- * not be what learners are shown yet), for the studio's preview.
- */
-function loadLessonDocumentPreview(courseId: string, lessonId: string) {
-  return async () => {
-    const link = await coursesService.getLessonContentLink(
-      courseId,
-      lessonId,
-      "document",
-    );
-    const response = await fetch(link.url, { cache: "no-store" });
-    if (!response.ok) throw new Error("The document could not be read.");
-    return response.arrayBuffer();
-  };
-}
+import { loadLessonDocumentPreview } from "../lesson-edit/lessonDocumentPreview";
+
 // Only for staff with AI on; its code is fetched when it shows.
 const CourseQuestionAiCard = lazy(() => import("./ai/CourseQuestionAiCard"));
 
@@ -102,6 +83,24 @@ import { useCapabilities } from "../../services/authorization";
 import { useLessonThumbnail } from "./hooks/useLessonThumbnail";
 import { lessonPictureUrl } from "../lessonPicture";
 import { useAuthStore } from "../../store/auth.store";
+import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
+
+/**
+ * The lesson card's unsaved title, visibility and Free Preview go into the
+ * curriculum, so the lesson counts as changed. An empty title is not
+ * copied: the row keeps its last title.
+ */
+function liftLessonFields(
+  patch: LessonEditorFieldsPatch,
+): Partial<CurriculumLessonItem> {
+  const updates: Partial<CurriculumLessonItem> = {};
+  if (patch.title !== undefined && patch.title.trim()) {
+    updates.title = patch.title;
+  }
+  if (patch.isPublished !== undefined) updates.isPublished = patch.isPublished;
+  if (patch.isPreview !== undefined) updates.isPreview = patch.isPreview;
+  return updates;
+}
 
 export interface CurriculumStepPanelProps {
   editingLessonTarget: { sectionId: string; lessonId: string } | null;
@@ -266,9 +265,6 @@ export interface CurriculumStepPanelProps {
     lessonId: string,
     resource: LessonResourceItem,
   ) => void;
-  QuizAuthoringPanel: LazyExoticComponent<
-    typeof import("../../quizzes/QuizAuthoringPanel").QuizAuthoringPanel
-  >;
   isReorderingSections: boolean;
   reorderSectionsMutation: UseMutationResult<
     { success: boolean },
@@ -449,7 +445,6 @@ export function CurriculumStepPanel({
   handleLessonResourceAdded,
   handleDeleteLessonResource,
   handleLessonResourceRemoved,
-  QuizAuthoringPanel,
   isReorderingSections,
   reorderSectionsMutation,
   isCreatingSection,
@@ -525,14 +520,6 @@ export function CurriculumStepPanel({
   const uploadsLessonMedia = editsLessonContent && may("lesson.video.update");
   const importsFromYoutube =
     uploadsLessonMedia && may("lesson.video.import_youtube");
-  const opensQuizzes = capabilities.can("quiz.read");
-  // A lecture's coding practice (the Practice tab, like its Quiz). Only a
-  // saved course and lecture have ids to create questions on.
-  const opensPractice = capabilities.can("coding.read");
-  const managesPractice = capabilities.canOnCourse(
-    "coding.manage",
-    editedCourse,
-  );
   const isSavedId = (value: string | null | undefined): value is string =>
     Boolean(value) &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -563,32 +550,6 @@ export function CurriculumStepPanel({
       thumbnailError: lessonThumbnail.errorOf(lesson.id),
     };
   };
-  const practiceSectionFor = (lessonId: string, lessonTitle: string) =>
-    !opensPractice ? undefined : isSavedId(currentCourseId) &&
-      isSavedId(lessonId) ? (
-      <LessonPracticePanelLazy
-        courseId={currentCourseId}
-        lessonId={lessonId}
-        lessonTitle={lessonTitle}
-        canManage={managesPractice}
-      />
-    ) : (
-      <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-        Save the course and lesson before adding practice questions.
-      </div>
-    );
-
-  // A lecture's notes for learners (the Notes tab), for those who may
-  // change its content. Only a saved course and lecture have ids for them.
-  const notesSectionFor = (lessonId: string) =>
-    !editsLessonContent ? undefined : isSavedId(currentCourseId) &&
-      isSavedId(lessonId) ? (
-      <NotesEditorLazy courseId={currentCourseId} lessonId={lessonId} />
-    ) : (
-      <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-        Save the course and lesson before writing notes.
-      </div>
-    );
 
   // prettier-ignore
   return (
@@ -639,6 +600,7 @@ export function CurriculumStepPanel({
               savedContentType={activeLesson.initialState?.contentType ?? activeLesson.contentType}
               onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(activeSection.id, activeLesson.id) : undefined}
               onNotice={setToastMessage}
+              onFieldsChange={(patch) => handleUpdateLesson(activeSection.id, activeLesson.id, liftLessonFields(patch))}
               loadFileLink={currentCourseId ? (kind) => coursesService.getLessonContentLink(currentCourseId, activeLesson.id, kind).then((link) => link.url) : undefined}
               readingBody={activeLesson.readingBody ?? ""}
               onReadingChange={(readingBody) => handleUpdateLesson(activeSection.id, activeLesson.id, { readingBody })}
@@ -655,13 +617,18 @@ export function CurriculumStepPanel({
               canEditContent={editsLessonContent}
               canPublish={publishesLessons}
               onBack={() => setEditingLessonTarget(null)}
-              onCancel={(draft) =>
+              onCancel={(draft) => {
+                // An unsaved description goes; resources saved at once stay.
+                handleCancelLessonDescriptionEdit(
+                  activeSection.id,
+                  activeLesson.id,
+                );
                 handleCancelLessonDraft(
                   activeSection.id,
                   activeLesson.id,
                   draft,
-                )
-              }
+                );
+              }}
               onSave={async (payload) => {
                 handleUpdateLesson(
                   activeSection.id,
@@ -694,6 +661,13 @@ export function CurriculumStepPanel({
                   },
                 );
               }}
+              editLessonLink={
+                <EditLessonLink
+                  courseId={currentCourseId}
+                  lessonId={activeLesson.id}
+                  pending={activeLesson.isPendingCreation}
+                />
+              }
               onDeleteLesson={deletesLessons ? () => {
                 handleDeleteLesson(
                   activeSection.id,
@@ -819,46 +793,25 @@ export function CurriculumStepPanel({
               } : undefined}
               descriptionSection={
                 <div className="flex flex-col gap-2">
-                  <LessonDescriptionEditor
-                    id={`lesson-description-${activeLesson.id}`}
+                  <LessonDescriptionPart
+                    layout="card"
+                    lessonId={activeLesson.id}
                     disabled={
                       !editsLessonDetails ||
                       activeLesson.isPendingCreation ||
                       savingLessonId === activeLesson.id
                     }
-                    value={activeLesson.description}
-                    onChange={(val) =>
+                    draft={activeLesson}
+                    onDraftChange={(patch) =>
                       handleUpdateLesson(
                         activeSection.id,
                         activeLesson.id,
-                        { description: val },
+                        patch,
                       )
                     }
-                    placeholder="Add a detailed description of what students will learn in this lesson..."
-                    maxLength={10000}
                   />
                 </div>
               }
-              quizSection={
-                !opensQuizzes ? undefined : currentCourseId &&
-                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                  activeLesson.id,
-                ) ? (
-                  <QuizAuthoringPanel
-                    courseId={currentCourseId}
-                    lessonId={activeLesson.id}
-                    lessonTitle={activeLesson.title}
-                    onQuizDeleted={() => {}}
-                  />
-                ) : (
-                  <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-                    Save the course and lesson before configuring an
-                    attached Quiz.
-                  </div>
-                )
-              }
-              practiceSection={practiceSectionFor(activeLesson.id, activeLesson.title)}
-              notesSection={notesSectionFor(activeLesson.id)}
             />
           </div>
         );
@@ -1328,6 +1281,13 @@ export function CurriculumStepPanel({
                                 createLessonResourceMutation.isPending ||
                                 deleteLessonResourceMutation.isPending
                               }
+                              thumbnailState={[
+                                lessonThumbnail.thumbnailIdOf(les) ?? "",
+                                lessonThumbnail.busyLessonId === les.id
+                                  ? "busy"
+                                  : "",
+                                lessonThumbnail.errorOf(les.id) ?? "",
+                              ].join("|")}
                               isLessonEditorMounted={mountedLessonEditorIds.includes(
                                 les.id,
                               )}
@@ -1346,8 +1306,6 @@ export function CurriculumStepPanel({
                                 setExpanded,
                                 isEditorOpen,
                                 setEditorOpen,
-                                isQuizOpen,
-                                setQuizOpen,
                                 lessonEditorRef,
                                 isLessonEditorMounted,
                                 onLessonEditorOpen,
@@ -1375,7 +1333,6 @@ export function CurriculumStepPanel({
                                   } else if (!nextExpanded) {
                                     setExpanded(false);
                                     setEditorOpen(false);
-                                    setQuizOpen(false);
                                   }
                                   if (canToggle) {
                                     navigateToCurriculumFocus(
@@ -1684,24 +1641,13 @@ export function CurriculumStepPanel({
                                               Unpublished
                                             </span>
                                           )}
+                                          <EditLessonLink
+                                            courseId={currentCourseId}
+                                            lessonId={les.id}
+                                            pending={les.isPendingCreation}
+                                          />
                                           {isEditorOpen && (
                                             <>
-                                              <button
-                                                type="button"
-                                                disabled={
-                                                  savingLessonId ===
-                                                    les.id ||
-                                                  deletingLessonId ===
-                                                    les.id
-                                                }
-                                                className="inline-flex h-7 items-center rounded-[8px] border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] px-2.5 text-[14px]! font-[700]! text-(--text) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] disabled:cursor-not-allowed disabled:opacity-50"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  lessonEditorRef.current?.cancel();
-                                                }}
-                                              >
-                                                Cancel
-                                              </button>
                                               <button
                                                 type="button"
                                                 disabled={
@@ -1717,6 +1663,22 @@ export function CurriculumStepPanel({
                                                 }}
                                               >
                                                 Save
+                                              </button>
+                                              <button
+                                                type="button"
+                                                disabled={
+                                                  savingLessonId ===
+                                                    les.id ||
+                                                  deletingLessonId ===
+                                                    les.id
+                                                }
+                                                className="inline-flex h-7 items-center rounded-[8px] bg-transparent px-2.5 text-[14px]! font-[700]! text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  lessonEditorRef.current?.cancel();
+                                                }}
+                                              >
+                                                Cancel
                                               </button>
                                             </>
                                           )}
@@ -1846,6 +1808,7 @@ export function CurriculumStepPanel({
                                                 savedContentType={les.initialState?.contentType ?? les.contentType}
                                                 onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(sec.id, les.id) : undefined}
                                                 onNotice={setToastMessage}
+                                                onFieldsChange={(patch) => handleUpdateLesson(sec.id, les.id, liftLessonFields(patch))}
                                                 loadFileLink={currentCourseId ? (kind) => coursesService.getLessonContentLink(currentCourseId, les.id, kind).then((link) => link.url) : undefined}
                                                 readingBody={les.readingBody ?? ""}
                                                 onReadingChange={(readingBody) => handleUpdateLesson(sec.id, les.id, { readingBody })}
@@ -1874,17 +1837,19 @@ export function CurriculumStepPanel({
                                                   setEditorOpen(
                                                     false,
                                                   );
-                                                  setQuizOpen(
-                                                    false,
-                                                  );
                                                 }}
-                                                onCancel={(draft) =>
+                                                onCancel={(draft) => {
+                                                  // An unsaved description goes; resources saved at once stay.
+                                                  handleCancelLessonDescriptionEdit(
+                                                    sec.id,
+                                                    les.id,
+                                                  );
                                                   handleCancelLessonDraft(
                                                     sec.id,
                                                     les.id,
                                                     draft,
-                                                  )
-                                                }
+                                                  );
+                                                }}
                                                 onSave={async (
                                                   payload,
                                                 ) => {
@@ -1914,9 +1879,9 @@ export function CurriculumStepPanel({
                                                     setToastMessage(
                                                       "Lesson changes saved successfully.",
                                                     );
-                                                    setEditorOpen(
-                                                      false,
-                                                    );
+                                                    // The card stays open with its editor, so Save
+                                                    // and Cancel stay too: closing the editor here
+                                                    // left the editor showing without them.
                                                   }
                                                 }}
                                                 onContentTypeChange={(
@@ -1977,37 +1942,30 @@ export function CurriculumStepPanel({
                                                   }
                                                 } : undefined}
                                                 descriptionSection={
-                                                  <LessonDescriptionEditor
-                                                    id={`lesson-description-${les.id}`}
+                                                  <LessonDescriptionPart
+                                                    layout="card"
+                                                    lessonId={les.id}
                                                     disabled={
                                                       !editsLessonDetails ||
                                                       les.isPendingCreation ||
                                                       savingLessonId ===
                                                         les.id
                                                     }
-                                                    value={
-                                                      les.description
-                                                    }
-                                                    onChange={(
-                                                      value,
+                                                    draft={les}
+                                                    onDraftChange={(
+                                                      patch,
                                                     ) =>
                                                       handleUpdateLesson(
                                                         sec.id,
                                                         les.id,
-                                                        {
-                                                          description:
-                                                            value,
-                                                        },
+                                                        patch,
                                                       )
-                                                    }
-                                                    placeholder="Add a detailed description of what students will learn in this lesson..."
-                                                    maxLength={
-                                                      10000
                                                     }
                                                   />
                                                 }
                                                 resourcesSection={
-                                                  <LessonResourceManager
+                                                  <LessonResourcesPart
+                                                    layout="card"
                                                     courseId={
                                                       currentCourseId
                                                     }
@@ -2058,35 +2016,6 @@ export function CurriculumStepPanel({
                                                     }
                                                   />
                                                 }
-                                                quizSection={
-                                                  !opensQuizzes ? undefined : currentCourseId &&
-                                                  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                                                    les.id,
-                                                  ) ? (
-                                                    <QuizAuthoringPanel
-                                                      courseId={
-                                                        currentCourseId
-                                                      }
-                                                      lessonId={
-                                                        les.id
-                                                      }
-                                                      lessonTitle={
-                                                        les.title
-                                                      }
-                                                      onQuizDeleted={() => {}}
-                                                    />
-                                                  ) : (
-                                                    <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-                                                      Save the
-                                                      course and
-                                                      lesson before
-                                                      configuring an
-                                                      attached Quiz.
-                                                    </div>
-                                                  )
-                                                }
-                                                practiceSection={practiceSectionFor(les.id, les.title)}
-                                                notesSection={notesSectionFor(les.id)}
                                               />
                                             </div>
                                           ) : (
@@ -2167,29 +2096,21 @@ export function CurriculumStepPanel({
                                                             }
                                                           }}
                                                         >
-                                                          <LessonDescriptionEditor
-                                                            id={`lesson-description-${les.id}`}
+                                                          <LessonDescriptionPart
+                                                            layout="card"
+                                                            lessonId={les.id}
                                                             disabled={
                                                               les.isPendingCreation
                                                             }
-                                                            value={
-                                                              les.description
-                                                            }
-                                                            onChange={(
-                                                              val,
+                                                            draft={les}
+                                                            onDraftChange={(
+                                                              patch,
                                                             ) =>
                                                               handleUpdateLesson(
                                                                 sec.id,
                                                                 les.id,
-                                                                {
-                                                                  description:
-                                                                    val,
-                                                                },
+                                                                patch,
                                                               )
-                                                            }
-                                                            placeholder="Add a detailed description of what students will learn in this lesson..."
-                                                            maxLength={
-                                                              10000
                                                             }
                                                           />
                                                         </div>
@@ -2477,7 +2398,7 @@ export function CurriculumStepPanel({
                                                             ],
                                                             [
                                                               "draft",
-                                                              "Draft (Hidden)",
+                                                              "Draft",
                                                             ],
                                                           ]}
                                                           disabled={
@@ -2541,7 +2462,8 @@ export function CurriculumStepPanel({
                                                     </div>
 
                                                     {/* Lesson Resources */}
-                                                    <LessonResourceManager
+                                                    <LessonResourcesPart
+                                                      layout="card"
                                                       courseId={
                                                         currentCourseId
                                                       }
@@ -2594,95 +2516,6 @@ export function CurriculumStepPanel({
                                                   </div>
                                                 </div>
 
-                                                {/* Quiz authoring stays behind an explicit action so it cannot slow lesson expansion. */}
-                                                <div className="mt-1 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] pt-4">
-                                                  {isQuizOpen ? (
-                                                    <div className="flex flex-col gap-3">
-                                                      <div className="flex items-center justify-between gap-3">
-                                                        <div className="flex items-center gap-2 text-xs font-semibold text-(--text)">
-                                                          <PuzzlePiece
-                                                            size={
-                                                              16
-                                                            }
-                                                            className="text-(--accent)"
-                                                            weight="fill"
-                                                          />
-                                                          <span>
-                                                            Quiz
-                                                            Assessment
-                                                          </span>
-                                                        </div>
-                                                        <button
-                                                          type="button"
-                                                          className="inline-flex min-h-8 items-center rounded-[8px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-transparent px-2.5 text-xs font-semibold text-(--muted) transition-colors hover:border-[color-mix(in_srgb,var(--text)_24%,transparent)] hover:text-(--text)"
-                                                          onClick={() =>
-                                                            setQuizOpen(
-                                                              false,
-                                                            )
-                                                          }
-                                                        >
-                                                          Close
-                                                        </button>
-                                                      </div>
-                                                      {currentCourseId &&
-                                                      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                                                        les.id,
-                                                      ) ? (
-                                                        <QuizAuthoringPanel
-                                                          courseId={
-                                                            currentCourseId
-                                                          }
-                                                          lessonId={
-                                                            les.id
-                                                          }
-                                                          lessonTitle={
-                                                            les.title
-                                                          }
-                                                          onQuizDeleted={() => {
-                                                            // Quiz deleted, query invalidation in hook updates UI
-                                                          }}
-                                                        />
-                                                      ) : (
-                                                        <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-                                                          Save the
-                                                          course and
-                                                          lesson
-                                                          before
-                                                          configuring
-                                                          an
-                                                          attached
-                                                          Quiz.
-                                                        </div>
-                                                      )}
-                                                    </div>
-                                                  ) : (
-                                                    <button
-                                                      type="button"
-                                                      hidden={!opensQuizzes}
-                                                      disabled={
-                                                        les.isPendingCreation
-                                                      }
-                                                      className="inline-flex min-h-9 items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] px-3 text-xs font-semibold text-(--accent-ink,var(--accent)) transition-colors hover:bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] disabled:cursor-not-allowed disabled:opacity-50"
-                                                      onClick={() =>
-                                                        setQuizOpen(
-                                                          true,
-                                                        )
-                                                      }
-                                                    >
-                                                      <PuzzlePiece
-                                                        size={15}
-                                                        weight="fill"
-                                                      />
-                                                      Add Quiz
-                                                    </button>
-                                                  )}
-                                                </div>
-                                                {opensPractice ? (
-                                                  <InlineLessonPractice
-                                                    disabled={Boolean(les.isPendingCreation)}
-                                                    panel={practiceSectionFor(les.id, les.title)}
-                                                  />
-                                                ) : null}
                                               </div>
                                             </div>
                                           )}

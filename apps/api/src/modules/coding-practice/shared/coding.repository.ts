@@ -151,6 +151,7 @@ const assignmentColumns = [
   "a.course_id",
   "a.lesson_id",
   "a.required",
+  "a.note_only",
   "a.solution_policy",
   "a.solution_after_failed_submits",
   "v.version_number",
@@ -171,6 +172,7 @@ export function findAssignmentRow(database: DatabaseExecutor, id: string) {
       "a.course_id",
       "a.lesson_id",
       "a.required",
+      "a.note_only",
       "a.solution_policy",
       "a.solution_after_failed_submits",
     ])
@@ -244,6 +246,8 @@ export function listCoursePractice(
   userId: string,
   /** Staff who manage the course also see unpublished questions. */
   includeDrafts = false,
+  /** Labs that live only in the notes are for staff and the notes' picker. */
+  includeNoteOnly = includeDrafts,
 ) {
   return database
     .selectFrom("coding_assignments as a")
@@ -262,6 +266,7 @@ export function listCoursePractice(
       "s.attempts_count",
       "s.first_passed_at",
     ])
+    .$if(!includeNoteOnly, (query) => query.where("a.note_only", "=", false))
     .where("a.course_id", "=", courseId)
     .where("a.lesson_id", "is not", null)
     .$if(!includeDrafts, (query) =>
@@ -283,6 +288,8 @@ export function listLecturePractice(
   userId: string,
   /** Staff who manage the course also see unpublished questions. */
   includeDrafts = false,
+  /** Labs that live only in the notes are for staff and the notes' picker. */
+  includeNoteOnly = includeDrafts,
 ) {
   return database
     .selectFrom("coding_assignments as a")
@@ -298,9 +305,11 @@ export function listLecturePractice(
       "e.kind",
       "e.difficulty",
       "e.estimated_minutes",
+      "a.note_only",
       "s.attempts_count",
       "s.first_passed_at",
     ])
+    .$if(!includeNoteOnly, (query) => query.where("a.note_only", "=", false))
     .where("a.lesson_id", "=", lessonId)
     .$if(!includeDrafts, (query) =>
       query.where("a.exercise_version_id", "is not", null),
@@ -334,6 +343,54 @@ export async function countSubmissions(
     .where("assignment_id", "=", assignmentId)
     .executeTakeFirst();
   return row?.count ?? 0;
+}
+
+/**
+ * Moves one assignment between the lesson's lab list and its notes only, and
+ * makes it not required. Turning note-only on happens only while nobody has
+ * submitted it, checked in the same statement so a submit cannot slip in
+ * between. Returns whether a row changed.
+ */
+export async function updateAssignmentPlacement(
+  database: DatabaseExecutor,
+  id: string,
+  noteOnly: boolean,
+  now: Date,
+) {
+  const result = await database
+    .updateTable("coding_assignments")
+    .set({ note_only: noteOnly, required: false, updated_at: now })
+    .where("id", "=", id)
+    .$if(noteOnly, (query) =>
+      query.where(({ not, exists, selectFrom }) =>
+        not(
+          exists(
+            selectFrom("coding_submissions")
+              .select("coding_submissions.id")
+              .whereRef(
+                "coding_submissions.assignment_id",
+                "=",
+                "coding_assignments.id",
+              ),
+          ),
+        ),
+      ),
+    )
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0;
+}
+
+/** The draft and published note of every lesson of a course that has notes. */
+export function listCourseNoteDocs(
+  database: DatabaseExecutor,
+  courseId: string,
+) {
+  return database
+    .selectFrom("course_lesson_notes as n")
+    .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
+    .select(["n.lesson_id", "n.doc", "n.published_doc"])
+    .where("l.course_id", "=", courseId)
+    .execute();
 }
 
 /* ------------------------------------------------------------------ learner */
@@ -730,6 +787,7 @@ export function listPublishedAssignments(
     .select(["a.id", "a.course_id", "a.lesson_id", "e.difficulty", "e.title"])
     .where("a.lesson_id", "is not", null)
     .where("a.exercise_version_id", "is not", null)
+    .where("a.note_only", "=", false)
     .where("e.deleted_at", "is", null)
     .$narrowType<{ lesson_id: string }>();
   if (courseIds) {
@@ -748,6 +806,7 @@ export async function listCoursesWithPractice(database: DatabaseExecutor) {
     .distinct()
     .where("a.lesson_id", "is not", null)
     .where("a.exercise_version_id", "is not", null)
+    .where("a.note_only", "=", false)
     .where("e.deleted_at", "is", null)
     .execute();
   return rows.map((row) => row.course_id);
@@ -820,6 +879,7 @@ export function listRecentSubmissions(
       "s.created_at",
     ])
     .where("s.user_id", "=", input.userId)
+    .where("a.note_only", "=", false)
     .where("e.deleted_at", "is", null)
     .orderBy("s.created_at", "desc")
     .limit(input.limit);

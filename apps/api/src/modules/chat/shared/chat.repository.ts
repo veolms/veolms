@@ -8,7 +8,7 @@ import type {
   ChatAttachmentRef,
   DatabaseExecutor as Executor,
 } from "@veolms/database";
-import { ASSISTANT_USER_IDS } from "@veolms/database";
+import { ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID } from "@veolms/database";
 import { sql, type Selectable } from "kysely";
 
 import {
@@ -245,6 +245,9 @@ export function createChatRepository() {
           course_retention_months: 120,
           max_direct_requests_per_day: 10,
           max_helpers_per_room: 10,
+          speech_to_text_enabled: true,
+          speech_minutes_per_day: 60,
+          speech_keyterms: [] as string[],
           updated_by: null,
           updated_at: new Date(0),
         }
@@ -258,6 +261,9 @@ export function createChatRepository() {
         course_retention_months?: number;
         max_direct_requests_per_day?: number;
         max_helpers_per_room?: number;
+        speech_to_text_enabled?: boolean;
+        speech_minutes_per_day?: number;
+        speech_keyterms?: string[];
       },
       userId: string,
     ) {
@@ -793,7 +799,10 @@ export function createChatRepository() {
           ])
           .where("u.id", "<>", excludeId)
           // Assistants are reached through their own chat, never found here.
-          .where("u.id", "not in", [...ASSISTANT_USER_IDS])
+          .where("u.id", "not in", [
+            ...ASSISTANT_USER_IDS,
+            SYSTEM_NOTICES_USER_ID,
+          ])
           .where("u.is_deleted", "=", false)
           .$if(among !== undefined, (query) =>
             query.where((eb) =>
@@ -2610,6 +2619,16 @@ export function createChatRepository() {
         where m.room_id = old.room_id and m.seq = old.seq
       `.execute(db);
       return Number(result.numAffectedRows ?? 0);
+    },
+
+    /** Every chat one person is a member of (the notices sender's chats). */
+    async listRoomIdsOfMember(db: Executor, userId: string) {
+      const rows = await db
+        .selectFrom("chat_members")
+        .select("room_id")
+        .where("user_id", "=", userId)
+        .execute();
+      return rows.map((row) => row.room_id);
     },
 
     // -------------------------------------------------------------- the bus

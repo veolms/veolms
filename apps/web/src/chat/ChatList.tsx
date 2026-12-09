@@ -863,7 +863,8 @@ function ChatRow({
                   </DropdownMenuItem>
                 ) : null}
               </DropdownMenuGroup>
-              {room.kind === "direct" && room.peer ? (
+              {/* The notices chat (sign-in codes) can't be blocked. */}
+              {room.kind === "direct" && room.peer && !room.notices ? (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem

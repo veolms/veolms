@@ -98,6 +98,7 @@ export interface UseEditorHydrationArgs {
                 contents?:
                   import("@veolms/contracts").LessonContent[] | undefined;
                 durationSeconds?: number | undefined;
+                detailsVersion?: number | undefined;
                 resources?:
                   | {
                       id: string;
@@ -549,6 +550,12 @@ export function useEditorHydration({
                   id: les.id,
                   contents: les.contents ?? [],
                   readingBody,
+                  // Unsaved edits keep the version they started from, so a
+                  // change made elsewhere meanwhile is still refused.
+                  detailsVersion:
+                    isDirty && existingLesson
+                      ? (existingLesson.detailsVersion ?? les.detailsVersion)
+                      : les.detailsVersion,
                   title,
                   isEditingTitle: existingLesson?.isEditingTitle ?? false,
                   contentTypeSelected:
@@ -564,7 +571,10 @@ export function useEditorHydration({
                     : false,
                   isPublished: isPub,
                   isPreview: isPrev,
-                  initialState: existingLesson?.initialState || {
+                  // A lesson with unsaved edits is measured against what it
+                  // was loaded with; any other takes the server's values,
+                  // which may have been saved in another tab meanwhile.
+                  initialState: (isDirty && existingLesson?.initialState) || {
                     title: les.title,
                     description: desc,
                     contentType: les.contentType,

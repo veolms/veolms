@@ -1,0 +1,333 @@
+import { lazy, Suspense, useId, useRef, useState, type ReactNode } from "react";
+import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
+import { PartFrame } from "../../../components/lesson-editor/PartFrame";
+import { PartHeader } from "../../../components/lesson-editor/PartHeader";
+import { ResizeGrip } from "../../../components/lesson-editor/ResizeGrip";
+import { PART_PURPOSES } from "../../../components/lesson-editor/partIdentity";
+import { SidePanel } from "../../../components/lesson-editor/SidePanel";
+import {
+  LESSON_EDIT_STORAGE,
+  useStoredLayoutState,
+  type PanelState,
+} from "../../../components/lesson-editor/useStoredLayoutState";
+import { useEdgeResize } from "../../../components/lesson-editor/useEdgeResize";
+import { getCoursePlayerPath } from "../../../learning/coursePlayerNavigation";
+import { QuizSwitcher } from "../../../quizzes/part/QuizSwitcher";
+import { useRefreshNoteLinks } from "../../../services/lesson-notes";
+import { useLessonQuizzes, type LessonQuizItem } from "../useLessonQuizzes";
+
+// The quiz builder is large: fetched when the Quiz part first opens.
+const QuizAuthoringPanel = lazy(() =>
+  import("../../../quizzes/QuizAuthoringPanel").then((module) => ({
+    default: module.QuizAuthoringPanel,
+  })),
+);
+
+const PANEL_STATES: readonly PanelState[] = ["open", "closed"];
+
+/** Narrower window than this, "Quiz settings" starts closed. */
+const SETTINGS_ROOM_PX = 1200;
+
+/** The lesson's own quiz, also while it is being made (it has no id yet). */
+const LESSON_QUIZ = "lesson";
+
+const FALLBACK = (
+  <div className="px-5 py-6 xl:px-7">
+    <div
+      className="h-64 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)]"
+      aria-hidden="true"
+    />
+  </div>
+);
+
+const count = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
+
+const keyOf = (item: LessonQuizItem) =>
+  item.usedIn === "lesson" ? LESSON_QUIZ : item.quizId;
+
+const SETTINGS_MIN_PX = 320;
+const SETTINGS_MAX_PX = 560;
+
+/**
+ * The part's frame with "Quiz settings" resizable from a grip on its left
+ * edge (320 to 560px). Its own component, so that a drag draws only the
+ * frame again: the header, the panel and the quizzes come in already made.
+ */
+function QuizPartFrame({
+  header,
+  panelOpen,
+  panel,
+  children,
+}: {
+  header: ReactNode;
+  panelOpen: boolean;
+  panel: ReactNode;
+  children: ReactNode;
+}) {
+  const { width, resizing, gripProps } = useEdgeResize({
+    storageKey: "lesson-editor.quiz-settings-width",
+    label: "Resize Quiz settings",
+    min: SETTINGS_MIN_PX,
+    max: () => SETTINGS_MAX_PX,
+    defaultWidth: () => SETTINGS_MIN_PX,
+  });
+  return (
+    <PartFrame
+      header={header}
+      panel={{
+        open: panelOpen,
+        width,
+        node: panel,
+        grip: <ResizeGrip {...gripProps} resizing={resizing} />,
+        resizing,
+      }}
+    >
+      {children}
+    </PartFrame>
+  );
+}
+
+/**
+ * The Edit lesson page's Quiz part: a switcher above the reading sheet
+ * (the lesson's quiz first, then the quizzes its notes use), the chosen
+ * one in the part look, and its "Quiz settings" panel. A quiz opened once
+ * stays mounted (hidden), so switching quizzes never drops an edit.
+ */
+export function LessonQuizPart({
+  courseId,
+  courseSlug,
+  lessonId,
+  lessonNumber,
+  lessonTitle,
+  shown,
+}: {
+  courseId: string;
+  courseSlug: string;
+  lessonId: string;
+  lessonNumber: number;
+  lessonTitle: string;
+  /** The Quiz part is the one on screen. */
+  shown: boolean;
+}) {
+  const { items, hasLessonQuiz, isLoading } = useLessonQuizzes(
+    courseId,
+    lessonId,
+    true,
+  );
+  const refreshNoteLinks = useRefreshNoteLinks(courseId, lessonId);
+
+  // "Quiz settings": remembered, but closed when the page opens narrow
+  // (until it is toggled). One instance: the first-load rule is its own.
+  const [narrow] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < SETTINGS_ROOM_PX,
+  );
+  const [panel, setPanel] = useStoredLayoutState(
+    LESSON_EDIT_STORAGE.panel("quiz"),
+    PANEL_STATES,
+    "open",
+    narrow ? { forceOnLoad: "closed" } : undefined,
+  );
+  const panelId = useId();
+  const panelOpen = panel === "open";
+
+  const keys = items.map(keyOf);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const active =
+    chosen === LESSON_QUIZ || (chosen !== null && keys.includes(chosen))
+      ? chosen
+      : (keys[0] ?? null);
+  const [opened, setOpened] = useState<readonly string[]>([]);
+  if (active && !opened.includes(active)) setOpened([...opened, active]);
+  const select = (key: string) => {
+    setChosen(key);
+    // The list's note quizzes show what was published since.
+    refreshNoteLinks();
+  };
+
+  // Where each opened quiz draws its settings: one host per quiz in the
+  // panel, each with a ref callback made once.
+  const [hosts, setHosts] = useState<Record<string, HTMLElement | null>>({});
+  const hostRefs = useRef(
+    new Map<string, (element: HTMLElement | null) => void>(),
+  );
+  const hostRef = (key: string) => {
+    let ref = hostRefs.current.get(key);
+    if (!ref) {
+      ref = (element) =>
+        setHosts((current) =>
+          current[key] === element ? current : { ...current, [key]: element },
+        );
+      hostRefs.current.set(key, ref);
+    }
+    return ref;
+  };
+
+  // Closing the panel first lets a focused field apply what was typed (it
+  // does so as it loses focus), before the panel goes inert.
+  const setPanelOpen = (open: boolean) => {
+    const focused = document.activeElement;
+    if (
+      !open &&
+      focused instanceof HTMLElement &&
+      document.getElementById(panelId)?.contains(focused)
+    )
+      focused.blur();
+    setPanel(open ? "open" : "closed");
+  };
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const focusPanelToggle = () =>
+    headerRef.current
+      ?.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(panelId)}"]`)
+      ?.focus();
+
+  const lessonItem = items.find((item) => item.usedIn === "lesson");
+  const published = items.filter((item) => item.status === "published").length;
+  // The lesson's quiz being made: a row in the switcher until attached.
+  const making = opened.includes(LESSON_QUIZ) && !hasLessonQuiz;
+
+  const switcherItems = [
+    ...(making
+      ? [
+          {
+            id: LESSON_QUIZ,
+            title: "New quiz",
+            status: { tone: "draft" as const, label: "Draft" },
+            line: "No questions",
+          },
+        ]
+      : []),
+    ...items.map((item) => ({
+      id: keyOf(item),
+      title: item.title,
+      status:
+        item.status === "published"
+          ? { tone: "live" as const, label: "Published" }
+          : { tone: "draft" as const, label: "Draft" },
+      line:
+        item.questionCount === null
+          ? item.usedIn === "note"
+            ? "In a note"
+            : "In this lesson"
+          : item.questionCount === 0
+            ? "No questions"
+            : count(item.questionCount, "question", "questions"),
+    })),
+  ];
+
+  const header = (
+    <div ref={headerRef} className="contents">
+      <PartHeader
+        part="quiz"
+        title="Quiz"
+        purpose={PART_PURPOSES.quiz}
+        facts={
+          items.length ? (
+            <>
+              <span>{count(items.length, "quiz", "quizzes")}</span>
+              <span>{count(published, "published", "published")}</span>
+            </>
+          ) : null
+        }
+        panelToggle={{
+          panelId,
+          open: panelOpen,
+          onToggle: () => setPanelOpen(!panelOpen),
+          label: "Quiz settings",
+          icon: Sliders,
+        }}
+      />
+    </div>
+  );
+
+  const lessonPreview = getCoursePlayerPath(courseSlug, lessonNumber, {
+    view: "quiz",
+  });
+  const notePreview = getCoursePlayerPath(courseSlug, lessonNumber, {
+    view: "notes",
+  });
+
+  return (
+    <QuizPartFrame
+      header={header}
+      panelOpen={panelOpen}
+      panel={
+        <SidePanel
+          id={panelId}
+          title="Quiz settings"
+          closeLabel="Close settings"
+          onClose={() => {
+            setPanelOpen(false);
+            focusPanelToggle();
+          }}
+          open={panelOpen}
+          tile={{ colour: "violet", icon: Sliders }}
+        >
+          {active ? null : (
+            <p className="m-0 px-4.5 text-[0.8125rem] text-(--muted)">
+              The chosen quiz&apos;s settings show here.
+            </p>
+          )}
+          {opened.map((key) => (
+            <div key={key} ref={hostRef(key)} hidden={key !== active} />
+          ))}
+        </SidePanel>
+      }
+    >
+      {!isLoading ? (
+        <div className="max-w-230 px-5 pt-4.5 xl:px-7">
+          <QuizSwitcher
+            quizzes={switcherItems}
+            currentId={active}
+            onSelect={select}
+            onNew={() => select(LESSON_QUIZ)}
+            canCreate={!hasLessonQuiz}
+          />
+        </div>
+      ) : null}
+      {isLoading && !active ? FALLBACK : null}
+      {!isLoading && !active ? (
+        <div className="px-5 py-6 xl:px-7">
+          <div className="grid max-w-230 gap-1 rounded-xl bg-(--track) p-7">
+            <strong className="text-[0.94rem] text-(--text)">
+              No quizzes yet
+            </strong>
+            <span className="text-[0.84rem] text-(--muted)">
+              Make one with New quiz, or from a note&apos;s Check yourself.
+            </span>
+          </div>
+        </div>
+      ) : null}
+      {opened.map((key) => (
+        <div key={key} hidden={key !== active}>
+          <Suspense fallback={FALLBACK}>
+            {key === LESSON_QUIZ ? (
+              <QuizAuthoringPanel
+                look="part"
+                active={shown && key === active}
+                courseId={courseId}
+                lessonId={lessonId}
+                lessonTitle={lessonTitle}
+                lessonPreviewElsewhere="Free preview is set in the Content part, and saved with Save lesson."
+                settingsContainer={hosts[key] ?? null}
+                settingsOpen={panelOpen}
+                previewHref={lessonItem ? lessonPreview : null}
+              />
+            ) : (
+              <QuizAuthoringPanel
+                look="part"
+                active={shown && key === active}
+                initialQuizId={key}
+                forNote
+                settingsContainer={hosts[key] ?? null}
+                settingsOpen={panelOpen}
+                onPublished={refreshNoteLinks}
+                previewHref={notePreview}
+              />
+            )}
+          </Suspense>
+        </div>
+      ))}
+    </QuizPartFrame>
+  );
+}

@@ -61,6 +61,7 @@ import {
 } from "../routing/tabSessionState";
 import type { DiscussionTab } from "../routing/tabSessionState";
 import { useDiscussionsWorkspace } from "../services/learning-interactions";
+import { useAuthStore } from "../store/auth.store";
 import { ThemedSelect } from "../ThemedSelect";
 import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
@@ -2012,8 +2013,11 @@ export function DiscussionsWorkspace({
             : "Loading discussions";
   const workspaceStatus = isQnaTab ? qnaStatus : status;
   const workspaceSort = isQnaTab ? qnaSort : sort;
+  // A TA account answers learners from the student view, so it sees
+  // everyone's posts there, not only its own.
+  const isTaAccount = useAuthStore((state) => Boolean(state.user?.isTaAccount));
   const effectiveOwnership: DiscussionEffectiveOwnership =
-    role === "student" ? "mine" : "all";
+    role === "student" && !isTaAccount ? "mine" : "all";
 
   const workspaceQuery = (() => {
     const sharedQuery = {

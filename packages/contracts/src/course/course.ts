@@ -644,6 +644,8 @@ export const courseLessonSchema = z.object({
    * either side keep parsing; the API always sends it.
    */
   hasNotes: z.boolean().optional(),
+  /** Saves of the lesson's details so far; send it back as `expectedDetailsVersion`. */
+  detailsVersion: z.number().int().nonnegative().optional(),
 });
 
 export const courseSectionSchema = z.object({
@@ -681,6 +683,8 @@ export const updateCourseLessonRequestSchema = z.object({
   thumbnailMediaId: z.uuid().nullable().optional(),
   isPreview: z.boolean().optional(),
   isPublished: z.boolean().optional(),
+  /** The `detailsVersion` the editor loaded: a newer save is refused (409 LESSON_CHANGED). */
+  expectedDetailsVersion: z.number().int().nonnegative().optional(),
 });
 
 export const reorderLessonsRequestSchema = z.object({
@@ -1276,3 +1280,16 @@ z.globalRegistry.add(courseValidationSectionsSchema, {
 z.globalRegistry.add(courseValidationResponseSchema, {
   id: "CourseValidationResponse",
 });
+
+/**
+ * Publishing a course tells its enrolled learners (notification and email)
+ * the first time only; `notifyLearners=true` asks for it again on a
+ * re-publish, `false` keeps even a first publish quiet.
+ */
+export const publishCourseQuerySchema = z.object({
+  notifyLearners: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+});
+export type PublishCourseQuery = z.output<typeof publishCourseQuerySchema>;

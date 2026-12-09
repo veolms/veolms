@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { Kysely } from "kysely";
 import { permissions, type Permission } from "@veolms/contracts";
 import type { Database } from "../schema/index.ts";
@@ -62,6 +64,13 @@ export const SYSTEM_ROLES = {
     name: "VeoLMS Team",
     description:
       "The in-house team: sees everything read-only, except revenue and orders",
+    is_system: true,
+  },
+  ta: {
+    id: "00000000-0000-4000-8000-00000000000b",
+    name: "TA",
+    description:
+      "Teacher assistant: learns every published course and answers learners' discussions",
     is_system: true,
   },
 } as const;
@@ -246,6 +255,9 @@ export const ROLE_CAPABILITY_MAPPINGS: Record<
     // limited to learners they teach, and admins are told.
     "chat.moderate",
     "chat.restrict_platform",
+    // Workshops: run their own live sessions.
+    "workshop.read",
+    "workshop.manage",
     // Short links on the site's own domain (Settings > Links).
     "link.manage",
   ],
@@ -300,6 +312,10 @@ export const ROLE_CAPABILITY_MAPPINGS: Record<
     "team.read",
     "role.read",
   ],
+  // A TA account's default: the learning space for published courses and
+  // answering learners' discussions there. Kept equal to migration
+  // 20261208100000 by hand. More comes from roles an admin adds.
+  ta: ["learning.browse", "discussion.respond"],
   student: [], // Student content access is governed by active course enrollments, not administrative roles
 };
 
@@ -729,6 +745,7 @@ export const ROLE_MENU_PERMISSIONS: Record<
   ],
   // The web builds its sidebar from permissions; these menus are legacy.
   veolms_team: [],
+  ta: [],
 };
 
 export async function seedRolesAndPermissions(
@@ -758,10 +775,18 @@ export async function seedRolesAndPermissions(
 
     // A permission a migration added keeps the id it was given there, which
     // need not be its place in this list (two branches can each add one).
+    // Its place in the list can also be an id a migration already gave to
+    // another key (a branch adding keys moves the ones after them); the key
+    // then gets a fresh id, as the migrations do. Every lookup is by key.
+    const holder = await database
+      .selectFrom("permissions")
+      .select("permission_key")
+      .where("id", "=", permId)
+      .executeTakeFirst();
     const stored = await database
       .insertInto("permissions")
       .values({
-        id: permId,
+        id: holder && holder.permission_key !== key ? randomUUID() : permId,
         permission_key: key,
         domain,
         description: `Permission to perform ${key}`,

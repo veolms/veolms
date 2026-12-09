@@ -218,7 +218,7 @@ export function LearningMiniPlayer({
   // reload), so it records what is watched itself. Without this nothing
   // watched here counted, and the lesson list's progress never moved.
   const userId = useAuthStore((state) => state.user?.id);
-  const progressCourseKey = courseOverview?.course.slug;
+  const progressCourseKey = courseOverview?.course?.slug;
   const progressTarget = useMemo(
     () =>
       userId && progressCourseKey && adaptedCurriculum
