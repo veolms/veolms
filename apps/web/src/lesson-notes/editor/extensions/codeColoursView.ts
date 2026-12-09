@@ -2,17 +2,21 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import {
-  currentCodeTheme,
   highlighterFor,
   highlightLines,
   resolveShikiLanguage,
   sameGrammarState,
-  watchCodeTheme,
   type HighlightedToken,
 } from "../../../components/code/shikiTokens";
+import { LAB_CODE_THEME } from "../../../components/code/labCodePalette";
+import {
+  sessionLineTokens,
+  shellLine,
+} from "../../../components/code/terminalSession";
 import {
   CODE_BLOCK,
-  codeBlockPositions,
+  codeBlockGrammar,
+  codeBlockSession,
   codeColoursKey,
   tokenDecorations,
   type BlockMemo,
@@ -226,14 +230,22 @@ export function colouringView(view: EditorView, delayMs: number) {
     if (node?.type.name !== CODE_BLOCK) return true;
     if (view.composing) return false;
     const languageAttr = node.attrs.language as unknown;
-    const language = resolveShikiLanguage(
-      typeof languageAttr === "string" ? languageAttr : undefined,
-    );
+    const language = codeBlockGrammar(node);
     // "done" then drops its memo, and with it its colours.
     if (!language) return true;
-    const theme = currentCodeTheme();
+    // The labs' colours, as the reader shows them: one theme for light and
+    // dark, so a change of look needs no new colours.
+    const theme = LAB_CODE_THEME;
     const text = node.textContent;
     const { lines, lineStarts } = linesOf(pos, node);
+    // A terminal session: the shell is given only its commands (prompts and
+    // output blanked, so each colour lands on its own letters), and the
+    // prompts come back grey and the output plain, as in the reader.
+    const found = codeBlockSession(node);
+    const session = found?.length === lines.length ? found : null;
+    const source = session ? session.map(shellLine) : lines;
+    // Colours made with or without a session are not the same colours.
+    const memoLanguage = session ? `${language} session` : language;
     const contentStart = pos + 1;
     const chunkCount = Math.ceil(lines.length / CHUNK_LINES);
 
@@ -242,7 +254,7 @@ export function colouringView(view: EditorView, delayMs: number) {
     // Lines typed into since lose their stretched colours now.
     realignPaint(paint, lines);
     const old =
-      stored?.language === language && stored.theme === theme
+      stored?.language === memoLanguage && stored.theme === theme
         ? stored
         : undefined;
     const change = old && changedLines(old, lines, lineStarts, contentStart);
@@ -283,12 +295,7 @@ export function colouringView(view: EditorView, delayMs: number) {
     }
     while (chunk < chunkCount) {
       await nextTask();
-      if (
-        destroyed ||
-        view.composing ||
-        view.state.doc !== doc ||
-        theme !== currentCodeTheme()
-      ) {
+      if (destroyed || view.composing || view.state.doc !== doc) {
         return false;
       }
       const fromLine = chunk * CHUNK_LINES;
@@ -302,7 +309,7 @@ export function colouringView(view: EditorView, delayMs: number) {
       try {
         result = highlightLines(
           highlighter,
-          lines.slice(fromLine, toLine).join("\n"),
+          source.slice(fromLine, toLine).join("\n"),
           language,
           theme,
           states[chunk],
@@ -310,16 +317,21 @@ export function colouringView(view: EditorView, delayMs: number) {
       } catch {
         return true;
       }
-      const built = tokenDecorations(result.tokens, from);
+      const lineTokens = session
+        ? result.tokens.map((line, index) =>
+            sessionLineTokens(session[fromLine + index]!, line),
+          )
+        : result.tokens;
+      const built = tokenDecorations(lineTokens, from);
       // Runs that do not add up to the lines would colour the wrong letters.
       if (
         built.length !== to - from ||
-        result.tokens.length !== toLine - fromLine
+        lineTokens.length !== toLine - fromLine
       ) {
         return true;
       }
       tokens = [...tokens];
-      result.tokens.forEach((line, index) => {
+      lineTokens.forEach((line, index) => {
         tokens[fromLine + index] = line;
       });
       states = [...states.slice(0, chunk + 1), result.grammarState];
@@ -337,7 +349,7 @@ export function colouringView(view: EditorView, delayMs: number) {
         done = old.done;
       }
       const memo: BlockMemo = {
-        language,
+        language: memoLanguage,
         theme,
         lines,
         tokens,
@@ -399,9 +411,6 @@ export function colouringView(view: EditorView, delayMs: number) {
     }
   };
 
-  const stopWatching = watchCodeTheme(() =>
-    send({ type: "touch", positions: codeBlockPositions(view.state.doc) }),
-  );
   if (codeColoursKey.getState(view.state)?.pending.length) schedule();
 
   return {
@@ -438,7 +447,6 @@ export function colouringView(view: EditorView, delayMs: number) {
       window.removeEventListener("resize", onScroll);
       view.dom.removeEventListener("compositionend", onCompositionEnd);
       visibility?.disconnect();
-      stopWatching();
       for (const paint of livePaints) clearPaint(paint);
       livePaints.clear();
     },
