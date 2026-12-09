@@ -55,12 +55,15 @@ export function StreakOverview({
   monthDates,
   lastMonthDates,
   dayByDate,
+  today,
 }: {
   weekDates: readonly string[];
   lastWeekDates: readonly string[];
   monthDates: readonly string[];
   lastMonthDates: readonly string[];
   dayByDate: ReadonlyMap<string, LearningHistoryDay>;
+  /** The learner's today: nothing after it is plotted. */
+  today: string;
 }) {
   const [period, setPeriod] = useState<Period>("this-week");
   const periodLabel =
@@ -78,14 +81,20 @@ export function StreakOverview({
   const goalsCompleted = goalsAcross(dates, dayByDate);
   const goalShare = dates.length > 0 ? goalsCompleted / dates.length : 0;
 
+  const tracksToday = period === "this-week" || period === "this-month";
   const chartData = useMemo(
     () =>
       dates.map((date) => ({
         // The week reads Monday to Sunday; a month reads by day number.
         label: isMonth ? String(dayOfMonth(date)) : formatWeekday(date),
-        value: Math.round((dayByDate.get(date)?.seconds ?? 0) / 60),
+        // This week and this month keep their whole x-axis but leave the
+        // days after today as gaps, so nothing is plotted for them.
+        value:
+          tracksToday && date > today
+            ? null
+            : (dayByDate.get(date)?.seconds ?? 0) / 60,
       })),
-    [dates, dayByDate, isMonth],
+    [dates, dayByDate, isMonth, tracksToday, today],
   );
 
   return (

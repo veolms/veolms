@@ -369,6 +369,7 @@ function ProgressView({
             monthDates={monthDates}
             lastMonthDates={lastMonthDates}
             dayByDate={dayByDate}
+            today={today}
           />
         </div>
       ) : null}
@@ -419,6 +420,7 @@ function ProgressView({
           monthDates={monthDates}
           lastMonthDates={lastMonthDates}
           dayByDate={dayByDate}
+          today={today}
         />
       ) : null}
 

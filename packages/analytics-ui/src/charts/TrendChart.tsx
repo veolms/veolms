@@ -54,11 +54,12 @@ export function TrendChart({
   if (data.length === 0) return <ChartEmptyState message={emptyMessage} />;
   const color = KPI_TONE_COLORS[tone];
   const tallest = highlightMax
-    ? data.reduce<ChartDatum | null>(
-        (best, point) =>
-          best === null || point.value > best.value ? point : best,
-        null,
-      )
+    ? data.reduce<{ label: string; value: number } | null>((best, point) => {
+        if (point.value === null) return best;
+        return best === null || point.value > best.value
+          ? { label: point.label, value: point.value }
+          : best;
+      }, null)
     : null;
 
   return (
@@ -82,6 +83,7 @@ export function TrendChart({
           axisLine={false}
           minTickGap={showAllXTicks ? 0 : 24}
           interval={showAllXTicks ? 0 : "preserveEnd"}
+          padding={showAllXTicks ? { left: 8, right: 8 } : undefined}
         />
         <YAxis
           tick={AXIS_TICK_STYLE}
@@ -98,6 +100,7 @@ export function TrendChart({
           stroke={color}
           strokeWidth={2}
           fill={`url(#${fillId})`}
+          connectNulls={false}
           dot={
             showPoints
               ? {
