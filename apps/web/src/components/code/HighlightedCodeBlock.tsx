@@ -79,7 +79,13 @@ export function HighlightedCodeBlock({
 }: HighlightedCodeBlockProps) {
   const pageTheme = useResolvedCodeTheme();
   const theme = labColours ? LAB_CODE_THEME : pageTheme;
-  const [tokens, setTokens] = useState<HighlightedToken[][] | null>(null);
+  // The colours keep the code they were made for: a block given new code
+  // shows it uncoloured, not the old code, until its colours come in.
+  const [coloured, setColoured] = useState<{
+    code: string;
+    lines: HighlightedToken[][];
+  } | null>(null);
+  const tokens = coloured?.code === code ? coloured.lines : null;
   const [copied, setCopied] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
   // A block without a language name is coloured by what it looks like.
@@ -93,8 +99,9 @@ export function HighlightedCodeBlock({
   );
   // Lesson notes: a plain block of prompts and output is a terminal session.
   const session = useMemo(
-    () => (quiet && !resolvedLanguage ? terminalSession(code) : null),
-    [quiet, resolvedLanguage, code],
+    () =>
+      (quiet || labColours) && !resolvedLanguage ? terminalSession(code) : null,
+    [quiet, labColours, resolvedLanguage, code],
   );
 
   useEffect(() => {
@@ -108,7 +115,7 @@ export function HighlightedCodeBlock({
     const source = shell ?? code;
     const grammar = shell === null ? resolvedLanguage : "bash";
     if (!grammar) {
-      setTokens(null);
+      setColoured(null);
       return undefined;
     }
     // Its prompts are grey and its output keeps the text colour.
@@ -126,11 +133,11 @@ export function HighlightedCodeBlock({
 
     const colour = () =>
       void highlightCode(source, grammar, theme).then((nextTokens) => {
-        if (active) setTokens(place(nextTokens));
+        if (active) setColoured({ code, lines: place(nextTokens) });
       });
     const known = cachedTokens(source, grammar, theme);
     if (known) {
-      setTokens(place(known));
+      setColoured({ code, lines: place(known) });
       return undefined;
     }
     // As it comes near the screen: colouring every block of a long chat at
