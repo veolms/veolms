@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -77,11 +78,36 @@ function runEndingAt(
   return length;
 }
 
+/**
+ * Why a day that did not qualify broke the run before it, if it did. A run
+ * that reaches the first square may have begun before the twelve months on
+ * show, so its length is a lower bound.
+ */
+function streakBreakNote(
+  date: string,
+  dayByDate: ReadonlyMap<string, PublicProgressDay>,
+  graphStart: string,
+  today: string,
+) {
+  if (dayByDate.get(date)?.qualified) return null;
+  if (date === today) return "Today isn't over yet.";
+  const previousDate = addDays(date, -1);
+  if (!dayByDate.get(previousDate)?.qualified) return null;
+  const run = runEndingAt(previousDate, dayByDate, graphStart);
+  const reach = addDays(previousDate, -(run - 1));
+  const clipped =
+    reach <= graphStart && Boolean(dayByDate.get(graphStart)?.qualified);
+  return clipped
+    ? `Broke a streak of at least ${run} days.`
+    : `Broke a ${run}-day streak.`;
+}
+
 /** What a square is called to a screen reader. */
 function dayAriaLabel(
   date: string,
   day: PublicProgressDay | undefined,
   today: string,
+  note: string | null,
 ) {
   const seconds = day?.seconds ?? 0;
   const completions = day?.completions ?? 0;
@@ -93,7 +119,7 @@ function dayAriaLabel(
         : "No learning";
   return `${formatDay(date)}: ${time}${day?.qualified ? ", streak day" : ""}${
     date === today ? ", today" : ""
-  }`;
+  }${note ? `. ${note}` : ""}`;
 }
 
 interface HoveredDay {
@@ -125,7 +151,9 @@ export function LearningActivityGraph({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
+  const dayRefs = useRef(new Map<string, HTMLElement>());
   const [hovered, setHovered] = useState<HoveredDay | null>(null);
+  const [activeDate, setActiveDate] = useState(today);
   const [tooltipShown, setTooltipShown] = useState(false);
   const hoverTimer = useRef<number | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState<{
@@ -168,6 +196,50 @@ export function LearningActivityGraph({
       setHovered(next);
     }, HOVER_DELAY_MS);
   }, []);
+
+  /** Show a day at once: the keyboard reaches its tooltip with no delay. */
+  const showHoveredDay = useCallback((date: string, element: HTMLElement) => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+    setActiveDate(date);
+    setHovered({ date, rect: element.getBoundingClientRect() });
+  }, []);
+
+  /**
+   * One Tab stop for the whole graph: the arrow keys move between days and
+   * Enter or Space shows the day under focus. Only the active square is
+   * reachable by Tab.
+   */
+  const handleDayKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      const current = (event.target as HTMLElement).dataset.date;
+      if (!current) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        const element = dayRefs.current.get(current);
+        if (element) showHoveredDay(current, element);
+        return;
+      }
+      const step =
+        event.key === "ArrowLeft"
+          ? -1
+          : event.key === "ArrowRight"
+            ? 1
+            : event.key === "ArrowUp"
+              ? -7
+              : event.key === "ArrowDown"
+                ? 7
+                : 0;
+      if (step === 0) return;
+      event.preventDefault();
+      const next = addDays(current, step);
+      if (next < graphStart || next > today) return;
+      dayRefs.current.get(next)?.focus();
+    },
+    [graphStart, today, showHoveredDay],
+  );
 
   useEffect(
     () => () => {
@@ -230,25 +302,9 @@ export function LearningActivityGraph({
   const hoveredDay = hovered ? dayByDate.get(hovered.date) : undefined;
   const hoveredSeconds = hoveredDay?.seconds ?? 0;
   const hoveredCompletions = hoveredDay?.completions ?? 0;
-  let hoveredNote: string | null = null;
-  if (hovered && !hoveredDay?.qualified) {
-    if (hovered.date === today) {
-      hoveredNote = "Today isn't over yet.";
-    } else {
-      const previousDate = addDays(hovered.date, -1);
-      if (dayByDate.get(previousDate)?.qualified) {
-        const run = runEndingAt(previousDate, dayByDate, graphStart);
-        // A run that reaches the first square may have begun before the
-        // twelve months on show, so its length is a lower bound.
-        const reach = addDays(previousDate, -(run - 1));
-        const clipped =
-          reach <= graphStart && Boolean(dayByDate.get(graphStart)?.qualified);
-        hoveredNote = clipped
-          ? `Broke a streak of at least ${run} days.`
-          : `Broke a ${run}-day streak.`;
-      }
-    }
-  }
+  const hoveredNote = hovered
+    ? streakBreakNote(hovered.date, dayByDate, graphStart, today)
+    : null;
 
   return (
     <>
@@ -287,20 +343,24 @@ export function LearningActivityGraph({
         </div>
 
         <p className="mt-3 text-xs text-(--muted)">
-          Last 12 months · A square for each day of learning · Hover a day to
-          see its time
+          Last 12 months · A square for each day of learning · Hover or focus a
+          day to see its time
         </p>
 
         <div ref={scrollRef} className="mt-4 overflow-x-auto pb-1">
           <div
             role="group"
             aria-label="Learning activity by day"
+            onKeyDown={handleDayKeyDown}
             className="grid min-w-[700px] gap-x-0.5 gap-y-1"
             style={{
               gridTemplateColumns: `1.45rem repeat(${weeks.length}, minmax(0, 1fr))`,
             }}
           >
-            <span aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              className="sticky left-0 z-10 bg-(--elevated-card)"
+            />
             {weeks.map((week, index) => (
               <span
                 key={`month-${week[0] ?? index}`}
@@ -312,7 +372,7 @@ export function LearningActivityGraph({
 
             {DAY_LABELS.map((dayLabel, row) => (
               <Fragment key={dayLabel}>
-                <span className="pr-1 text-right text-[0.58rem] leading-none text-(--muted)">
+                <span className="sticky left-0 z-10 bg-(--elevated-card) pr-1 text-right text-[0.58rem] leading-none text-(--muted)">
                   {dayLabel}
                 </span>
                 {weeks.map((week, column) => {
@@ -331,9 +391,19 @@ export function LearningActivityGraph({
                   return (
                     <span
                       key={date}
+                      ref={(element) => {
+                        if (element) dayRefs.current.set(date, element);
+                        else dayRefs.current.delete(date);
+                      }}
                       role="img"
-                      tabIndex={0}
-                      aria-label={dayAriaLabel(date, day, today)}
+                      tabIndex={date === activeDate ? 0 : -1}
+                      data-date={date}
+                      aria-label={dayAriaLabel(
+                        date,
+                        day,
+                        today,
+                        streakBreakNote(date, dayByDate, graphStart, today),
+                      )}
                       onMouseEnter={(event) =>
                         scheduleHover({
                           date,
@@ -341,18 +411,9 @@ export function LearningActivityGraph({
                         })
                       }
                       onMouseLeave={clearHover}
-                      onFocus={(event) => {
-                        // The keyboard reaches a day's tooltip at once, with
-                        // no hover delay.
-                        if (hoverTimer.current !== null) {
-                          window.clearTimeout(hoverTimer.current);
-                          hoverTimer.current = null;
-                        }
-                        setHovered({
-                          date,
-                          rect: event.currentTarget.getBoundingClientRect(),
-                        });
-                      }}
+                      onFocus={(event) =>
+                        showHoveredDay(date, event.currentTarget)
+                      }
                       onBlur={clearHover}
                       className={`aspect-square rounded-[2px] ${activityClasses[level]} transition-[box-shadow] hover:ring-1 hover:ring-(--text)/25 focus-visible:ring-1 focus-visible:ring-(--accent) focus-visible:outline-none`}
                     />

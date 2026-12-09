@@ -25,7 +25,7 @@ test("a visitor sees a member's learning showcase", async ({
     page.getByText("Learning Streak", { exact: true }),
   ).toBeVisible();
   const weekStars = page.getByRole("img", {
-    name: /^\d+ of 7 goals completed this week$/u,
+    name: /^\d+ of 7 streak days this week$/u,
   });
   await expect(weekStars).toBeVisible();
   for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) {
@@ -43,7 +43,7 @@ test("a visitor sees a member's learning showcase", async ({
   const graph = page.getByRole("group", {
     name: "Learning activity by day",
   });
-  const todaySquare = graph.getByRole("img", { name: /, today$/u });
+  const todaySquare = graph.getByRole("img", { name: /, today/u });
   await todaySquare.hover();
 
   const tooltip = page.getByRole("tooltip");
