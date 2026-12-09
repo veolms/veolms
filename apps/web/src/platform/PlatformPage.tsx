@@ -9,7 +9,6 @@ import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import type { NavigateTo } from "../routing/navigation";
 import { usePlatformSettings } from "../services/platform";
 import {
-  MEDIA_PROCESSING_SECTION_PATHS,
   PLATFORM_TABS,
   mediaSectionOfPath,
   normalizePlatformTab,
@@ -47,8 +46,7 @@ export interface PlatformPageProps {
 
 interface MediaSectionState {
   sections: readonly MediaProcessingSection[];
-  section: MediaProcessingSection;
-  onSelectSection: (section: MediaProcessingSection) => void;
+  focusSection?: MediaProcessingSection;
 }
 
 const PlatformTabContent = memo(function PlatformTabContent({
@@ -177,8 +175,8 @@ function PlatformSettings({
     ? requestedTab
     : (visibleTabs[0] ?? requestedTab);
   const activeTabIndex = visibleTabs.indexOf(activeTab);
-  // Media processing's sections this person may open; a link to another
-  // one (an instructor following /platform/video) opens the first.
+  // Media processing's sections this person may see; a link to one they
+  // may not (an instructor following /platform/video) just opens the tab.
   const mediaSections = useMemo(() => {
     const held = new Set(capabilities?.permissions ?? []);
     return (
@@ -190,10 +188,10 @@ function PlatformSettings({
     );
   }, [capabilities?.permissions]);
   const requestedSection = mediaSectionOfPath(tab);
-  const mediaSection =
+  const focusSection =
     requestedSection && mediaSections.includes(requestedSection)
       ? requestedSection
-      : (mediaSections[0] ?? "profiles");
+      : undefined;
   const tabListRef = useRef<HTMLElement>(null);
   // Sections are drawn once they are open or about to be (hovered, focused,
   // or next to the open one during a swipe), and then kept.
@@ -250,20 +248,9 @@ function PlatformSettings({
     prepareTab(activeTab);
   }, [activeTab, prepareTab]);
 
-  const selectMediaSection = useCallback(
-    (section: MediaProcessingSection) => {
-      rememberPlatformTab("media");
-      onNavigatePage?.(`/platform/${MEDIA_PROCESSING_SECTION_PATHS[section]}`);
-    },
-    [onNavigatePage],
-  );
   const media = useMemo<MediaSectionState>(
-    () => ({
-      sections: mediaSections,
-      section: mediaSection,
-      onSelectSection: selectMediaSection,
-    }),
-    [mediaSections, mediaSection, selectMediaSection],
+    () => ({ sections: mediaSections, focusSection }),
+    [mediaSections, focusSection],
   );
 
   useSettingsTabShortcuts({

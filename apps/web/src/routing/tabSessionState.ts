@@ -26,7 +26,7 @@ export type PlatformTab =
  * `/platform/<path>`, so a link opens that section.
  */
 export type MediaProcessingSection = "settings" | "profiles" | "workers";
-export const MEDIA_PROCESSING_SECTION_PATHS: Readonly<
+const MEDIA_PROCESSING_SECTION_PATHS: Readonly<
   Record<MediaProcessingSection, string>
 > = { settings: "video", profiles: "transcoding", workers: "workers" };
 const mediaSectionsByPath = new Map<string, MediaProcessingSection>(

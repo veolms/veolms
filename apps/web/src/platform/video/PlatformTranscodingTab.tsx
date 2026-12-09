@@ -7,7 +7,7 @@ import { TranscodingProfileList } from "./TranscodingProfileList";
 /**
  * Platform → Transcoding profiles: the built-in profiles and the Advanced
  * ones made from them, and, opened from the list, one profile's editor.
- * Which one every new video uses is chosen in Media processing → Settings.
+ * Which one every new video uses is chosen in Video processing, above it in Media processing.
  */
 export function PlatformTranscodingTab({
   setNotice,
@@ -39,7 +39,7 @@ export function PlatformTranscodingTab({
                 The qualities and encoder settings a video is made with. The
                 built-in profiles suit most courses; duplicate one as Advanced
                 to change its sizes, bitrates and encoder options. Choose the
-                one every new video uses in Settings.
+                one every new video uses in Video processing.
               </p>
             </div>
           </header>
