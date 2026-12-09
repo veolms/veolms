@@ -23,7 +23,6 @@ import {
   MEDIA_MAX_SIZES,
   videoJobProgressResponseSchema,
   type PresignMediaRequest,
-  type RenditionProgress,
   type VideoJobProgressResponse,
   type VideoJobStatus,
 } from "@veolms/contracts";
@@ -43,10 +42,6 @@ import {
   type VideoSource,
 } from "../../components/youtube-import/YoutubeImportPanel";
 import type { YoutubeImportTarget } from "./youtube-import-target";
-import {
-  readRenditionProgress,
-  RenditionProgressList,
-} from "./RenditionProgressList";
 
 export interface LessonVideoUploadProps {
   mediaAssetId?: string | null;
@@ -218,12 +213,6 @@ export const LessonVideoUpload = forwardRef<
   const [playbackReady, setPlaybackReady] = useState(false);
   const readinessNotifiedMediaIdRef = useRef<string | null>(null);
   const [transcodeStage, setTranscodeStage] = useState<string | null>(null);
-  // Per-quality rows, when the built-in media worker reports them; kept
-  // with the video they belong to so another upload never shows them.
-  const [renditionProgress, setRenditionProgress] = useState<{
-    mediaId: string;
-    rows: ReturnType<typeof readRenditionProgress>;
-  } | null>(null);
   const [transcodeStatus, setTranscodeStatus] = useState<
     VideoJobStatus | undefined
   >();
@@ -395,10 +384,6 @@ export const LessonVideoUpload = forwardRef<
       setStreamErrorCount(0);
       setTranscodeStatus(next.status);
       setTranscodeStage(next.stage ?? null);
-      setRenditionProgress({
-        mediaId: activeMediaId,
-        rows: readRenditionProgress(payload),
-      });
       setPlaybackReady(
         next.playbackReady ??
           (next.status === "ready" || next.status === "completed"),
@@ -841,7 +826,6 @@ export const LessonVideoUpload = forwardRef<
   const adoptAttachedVideoStatus = useCallback(
     (mediaId: string, status: VideoJobProgressResponse) => {
       setTranscodeStage(status.stage ?? null);
-      setRenditionProgress({ mediaId, rows: readRenditionProgress(status) });
       setPlaybackReady(
         status.playbackReady ??
           (status.status === "ready" || status.status === "completed"),
@@ -1354,11 +1338,6 @@ export const LessonVideoUpload = forwardRef<
       progress={hasReceivedProgress ? transcodeProgress : null}
       status={transcodeStatus}
       stage={transcodeStage}
-      renditions={
-        renditionProgress && renditionProgress.mediaId === activeMediaId
-          ? renditionProgress.rows
-          : null
-      }
       playbackReady={playbackReady}
       errorMessage={isStreamError ? null : errorMessage}
       isReplacement={isPendingReplacement}
@@ -1959,8 +1938,6 @@ interface TranscodingProgressStageProps {
   progress?: number | null;
   status?: string;
   stage?: string | null;
-  /** Per-quality status from the built-in media worker, when it sends it. */
-  renditions?: readonly RenditionProgress[] | null;
   playbackReady?: boolean;
   errorMessage?: string | null;
   isReplacement: boolean;
@@ -1980,7 +1957,6 @@ function TranscodingProgressStage({
   progress = null,
   status,
   stage,
-  renditions = null,
   playbackReady = false,
   errorMessage,
   isReplacement,
@@ -2019,7 +1995,6 @@ function TranscodingProgressStage({
             : null
         }
       />
-      {renditions ? <RenditionProgressList renditions={renditions} /> : null}
       {status === "queued" && stage ? (
         <p role="status" className="text-sm text-(--muted)">
           {stage}
