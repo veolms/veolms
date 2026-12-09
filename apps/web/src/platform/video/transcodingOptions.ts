@@ -68,6 +68,7 @@ export const FPS_CAP_OPTIONS: readonly Option[] = [
   ["10", "10 fps"],
   ["15", "15 fps"],
   ["24", "24 fps"],
+  ["25", "25 fps"],
   ["30", "30 fps"],
   ["60", "60 fps"],
 ];

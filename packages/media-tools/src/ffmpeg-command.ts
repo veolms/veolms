@@ -141,6 +141,28 @@ function tuneArgs(encoder: string, tune: TranscodingEncoderSettings["tune"]) {
   return [];
 }
 
+/**
+ * H.264 levels (frame size in macroblocks, macroblocks per second), smallest
+ * first. 4.1 is where most players are safe: up to 1080p at 30 fps.
+ */
+const H264_LEVELS: readonly (readonly [string, number, number])[] = [
+  ["4.1", 8_192, 245_760],
+  ["4.2", 8_704, 522_240],
+  ["5.1", 36_864, 983_040],
+  ["5.2", 36_864, 2_073_600],
+  ["6.2", 139_264, 16_711_680],
+];
+
+/** The smallest H.264 level (from 4.1) that fits this size and frame rate. */
+export function h264LevelFor(width: number, height: number, fps: number) {
+  const frameMbs = Math.ceil(width / 16) * Math.ceil(height / 16);
+  const rate = frameMbs * Math.max(1, Math.ceil(fps));
+  const level = H264_LEVELS.find(
+    ([, maxFrame, maxRate]) => frameMbs <= maxFrame && rate <= maxRate,
+  );
+  return level?.[0] ?? "6.2";
+}
+
 function kbps(value: number): string {
   return `${Math.round(value)}k`;
 }
@@ -452,7 +474,14 @@ export function buildVideoEncodeArgs(
     ...tuneArgs(encoder, settings.tune),
     ...globalRateControlArgs(encoder, settings),
   );
-  if (encoder === "libx264") args.push("-sc_threshold", "0");
+  if (encoder === "libx264") {
+    args.push(
+      "-profile:v",
+      settings.pixelFormat === "yuv420p10le" ? "high10" : "high",
+      "-sc_threshold",
+      "0",
+    );
+  }
   if (encoder === "libx265") args.push("-x265-params", "scenecut=0:open-gop=0");
   if (encoder.endsWith("_nvenc")) args.push("-forced-idr", "1");
   if (settings.videoCodec === "hevc") args.push("-tag:v", "hvc1");
@@ -469,10 +498,16 @@ export function buildVideoEncodeArgs(
       `-keyint_min:v:${i}`,
       gop,
     );
+    if (encoder === "libx264") {
+      args.push(
+        `-level:v:${i}`,
+        h264LevelFor(rendition.width, rendition.height, rendition.fps),
+      );
+    }
   });
 
   if (hasAudio) {
-    args.push("-c:a", audioCodec);
+    args.push("-c:a", audioCodec, "-ar", "48000");
     renditions.forEach((rendition, i) => {
       args.push(
         `-b:a:${i}`,

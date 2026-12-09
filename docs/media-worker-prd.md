@@ -78,12 +78,12 @@ Postgres is the only queue. The API writes a `video_jobs` row; any running worke
 - **Advanced profile**: created from any profile; unlocks every rung's size/bitrates/fps, every encoder option, and (admins only) extra FFmpeg arguments.
 - The built-in definitions live in `@veolms/contracts` (`BUILTIN_TRANSCODING_PROFILES`).
 
-| Profile         | FPS cap        | Audio               | Encoder hints                             |
-| --------------- | -------------- | ------------------- | ----------------------------------------- |
-| Coding / screen | 30             | Mono AAC 96 kbps    | top rung at least 720p                    |
-| Slides / PPT    | 15             | Mono AAC 96 kbps    | `-tune stillimage`, keyframe interval 6 s |
-| Camera          | 30             | Stereo AAC 128 kbps | `-tune film`                              |
-| High quality    | source, max 60 | Stereo AAC 192 kbps | `-preset slow`, capped CRF 20             |
+| Profile         | FPS cap        | Audio                    | Encoder hints                                                                                   |
+| --------------- | -------------- | ------------------------ | ----------------------------------------------------------------------------------------------- |
+| Coding / screen | 25             | Mono AAC 64 kbps, 48 kHz | x264 `veryslow`, capped CRF 24, keyframe and segment 6 s, High profile, level 4.1 up to 1080p30 |
+| Slides / PPT    | 15             | Mono AAC 96 kbps         | `-tune stillimage`, keyframe interval 6 s                                                       |
+| Camera          | 30             | Stereo AAC 128 kbps      | `-tune film`                                                                                    |
+| High quality    | source, max 60 | Stereo AAC 192 kbps      | `-preset slow`, capped CRF 20                                                                   |
 
 Ladder (video kbps, on = ticked by default):
 
