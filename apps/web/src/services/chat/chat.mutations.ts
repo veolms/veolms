@@ -13,6 +13,7 @@ import type {
   ChatRoomSummary,
   ChatSpeechOutput,
   ChatSpeechStatus,
+  ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
 
 import { applyMessages, type ChatThread } from "./chat.cache";
@@ -467,6 +468,22 @@ export function useConvertSpeech() {
       if (status === 429 || status === 403) {
         void client.invalidateQueries({ queryKey: chatKeys.speech() });
       }
+    },
+  });
+}
+
+/**
+ * Saves academy chat settings. Speak to text's on/off and minutes change
+ * what the button shows, so its status is fetched again.
+ */
+export function useUpdateChatPlatformSettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: ChatUpdateSettingsRequest) =>
+      (await chatService.updatePlatformSettings(patch)).settings,
+    onSuccess: (settings) => {
+      client.setQueryData(chatKeys.platformSettings(), settings);
+      void client.invalidateQueries({ queryKey: chatKeys.speech() });
     },
   });
 }

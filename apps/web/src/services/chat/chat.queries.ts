@@ -376,3 +376,12 @@ export function useChatSpeechStatus(enabled = true) {
     retry: false,
   });
 }
+
+/** The academy's chat settings (Settings › Speak to text; chat managers). */
+export function useChatPlatformSettings(enabled = true) {
+  return useQuery({
+    queryKey: chatKeys.platformSettings(),
+    queryFn: async () => (await chatService.getPlatformSettings()).settings,
+    enabled,
+  });
+}
