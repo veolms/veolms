@@ -824,7 +824,7 @@ export function createWorkshopsService({
       id: string;
       course_id: string | null;
       price_minor: number | null;
-      kind?: "workshop" | "meeting";
+      kind: "workshop" | "meeting";
       link_access?: "invited" | "anyone";
     },
     userId: string,
@@ -865,7 +865,7 @@ export function createWorkshopsService({
       id: string;
       course_id: string | null;
       price_minor: number | null;
-      kind?: "workshop" | "meeting";
+      kind: "workshop" | "meeting";
       link_access?: "invited" | "anyone";
     },
     userId: string,

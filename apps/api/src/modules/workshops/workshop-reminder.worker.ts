@@ -31,6 +31,7 @@ interface DueSessionRow {
   title: string;
   course_id: string | null;
   price_minor: number | null;
+  kind: "workshop" | "meeting";
 }
 
 /**
@@ -167,6 +168,7 @@ export class WorkshopReminderWorker {
         w.slug,
         w.course_id,
         w.price_minor,
+        w.kind,
         w.title
       from workshop_sessions s
       join workshops w on w.id = s.workshop_id
