@@ -33,7 +33,7 @@ export interface ChatSettingsTable {
   course_retention_months: Generated<number>;
   max_direct_requests_per_day: Generated<number>;
   max_helpers_per_room: Generated<number>;
-  /** Speak to text (migration 20261209120000-chat-speech-to-text). */
+  /** Speak to text (migration 20261209160000-chat-speech-to-text). */
   speech_to_text_enabled: Generated<boolean>;
   speech_minutes_per_day: Generated<number>;
   speech_keyterms: ColumnType<string[], string[] | undefined, string[]>;
