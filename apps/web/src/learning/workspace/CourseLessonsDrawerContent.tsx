@@ -1,5 +1,6 @@
 import type { LessonPracticeMarks } from "../../coding-practice/learner/useLessonPractice";
 import type { LessonNotesMarks } from "../CurriculumLessonRows";
+import { useCallback } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type {
   CSSProperties,
@@ -156,6 +157,12 @@ export function CourseLessonsDrawerContent({
   // 30-section course), the sheet stood still for 0.8 to 1 s at phone
   // speed before it moved, and 0.55 s on every later tap (9 Dec 2026).
   const keepBuilt = useMountWhenSettled(phoneLessonDrawer);
+  // The same handler on every render, so the list (a memo) is not drawn
+  // again whenever the page is.
+  const expandOnSearch = useCallback(
+    () => setLessonDrawerSnapPoint(1),
+    [setLessonDrawerSnapPoint],
+  );
   // prettier-ignore
   return (
     <DrawerContent
@@ -301,11 +308,7 @@ export function CourseLessonsDrawerContent({
           unavailable={courseUnavailable !== null}
           loadFailed={courseUnavailable === "failed"}
           onClose={closeLessonDrawer}
-          onLessonSearchOpen={
-            phoneLessonDrawer
-              ? () => setLessonDrawerSnapPoint(1)
-              : undefined
-          }
+          onLessonSearchOpen={phoneLessonDrawer ? expandOnSearch : undefined}
           drawerHeroControlProps={
             phoneLessonDrawer ? lessonDrawerHeroControlProps : undefined
           }
