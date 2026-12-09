@@ -5,4 +5,6 @@
 export {
   createPlatformSettingsService,
   type PlatformSettingsService,
+  type StreakThresholdChange,
+  type StreakThresholdPolicy,
 } from "./platform-settings.service.ts";

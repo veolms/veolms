@@ -47,7 +47,10 @@ const codingAiRoutes: RoutePlugin = async (app, options) => {
     authService: auth.authService,
     courseService,
     accessService: createAccessService(),
-    activityCredit: createLearningActivityCredit(),
+    activityCredit: createLearningActivityCredit({
+      database: options.database,
+      clock: options.clock,
+    }),
   };
   const controller = createCodingAiController(
     createCodingAiService({

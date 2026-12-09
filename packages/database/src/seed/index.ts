@@ -82,6 +82,373 @@ async function insertRows<T extends keyof Database>(
   }
 }
 
+// Learning-streak demo data. Days are anchored to the seed run's local today,
+// so the "current streak" the app shows is meaningful whenever the seed runs.
+const SEED_TIME_ZONE = "Asia/Kolkata";
+const SEED_THRESHOLD_PERCENT = 80;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function localDateInTimeZone(instant: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(instant);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+
+/** The calendar date `days` before (or after) a local date, as YYYY-MM-DD. */
+function shiftLocalDate(localDate: string, days: number): string {
+  const base = Date.parse(`${localDate}T00:00:00.000Z`);
+  return new Date(base + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** A Date that stores the calendar date unchanged in a `date` column. */
+function localDateValue(localDate: string): Date {
+  return new Date(`${localDate}T00:00:00.000Z`);
+}
+
+/** An evening instant on the learner's local day. India has no DST. */
+function localDayInstant(localDate: string): Date {
+  return new Date(`${localDate}T19:00:00+05:30`);
+}
+
+/** A steady fraction in [0, 1) from the given parts, so seeds repeat. */
+function seedFraction(...parts: Array<string | number>): number {
+  let hash = 2166136261;
+  for (const character of parts.join("|")) {
+    hash ^= character.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  // Dates differ only in their last characters, so mix the bits before
+  // taking the fraction; otherwise whole months land on the same side.
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d);
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 0x846ca68b);
+  hash ^= hash >>> 16;
+  return (hash >>> 0) / 0x1_0000_0000;
+}
+
+interface SeedStreakRun {
+  /** The run's newest day, counted back from the seed's local today. */
+  endOffset: number;
+  length: number;
+}
+
+interface SeedStreakScenario {
+  runs: SeedStreakRun[];
+  goalMinutes?: number;
+  /** Seconds already earned today, below the threshold. */
+  partialTodaySeconds?: number;
+  /** Days recorded before the percentage rule; judged by `legacy_v1`. */
+  legacy?: boolean;
+}
+
+/**
+ * Current/highest streaks the demo students show. The first four match the
+ * reviewed examples: 30/30, 15/45, 7/12, 3/3. The last one is a clean
+ * 15/15 run for anyone who wants an exact 15-day streak to test with.
+ * The rest cover short, broken, inactive and high-historical runs.
+ */
+const streakScenarios: SeedStreakScenario[] = [
+  { runs: [{ endOffset: 0, length: 30 }] },
+  {
+    runs: [
+      { endOffset: 1, length: 15 },
+      { endOffset: 17, length: 45 },
+    ],
+    partialTodaySeconds: 900,
+  },
+  {
+    runs: [
+      { endOffset: 0, length: 7 },
+      { endOffset: 9, length: 12 },
+    ],
+  },
+  { runs: [{ endOffset: 1, length: 3 }] },
+  { runs: [{ endOffset: 0, length: 1 }] },
+  { runs: [{ endOffset: 1, length: 2 }] },
+  { runs: [{ endOffset: 3, length: 5 }] },
+  { runs: [{ endOffset: 40, length: 100 }] },
+  { runs: [] },
+  { runs: [{ endOffset: 0, length: 45 }] },
+  { runs: [{ endOffset: 10, length: 30 }] },
+  { runs: [{ endOffset: 5, length: 10 }], legacy: true },
+  { runs: [{ endOffset: 0, length: 15 }] },
+];
+
+interface DerivedStreak {
+  currentDays: number;
+  bestDays: number;
+  currentStart: string | null;
+  bestStart: string | null;
+  bestEnd: string | null;
+  lastQualified: string | null;
+  totalDays: number;
+}
+
+/**
+ * The same run-of-consecutive-days derivation the API repository rebuilds
+ * from: the current streak is the last run (the API zeroes it when that run
+ * ended before yesterday), and the best is the longest.
+ */
+function deriveStreak(qualifyingDates: string[]): DerivedStreak {
+  const sorted = [...new Set(qualifyingDates)].sort();
+  if (sorted.length === 0) {
+    return {
+      currentDays: 0,
+      bestDays: 0,
+      currentStart: null,
+      bestStart: null,
+      bestEnd: null,
+      lastQualified: null,
+      totalDays: 0,
+    };
+  }
+  let bestDays = 0;
+  let bestStart = sorted[0]!;
+  let bestEnd = sorted[0]!;
+  let runDays = 1;
+  let runStart = sorted[0]!;
+  let runEnd = sorted[0]!;
+  const finishRun = () => {
+    if (runDays >= bestDays) {
+      bestDays = runDays;
+      bestStart = runStart;
+      bestEnd = runEnd;
+    }
+  };
+  for (let i = 1; i < sorted.length; i++) {
+    const day = sorted[i]!;
+    if (shiftLocalDate(runEnd, 1) === day) {
+      runDays += 1;
+      runEnd = day;
+    } else {
+      finishRun();
+      runDays = 1;
+      runStart = day;
+      runEnd = day;
+    }
+  }
+  finishRun();
+  return {
+    currentDays: runDays,
+    bestDays,
+    currentStart: runStart,
+    bestStart,
+    bestEnd,
+    lastQualified: runEnd,
+    totalDays: sorted.length,
+  };
+}
+
+/**
+ * Adds the demo learners' daily activity, course split, qualification
+ * history and durable streak rows. It replaces only these seeded students'
+ * learning rows, so re-running the seed (even on another day) reproduces the
+ * scenarios instead of merging old and new windows.
+ */
+async function seedLearningStreaks(
+  tx: Kysely<Database>,
+  students: number,
+): Promise<void> {
+  const count = Math.min(students, streakScenarios.length);
+  if (count === 0) return;
+
+  const seededNow = new Date();
+  const today = localDateInTimeZone(seededNow, SEED_TIME_ZONE);
+  const courseChoices = [0, 1, 2].filter((index) => index < options.courses);
+  const userIds = Array.from({ length: count }, (_, index) =>
+    studentId(index + 1),
+  );
+
+  await tx
+    .deleteFrom("learning_daily_course_activity")
+    .where("user_id", "in", userIds)
+    .execute();
+  await tx
+    .deleteFrom("learning_daily_activity")
+    .where("user_id", "in", userIds)
+    .execute();
+  await tx
+    .deleteFrom("user_learning_streaks")
+    .where("user_id", "in", userIds)
+    .execute();
+
+  const activityRows: Insertable<Database["learning_daily_activity"]>[] = [];
+  const courseRows: Insertable<Database["learning_daily_course_activity"]>[] =
+    [];
+  const streakRows: Insertable<Database["user_learning_streaks"]>[] = [];
+
+  for (let index = 0; index < count; index++) {
+    const scenario = streakScenarios[index]!;
+    const userId = userIds[index]!;
+    const goalMinutes = scenario.goalMinutes ?? 60;
+    const requiredSeconds = Math.ceil(
+      (goalMinutes * 60 * SEED_THRESHOLD_PERCENT) / 100,
+    );
+    const legacy = scenario.legacy === true;
+    const qualifying: string[] = [];
+    const qualifiedInstants: Date[] = [];
+    /** Days already written for this learner, so a fill-in cannot repeat one. */
+    const usedDays = new Set<string>();
+    let dayOrdinal = 0;
+
+    await tx
+      .insertInto("user_learning_settings")
+      .values({
+        user_id: userId,
+        daily_goal_minutes: goalMinutes,
+        time_zone: SEED_TIME_ZONE,
+        accrual_floor_date: null,
+        progress_shared: true,
+        updated_at: seededNow,
+      })
+      .onConflict((conflict) =>
+        conflict.column("user_id").doUpdateSet({
+          daily_goal_minutes: goalMinutes,
+          time_zone: SEED_TIME_ZONE,
+          accrual_floor_date: null,
+          progress_shared: true,
+          updated_at: seededNow,
+        }),
+      )
+      .execute();
+
+    const addDay = (
+      day: string,
+      input: {
+        seconds: number;
+        completions: number;
+        qualified: boolean;
+      },
+    ) => {
+      const qualifiedAt =
+        legacy || !input.qualified
+          ? null
+          : new Date(
+              Math.min(localDayInstant(day).getTime(), seededNow.getTime()),
+            );
+      activityRows.push({
+        user_id: userId,
+        activity_date: localDateValue(day),
+        seconds: input.seconds,
+        completions: input.completions,
+        goal_minutes: goalMinutes,
+        qualified: legacy ? false : input.qualified,
+        qualified_at: qualifiedAt,
+        streak_threshold_percent: legacy ? null : SEED_THRESHOLD_PERCENT,
+        qualification_rule: legacy ? "legacy_v1" : "percentage_v1",
+      });
+      if (qualifiedAt) qualifiedInstants.push(qualifiedAt);
+      if (input.qualified) qualifying.push(day);
+      usedDays.add(day);
+      const courseIndex = courseChoices[dayOrdinal % courseChoices.length] ?? 0;
+      courseRows.push({
+        user_id: userId,
+        activity_date: localDateValue(day),
+        course_id: id(`course:${courseIndex}`),
+        seconds: input.seconds,
+        completions: input.completions,
+      });
+      dayOrdinal += 1;
+    };
+
+    for (const run of scenario.runs) {
+      for (let dayInRun = 0; dayInRun < run.length; dayInRun++) {
+        const offset = run.endOffset + dayInRun;
+        const day = shiftLocalDate(today, -offset);
+        if (legacy) {
+          // The old rule counts a day at 60 seconds; 120 is always enough.
+          addDay(day, { seconds: 120, completions: 0, qualified: true });
+        } else {
+          addDay(day, {
+            seconds: requiredSeconds + 120 + (offset % 5) * 60,
+            completions: offset % 4 === 0 ? 1 : 0,
+            qualified: true,
+          });
+        }
+      }
+    }
+
+    if (scenario.partialTodaySeconds !== undefined) {
+      addDay(today, {
+        seconds: scenario.partialTodaySeconds,
+        completions: 0,
+        qualified: false,
+      });
+    }
+
+    // Fill the rest of the year with shorter sessions. They stay under the
+    // day's bar on purpose, so the graph looks lived-in without changing
+    // the current and best runs the scenarios are about. The inactive
+    // learner (no runs at all) stays empty, to show a profile with nothing.
+    for (
+      let offset = 0;
+      offset < (scenario.runs.length > 0 ? 365 : 0);
+      offset++
+    ) {
+      const day = shiftLocalDate(today, -offset);
+      if (usedDays.has(day)) continue;
+      // Roughly half of the remaining days have some learning.
+      if (seedFraction("active", userId, day) > 0.5) continue;
+      const seconds = legacy
+        ? 10 + Math.floor(seedFraction("seconds", userId, day) * 49)
+        : Math.max(
+            30,
+            Math.floor(
+              goalMinutes *
+                60 *
+                (0.08 + seedFraction("share", userId, day) * 0.71),
+            ),
+          );
+      addDay(day, { seconds, completions: 0, qualified: false });
+    }
+
+    const derived = deriveStreak(qualifying);
+    const calculatedAt = new Date(
+      Math.max(
+        seededNow.getTime(),
+        ...qualifiedInstants.map((instant) => instant.getTime()),
+      ),
+    );
+    streakRows.push({
+      user_id: userId,
+      current_streak_days: derived.currentDays,
+      best_streak_days: derived.bestDays,
+      current_streak_start_date: derived.currentStart
+        ? localDateValue(derived.currentStart)
+        : null,
+      best_streak_start_date: derived.bestStart
+        ? localDateValue(derived.bestStart)
+        : null,
+      best_streak_end_date: derived.bestEnd
+        ? localDateValue(derived.bestEnd)
+        : null,
+      last_qualified_date: derived.lastQualified
+        ? localDateValue(derived.lastQualified)
+        : null,
+      total_qualified_days: derived.totalDays,
+      rule_version: "mixed_v1",
+      last_calculated_at: calculatedAt,
+      created_at: seededNow,
+      updated_at: seededNow,
+    });
+  }
+
+  await insertRows(tx, "learning_daily_activity", activityRows);
+  await insertRows(tx, "learning_daily_course_activity", courseRows);
+  await insertRows(tx, "user_learning_streaks", streakRows);
+
+  console.info(
+    `Prepared ${count} learners with learning-streak histories (current/highest days).`,
+  );
+}
+
 try {
   const otherAcademy = await db
     .selectFrom("academy")
@@ -402,6 +769,8 @@ try {
         `Prepared course ${courseIndex + 1}/${options.courses}: ${sectionCount} sections, ${lessons.length} lessons.`,
       );
     }
+
+    await seedLearningStreaks(tx, options.students);
 
     if (options.orders > 0 && options.students > 0 && options.courses > 0) {
       const paidCourseIndices = coursePrices

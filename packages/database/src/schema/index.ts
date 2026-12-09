@@ -156,6 +156,7 @@ import type {
   LearningDailyActivityTable,
   LearningDailyCourseActivityTable,
   UserLearningSettingsTable,
+  UserLearningStreakTable,
 } from "./learning-goals.schema.ts";
 import type { HomePageSettingsTable } from "./home-page.schema.ts";
 import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
@@ -357,6 +358,7 @@ export interface Database {
   learning_progress: LearningProgressTable;
   lesson_playback_records: LessonPlaybackRecordTable;
   user_learning_settings: UserLearningSettingsTable;
+  user_learning_streaks: UserLearningStreakTable;
   home_page_settings: HomePageSettingsTable;
   platform_settings: PlatformSettingsTable;
   legal_pages: LegalPageTable;
