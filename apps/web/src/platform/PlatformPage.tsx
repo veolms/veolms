@@ -9,8 +9,11 @@ import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import type { NavigateTo } from "../routing/navigation";
 import { usePlatformSettings } from "../services/platform";
 import {
+  MEDIA_PROCESSING_SECTION_PATHS,
   PLATFORM_TABS,
+  mediaSectionOfPath,
   normalizePlatformTab,
+  type MediaProcessingSection,
   readPlatformTab,
   rememberPlatformTab,
   type PlatformTab,
@@ -22,12 +25,11 @@ import { PlatformAiTab } from "./PlatformAiTab";
 import { PlatformAppearanceTab } from "./PlatformAppearanceTab";
 import { PlatformInvoiceTab } from "./PlatformInvoiceTab";
 import { PlatformLegalPagesTab } from "./legal-pages/PlatformLegalPagesTab";
-import { PlatformMediaWorkersTab } from "./video/PlatformMediaWorkersTab";
-import { PlatformTranscodingTab } from "./video/PlatformTranscodingTab";
-import { PlatformVideoTab } from "./video/PlatformVideoTab";
+import { PlatformMediaProcessingTab } from "./video/PlatformMediaProcessingTab";
 import { PlatformSecurityTab } from "./PlatformSecurityTab";
 import { StaticSiteRebuildSection } from "./StaticSiteRebuildSection";
 import {
+  MEDIA_PROCESSING_SECTION_PERMISSIONS,
   PLATFORM_TAB_DEFINITIONS,
   PLATFORM_TAB_PERMISSIONS,
 } from "./platformTabs";
@@ -43,11 +45,19 @@ export interface PlatformPageProps {
   setNotice?: (message: string) => void;
 }
 
+interface MediaSectionState {
+  sections: readonly MediaProcessingSection[];
+  section: MediaProcessingSection;
+  onSelectSection: (section: MediaProcessingSection) => void;
+}
+
 const PlatformTabContent = memo(function PlatformTabContent({
   tab,
+  media,
   setNotice,
 }: {
   tab: PlatformTab;
+  media: MediaSectionState;
   setNotice?: (message: string) => void;
 }) {
   switch (tab) {
@@ -91,12 +101,8 @@ const PlatformTabContent = memo(function PlatformTabContent({
       return <PlatformLegalPagesTab setNotice={setNotice} />;
     case "ai":
       return <PlatformAiTab setNotice={setNotice} />;
-    case "video":
-      return <PlatformVideoTab setNotice={setNotice} />;
-    case "transcoding":
-      return <PlatformTranscodingTab setNotice={setNotice} />;
-    case "workers":
-      return <PlatformMediaWorkersTab />;
+    case "media":
+      return <PlatformMediaProcessingTab {...media} setNotice={setNotice} />;
   }
 });
 
@@ -171,6 +177,23 @@ function PlatformSettings({
     ? requestedTab
     : (visibleTabs[0] ?? requestedTab);
   const activeTabIndex = visibleTabs.indexOf(activeTab);
+  // Media processing's sections this person may open; a link to another
+  // one (an instructor following /platform/video) opens the first.
+  const mediaSections = useMemo(() => {
+    const held = new Set(capabilities?.permissions ?? []);
+    return (
+      Object.keys(
+        MEDIA_PROCESSING_SECTION_PERMISSIONS,
+      ) as MediaProcessingSection[]
+    ).filter((id) =>
+      MEDIA_PROCESSING_SECTION_PERMISSIONS[id].some((key) => held.has(key)),
+    );
+  }, [capabilities?.permissions]);
+  const requestedSection = mediaSectionOfPath(tab);
+  const mediaSection =
+    requestedSection && mediaSections.includes(requestedSection)
+      ? requestedSection
+      : (mediaSections[0] ?? "profiles");
   const tabListRef = useRef<HTMLElement>(null);
   // Sections are drawn once they are open or about to be (hovered, focused,
   // or next to the open one during a swipe), and then kept.
@@ -227,6 +250,22 @@ function PlatformSettings({
     prepareTab(activeTab);
   }, [activeTab, prepareTab]);
 
+  const selectMediaSection = useCallback(
+    (section: MediaProcessingSection) => {
+      rememberPlatformTab("media");
+      onNavigatePage?.(`/platform/${MEDIA_PROCESSING_SECTION_PATHS[section]}`);
+    },
+    [onNavigatePage],
+  );
+  const media = useMemo<MediaSectionState>(
+    () => ({
+      sections: mediaSections,
+      section: mediaSection,
+      onSelectSection: selectMediaSection,
+    }),
+    [mediaSections, mediaSection, selectMediaSection],
+  );
+
   useSettingsTabShortcuts({
     tabIds: visibleTabs,
     getCurrentTab: readPlatformTab,
@@ -282,7 +321,11 @@ function PlatformSettings({
       >
         {(panelTab) =>
           panelTab === activeTab || preparedTabs.has(panelTab) ? (
-            <PlatformTabContent tab={panelTab} setNotice={setNotice} />
+            <PlatformTabContent
+              tab={panelTab}
+              media={media}
+              setNotice={setNotice}
+            />
           ) : null
         }
       </SwipeableTabPanel>

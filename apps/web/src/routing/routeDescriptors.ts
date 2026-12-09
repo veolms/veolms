@@ -8,6 +8,7 @@ import type { AcademyStaticPageData } from "../routes/academyStaticPageData";
 import {
   PLATFORM_DEFAULT_TAB,
   PLATFORM_TABS,
+  mediaSectionOfPath,
   SETTINGS_DEFAULT_TAB,
   readDiscussionTab,
   readPlatformTab,
@@ -646,6 +647,7 @@ const canonicalPathsByRouteId = {
   "platform-ai": "/platform/ai",
   "platform-certificates": "/platform/certificates",
   "platform-legal": "/platform/legal",
+  "platform-media": "/platform/media",
   "platform-video": "/platform/video",
   "platform-transcoding": "/platform/transcoding",
   "platform-workers": "/platform/workers",
@@ -707,8 +709,10 @@ const hasOwn = <ObjectType extends object>(
   key: PropertyKey,
 ): key is keyof ObjectType => Object.prototype.hasOwnProperty.call(value, key);
 
+/** A Platform tab, or the address of one Media processing section. */
 const isPlatformTab = (value: string) =>
-  (PLATFORM_TABS as readonly string[]).includes(value);
+  (PLATFORM_TABS as readonly string[]).includes(value) ||
+  mediaSectionOfPath(value) !== undefined;
 
 /**
  * `/analytics/<tab>`: the analytics page with that section open. The

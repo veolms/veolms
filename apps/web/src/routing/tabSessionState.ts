@@ -19,9 +19,27 @@ export type PlatformTab =
   | "certificates"
   | "legal"
   | "ai"
-  | "video"
-  | "transcoding"
-  | "workers";
+  | "media";
+
+/**
+ * The sections of Platform → Media processing. Each keeps its own address,
+ * `/platform/<path>`, so a link opens that section.
+ */
+export type MediaProcessingSection = "settings" | "profiles" | "workers";
+export const MEDIA_PROCESSING_SECTION_PATHS: Readonly<
+  Record<MediaProcessingSection, string>
+> = { settings: "video", profiles: "transcoding", workers: "workers" };
+const mediaSectionsByPath = new Map<string, MediaProcessingSection>(
+  Object.entries(MEDIA_PROCESSING_SECTION_PATHS).map(([section, path]) => [
+    path,
+    section as MediaProcessingSection,
+  ]),
+);
+/** The Media processing section a `/platform/<path>` opens, if any. */
+export const mediaSectionOfPath = (
+  value: unknown,
+): MediaProcessingSection | undefined =>
+  typeof value === "string" ? mediaSectionsByPath.get(value) : undefined;
 
 export type DiscussionTab =
   "all" | "q-and-a" | "comments" | "notes" | "mentions" | "following" | "saved";
@@ -69,9 +87,7 @@ export const PLATFORM_TABS: readonly PlatformTab[] = [
   "certificates",
   "legal",
   "ai",
-  "video",
-  "transcoding",
-  "workers",
+  "media",
 ];
 const platformTabs = new Set<PlatformTab>(PLATFORM_TABS);
 
@@ -102,7 +118,9 @@ export const normalizeSettingsTab = (value: unknown): SettingsTab =>
 export const normalizePlatformTab = (value: unknown): PlatformTab =>
   typeof value === "string" && platformTabs.has(value as PlatformTab)
     ? (value as PlatformTab)
-    : PLATFORM_DEFAULT_TAB;
+    : mediaSectionOfPath(value)
+      ? "media"
+      : PLATFORM_DEFAULT_TAB;
 
 export const normalizeDiscussionTab = (value: unknown): DiscussionTab =>
   typeof value === "string" && discussionTabs.has(value as DiscussionTab)
