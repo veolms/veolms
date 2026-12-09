@@ -613,6 +613,9 @@ export function createModerationService(runtime: ChatRuntime) {
         courseRetentionMonths?: number | undefined;
         maxDirectRequestsPerDay?: number | undefined;
         maxHelpersPerRoom?: number | undefined;
+        speechToTextEnabled?: boolean | undefined;
+        speechMinutesPerDay?: number | undefined;
+        speechKeyterms?: string[] | undefined;
       },
     ) {
       if (!(await access.isManager(database, actorId)))
@@ -632,6 +635,15 @@ export function createModerationService(runtime: ChatRuntime) {
           ...(patch.maxHelpersPerRoom !== undefined
             ? { max_helpers_per_room: patch.maxHelpersPerRoom }
             : {}),
+          ...(patch.speechToTextEnabled !== undefined
+            ? { speech_to_text_enabled: patch.speechToTextEnabled }
+            : {}),
+          ...(patch.speechMinutesPerDay !== undefined
+            ? { speech_minutes_per_day: patch.speechMinutesPerDay }
+            : {}),
+          ...(patch.speechKeyterms !== undefined
+            ? { speech_keyterms: uniqueTerms(patch.speechKeyterms) }
+            : {}),
         },
         actorId,
       );
@@ -650,13 +662,33 @@ function presentSettings(row: {
   course_retention_months: number;
   max_direct_requests_per_day: number;
   max_helpers_per_room: number;
+  speech_to_text_enabled: boolean;
+  speech_minutes_per_day: number;
+  speech_keyterms: string[];
 }) {
   return {
     directPolicy: row.direct_policy,
     courseRetentionMonths: row.course_retention_months,
     maxDirectRequestsPerDay: row.max_direct_requests_per_day,
     maxHelpersPerRoom: row.max_helpers_per_room,
+    speechToTextEnabled: row.speech_to_text_enabled,
+    speechMinutesPerDay: row.speech_minutes_per_day,
+    speechKeyterms: row.speech_keyterms,
   };
+}
+
+/** Trimmed, case-insensitively unique, in the order given. */
+function uniqueTerms(terms: readonly string[]) {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of terms) {
+    const term = raw.trim();
+    const key = term.toLowerCase();
+    if (!term || seen.has(key)) continue;
+    seen.add(key);
+    out.push(term);
+  }
+  return out;
 }
 
 function encodeTimeCursor(createdAt: Date, id: string) {

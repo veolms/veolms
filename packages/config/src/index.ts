@@ -111,6 +111,38 @@ const folderListSchema = (defaultValue: string) =>
         .filter(Boolean),
     );
 
+/**
+ * Live servers for live classes (LiveKit), as JSON: [{ id, wsUrl, apiUrl,
+ * apiKey, apiSecret, seats }]. wsUrl is what browsers connect to; apiUrl is
+ * how this API reaches the server (private network). seats: live seats the
+ * server can carry at once, over all its rooms. Unset or []: live classes
+ * are off.
+ */
+const liveNodesSchema = z
+  .string()
+  .optional()
+  .transform((value, context) => {
+    if (!value || !value.trim()) return [];
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      context.addIssue({ code: "custom", message: "LIVE_NODES must be JSON" });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z.array(
+      z.object({
+        id: z.string().regex(/^[a-z0-9-]{1,32}$/),
+        wsUrl: z.string().url(),
+        apiUrl: z.string().url(),
+        apiKey: z.string().min(3),
+        apiSecret: z.string().min(32),
+        seats: z.number().int().min(1).max(10_000),
+      }),
+    ),
+  );
+
 const serverConfigSchema = z.object({
   DATABASE_URL: z
     .string()
@@ -572,6 +604,22 @@ const serverConfigSchema = z.object({
    * derives a sensible value from `NODE_ENV` and `SMTP_HOST`.
    */
   EMAIL_TRANSPORT: z.enum(["smtp", "console"]).optional(),
+  /**
+   * Where replies to platform mail go: a mailbox someone reads. Without it,
+   * replies go to EMAIL_FROM.
+   */
+  EMAIL_REPLY_TO: z.email().optional(),
+  /**
+   * Messages per second the SMTP provider accepts from one process. The
+   * worker never sends faster, whatever is queued.
+   */
+  EMAIL_RATE_PER_SECOND: z.coerce.number().int().min(1).max(100).default(5),
+  /**
+   * The address emails reach the API at (https://api.example.com), for
+   * links that must hit the API itself, such as one-click unsubscribe.
+   * Unset, WEB_URL/api is assumed.
+   */
+  EMAIL_API_URL: z.url().optional(),
 
   // Notification outbox and email worker
   NOTIFICATION_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
@@ -591,6 +639,27 @@ const serverConfigSchema = z.object({
    * the sending domain rate-limited by Gmail, delaying sign-in codes too.
    */
   NOTIFICATION_COURSE_WIDE_EMAIL: booleanEnvironmentValueSchema.default(true),
+  /**
+   * Bulk-lane emails (course-wide notices, reminders) sent per worker cycle.
+   * Transactional mail is never capped. 20 every 5 seconds is ~14,000 an
+   * hour, under what most providers allow a new sending domain.
+   */
+  NOTIFICATION_BULK_PER_CYCLE: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(500)
+    .default(20),
+  /**
+   * How long a lane rests after the provider throttles us or refuses a
+   * message for policy, before the worker tries that lane again.
+   */
+  NOTIFICATION_THROTTLE_PAUSE_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(30)
+    .max(86_400)
+    .default(900),
   /**
    * Serves GET /notifications/stream, a Server-Sent Events stream that tells
    * a signed-in browser the moment its notifications change, so the badge
@@ -647,6 +716,26 @@ const serverConfigSchema = z.object({
    * not every message: one message would otherwise wake thousands of
    * phones. Private chats always push.
    */
+  // Live classes (live-classes/prd-v2/15).
+  LIVE_NODES: liveNodesSchema,
+  /** Live seats (camera/mic) per class unless the class sets its own. */
+  LIVE_DEFAULT_SEAT_CAP: z.coerce.number().int().min(1).max(1000).default(100),
+  /** Storage folder for the viewers' stream and instant replay (private). */
+  LIVE_STREAM_FOLDER: z.string().default("protected/live"),
+  /** Seconds of each stream piece; shorter is closer to live. */
+  LIVE_STREAM_SEGMENT_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10)
+    .default(2),
+  /** LiveKit tokens: how long a token may be used to (re)connect. */
+  LIVE_TOKEN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(60)
+    .max(86_400)
+    .default(900),
   CHAT_PUSH_GROUP_MAX_MEMBERS: z.coerce.number().int().min(2).default(256),
   /**
    * "Reply" and "Mark as read" on a phone's chat notification: each chat
@@ -755,6 +844,15 @@ const serverConfigSchema = z.object({
   ),
   /** TypeSafe's key for Jev, which scores written quiz answers. */
   TYPESAFE_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
+  /**
+   * Sarvam AI's key for "Speak to text" in chat (staff speak, get English,
+   * Hindi or Hinglish text to send). Without it the feature is hidden.
+   */
+  SARVAM_API_KEY: z.preprocess(
     (value) =>
       typeof value === "string" && value.trim() === "" ? undefined : value,
     z.string().trim().min(20).optional(),
