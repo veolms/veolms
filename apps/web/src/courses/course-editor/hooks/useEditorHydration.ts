@@ -252,6 +252,7 @@ export function useEditorHydration({
             ? editorData.settings.showInstructorName
             : true,
       });
+      const serverBasicsBeforeReload = serverBasicsRef.current;
       const previouslyConfirmedCategoryId = serverBasicsRef.current.categoryId;
       const previouslyConfirmedDifficulty = serverBasicsRef.current.difficulty;
       setServerBasics(confirmedBasics);
@@ -284,7 +285,41 @@ export function useEditorHydration({
         setBasicsDraft(confirmedBasics);
         basicsDraftRef.current = confirmedBasics;
       } else {
-        // The draft is kept for its unsaved edit. A category the creator
+        // The draft is kept for its unsaved edit. A text field the person
+        // has not touched follows the course, so "Try again" after a
+        // conflict sends only their own words over the other change.
+        const previouslyConfirmed = serverBasicsBeforeReload;
+        const followed = {
+          title: draftValueAfterReload(
+            basicsDraftRef.current.title,
+            previouslyConfirmed.title,
+            confirmedBasics.title,
+          ),
+          shortDescription: draftValueAfterReload(
+            basicsDraftRef.current.shortDescription,
+            previouslyConfirmed.shortDescription,
+            confirmedBasics.shortDescription,
+          ),
+          description: draftValueAfterReload(
+            basicsDraftRef.current.description,
+            previouslyConfirmed.description,
+            confirmedBasics.description,
+          ),
+          instructorAlias: draftValueAfterReload(
+            basicsDraftRef.current.instructorAlias,
+            previouslyConfirmed.instructorAlias,
+            confirmedBasics.instructorAlias,
+          ),
+        };
+        if (
+          (Object.keys(followed) as (keyof typeof followed)[]).some(
+            (key) => followed[key] !== basicsDraftRef.current[key],
+          )
+        ) {
+          setBasicsDraft((prev) => ({ ...prev, ...followed }));
+          basicsDraftRef.current = { ...basicsDraftRef.current, ...followed };
+        }
+        // A category the creator
         // has not touched still follows the course, so a later save cannot
         // send an outdated (or empty) one as if they had chosen it.
         const categoryId = draftCategoryAfterReload(

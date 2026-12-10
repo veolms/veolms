@@ -122,7 +122,12 @@ export function partFact(
       };
     case "publish": {
       if (data.isPublished) return { fact: "Live for learners", warn: false };
-      const toFix = data.validation?.errors.length ?? 0;
+      // One per failing part, as the Publish part's own reason counts them.
+      const toFix = data.validation
+        ? Object.values(data.validation.sections).filter(
+            (section) => !section.valid,
+          ).length
+        : 0;
       if (data.validation && !data.validation.canPublish && toFix > 0) {
         return { fact: thingsToFix(toFix), warn: true };
       }

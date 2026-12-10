@@ -122,6 +122,10 @@ const PAGE_VISIBILITY_OPTIONS = [
  * panel ("panel") or in the column beside the card's media ("column").
  * Its title has a small icon in a tile colour (`iconClassName`), as the
  * mock-up draws it.
+ *
+ * Its one column is `minmax(0, 1fr)`, never `auto`: an auto column grows
+ * to its widest unbreakable line (a long resource name), and pushed the
+ * card's Resources past the column and off the part.
  */
 function SettingsSection({
   title,
@@ -138,7 +142,7 @@ function SettingsSection({
 }) {
   return (
     <section
-      className={`grid gap-2.75 border-t ${LESSON_EDITOR_HAIRLINE} ${
+      className={`grid grid-cols-[minmax(0,1fr)] gap-2.75 border-t ${LESSON_EDITOR_HAIRLINE} ${
         place === "panel" ? "px-4 py-3.5" : "py-3.5 first:border-t-0 first:pt-0"
       }`}
     >

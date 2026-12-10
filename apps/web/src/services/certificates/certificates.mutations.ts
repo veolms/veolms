@@ -151,6 +151,9 @@ export function useUpdateCertificateSettings(courseId: string) {
     ApiError,
     UpdateCourseCertificateSettingsRequest
   >({
+    // One course's settings saves run one after another, so a later save
+    // (the dial's turn, then "Use the academy's") always lands last.
+    scope: { id: `certificate-settings-${courseId}` },
     mutationFn: (changes) =>
       certificatesService.updateSettings(courseId, changes),
     onSuccess: (saved) => {

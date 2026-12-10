@@ -25,7 +25,7 @@ export interface StagedChangeBarProps {
 /**
  * A change on a published course that waits for its own Save: what it
  * changes, "Undo" and "Save price" / "Save access". 220 ms in, 160 ms out.
- * On a phone (under 640 px) both buttons go full width.
+ * On a phone (under 640 px) the two buttons share the bar's width.
  */
 export function StagedChangeBar({
   shown,
@@ -41,6 +41,8 @@ export function StagedChangeBar({
   const reduced = useReducedMotion();
   const reasonId = useId();
   const saveOff = saving || Boolean(offReason);
+  // While the change is sent, Undo and Save are off: the bar says why.
+  const reason = saving ? "Saving…" : offReason;
   return (
     <AnimatePresence initial={false}>
       {shown ? (
@@ -79,19 +81,20 @@ export function StagedChangeBar({
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
-            {offReason ? (
+            {reason ? (
               <span
                 id={reasonId}
                 className="text-[0.78rem] font-medium text-(--muted) max-sm:basis-full"
               >
-                {offReason}
+                {reason}
               </span>
             ) : null}
             <Button
               variant="quiet"
               onClick={onUndo}
               disabled={saving}
-              className="h-9 px-3 text-[0.84rem] max-sm:h-11 max-sm:basis-full"
+              aria-describedby={saving ? reasonId : undefined}
+              className="h-9 px-3 text-[0.84rem] max-sm:h-11 max-sm:flex-1"
             >
               <ArrowCounterClockwise
                 size={15}
@@ -105,8 +108,8 @@ export function StagedChangeBar({
               elevation="flat"
               onClick={onSave}
               disabled={saveOff}
-              aria-describedby={offReason ? reasonId : undefined}
-              className="h-9 px-3.5 text-[0.84rem] max-sm:h-11 max-sm:basis-full"
+              aria-describedby={reason ? reasonId : undefined}
+              className="h-9 px-3.5 text-[0.84rem] max-sm:h-11 max-sm:flex-1"
             >
               {saving ? (
                 <CircleNotch

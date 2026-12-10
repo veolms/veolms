@@ -69,6 +69,7 @@ export function BuyerPricePanel({
   saved,
   unsaved,
   isPublished,
+  readsSellRows = true,
 }: {
   courseId: string | null;
   title: string;
@@ -80,10 +81,12 @@ export function BuyerPricePanel({
   /** The form differs from what is saved. */
   unsaved: boolean;
   isPublished: boolean;
+  /** The person may change the price: only then are linked courses read. */
+  readsSellRows?: boolean;
 }) {
   const readsQuizPricing = useCapabilities().can("quiz.settings.update");
   const quizPricing = useCourseQuizPricing(readsQuizPricing ? courseId : null);
-  const linked = useLinkedCourses(courseId);
+  const linked = useLinkedCourses(courseId, { enabled: readsSellRows });
   const listPricing = cardPricing(pricing);
   const linkedCount = linked.data?.items.length ?? 0;
   const quiz = quizPricing.data;

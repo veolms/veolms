@@ -36,32 +36,29 @@ export type PricingPriceField =
  * A field's mark beside its label: only "Save failed" now. Saving and
  * saved show once, in the top bar's save state, not beside each field.
  */
-const FieldSaveFailedMark = ({
+export const FieldSaveFailedMark = ({
   status,
   testId,
+  reason,
 }: {
   status: "saving" | "saved" | "failed" | null;
   testId?: string;
+  /** Said instead of "Save failed" when the failure needs its reason. */
+  reason?: string;
 }) => {
   if (status !== "failed") return null;
   return (
     <span
       data-testid={testId}
-      className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-rose-500"
+      className={`inline-flex gap-1 text-[0.75rem] font-medium text-rose-500 ${reason ? "items-start" : "items-center"}`}
       role="alert"
     >
       <WarningCircle
         size={12}
         weight="fill"
-        className="shrink-0 text-rose-500"
+        className={`shrink-0 text-rose-500 ${reason ? "mt-0.5" : ""}`}
       />
-      <span>Save failed</span>
+      <span>{reason ?? "Save failed"}</span>
     </span>
   );
 };
-
-export const BasicsFieldStatusIndicator = FieldSaveFailedMark;
-export const AccessRulesControlStatusIndicator = FieldSaveFailedMark;
-export const PricingControlStatusIndicator = FieldSaveFailedMark;
-export const ExtrasControlStatusIndicator = FieldSaveFailedMark;
-export const CurriculumItemStatusIndicator = FieldSaveFailedMark;

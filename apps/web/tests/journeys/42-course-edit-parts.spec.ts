@@ -66,6 +66,57 @@ test("on a phone-width window the part button opens the list and changes part", 
   ).toBeVisible();
 });
 
+/**
+ * Holds the course's own reads until `release` is called, so the page stays
+ * in its first load for as long as the test needs.
+ */
+async function holdCourseLoad(page: Page, courseId: string) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**/v1/courses/${courseId}**`, async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+}
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const) {
+  test(`a part chosen while the course is still loading stays chosen (${width} wide)`, async ({
+    page,
+    academy,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const course = await academy.createCourse({
+      title: "Early click",
+      status: "draft",
+    });
+    await academy.signInAsAdmin();
+    const release = await holdCourseLoad(page, course.id);
+    await page.goto(`/courses/${course.id}/edit/basics`);
+    if (width < 768) {
+      await page.getByRole("button", { name: /^Course parts/u }).click();
+    }
+    await partTab(page, "Pricing").click();
+    release();
+    await expect(
+      page.getByRole("heading", { name: "Price details" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/edit/pricing$`, "u"));
+    await expect(
+      page.getByRole("banner").getByText("Early click", { exact: true }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/edit/pricing$`, "u"));
+    await expect(
+      page.getByRole("heading", { name: "Price details" }),
+    ).toBeVisible();
+  });
+}
+
 test("a new course opens its parts after a title, and Next leads on", async ({
   page,
   academy,

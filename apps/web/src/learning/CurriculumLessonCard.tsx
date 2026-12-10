@@ -1,14 +1,11 @@
-import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
-import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
-import { HeadphonesIcon as Headphones } from "@phosphor-icons/react/Headphones";
-import { ImageIcon as ImageGlyph } from "@phosphor-icons/react/Image";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { memo } from "react";
 import type { RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import type { LessonCardMenuItem } from "@veolms/web-core";
 import type { Lesson } from "./courseContent";
+import { lessonContentTypeGlyph } from "../courses/curriculum/LessonContentTypeIcon";
 import {
   LessonCardActionsMenu,
   type LessonCardMenuAction,
@@ -43,8 +40,8 @@ const NOW_PLAYING_BARS = [
 
 /**
  * The mark of the lesson that is open right now: an animated equalizer for
- * a video, since one is playing; an open book for a reading and the exam
- * sheet for a quiz, which play nothing.
+ * a video, since one is playing; for any other lesson, the icon every
+ * lesson list shows for its type (an unknown type shows as a document).
  */
 function NowPlayingGlyph({
   contentType,
@@ -53,30 +50,10 @@ function NowPlayingGlyph({
   contentType: string;
   className?: string;
 }) {
-  if (contentType === "audio" || contentType === "image") {
-    const Glyph = contentType === "audio" ? Headphones : ImageGlyph;
+  if (contentType !== "video") {
+    const { Icon } = lessonContentTypeGlyph(contentType);
     return (
-      <Glyph
-        size={15}
-        weight="fill"
-        className={`text-(--accent) ${className}`}
-        aria-hidden="true"
-      />
-    );
-  }
-  if (contentType === "document") {
-    return (
-      <BookOpen
-        size={15}
-        weight="fill"
-        className={`text-(--accent) ${className}`}
-        aria-hidden="true"
-      />
-    );
-  }
-  if (contentType === "quiz") {
-    return (
-      <Exam
+      <Icon
         size={15}
         weight="fill"
         className={`text-(--accent) ${className}`}

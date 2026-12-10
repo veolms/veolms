@@ -5,7 +5,9 @@ import { Button } from "../../components/Button";
 /**
  * "Banner removed" with "Undo", at the foot of the page while a removal
  * waits (useDelayedRemoval). 220 ms in, 160 ms out; with reduced motion it
- * only fades. At phone width it sits above the app's bottom bar.
+ * only fades. It is drawn inside the page's bottom dock, whose live region
+ * is always there and reads it out when it appears; at phone width the
+ * dock sits above the app's bottom bar.
  */
 export function UndoToast({
   text,
@@ -19,7 +21,6 @@ export function UndoToast({
   const present = useIsPresent();
   return (
     <motion.div
-      role="status"
       inert={!present}
       initial={{ opacity: 0, y: reduced ? 0 : 6 }}
       animate={{
@@ -32,7 +33,7 @@ export function UndoToast({
         y: reduced ? 0 : 6,
         transition: { duration: reduced ? 0 : 0.16 },
       }}
-      className={`fixed inset-x-3 bottom-4 z-140 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-(--border) bg-(--surface) py-2 pr-2 pl-4 text-[0.86rem] text-(--text) shadow-(--card-shadow) max-[640px]:bottom-[calc(58px+12px+var(--app-viewport-safe-area-bottom,0px))] ${present ? "" : "pointer-events-none"}`}
+      className={`flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-(--border) bg-(--surface) py-2 pr-2 pl-4 text-[0.86rem] text-(--text) shadow-(--card-shadow) ${present ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       <span className="min-w-0 truncate">{text}</span>
       <Button

@@ -20,6 +20,7 @@ import type {
 } from "../curriculumItems";
 import { setCustomDragImage, sectionGhostHtml } from "../dragGhosts";
 import type { ApiError } from "../../../lib/api-error";
+import type { CourseToast } from "../courseToast";
 
 export interface UseSectionHandlersArgs {
   mountedLessonEditorIds: string[];
@@ -96,7 +97,7 @@ export interface UseSectionHandlersArgs {
   clearCurriculumItemStatus: (itemId: string) => void;
   markCurriculumItemSaved: (itemId: string) => void;
   markCurriculumItemFailed: (itemId: string) => void;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
 }
 
 export interface UseSectionHandlersResult {
@@ -238,7 +239,10 @@ export function useSectionHandlers({
     if (!targetCourseId) {
       pendingAddedSectionScrollRef.current = null;
       setSections((prev) => prev.filter((s) => s.id !== tempSectionId));
-      setToastMessage("Please enter a course title on the Basics tab first.");
+      setToastMessage({
+        message: "Please enter a course title on the Basics tab first.",
+        type: "error",
+      });
       setIsCreatingSection(false);
       return;
     }
@@ -285,7 +289,7 @@ export function useSectionHandlers({
       setSections((prev) => prev.filter((s) => s.id !== tempSectionId));
       const errorMsg =
         (err as { message?: string })?.message || "Failed to create section.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setIsCreatingSection(false);
     }
@@ -337,7 +341,7 @@ export function useSectionHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update section title.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
         setSections((prev) =>
           prev.map((s) =>
             s.id === sectionId ? { ...s, isEditingTitle: false } : s,
@@ -374,12 +378,15 @@ export function useSectionHandlers({
               sectionId,
             });
             setSections((prev) => prev.filter((s) => s.id !== sectionId));
-            setToastMessage(`Section "${sec.title}" deleted.`);
+            setToastMessage({
+              message: `Section "${sec.title}" deleted.`,
+              type: "success",
+            });
           } catch (err: unknown) {
             const errorMsg =
               (err as { message?: string })?.message ||
               "Failed to delete section.";
-            setToastMessage(errorMsg);
+            setToastMessage({ message: errorMsg, type: "error" });
           } finally {
             setDeletingSectionId(null);
           }
@@ -476,7 +483,7 @@ export function useSectionHandlers({
           const errorMsg =
             (err as { message?: string })?.message ||
             "Failed to save section order. Restored previous order.";
-          setToastMessage(errorMsg);
+          setToastMessage({ message: errorMsg, type: "error" });
         } finally {
           setIsReorderingSections(false);
         }

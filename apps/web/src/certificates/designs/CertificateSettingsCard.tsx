@@ -1,17 +1,15 @@
 import {
   CERTIFICATE_DEFAULT_THRESHOLD_PERCENT,
   CERTIFICATE_IMAGE_KINDS,
-  CERTIFICATE_MIN_THRESHOLD_PERCENT,
 } from "@veolms/contracts/certificate";
-import { useId, useState } from "react";
+import { useId } from "react";
 
-import { Button } from "../../components/Button";
 import { Switch } from "../../home-page-settings/homePageSettingsControls";
 import {
   useCertificateAcademySettings,
   useUpdateCertificateAcademySettings,
 } from "../../services/certificates";
-import { certificateInputClass } from "../certificateUi";
+import { PassMarkMosaic } from "../PassMarkMosaic";
 import { CertificateImageRow } from "./CertificateImageRow";
 
 const cardClass =
@@ -32,9 +30,7 @@ export function CertificateSettingsCard({
 }) {
   const settings = useCertificateAcademySettings();
   const update = useUpdateCertificateAcademySettings();
-  // What the person typed, or null to show the saved value.
-  const [draft, setDraft] = useState<string | null>(null);
-  const inputId = useId();
+  const labelId = useId();
   const noteId = useId();
 
   if (settings.isPending) {
@@ -57,26 +53,21 @@ export function CertificateSettingsCard({
     );
   }
   const current = settings.data;
-  const value = draft ?? String(current.thresholdPercent);
-  const number = Number(value);
-  const valid =
-    value.trim() !== "" &&
-    Number.isInteger(number) &&
-    number >= CERTIFICATE_MIN_THRESHOLD_PERCENT &&
-    number <= 100;
-  const changed = number !== current.thresholdPercent;
 
-  const saveThreshold = () => {
-    if (!valid || !changed) return;
+  // The mosaic saves on its own once the change settles; there is no Save button.
+  const saveThreshold = (thresholdPercent: number) => {
+    // Back on the saved share: a failed save's error line goes.
+    if (thresholdPercent === current.thresholdPercent) {
+      if (update.isError) update.reset();
+      return;
+    }
     update.mutate(
-      { thresholdPercent: number },
+      { thresholdPercent },
       {
-        onSuccess: () => {
-          setDraft(null);
+        onSuccess: () =>
           setNotice?.(
-            `Courses now ask for ${number}% unless they set their own.`,
-          );
-        },
+            `Courses now ask for ${thresholdPercent}% unless they set their own.`,
+          ),
       },
     );
   };
@@ -91,54 +82,26 @@ export function CertificateSettingsCard({
       </h3>
 
       <div className={rowClass}>
-        <label
-          htmlFor={inputId}
+        <span
+          id={labelId}
           className="text-[0.9rem] font-semibold text-(--text)"
         >
           Completion required
-        </label>
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            saveThreshold();
-          }}
-        >
-          <input
-            id={inputId}
-            type="number"
-            inputMode="numeric"
-            min={CERTIFICATE_MIN_THRESHOLD_PERCENT}
-            max={100}
-            step={1}
-            value={value}
-            onChange={(event) => setDraft(event.target.value)}
-            aria-invalid={!valid}
-            aria-describedby={noteId}
-            className={`${certificateInputClass} h-10 w-20! text-center font-semibold`}
-          />
-          <span className="text-[0.86rem] font-bold text-(--text)">
-            % of a course&apos;s lessons
-          </span>
-          {changed ? (
-            <Button
-              type="submit"
-              className="h-9 rounded-lg px-3.5 text-sm"
-              disabled={!valid || update.isPending}
-            >
-              Save
-            </Button>
-          ) : null}
-        </form>
+        </span>
+        <PassMarkMosaic
+          value={current.thresholdPercent}
+          onCommit={saveThreshold}
+          labelledBy={labelId}
+          describedBy={noteId}
+          lessonCount={null}
+        />
         <p
           id={noteId}
-          className={`m-0 text-[0.8rem] ${!valid || update.error ? "text-rose-500" : "text-(--muted)"}`}
+          className={`m-0 text-[0.8rem] ${update.error ? "text-rose-500" : "text-(--muted)"}`}
         >
-          {!valid
-            ? `Enter a whole number from ${CERTIFICATE_MIN_THRESHOLD_PERCENT} to 100.`
-            : update.error
-              ? update.error.message
-              : `Every course asks for this share (${CERTIFICATE_DEFAULT_THRESHOLD_PERCENT}% unless you change it), unless the course sets its own in its editor. Learners who already unlocked a certificate keep it.`}
+          {update.error
+            ? update.error.message
+            : `Every course asks for this share (${CERTIFICATE_DEFAULT_THRESHOLD_PERCENT}% unless you change it), unless the course sets its own in its editor. Learners who already unlocked a certificate keep it.`}
         </p>
       </div>
 

@@ -42,9 +42,9 @@ function PanelToggle({
 /**
  * The top of every part: its tile, its name, one line that says what the
  * part is for followed by its facts, then the part's own actions and,
- * last, the button for its panel, all on one line. On a phone (under
- * 640 px) a part with actions has them drop under its name, so the
- * purpose line keeps its width.
+ * last, the button for its panel, all on one line. With
+ * `actionsBelowOnPhone`, a part with actions has them drop under its name
+ * on a phone (under 640 px), so the purpose line keeps its width.
  */
 export function PartHeader({
   tile,
@@ -54,6 +54,7 @@ export function PartHeader({
   actions,
   panelToggle,
   headingLevel = 2,
+  actionsBelowOnPhone = false,
 }: {
   /** The part's colour and icon (`partTile(part)` for a lesson part). */
   tile: { colour: TileColour; icon: Icon };
@@ -65,11 +66,13 @@ export function PartHeader({
   panelToggle?: PanelToggleProps;
   /** The title's heading level; 2 unless the page has no heading above. */
   headingLevel?: 1 | 2;
+  /** On a phone, the actions take their own line under the name. */
+  actionsBelowOnPhone?: boolean;
 }) {
   const Heading = headingLevel === 1 ? "h1" : "h2";
   return (
     <div
-      className={`flex min-h-19 shrink-0 flex-wrap items-center gap-x-3.5 gap-y-3 border-b bg-(--main-surface) px-6 pt-4.5 pb-4 ${LESSON_EDITOR_HAIRLINE}`}
+      className={`flex min-h-19 shrink-0 items-center border-b ${actionsBelowOnPhone ? "flex-wrap gap-x-3.5 gap-y-3" : "gap-3.5"} bg-(--main-surface) px-6 pt-4.5 pb-4 ${LESSON_EDITOR_HAIRLINE}`}
     >
       <IconTile colour={tile.colour} icon={tile.icon} size="lg" />
       <div className="min-w-0 flex-1">
@@ -83,7 +86,7 @@ export function PartHeader({
       </div>
       {actions || panelToggle ? (
         <div
-          className={`flex shrink-0 flex-nowrap items-center gap-2 ${actions ? "max-sm:w-full max-sm:pl-13.5" : ""}`}
+          className={`flex shrink-0 flex-nowrap items-center gap-2 ${actionsBelowOnPhone && actions ? "max-sm:w-full max-sm:pl-13.5" : ""}`}
         >
           {actions}
           {panelToggle ? <PanelToggle {...panelToggle} /> : null}

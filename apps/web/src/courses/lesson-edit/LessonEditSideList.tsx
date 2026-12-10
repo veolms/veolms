@@ -54,6 +54,11 @@ export interface RailItem<Id extends string> {
   fact?: string;
   /** The fact is a warning. */
   warn?: boolean;
+  /**
+   * Opt-in, stacked rows only: the fact may wrap to a second line, so a
+   * longer one (a lock reason) shows in full. Off, it truncates.
+   */
+  factTwoLines?: boolean;
   /** Why the part cannot be opened yet; the row is disabled with a lock. */
   locked?: string;
   /** The part holds changes that are not saved. */
@@ -282,7 +287,7 @@ function PartList<Id extends string>({
                     {item.fact ? (
                       <span
                         id={factId}
-                        className={`truncate text-[0.75rem] font-medium ${
+                        className={`${item.factTwoLines ? "line-clamp-2 whitespace-normal" : "truncate"} text-[0.75rem] font-medium ${
                           item.warn
                             ? "text-(--status-changes)"
                             : "text-(--muted)"
@@ -554,13 +559,16 @@ export function PartRailMenu<Id extends string>({
   }
   return (
     <Popover open={open} onOpenChange={setOpen}>
+      {/* On a phone the part's name is read, not shown: the part's own
+          heading says it just below, and the bar's room goes to the
+          lesson title. The button is 44 px tall there. */}
       <PopoverTrigger
         title={label}
         aria-label={buttonLabel}
-        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-(--surface-strong) px-3 text-sm font-semibold text-(--text) transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) lg:hidden"
+        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-(--surface-strong) px-3 text-sm font-semibold text-(--text) transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:h-11 lg:hidden"
       >
         <ListGlyph size={16} weight="bold" aria-hidden="true" />
-        {current?.label ?? "Parts"}
+        <span className="max-sm:sr-only">{current?.label ?? "Parts"}</span>
         <CaretDown size={12} weight="bold" aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-60 p-2">

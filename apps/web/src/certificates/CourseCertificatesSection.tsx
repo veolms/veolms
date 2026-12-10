@@ -181,7 +181,7 @@ export function CourseCertificatesSection({
                   {formatCertificateDate(item.issuedOn)} ·{" "}
                   <Link
                     to={certificatePath(item.code)}
-                    className="font-mono text-(--text-secondary) hover:underline"
+                    className="font-mono text-(--text-secondary) hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center"
                   >
                     {item.displayCode}
                   </Link>

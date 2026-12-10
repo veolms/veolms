@@ -24,6 +24,7 @@ import type { ExtrasState } from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
 import type { IncludeDraftItem } from "../editorLocalTypes";
 import type { DelayedRemoval } from "../../course-edit/useDelayedRemoval";
+import type { CourseToast } from "../courseToast";
 
 /** The Undo wait's key for a "This course includes" line. */
 export const includeRemovalKey = (id: string) => `include:${id}`;
@@ -77,7 +78,7 @@ export interface UseExtrasHandlersArgs {
     unknown
   >;
   isExtrasSaving: boolean;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   setServerExtras: Dispatch<SetStateAction<ExtrasFormState>>;
   serverIncludes: CourseIncludeItem[];
   setServerIncludes: Dispatch<SetStateAction<CourseIncludeItem[]>>;
@@ -210,7 +211,10 @@ export function useExtrasHandlers({
       setManualIncludesDraft((prev) =>
         prev.filter((item) => item.id !== tempId),
       );
-      setToastMessage("Please enter a course title on the Basics tab first.");
+      setToastMessage({
+        message: "Please enter a course title on the Basics tab first.",
+        type: "error",
+      });
       return;
     }
 
@@ -245,7 +249,7 @@ export function useExtrasHandlers({
       markExtrasControlFailed("inclusions");
       const errorMsg =
         (err as { message?: string })?.message || "Failed to add inclusion.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     }
   };
 
@@ -303,9 +307,12 @@ export function useExtrasHandlers({
             : item,
         ),
       );
-      setToastMessage(
-        (err as { message?: string })?.message || "Failed to update the line.",
-      );
+      setToastMessage({
+        message:
+          (err as { message?: string })?.message ||
+          "Failed to update the line.",
+        type: "error",
+      });
     }
   };
 
@@ -395,7 +402,7 @@ export function useExtrasHandlers({
       );
       const errorMsg =
         (err as { message?: string })?.message || "Failed to update inclusion.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       savingIncludeIdsRef.current.delete(id);
       setSavingIncludeIds(new Set(savingIncludeIdsRef.current));
@@ -447,7 +454,7 @@ export function useExtrasHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to delete inclusion.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
         throw err;
       } finally {
         deletingIncludeIdsRef.current.delete(id);
@@ -559,7 +566,7 @@ export function useExtrasHandlers({
           const errorMsg =
             (err as { message?: string })?.message ||
             "Failed to save inclusion order. Restored previous order.";
-          setToastMessage(errorMsg);
+          setToastMessage({ message: errorMsg, type: "error" });
         } finally {
           setIsReorderingIncludes(false);
         }
@@ -622,7 +629,7 @@ export function useExtrasHandlers({
       const errorMsg =
         (err as { message?: string })?.message ||
         "Failed to update certificate setting.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       isSavingCertificateRef.current = false;
       setIsSavingCertificate(false);

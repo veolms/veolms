@@ -32,6 +32,15 @@ function publishOffReason(
   return `Fix the ${count} ${count === 1 ? "thing" : "things"} below first.`;
 }
 
+/** Why Unpublish waits, named by what is running. */
+function busyReason(actionLoading: string | null): string {
+  if (actionLoading === "publish") return "Wait for publishing to finish.";
+  if (actionLoading === "save" || actionLoading === "draft") {
+    return "Wait for saving to finish.";
+  }
+  return "Wait for the check to finish.";
+}
+
 /**
  * The Publish part's state card (spec §9): Draft or Published in big
  * words, one line, and the one button that changes it. While "Publish
@@ -62,8 +71,11 @@ export function PublishStateCard({
 }) {
   const reasonId = useId();
   const busy = actionLoading !== null;
+  // Unpublish is off only while something else runs: it says what.
   const offReason = isPublished
-    ? undefined
+    ? busy && actionLoading !== "unpublish"
+      ? busyReason(actionLoading)
+      : undefined
     : publishOffReason(validation, isValidating);
   const line = isPublished
     ? "Learners can see, buy and join this course."
@@ -105,11 +117,15 @@ export function PublishStateCard({
               type="button"
               onClick={onUnpublish}
               disabled={busy}
+              aria-describedby={offReason ? reasonId : undefined}
               data-control-radius-action
               className={buttonClassName({
                 variant: "dangerOutline",
                 elevation: "flat",
-                className: "whitespace-nowrap max-sm:h-11 max-sm:w-full",
+                // The words a little toward the text colour: 4.5:1 on the
+                // card (the outline keeps the plain red).
+                className:
+                  "whitespace-nowrap text-[color-mix(in_srgb,var(--danger)_80%,var(--text))]! max-sm:h-11 max-sm:w-full",
               })}
             >
               {actionLoading === "unpublish" ? (

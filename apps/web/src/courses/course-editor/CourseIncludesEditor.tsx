@@ -202,10 +202,10 @@ export function CourseIncludesEditor({
               onDragStart={(event) => onDragStart(event, index, title)}
               onDragOver={(event) => onDragOver(event, index)}
               onDragEnd={onDragEnd}
-              className={`group/line rounded-xl border transition-colors ${
+              className={`rounded-xl border transition-colors ${
                 open
                   ? "border-[color-mix(in_srgb,var(--accent)_55%,transparent)] bg-[color-mix(in_srgb,var(--accent)_5%,var(--surface))]"
-                  : "border-transparent hover:border-[color-mix(in_srgb,var(--text)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--canvas)_45%,var(--surface))]"
+                  : "border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_30%,var(--surface))] hover:border-[color-mix(in_srgb,var(--text)_16%,transparent)]"
               } ${pending ? "opacity-70" : ""}`}
             >
               <div className="flex items-center gap-1.5 p-1.5 pr-2">
@@ -213,7 +213,7 @@ export function CourseIncludesEditor({
                   className={`flex shrink-0 items-center justify-center rounded-md p-1 text-(--muted) ${
                     busy || pending
                       ? "pointer-events-none opacity-30"
-                      : "cursor-grab opacity-0 group-hover/line:opacity-100 hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text) active:cursor-grabbing max-[768px]:opacity-100"
+                      : "cursor-grab hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text) active:cursor-grabbing"
                   }`}
                   onMouseEnter={() => setDragEnabledId(item.id)}
                   onMouseLeave={() => setDragEnabledId(null)}
@@ -225,15 +225,19 @@ export function CourseIncludesEditor({
                   type="button"
                   onClick={() => setOpenId(open ? null : item.id)}
                   aria-expanded={open}
-                  className="flex min-w-0 flex-1 cursor-pointer items-start gap-3.5 rounded-lg border-none bg-transparent p-1 text-left"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-none bg-transparent p-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
                 >
-                  <IncludeIconTile icon={item.icon} color={item.color} />
-                  <span className="flex min-w-0 flex-col gap-0.5 pt-0.5">
-                    <span className="text-[0.95rem] leading-snug font-semibold text-(--text)">
+                  <IncludeIconTile
+                    icon={item.icon}
+                    color={item.color}
+                    size="sm"
+                  />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-[0.875rem] leading-snug font-semibold text-(--text)">
                       {title || "Untitled line"}
                     </span>
                     {detail ? (
-                      <span className="text-[0.84rem] leading-snug text-(--muted)">
+                      <span className="text-[0.78125rem] leading-snug text-(--muted)">
                         {detail}
                       </span>
                     ) : null}
@@ -249,7 +253,7 @@ export function CourseIncludesEditor({
                   <button
                     type="button"
                     onClick={() => setOpenId(open ? null : item.id)}
-                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) opacity-0 transition-colors group-hover/line:opacity-100 max-sm:size-11 hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text) focus-visible:opacity-100 max-[768px]:opacity-100"
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) transition-colors max-sm:size-11 hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text)"
                     aria-label={`Edit ${title}`}
                     title="Edit"
                   >
@@ -262,7 +266,7 @@ export function CourseIncludesEditor({
                       if (open) setOpenId(null);
                       removeLine(item.id);
                     }}
-                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) opacity-0 transition-colors group-hover/line:opacity-100 max-sm:size-11 hover:bg-red-500/10 hover:text-red-500 focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-30 max-[768px]:opacity-100"
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) transition-colors max-sm:size-11 hover:bg-red-500/10 hover:text-red-500 disabled:pointer-events-none disabled:opacity-30"
                     aria-label={`Remove ${title}`}
                     title="Remove"
                   >

@@ -145,11 +145,13 @@ export function PictureRow({
 
   return (
     <div
-      className={`relative min-w-0 rounded-xl transition-colors duration-150 motion-reduce:transition-none ${
+      // Only a dashed row is rounded: a set row's divider (the section's
+      // divide-y) is a straight line, not one that bends at the corners.
+      className={`relative min-w-0 transition-colors duration-150 motion-reduce:transition-none ${
         isEmpty || error
-          ? `border border-dashed p-3.5 ${error ? "border-(--danger)" : "border-(--le-field-line)"}`
+          ? `rounded-xl border border-dashed p-3.5 ${error ? "border-(--danger)" : "border-(--le-field-line)"}`
           : "py-1"
-      } ${dragging ? "bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]" : ""}`}
+      } ${dragging ? "rounded-xl bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]" : ""}`}
       onDragEnter={(event) => {
         if (!acceptsDrop(event)) return;
         event.preventDefault();
@@ -252,7 +254,7 @@ export function PictureRow({
 }
 
 /** "62%" and a bar while a file is sent; "Processing…" once it is. */
-function UploadProgress({ percent }: { percent: number | null }) {
+export function UploadProgress({ percent }: { percent: number | null }) {
   return (
     <div className="mt-1.5 flex items-center gap-2.5" role="status">
       {percent === null ? (

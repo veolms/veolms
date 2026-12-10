@@ -1,7 +1,9 @@
 import {
   forwardRef,
   useContext,
+  useEffect,
   useId,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -103,6 +105,8 @@ export interface CourseEditFrameProps {
   onSelect: (id: CourseEditorStepId) => void;
   rail: RailItem<CourseEditorStepId>[];
   saveState: ReactNode;
+  /** Beside the save state, outside its live region ("Try again"). */
+  saveAction?: ReactNode;
   onPreview?: () => void;
   previewOffReason?: string;
   header: {
@@ -115,8 +119,44 @@ export interface CourseEditFrameProps {
     title: string;
     tile: { colour: TileColour; icon: Icon };
     node: ReactNode;
+    /**
+     * Below 1024 px, where the panel is a row at the end of the part:
+     * whether the row starts open (undefined while that is not known yet:
+     * closed), and a line under its name while it is closed.
+     */
+    row?: { startsOpen?: boolean; summary?: string };
   };
+  /**
+   * Raised by one to open the part's panel (or, below 1024 px, its row):
+   * the Basics card when a publish was blocked by a missing thumbnail.
+   */
+  revealPanel?: number;
+  /**
+   * The course shown (its id; null before a new course is saved). Moving
+   * to another course starts the part rows afresh; a new course getting
+   * its id does not.
+   */
+  courseKey?: string | null;
   children: ReactNode;
+}
+
+/**
+ * The parts button's name below 1024 px: the current part, and, said
+ * aloud since its amber mark is only seen, which parts need fixing.
+ */
+function partsButtonLabel(
+  active: CourseEditorStepId,
+  activeLabel: string,
+  rail: RailItem<CourseEditorStepId>[],
+): string {
+  const words = [`Course parts: ${activeLabel}`];
+  const activeWarns = rail.some((item) => item.id === active && item.warn);
+  if (activeWarns) words.push("this part needs fixing");
+  const others = rail.filter((item) => item.warn && item.id !== active).length;
+  const other = activeWarns ? "other " : "";
+  if (others === 1) words.push(`1 ${other}part needs fixing`);
+  else if (others > 1) words.push(`${others} ${other}parts need fixing`);
+  return words.join(", ");
 }
 
 /** The id of the one tabpanel the part tabs control (the work area). */
@@ -136,10 +176,13 @@ export function CourseEditFrame({
   onSelect,
   rail,
   saveState,
+  saveAction,
   onPreview,
   previewOffReason,
   header,
   panel,
+  revealPanel = 0,
+  courseKey = null,
   children,
 }: CourseEditFrameProps) {
   const heading = mode === "edit" ? "Edit Course" : "Create New Course";
@@ -191,13 +234,43 @@ export function CourseEditFrame({
     max: () => PANEL_MAX_PX,
     defaultWidth: () => PANEL_DEFAULT_PX,
   });
-  const [rowOpen, setRowOpen] = useState(false);
-  const [rowPart, setRowPart] = useState(active);
-  if (rowPart !== active) {
-    // Each part's row starts closed.
-    setRowPart(active);
-    setRowOpen(false);
+  // Below 1024 px: the part's row starts as the panel says (closed unless
+  // told otherwise), decided once per visit to the part as soon as it is
+  // known. The person's own open or close stays for the rest of the page
+  // visit, part by part.
+  const [rowChoices, setRowChoices] = useState<
+    Partial<Record<CourseEditorStepId, boolean>>
+  >({});
+  const [rowStart, setRowStart] = useState<{
+    part: CourseEditorStepId;
+    open: boolean;
+  } | null>(null);
+  const [rowCourse, setRowCourse] = useState(courseKey);
+  if (rowCourse !== courseKey) {
+    setRowCourse(courseKey);
+    if (rowCourse !== null) {
+      // Another course: its rows start as its own panels say.
+      setRowChoices({});
+      setRowStart(null);
+    }
   }
+  const rowStartsOpen = panel?.row?.startsOpen;
+  if (rowStart?.part !== active && rowStartsOpen !== undefined) {
+    setRowStart({ part: active, open: rowStartsOpen });
+  }
+  const rowOpen =
+    rowChoices[active] ?? (rowStart?.part === active ? rowStart.open : false);
+  const setRowOpen = (open: boolean) =>
+    setRowChoices((choices) => ({ ...choices, [active]: open }));
+
+  // Asked to show the panel: opened where it is closed (each ask once).
+  const revealSeenRef = useRef(revealPanel);
+  useEffect(() => {
+    if (revealSeenRef.current === revealPanel) return;
+    revealSeenRef.current = revealPanel;
+    setPanelState("open");
+    setRowChoices((choices) => ({ ...choices, [active]: true }));
+  }, [revealPanel, setPanelState, active]);
 
   const panelToggle: PanelToggleProps | undefined =
     header.panelToggle ??
@@ -228,6 +301,7 @@ export function CourseEditFrame({
           title={title}
           isPublished={isPublished}
           saveState={saveState}
+          saveAction={saveAction}
           onPreview={onPreview}
           previewOffReason={previewOffReason}
         />
@@ -240,10 +314,10 @@ export function CourseEditFrame({
           <PartRailMenu
             {...railProps}
             sheet={{ heading }}
-            buttonLabel={`Course parts: ${part?.label ?? ""}`}
+            buttonLabel={partsButtonLabel(active, part?.label ?? "", rail)}
             className="max-w-80 flex-1"
           />
-          <SaveStateSlot>{saveState}</SaveStateSlot>
+          <SaveStateSlot action={saveAction}>{saveState}</SaveStateSlot>
         </div>
         <div
           className="lesson-editor-rail-grid min-h-0 flex-1"
@@ -275,6 +349,7 @@ export function CourseEditFrame({
                     facts={header.facts}
                     actions={header.actions}
                     panelToggle={panelToggle}
+                    actionsBelowOnPhone
                   />
                 ) : null
               }
@@ -311,14 +386,20 @@ export function CourseEditFrame({
                   : undefined
               }
             >
-              <div className="flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8">
+              {/* On a phone the kit's 38 px dropdowns are 44 px tall here
+                  (the kit's own stylesheet is unlayered, hence the !; the
+                  escaped underscores keep the class name's own). */}
+              <div
+                className={String.raw`flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8 max-sm:[&_.described-select\_\_trigger]:min-h-11!`}
+              >
                 {children}
                 {panel && !wide ? (
                   <PanelRow
                     title={panel.title}
                     tile={panel.tile}
+                    summary={panel.row?.summary}
                     open={rowOpen}
-                    onToggle={() => setRowOpen((open) => !open)}
+                    onToggle={() => setRowOpen(!rowOpen)}
                   >
                     {panel.node}
                   </PanelRow>
@@ -332,15 +413,20 @@ export function CourseEditFrame({
   );
 }
 
-/** Below 1024 px: the part's panel as a closed row at the end of the part. */
+/**
+ * Below 1024 px: the part's panel as a row at the end of the part, with a
+ * line under its name while it is closed (`summary`).
+ */
 function PanelRow({
   title,
+  summary,
   tile,
   open,
   onToggle,
   children,
 }: {
   title: string;
+  summary?: string;
   tile: { colour: TileColour; icon: Icon };
   open: boolean;
   onToggle: () => void;
@@ -361,7 +447,14 @@ function PanelRow({
           className="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-2 text-left text-sm font-semibold text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
         >
           <IconTile colour={tile.colour} icon={tile.icon} size="sm" />
-          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate">{title}</span>
+            {summary && !open ? (
+              <span className="truncate text-[0.8125rem] font-medium text-(--status-changes)">
+                {summary}
+              </span>
+            ) : null}
+          </span>
           <CaretDown
             size={14}
             weight="bold"

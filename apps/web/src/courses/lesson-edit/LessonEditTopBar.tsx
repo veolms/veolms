@@ -139,9 +139,11 @@ export function LessonEditTopBar({
         </a>
       ) : null}
       {/* With nothing to save it reads "All saved", still the one button
-          named "Save lesson". */}
+          named "Save lesson". On a phone it is a 44 px square, icon only
+          (a floppy disk, or a tick once saved): easy to tap, and the
+          lesson title and its pencil keep their room. */}
       <StateButton
-        className="h-8.5 px-3 text-[0.84rem]"
+        className="h-8.5 px-3 text-[0.84rem] max-sm:size-11 max-sm:shrink-0 max-sm:px-0"
         labelClassName="max-sm:sr-only"
         resting={!dirty && !isSaving}
         busy={isSaving}
