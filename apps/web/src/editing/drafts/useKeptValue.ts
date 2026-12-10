@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useRef } from "react";
+import { remove, stage } from "./draftWriter";
+import { slotOf, useEditorDrafts } from "./EditorDraftsProvider";
+import { sameValue } from "./restoreDecision";
+import { tabId } from "./tabLock";
+import { NO_LESSON } from "./types";
+
+export interface KeptValueOptions<T> {
+  /** Which value on the page: `lesson.description`, `quiz:<id>.rules`... */
+  path: string;
+  /** Words for the owner: "Description", "Question 3". */
+  label: string;
+  /** What is on screen now. */
+  value: T;
+  /** What the server has; `undefined` while it is not loaded. */
+  server: T | undefined;
+  /**
+   * What tells the server's copy apart when someone saves it (a version
+   * time). Defaults to the server's value itself.
+   */
+  stamp?: unknown;
+  /** Puts a value on screen (a kept one, or the server's on Discard). */
+  apply: (value: T) => void;
+  /**
+   * Whether the value differs from the server's, when the owner knows
+   * better or more cheaply than comparing (the notes document).
+   */
+  dirty?: boolean;
+  /** The lesson the value belongs to, when not the page's own. */
+  lessonId?: string | null;
+  enabled?: boolean;
+}
+
+export interface KeptValue<T> {
+  /**
+   * Put back from a kept record while the restore notice is still open:
+   * an editor that saves by itself waits until Keep (or more typing).
+   */
+  held: boolean;
+  /**
+   * After a save the server confirmed: forgets the kept value if it is
+   * still what was sent; otherwise keeps it, starting from what was sent.
+   */
+  confirmSaved: (sent: T, newStamp?: unknown) => void;
+}
+
+/**
+ * Keeps one editor value on this computer from the first change until the
+ * server confirms its save, and puts a kept one back when the page opens
+ * again (see `EditorDraftsProvider`). Does nothing outside a provider.
+ */
+export function useKeptValue<T>({
+  path,
+  label,
+  value,
+  server,
+  stamp,
+  apply,
+  dirty,
+  lessonId,
+  enabled = true,
+}: KeptValueOptions<T>): KeptValue<T> {
+  const drafts = useEditorDrafts();
+  const slotLesson = lessonId ?? drafts?.lessonId ?? NO_LESSON;
+  const slot = slotOf(slotLesson, path);
+  const active = Boolean(drafts) && enabled;
+
+  const latest = useRef({ value, server, stamp, apply, label });
+  latest.current = { value, server, stamp, apply, label };
+  /** The value last written (as JSON), so an unchanged render writes nothing. */
+  const written = useRef<unknown>(undefined);
+  const hasRecord = useRef(false);
+  /** The value a restore put on screen; typing past it answers Keep. */
+  const restoredValue = useRef<unknown>(undefined);
+  const resolvedSlot = useRef<string | null>(null);
+
+  // Known to the page, so Discard and "Use mine" can reach this editor.
+  const register = drafts?.register;
+  useEffect(() => {
+    if (!active || !register) return undefined;
+    return register(slot, {
+      label,
+      server: () => latest.current.server,
+      stamp: () => latest.current.stamp ?? latest.current.server,
+      apply: (next) => latest.current.apply(next as T),
+    });
+  }, [active, label, register, slot]);
+
+  // Once the server's value is known: what was kept for this slot.
+  const loaded = server !== undefined;
+  const ready = drafts?.ready ?? false;
+  const resolveSlot = drafts?.resolve;
+  useEffect(() => {
+    if (!active || !ready || !loaded || !resolveSlot) return;
+    if (resolvedSlot.current === slot) return;
+    resolvedSlot.current = slot;
+    const { server: current, stamp: currentStamp } = latest.current;
+    const record = resolveSlot(slot, current, currentStamp ?? current);
+    if (!record) return;
+    hasRecord.current = true;
+    written.current = record.value;
+    restoredValue.current = record.value;
+    latest.current.apply(record.value as T);
+  }, [active, loaded, ready, resolveSlot, slot]);
+
+  // Every change: kept while it differs from the server's, forgotten after.
+  const keyOf = drafts?.keyOf;
+  const bases = drafts?.bases;
+  const userId = drafts?.userId;
+  const courseId = drafts?.courseId;
+  const keep = drafts?.keep;
+  const answer = drafts?.answer;
+  useEffect(() => {
+    if (!active || !keyOf || !bases || !userId || !courseId) return;
+    if (!loaded || resolvedSlot.current !== slot) return;
+    const key = keyOf(slotLesson, path);
+    const differs = dirty ?? !sameValue(value, server);
+    if (!differs) {
+      if (hasRecord.current) remove(key);
+      hasRecord.current = false;
+      written.current = undefined;
+      bases.delete(slot);
+      return;
+    }
+    if (hasRecord.current && sameValue(written.current, value)) return;
+    if (
+      answer === "open" &&
+      restoredValue.current !== undefined &&
+      !sameValue(restoredValue.current, value)
+    ) {
+      // Typing in a restored box is a yes to keeping it.
+      restoredValue.current = undefined;
+      keep?.();
+    }
+    if (!bases.has(slot)) bases.set(slot, stamp ?? server);
+    stage({
+      key,
+      userId,
+      courseId,
+      lessonId: slotLesson,
+      path,
+      tabId,
+      label,
+      value,
+      base: bases.get(slot),
+      updatedAt: Date.now(),
+    });
+    hasRecord.current = true;
+    written.current = value;
+  });
+
+  const confirmSaved = useCallback(
+    (sent: T, newStamp?: unknown) => {
+      if (!active || !keyOf || !bases) return;
+      const key = keyOf(slotLesson, path);
+      if (sameValue(latest.current.value, sent)) {
+        remove(key);
+        hasRecord.current = false;
+        written.current = undefined;
+        bases.delete(slot);
+        return;
+      }
+      // Typed on during the save: kept, now starting from what was sent.
+      const base = newStamp ?? sent;
+      bases.set(slot, base);
+      if (userId && courseId) {
+        stage({
+          key,
+          userId,
+          courseId,
+          lessonId: slotLesson,
+          path,
+          tabId,
+          label: latest.current.label,
+          value: latest.current.value,
+          base,
+          updatedAt: Date.now(),
+        });
+        hasRecord.current = true;
+        written.current = latest.current.value;
+      }
+    },
+    [active, bases, courseId, keyOf, path, slot, slotLesson, userId],
+  );
+
+  const held =
+    active && drafts?.answer === "open" && (drafts.restored.has(slot) ?? false);
+
+  return { held, confirmSaved };
+}

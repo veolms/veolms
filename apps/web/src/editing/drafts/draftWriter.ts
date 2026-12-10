@@ -1,0 +1,117 @@
+import { deleteMany, putMany } from "./draftDb";
+import type { KeptRecord } from "./types";
+
+/** While values keep changing, at most one write this often. */
+const BATCH_MS = 100;
+/** After this long with no change, one write that waits for the disk. */
+const SETTLE_MS = 1_000;
+
+/** Writes waiting to go: a record to put, or null to delete its key. */
+const waiting = new Map<string, KeptRecord | null>();
+/**
+ * Written in the quick mode since the last write that waited for the disk:
+ * a strict write sends them again, so the disk has them all.
+ */
+const unsynced = new Map<string, KeptRecord | null>();
+let running: Promise<void> | null = null;
+let batchTimer: ReturnType<typeof setTimeout> | null = null;
+let settleTimer: ReturnType<typeof setTimeout> | null = null;
+/** A strict write was asked for while one was running. */
+let strictAsked = false;
+let listening = false;
+let persistAsked = false;
+
+async function writeOnce(strict: boolean): Promise<void> {
+  // One entry per key: the newest wins (a later delete over an older put).
+  const batch = new Map(strict ? [...unsynced, ...waiting] : waiting);
+  if (strict) unsynced.clear();
+  else for (const [key, record] of waiting) unsynced.set(key, record);
+  waiting.clear();
+  const puts: KeptRecord[] = [];
+  const deletes: string[] = [];
+  for (const [key, record] of batch) {
+    if (record) puts.push(record);
+    else deletes.push(key);
+  }
+  await Promise.all([putMany(puts, strict), deleteMany(deletes)]);
+}
+
+/**
+ * Writes everything waiting. One write runs at a time; what arrives while
+ * it runs goes in the next. `strict` waits for the disk.
+ */
+export function flush(strict: boolean): Promise<void> {
+  if (batchTimer) {
+    clearTimeout(batchTimer);
+    batchTimer = null;
+  }
+  if (running) {
+    if (strict) strictAsked = true;
+    return running.then(() =>
+      waiting.size > 0 || strictAsked ? flush(strictAsked) : undefined,
+    );
+  }
+  if (waiting.size === 0 && (!strict || unsynced.size === 0)) {
+    return Promise.resolve();
+  }
+  strictAsked = false;
+  const current = writeOnce(strict).finally(() => {
+    running = null;
+    if (waiting.size > 0) schedule();
+  });
+  running = current;
+  return current;
+}
+
+function schedule() {
+  if (!batchTimer) {
+    batchTimer = setTimeout(() => {
+      batchTimer = null;
+      void flush(false);
+    }, BATCH_MS);
+  }
+  if (settleTimer) clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => {
+    settleTimer = null;
+    void flush(true);
+  }, SETTLE_MS);
+}
+
+function listen() {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  // Leaving a box, hiding the tab, or the page going away: write to disk.
+  window.addEventListener("focusout", () => void flush(true), true);
+  window.addEventListener("pagehide", () => void flush(true));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") void flush(true);
+  });
+}
+
+function askToPersist() {
+  if (persistAsked) return;
+  persistAsked = true;
+  // Asks the browser not to clear this site's storage when the disk runs
+  // low. Chrome decides silently; others may ask the person once.
+  void navigator.storage?.persist?.().catch(() => false);
+}
+
+/** Keeps a record: written within a tenth of a second. */
+export function stage(record: KeptRecord): void {
+  listen();
+  askToPersist();
+  waiting.set(record.key, record);
+  schedule();
+}
+
+/** Forgets a record. */
+export function remove(key: string): void {
+  listen();
+  waiting.set(key, null);
+  schedule();
+}
+
+/** Whether a record is still waiting to be written (for a just-staged key). */
+export function waitingRecord(key: string): KeptRecord | null | undefined {
+  return waiting.get(key);
+}

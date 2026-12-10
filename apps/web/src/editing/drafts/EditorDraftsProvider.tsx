@@ -1,0 +1,376 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useAuthStore } from "../../store/auth.store";
+import { listForPage } from "./draftDb";
+import { remove, stage } from "./draftWriter";
+import { decideRestore, newestPerPath } from "./restoreDecision";
+import { claimPage, holdTabLock, isTabAlive, tabId } from "./tabLock";
+import { keptKey, NEW_COURSE, NO_LESSON, type KeptRecord } from "./types";
+
+export type KeptAnswer = "open" | "kept" | "discarded";
+
+/** A value an editor owns on this page, as `useKeptValue` registers it. */
+export interface KeptOwner {
+  label: string;
+  server: () => unknown;
+  stamp: () => unknown;
+  apply: (value: unknown) => void;
+}
+
+/** One place a value lives: its lesson (or `-`) and its path. */
+export const slotOf = (lessonId: string, path: string) => `${lessonId}|${path}`;
+
+export interface EditorDraftsContextValue {
+  page: "course" | "lesson";
+  userId: string;
+  courseId: string;
+  lessonId: string | null;
+  /** The kept records are loaded and sorted. */
+  ready: boolean;
+  answer: KeptAnswer;
+  /** Another open tab has this page too. */
+  otherTab: boolean;
+  /** Records from closed tabs not yet matched to an editor on screen. */
+  pending: ReadonlyMap<string, KeptRecord>;
+  /** Slots put back on screen from a kept record. */
+  restored: ReadonlySet<string>;
+  /** Slots someone saved over since: offered, not applied. */
+  clashes: ReadonlyMap<string, KeptRecord>;
+  /** When the newest kept change being offered was made. */
+  offeredAt: number | null;
+  /** Words for each offered slot ("Description", "Question 3"). */
+  labels: ReadonlyMap<string, string>;
+  /**
+   * Course page: kept work of lessons that only their own Edit lesson page
+   * shows (notes, quizzes, labs).
+   */
+  elsewhere: readonly KeptRecord[];
+  /** Deletes kept records for good (Discard on a line of the notice). */
+  forget(records: readonly KeptRecord[]): void;
+  keyOf(lessonId: string, path: string): string;
+  /** The base the unsaved change of a slot started from. */
+  bases: Map<string, unknown>;
+  register(slot: string, owner: KeptOwner): () => void;
+  /** Matches a slot's kept record to the server's value, once. */
+  resolve(slot: string, server: unknown, stamp: unknown): KeptRecord | null;
+  keep(): void;
+  discard(): void;
+  useMine(): void;
+  keepTheirs(): void;
+}
+
+const EditorDraftsContext = createContext<EditorDraftsContextValue | null>(
+  null,
+);
+
+export function useEditorDrafts(): EditorDraftsContextValue | null {
+  return useContext(EditorDraftsContext);
+}
+
+export interface EditorDraftsProviderProps {
+  page: "course" | "lesson";
+  /** The course's id, or `"new"` on the page that creates one. */
+  courseId: string;
+  /** The lesson page's lesson. */
+  lessonId?: string | null;
+  children: ReactNode;
+}
+
+/**
+ * Keeps every unsaved value of an editor page on this computer and offers
+ * it back when the page opens again (see `useKeptValue`). Records written
+ * by tabs that are still open are left to them.
+ */
+export function EditorDraftsProvider({
+  page,
+  courseId,
+  lessonId = null,
+  children,
+}: EditorDraftsProviderProps) {
+  const userId = useAuthStore((state) => state.user?.id) ?? null;
+  const [ready, setReady] = useState(false);
+  const [answer, setAnswer] = useState<KeptAnswer>("kept");
+  const [otherTab, setOtherTab] = useState(false);
+  const [pending, setPending] = useState<ReadonlyMap<string, KeptRecord>>(
+    () => new Map(),
+  );
+  const pendingRef = useRef(pending);
+  const [restored, setRestored] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [clashes, setClashes] = useState<ReadonlyMap<string, KeptRecord>>(
+    () => new Map(),
+  );
+  const [offeredAt, setOfferedAt] = useState<number | null>(null);
+  const [labels, setLabels] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const [elsewhere, setElsewhere] = useState<readonly KeptRecord[]>([]);
+  const owners = useRef(new Map<string, KeptOwner>());
+  const bases = useRef(new Map<string, unknown>()).current;
+
+  const keyOf = useCallback(
+    (slotLesson: string, path: string) =>
+      keptKey(userId ?? "", courseId, slotLesson, path, tabId),
+    [courseId, userId],
+  );
+
+  // Load what is kept for this page, from tabs that are gone.
+  useEffect(() => {
+    if (!userId) return undefined;
+    let cancelled = false;
+    setReady(false);
+    void (async () => {
+      void holdTabLock();
+      const pageName = `${userId}:${courseId}:${lessonId ?? NO_LESSON}`;
+      const [mine, records] = await Promise.all([
+        claimPage(pageName),
+        listForPage(userId, courseId, page === "lesson" ? lessonId : null),
+      ]);
+      const alive = await Promise.all(
+        records.map((record) => isTabAlive(record.tabId)),
+      );
+      if (cancelled) return;
+      const fromClosedTabs = records.filter(
+        (record, index) => !alive[index] && record.tabId !== tabId,
+      );
+      const { keep, older } = newestPerPath(
+        fromClosedTabs.map((record) => ({
+          ...record,
+          // Newest per slot: the same path in two lessons is two values.
+          path: slotOf(record.lessonId, record.path),
+        })),
+      );
+      for (const record of older) remove(record.key);
+      const next = new Map<string, KeptRecord>();
+      const away: KeptRecord[] = [];
+      const words = new Map<string, string>();
+      for (const slotted of keep) {
+        const record = {
+          ...slotted,
+          path: slotted.path.slice(slotted.lessonId.length + 1),
+        };
+        // The course page shows a lesson's own fields on its card; the
+        // rest of a lesson's work is offered on that lesson's page.
+        if (
+          page === "course" &&
+          record.lessonId !== NO_LESSON &&
+          !record.path.startsWith("lesson.")
+        ) {
+          away.push(record);
+          continue;
+        }
+        next.set(slotted.path, record);
+        words.set(slotted.path, record.label);
+      }
+      const offered = keep.filter((record) => next.has(record.path));
+      pendingRef.current = next;
+      setPending(next);
+      setOtherTab(!mine);
+      setLabels(words);
+      setElsewhere(away);
+      setOfferedAt(
+        offered.length
+          ? Math.max(...offered.map((record) => record.updatedAt))
+          : null,
+      );
+      setAnswer(offered.length ? "open" : "kept");
+      setReady(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [courseId, lessonId, page, userId]);
+
+  // The course page made its course: what was kept under "new" now lives
+  // under the course's id (each editor writes it again there).
+  const previousCourse = useRef(courseId);
+  useEffect(() => {
+    const before = previousCourse.current;
+    previousCourse.current = courseId;
+    if (before !== NEW_COURSE || courseId === NEW_COURSE || !userId) return;
+    for (const slot of owners.current.keys()) {
+      const [slotLesson, ...rest] = slot.split("|");
+      remove(keptKey(userId, NEW_COURSE, slotLesson!, rest.join("|"), tabId));
+    }
+  }, [courseId, userId]);
+
+  const takePending = useCallback((slot: string) => {
+    const record = pendingRef.current.get(slot);
+    if (!record) return null;
+    const next = new Map(pendingRef.current);
+    next.delete(slot);
+    pendingRef.current = next;
+    setPending(next);
+    return record;
+  }, []);
+
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
+
+  const restoredRef = useRef(restored);
+  restoredRef.current = restored;
+  const clashesRef = useRef(clashes);
+  clashesRef.current = clashes;
+
+  const resolve = useCallback(
+    (slot: string, server: unknown, stamp: unknown): KeptRecord | null => {
+      const record = takePending(slot);
+      if (!record) return null;
+      const outcome = decideRestore(record, server, stamp);
+      if (outcome === "saved") {
+        remove(record.key);
+        return null;
+      }
+      if (outcome === "clash") {
+        setClashes((previous) => new Map(previous).set(slot, record));
+        return null;
+      }
+      // Clean: this tab takes it over under its own key.
+      const own = keptKey(
+        record.userId,
+        record.courseId,
+        record.lessonId,
+        record.path,
+        tabId,
+      );
+      stage({ ...record, key: own, tabId, updatedAt: Date.now() });
+      if (own !== record.key) remove(record.key);
+      bases.set(slot, record.base);
+      if (answerRef.current === "open") {
+        setRestored((previous) => new Set(previous).add(slot));
+      }
+      return record;
+    },
+    [bases, takePending],
+  );
+
+  const register = useCallback((slot: string, owner: KeptOwner) => {
+    owners.current.set(slot, owner);
+    return () => {
+      if (owners.current.get(slot) === owner) owners.current.delete(slot);
+    };
+  }, []);
+
+  const keep = useCallback(() => {
+    setAnswer("kept");
+    setRestored(new Set());
+  }, []);
+
+  const discard = useCallback(() => {
+    if (!userId) return;
+    // Restored values go back to the server's, and nothing kept stays.
+    for (const slot of restoredRef.current) {
+      const owner = owners.current.get(slot);
+      owner?.apply(owner.server());
+    }
+    for (const record of pendingRef.current.values()) remove(record.key);
+    for (const slot of restoredRef.current) {
+      const [slotLesson, ...rest] = slot.split("|");
+      remove(keptKey(userId, courseId, slotLesson!, rest.join("|"), tabId));
+      bases.delete(slot);
+    }
+    pendingRef.current = new Map();
+    setPending(pendingRef.current);
+    setRestored(new Set());
+    setAnswer("discarded");
+  }, [bases, courseId, userId]);
+
+  const useMine = useCallback(() => {
+    for (const [slot, record] of clashesRef.current) {
+      const owner = owners.current.get(slot);
+      if (!owner) continue;
+      // Put in knowingly: it starts from the version now on the server.
+      bases.set(slot, owner.stamp());
+      remove(record.key);
+      owner.apply(record.value);
+    }
+    setClashes(new Map());
+  }, [bases]);
+
+  const forget = useCallback((records: readonly KeptRecord[]) => {
+    for (const record of records) remove(record.key);
+    const gone = new Set(records.map((record) => record.key));
+    setElsewhere((previous) =>
+      previous.filter((record) => !gone.has(record.key)),
+    );
+    const next = new Map(pendingRef.current);
+    for (const [slot, record] of next)
+      if (gone.has(record.key)) next.delete(slot);
+    pendingRef.current = next;
+    setPending(next);
+  }, []);
+
+  const keepTheirs = useCallback(() => {
+    for (const record of clashesRef.current.values()) remove(record.key);
+    setClashes(new Map());
+  }, []);
+
+  const value = useMemo<EditorDraftsContextValue | null>(
+    () =>
+      userId
+        ? {
+            page,
+            userId,
+            courseId,
+            lessonId,
+            ready,
+            answer,
+            otherTab,
+            pending,
+            restored,
+            clashes,
+            offeredAt,
+            labels,
+            elsewhere,
+            forget,
+            keyOf,
+            bases,
+            register,
+            resolve,
+            keep,
+            discard,
+            useMine,
+            keepTheirs,
+          }
+        : null,
+    [
+      answer,
+      bases,
+      clashes,
+      courseId,
+      discard,
+      elsewhere,
+      forget,
+      keep,
+      keepTheirs,
+      keyOf,
+      labels,
+      lessonId,
+      offeredAt,
+      otherTab,
+      page,
+      pending,
+      ready,
+      register,
+      resolve,
+      restored,
+      useMine,
+      userId,
+    ],
+  );
+
+  return (
+    <EditorDraftsContext.Provider value={value}>
+      {children}
+    </EditorDraftsContext.Provider>
+  );
+}
