@@ -133,10 +133,12 @@ test("a note's quiz deleted in another tab leaves every count on the Edit lesson
   await builder
     .getByRole("button", { name: "Delete quiz" })
     .click({ timeout: 90_000 });
-  await builder.getByRole("button", { name: "Yes, Delete Quiz" }).click();
-  await expect(
-    builder.getByRole("button", { name: "Yes, Delete Quiz" }),
-  ).toBeHidden({ timeout: 30_000 });
+  const confirm = builder.getByRole("dialog", { name: "Delete this Quiz?" });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Yes, Delete Quiz" }).click();
+  // The dialog closes only once the quiz is deleted. (Its button only
+  // changes its words while the delete is still on its way.)
+  await expect(confirm).toBeHidden({ timeout: 30_000 });
   await builder.close();
 
   // Back on the Edit lesson page, with no reload. A person's browser tells
