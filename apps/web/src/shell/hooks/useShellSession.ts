@@ -245,6 +245,7 @@ export function useShellSession({
   );
   // A learner's Live: only while they have a class or meeting coming up
   // or running (the list behind the bar on their home), not all the time.
+  // Keep in step with useLiveEventCount, which counts the same items.
   const studentView =
     hydrated && !creatorViewExpected && effectiveRole === "student";
   const learnerLive = useWorkshopHomeList({
@@ -259,7 +260,10 @@ export function useShellSession({
     learnerLive.isSuccess &&
     !learnerLive.data.items.some(
       (item) =>
-        item.registered || item.state === "live" || item.state === "join_open",
+        item.state !== "ended" &&
+        (item.registered ||
+          item.state === "live" ||
+          item.state === "join_open"),
     );
   const allNavigationItems = useMemo(
     () =>

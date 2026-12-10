@@ -164,7 +164,7 @@ await test("the Orders screen lists buyer countries, tidied, without failing", a
     countries: { code: string; orderCount: number }[];
   }>("/v1/orders/country-options");
   assert.equal(response.status, 200, JSON.stringify(response.body));
-  const codes = response.body.data.countries.map((country) => country.code);
+  const codes = response.body.data!.countries.map((country) => country.code);
   assert.ok(codes.includes("US"), JSON.stringify(codes));
   assert.equal(new Set(codes).size, codes.length, "one entry per code");
   for (const code of codes) {

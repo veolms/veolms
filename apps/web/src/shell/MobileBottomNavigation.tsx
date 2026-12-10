@@ -19,7 +19,7 @@ import {
   useMobileBottomNavHidden,
 } from "./mobileBottomNavHidden";
 import { NavCountBadge } from "./NavCountBadge";
-import { useLiveNowCount } from "./hooks/useLiveNowCount";
+import { useLiveEventCount } from "./hooks/useLiveEventCount";
 import type { NavigationItemWithMetadata } from "./navigation";
 import type { SidebarPreferences } from "../settings/settingsPreferences";
 
@@ -59,7 +59,7 @@ export function MobileBottomNavigation({
   unreadNotificationCount,
   unreadChatCount,
 }: MobileBottomNavigationProps) {
-  const liveNowCount = useLiveNowCount();
+  const liveEventCount = useLiveEventCount();
   const mobileBottomNavHidden = useMobileBottomNavHidden();
   // prettier-ignore
   return (
@@ -82,7 +82,7 @@ export function MobileBottomNavigation({
           label === "Chats"
             ? unreadChatCount
             : label === "Live"
-              ? liveNowCount
+              ? liveEventCount
               : 0;
         const badgeId = `mobile-nav-${label.toLowerCase()}-count`;
         return (
@@ -116,7 +116,7 @@ export function MobileBottomNavigation({
                   id={badgeId}
                   count={badgeCount}
                   unreadLabel={
-                  label === "Live" ? "live now" : "unread messages"
+                  label === "Live" ? "classes and meetings" : "unread messages"
                 }
                   className="absolute top-0 right-0 h-4.5 min-w-4.5 translate-x-1/2 -translate-y-1/2 px-1 text-[0.625rem] shadow-[0_0_0_2px_var(--sidebar-background,var(--surface))]"
                 />
