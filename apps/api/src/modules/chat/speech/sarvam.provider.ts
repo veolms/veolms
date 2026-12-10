@@ -6,8 +6,9 @@ import type { ChatSpeechOutput } from "@veolms/contracts";
  *
  * - English: `translate` (any spoken language → English text).
  * - Hindi: `transcribe` with hi-IN (Devanagari).
- * - Hinglish: `codemix` (Hindi in Devanagari, English words in English
- *   letters), language detected.
+ * - Hinglish: `translit` (everything in English letters: "tum kya kar
+ *   rahe ho", English words as spoken), language detected. `codemix` was
+ *   used before 10 Dec 2026 but writes the Hindi in Devanagari.
  * `keyterms` makes it spell our names right (tested 9 Dec 2026: "Claude",
  * "ProCodrr", "BITS Pilani" were wrong without it, right with it).
  */
@@ -43,7 +44,7 @@ export interface SpeechProvider {
 const MODES: Record<ChatSpeechOutput, { mode: string; language: string }> = {
   en: { mode: "translate", language: "unknown" },
   hi: { mode: "transcribe", language: "hi-IN" },
-  hinglish: { mode: "codemix", language: "unknown" },
+  hinglish: { mode: "translit", language: "unknown" },
 };
 
 export function createSarvamProvider(
