@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assignQuizRequestSchema } from "./quiz.ts";
 
 /** What every restore route answers. */
 export const restoreResultSchema = z.object({ success: z.literal(true) });
@@ -20,3 +21,15 @@ export const restoreNotesRequestSchema = z.strictObject({
   deletedAt: z.iso.datetime(),
 });
 export type RestoreNotesRequest = z.infer<typeof restoreNotesRequestSchema>;
+
+/**
+ * Restores a quiz: the lessons it was attached to, as the page that deleted
+ * it showed them. Deleting a quiz removes its assignments, so nothing on the
+ * server remembers them; they are attached again as new assignments.
+ */
+export const restoreQuizRequestSchema = z.strictObject({
+  assignments: z
+    .array(assignQuizRequestSchema.extend({ lessonId: z.uuid() }))
+    .default([]),
+});
+export type RestoreQuizRequest = z.infer<typeof restoreQuizRequestSchema>;

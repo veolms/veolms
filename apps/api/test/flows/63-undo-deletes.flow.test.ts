@@ -12,6 +12,8 @@ import type {
   CourseSection,
   LearnerLessonNote,
   LessonNoteDraftResponse,
+  Quiz,
+  QuizAssignment,
 } from "@veolms/contracts";
 
 import {
@@ -637,6 +639,181 @@ await test("restoring needs the delete permission", async () => {
     );
   }
   assert.deepEqual(await editorLessonIds(course), []);
+});
+
+/** A quiz with two questions, never published. */
+async function newQuiz(title: string): Promise<Quiz> {
+  const question = (prompt: string, right: string, wrong: string) => ({
+    questionType: "single_choice",
+    prompt,
+    points: 1,
+    options: [
+      { text: right, isCorrect: true },
+      { text: wrong, isCorrect: false },
+    ],
+  });
+  return ok(
+    await admin.post<Quiz>("/v1/quizzes/complete", {
+      title,
+      questions: [
+        question("2 + 2 = ?", "4", "5"),
+        question("3 + 3 = ?", "6", "7"),
+      ],
+    }),
+    201,
+  );
+}
+
+async function readQuiz(quizId: string) {
+  return ok(await admin.get<Quiz>(`/v1/quizzes/${quizId}`));
+}
+
+function deleteQuestion(quizId: string, questionId: string) {
+  return admin.request(
+    "DELETE",
+    `/v1/quizzes/${quizId}/questions/${questionId}`,
+  );
+}
+
+function restoreQuestion(quizId: string, questionId: string) {
+  return admin.post(
+    `/v1/quizzes/${quizId}/questions/${questionId}/restore`,
+    {},
+  );
+}
+
+async function lessonContentType(course: FlowCourse, lessonId: string) {
+  return (await editorSections(course))
+    .flatMap((section) => section.lessons ?? [])
+    .find((lesson) => lesson.id === lessonId)?.contentType;
+}
+
+await test("a deleted quiz comes back attached as it was", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}],
+  });
+  const lessonId = course.lessons[1]!.id;
+  const { client: learner } = await signedUpLearner(flow, "quizrestore");
+  assert.equal((await enrollForFree(learner, course)).status, 200);
+
+  // A quiz lesson, as the older course editor made them.
+  ok(
+    await admin.patch(`${curriculumPath(course)}/lessons/${lessonId}`, {
+      contentType: "quiz",
+    }),
+  );
+  const quiz = await newQuiz("Comes back attached");
+  const published = ok(
+    await admin.post<Quiz>(`/v1/quizzes/${quiz.id}/publish`),
+  );
+  const version = published.versions.find((v) => v.publishedAt)!;
+  const attached = ok(
+    await admin.post<QuizAssignment>(
+      `/v1/courses/${course.id}/lessons/${lessonId}/quiz-assignment`,
+      { quizVersionId: version.id, passPercentage: 80 },
+    ),
+    201,
+  );
+  assert.equal(await lessonContentType(course, lessonId), "quiz");
+
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  assert.equal(await lessonContentType(course, lessonId), "video");
+
+  const {
+    id: _oldId,
+    quizId: _quizId,
+    courseId: _courseId,
+    ...shown
+  } = attached;
+  ok(
+    await admin.post(`/v1/quizzes/${quiz.id}/restore`, {
+      assignments: [shown],
+    }),
+  );
+
+  const restored = await readQuiz(quiz.id);
+  assert.equal(restored.status, "published");
+  assert.equal(await lessonContentType(course, lessonId), "quiz");
+  assert.equal(restored.assignments.length, 1);
+  const { id: newId, ...again } = restored.assignments[0]!;
+  const { id: _attachedId, ...before } = attached;
+  assert.deepEqual(again, before);
+  assert.equal(again.passPercentage, 80);
+
+  const started = await learner.post(
+    `/v1/quiz-assignments/${newId}/attempts`,
+    {},
+  );
+  assert.equal(started.status, 201, JSON.stringify(started.body));
+});
+
+await test("a draft quiz restored is a draft", async () => {
+  const quiz = await newQuiz("Never published");
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  assert.equal((await admin.get(`/v1/quizzes/${quiz.id}`)).status, 404);
+
+  ok(await admin.post(`/v1/quizzes/${quiz.id}/restore`, {}));
+  const restored = await readQuiz(quiz.id);
+  assert.equal(restored.status, "draft");
+  assert.deepEqual(restored.editableVersion, quiz.editableVersion);
+});
+
+await test("a deleted question comes back while its draft is not published", async () => {
+  const quiz = await newQuiz("Question comes back");
+  const question = quiz.editableVersion!.questions[0]!;
+
+  ok(await deleteQuestion(quiz.id, question.id));
+  assert.deepEqual(
+    (await readQuiz(quiz.id)).editableVersion!.questions.map((q) => q.id),
+    [quiz.editableVersion!.questions[1]!.id],
+  );
+
+  ok(await restoreQuestion(quiz.id, question.id));
+  const after = (await readQuiz(quiz.id)).editableVersion!.questions;
+  assert.deepEqual(after, quiz.editableVersion!.questions);
+});
+
+await test("after Publish the deleted question stays deleted", async () => {
+  const quiz = await newQuiz("Published since");
+  const question = quiz.editableVersion!.questions[0]!;
+
+  ok(await deleteQuestion(quiz.id, question.id));
+  ok(await admin.post(`/v1/quizzes/${quiz.id}/publish`));
+
+  failsWith(
+    await restoreQuestion(quiz.id, question.id),
+    409,
+    "PUBLISHED_SINCE",
+  );
+  assert.equal((await readQuiz(quiz.id)).editableVersion!.questions.length, 1);
+});
+
+await test("a question deleted from a published quiz is restored on its draft", async () => {
+  const quiz = await newQuiz("Published question");
+  const published = ok(
+    await admin.post<Quiz>(`/v1/quizzes/${quiz.id}/publish`),
+  );
+  const question = published.editableVersion!.questions[0]!;
+
+  // Deleting by the published id makes a draft without it.
+  ok(await deleteQuestion(quiz.id, question.id));
+  const draft = (await readQuiz(quiz.id)).editableVersion!;
+  assert.equal(draft.publishedAt, null);
+  assert.deepEqual(
+    draft.questions.map((q) => q.prompt),
+    ["3 + 3 = ?"],
+  );
+
+  ok(await restoreQuestion(quiz.id, question.id));
+  const after = (await readQuiz(quiz.id)).editableVersion!;
+  assert.equal(after.id, draft.id);
+  const strip = (q: Quiz["editableVersion"] & object) =>
+    q.questions.map(({ id: _id, options, ...rest }) => ({
+      ...rest,
+      options: options.map(({ id: _optionId, ...option }) => option),
+    }));
+  assert.deepEqual(strip(after), strip(published.editableVersion!));
 });
 
 await flow.close();

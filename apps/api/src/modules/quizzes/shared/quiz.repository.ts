@@ -39,6 +39,18 @@ export async function findQuiz(database: DatabaseExecutor, quizId: string) {
     .executeTakeFirst();
 }
 
+/** As `findQuiz`, a deleted quiz included: what a restore starts from. */
+export async function findQuizWithDeleted(
+  database: DatabaseExecutor,
+  quizId: string,
+) {
+  return await database
+    .selectFrom("quizzes")
+    .select([...QUIZ_COLUMNS, "deleted_at"])
+    .where("id", "=", quizId)
+    .executeTakeFirst();
+}
+
 /** Batch lookup so list endpoints avoid one query per assignment. */
 export async function listQuizzesByIds(
   database: DatabaseExecutor,
@@ -292,14 +304,28 @@ export async function lockQuiz(database: DatabaseExecutor, quizId: string) {
 export async function softDeleteQuiz(
   database: DatabaseExecutor,
   quizId: string,
+  deletedAt: Date,
 ) {
   return await database
     .updateTable("quizzes")
     .set({
       status: "archived",
-      deleted_at: new Date(),
-      updated_at: new Date(),
+      deleted_at: deletedAt,
+      updated_at: deletedAt,
     })
+    .where("id", "=", quizId)
+    .execute();
+}
+
+/** Brings a deleted quiz back, shown to learners or kept as a draft. */
+export async function restoreQuiz(
+  database: DatabaseExecutor,
+  quizId: string,
+  status: "draft" | "published",
+) {
+  await database
+    .updateTable("quizzes")
+    .set({ status, deleted_at: null, updated_at: new Date() })
     .where("id", "=", quizId)
     .execute();
 }
@@ -560,6 +586,54 @@ export async function softDeleteQuestion(
   await database
     .updateTable("quiz_questions")
     .set({ deleted_at: new Date(), updated_at: new Date() })
+    .where("id", "=", questionId)
+    .execute();
+}
+
+/**
+ * The rows of this quiz a restore of `questionId` may mean, deleted ones
+ * included: the question itself, and the draft copies made of it (a copy
+ * records the id it was made from), each with whether its version is
+ * published.
+ */
+export async function listQuestionRowsForRestore(
+  database: DatabaseExecutor,
+  quizId: string,
+  questionId: string,
+) {
+  return await database
+    .selectFrom("quiz_questions")
+    .innerJoin(
+      "quiz_versions",
+      "quiz_versions.id",
+      "quiz_questions.quiz_version_id",
+    )
+    .select([
+      "quiz_questions.id",
+      "quiz_questions.deleted_at",
+      "quiz_versions.published_at",
+    ])
+    .where("quiz_versions.quiz_id", "=", quizId)
+    .where((eb) =>
+      eb.or([
+        eb("quiz_questions.id", "=", questionId),
+        eb(
+          sql<string>`quiz_questions.configuration->>'sourceQuestionId'`,
+          "=",
+          questionId,
+        ),
+      ]),
+    )
+    .execute();
+}
+
+export async function restoreQuestion(
+  database: DatabaseExecutor,
+  questionId: string,
+) {
+  await database
+    .updateTable("quiz_questions")
+    .set({ deleted_at: null, updated_at: new Date() })
     .where("id", "=", questionId)
     .execute();
 }
@@ -829,8 +903,8 @@ export async function removeAssignment(
 export async function removeAssignmentsByQuizId(
   database: DatabaseExecutor,
   quizId: string,
+  now: Date = new Date(),
 ) {
-  const now = new Date();
   return await database
     .updateTable("quiz_assignments")
     .set({ deleted_at: now, updated_at: now })
@@ -838,6 +912,26 @@ export async function removeAssignmentsByQuizId(
     .where("deleted_at", "is", null)
     .returning(["id", "lesson_id", "course_id"])
     .execute();
+}
+
+/**
+ * Undoes `removeAssignmentsByQuizId` for the links removed at `removedAt`:
+ * each comes back, unless its lesson has another link now. Returns the
+ * lesson ids it brought back.
+ */
+export async function reviveRemovedAssignments(
+  database: DatabaseExecutor,
+  quizId: string,
+  removedAt: Date,
+): Promise<string[]> {
+  const rows = await sql<{ lesson_id: string }>`
+    update quiz_assignments a set deleted_at = null, updated_at = now()
+    where a.quiz_id = ${quizId} and a.deleted_at = ${removedAt}
+      and a.lesson_id is not null
+      and not exists (select 1 from quiz_assignments o
+        where o.lesson_id = a.lesson_id and o.deleted_at is null)
+    returning a.lesson_id`.execute(database);
+  return rows.rows.map((row) => row.lesson_id);
 }
 
 /**
@@ -897,22 +991,28 @@ export async function cancelQueuedQuizNotices(
  * description only says what the lesson is about, so it does not count. A
  * learner's finished lesson keeps its stored progress, and the course's
  * counts leave a hidden lesson out of both sides.
+ *
+ * The lessons changed are stamped `revertedAt` (a lesson that was hidden too,
+ * one millisecond later), so a restore of the quiz can tell them from lessons
+ * that were video lessons all along, and which of them it hid.
  */
 export async function takeQuizOutOfLessons(
   database: DatabaseExecutor,
   lessonIds: string[],
+  revertedAt: Date = new Date(),
 ) {
   if (lessonIds.length === 0) return;
   const reverted = await database
     .updateTable("course_lessons")
-    .set({ content_type: "video", updated_at: new Date() })
+    .set({ content_type: "video", updated_at: revertedAt })
     .where("id", "in", lessonIds)
     .where("content_type", "=", "quiz")
     .returning("id")
     .execute();
   if (reverted.length === 0) return;
   await sql`
-    update course_lessons l set is_published = false, updated_at = now(),
+    update course_lessons l set is_published = false,
+      updated_at = ${new Date(revertedAt.getTime() + 1)},
       details_version = l.details_version + 1
     where l.id in (${sql.join(reverted.map((row) => row.id))})
       and l.is_published
@@ -926,6 +1026,28 @@ export async function takeQuizOutOfLessons(
         where n.lesson_id = l.id and n.published_doc is not null)
       and not exists (select 1 from coding_assignments a
         where a.lesson_id = l.id)`.execute(database);
+}
+
+/**
+ * Undoes `takeQuizOutOfLessons`: of these lessons, those it turned into video
+ * lessons at `revertedAt` and that were not changed since become quiz lessons
+ * again, and those it also hid (stamped one millisecond later) are shown to
+ * learners again.
+ */
+export async function restoreRevertedQuizLessons(
+  database: DatabaseExecutor,
+  lessonIds: readonly string[],
+  revertedAt: Date,
+) {
+  if (lessonIds.length === 0) return;
+  const hiddenAt = new Date(revertedAt.getTime() + 1);
+  await sql`
+    update course_lessons set content_type = 'quiz',
+      is_published = is_published or updated_at = ${hiddenAt},
+      updated_at = now(), details_version = details_version + 1
+    where id in (${sql.join([...lessonIds])})
+      and content_type = 'video'
+      and updated_at in (${revertedAt}, ${hiddenAt})`.execute(database);
 }
 
 /** The learner's most recent attempts, newest first, for their history. */

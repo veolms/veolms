@@ -1,3 +1,4 @@
+import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   assignQuizRequestSchema,
@@ -23,6 +24,8 @@ import {
   quizSubmissionQuerySchema,
   quizSubmissionSchema,
   quizSummarySchema,
+  restoreQuizRequestSchema,
+  restoreResultSchema,
   setQuizCoursePricingRequestSchema,
   setQuizStatusRequestSchema,
   studentQuizReportSchema,
@@ -30,6 +33,7 @@ import {
   updateQuizQuestionRequestSchema,
   updateQuizRequestSchema,
   type Permission,
+  type RestoreQuizRequest,
 } from "@veolms/contracts";
 import { createAuthContext } from "../auth/shared/auth.context.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
@@ -46,6 +50,18 @@ import { createAnalyticsService } from "./analytics/analytics.service.ts";
 import { createQuizController } from "./quizzes.controller.ts";
 
 const idParam = (name: string) => z.object({ [name]: z.uuid() });
+
+/**
+ * A quiz restore needs the delete's permission, and Assign's for the
+ * lessons it attaches the quiz to again (each lesson's course is checked by
+ * the service, as Assign checks it).
+ */
+function restoreQuizPermissions(request: FastifyRequest): Permission[] {
+  const body = request.body as RestoreQuizRequest | undefined;
+  return body?.assignments?.length
+    ? ["quiz.delete", "quiz.settings.update"]
+    : ["quiz.delete"];
+}
 
 const quizRoutes: RoutePlugin = async (app, options) => {
   const auth = createAuthContext(options);
@@ -72,7 +88,9 @@ const quizRoutes: RoutePlugin = async (app, options) => {
   });
   // Quiz ids are not course ids, so these check the permission
   // platform-wide; the quiz services still limit authors to their own.
-  const { requires } = createPermissionPreHandlers(options.database);
+  const { requires, signedIn, guard } = createPermissionPreHandlers(
+    options.database,
+  );
   const can = (permission: Permission) => requires(permission, "platform");
   const learner = auth.mfaVerified;
   const errors = {
@@ -171,6 +189,29 @@ const quizRoutes: RoutePlugin = async (app, options) => {
     controller.deleteQuiz,
   );
   app.post(
+    "/quizzes/:id/restore",
+    {
+      schema: {
+        operationId: "restoreQuiz",
+        tags: ["Quizzes"],
+        summary: "Bring back a deleted quiz",
+        description:
+          "Brings the quiz back, published when a version of it was ever published, otherwise a draft, and attaches it again to the lessons sent, as Assign attaches it. A quiz that is not deleted is left as it is.",
+        params: idParam("id"),
+        body: restoreQuizRequestSchema,
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          ...errors,
+        },
+      },
+      preHandler: [
+        ...signedIn,
+        guard.authorizeEach(restoreQuizPermissions, "platform"),
+      ],
+    },
+    controller.restoreQuiz,
+  );
+  app.post(
     "/quizzes/:id/questions",
     {
       schema: {
@@ -219,6 +260,25 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       preHandler: can("quiz.questions.manage"),
     },
     controller.deleteQuestion,
+  );
+  app.post(
+    "/quizzes/:id/questions/:questionId/restore",
+    {
+      schema: {
+        operationId: "restoreQuizQuestion",
+        tags: ["Quizzes"],
+        summary: "Bring back a deleted question",
+        description:
+          "Brings back a question deleted from the quiz's draft, by the id the delete was sent. Refused once that draft is published (PUBLISHED_SINCE) or while the quiz is deleted (PARENT_DELETED). A question that is not deleted is left as it is.",
+        params: z.object({ id: z.uuid(), questionId: z.uuid() }),
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          ...errors,
+        },
+      },
+      preHandler: can("quiz.questions.manage"),
+    },
+    controller.restoreQuestion,
   );
   app.post(
     "/quizzes/:id/publish",

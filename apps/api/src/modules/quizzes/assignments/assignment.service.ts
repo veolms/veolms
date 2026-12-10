@@ -5,6 +5,8 @@ import type {
   UpdateQuizAssignmentRequest,
 } from "@veolms/contracts";
 import { cacheTags, invalidateCache } from "@veolms/api-core";
+import type { Database, DatabaseExecutor } from "@veolms/database";
+import type { Transaction } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
@@ -75,11 +77,17 @@ export function createAssignmentService(options: QuizServiceOptions) {
     return assignment;
   }
 
+  /**
+   * Attaches a published quiz version to a lesson. `executor` is the
+   * caller's transaction when the attachment is part of a larger change
+   * (restoring a deleted quiz); the checks and the insert then run in it.
+   */
   async function assign(
     actor: QuizActor,
     courseId: string,
     lessonId: string,
     payload: AssignQuizRequest,
+    executor: DatabaseExecutor = database,
   ) {
     const course = await requireCourse(courseId);
     await assertCanManageCourse(
@@ -91,7 +99,7 @@ export function createAssignmentService(options: QuizServiceOptions) {
     const lesson = await courseService.findLessonById(courseId, lessonId);
     if (!lesson)
       throw new AppError(404, "LESSON_NOT_FOUND", "Course lesson not found.");
-    const version = await repo.findVersion(database, payload.quizVersionId);
+    const version = await repo.findVersion(executor, payload.quizVersionId);
     if (!version)
       throw new AppError(
         404,
@@ -104,7 +112,7 @@ export function createAssignmentService(options: QuizServiceOptions) {
         "QUIZ_VERSION_NOT_PUBLISHED",
         "Only published Quiz versions can be assigned.",
       );
-    const quiz = await repo.findQuiz(database, version.quiz_id);
+    const quiz = await repo.findQuiz(executor, version.quiz_id);
     if (
       !quiz ||
       (quiz.creator_id !== actor.id &&
@@ -134,13 +142,13 @@ export function createAssignmentService(options: QuizServiceOptions) {
         "INVALID_AVAILABILITY_WINDOW",
         "Quiz availability must end after it starts.",
       );
-    if (await repo.lessonHasAssignment(database, lessonId))
+    if (await repo.lessonHasAssignment(executor, lessonId))
       throw new AppError(
         409,
         "LESSON_ALREADY_ASSIGNED",
         "This lesson already has a Quiz assignment.",
       );
-    const row = await database.transaction().execute(async (trx) => {
+    const attach = async (trx: Transaction<Database>) => {
       const inserted = await repo.insertAssignment(trx, {
         id: crypto.randomUUID(),
         quiz_id: quiz.id,
@@ -184,7 +192,10 @@ export function createAssignmentService(options: QuizServiceOptions) {
       });
 
       return inserted;
-    });
+    };
+    const row = executor.isTransaction
+      ? await attach(executor as Transaction<Database>)
+      : await executor.transaction().execute(attach);
     return presentAssignment(row);
   }
 
