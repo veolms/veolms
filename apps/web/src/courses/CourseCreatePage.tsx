@@ -1866,7 +1866,7 @@ function CourseEditorPage({
               </button>
               <div className="pt-0.5 min-w-0">
                 <h1 className="m-0 text-(--text) text-[clamp(1.2rem,1.8vw,1.55rem)] font-bold tracking-[-0.015em] leading-[1.2]">
-                  Edit Course
+                  Edit course
                 </h1>
                 <p className="m-0 mt-1 text-(--muted) text-[0.84rem] max-w-155 leading-[1.4]">
                   Unable to load course data.

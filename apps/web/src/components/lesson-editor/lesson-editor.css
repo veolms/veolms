@@ -336,9 +336,10 @@
   color: var(--accent-ink, var(--accent));
 }
 
-/* A lab tab's body when the tab changes: fades in and rises 3px. */
+/* A lab tab's body when the tab changes: fades in and rises 3px, quickly
+   enough that the tab feels instant (100 ms; opacity and transform). */
 .lesson-editor-tab-in {
-  animation: lesson-editor-tab-in 180ms ease-out;
+  animation: lesson-editor-tab-in 100ms ease-out;
 }
 
 @keyframes lesson-editor-tab-in {
@@ -405,8 +406,10 @@
   inherits: false;
 }
 
+/* A right panel's content fades as it opens or closes, and when a new
+   part brings its own panel (100 ms, so the part feels instant). */
 .lesson-editor-panel-content {
-  transition: opacity 160ms linear;
+  transition: opacity 100ms linear;
 }
 
 .lesson-editor-panel-content[data-open="false"] {

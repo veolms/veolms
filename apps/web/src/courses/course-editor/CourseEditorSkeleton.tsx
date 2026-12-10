@@ -26,7 +26,7 @@ export function CourseEditorSkeleton() {
   const activeStep: CourseWizardStepId = parseWizardTab(editTab) || "basics";
   const part =
     COURSE_PARTS.find((entry) => entry.id === activeStep) ?? COURSE_PARTS[0];
-  const heading = isEditing ? "Edit Course" : "Create New Course";
+  const heading = isEditing ? "Edit course" : "Create New Course";
   if (!part) return null;
 
   return (

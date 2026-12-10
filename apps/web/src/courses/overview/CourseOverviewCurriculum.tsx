@@ -522,7 +522,7 @@ export function CourseOverviewCurriculum({
           {onEdit ? (
             <button type="button" className={bandLinkClasses} onClick={onEdit}>
               <PencilSimple size={15} weight="bold" aria-hidden="true" />
-              <span>Edit curriculum</span>
+              <span>Edit course</span>
             </button>
           ) : null}
           {courseSections.length > 0 ? (

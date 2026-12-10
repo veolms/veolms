@@ -496,7 +496,7 @@ test("the studio asks before leaving notes that are not saved", async ({
     });
   };
   answer(false);
-  await page.getByRole("link", { name: "Curriculum", exact: true }).click();
+  await page.getByRole("link", { name: "Back to Edit course" }).click();
   await expect
     .poll(() => questions)
     .toEqual(["These notes have changes that are not saved. Leave anyway?"]);
@@ -516,7 +516,7 @@ test("the studio asks before leaving notes that are not saved", async ({
     questions.push(dialog.message());
     void dialog.dismiss();
   });
-  await page.getByRole("link", { name: "Curriculum", exact: true }).click();
+  await page.getByRole("link", { name: "Back to Edit course" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/courses/${course.id}/edit/curriculum`, "u"),
   );
