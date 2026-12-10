@@ -186,26 +186,39 @@ void test("the previous period waits for its grace window before finalizing", ()
   assert.ok(beforeGrace);
   assert.equal(beforeGrace.start, "2026-12-07");
   assert.equal(beforeGrace.end, "2026-12-13");
-  // The new week began at 2026-12-14T00:00:00Z.
+  // The last learner's local day can still be open when the UTC week has
+  // begun: a UTC+14 learner's Sunday ends at 14:00Z.
   assert.equal(
     beforeGrace.graceEndsAt.toISOString(),
-    "2026-12-15T00:00:00.000Z",
+    "2026-12-15T14:00:00.000Z",
   );
 
   const month = previousPeriod("month", "2027-01-05", 0);
   assert.ok(month);
   assert.equal(month.start, "2026-12-01");
   assert.equal(month.end, "2026-12-31");
-  assert.equal(month.graceEndsAt.toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.equal(month.graceEndsAt.toISOString(), "2027-01-01T14:00:00.000Z");
 });
 
 void test("a weekly badge lasts its award week and expires the week after", () => {
   // The week of 7 December is rewarded during the week of 14 December; the
   // badge expires when the week of 21 December begins, never on award.
   assert.equal(
-    weeklyAwardExpiry("2026-12-07").toISOString(),
+    weeklyAwardExpiry(
+      "2026-12-07",
+      new Date("2026-12-14T12:00:00Z"),
+    ).toISOString(),
     "2026-12-21T00:00:00.000Z",
   );
+});
+
+void test("a weekly badge awarded after its natural expiry gets a full week from the award", () => {
+  // A late award (a slow worker, a long grace window) is not born expired.
+  const expiry = weeklyAwardExpiry(
+    "2026-12-07",
+    new Date("2026-12-25T12:00:00Z"),
+  );
+  assert.equal(expiry.toISOString(), "2027-01-01T12:00:00.000Z");
 });
 
 void test("dedupe keys name the event, never the rule version", () => {

@@ -62,13 +62,14 @@ export class GamificationWorker {
 
     this.initialTimer = setTimeout(() => {
       void this.runCycle();
+      // The recurring timer is created only after the first cycle has
+      // started, so a stop() before the initial delay leaves no timer.
+      this.timer = setInterval(() => {
+        void this.runCycle();
+      }, this.intervalMs);
+      this.timer.unref();
     }, 30_000);
     this.initialTimer.unref();
-
-    this.timer = setInterval(() => {
-      void this.runCycle();
-    }, this.intervalMs);
-    this.timer.unref();
   }
 
   async stop(): Promise<void> {
@@ -81,7 +82,9 @@ export class GamificationWorker {
       this.timer = null;
       this.logger?.info("Stopped Gamification Worker");
     }
-    await this.activeCycle;
+    // The cycle's own catch logs failures; a rejected cycle must not make
+    // stop() reject too.
+    await this.activeCycle?.catch(() => {});
   }
 
   async runCycle(): Promise<void> {

@@ -359,4 +359,103 @@ await test("paging one entry at a time keeps every learner on a points tie", asy
   assert.equal(seen.length, 3);
 });
 
+await test("a rule version cannot start before the active version or in the future", async () => {
+  // Later than the previous tests' clock, so activating a new version is
+  // still valid.
+  clock.set(localInstant("2026-12-10", "09:30"));
+  const admin = await signedInAdmin(flow);
+  await activateEnabledRules(admin);
+
+  // Starting a new version before the active one's start would invert the
+  // stored effective window.
+  const inverted = await admin.post("/v1/gamification/admin/rules", {
+    rules: pointsRules(),
+    activate: true,
+    effectiveFrom: "2026-01-01T00:00:00Z",
+  });
+  assert.equal(inverted.status, 409, JSON.stringify(inverted.body));
+  assert.equal(inverted.body.error?.code, "RULE_VERSION_INVERTED");
+
+  // An activation that starts in the future would leave the current period
+  // without an active version.
+  const future = await admin.post("/v1/gamification/admin/rules", {
+    rules: pointsRules(),
+    activate: true,
+    effectiveFrom: "2027-01-01T00:00:00Z",
+  });
+  assert.equal(future.status, 400, JSON.stringify(future.body));
+  assert.equal(future.body.error?.code, "RULE_EFFECTIVE_FROM_IN_FUTURE");
+
+  // A draft may still be future dated; only its later activation is refused.
+  const draft = await admin.post<{ id: string; status: string }>(
+    "/v1/gamification/admin/rules",
+    {
+      rules: pointsRules(),
+      activate: false,
+      effectiveFrom: "2027-01-01T00:00:00Z",
+    },
+  );
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  assert.equal(draft.body.data?.status, "draft");
+
+  const versionId = draft.body.data?.id;
+  const activateFuture = await admin.post(
+    `/v1/gamification/admin/rules/${versionId}/activate`,
+    {
+      effectiveFrom: "2027-01-01T00:00:00Z",
+    },
+  );
+  assert.equal(activateFuture.status, 400, JSON.stringify(activateFuture.body));
+  assert.equal(
+    activateFuture.body.error?.code,
+    "RULE_EFFECTIVE_FROM_IN_FUTURE",
+  );
+});
+
+await test("a once-mode achievement is granted once per user", async () => {
+  clock.set(localInstant("2026-12-01", "15:30"));
+  const learner = await signedUpLearner(flow, "oncemode");
+  const admin = await signedInAdmin(flow);
+
+  // The seeded "all_time" definition ships inactive; activate it.
+  const updated = await admin.patch(
+    "/v1/gamification/admin/achievements/all_time",
+    { isActive: true },
+  );
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+
+  const first = await admin.post<{
+    awarded: boolean;
+  }>("/v1/gamification/admin/achievements/grant", {
+    userId: learner.userId,
+    achievementKey: "all_time",
+    idempotencyKey: "flow-once-0001",
+  });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.data!.awarded, true);
+
+  // A once-mode achievement has one award per user regardless of the
+  // idempotency key.
+  const second = await admin.post<{
+    awarded: boolean;
+  }>("/v1/gamification/admin/achievements/grant", {
+    userId: learner.userId,
+    achievementKey: "all_time",
+    idempotencyKey: "flow-once-0002",
+  });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(second.body.data!.awarded, false);
+
+  const badges = await learner.client.get<{
+    history: { achievementKey: string }[];
+  }>("/v1/gamification/achievements");
+  assert.equal(badges.status, 200, JSON.stringify(badges.body));
+  assert.equal(
+    badges.body.data!.history.filter(
+      (award) => award.achievementKey === "all_time",
+    ).length,
+    1,
+  );
+});
+
 await flow.close();

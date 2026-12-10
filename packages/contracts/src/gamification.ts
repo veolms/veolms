@@ -43,7 +43,33 @@ export type GamificationLeaderboardPeriod = z.infer<
 /** A local calendar date, as the learning ledger stores it. */
 const localDateSchema = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Dates are written YYYY-MM-DD");
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Dates are written YYYY-MM-DD")
+  .refine((value) => {
+    // The regex accepts 2026-02-30; make sure PostgreSQL would not have to
+    // normalise it to another day. A leap day must still be accepted.
+    const date = new Date(`${value}T00:00:00Z`);
+    return (
+      !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+    );
+  }, "That calendar date does not exist");
+
+/** An IANA zone id, validated the same way the learning settings are. */
+const timeZoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine(
+    (zone) => {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: zone });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "timeZone must be a valid IANA time zone identifier" },
+  );
 
 const pointsValueSchema = z.number().int().min(0).max(1_000_000);
 
@@ -388,7 +414,7 @@ export const gamificationAdminAdjustmentRequestSchema = z.strictObject({
   reason: z.string().trim().min(3).max(500),
   /** Defaults to the learner's local today. */
   activityDate: localDateSchema.optional(),
-  timeZone: z.string().trim().min(1).max(64).optional(),
+  timeZone: timeZoneSchema.optional(),
   /** Admin-supplied, so a retried request cannot award twice. */
   idempotencyKey: z.string().trim().min(8).max(200),
 });
@@ -407,15 +433,29 @@ export type GamificationAdminUpdateAchievementRequest = z.infer<
   typeof gamificationAdminUpdateAchievementRequestSchema
 >;
 
-export const gamificationAdminGrantAchievementRequestSchema = z.strictObject({
-  userId: z.uuid(),
-  achievementKey: z.string().trim().min(1).max(80),
-  periodStart: localDateSchema.optional(),
-  periodEnd: localDateSchema.optional(),
-  expiresAt: z.iso.datetime().optional(),
-  evidence: z.record(z.string(), z.unknown()).optional(),
-  idempotencyKey: z.string().trim().min(8).max(200),
-});
+export const gamificationAdminGrantAchievementRequestSchema = z
+  .strictObject({
+    userId: z.uuid(),
+    achievementKey: z.string().trim().min(1).max(80),
+    periodStart: localDateSchema.optional(),
+    periodEnd: localDateSchema.optional(),
+    expiresAt: z.iso.datetime().optional(),
+    evidence: z.record(z.string(), z.unknown()).optional(),
+    idempotencyKey: z.string().trim().min(8).max(200),
+  })
+  .superRefine((value, context) => {
+    if (
+      value.periodStart !== undefined &&
+      value.periodEnd !== undefined &&
+      value.periodStart > value.periodEnd
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["periodEnd"],
+        message: "periodEnd must not be earlier than periodStart",
+      });
+    }
+  });
 export type GamificationAdminGrantAchievementRequest = z.infer<
   typeof gamificationAdminGrantAchievementRequestSchema
 >;

@@ -3,11 +3,15 @@ import {
   gamificationPointsRulesSchema,
   type GamificationPointsRules,
 } from "@veolms/contracts";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
 import * as repository from "./points.repository.ts";
-import type { RuleVersionRow } from "./points.repository.ts";
+import type {
+  ActivateRuleVersionResult,
+  CreateRuleVersionResult,
+  RuleVersionRow,
+} from "./points.repository.ts";
 
 /**
  * Reads and manages versioned points rules. Business rules never live in
@@ -61,31 +65,83 @@ export function createPointsRulesService({
     return version ? present(version) : null;
   }
 
-  async function createVersion(options: {
-    rules: GamificationPointsRules;
-    effectiveFrom: Date;
-    activate: boolean;
-    createdBy: string | null;
-  }) {
-    const version = await database
-      .transaction()
-      .execute((transaction) =>
-        repository.createRuleVersion(transaction, options),
-      );
-    return present(version);
+  function resultError(
+    result: CreateRuleVersionResult | ActivateRuleVersionResult,
+  ): AppError {
+    switch (result.kind) {
+      case "effective_range_inverted":
+        return new AppError(
+          409,
+          "RULE_VERSION_INVERTED",
+          "The version's effectiveFrom is before the active version's start.",
+        );
+      case "effective_from_in_future":
+        return new AppError(
+          400,
+          "RULE_EFFECTIVE_FROM_IN_FUTURE",
+          "The version's effectiveFrom is in the future.",
+        );
+      case "not_found":
+        return new AppError(
+          404,
+          "RULE_VERSION_NOT_FOUND",
+          "That rule version does not exist.",
+        );
+      case "already_retired":
+        return new AppError(
+          409,
+          "RULE_VERSION_ALREADY_RETIRED",
+          "That rule version is retired.",
+        );
+      default: {
+        // "created" and "activated" carry a version; callers only call this
+        // for the failure kinds.
+        throw new Error("Unexpected rule version result");
+      }
+    }
   }
 
-  async function activateVersion(options: {
-    id: string;
-    effectiveFrom: Date;
-    actorId: string | null;
-  }) {
-    const version = await database
-      .transaction()
-      .execute((transaction) =>
-        repository.activateRuleVersion(transaction, options),
-      );
-    return present(version);
+  /**
+   * `executor` joins an already-open transaction (for example the one that
+   * also writes the audit row); without it a transaction is opened here.
+   */
+  async function createVersion(
+    options: {
+      rules: GamificationPointsRules;
+      effectiveFrom: Date;
+      activate: boolean;
+      createdBy: string | null;
+    },
+    executor?: Transaction<Database>,
+  ) {
+    const result = executor
+      ? await repository.createRuleVersion(executor, options)
+      : await database
+          .transaction()
+          .execute((transaction) =>
+            repository.createRuleVersion(transaction, options),
+          );
+    if (result.kind !== "created") throw resultError(result);
+    return present(result.version);
+  }
+
+  async function activateVersion(
+    options: {
+      id: string;
+      effectiveFrom: Date;
+      actorId: string | null;
+    },
+    executor?: Transaction<Database>,
+  ) {
+    const result = executor
+      ? await repository.activateRuleVersion(executor, options)
+      : await database
+          .transaction()
+          .execute((transaction) =>
+            repository.activateRuleVersion(transaction, options),
+          );
+    if (result.kind !== "activated") throw resultError(result);
+    return present(result.version);
   }
 
   return {

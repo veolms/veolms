@@ -136,28 +136,31 @@ export function createAchievementService({
     ipAddress?: string | null;
     userAgent?: string | null;
   }) {
-    const definition = await repository.updateAchievementDefinition(
-      database,
-      options.key,
-      options.patch,
-    );
-    if (!definition) {
-      throw new AppError(
-        404,
-        "ACHIEVEMENT_NOT_FOUND",
-        "That achievement does not exist.",
+    // The definition update and its audit row share one transaction.
+    return await database.transaction().execute(async (transaction) => {
+      const definition = await repository.updateAchievementDefinition(
+        transaction,
+        options.key,
+        options.patch,
       );
-    }
-    await recordGamificationAudit(database, {
-      actorUserId: options.actorId,
-      action: "gamification.achievement.update",
-      targetType: "achievement",
-      targetId: options.key,
-      details: options.patch as Json,
-      ipAddress: options.ipAddress,
-      userAgent: options.userAgent,
+      if (!definition) {
+        throw new AppError(
+          404,
+          "ACHIEVEMENT_NOT_FOUND",
+          "That achievement does not exist.",
+        );
+      }
+      await recordGamificationAudit(transaction, {
+        actorUserId: options.actorId,
+        action: "gamification.achievement.update",
+        targetType: "achievement",
+        targetId: options.key,
+        details: options.patch as Json,
+        ipAddress: options.ipAddress,
+        userAgent: options.userAgent,
+      });
+      return definition;
     });
-    return definition;
   }
 
   async function grant(options: {
@@ -172,63 +175,71 @@ export function createAchievementService({
     ipAddress?: string | null;
     userAgent?: string | null;
   }) {
-    const definition = await repository.findAchievementDefinitionByKey(
-      database,
-      options.achievementKey,
-    );
-    if (!definition) {
-      throw new AppError(
-        404,
-        "ACHIEVEMENT_NOT_FOUND",
-        "That achievement does not exist.",
+    // Definition checks, the award and its audit row share one transaction.
+    return await database.transaction().execute(async (transaction) => {
+      const definition = await repository.findAchievementDefinitionByKey(
+        transaction,
+        options.achievementKey,
       );
-    }
-    if (!definition.isActive) {
-      throw new AppError(
-        409,
-        "ACHIEVEMENT_INACTIVE",
-        "That achievement is not active yet.",
-      );
-    }
-    if (!definition.isPermanent && !options.expiresAt) {
-      throw new AppError(
-        400,
-        "ACHIEVEMENT_EXPIRY_REQUIRED",
-        "A temporary achievement needs an expiry.",
-      );
-    }
+      if (!definition) {
+        throw new AppError(
+          404,
+          "ACHIEVEMENT_NOT_FOUND",
+          "That achievement does not exist.",
+        );
+      }
+      if (!definition.isActive) {
+        throw new AppError(
+          409,
+          "ACHIEVEMENT_INACTIVE",
+          "That achievement is not active yet.",
+        );
+      }
+      if (!definition.isPermanent && !options.expiresAt) {
+        throw new AppError(
+          400,
+          "ACHIEVEMENT_EXPIRY_REQUIRED",
+          "A temporary achievement needs an expiry.",
+        );
+      }
 
-    const awardKey = `manual:${definition.key}:${options.userId}:${options.idempotencyKey}`;
-    const awarded = await repository.insertAchievementAward(database, {
-      userId: options.userId,
-      achievementId: definition.id,
-      awardKey,
-      periodStart: options.periodStart ?? null,
-      periodEnd: options.periodEnd ?? null,
-      expiresAt: options.expiresAt ? new Date(options.expiresAt) : null,
-      evidence: options.evidence ?? {},
-      metadata: { grantedByAdmin: true },
-      awardedBy: options.actorId,
-    });
-
-    await recordGamificationAudit(database, {
-      actorUserId: options.actorId,
-      action: "gamification.achievement.grant",
-      targetType: "user",
-      targetId: options.userId,
-      details: {
-        achievementKey: definition.key,
+      // A "once" achievement has one award per user regardless of the
+      // idempotency key; the unique award key is the guarantee.
+      const awardKey =
+        definition.awardMode === "once"
+          ? `${definition.key}:${options.userId}`
+          : `manual:${definition.key}:${options.userId}:${options.idempotencyKey}`;
+      const awarded = await repository.insertAchievementAward(transaction, {
+        userId: options.userId,
+        achievementId: definition.id,
+        awardKey,
         periodStart: options.periodStart ?? null,
         periodEnd: options.periodEnd ?? null,
-        expiresAt: options.expiresAt ?? null,
-        idempotencyKey: options.idempotencyKey,
-        awarded: awarded !== null,
-      },
-      ipAddress: options.ipAddress,
-      userAgent: options.userAgent,
-    });
+        expiresAt: options.expiresAt ? new Date(options.expiresAt) : null,
+        evidence: options.evidence ?? {},
+        metadata: { grantedByAdmin: true },
+        awardedBy: options.actorId,
+      });
 
-    return { awarded: awarded !== null };
+      await recordGamificationAudit(transaction, {
+        actorUserId: options.actorId,
+        action: "gamification.achievement.grant",
+        targetType: "user",
+        targetId: options.userId,
+        details: {
+          achievementKey: definition.key,
+          periodStart: options.periodStart ?? null,
+          periodEnd: options.periodEnd ?? null,
+          expiresAt: options.expiresAt ?? null,
+          idempotencyKey: options.idempotencyKey,
+          awarded: awarded !== null,
+        },
+        ipAddress: options.ipAddress,
+        userAgent: options.userAgent,
+      });
+
+      return { awarded: awarded !== null };
+    });
   }
 
   /**
@@ -266,7 +277,7 @@ export function createAchievementService({
           active.rules.leaderboard.finalizeGraceHours,
         );
         if (!period) break;
-        cursorDate = addDays(period.start, -1);
+        cursorDate = period.start;
 
         if (clock.now() < period.graceEndsAt) continue;
 
@@ -307,7 +318,9 @@ export function createAchievementService({
                 periodStart: period.start,
                 periodEnd: period.end,
                 expiresAt:
-                  periodKind === "week" ? weeklyAwardExpiry(period.key) : null,
+                  periodKind === "week"
+                    ? weeklyAwardExpiry(period.key, clock.now())
+                    : null,
                 evidence: {
                   periodKind,
                   periodKey: period.key,

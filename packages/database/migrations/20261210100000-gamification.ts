@@ -103,7 +103,9 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     create table if not exists points_daily_totals (
       user_id uuid not null references users (id) on delete cascade,
       activity_date date not null,
-      points integer not null default 0,
+      -- Cumulative, unlike one ledger row: a wider type avoids an overflow
+      -- when the daily cap is disabled on a long-lived account.
+      points bigint not null default 0,
       updated_at timestamptz not null default current_timestamp,
       primary key (user_id, activity_date)
     )
@@ -114,7 +116,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       period_kind text not null check (period_kind in ('week', 'month', 'all_time')),
       period_key text not null,
       user_id uuid not null references users (id) on delete cascade,
-      points integer not null default 0,
+      -- All-time totals are unbounded, so this is wider than a ledger row.
+      points bigint not null default 0,
       updated_at timestamptz not null default current_timestamp,
       primary key (period_kind, period_key, user_id)
     )

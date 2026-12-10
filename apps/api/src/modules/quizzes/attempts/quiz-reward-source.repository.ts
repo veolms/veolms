@@ -85,6 +85,8 @@ export interface QuizFirstAttemptAnswerRow {
   questionId: string;
   gradeSource: "key" | "rule";
   updatedAt: string;
+  /** When the attempt was submitted; the accuracy date uses this. */
+  submittedAt: string;
 }
 
 /**
@@ -107,6 +109,7 @@ export async function listFirstAttemptCorrectAnswers(
     question_id: string;
     grade_source: "key" | "rule";
     updated_at: string;
+    submitted_at: string;
   }>`
     select
       aa.id as answer_id,
@@ -117,7 +120,9 @@ export async function listFirstAttemptCorrectAnswers(
       aa.question_id,
       aa.grade_source,
       to_char(a.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-        as updated_at
+        as updated_at,
+      to_char(a.submitted_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+        as submitted_at
     from quiz_attempts a
     join quiz_assignments qa on qa.id = a.assignment_id
     join quiz_attempt_answers aa on aa.attempt_id = a.id
@@ -146,5 +151,6 @@ export async function listFirstAttemptCorrectAnswers(
     questionId: row.question_id,
     gradeSource: row.grade_source,
     updatedAt: row.updated_at,
+    submittedAt: row.submitted_at,
   }));
 }

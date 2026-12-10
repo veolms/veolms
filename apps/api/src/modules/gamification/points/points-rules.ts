@@ -8,6 +8,13 @@ export const GAMIFICATION_STREAK_MILESTONES = [7, 30, 100, 365] as const;
 export type GamificationStreakMilestone =
   (typeof GAMIFICATION_STREAK_MILESTONES)[number];
 
+/**
+ * The latest UTC offset any learner's local day can have. A period closes on
+ * the same calendar boundary in every zone, so the last learner's day only
+ * ends this many hours after the UTC boundary.
+ */
+export const MAX_UTC_OFFSET_HOURS = 14;
+
 export interface ExtraStudyBlock {
   blockIndex: number;
   /** Points this block is worth under the rules given. */
@@ -128,11 +135,21 @@ export function previousPeriod(
   today: string,
   graceHours: number,
 ): { key: string; start: string; end: string; graceEndsAt: Date } | null {
+  // The period closes on its calendar boundary in the learner's own zone.
+  // The latest such close is UTC+14, so grace starts from there, not from
+  // the UTC boundary: a learner in Kiritimati may still be finishing Sunday
+  // when UTC Monday has already begun.
+  const latestClose = (boundary: string) => {
+    const close = new Date(`${boundary}T00:00:00Z`);
+    close.setUTCHours(close.getUTCHours() + MAX_UTC_OFFSET_HOURS);
+    return close;
+  };
+
   if (period === "week") {
     const currentStart = weekStart(today);
     const start = addDays(currentStart, -7);
     const end = addDays(currentStart, -1);
-    const graceEndsAt = new Date(`${currentStart}T00:00:00Z`);
+    const graceEndsAt = latestClose(currentStart);
     graceEndsAt.setUTCHours(graceEndsAt.getUTCHours() + graceHours);
     return { key: start, start, end, graceEndsAt };
   }
@@ -141,7 +158,7 @@ export function previousPeriod(
   const previousMonthDate = addDays(currentStart, -1);
   const start = monthStart(previousMonthDate);
   const end = monthEnd(previousMonthDate);
-  const graceEndsAt = new Date(`${currentStart}T00:00:00Z`);
+  const graceEndsAt = latestClose(currentStart);
   graceEndsAt.setUTCHours(graceEndsAt.getUTCHours() + graceHours);
   return { key: start, start, end, graceEndsAt };
 }
@@ -153,9 +170,15 @@ export function previousPeriod(
  * it during the following week (after the grace window). The badge stays
  * visible for that whole award week and expires when the week after it
  * begins, so an award made on Monday is never already expired.
+ *
+ * A late award — a long grace window, a slow worker, a replays after an
+ * outage — can be made after the natural expiry. It then gets a full week
+ * from the moment it is actually awarded instead of being born expired.
  */
-export function weeklyAwardExpiry(weekKey: string): Date {
-  return new Date(`${addDays(weekKey, 14)}T00:00:00Z`);
+export function weeklyAwardExpiry(weekKey: string, awardedAt: Date): Date {
+  const natural = new Date(`${addDays(weekKey, 14)}T00:00:00Z`);
+  if (awardedAt < natural) return natural;
+  return new Date(awardedAt.getTime() + 7 * 24 * 60 * 60 * 1000);
 }
 
 /** Leave a qualifying award within the remaining daily/category headroom. */

@@ -29,6 +29,7 @@ import {
   DAILY_LEARNING_DEDUPE,
   extraStudyBlocks,
   GAMIFICATION_STREAK_MILESTONES,
+  MAX_UTC_OFFSET_HOURS,
   milestoneReward,
   monthEnd,
   periodWindow,
@@ -248,6 +249,9 @@ export function createPointsService({
     const awarded = await database
       .transaction()
       .execute(async (transaction) => {
+        // The rebuild takes the same lock, so a rebuild and an award cannot
+        // deadlock or interleave their totals updates.
+        await repository.lockPointsWrites(transaction);
         await repository.lockDailyTotal(
           transaction,
           day.userId,
@@ -273,6 +277,7 @@ export function createPointsService({
     if (!version || !version.rules.quizParticipation.enabled) return 0;
 
     return await database.transaction().execute(async (transaction) => {
+      await repository.lockPointsWrites(transaction);
       await repository.lockDailyTotal(transaction, row.userId, activityDate);
       const result = await insertAward(transaction, version.rules, {
         userId: row.userId,
@@ -302,11 +307,12 @@ export function createPointsService({
     row: QuizFirstAttemptAnswerRow,
   ): Promise<number> {
     const timeZone = await learning.findTimeZone(row.userId);
-    const activityDate = localDateInZone(new Date(row.updatedAt), timeZone);
+    const activityDate = localDateInZone(new Date(row.submittedAt), timeZone);
     const version = await rules.getForDate(activityDate);
     if (!version || !version.rules.quizAccuracy.enabled) return 0;
 
     return await database.transaction().execute(async (transaction) => {
+      await repository.lockPointsWrites(transaction);
       await repository.lockDailyTotal(transaction, row.userId, activityDate);
       const result = await insertAward(transaction, version.rules, {
         userId: row.userId,
@@ -363,6 +369,7 @@ export function createPointsService({
     if (specs.length === 0) return 0;
 
     return await database.transaction().execute(async (transaction) => {
+      await repository.lockPointsWrites(transaction);
       await repository.lockDailyTotal(transaction, row.userId, activityDate);
       let total = 0;
       for (const spec of specs) {
@@ -404,6 +411,12 @@ export function createPointsService({
     },
   ) {
     const cursor = decodeCursor<repository.HistoryCursor>(options.cursor);
+    if (
+      cursor !== undefined &&
+      (typeof cursor.createdAt !== "string" || typeof cursor.id !== "string")
+    ) {
+      throw new AppError(400, "INVALID_CURSOR", "The cursor is not valid.");
+    }
     const rows = await repository.listPointsHistory(database, {
       userId,
       category: options.category,
@@ -415,10 +428,25 @@ export function createPointsService({
     const page = rows.slice(0, options.limit);
     const last = page.at(-1);
     return {
-      entries: page,
+      // `cursorCreatedAt` is internal: only the full-precision instant
+      // goes into the next cursor.
+      entries: page.map((row) => ({
+        id: row.id,
+        points: row.points,
+        category: row.category,
+        entryKind: row.entryKind,
+        reason: row.reason,
+        sourceType: row.sourceType,
+        sourceId: row.sourceId,
+        activityDate: row.activityDate,
+        ruleVersion: row.ruleVersion,
+        createdAt: row.createdAt,
+      })),
       nextCursor:
         rows.length > options.limit && last
-          ? encodeCursor({ createdAt: last.createdAt, id: last.id })
+          ? // The full microsecond instant, not the display value, so rows
+            // sharing a millisecond are not skipped.
+            encodeCursor({ createdAt: last.cursorCreatedAt, id: last.id })
           : null,
     };
   }
@@ -472,6 +500,7 @@ export function createPointsService({
     const dedupeKey = `points:admin_adjustment:${options.userId}:${options.idempotencyKey}`;
 
     return await database.transaction().execute(async (transaction) => {
+      await repository.lockPointsWrites(transaction);
       const inserted = await repository.insertLedgerEntry(transaction, {
         userId: options.userId,
         points: options.points,
@@ -584,11 +613,21 @@ export function createPointsService({
       };
     }
 
+    // A learner's local day can be ahead of UTC (at most UTC+14), so the
+    // timestamped scans start 14 hours before the window's first instant;
+    // dedupe keys make the overlap free.
+    const timestampSince = new Date(
+      `${sinceDate.toISOString().slice(0, 10)}T00:00:00Z`,
+    );
+    timestampSince.setTime(
+      timestampSince.getTime() - MAX_UTC_OFFSET_HOURS * 60 * 60 * 1000,
+    );
+
     let quizAttempts = 0;
     let attemptCursor: QuizAttemptCursor | undefined;
     for (;;) {
       const rows = await quizzes.listSubmittedAttempts({
-        since: sinceDate,
+        since: timestampSince,
         cursor: attemptCursor,
         limit: pageSize,
       });
@@ -605,7 +644,7 @@ export function createPointsService({
     let answerCursor: QuizAnswerCursor | undefined;
     for (;;) {
       const rows = await quizzes.listFirstAttemptCorrectAnswers({
-        since: sinceDate,
+        since: timestampSince,
         cursor: answerCursor,
         limit: pageSize,
       });
@@ -622,7 +661,7 @@ export function createPointsService({
     let streakCursor: StreakCursor | undefined;
     for (;;) {
       const rows = await learning.listStreaksUpdatedSince({
-        since: sinceDate,
+        since: timestampSince,
         cursor: streakCursor,
         limit: pageSize,
       });

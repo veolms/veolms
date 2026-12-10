@@ -141,26 +141,32 @@ export function createGamificationService({
     const effectiveFrom = request.effectiveFrom
       ? new Date(request.effectiveFrom)
       : clock.now();
-    const version = await rules.createVersion({
-      rules: request.rules,
-      effectiveFrom,
-      activate: request.activate,
-      createdBy: actor.id,
+    // The version write and its audit row share one transaction.
+    return await database.transaction().execute(async (transaction) => {
+      const version = await rules.createVersion(
+        {
+          rules: request.rules,
+          effectiveFrom,
+          activate: request.activate,
+          createdBy: actor.id,
+        },
+        transaction,
+      );
+      await recordGamificationAudit(transaction, {
+        actorUserId: actor.id,
+        action: "gamification.rules.create",
+        targetType: "points_rule_version",
+        targetId: version.id,
+        details: {
+          version: version.version,
+          activate: request.activate,
+          effectiveFrom: version.effectiveFrom,
+        },
+        ipAddress: actor.ipAddress,
+        userAgent: actor.userAgent,
+      });
+      return version;
     });
-    await recordGamificationAudit(database, {
-      actorUserId: actor.id,
-      action: "gamification.rules.create",
-      targetType: "points_rule_version",
-      targetId: version.id,
-      details: {
-        version: version.version,
-        activate: request.activate,
-        effectiveFrom: version.effectiveFrom,
-      },
-      ipAddress: actor.ipAddress,
-      userAgent: actor.userAgent,
-    });
-    return version;
   }
 
   async function activateRuleVersion(
@@ -171,21 +177,27 @@ export function createGamificationService({
     const effectiveFrom = options.effectiveFrom
       ? new Date(options.effectiveFrom)
       : clock.now();
-    const version = await rules.activateVersion({
-      id,
-      effectiveFrom,
-      actorId: actor.id,
+    // The version write and its audit row share one transaction.
+    return await database.transaction().execute(async (transaction) => {
+      const version = await rules.activateVersion(
+        {
+          id,
+          effectiveFrom,
+          actorId: actor.id,
+        },
+        transaction,
+      );
+      await recordGamificationAudit(transaction, {
+        actorUserId: actor.id,
+        action: "gamification.rules.activate",
+        targetType: "points_rule_version",
+        targetId: version.id,
+        details: { version: version.version },
+        ipAddress: actor.ipAddress,
+        userAgent: actor.userAgent,
+      });
+      return version;
     });
-    await recordGamificationAudit(database, {
-      actorUserId: actor.id,
-      action: "gamification.rules.activate",
-      targetType: "points_rule_version",
-      targetId: version.id,
-      details: { version: version.version },
-      ipAddress: actor.ipAddress,
-      userAgent: actor.userAgent,
-    });
-    return version;
   }
 
   async function listAchievementDefinitions() {

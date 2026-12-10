@@ -74,9 +74,18 @@ export function createLeaderboardService({
     const profileById = new Map(
       profiles.map((profile) => [profile.id, profile]),
     );
-    const badges = await achievements.badgesForUsers(
-      rows.map((row) => row.userId),
-    );
+    // A learner's achievements are their own choice: only users who opted
+    // in with `show_achievements` get badges in leaderboard entries.
+    const showBadges = new Set<string>();
+    for (const row of rows) {
+      if (showBadges.has(row.userId)) continue;
+      const settings = await repository.findUserGamificationSettings(
+        database,
+        row.userId,
+      );
+      if (settings.showAchievements) showBadges.add(row.userId);
+    }
+    const badges = await achievements.badgesForUsers([...showBadges]);
 
     return {
       entries: rows
@@ -90,7 +99,9 @@ export function createLeaderboardService({
             displayName: profile.display_name,
             avatarDataUrl: profile.avatar_data_url,
             points: row.points,
-            achievements: badges.get(row.userId) ?? [],
+            achievements: showBadges.has(row.userId)
+              ? (badges.get(row.userId) ?? [])
+              : [],
           };
         }),
     };
@@ -111,6 +122,12 @@ export function createLeaderboardService({
     const cursor = decodeCursor<{ points: number; userId: string }>(
       options.cursor,
     );
+    if (
+      cursor !== undefined &&
+      (typeof cursor.points !== "number" || typeof cursor.userId !== "string")
+    ) {
+      throw new AppError(400, "INVALID_CURSOR", "The cursor is not valid.");
+    }
     const rows = await repository.listLeaderboardPage(database, kind, label, {
       cursor,
       limit: options.limit + 1,

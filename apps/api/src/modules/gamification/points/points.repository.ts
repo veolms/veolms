@@ -95,19 +95,100 @@ export async function findActiveRuleVersionForDate(
   return row ? presentRuleVersion(row) : null;
 }
 
+export type CreateRuleVersionResult =
+  | { kind: "created"; version: RuleVersionRow }
+  | { kind: "effective_range_inverted" }
+  | { kind: "effective_from_in_future" };
+
+export type ActivateRuleVersionResult =
+  | { kind: "activated"; version: RuleVersionRow }
+  | { kind: "not_found" }
+  | { kind: "already_retired" }
+  | { kind: "effective_range_inverted" }
+  | { kind: "effective_from_in_future" };
+
+/**
+ * The database's current instant, for the date-ordering decisions above.
+ */
+async function currentTimestamp(database: DatabaseExecutor): Promise<Date> {
+  const result = await sql<{ now: Date }>`
+    select current_timestamp as now
+  `.execute(database);
+  return result.rows[0] ? new Date(result.rows[0].now) : new Date();
+}
+
+/**
+ * Rule writes are serialized: two admins creating a rule version at the same
+ * time must get distinct versions, and an activation must not interleave with
+ * another one and leave two rows active.
+ */
+async function lockRuleVersions(database: DatabaseExecutor): Promise<void> {
+  await sql`
+    select pg_advisory_xact_lock(hashtext('veolms:points-rule-version'))
+  `.execute(database);
+}
+
+/** The start of the currently active rule version, if any. */
+async function activeRuleVersionStart(
+  database: DatabaseExecutor,
+): Promise<Date | null> {
+  const result = await sql<{ effective_from: string }>`
+    select
+      to_char(effective_from at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+        as effective_from
+    from points_rule_versions
+    where status = 'active'
+  `.execute(database);
+  const value = result.rows[0]?.effective_from;
+  return value ? new Date(value) : null;
+}
+
+export async function findRuleVersionById(
+  database: DatabaseExecutor,
+  id: string,
+): Promise<RuleVersionRow | null> {
+  const result = await sql<RawRuleVersionRow>`
+    ${RULE_VERSION_SELECT}
+    where v.id = ${id}::uuid
+  `.execute(database);
+  const row = result.rows[0];
+  return row ? presentRuleVersion(row) : null;
+}
+
 export async function createRuleVersion(
-  transaction: Transaction<Database>,
+  database: DatabaseExecutor,
   options: {
     rules: GamificationPointsRules;
     effectiveFrom: Date;
     activate: boolean;
     createdBy: string | null;
   },
-): Promise<RuleVersionRow> {
+): Promise<CreateRuleVersionResult> {
+  await lockRuleVersions(database);
+
+  if (options.activate) {
+    const activeStart = await activeRuleVersionStart(database);
+    // Retiring the current version at an earlier instant would invert the
+    // stored effective window and rewrite what history was earned under.
+    if (activeStart && options.effectiveFrom < activeStart) {
+      return { kind: "effective_range_inverted" };
+    }
+  }
+
+  // An activation that starts in the future would leave the current period
+  // without an active version, so reject it. Draft versions may be future
+  // dated; they become active through their own activation.
+  if (
+    options.activate &&
+    options.effectiveFrom > (await currentTimestamp(database))
+  ) {
+    return { kind: "effective_from_in_future" };
+  }
+
   const nextResult = await sql<{ version: number }>`
     select coalesce(max(version), 0) + 1 as version
     from points_rule_versions
-  `.execute(transaction);
+  `.execute(database);
   const nextVersion = Number(nextResult.rows[0]?.version ?? 1);
 
   if (options.activate) {
@@ -117,7 +198,7 @@ export async function createRuleVersion(
           effective_to = ${options.effectiveFrom}::timestamptz,
           updated_at = current_timestamp
       where status = 'active'
-    `.execute(transaction);
+    `.execute(database);
   }
 
   const result = await sql<RawRuleVersionRow>`
@@ -140,24 +221,43 @@ export async function createRuleVersion(
       null::text as effective_to,
       to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
         as created_at
-  `.execute(transaction);
+  `.execute(database);
 
-  return presentRuleVersion(result.rows[0]!);
+  return { kind: "created", version: presentRuleVersion(result.rows[0]!) };
 }
 
 export async function activateRuleVersion(
-  transaction: Transaction<Database>,
+  database: DatabaseExecutor,
   options: {
     id: string;
     effectiveFrom: Date;
     actorId: string | null;
   },
-): Promise<RuleVersionRow> {
-  const existing = await sql<{ id: string }>`
-    select id from points_rule_versions where id = ${options.id}::uuid
-  `.execute(transaction);
-  if (existing.rows.length === 0) {
-    throw new Error("Rule version not found");
+): Promise<ActivateRuleVersionResult> {
+  await lockRuleVersions(database);
+
+  const target = await sql<{ status: "draft" | "active" | "retired" }>`
+    select status from points_rule_versions where id = ${options.id}::uuid
+  `.execute(database);
+  const status = target.rows[0]?.status;
+  if (!status) return { kind: "not_found" };
+  // A retired version is history: activating it in place would rewrite the
+  // window its ledger rows were earned under. Staff create a new version.
+  if (status === "retired") return { kind: "already_retired" };
+  if (status === "active") {
+    // Already active: no-op, and never reset its start date.
+    const version = await findRuleVersionById(database, options.id);
+    return version ? { kind: "activated", version } : { kind: "not_found" };
+  }
+
+  const activeStart = await activeRuleVersionStart(database);
+  if (activeStart && options.effectiveFrom < activeStart) {
+    return { kind: "effective_range_inverted" };
+  }
+  // An activation that starts in the future would leave the current period
+  // without an active version.
+  if (options.effectiveFrom > (await currentTimestamp(database))) {
+    return { kind: "effective_from_in_future" };
   }
 
   await sql`
@@ -166,7 +266,7 @@ export async function activateRuleVersion(
         effective_to = ${options.effectiveFrom}::timestamptz,
         updated_at = current_timestamp
     where status = 'active' and id <> ${options.id}::uuid
-  `.execute(transaction);
+  `.execute(database);
 
   const result = await sql<RawRuleVersionRow>`
     update points_rule_versions
@@ -175,7 +275,7 @@ export async function activateRuleVersion(
         effective_to = null,
         created_by = coalesce(created_by, ${options.actorId}::uuid),
         updated_at = current_timestamp
-    where id = ${options.id}::uuid
+    where id = ${options.id}::uuid and status = 'draft'
     returning
       id,
       version,
@@ -186,9 +286,12 @@ export async function activateRuleVersion(
       null::text as effective_to,
       to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
         as created_at
-  `.execute(transaction);
+  `.execute(database);
 
-  return presentRuleVersion(result.rows[0]!);
+  const version = result.rows[0];
+  return version
+    ? { kind: "activated", version: presentRuleVersion(version) }
+    : { kind: "not_found" };
 }
 
 export interface LedgerEntryInput {
@@ -214,9 +317,26 @@ export interface LedgerEntryResult {
 }
 
 /**
+ * Serializes every ledger write with the admin read-model rebuild. Both must
+ * agree on the same lock order: the advisory lock first, then the daily and
+ * leaderboard rows. Taking row locks first and this lock second would let a
+ * rebuild and an award deadlock.
+ */
+export async function lockPointsWrites(
+  transaction: DatabaseExecutor,
+): Promise<void> {
+  await sql`
+    select pg_advisory_xact_lock(hashtext('veolms:points-ledger'))
+  `.execute(transaction);
+}
+
+/**
  * Writes one ledger row, if its dedupe key is new, and updates the derived
  * totals in the same transaction. Concurrent duplicates are serialized by
  * the unique key; only the insert that succeeds increments totals.
+ *
+ * Callers must hold `lockPointsWrites` for the transaction before locking a
+ * daily row.
  */
 export async function insertLedgerEntry(
   transaction: Transaction<Database>,
@@ -232,7 +352,9 @@ export async function insertLedgerEntry(
       reason: entry.reason,
       source_type: entry.sourceType,
       source_id: entry.sourceId,
-      activity_date: new Date(`${entry.activityDate}T00:00:00Z`),
+      // Bind the same calendar string the totals use; handing PostgreSQL a
+      // JS Date would apply the process time zone and could store a day off.
+      activity_date: sql<Date>`${entry.activityDate}::date`,
       time_zone: entry.timeZone,
       rule_version_id: entry.ruleVersionId,
       dedupe_key: entry.dedupeKey,
@@ -304,7 +426,7 @@ export async function earnedToday(
   category?: GamificationPointCategory,
 ): Promise<number> {
   const result = await sql<{ points: number }>`
-    select coalesce(sum(points), 0)::int as points
+    select coalesce(sum(points), 0)::bigint as points
     from points_ledger
     where user_id = ${userId}::uuid
       and activity_date = ${activityDate}::date
@@ -333,47 +455,65 @@ export async function getPointsSummary(
     monthEnd: string;
   },
 ): Promise<PointsSummaryRow> {
-  const totals = await sql<{
+  // One statement, one snapshot: a concurrent award cannot make the totals
+  // and the category breakdown disagree.
+  const result = await sql<{
     all_time: number;
     weekly: number;
     monthly: number;
     today: number;
+    items: { category: GamificationPointCategory; points: number }[];
   }>`
-    select
-      coalesce(sum(points), 0)::int as all_time,
-      coalesce(sum(points) filter (
-        where activity_date between ${options.weekStart}::date and ${options.weekEnd}::date
-      ), 0)::int as weekly,
-      coalesce(sum(points) filter (
-        where activity_date between ${options.monthStart}::date and ${options.monthEnd}::date
-      ), 0)::int as monthly,
-      coalesce(sum(points) filter (
-        where activity_date = ${options.today}::date
-      ), 0)::int as today
-    from points_ledger
-    where user_id = ${options.userId}::uuid
+    with scoped as (
+      select points, category, activity_date
+      from points_ledger
+      where user_id = ${options.userId}::uuid
+    ),
+    totals as (
+      select
+        coalesce(sum(points), 0)::bigint as all_time,
+        coalesce(sum(points) filter (
+          where activity_date between ${options.weekStart}::date and ${options.weekEnd}::date
+        ), 0)::bigint as weekly,
+        coalesce(sum(points) filter (
+          where activity_date between ${options.monthStart}::date and ${options.monthEnd}::date
+        ), 0)::bigint as monthly,
+        coalesce(sum(points) filter (
+          where activity_date = ${options.today}::date
+        ), 0)::bigint as today
+      from scoped
+    ),
+    by_category as (
+      select category, sum(points)::bigint as points
+      from scoped
+      group by category
+      having sum(points) <> 0
+    ),
+    breakdown as (
+      select coalesce(
+        json_agg(
+          json_build_object('category', category, 'points', points)
+          order by points desc, category
+        ),
+        '[]'::json
+      ) as items
+      from by_category
+    )
+    select totals.*, breakdown.items
+    from totals
+    cross join breakdown
   `.execute(database);
 
-  const breakdown = await sql<{
-    category: GamificationPointCategory;
-    points: number;
-  }>`
-    select category, coalesce(sum(points), 0)::int as points
-    from points_ledger
-    where user_id = ${options.userId}::uuid
-    group by category
-    having coalesce(sum(points), 0) <> 0
-    order by points desc, category
-  `.execute(database);
-
+  const row = result.rows[0];
+  const items = Array.isArray(row?.items) ? row.items : [];
   return {
-    allTimePoints: Number(totals.rows[0]?.all_time ?? 0),
-    weeklyPoints: Number(totals.rows[0]?.weekly ?? 0),
-    monthlyPoints: Number(totals.rows[0]?.monthly ?? 0),
-    todayPoints: Number(totals.rows[0]?.today ?? 0),
-    breakdown: breakdown.rows.map((row) => ({
-      category: row.category,
-      points: Number(row.points),
+    allTimePoints: Number(row?.all_time ?? 0),
+    weeklyPoints: Number(row?.weekly ?? 0),
+    monthlyPoints: Number(row?.monthly ?? 0),
+    todayPoints: Number(row?.today ?? 0),
+    breakdown: items.map((item) => ({
+      category: item.category,
+      points: Number(item.points),
     })),
   };
 }
@@ -394,6 +534,12 @@ export interface HistoryEntryRow {
   activityDate: string;
   ruleVersion: number | null;
   createdAt: string;
+  /**
+   * The same instant at full (microsecond) precision. `createdAt` is a
+   * display value; using its millisecond truncation as the keyset cursor
+   * would skip rows that share a millisecond. Not part of the API response.
+   */
+  cursorCreatedAt: string;
 }
 
 export async function listPointsHistory(
@@ -418,6 +564,7 @@ export async function listPointsHistory(
     activity_date: string;
     rule_version: number | null;
     created_at: string;
+    cursor_created_at: string;
   }>`
     select
       l.id,
@@ -430,7 +577,9 @@ export async function listPointsHistory(
       to_char(l.activity_date, 'YYYY-MM-DD') as activity_date,
       v.version as rule_version,
       to_char(l.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-        as created_at
+        as created_at,
+      to_char(l.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+        as cursor_created_at
     from points_ledger l
     left join points_rule_versions v on v.id = l.rule_version_id
     where l.user_id = ${options.userId}::uuid
@@ -458,6 +607,7 @@ export async function listPointsHistory(
     activityDate: row.activity_date,
     ruleVersion: row.rule_version === null ? null : Number(row.rule_version),
     createdAt: row.created_at,
+    cursorCreatedAt: row.cursor_created_at,
   }));
 }
 
@@ -539,8 +689,8 @@ async function visibleRankQuery(
     from ranked
     ${
       cursor
-        ? sql`where points < ${cursor.points}::int
-            or (points = ${cursor.points}::int
+        ? sql`where points < ${cursor.points}::bigint
+            or (points = ${cursor.points}::bigint
               and user_id > ${cursor.userId}::uuid)`
         : sql``
     }
@@ -632,10 +782,10 @@ export async function findNeighbour(
     from ranked
     where ${
       above
-        ? sql`(points > ${options.points}::int
-            or (points = ${options.points}::int and user_id < ${options.userId}::uuid))`
-        : sql`(points < ${options.points}::int
-            or (points = ${options.points}::int and user_id > ${options.userId}::uuid))`
+        ? sql`(points > ${options.points}::bigint
+            or (points = ${options.points}::bigint and user_id < ${options.userId}::uuid))`
+        : sql`(points < ${options.points}::bigint
+            or (points = ${options.points}::bigint and user_id > ${options.userId}::uuid))`
     }
     order by ${
       above ? sql`points asc, user_id desc` : sql`points desc, user_id asc`
@@ -691,10 +841,13 @@ export async function listPeriodWinners(
 export async function rebuildPointsReadModels(
   transaction: Transaction<Database>,
 ): Promise<void> {
+  // Same lock order as the award paths: advisory lock first, then the
+  // derived row locks.
+  await lockPointsWrites(transaction);
   await sql`delete from points_daily_totals`.execute(transaction);
   await sql`
     insert into points_daily_totals (user_id, activity_date, points)
-    select user_id, activity_date, sum(points)::int
+    select user_id, activity_date, sum(points)::bigint
     from points_ledger
     group by user_id, activity_date
   `.execute(transaction);
@@ -704,20 +857,20 @@ export async function rebuildPointsReadModels(
     insert into points_leaderboard_totals
       (period_kind, period_key, user_id, points)
     select 'week', to_char(date_trunc('week', activity_date), 'YYYY-MM-DD'),
-           user_id, sum(points)::int
+           user_id, sum(points)::bigint
     from points_ledger
     group by date_trunc('week', activity_date), user_id
 
     union all
 
     select 'month', to_char(date_trunc('month', activity_date), 'YYYY-MM-DD'),
-           user_id, sum(points)::int
+           user_id, sum(points)::bigint
     from points_ledger
     group by date_trunc('month', activity_date), user_id
 
     union all
 
-    select 'all_time', 'all', user_id, sum(points)::int
+    select 'all_time', 'all', user_id, sum(points)::bigint
     from points_ledger
     group by user_id
   `.execute(transaction);
