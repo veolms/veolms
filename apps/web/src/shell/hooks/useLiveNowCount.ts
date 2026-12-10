@@ -8,6 +8,7 @@ import { useWorkshopHomeList } from "../../services/workshops";
 export function useLiveNowCount(): number {
   const list = useWorkshopHomeList({ enabled: false });
   return (list.data?.items ?? []).filter(
-    (item) => item.state === "live" || item.state === "join_open",
+    (item) =>
+      item.registered && (item.state === "live" || item.state === "join_open"),
   ).length;
 }
