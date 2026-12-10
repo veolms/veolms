@@ -297,22 +297,42 @@ export function createLiveService(dependencies: {
    * Changes part of the room's metadata ({workshopId, sessionId, locks,
    * streamRun}) and keeps the rest. Everyone in the room sees the change.
    */
+  // One change at a time per room (on this API server), so two quick
+  // changes (two blocks, a block and a lock) don't overwrite each other.
+  const metadataQueue = new Map<string, Promise<unknown>>();
   async function patchRoomMetadata(
     node: LiveNode,
     room: string,
-    patch: Record<string, unknown>,
+    patch:
+      | Record<string, unknown>
+      | ((current: Record<string, unknown>) => Record<string, unknown>),
   ): Promise<void> {
-    const [info] = await node.rooms.listRooms([room]);
-    let current: Record<string, unknown> = {};
+    const previous = metadataQueue.get(room) ?? Promise.resolve();
+    const run = previous
+      .catch(() => undefined)
+      .then(async () => {
+        const [info] = await node.rooms.listRooms([room]);
+        let current: Record<string, unknown> = {};
+        try {
+          current = JSON.parse(info?.metadata || "{}") as Record<
+            string,
+            unknown
+          >;
+        } catch {
+          current = {};
+        }
+        const change = typeof patch === "function" ? patch(current) : patch;
+        await node.rooms.updateRoomMetadata(
+          room,
+          JSON.stringify({ ...current, ...change }),
+        );
+      });
+    metadataQueue.set(room, run);
     try {
-      current = JSON.parse(info?.metadata || "{}") as Record<string, unknown>;
-    } catch {
-      current = {};
+      await run;
+    } finally {
+      if (metadataQueue.get(room) === run) metadataQueue.delete(room);
     }
-    await node.rooms.updateRoomMetadata(
-      room,
-      JSON.stringify({ ...current, ...patch }),
-    );
   }
 
   /**
@@ -331,7 +351,7 @@ export function createLiveService(dependencies: {
     if (userId === hostUserId) {
       throw new AppError(400, "LIVE_BLOCK_SELF", "You can't block yourself.");
     }
-    const [{ locks, micBlocked }, people] = await Promise.all([
+    const [{ locks }, people] = await Promise.all([
       roomRules(node, room),
       listParticipants(node, room),
     ]);
@@ -345,9 +365,19 @@ export function createLiveService(dependencies: {
         "Hosts and co-hosts keep their microphone.",
       );
     }
-    if (block) micBlocked.add(userId);
-    else micBlocked.delete(userId);
-    await patchRoomMetadata(node, room, { micBlocked: [...micBlocked] });
+    // Changed on the room's latest list, not the one read above.
+    await patchRoomMetadata(node, room, (current) => {
+      const list = new Set(
+        Array.isArray(current.micBlocked)
+          ? current.micBlocked.filter(
+              (item): item is string => typeof item === "string",
+            )
+          : [],
+      );
+      if (block) list.add(userId);
+      else list.delete(userId);
+      return { micBlocked: [...list] };
+    });
     let affected = 0;
     if (person && isLiveSeat(person)) {
       await node.rooms
@@ -472,9 +502,10 @@ export function createLiveService(dependencies: {
       .execute();
     // Watching needs the class stream: start it if nothing runs.
     if (!onCall && !session.live_record) {
-      void oneAtATime(session.id, () => ensureStream(session, node)).catch(
-        (error: unknown) =>
-          log.warn({ err: error }, "live: stream check failed"),
+      void oneAtATime(session.id, () =>
+        ensureStream(session, node, { heal: true }),
+      ).catch((error: unknown) =>
+        log.warn({ err: error }, "live: stream check failed"),
       );
     }
   }
@@ -686,12 +717,21 @@ export function createLiveService(dependencies: {
    * whenever someone joins, a stream that is not running is started again
    * (checked at most every 15 s per class, on this API server).
    */
-  async function ensureStream(session: Session, node: LiveNode): Promise<void> {
+  async function ensureStream(
+    session: Session,
+    node: LiveNode,
+    options: { heal?: boolean } = {},
+  ): Promise<void> {
     if (!session.live_room || !session.live_stream_prefix) return;
     // Without a replay the stream runs only while someone watches it: a
     // viewer joining starts it (see join), the last one leaving stops it.
     const now = Date.now();
-    if (now - (lastStreamCheck.get(session.id) ?? 0) < STREAM_CHECK_MS) return;
+    if (
+      !options.heal &&
+      now - (lastStreamCheck.get(session.id) ?? 0) < STREAM_CHECK_MS
+    ) {
+      return;
+    }
     lastStreamCheck.set(session.id, now);
     if (session.live_egress_id) {
       const running = await node.egress
@@ -705,6 +745,15 @@ export function createLiveService(dependencies: {
         )
         .catch(() => true);
       if (running) return;
+    }
+    // A recorder that keeps failing must not start over and over by
+    // itself (a host changing the settings always may).
+    if (options.heal && !mayRestartStream(session.id)) {
+      log.warn(
+        { sessionId: session.id },
+        "live: class stream not restarted, too many starts in 5 min",
+      );
+      return;
     }
     const egressId = await startStream(
       node,
@@ -1039,12 +1088,13 @@ export function createLiveService(dependencies: {
         role === "participant"
           ? database
               .selectFrom("live_attendance")
-              .select("id")
+              .select("seat")
               .where("session_id", "=", sessionId)
               .where("user_id", "=", userId)
-              .where("seat", "=", "live")
+              .orderBy("joined_at", "desc")
+              .limit(1)
               .executeTakeFirst()
-              .then((row) => row !== undefined)
+              .then((row) => row?.seat === "live")
           : false,
         options.peek || !session.live_record
           ? null
@@ -1144,9 +1194,19 @@ export function createLiveService(dependencies: {
         !session.live_egress_id
       ) {
         const node = nodes.get(session.live_node);
-        if (node && mayRestartStream(session.id)) {
+        const needed =
+          session.live_record ||
+          (await database
+            .selectFrom("live_attendance")
+            .select("id")
+            .where("session_id", "=", sessionId)
+            .where("user_id", "=", userId)
+            .where("seat", "=", "viewer")
+            .where("left_at", "is", null)
+            .executeTakeFirst()) !== undefined;
+        if (node && needed) {
           void oneAtATime(session.id, () =>
-            ensureStream(session as Session, node),
+            ensureStream(session as Session, node, { heal: true }),
           ).catch((error: unknown) =>
             log.warn({ err: error }, "live: stream check failed"),
           );
@@ -1457,9 +1517,24 @@ export function createLiveService(dependencies: {
       sessionId: string,
       userId: string,
     ): Promise<LiveRoomStatus> {
-      const { session, role } = await access(workshopId, sessionId, userId);
+      const { session, role, workshop } = await access(
+        workshopId,
+        sessionId,
+        userId,
+      );
       requireHost(role);
       await finish(session);
+      // A meeting ended for everyone is over: its time ends now, so Join
+      // can't open it again and every page shows it as ended.
+      if (workshop.kind === "meeting") {
+        const now = new Date();
+        await database
+          .updateTable("workshop_sessions")
+          .set({ ends_at: now, updated_at: now })
+          .where("id", "=", sessionId)
+          .where("ends_at", ">", now)
+          .execute();
+      }
       return await status(await reload(sessionId));
     },
 
@@ -1476,7 +1551,8 @@ export function createLiveService(dependencies: {
       } catch {
         throw new AppError(401, "LIVE_WEBHOOK_INVALID", "Invalid signature.");
       }
-      const roomName = event.room?.name;
+      // Recorder (Egress) events name their room only in egressInfo.
+      const roomName = event.room?.name ?? event.egressInfo?.roomName;
       if (!roomName?.startsWith("ws-")) return { ok: true };
       const session = await database
         .selectFrom("workshop_sessions")
@@ -1546,7 +1622,8 @@ export function createLiveService(dependencies: {
         event.event === "egress_ended" &&
         session.live_state === "live" &&
         event.egressInfo?.egressId &&
-        event.egressInfo.egressId === session.live_egress_id
+        event.egressInfo.egressId === session.live_egress_id &&
+        event.egressInfo.status !== EgressStatus.EGRESS_COMPLETE
       ) {
         const node = nodes.get(session.live_node);
         await database
@@ -1571,9 +1648,13 @@ export function createLiveService(dependencies: {
               (participant) =>
                 !participant.permission?.recorder && !isLiveSeat(participant),
             ));
-        if (node && watching && mayRestartStream(session.id)) {
+        if (node && watching) {
           const fresh = await reload(session.id);
-          await oneAtATime(session.id, () => ensureStream(fresh, node));
+          if (fresh.live_state === "live" && !fresh.live_egress_id) {
+            await oneAtATime(session.id, () =>
+              ensureStream(fresh, node, { heal: true }),
+            );
+          }
         }
       } else if (
         event.event === "room_finished" &&

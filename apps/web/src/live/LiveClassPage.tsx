@@ -315,14 +315,28 @@ export function LiveClassPage() {
             "The call filled up just now. You're watching the class and can ask to join.",
           );
         }
+        rememberOnCall(sessionId, {
+          microphone: choices.microphone,
+          camera: choices.camera,
+        });
         if (quiet) enter();
         return "joined";
       } catch (error) {
+        // Leave pressed while the call was still connecting: they left.
+        const leftOnPurpose = controllerRef.current?.leaveReason === "left";
         stopPreview();
         controllerRef.current?.dispose();
         controllerRef.current = null;
+        if (leftOnPurpose) {
+          forgetOnCall();
+          setController(null);
+          setLeftReason("left");
+          setPhase("after");
+          return "closed";
+        }
         // Back to the lobby from the early call view.
         if (!quiet) {
+          forgetOnCall();
           setController(null);
           setPhase((current) => (current === "call" ? "lobby" : current));
         }
@@ -386,13 +400,21 @@ export function LiveClassPage() {
     setPhase("rejoining");
   }, [sessionId, user, workshopId]);
 
-  // While on the call, keep what to come back with if the page reloads.
+  // While on the call, keep what to come back with if the page reloads
+  // (saved first when the connection is made, see connect). Leaving the
+  // page inside the app forgets it: coming back shows the lobby.
   useEffect(() => {
     if (phase !== "call" || !controller || !sessionId) return;
-    const save = () => rememberOnCall(sessionId, controller.wants);
-    save();
+    const save = () => {
+      if (controller.connection === "connected") {
+        rememberOnCall(sessionId, controller.wants);
+      }
+    };
     window.addEventListener("pagehide", save);
-    return () => window.removeEventListener("pagehide", save);
+    return () => {
+      window.removeEventListener("pagehide", save);
+      forgetOnCall();
+    };
   }, [controller, phase, sessionId]);
 
   // The line dropped for good mid-class: come back in by itself, as Meet
@@ -469,17 +491,25 @@ export function LiveClassPage() {
               title: "This class wasn't found",
               note: "It may have been moved, or the link is mistyped.",
             }
-          : error.status === 409
+          : error.code === "WORKSHOP_SESSION_ENDED"
             ? {
                 icon: <VideoConference size={26} weight="duotone" />,
-                title: "This class isn't open",
-                note: error.message,
+                title: `This ${noun} has ended`,
+                note: meeting
+                  ? "The host ended it for everyone."
+                  : "The replay will be on the workshop page once it's ready.",
               }
-            : {
-                icon: <WifiSlash size={26} weight="duotone" />,
-                title: "Couldn't open the class",
-                note: "Check your connection, then try again.",
-              };
+            : error.status === 409
+              ? {
+                  icon: <VideoConference size={26} weight="duotone" />,
+                  title: `This ${noun} isn't open`,
+                  note: error.message,
+                }
+              : {
+                  icon: <WifiSlash size={26} weight="duotone" />,
+                  title: "Couldn't open the class",
+                  note: "Check your connection, then try again.",
+                };
     body = (
       <StateScreen icon={reason.icon} title={reason.title} note={reason.note}>
         {error.status && error.status < 500 ? null : (
@@ -658,7 +688,35 @@ export function LiveClassPage() {
     <div className="fixed inset-0 overflow-y-auto bg-(--canvas)">
       {body}
       <ToastNotification message={notice} onDismiss={() => setNotice(null)} />
-      {dialog?.kind === "leave" && live ? (
+      {dialog?.kind === "leave" &&
+      live &&
+      !(live.isHost && live.seat === "live") ? (
+        <LiveModal
+          title={`Leave the ${noun}?`}
+          description={`You can join again while the ${noun} is on.`}
+          onClose={closeDialog}
+          actions={
+            <>
+              <Button variant="quiet" onClick={closeDialog}>
+                Stay
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setDialog(null);
+                  void live.leave();
+                }}
+              >
+                Leave
+              </Button>
+            </>
+          }
+        />
+      ) : null}
+      {dialog?.kind === "leave" &&
+      live &&
+      live.isHost &&
+      live.seat === "live" ? (
         <LiveModal
           title={`Leave the ${noun}?`}
           description={`You can leave and let the ${noun} go on, or end it for everyone.`}
@@ -987,7 +1045,9 @@ function LiveCall({
   }, [controller, message, setNotice]);
 
   const gone =
-    controller.connection === "disconnected" ? controller.leaveReason : null;
+    controller.connection === "disconnected" && controller.hasConnected
+      ? controller.leaveReason
+      : null;
   useEffect(() => {
     if (gone) onGone(gone);
   }, [gone, onGone]);
@@ -1149,10 +1209,8 @@ function LiveCall({
     await controller.askToJoin();
     setNotice("Asked to join. You'll join the call when the host lets you in.");
   };
-  const leave = () => {
-    if (controller.isHost && onCall) setDialog({ kind: "leave" });
-    else void controller.leave();
-  };
+  // Everyone is asked first: a stray click shouldn't drop them out.
+  const leave = () => setDialog({ kind: "leave" });
 
   const panelBody =
     panel === "people" ? (

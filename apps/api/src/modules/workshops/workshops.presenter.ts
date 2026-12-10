@@ -1,4 +1,4 @@
-import { audienceOf, lessonPathOf } from "./workshop-links.ts";
+import { audienceOf, lessonPathOf, sessionStateOf } from "./workshop-links.ts";
 import {
   workshopSessionState,
   type WorkshopAdmin,
@@ -182,7 +182,7 @@ export function presentSessionPublic(
     startsAt: iso(row.starts_at),
     endsAt: iso(row.ends_at),
     timeZone: row.time_zone,
-    state: workshopSessionState(row.starts_at, row.ends_at, now),
+    state: sessionStateOf(row, now),
     hasRecording: row.recording_ready_at !== null,
     delivery: row.delivery,
     liveState: row.live_state,
