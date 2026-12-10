@@ -17,6 +17,7 @@ import {
   PopoverTrigger,
 } from "../../components/ui/popover";
 import { Drawer, DrawerContent } from "../../components/ui/drawer";
+import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import {
   LESSON_EDITOR_HAIRLINE,
@@ -168,11 +169,16 @@ function PartList<Id extends string>({
 
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = order.indexOf(tabStop);
+    const last = order.length - 1;
     let next: number;
-    if (event.key === "ArrowDown") next = Math.min(order.length - 1, at + 1);
-    else if (event.key === "ArrowUp") next = Math.max(0, at - 1);
+    // As tabs the arrows go round (Up on the first row reaches the last);
+    // the lesson list stops at its ends.
+    if (event.key === "ArrowDown")
+      next = tabs && at === last ? 0 : Math.min(last, at + 1);
+    else if (event.key === "ArrowUp")
+      next = tabs && at === 0 ? last : Math.max(0, at - 1);
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = order.length - 1;
+    else if (event.key === "End") next = last;
     else return;
     event.preventDefault();
     const id = order[next];
@@ -185,6 +191,12 @@ function PartList<Id extends string>({
     <div
       className="flex flex-col"
       onKeyDown={moveFocus}
+      onBlur={(event) => {
+        // As tabs, coming back into the list lands on the chosen part,
+        // not on the row the arrows last reached.
+        if (tabs && !event.currentTarget.contains(event.relatedTarget))
+          setFocused(null);
+      }}
       role={tabs ? "tablist" : undefined}
       aria-label={tabs ? label : undefined}
       aria-orientation={tabs ? "vertical" : undefined}
@@ -489,6 +501,10 @@ export function PartRailMenu<Id extends string>({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  // From 1024 px the rail shows the parts and this button is hidden: a menu
+  // or sheet left open as the window widens closes.
+  const desktop = useSidePanelVariant() === "desktop";
+  if (desktop && open) setOpen(false);
   const current = list.items.find((item) => item.id === list.active);
   const warns = list.items.some((item) => item.warn);
   const listProps = {
@@ -545,10 +561,16 @@ export function PartRailMenu<Id extends string>({
             <p className="m-0 px-2 pt-2 pb-2 text-[0.8125rem] font-semibold text-(--muted)">
               {sheet.heading}
             </p>
+            {/* On a short screen the parts scroll inside the sheet. */}
             {role === "tablist" ? (
-              <PartList {...listProps} />
+              <div className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
+                <PartList {...listProps} />
+              </div>
             ) : (
-              <nav aria-label={label}>
+              <nav
+                aria-label={label}
+                className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1"
+              >
                 <PartList {...listProps} />
               </nav>
             )}

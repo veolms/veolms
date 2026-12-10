@@ -1,4 +1,5 @@
 import {
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -94,6 +95,9 @@ export interface UseExtrasHandlersArgs {
   setSavingIncludeIds: Dispatch<SetStateAction<Set<string>>>;
   /** Removes a line behind the Undo message (useDelayedRemoval). */
   removeLater: DelayedRemoval["remove"];
+  /** Sends the removal waiting behind the Undo message now. */
+  sendRemovalNow: DelayedRemoval["flush"];
+  isRemovalWaiting: DelayedRemoval["isPending"];
   /** Ids of lines deleted on the server in this visit. */
   deletedIncludeIdsRef: RefObject<Set<string>>;
   setIsSavingCertificate: Dispatch<SetStateAction<boolean>>;
@@ -158,6 +162,8 @@ export function useExtrasHandlers({
   savingIncludeIdsRef,
   setSavingIncludeIds,
   removeLater,
+  sendRemovalNow,
+  isRemovalWaiting,
   deletedIncludeIdsRef,
   setIsSavingCertificate,
   isSavingCertificateRef,
@@ -177,6 +183,8 @@ export function useExtrasHandlers({
   const [focusedInclusionId, setFocusedInclusionId] = useState<string | null>(
     null,
   );
+  // The line last removed behind the Undo message.
+  const lastRemovedIncludeIdRef = useRef<string | null>(null);
 
   // A line from a preset (a suggestion) or a blank one to fill in. Its
   // colour is one no other line uses.
@@ -218,7 +226,13 @@ export function useExtrasHandlers({
       return;
     }
 
-    // 3. Immediately trigger create mutation
+    // 3. Immediately trigger create mutation. A line removed behind the
+    // Undo message is still on the server until it is sent: sent first,
+    // so a full list (a line removed, another added) has room.
+    const waiting = lastRemovedIncludeIdRef.current;
+    if (waiting && isRemovalWaiting(includeRemovalKey(waiting))) {
+      await sendRemovalNow();
+    }
     try {
       const created = await createIncludeMutation.mutateAsync({
         courseId: targetCourseId,
@@ -427,6 +441,7 @@ export function useExtrasHandlers({
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const courseId = currentCourseId;
     const onServer = Boolean(courseId) && UUID_REGEX.test(id);
+    lastRemovedIncludeIdRef.current = id;
 
     setManualIncludesDraft((prev) => prev.filter((item) => item.id !== id));
     clearExtrasControlStatus(id);
