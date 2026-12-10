@@ -69,7 +69,11 @@ export function useCourseQuizPricing(courseId: string | null | undefined) {
 }
 export function useCourseQuizAssignments(
   courseId: string | null | undefined,
-  options?: { enabled?: boolean },
+  options?: {
+    enabled?: boolean;
+    /** Ask again on coming back to the tab (a quiz deleted in another). */
+    refetchOnWindowFocus?: boolean;
+  },
 ) {
   return useQuery({
     queryKey: courseId
@@ -78,6 +82,7 @@ export function useCourseQuizAssignments(
     queryFn: () => quizzesService.listCourseAssignments(courseId!),
     enabled: Boolean(courseId) && (options?.enabled ?? true),
     staleTime: 15_000,
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ? "always" : false,
   });
 }
 export function useQuizHistory(options?: { enabled?: boolean }) {

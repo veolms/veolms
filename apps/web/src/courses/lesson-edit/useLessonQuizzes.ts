@@ -1,6 +1,5 @@
-import { walkNoteBlocks } from "@veolms/lesson-notes";
-import { useLessonNoteDraft, useNoteLinks } from "../../services/lesson-notes";
 import { useCourseQuizAssignments, useQuiz } from "../../services/quizzes";
+import { useSavedNoteLinks } from "./useSavedNoteLinks";
 
 /** One quiz of the lesson, as the Quiz part's list shows it. */
 export interface LessonQuizItem {
@@ -23,28 +22,17 @@ export function useLessonQuizzes(
   lessonId: string,
   enabled: boolean,
 ): { items: LessonQuizItem[]; hasLessonQuiz: boolean; isLoading: boolean } {
-  const assignments = useCourseQuizAssignments(courseId, { enabled });
+  const assignments = useCourseQuizAssignments(courseId, {
+    enabled,
+    refetchOnWindowFocus: enabled,
+  });
   const assignment = assignments.data?.find(
     (item) => item.lessonId === lessonId,
   );
   const lessonQuiz = useQuiz(assignment?.quizId, { enabled });
-  const draft = useLessonNoteDraft(courseId, lessonId, { enabled });
-
-  const noteQuizIds: string[] = [];
-  walkNoteBlocks(draft.data?.doc.blocks ?? [], (block) => {
-    if (
-      block.type === "quiz" &&
-      block.quizId !== assignment?.quizId &&
-      !noteQuizIds.includes(block.quizId)
-    )
-      noteQuizIds.push(block.quizId);
-  });
-  const links = useNoteLinks(
-    courseId,
-    lessonId,
-    { quizIds: noteQuizIds, assignmentIds: [] },
-    { enabled },
-  );
+  // The note's quizzes, from the one answer the whole page counts with.
+  const note = useSavedNoteLinks(courseId, lessonId, enabled);
+  const noteQuizIds = note.quizIds.filter((id) => id !== assignment?.quizId);
 
   const items: LessonQuizItem[] = [];
   if (assignment) {
@@ -59,7 +47,7 @@ export function useLessonQuizzes(
     });
   }
   for (const quizId of noteQuizIds) {
-    const entry = links.data?.quizzes.find((item) => item.quizId === quizId);
+    const entry = note.links?.quizzes.find((item) => item.quizId === quizId);
     // A deleted quiz cannot be opened: the note says so where it was.
     if (entry?.problem === "deleted") continue;
     items.push({
@@ -77,6 +65,6 @@ export function useLessonQuizzes(
   return {
     items,
     hasLessonQuiz: Boolean(assignment),
-    isLoading: enabled && (assignments.isPending || draft.isPending),
+    isLoading: enabled && (assignments.isPending || note.isPending),
   };
 }

@@ -53,7 +53,12 @@ export function useLessonPartBadges({
   const notes = useLessonNoteDraft(courseId, lesson.id, { enabled: false });
   // The same course-wide lists the Quiz and Practice parts load. The
   // quizzes' list is read by useLessonQuizzes for the Quiz badge.
-  useCourseQuizAssignments(courseId, { enabled: opensQuizzes });
+  useCourseQuizAssignments(courseId, {
+    enabled: opensQuizzes,
+    // Back from another tab (the quiz builder), the badge must not count a
+    // lesson quiz deleted there.
+    refetchOnWindowFocus: opensQuizzes,
+  });
   const quizzes = useLessonQuizzes(courseId, lesson.id, false).items.length;
   const exercises = useCourseCodingExercises(courseId, {
     enabled: opensPractice,

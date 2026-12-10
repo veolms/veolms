@@ -18,6 +18,8 @@ export const lessonNotesKeys = {
   /** Link checks for the ids in the draft; `ids` is a stable string of both lists. */
   links: (courseId: string, lessonId: string, ids: string) =>
     [...lessonNotesKeys.all, "links", courseId, lessonId, ids] as const,
+  /** Every link check of every lesson (a quiz or lab changed somewhere). */
+  allLinks: () => [...lessonNotesKeys.all, "links"] as const,
   /** Every link check of one lesson, whatever ids were asked about. */
   linksOfLesson: (courseId: string, lessonId: string) =>
     [...lessonNotesKeys.all, "links", courseId, lessonId] as const,
