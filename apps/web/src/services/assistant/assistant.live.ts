@@ -92,13 +92,24 @@ function replaceCard(client: QueryClient, card: AssistantCard) {
   );
 }
 
+/** Cards that changed again while being loaded: loaded once more after. */
+const reloadAgain = new Set<string>();
+
 function reloadCard(client: QueryClient, cardId: string) {
-  if (reloading.has(cardId)) return;
+  if (reloading.has(cardId)) {
+    // A change that came during the load (say the final "Done") may not be
+    // in it: load again when it ends, rather than dropping the change.
+    reloadAgain.add(cardId);
+    return;
+  }
   const load = assistantService
     .getCard(cardId)
     .then(({ card }) => replaceCard(client, card))
     .catch(() => undefined)
-    .finally(() => reloading.delete(cardId));
+    .finally(() => {
+      reloading.delete(cardId);
+      if (reloadAgain.delete(cardId)) reloadCard(client, cardId);
+    });
   reloading.set(cardId, load);
 }
 

@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AssistantCard } from "@veolms/contracts";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { getApiError } from "../../lib/api-error";
 import { assistantKeys } from "./assistant.keys";
@@ -34,11 +34,23 @@ export function useAssistantRoomId(): string | null {
   return info.data?.available ? info.data.roomId : null;
 }
 
-/** The status cards of an assistant chat, by the number of their message. */
-export function useAssistantCards(roomId: string | null) {
+/**
+ * The status cards of an assistant chat, by the number of their message:
+ * every card back to `fromSeq`, the oldest message the chat has loaded, so
+ * a long conversation's older replies keep theirs as you scroll back.
+ */
+export function useAssistantCards(roomId: string | null, fromSeq?: number) {
+  const client = useQueryClient();
+  const from = useRef(fromSeq);
+  from.current = fromSeq;
+  // How far back the cards loaded last reach.
+  const loadedFrom = useRef<number | undefined>(undefined);
   const query = useQuery({
     queryKey: assistantKeys.cards(roomId ?? "none"),
-    queryFn: () => assistantService.listCards(roomId!),
+    queryFn: () => {
+      loadedFrom.current = from.current;
+      return assistantService.listCards(roomId!, from.current);
+    },
     enabled: Boolean(roomId),
     staleTime: 10_000,
     // Live changes come over the chat stream; while a reply is running a
@@ -50,6 +62,14 @@ export function useAssistantCards(roomId: string | null) {
         ? 20_000
         : false,
   });
+  // Older messages loaded than the cards reach: load the cards again.
+  const loaded = Boolean(query.data);
+  useEffect(() => {
+    if (!roomId || fromSeq === undefined || !loaded) return;
+    const reach = loadedFrom.current;
+    if (reach !== undefined && reach <= fromSeq) return;
+    void client.invalidateQueries({ queryKey: assistantKeys.cards(roomId) });
+  }, [client, roomId, fromSeq, loaded]);
   const bySeq = useMemo(() => {
     const map = new Map<number, AssistantCard>();
     for (const card of query.data?.cards ?? []) {

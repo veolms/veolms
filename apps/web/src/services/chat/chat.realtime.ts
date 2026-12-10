@@ -14,6 +14,7 @@ import {
 import { setChatStreamCarriesNotifications } from "../../lib/tabLiveStream";
 import { getChatPrefs, inQuietHours } from "../../store/chatPrefs.store";
 import { setNativeChatOnScreen } from "../../native-bridge";
+import { assistantKeys } from "../assistant/assistant.keys";
 import { applyAssistantCardEvent } from "../assistant/assistant.live";
 import { notificationKeys } from "../notifications";
 import {
@@ -517,6 +518,11 @@ function attach(next: EventSource) {
       // sent again: the chats' details (ticks, "last seen", online) are
       // asked for afresh. Only the open ones reload now.
       void client.invalidateQueries({ queryKey: [...chatKeys.all, "room"] });
+      // Claude's replies changed while the stream was away (or finished):
+      // the open chat's cards load again.
+      void client.invalidateQueries({
+        queryKey: [...assistantKeys.all, "cards"],
+      });
     }
     readyBefore = true;
   });

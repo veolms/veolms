@@ -24,8 +24,16 @@ export function createConversationController({
       return result;
     },
 
-    async cards(request: FastifyRequest<{ Querystring: { roomId: string } }>) {
-      return service.cards(request.user!.id, request.query.roomId);
+    async cards(
+      request: FastifyRequest<{
+        Querystring: { roomId: string; fromSeq?: number };
+      }>,
+    ) {
+      return service.cards(
+        request.user!.id,
+        request.query.roomId,
+        request.query.fromSeq,
+      );
     },
 
     async card(request: FastifyRequest<{ Params: { cardId: string } }>) {
