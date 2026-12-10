@@ -53,6 +53,7 @@ app does; nothing is mocked inside the API.
 | `54-lesson-edit-page.flow.test.ts`                  | Edit lesson page: a save from an older copy refused, a media attach or reorder not; note-only labs out of learners' lists and counts, still solved, never required, not note-only again once submitted; the quiz list marks "In a note" only from a live lesson's published note |
 | `56-ta-accounts.flow.test.ts`                       | TA accounts: no email, codes only in the learner's read-only notices chat, locked profile, published courses but no drafts, no admin pages, answers discussions, activity, suspend, relink, remove                                                                               |
 | `57-meetings.flow.test.ts`                          | Meetings: staff start one in a step, invitees are in, invite-only vs link for everyone, people search, kept out of public lists, own admin tab, calendar consent, call size (25 default, max 300), calendar invite / email / in-app choice                                       |
+| `61-discussions-oldest-sort.flow.test.ts`           | Staff Discussions "Oldest" sort on Comments, Q&A and Notes: oldest first, cursor paging, mismatched cursor refused, default still newest                                                                                                                                         |
 
 ## Running them
 
