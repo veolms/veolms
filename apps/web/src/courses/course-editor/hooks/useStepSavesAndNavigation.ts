@@ -42,6 +42,7 @@ import {
 import type { ApiError } from "../../../lib/api-error";
 import { confirmLeavingLessonNotes } from "../../../store/unsavedLessonNotes";
 import type { IncludeDraftItem } from "../editorLocalTypes";
+import type { StagingGate } from "../../course-edit/useStagedCourseChanges";
 
 export interface UseStepSavesAndNavigationArgs {
   activeStep: CourseWizardStepId;
@@ -159,6 +160,11 @@ export interface UseStepSavesAndNavigationArgs {
     { courseId: string; includeId: string },
     unknown
   >;
+  /**
+   * True for a "This course includes" line whose removal waits behind its
+   * Undo message or is being sent: the diff delete leaves it alone.
+   */
+  isIncludeRemovalHeld: (includeId: string) => boolean;
   publishCourseMutation: UseMutationResult<
     {
       id: string;
@@ -262,6 +268,11 @@ export interface UseStepSavesAndNavigationArgs {
     | undefined
   >;
   flushBasicsPersistence: () => Promise<boolean>;
+  /**
+   * Staged money changes (a published course's price and access length):
+   * no step save sends them, only their own Save.
+   */
+  staging: StagingGate;
 }
 
 export interface UseStepSavesAndNavigationResult {
@@ -271,6 +282,8 @@ export interface UseStepSavesAndNavigationResult {
   handleValidateCourseAction: () => Promise<void>;
   handleFinalPublishCourse: (notifyLearners?: boolean) => Promise<void>;
   handleConfirmUnpublishCourse: () => Promise<void>;
+  /** Sends one part's form as it is now (as leaving the part does). */
+  saveStep: (step: CourseWizardStepId) => Promise<unknown>;
 }
 
 export function useStepSavesAndNavigation({
@@ -306,6 +319,7 @@ export function useStepSavesAndNavigation({
   createIncludeMutation,
   updateIncludeMutation,
   deleteIncludeMutation,
+  isIncludeRemovalHeld,
   publishCourseMutation,
   unpublishCourseMutation,
   actionLoading,
@@ -362,6 +376,7 @@ export function useStepSavesAndNavigation({
   ensureCourseCreated,
   persistBasicsField,
   flushBasicsPersistence,
+  staging,
 }: UseStepSavesAndNavigationArgs): UseStepSavesAndNavigationResult {
   const saveBasicsStep = async (explicitCourseId?: string | null) => {
     const targetCourseId = explicitCourseId || currentCourseId;
@@ -534,6 +549,8 @@ export function useStepSavesAndNavigation({
   };
 
   const saveAccessRulesStep = async (explicitCourseId?: string | null) => {
+    // A staged access length waits for "Save access".
+    if (staging.holds("access")) return { accessRule: null };
     await flushFixedDurationPersistence();
 
     const currentDraft = accessRulesDraftRef.current;
@@ -618,6 +635,8 @@ export function useStepSavesAndNavigation({
   };
 
   const savePricingStep = async (explicitCourseId?: string | null) => {
+    // A staged price waits for "Save price".
+    if (staging.holds("pricing")) return { ...serverPricingRef.current };
     await flushPricingPersistence();
 
     // If already saved and clean, do not fire redundant duplicate mutation
@@ -673,9 +692,12 @@ export function useStepSavesAndNavigation({
 
       // Sync manual includes if dirty
       if (isManualIncludesDirty) {
-        // Delete removed items
+        // Delete removed items. A line still in its Undo wait (or whose
+        // DELETE that wait already sent) is not this save's to delete.
         const deleted = serverIncludes.filter(
-          (s) => !manualIncludesDraft.some((m) => m.id === s.id),
+          (s) =>
+            !manualIncludesDraft.some((m) => m.id === s.id) &&
+            !isIncludeRemovalHeld(s.id),
         );
         if (deleted.length > 0) {
           await Promise.all(
@@ -721,15 +743,18 @@ export function useStepSavesAndNavigation({
         // Refetch latest includes list from server
         const listRes = await coursesService.listIncludes(targetCourseId!);
         setServerIncludes(listRes.items);
+        // A line waiting to be removed stays off the list.
         setManualIncludesDraft(
-          listRes.items.map((inc) => ({
-            id: inc.id,
-            text: inc.text,
-            detail: inc.detail,
-            icon: inc.icon,
-            color: inc.color,
-            kind: inc.kind,
-          })),
+          listRes.items
+            .filter((inc) => !isIncludeRemovalHeld(inc.id))
+            .map((inc) => ({
+              id: inc.id,
+              text: inc.text,
+              detail: inc.detail,
+              icon: inc.icon,
+              color: inc.color,
+              kind: inc.kind,
+            })),
         );
       }
 
@@ -759,21 +784,22 @@ export function useStepSavesAndNavigation({
     }
   };
 
-  const saveCurrentStep = async () => {
-    if (activeStep === "basics") {
+  const saveStep = async (step: CourseWizardStepId) => {
+    if (step === "basics") {
       return await saveBasicsStep();
-    } else if (activeStep === "curriculum") {
+    } else if (step === "curriculum") {
       return await saveCurriculumStep();
-    } else if (activeStep === "access-rules") {
+    } else if (step === "access-rules") {
       return await saveAccessRulesStep();
-    } else if (activeStep === "pricing") {
+    } else if (step === "pricing") {
       return await savePricingStep();
-    } else if (activeStep === "extras") {
+    } else if (step === "extras") {
       return await saveExtrasStep();
-    } else if (activeStep === "publish") {
+    } else if (step === "publish") {
       return await savePublishStep();
     }
   };
+  const saveCurrentStep = () => saveStep(activeStep);
 
   const navigateToStep = async (destination: CourseWizardStepId) => {
     cancelTitleCreationDebounce();
@@ -822,7 +848,11 @@ export function useStepSavesAndNavigation({
     if (saveActionInFlightRef.current) return;
     saveActionInFlightRef.current = true;
 
-    const wasDirty = isStepDirty(leavingStep);
+    // A staged change is not this step's to save.
+    const holdsStaged =
+      (leavingStep === "pricing" && staging.holds("pricing")) ||
+      (leavingStep === "access-rules" && staging.holds("access"));
+    const wasDirty = isStepDirty(leavingStep) && !holdsStaged;
 
     // Prepare and activate the destination before persisting the previous
     // step. This keeps the tab and panel responsive while draft persistence
@@ -926,10 +956,11 @@ export function useStepSavesAndNavigation({
     if (activeStep === "pricing") {
       await flushPricingPersistence();
     }
-    if (needsAccessRulesSave) {
+    // Staged money changes are sent by their own Save only.
+    if (needsAccessRulesSave && !staging.holds("access")) {
       pendingSaves.push(saveAccessRulesStep(targetCourseId));
     }
-    if (isPricingDirty) {
+    if (isPricingDirty && !staging.holds("pricing")) {
       pendingSaves.push(savePricingStep(targetCourseId));
     }
     if (isExtrasDirty) {
@@ -1052,5 +1083,6 @@ export function useStepSavesAndNavigation({
     handleValidateCourseAction,
     handleFinalPublishCourse,
     handleConfirmUnpublishCourse,
+    saveStep,
   };
 }

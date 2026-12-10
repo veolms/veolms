@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 import "./lesson-editor.css";
 import type { ListState } from "./useStoredLayoutState";
 
@@ -11,11 +11,14 @@ import type { ListState } from "./useStoredLayoutState";
  *
  * `panel.grip`: a ResizeGrip drawn on the open panel's left edge;
  * `panel.resizing` while it is dragged (the width then changes at once).
+ * `main`: attributes for the scrolling main area (the course editor makes
+ * it the tabpanel its part tabs control).
  */
 export function PartFrame({
   header,
   list,
   panel,
+  main: mainProps,
   children,
 }: {
   header: ReactNode;
@@ -27,6 +30,7 @@ export function PartFrame({
     grip?: ReactNode;
     resizing?: boolean;
   };
+  main?: HTMLAttributes<HTMLDivElement> & { id?: string };
   children: ReactNode;
 }) {
   const width = panel ? `${panel.width}px` : "0px";
@@ -36,7 +40,9 @@ export function PartFrame({
   // Not a <main>: the app shell has one, and every opened part keeps its
   // frame. The part's own section names it.
   const main = (
-    <div className="min-h-0 min-w-0 overflow-y-auto">{children}</div>
+    <div {...mainProps} className="min-h-0 min-w-0 overflow-y-auto">
+      {children}
+    </div>
   );
   return (
     <div

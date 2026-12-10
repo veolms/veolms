@@ -1,7 +1,13 @@
-import { Suspense, useEffect } from "react";
+import { Suspense, useCallback, useEffect } from "react";
 import { PrefetchPageLinks, useLocation } from "react-router";
 import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
+import {
+  AppMenuOpenContext,
+  getCourseEditorSidebarMode,
+  useCourseSidebarOverride,
+} from "./courses/course-edit/useCourseSidebarOverride";
 import type { CSSProperties, ReactNode, Ref } from "react";
+import type { SidebarMode } from "./settings/settingsPreferences";
 import type {
   CourseListResponse,
   GuestHomePageResponse,
@@ -205,7 +211,29 @@ export function CoursesPage({
   } = useShellWorkspaceState({});
   // The Edit lesson page covers the shell; the hidden sidebar's edge must
   // not slide the sidebar over it.
-  const onLessonEditPage = isCourseLessonEditPath(useLocation().pathname);
+  const { pathname: locationPathname } = useLocation();
+  const onLessonEditPage = isCourseLessonEditPath(locationPathname);
+  // On the course editor the menu shows as icons without changing the saved
+  // mode; the saved mode is what storage and the next page keep.
+  const courseSidebar = useCourseSidebarOverride(locationPathname, sidebarMode);
+  const toggleCourseEditorSidebar = courseSidebar.onCourseEditor
+    ? courseSidebar.toggle
+    : null;
+  // Nothing done on the course editor (a drag or arrow key on the resize
+  // handle, floating the menu) may write the saved mode.
+  const setSavedSidebarMode = useCallback<typeof setSidebarMode>(
+    (value) => {
+      if (!courseSidebar.onCourseEditor) setSidebarMode(value);
+    },
+    [courseSidebar.onCourseEditor, setSidebarMode],
+  );
+  const getRenderedSidebarMode = useCallback(
+    (savedMode: SidebarMode) =>
+      courseSidebar.onCourseEditor
+        ? getCourseEditorSidebarMode(savedMode, courseSidebar.appMenuOpen)
+        : savedMode,
+    [courseSidebar.onCourseEditor, courseSidebar.appMenuOpen],
+  );
   const {
     appliedAcademyTheme,
     setAppliedAcademyTheme,
@@ -495,6 +523,7 @@ export function CoursesPage({
     setHydratedWorkspaceRoleKey,
     setSidebarMode,
     sidebarMode,
+    getRenderedSidebarMode,
     setSidebarWidth,
     sidebarWidth,
     sidebarShellHydratedRef,
@@ -619,6 +648,7 @@ export function CoursesPage({
     onNavigatePage,
     setSidebarMode,
     sidebarMode,
+    toggleCourseEditorSidebar,
     edgeSidebarOpen,
     setEdgeSidebarOpen,
     setActiveSection,
@@ -735,7 +765,7 @@ export function CoursesPage({
     sidebarBrandTitle,
     appearanceControlsHorizontal,
   } = useSidebarPresentation({
-    sidebarMode,
+    renderedMode: courseSidebar.renderedMode,
     sidebarWidth,
     sidebarResizing,
     sidebarResizePreviewWidth,
@@ -856,7 +886,7 @@ export function CoursesPage({
     showSidebarTooltip,
     hideCollapsedNavigationTooltip,
   } = useSidebarTooltip({
-    sidebarMode,
+    sidebarMode: courseSidebar.renderedMode,
     sidebarResizing,
     sidebarResizePreviewWidth,
     sidebarOverlaySwipeOffset,
@@ -905,7 +935,7 @@ export function CoursesPage({
 
   const { startSidebarResize, moveSidebarResize, endSidebarResize } =
     useSidebarResize({
-      setSidebarMode,
+      setSidebarMode: setSavedSidebarMode,
       setSidebarWidth,
       setSidebarResizing,
       setSidebarResizePreviewWidth,
@@ -946,7 +976,8 @@ export function CoursesPage({
         "Home",
         navigation.find(([label]) => label === "Home"),
       ),
-    setSidebarMode,
+    setSidebarMode: setSavedSidebarMode,
+    toggleCourseEditorSidebar,
     sidebarWidth,
     compactNavigation,
     setEdgeSidebarOpen,
@@ -1096,7 +1127,7 @@ export function CoursesPage({
     if (keepMobileSheetBuilt) setMobileNavigationSheetMounted(true);
   }, [keepMobileSheetBuilt, setMobileNavigationSheetMounted]);
 
-  return (
+  const shell = (
     <div
       ref={coursesAppRef}
       className={sidebarClassName}
@@ -1647,5 +1678,11 @@ export function CoursesPage({
           devices: above everything else that shares its level. */}
       <FrameEdge surface="shell" />
     </div>
+  );
+
+  return (
+    <AppMenuOpenContext.Provider value={courseSidebar.appMenuOpen}>
+      {shell}
+    </AppMenuOpenContext.Provider>
   );
 }

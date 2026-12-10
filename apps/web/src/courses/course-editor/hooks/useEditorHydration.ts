@@ -25,6 +25,7 @@ import {
   type AccessRulesFormState,
   initialAccessRulesState,
   normalizeAccessRulesState,
+  sameFixedLength,
 } from "../accessRulesState";
 import {
   type PricingFormState,
@@ -325,20 +326,10 @@ export function useEditorHydration({
         ar?.durationDays &&
         ar.durationDays > 0
       ) {
-        const days = ar.durationDays;
-        if (days % 365 === 0 && days >= 365) {
-          fixedVal = days / 365;
-          fixedUnit = "Years";
-        } else if (days % 30 === 0 && days >= 30) {
-          fixedVal = days / 30;
-          fixedUnit = "Months";
-        } else if (days % 7 === 0 && days >= 7) {
-          fixedVal = days / 7;
-          fixedUnit = "Weeks";
-        } else {
-          fixedVal = days;
-          fixedUnit = "Days";
-        }
+        // What is saved is a number of days, and that is what shows: 30
+        // stays "30 Days", never "1 Months". The unit menu is a typing aid.
+        fixedVal = ar.durationDays;
+        fixedUnit = "Days";
       }
 
       const confirmedAccessRules: AccessRulesFormState =
@@ -372,12 +363,16 @@ export function useEditorHydration({
         durationMode: isAccessControlSaving("durationMode")
           ? prev.durationMode
           : confirmedAccessRules.durationMode,
-        fixedDurationValue: isAccessControlSaving("fixedDuration")
-          ? prev.fixedDurationValue
-          : confirmedAccessRules.fixedDurationValue,
-        fixedDurationUnit: isAccessControlSaving("fixedDuration")
-          ? prev.fixedDurationUnit
-          : confirmedAccessRules.fixedDurationUnit,
+        fixedDurationValue:
+          isAccessControlSaving("fixedDuration") ||
+          sameFixedLength(prev, confirmedAccessRules)
+            ? prev.fixedDurationValue
+            : confirmedAccessRules.fixedDurationValue,
+        fixedDurationUnit:
+          isAccessControlSaving("fixedDuration") ||
+          sameFixedLength(prev, confirmedAccessRules)
+            ? prev.fixedDurationUnit
+            : confirmedAccessRules.fixedDurationUnit,
         enableQA: isAccessControlSaving("enableQA")
           ? prev.enableQA
           : confirmedAccessRules.enableQA,
@@ -404,12 +399,16 @@ export function useEditorHydration({
             durationMode: isAccessControlSaving("durationMode")
               ? prev.durationMode
               : confirmedAccessRules.durationMode || prev.durationMode,
-            fixedDurationValue: isAccessControlSaving("fixedDuration")
-              ? prev.fixedDurationValue
-              : confirmedAccessRules.fixedDurationValue,
-            fixedDurationUnit: isAccessControlSaving("fixedDuration")
-              ? prev.fixedDurationUnit
-              : confirmedAccessRules.fixedDurationUnit,
+            fixedDurationValue:
+              isAccessControlSaving("fixedDuration") ||
+              sameFixedLength(prev, confirmedAccessRules)
+                ? prev.fixedDurationValue
+                : confirmedAccessRules.fixedDurationValue,
+            fixedDurationUnit:
+              isAccessControlSaving("fixedDuration") ||
+              sameFixedLength(prev, confirmedAccessRules)
+                ? prev.fixedDurationUnit
+                : confirmedAccessRules.fixedDurationUnit,
             enableQA: isAccessControlSaving("enableQA")
               ? prev.enableQA
               : confirmedAccessRules.enableQA,

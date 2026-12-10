@@ -7,19 +7,17 @@ import { Checkbox } from "../../components/Checkbox";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
 
 /**
- * Asked before a course is published: whether its learners are told.
- * Nobody is unless the admin ticks the box (owner, 22 Nov 2026: every
- * publish, a republish too, used to notify every enrolled learner).
+ * Asked before a draft course is published: whether its learners are
+ * told. Nobody is unless the admin ticks the box (owner, 22 Nov 2026:
+ * every publish used to notify every enrolled learner). A published
+ * course has no Publish button, so this is only ever a first publish.
  */
 export function PublishNotifyDialog({
   open,
-  republish,
   onCancel,
   onPublish,
 }: {
   open: boolean;
-  /** The course is live already: this publishes its changes. */
-  republish: boolean;
   onCancel: () => void;
   onPublish: (notifyLearners: boolean) => void;
 }) {
@@ -54,19 +52,17 @@ export function PublishNotifyDialog({
               id="publish-notify-title"
               className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)"
             >
-              {republish ? "Publish changes" : "Publish course"}
+              Publish course
             </h3>
             <p className="m-0 mt-1 text-[0.82rem] text-(--muted)">
-              {republish
-                ? "Learners see the changes as soon as you publish."
-                : "The course goes live for learners."}
+              The course goes live for learners.
             </p>
           </div>
           <button
             type="button"
             onClick={onCancel}
             aria-label="Close"
-            className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text)"
+            className="inline-flex size-8 shrink-0 cursor-pointer max-sm:size-11 items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text)"
           >
             <X size={18} />
           </button>
@@ -83,10 +79,17 @@ export function PublishNotifyDialog({
           </p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="quiet" onClick={onCancel}>
+          <Button
+            variant="quiet"
+            className="whitespace-nowrap max-sm:h-11"
+            onClick={onCancel}
+          >
             Cancel
           </Button>
-          <Button onClick={() => onPublish(notify)}>
+          <Button
+            className="whitespace-nowrap max-sm:h-11"
+            onClick={() => onPublish(notify)}
+          >
             {notify ? "Publish and notify" : "Publish"}
           </Button>
         </div>

@@ -9,6 +9,8 @@ export interface CheckboxProps {
   ariaLabel?: string;
   disabled?: boolean;
   className?: string;
+  /** The id of words that say more, such as why the box is off. */
+  describedBy?: string;
 }
 
 /**
@@ -41,6 +43,7 @@ export function Checkbox({
   ariaLabel,
   disabled = false,
   className = "",
+  describedBy,
 }: CheckboxProps) {
   // `relative` keeps the visually hidden input inside its label: placed
   // against a far ancestor instead, focusing it scrolled that ancestor
@@ -57,6 +60,7 @@ export function Checkbox({
         checked={checked}
         disabled={disabled}
         onChange={(event) => onCheckedChange(event.target.checked)}
+        aria-describedby={describedBy}
         aria-label={
           ariaLabel ?? (typeof label === "string" ? label : undefined)
         }

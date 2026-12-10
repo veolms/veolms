@@ -76,6 +76,11 @@ export interface ThemedSelectProps<Value extends string = string> {
   matchMenuToContainer?: boolean;
   onOpen?: () => void;
   onClose?: () => void;
+  /**
+   * "combobox" names the trigger as the ARIA select-only combobox it
+   * behaves as; it is a plain button with a listbox popup otherwise.
+   */
+  triggerRole?: "combobox";
 }
 
 const joinClasses = (
@@ -133,6 +138,7 @@ export function ThemedSelect<Value extends string>({
   matchMenuToContainer = false,
   onOpen,
   onClose,
+  triggerRole,
 }: ThemedSelectProps<Value>) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -569,6 +575,7 @@ export function ThemedSelect<Value extends string>({
         ref={triggerRef}
         type="button"
         id={id}
+        role={triggerRole}
         className={joinClasses("themed-select__trigger", triggerClassName)}
         aria-label={triggerLabel}
         aria-haspopup="listbox"

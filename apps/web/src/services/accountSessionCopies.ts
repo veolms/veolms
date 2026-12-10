@@ -52,7 +52,9 @@ import { wishlistKeys } from "./wishlist/wishlist.keys";
  *   are put in the query cache with the time they were fetched, so the page
  *   shows them at once whatever their age. A copy younger than its query's
  *   `staleTime` is taken as current and no request is made; an older one is
- *   shown and refreshed in the background. Only the access answer of the
+ *   shown and refreshed in the background. The course page asks for its
+ *   access answer once per load all the same: it carries the price, which
+ *   a copy may hold from before a change. Only the access answer of the
  *   course in the address is restored; the others are restored when a page
  *   asks (not at all: in-app navigation keeps them in memory). Where to
  *   carry on is restored for every course this tab kept it for: there are

@@ -25,15 +25,22 @@ import {
 } from "./certificateUi";
 
 const iconButtonClass =
-  "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50";
+  "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50 max-sm:size-11";
 
 /**
  * The course editor's list of the certificates issued for the course,
  * newest first, loaded as it scrolls: search, open, download, and revoke
  * or restore, and issue one by hand to any learner on the course. Hidden
- * from staff who may not see them.
+ * from staff who may not see them. `bare` leaves out its card and its
+ * heading, for a place that already names it (Extras' closed row).
  */
-export function CourseCertificatesSection({ courseId }: { courseId: string }) {
+export function CourseCertificatesSection({
+  courseId,
+  bare = false,
+}: {
+  courseId: string;
+  bare?: boolean;
+}) {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const list = useCourseCertificates(courseId, search);
@@ -60,17 +67,24 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
 
   return (
     <section
-      className="flex flex-col rounded-[14px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface) p-5 pb-6 shadow-(--card-shadow)"
-      aria-labelledby="course-certificates-title"
+      className={
+        bare
+          ? "flex flex-col pt-1 pb-3"
+          : "flex flex-col rounded-[14px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface) p-5 pb-6 shadow-(--card-shadow)"
+      }
+      aria-labelledby={bare ? undefined : "course-certificates-title"}
+      aria-label={bare ? "Issued certificates" : undefined}
     >
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h3
-            id="course-certificates-title"
-            className="m-0 mb-1 text-[1.05rem] font-bold text-(--text)"
-          >
-            Issued certificates
-          </h3>
+          {bare ? null : (
+            <h3
+              id="course-certificates-title"
+              className="m-0 mb-1 text-[1.05rem] font-bold text-(--text)"
+            >
+              Issued certificates
+            </h3>
+          )}
           <p className="m-0 text-[0.83rem] text-(--muted)">
             {issuedCount === 1
               ? "1 learner holds this course's certificate."
@@ -78,7 +92,8 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
           </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <label className="relative min-w-0 flex-1 sm:w-72 sm:flex-none">
+          {/* On a phone the search takes its own line, above the button. */}
+          <label className="relative min-w-0 flex-1 max-sm:basis-full sm:w-72 sm:flex-none">
             <span className="sr-only">Search certificates</span>
             <MagnifyingGlass
               size={16}
@@ -86,7 +101,7 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
               aria-hidden="true"
             />
             <input
-              className={`${certificateInputClass} h-10 pl-9 text-sm`}
+              className={`${certificateInputClass} h-10 pl-9 text-sm max-sm:h-11`}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Name, email or certificate ID"
@@ -94,7 +109,7 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
             />
           </label>
           <Button
-            className="h-10 shrink-0 rounded-lg px-3.5 text-sm"
+            className="h-10 shrink-0 rounded-lg px-3.5 text-sm whitespace-nowrap max-sm:h-11"
             onClick={() => {
               setIssuedNote(null);
               setIssuing(true);

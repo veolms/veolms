@@ -49,6 +49,14 @@ export const PART_TILE_COLOURS: Record<LessonPartKind, TileColour> = {
   practice: "green",
 };
 
+/** A part's tile: its colour and icon, as the header and the rail draw it. */
+export function partTile(part: LessonPartKind): {
+  colour: TileColour;
+  icon: Icon;
+} {
+  return { colour: PART_TILE_COLOURS[part], icon: PART_ICONS[part] };
+}
+
 /** What each part is for: the line under its name in its header. */
 export const PART_PURPOSES: Record<LessonPartKind, string> = {
   content: "The video, audio, image or document learners open first.",
