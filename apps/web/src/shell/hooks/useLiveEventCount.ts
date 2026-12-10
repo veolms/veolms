@@ -1,4 +1,5 @@
 import { useWorkshopHomeList } from "../../services/workshops";
+import { isLearnerLiveEvent } from "../learnerLiveEvents";
 
 /**
  * How many classes and meetings a learner has coming up or running, for
@@ -9,9 +10,5 @@ import { useWorkshopHomeList } from "../../services/workshops";
  */
 export function useLiveEventCount(): number {
   const list = useWorkshopHomeList({ enabled: false });
-  return (list.data?.items ?? []).filter(
-    (item) =>
-      item.state !== "ended" &&
-      (item.registered || item.state === "live" || item.state === "join_open"),
-  ).length;
+  return (list.data?.items ?? []).filter(isLearnerLiveEvent).length;
 }
