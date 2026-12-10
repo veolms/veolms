@@ -161,6 +161,7 @@ export async function listQuizSummaries(
           ),
         )
         .where("n.published_doc", "is not", null)
+        .where("n.deleted_at", "is", null)
         .where("l.deleted_at", "is", null)
         .where("c.deleted_at", "is", null)
         .distinct(),

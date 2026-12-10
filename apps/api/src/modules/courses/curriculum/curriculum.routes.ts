@@ -10,6 +10,8 @@ import {
   importNotionImageRequestSchema,
   importNotionImageResponseSchema,
   lessonNoteDraftResponseSchema,
+  restoreNotesRequestSchema,
+  restoreResultSchema,
   noteLinkOptionsSchema,
   noteLinksSchema,
   lessonResourceSchema,
@@ -143,12 +145,15 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
         tags: ["Course Curriculum"],
         summary: "Remove the lesson notes",
         description:
-          "Removes the draft and the published copy: learners no longer see notes on the lesson. Succeeds when there are none.",
+          "Removes the draft and the published copy: learners no longer see notes on the lesson. Succeeds when there are none. The notes are kept so Restore can bring them back.",
         params: notesParams,
         response: {
           200: jsonResponse(
-            "Notes removed",
-            z.object({ success: z.boolean() }),
+            "Notes removed; `deletedAt` is what Restore needs (null when there were none)",
+            z.object({
+              success: z.literal(true),
+              deletedAt: z.iso.datetime().nullable(),
+            }),
           ),
           403: errorResponse("Forbidden - not permitted"),
           404: errorResponse("Lesson not found"),
@@ -157,6 +162,33 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
       preHandler: ctx.authorize("lesson.content.update", "lesson"),
     },
     notes.deleteNotes,
+  );
+
+  app.post(
+    "/courses/:id/lessons/:lessonId/notes/restore",
+    {
+      schema: {
+        operationId: "restoreLessonNotes",
+        tags: ["Course Curriculum"],
+        summary: "Bring back removed lesson notes",
+        description:
+          "Brings back the draft and the published copy removed at `deletedAt` (as the delete answered). Notes written since are new notes and are not restored over (409 CHANGED_SINCE).",
+        params: notesParams,
+        body: restoreNotesRequestSchema,
+        response: {
+          200: jsonResponse("Notes restored", restoreResultSchema),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse(
+            "No such lesson, or it has no removed notes (NOTES_NOT_FOUND)",
+          ),
+          409: errorResponse(
+            "Notes were written since the delete (CHANGED_SINCE)",
+          ),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.restoreNotes,
   );
 
   app.post(

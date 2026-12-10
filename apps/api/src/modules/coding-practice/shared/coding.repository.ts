@@ -390,6 +390,7 @@ export function listCourseNoteDocs(
     .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
     .select(["n.lesson_id", "n.doc", "n.published_doc"])
     .where("l.course_id", "=", courseId)
+    .where("n.deleted_at", "is", null)
     .execute();
 }
 

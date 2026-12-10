@@ -1,0 +1,179 @@
+/**
+ * Undoing a delete through the real API: what the owner removed comes back
+ * with Restore, exactly as it was, and only while nothing was written over
+ * it since.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type {
+  CourseSection,
+  LearnerLessonNote,
+  LessonNoteDraftResponse,
+} from "@veolms/contracts";
+
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+  type FlowClient,
+} from "./setup/flow-app.ts";
+import { createCourse, type FlowCourse } from "./setup/flow-courses.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+
+function ok<T>(
+  response: { status: number; body: { data?: T; error?: unknown } },
+  status = 200,
+): T {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  return response.body.data as T;
+}
+
+function failsWith(
+  response: { status: number; body: { error?: { code?: string } } },
+  status: number,
+  code: string,
+) {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  assert.equal(response.body.error?.code, code);
+}
+
+function para(text: string) {
+  return { type: "paragraph", content: [{ type: "text", text }] };
+}
+
+function doc(...blocks: unknown[]) {
+  return { schemaVersion: 1, blocks };
+}
+
+const notesPath = (course: FlowCourse, index = 0) =>
+  `/v1/courses/${course.id}/lessons/${course.lessons[index]!.id}/notes`;
+
+function saveNotes(course: FlowCourse, text: string) {
+  return admin.request<LessonNoteDraftResponse>(
+    "PUT",
+    `${notesPath(course)}/draft`,
+    { doc: doc(para(text)) },
+  );
+}
+
+function readNotes(client: FlowClient, course: FlowCourse) {
+  return client.get<LearnerLessonNote>(notesPath(course));
+}
+
+function restoreNotes(
+  course: FlowCourse,
+  deletedAt: string | null,
+  client: FlowClient = admin,
+) {
+  return client.post(`${notesPath(course)}/restore`, { deletedAt });
+}
+
+async function editorHasNotes(course: FlowCourse) {
+  const editor = ok(
+    await admin.get<{ sections: CourseSection[] }>(
+      `/v1/courses/${course.id}/editor`,
+    ),
+  );
+  return editor.sections.flatMap((section) =>
+    (section.lessons ?? []).map((lesson) => lesson.hasNotes),
+  );
+}
+
+await test("deleted notes come back with Restore, the published copy too", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const visitor = flow.visitor();
+
+  ok(await saveNotes(course, "Keep these words"));
+  ok(await admin.post(`${notesPath(course)}/publish`, {}));
+  const draftBefore = ok(
+    await admin.get<LessonNoteDraftResponse>(`${notesPath(course)}/draft`),
+  );
+  const readBefore = ok(await readNotes(visitor, course));
+  assert.deepEqual(await editorHasNotes(course), [true]);
+
+  const removed = ok(
+    await admin.request<{ success: true; deletedAt: string | null }>(
+      "DELETE",
+      `${notesPath(course)}/draft`,
+    ),
+  );
+  assert.ok(removed.deletedAt);
+  failsWith(await readNotes(visitor, course), 404, "NOTES_NOT_PUBLISHED");
+  failsWith(
+    await admin.get(`${notesPath(course)}/draft`),
+    404,
+    "NOTES_NOT_FOUND",
+  );
+  assert.deepEqual(await editorHasNotes(course), [false]);
+
+  ok(await restoreNotes(course, removed.deletedAt));
+  const draftAfter = ok(
+    await admin.get<LessonNoteDraftResponse>(`${notesPath(course)}/draft`),
+  );
+  assert.deepEqual(draftAfter, draftBefore);
+  assert.deepEqual(ok(await readNotes(visitor, course)), readBefore);
+  assert.deepEqual(await editorHasNotes(course), [true]);
+});
+
+await test("notes written again after a delete are new notes and are not restored over", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const visitor = flow.visitor();
+
+  ok(await saveNotes(course, "Old words"));
+  ok(await admin.post(`${notesPath(course)}/publish`, {}));
+  const removed = ok(
+    await admin.request<{ success: true; deletedAt: string | null }>(
+      "DELETE",
+      `${notesPath(course)}/draft`,
+    ),
+  );
+
+  const fresh = ok(await saveNotes(course, "New words"));
+  assert.equal(fresh.status, "draft");
+  assert.equal(fresh.publishedAt, null);
+  failsWith(await readNotes(visitor, course), 404, "NOTES_NOT_PUBLISHED");
+
+  failsWith(
+    await restoreNotes(course, removed.deletedAt),
+    409,
+    "CHANGED_SINCE",
+  );
+  const draft = ok(
+    await admin.get<LessonNoteDraftResponse>(`${notesPath(course)}/draft`),
+  );
+  assert.deepEqual(draft, fresh);
+});
+
+await test("a learner cannot restore notes", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  ok(await saveNotes(course, "Words"));
+  const removed = ok(
+    await admin.request<{ success: true; deletedAt: string | null }>(
+      "DELETE",
+      `${notesPath(course)}/draft`,
+    ),
+  );
+  const { client } = await signedUpLearner(flow);
+  assert.equal(
+    (await restoreNotes(course, removed.deletedAt, client)).status,
+    403,
+  );
+  failsWith(
+    await admin.get(`${notesPath(course)}/draft`),
+    404,
+    "NOTES_NOT_FOUND",
+  );
+});
+
+await flow.close();
