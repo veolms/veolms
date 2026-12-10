@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { MAX_COURSE_INCLUDES } from "@veolms/contracts";
 import type {
   CourseIncludeItem,
   CourseSection,
@@ -333,6 +334,80 @@ await test("a learner cannot restore a highlight line", async () => {
     403,
   );
   assert.deepEqual(await listIncludes(admin, course), []);
+});
+
+await test("restoring a highlight line of a deleted course is refused as PARENT_DELETED", async () => {
+  const course = await createCourse(flow);
+  const [line] = await addIncludes(course, ["One"]);
+  ok(await admin.request("DELETE", `${includesPath(course)}/${line!.id}`));
+  const { client } = await signedUpLearner(flow);
+  await flow.database
+    .updateTable("courses")
+    .set({ deleted_at: new Date() })
+    .where("id", "=", course.id)
+    .execute();
+
+  failsWith(
+    await admin.post(`${includesPath(course)}/${line!.id}/restore`, {}),
+    409,
+    "PARENT_DELETED",
+  );
+  assert.equal(
+    (await client.post(`${includesPath(course)}/${line!.id}/restore`, {}))
+      .status,
+    403,
+  );
+});
+
+await test("a restored highlight line may go past the cap on purpose", async () => {
+  const course = await createCourse(flow);
+  const lines = await addIncludes(
+    course,
+    Array.from({ length: MAX_COURSE_INCLUDES }, (_, index) => `Line ${index}`),
+  );
+  ok(await admin.request("DELETE", `${includesPath(course)}/${lines[0]!.id}`));
+  ok(await admin.post(includesPath(course), { text: "Replacement" }), 201);
+  ok(await admin.post(`${includesPath(course)}/${lines[0]!.id}/restore`, {}));
+  const shown = await listIncludes(admin, course);
+  assert.equal(shown.length, MAX_COURSE_INCLUDES + 1);
+  assert.ok(shown.some((line) => line.id === lines[0]!.id));
+});
+
+await test("restoring notes of a deleted lesson or course is refused as PARENT_DELETED", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  ok(await saveNotes(course, "Words"));
+  const removed = ok(
+    await admin.request<{ success: true; deletedAt: string | null }>(
+      "DELETE",
+      `${notesPath(course)}/draft`,
+    ),
+  );
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ deleted_at: new Date() })
+    .where("id", "=", course.lessons[0]!.id)
+    .execute();
+  failsWith(
+    await restoreNotes(course, removed.deletedAt),
+    409,
+    "PARENT_DELETED",
+  );
+
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ deleted_at: null })
+    .where("id", "=", course.lessons[0]!.id)
+    .execute();
+  await flow.database
+    .updateTable("courses")
+    .set({ deleted_at: new Date() })
+    .where("id", "=", course.id)
+    .execute();
+  failsWith(
+    await restoreNotes(course, removed.deletedAt),
+    409,
+    "PARENT_DELETED",
+  );
 });
 
 await flow.close();
