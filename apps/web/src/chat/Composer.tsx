@@ -400,10 +400,13 @@ export const Composer = forwardRef<
   }
   // Speak to text (staff): the words come back as text after what is in
   // the box. Past one message's length, the rest waits and goes in the box
-  // once this one is sent.
+  // once this one is sent. In Claude's chat the text is sent at once (owner,
+  // 10 Dec 2026), unless it is too long for one message or a message is
+  // being edited.
   const speechLeftoverRef = useRef("");
+  const speechSendRef = useRef(false);
   const speech = useSpeakToText({
-    enabled: !assistant,
+    enabled: true,
     onError,
     onText: (said) => {
       const base = text;
@@ -413,6 +416,7 @@ export const Composer = forwardRef<
         CHAT_BODY_MAX_CHARS - base.length - gap.length,
       );
       speechLeftoverRef.current = rest;
+      speechSendRef.current = assistant && !rest && !editing;
       updateText(base + gap + fits);
       if (rest) {
         onError(
@@ -679,6 +683,12 @@ export const Composer = forwardRef<
   const finishingRef = useRef(false);
   const sendRef = useRef<(finished?: boolean) => void>(() => {});
   sendRef.current = send;
+  // Claude's chat: the spoken text goes as soon as it is in the box.
+  useEffect(() => {
+    if (!speechSendRef.current) return;
+    speechSendRef.current = false;
+    sendRef.current();
+  }, [text]);
 
   function send(finished = false) {
     if (listening) dictation.stop();
@@ -1240,7 +1250,9 @@ export const Composer = forwardRef<
           title={
             speech.secondsLeft <= 0
               ? "You've used today's Speak to text minutes"
-              : "Speak to text: speak, then edit the text before sending"
+              : assistant
+                ? "Speak to text: speak, and the text is sent to Claude"
+                : "Speak to text: speak, then edit the text before sending"
           }
           className="relative -mr-1.5 mb-1 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40"
         >
@@ -1386,7 +1398,11 @@ export const Composer = forwardRef<
         : pickers}
 
       {speech.phase !== "idle" ? (
-        <SpeakToTextBar speech={speech} iconButton={iconButton} />
+        <SpeakToTextBar
+          speech={speech}
+          iconButton={iconButton}
+          sendsAtOnce={assistant && !editing}
+        />
       ) : recorder.state === "recording" ? (
         <div className="flex items-center gap-3 py-1">
           <button
