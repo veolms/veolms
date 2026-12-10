@@ -124,3 +124,5 @@ await test("Q&A lists the oldest question first, and paging keeps that order", a
 await test("Notes list the oldest first, and paging keeps that order", async () => {
   await checkTab("notes", await inOrder((n) => postNote(n)));
 });
+
+await flow.close();
