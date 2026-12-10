@@ -44,3 +44,12 @@ export function keptKey(
 ): string {
   return [userId, courseId, lessonId ?? NO_LESSON, path, tabId].join("|");
 }
+
+/** The tab id of records moved from an older kind of browser draft. */
+export const LEGACY_TAB = "legacy";
+
+/**
+ * The base of a moved older draft: it said which version it started from,
+ * not what the server had, so it never counts as clean.
+ */
+export const LEGACY_BASE = { legacyDraft: true } as const;

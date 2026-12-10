@@ -18,4 +18,11 @@ export {
   stage as keepRecord,
 } from "./draftWriter";
 export { tabId } from "./tabLock";
-export { keptKey, NEW_COURSE, NO_LESSON, type KeptRecord } from "./types";
+export {
+  keptKey,
+  LEGACY_BASE,
+  LEGACY_TAB,
+  NEW_COURSE,
+  NO_LESSON,
+  type KeptRecord,
+} from "./types";

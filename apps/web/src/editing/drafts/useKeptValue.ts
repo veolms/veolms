@@ -93,7 +93,12 @@ export function useKeptValue<T>({
   useEffect(() => {
     if (!active || !ready || !loaded || !resolveSlot) return;
     if (resolvedSlot.current === slot) return;
+    // A new slot (another question opened, an id the server replaced):
+    // nothing is known about it yet.
     resolvedSlot.current = slot;
+    hasRecord.current = false;
+    written.current = undefined;
+    restoredValue.current = undefined;
     const { server: current, stamp: currentStamp } = latest.current;
     const record = resolveSlot(slot, current, currentStamp ?? current);
     if (!record) return;

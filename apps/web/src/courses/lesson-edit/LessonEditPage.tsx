@@ -11,8 +11,10 @@ import { useDocumentTitle } from "../../routing/useDocumentTitle";
 import { useCourseEditor } from "../../services/courses";
 import { useHydrated } from "../viewerCourseState";
 import { getCourseEditorPath } from "../courseEditorRouting";
+import { EditorDraftsProvider } from "../../editing/drafts";
 import { LessonEditWorkspace } from "./LessonEditWorkspace";
 import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
+import { moveLegacyLessonPageDraft } from "./useLessonEditDraft";
 
 function Message({
   children,
@@ -136,14 +138,23 @@ export function LessonEditPage() {
             </button>
           </div>
         ) : null}
-        <LessonEditWorkspace
+        <EditorDraftsProvider
           key={lessonId}
-          course={editor.data.course}
-          lesson={located.lesson}
-          courseWideNumber={located.courseWideNumber}
-          curriculumHref={curriculumHref}
-          onRefetch={() => void editor.refetch()}
-        />
+          page="lesson"
+          courseId={courseId}
+          lessonId={lessonId}
+          legacy={(userId) =>
+            moveLegacyLessonPageDraft(userId, courseId, lessonId)
+          }
+        >
+          <LessonEditWorkspace
+            course={editor.data.course}
+            lesson={located.lesson}
+            courseWideNumber={located.courseWideNumber}
+            curriculumHref={curriculumHref}
+            onRefetch={() => void editor.refetch()}
+          />
+        </EditorDraftsProvider>
       </>
     );
   }

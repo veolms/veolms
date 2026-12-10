@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import {
+  keptKey,
+  LEGACY_BASE,
+  LEGACY_TAB,
+  useKeptValue,
+  type KeptRecord,
+} from "../../editing/drafts";
 import type { StudioLessonContentType } from "../curriculum/LessonContentTypeSelector";
 import { getLessonEditorDraftStorageKey } from "../course-editor/lessonEditorDraft";
 
@@ -15,113 +22,112 @@ export interface LessonPageFields {
 /** Only the fields changed on the page; the rest follow the server. */
 export type LessonPageDraft = Partial<LessonPageFields>;
 
-interface StoredPageDraft {
-  fields: LessonPageDraft;
-  /** The `detailsVersion` the changes started from. */
-  baseVersion: number | null;
-  savedAt: string;
-}
+type FieldName = keyof LessonPageFields;
 
-const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * Each lesson field's kept-work path and words. The curriculum's lesson
+ * card keeps the same paths: a change made on either is offered on both.
+ */
+export const LESSON_FIELD_KEPT: Record<
+  FieldName,
+  { path: string; label: string }
+> = {
+  title: { path: "lesson.title", label: "Lesson title" },
+  description: { path: "lesson.description", label: "Description" },
+  contentType: { path: "lesson.contentType", label: "Content kind" },
+  isPublished: { path: "lesson.isPublished", label: "Published" },
+  isPreview: { path: "lesson.isPreview", label: "Free preview" },
+  readingBody: { path: "lesson.readingBody", label: "Reading text" },
+};
 
-/** The card's key plus ":page": the two tabs never restore each other's. */
-const pageDraftKey = (courseId: string, lessonId: string) =>
-  `${getLessonEditorDraftStorageKey(courseId, lessonId)}:page`;
+const FIELD_NAMES = Object.keys(LESSON_FIELD_KEPT) as FieldName[];
 
-function readStoredDraft(key: string): StoredPageDraft | null {
-  if (typeof window === "undefined") return null;
+/**
+ * The draft this page kept in localStorage before it kept its work in
+ * IndexedDB: moved once into kept records (offered, never applied
+ * silently) and removed there.
+ */
+export function moveLegacyLessonPageDraft(
+  userId: string,
+  courseId: string,
+  lessonId: string,
+): KeptRecord[] {
+  if (typeof window === "undefined") return [];
+  const storageKey = `${getLessonEditorDraftStorageKey(courseId, lessonId)}:page`;
   try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredPageDraft>;
-    const savedAt = Date.parse(String(parsed.savedAt));
-    if (
-      !parsed.fields ||
-      typeof parsed.fields !== "object" ||
-      Number.isNaN(savedAt) ||
-      Date.now() - savedAt > DRAFT_TTL_MS
-    ) {
-      window.localStorage.removeItem(key);
-      return null;
-    }
-    return {
-      fields: parsed.fields,
-      baseVersion:
-        typeof parsed.baseVersion === "number" ? parsed.baseVersion : null,
-      savedAt: String(parsed.savedAt),
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    window.localStorage.removeItem(storageKey);
+    const parsed = JSON.parse(raw) as {
+      fields?: LessonPageDraft;
+      savedAt?: string;
     };
+    const updatedAt = Date.parse(String(parsed.savedAt)) || Date.now();
+    const fields = parsed.fields ?? {};
+    return FIELD_NAMES.filter((name) => fields[name] !== undefined).map(
+      (name) => ({
+        key: keptKey(
+          userId,
+          courseId,
+          lessonId,
+          LESSON_FIELD_KEPT[name].path,
+          LEGACY_TAB,
+        ),
+        userId,
+        courseId,
+        lessonId,
+        path: LESSON_FIELD_KEPT[name].path,
+        tabId: LEGACY_TAB,
+        label: LESSON_FIELD_KEPT[name].label,
+        value: fields[name],
+        base: LEGACY_BASE,
+        updatedAt,
+      }),
+    );
   } catch {
-    return null;
-  }
-}
-
-function writeStoredDraft(key: string, draft: StoredPageDraft | null) {
-  if (typeof window === "undefined") return;
-  try {
-    if (draft) window.localStorage.setItem(key, JSON.stringify(draft));
-    else window.localStorage.removeItem(key);
-  } catch {
-    // Keeping the draft in the browser is best-effort.
+    return [];
   }
 }
 
 const isEmptyDraft = (draft: LessonPageDraft) =>
   Object.keys(draft).length === 0;
 
-interface DraftState {
-  draft: LessonPageDraft;
-  baseVersion: number | undefined;
-  /** A kept draft from before someone else saved: offered, not applied. */
-  outdated: StoredPageDraft | null;
+/**
+ * Keeps one lesson field on this computer while it differs from the
+ * server's (see `useKeptValue`).
+ */
+function useKeptLessonField<F extends FieldName>(
+  name: F,
+  draft: LessonPageDraft,
+  saved: LessonPageFields | undefined,
+  setField: (name: F, value: LessonPageFields[F]) => void,
+) {
+  const { path, label } = LESSON_FIELD_KEPT[name];
+  return useKeptValue<LessonPageFields[F]>({
+    path,
+    label,
+    value: (draft[name] ?? saved?.[name]) as LessonPageFields[F],
+    server: saved?.[name],
+    apply: (value) => setField(name, value),
+  });
 }
 
 /**
- * The page's unsaved lesson fields, kept in this browser so a closed tab
- * or a reload does not lose them. A kept draft that started from an older
- * `detailsVersion` than the server's is offered (`outdatedDraft`), not
- * applied: someone else saved since.
+ * The page's unsaved lesson fields. Every change is kept on this computer
+ * (IndexedDB, see `editing/drafts`) and offered back when the page opens
+ * again; the server's `detailsVersion` the changes started from goes with
+ * Save lesson, so a save over someone else's is refused.
  */
 export function useLessonEditDraft(
-  courseId: string,
-  lessonId: string,
   serverVersion: number | undefined,
+  saved: LessonPageFields | undefined,
 ) {
-  const key = pageDraftKey(courseId, lessonId);
   const serverVersionRef = useRef(serverVersion);
   serverVersionRef.current = serverVersion;
-
-  const [state, setState] = useState<DraftState>(() => {
-    const stored = readStoredDraft(key);
-    if (!stored || isEmptyDraft(stored.fields)) {
-      return { draft: {}, baseVersion: serverVersion, outdated: null };
-    }
-    const outdated =
-      stored.baseVersion !== null &&
-      serverVersion !== undefined &&
-      stored.baseVersion < serverVersion;
-    return outdated
-      ? { draft: {}, baseVersion: serverVersion, outdated: stored }
-      : {
-          draft: stored.fields,
-          baseVersion: stored.baseVersion ?? serverVersion,
-          outdated: null,
-        };
-  });
-
-  // While a kept draft is offered, nothing is written: the offer stays
-  // until it is answered.
-  useEffect(() => {
-    if (state.outdated) return;
-    if (isEmptyDraft(state.draft)) {
-      writeStoredDraft(key, null);
-      return;
-    }
-    writeStoredDraft(key, {
-      fields: state.draft,
-      baseVersion: state.baseVersion ?? null,
-      savedAt: new Date().toISOString(),
-    });
-  }, [key, state]);
+  const [state, setState] = useState<{
+    draft: LessonPageDraft;
+    baseVersion: number | undefined;
+  }>(() => ({ draft: {}, baseVersion: serverVersion }));
 
   const setDraft = useCallback(
     (update: LessonPageDraft | ((draft: LessonPageDraft) => LessonPageDraft)) =>
@@ -132,10 +138,47 @@ export function useLessonEditDraft(
         const baseVersion = isEmptyDraft(previous.draft)
           ? serverVersionRef.current
           : previous.baseVersion;
-        return { ...previous, draft, baseVersion };
+        return { draft, baseVersion };
       }),
     [],
   );
+
+  const setField = useCallback(
+    <F extends FieldName>(name: F, value: LessonPageFields[F]) =>
+      setDraft((previous) => ({ ...previous, [name]: value })),
+    [setDraft],
+  );
+
+  const kept = {
+    title: useKeptLessonField("title", state.draft, saved, setField),
+    description: useKeptLessonField(
+      "description",
+      state.draft,
+      saved,
+      setField,
+    ),
+    contentType: useKeptLessonField(
+      "contentType",
+      state.draft,
+      saved,
+      setField,
+    ),
+    isPublished: useKeptLessonField(
+      "isPublished",
+      state.draft,
+      saved,
+      setField,
+    ),
+    isPreview: useKeptLessonField("isPreview", state.draft, saved, setField),
+    readingBody: useKeptLessonField(
+      "readingBody",
+      state.draft,
+      saved,
+      setField,
+    ),
+  };
+  const keptRef = useRef(kept);
+  keptRef.current = kept;
 
   /** A save answered with a newer version (part of it may have saved). */
   const rebase = useCallback(
@@ -148,25 +191,30 @@ export function useLessonEditDraft(
     [],
   );
 
-  const restore = useCallback(
-    () =>
-      setState((previous) =>
-        previous.outdated
-          ? {
-              draft: previous.outdated.fields,
-              // Restored knowingly: it is saved over the newer version.
-              baseVersion: serverVersionRef.current,
-              outdated: null,
-            }
-          : previous,
-      ),
+  /**
+   * After Save lesson: drops each sent field still showing what was sent,
+   * and keeps any typed on during the save (now starting from what was
+   * sent).
+   */
+  const settleSaved = useCallback(
+    (sent: LessonPageDraft, version: number | undefined) => {
+      setState((previous) => {
+        const draft = { ...previous.draft };
+        for (const name of FIELD_NAMES) {
+          if (name in sent && draft[name] === sent[name]) delete draft[name];
+        }
+        return { draft, baseVersion: version ?? previous.baseVersion };
+      });
+      for (const name of FIELD_NAMES) {
+        if (name in sent) {
+          (keptRef.current[name].confirmSaved as (value: unknown) => void)(
+            sent[name],
+          );
+        }
+      }
+    },
     [],
   );
-
-  const discard = useCallback(() => {
-    writeStoredDraft(key, null);
-    setState((previous) => ({ ...previous, outdated: null }));
-  }, [key]);
 
   return {
     draft: state.draft,
@@ -174,8 +222,6 @@ export function useLessonEditDraft(
     /** The version to send with Save lesson. */
     baseVersion: isEmptyDraft(state.draft) ? serverVersion : state.baseVersion,
     rebase,
-    outdatedDraft: state.outdated ? { savedAt: state.outdated.savedAt } : null,
-    restore,
-    discard,
+    settleSaved,
   };
 }

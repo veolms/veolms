@@ -81,6 +81,12 @@ export interface EditorDraftsProviderProps {
   courseId: string;
   /** The lesson page's lesson. */
   lessonId?: string | null;
+  /**
+   * Drafts an older version kept elsewhere (localStorage), turned into
+   * records once and removed from there. Their `base` is `LEGACY_BASE`: never
+   * put back silently, always offered.
+   */
+  legacy?: (userId: string) => KeptRecord[];
   children: ReactNode;
 }
 
@@ -93,8 +99,11 @@ export function EditorDraftsProvider({
   page,
   courseId,
   lessonId = null,
+  legacy,
   children,
 }: EditorDraftsProviderProps) {
+  const legacyRef = useRef(legacy);
+  legacyRef.current = legacy;
   const userId = useAuthStore((state) => state.user?.id) ?? null;
   const [ready, setReady] = useState(false);
   const [answer, setAnswer] = useState<KeptAnswer>("kept");
@@ -139,9 +148,14 @@ export function EditorDraftsProvider({
         records.map((record) => isTabAlive(record.tabId)),
       );
       if (cancelled) return;
-      const fromClosedTabs = records.filter(
-        (record, index) => !alive[index] && record.tabId !== tabId,
-      );
+      const moved = legacyRef.current?.(userId) ?? [];
+      for (const record of moved) stage(record);
+      const fromClosedTabs = [
+        ...records.filter(
+          (record, index) => !alive[index] && record.tabId !== tabId,
+        ),
+        ...moved,
+      ];
       const { keep, older } = newestPerPath(
         fromClosedTabs.map((record) => ({
           ...record,
