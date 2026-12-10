@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type {
+  CourseIncludeItem,
   CourseSection,
   LearnerLessonNote,
   LessonNoteDraftResponse,
@@ -219,6 +220,119 @@ await test("a first save never overwrites live notes it raced with", async () =>
   );
   assert.deepEqual(after, before);
   assert.equal(after.status, "published");
+});
+
+const includesPath = (course: FlowCourse) =>
+  `/v1/courses/${course.id}/includes`;
+
+async function addIncludes(course: FlowCourse, texts: string[]) {
+  const made: CourseIncludeItem[] = [];
+  for (const [index, text] of texts.entries()) {
+    made.push(
+      ok(
+        await admin.post<CourseIncludeItem>(includesPath(course), {
+          text,
+          detail: `About ${text}`,
+          icon: "star",
+          color: "#112233",
+          position: index,
+        }),
+        201,
+      ),
+    );
+  }
+  return made;
+}
+
+async function listIncludes(client: FlowClient, course: FlowCourse) {
+  return ok(
+    await client.get<{ items: CourseIncludeItem[] }>(includesPath(course)),
+  ).items;
+}
+
+async function editorIncludes(course: FlowCourse) {
+  const editor = ok(
+    await admin.get<{ includes: CourseIncludeItem[] }>(
+      `/v1/courses/${course.id}/editor`,
+    ),
+  );
+  return editor.includes;
+}
+
+await test("a deleted highlight line comes back with its id, words and place", async () => {
+  const course = await createCourse(flow);
+  const visitor = flow.visitor();
+  const [first, middle, last] = await addIncludes(course, [
+    "One",
+    "Two",
+    "Three",
+  ]);
+
+  ok(await admin.request("DELETE", `${includesPath(course)}/${middle!.id}`));
+  assert.deepEqual(
+    (await listIncludes(visitor, course)).map((line) => line.id),
+    [first!.id, last!.id],
+  );
+  assert.deepEqual(
+    (await editorIncludes(course)).map((line) => line.id),
+    [first!.id, last!.id],
+  );
+
+  ok(await admin.post(`${includesPath(course)}/${middle!.id}/restore`, {}));
+  const after = await listIncludes(visitor, course);
+  assert.equal(after.length, 3);
+  assert.deepEqual(after[1], middle);
+  assert.deepEqual(await editorIncludes(course), after);
+});
+
+await test("restoring a highlight line whose place was taken moves later lines down", async () => {
+  const course = await createCourse(flow);
+  const [first, middle, last] = await addIncludes(course, [
+    "One",
+    "Two",
+    "Three",
+  ]);
+
+  ok(await admin.request("DELETE", `${includesPath(course)}/${middle!.id}`));
+  const added = ok(
+    await admin.post<CourseIncludeItem>(includesPath(course), {
+      text: "Newer",
+      position: 1,
+    }),
+    201,
+  );
+
+  ok(await admin.post(`${includesPath(course)}/${middle!.id}/restore`, {}));
+  const after = await listIncludes(admin, course);
+  assert.deepEqual(
+    after.map((line) => [line.id, line.position]),
+    [
+      [first!.id, 0],
+      [middle!.id, 1],
+      [added.id, 2],
+      [last!.id, 3],
+    ],
+  );
+});
+
+await test("restoring a highlight line that is not deleted does nothing", async () => {
+  const course = await createCourse(flow);
+  const lines = await addIncludes(course, ["One", "Two"]);
+  ok(await admin.post(`${includesPath(course)}/${lines[0]!.id}/restore`, {}));
+  assert.deepEqual(await listIncludes(admin, course), lines);
+});
+
+await test("a learner cannot restore a highlight line", async () => {
+  const course = await createCourse(flow);
+  const [line] = await addIncludes(course, ["One"]);
+  ok(await admin.request("DELETE", `${includesPath(course)}/${line!.id}`));
+  const { client } = await signedUpLearner(flow);
+  assert.equal(
+    (await client.post(`${includesPath(course)}/${line!.id}/restore`, {}))
+      .status,
+    403,
+  );
+  assert.deepEqual(await listIncludes(admin, course), []);
 });
 
 await flow.close();

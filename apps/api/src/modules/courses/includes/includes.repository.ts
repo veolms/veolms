@@ -1,5 +1,5 @@
 import { type Kysely, sql } from "kysely";
-import type { Database } from "@veolms/database";
+import type { Database, DatabaseExecutor } from "@veolms/database";
 
 const INCLUDE_COLUMNS = [
   "id",
@@ -32,6 +32,7 @@ export async function findMaxIncludePosition(
     .selectFrom("course_includes")
     .select((eb) => eb.fn.max("position").as("max"))
     .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
 }
 
@@ -61,6 +62,7 @@ export async function countIncludes(
     .selectFrom("course_includes")
     .select((eb) => eb.fn.countAll<number>().as("count"))
     .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
   return Number(row?.count ?? 0);
 }
@@ -75,6 +77,7 @@ export async function findIncludeById(
     .select(INCLUDE_COLUMNS)
     .where("id", "=", includeId)
     .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
 }
 
@@ -86,6 +89,7 @@ export async function findIncludesByCourseId(
     .selectFrom("course_includes")
     .select(INCLUDE_COLUMNS)
     .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
     .orderBy("position", "asc")
     .orderBy("created_at", "asc")
     .execute();
@@ -109,19 +113,82 @@ export async function updateInclude(
     .set(values)
     .where("id", "=", includeId)
     .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
     .execute();
 }
 
+/** Marks the line deleted; its row stays so Restore can bring it back. */
 export async function deleteInclude(
   database: Kysely<Database>,
   includeId: string,
   courseId: string,
+  now: Date,
 ) {
   return await database
-    .deleteFrom("course_includes")
+    .updateTable("course_includes")
+    .set({ deleted_at: now, updated_at: now })
+    .where("id", "=", includeId)
+    .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+}
+
+/** A line whether or not it is deleted, for Restore. */
+export async function findIncludeIncludingDeleted(
+  database: DatabaseExecutor,
+  includeId: string,
+  courseId: string,
+) {
+  return await database
+    .selectFrom("course_includes")
+    .select(["id", "position", "deleted_at"])
     .where("id", "=", includeId)
     .where("course_id", "=", courseId)
     .executeTakeFirst();
+}
+
+/** Moves every shown line at `position` or later down one place. */
+export async function shiftIncludesDown(
+  database: DatabaseExecutor,
+  courseId: string,
+  position: number,
+  now: Date,
+) {
+  await database
+    .updateTable("course_includes")
+    .set((eb) => ({ position: eb("position", "+", 1), updated_at: now }))
+    .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
+    .where("position", ">=", position)
+    .execute();
+}
+
+export async function findShownIncludeAtPosition(
+  database: DatabaseExecutor,
+  courseId: string,
+  position: number,
+) {
+  return await database
+    .selectFrom("course_includes")
+    .select("id")
+    .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
+    .where("position", "=", position)
+    .executeTakeFirst();
+}
+
+export async function restoreInclude(
+  database: DatabaseExecutor,
+  includeId: string,
+  courseId: string,
+  now: Date,
+) {
+  await database
+    .updateTable("course_includes")
+    .set({ deleted_at: null, updated_at: now })
+    .where("id", "=", includeId)
+    .where("course_id", "=", courseId)
+    .execute();
 }
 
 export async function updateIncludePosition(
@@ -136,5 +203,6 @@ export async function updateIncludePosition(
     .set({ position, updated_at: now })
     .where("id", "=", includeId)
     .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
     .execute();
 }
