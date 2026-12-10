@@ -63,6 +63,9 @@ export function useKeptValue<T>({
   const drafts = useEditorDrafts();
   const slotLesson = lessonId ?? drafts?.lessonId ?? NO_LESSON;
   const slot = slotOf(slotLesson, path);
+  // The Edit course page stays mounted when its course changes (a new
+  // course gets its id): the slot is then a new one.
+  const placed = `${drafts?.courseId ?? ""}|${slot}`;
   const active = Boolean(drafts) && enabled;
 
   const latest = useRef({ value, server, stamp, apply, label });
@@ -90,15 +93,17 @@ export function useKeptValue<T>({
   const loaded = server !== undefined;
   const ready = drafts?.ready ?? false;
   const resolveSlot = drafts?.resolve;
+  const slotBases = drafts?.bases;
   useEffect(() => {
     if (!active || !ready || !loaded || !resolveSlot) return;
-    if (resolvedSlot.current === slot) return;
+    if (resolvedSlot.current === placed) return;
     // A new slot (another question opened, an id the server replaced):
     // nothing is known about it yet.
-    resolvedSlot.current = slot;
+    resolvedSlot.current = placed;
     hasRecord.current = false;
     written.current = undefined;
     restoredValue.current = undefined;
+    slotBases?.delete(slot);
     const { server: current, stamp: currentStamp } = latest.current;
     const record = resolveSlot(slot, current, currentStamp ?? current);
     if (!record) return;
@@ -106,7 +111,7 @@ export function useKeptValue<T>({
     written.current = record.value;
     restoredValue.current = record.value;
     latest.current.apply(record.value as T);
-  }, [active, loaded, ready, resolveSlot, slot]);
+  }, [active, loaded, placed, ready, resolveSlot, slot, slotBases]);
 
   // Every change: kept while it differs from the server's, forgotten after.
   const keyOf = drafts?.keyOf;
@@ -117,7 +122,7 @@ export function useKeptValue<T>({
   const answer = drafts?.answer;
   useEffect(() => {
     if (!active || !keyOf || !bases || !userId || !courseId) return;
-    if (!loaded || resolvedSlot.current !== slot) return;
+    if (!loaded || resolvedSlot.current !== placed) return;
     const key = keyOf(slotLesson, path);
     const differs = dirty ?? !sameValue(value, server);
     if (!differs) {

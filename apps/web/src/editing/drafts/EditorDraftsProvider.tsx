@@ -141,7 +141,8 @@ export function EditorDraftsProvider({
       void holdTabLock();
       const pageName = `${userId}:${courseId}:${lessonId ?? NO_LESSON}`;
       const [mine, records] = await Promise.all([
-        claimPage(pageName),
+        // Two tabs each making a new course are two courses.
+        courseId === NEW_COURSE ? Promise.resolve(true) : claimPage(pageName),
         listForPage(userId, courseId, page === "lesson" ? lessonId : null),
       ]);
       const alive = await Promise.all(

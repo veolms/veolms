@@ -136,6 +136,15 @@ import { UndoToast } from "./course-edit/UndoToast";
 import { AnimatePresence } from "motion/react";
 import { useCapabilities } from "../services/authorization/authorization.queries";
 import { useAuthStore } from "../store/auth.store";
+import {
+  EditorDraftsProvider,
+  KeptWorkNotice,
+  NEW_COURSE,
+} from "../editing/drafts";
+import {
+  useFormsHydrated,
+  useKeptCourseForms,
+} from "./course-editor/hooks/useKeptCourseForms";
 
 const getCurriculumLessonKey = (lesson: CurriculumLessonItem) => lesson.id;
 
@@ -172,11 +181,28 @@ export interface CourseCreatePageProps {
   onNavigatePage?: NavigateTo;
 }
 
-export function CourseCreatePage({
+/**
+ * The Edit course page (and the new-course page), with unsaved work kept
+ * on this computer under the course it belongs to ("new" until the title
+ * makes the course).
+ */
+export function CourseCreatePage(props: CourseCreatePageProps) {
+  const [keptCourseId, setKeptCourseId] = useState<string>(NEW_COURSE);
+  return (
+    <EditorDraftsProvider page="course" courseId={keptCourseId}>
+      <CourseEditorPage {...props} onCourseIdChange={setKeptCourseId} />
+    </EditorDraftsProvider>
+  );
+}
+
+function CourseEditorPage({
   courseId: propCourseId,
   editCourseId: propEditCourseId,
   onNavigatePage,
-}: CourseCreatePageProps) {
+  onCourseIdChange,
+}: CourseCreatePageProps & {
+  onCourseIdChange: (courseId: string) => void;
+}) {
   const {
     navigate,
     routeEditTab,
@@ -217,6 +243,7 @@ export function CourseCreatePage({
 
   const {
     serverBasics,
+    basicsDraft,
     setServerBasics,
     setBasicsDraft,
     isBasicsDirty,
@@ -805,6 +832,7 @@ export function CourseCreatePage({
   });
 
   const {
+    serverPricing,
     setServerPricing,
     serverPricingRef,
     pricingDraft,
@@ -949,6 +977,33 @@ export function CourseCreatePage({
     setManualIncludesDraft,
     setExtras,
     isExtrasDirtyRef,
+  });
+
+  // Unsaved Basics text, price and access length are kept on this computer.
+  useEffect(() => {
+    onCourseIdChange(currentCourseId ?? NEW_COURSE);
+  }, [currentCourseId, onCourseIdChange]);
+  const formsHydrated = useFormsHydrated(isEditing, editorData);
+  useKeptCourseForms({
+    hydrated: formsHydrated,
+    basicsDraft,
+    serverBasics,
+    applyBasics: (basics) => {
+      basicsDraftRef.current = { ...basicsDraftRef.current, ...basics };
+      setBasicsDraft((previous) => ({ ...previous, ...basics }));
+    },
+    pricingDraft,
+    serverPricing,
+    applyPricing: (pricing) => {
+      pricingDraftRef.current = pricing;
+      setPricingDraft(pricing);
+    },
+    accessRulesDraft,
+    serverAccessRules,
+    applyAccessRules: (accessRules) => {
+      accessRulesDraftRef.current = accessRules;
+      setAccessRulesDraft(accessRules);
+    },
   });
 
   const {
@@ -2193,6 +2248,7 @@ export function CourseCreatePage({
       <CourseStaticPageRefreshNotice
         courseId={followsPageRefresh ? currentCourseId : null}
       />
+      <KeptWorkNotice />
       <CourseSaveReporterContext.Provider value={reportSave}>
         <CourseEditFrame
           mode={isEditing ? "edit" : "create"}
