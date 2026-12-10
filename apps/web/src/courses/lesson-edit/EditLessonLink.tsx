@@ -4,7 +4,7 @@ import { getLessonEditPath } from "../courseEditorRouting";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const LINK_CLASSES =
-  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2.5 text-[0.8rem] font-semibold text-(--text) no-underline transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)";
+  "inline-flex h-7 shrink-0 items-center gap-1.5 max-sm:h-11 rounded-[8px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2.5 text-[0.8rem] font-semibold text-(--text) no-underline transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)";
 
 export interface EditLessonLinkProps {
   courseId: string | null | undefined;

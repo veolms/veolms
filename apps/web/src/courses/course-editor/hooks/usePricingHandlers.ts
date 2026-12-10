@@ -29,6 +29,7 @@ import {
 } from "../pricingState";
 import type { ApiError } from "../../../lib/api-error";
 import type { IncludeDraftItem } from "../editorLocalTypes";
+import type { StagingGate } from "../../course-edit/useStagedCourseChanges";
 
 export interface UsePricingHandlersArgs {
   currentCourseId: string | null;
@@ -184,6 +185,8 @@ export interface UsePricingHandlersArgs {
   markPricingControlFailed: (controlKey: PricingControlKey) => void;
   setToastMessage: Dispatch<SetStateAction<string | null>>;
   manualIncludesDraft: IncludeDraftItem[];
+  /** On a published course price edits wait for "Save price". */
+  staging: StagingGate;
 }
 
 export interface UsePricingHandlersResult {
@@ -204,6 +207,12 @@ export interface UsePricingHandlersResult {
   ) => void;
   handleInternationalAutoChange: (checked: boolean) => void;
   handleCurrencyChange: (val: string) => Promise<void>;
+  /** "Save price": sends the price form as it is; rejects when it cannot. */
+  sendStagedPricing: () => Promise<void>;
+  /** "Undo": puts the saved price back in the form. */
+  restoreSavedPricing: () => void;
+  /** Cancels a price save waiting for typing to stop; true if one was. */
+  cancelQueuedPricingSave: () => boolean;
 }
 
 export function usePricingHandlers({
@@ -231,6 +240,7 @@ export function usePricingHandlers({
   markPricingControlFailed,
   setToastMessage,
   manualIncludesDraft,
+  staging,
 }: UsePricingHandlersArgs): UsePricingHandlersResult {
   // Computed total stats
   const totalSections = sections.length;
@@ -305,6 +315,9 @@ export function usePricingHandlers({
       if (pricingVersionRef.current !== targetVersion) {
         return;
       }
+      // The form is read now, not when this save was queued: a price staged
+      // since (the course turned published meanwhile) waits for "Save price".
+      if (staging.holds("pricing")) return;
 
       const latestDraft = pricingDraftRef.current;
       const validation = validatePricing(latestDraft);
@@ -436,6 +449,8 @@ export function usePricingHandlers({
   };
 
   const persistPricingDetails = async () => {
+    // A staged price is sent by "Save price" only.
+    if (staging.holds("pricing")) return;
     const currentDraft = pricingDraftRef.current;
     const validation = validatePricing(currentDraft);
     if (!validation.isValid) {
@@ -461,6 +476,7 @@ export function usePricingHandlers({
       clearTimeout(pricingDebounceTimerRef.current);
       pricingDebounceTimerRef.current = null;
     }
+    if (staging.holds("pricing")) return;
 
     const currentDraft = pricingDraftRef.current;
     const isDirty = !isPricingEqual(currentDraft, serverPricingRef.current);
@@ -475,6 +491,87 @@ export function usePricingHandlers({
     }
   };
 
+  const cancelQueuedPricingSave = () => {
+    if (!pricingDebounceTimerRef.current) return false;
+    clearTimeout(pricingDebounceTimerRef.current);
+    pricingDebounceTimerRef.current = null;
+    return true;
+  };
+
+  /**
+   * On a published course (or with a price already waiting) an edit only
+   * changes the form: "Save price" sends it.
+   */
+  const stagesPricingEdit = () => {
+    if (!staging.stagesEdit("pricing")) return false;
+    cancelQueuedPricingSave();
+    return true;
+  };
+
+  /**
+   * "Save price": the whole price form in one request. A failure keeps the
+   * form as typed, so the change still waits.
+   */
+  const sendStagedPricing = async () => {
+    cancelQueuedPricingSave();
+    const sent = pricingDraftRef.current;
+    const validation = validatePricing(sent);
+    if (!validation.isValid) {
+      throw new Error(validation.error || "Please fix the price first.");
+    }
+    if (inFlightPricingPromiseRef.current) {
+      try {
+        await inFlightPricingPromiseRef.current;
+      } catch {
+        // An earlier automatic save's failure is its own.
+      }
+    }
+    // Older responses no longer move the saved price.
+    const version = ++pricingVersionRef.current;
+    pricingControlVersionsRef.current.pricingDetails = version;
+    inFlightPricingControlsRef.current.pricingDetails =
+      (inFlightPricingControlsRef.current.pricingDetails || 0) + 1;
+    markPricingControlSaving("pricingDetails", true);
+    try {
+      const targetCourseId = await ensureCourseDraftForPricing();
+      const res = await upsertPricingMutation.mutateAsync({
+        courseId: targetCourseId,
+        payload: buildPricingPayload(sent),
+      });
+      const newBaseline = pricingFormFromServer(res);
+      setServerPricing(newBaseline);
+      serverPricingRef.current = newBaseline;
+      // The form takes the server's values (an automatic international
+      // price) unless it was changed again while saving.
+      if (isPricingEqual(pricingDraftRef.current, sent)) {
+        pricingDraftRef.current = newBaseline;
+        setPricingDraft(newBaseline);
+      }
+      markPricingControlSaved("pricingDetails");
+    } catch (err: unknown) {
+      markPricingControlFailed("pricingDetails");
+      throw err;
+    } finally {
+      inFlightPricingControlsRef.current.pricingDetails = Math.max(
+        0,
+        (inFlightPricingControlsRef.current.pricingDetails || 1) - 1,
+      );
+      if (inFlightPricingControlsRef.current.pricingDetails === 0) {
+        markPricingControlSaving("pricingDetails", false);
+      }
+    }
+  };
+
+  /** "Undo": the form shows the saved price again. */
+  const restoreSavedPricing = () => {
+    cancelQueuedPricingSave();
+    const saved = { ...serverPricingRef.current };
+    pricingDraftRef.current = saved;
+    setPricingDraft(saved);
+    setPricingValidationError(null);
+    clearPricingControlStatus("pricingDetails");
+  };
+
   const handleSellingPriceChange = (val: string) => {
     lastEditedPricingFieldRef.current = "sellingPrice";
     clearPricingControlStatus("sellingPrice");
@@ -486,6 +583,8 @@ export function usePricingHandlers({
     };
     setPricingDraft((prev) => ({ ...prev, sellingPrice: digitsOnly }));
     if (pricingValidationError) setPricingValidationError(null);
+
+    if (stagesPricingEdit()) return;
 
     if (pricingDebounceTimerRef.current) {
       clearTimeout(pricingDebounceTimerRef.current);
@@ -506,6 +605,7 @@ export function usePricingHandlers({
       showDiscountBadge: checked,
     };
     setPricingDraft((prev) => ({ ...prev, showDiscountBadge: checked }));
+    if (stagesPricingEdit()) return;
     if (pricingDebounceTimerRef.current) {
       clearTimeout(pricingDebounceTimerRef.current);
       pricingDebounceTimerRef.current = null;
@@ -524,6 +624,7 @@ export function usePricingHandlers({
     };
     setPricingDraft((prev) => ({ ...prev, linkedOnly: checked }));
     if (pricingValidationError) setPricingValidationError(null);
+    if (stagesPricingEdit()) return;
     if (pricingDebounceTimerRef.current) {
       clearTimeout(pricingDebounceTimerRef.current);
       pricingDebounceTimerRef.current = null;
@@ -542,6 +643,8 @@ export function usePricingHandlers({
     };
     setPricingDraft((prev) => ({ ...prev, originalPrice: digitsOnly }));
     if (pricingValidationError) setPricingValidationError(null);
+
+    if (stagesPricingEdit()) return;
 
     if (pricingDebounceTimerRef.current) {
       clearTimeout(pricingDebounceTimerRef.current);
@@ -575,6 +678,8 @@ export function usePricingHandlers({
     }));
     if (pricingValidationError) setPricingValidationError(null);
 
+    if (stagesPricingEdit()) return;
+
     if (pricingDebounceTimerRef.current) {
       clearTimeout(pricingDebounceTimerRef.current);
     }
@@ -596,6 +701,7 @@ export function usePricingHandlers({
     };
     setPricingDraft((prev) => ({ ...prev, internationalAuto: checked }));
     if (pricingValidationError) setPricingValidationError(null);
+    if (stagesPricingEdit()) return;
     if (pricingDebounceTimerRef.current) {
       clearTimeout(pricingDebounceTimerRef.current);
       pricingDebounceTimerRef.current = null;
@@ -618,6 +724,7 @@ export function usePricingHandlers({
     };
     setPricingDraft((prev) => ({ ...prev, currency: val }));
     if (pricingValidationError) setPricingValidationError(null);
+    if (stagesPricingEdit()) return;
 
     // While the price is not valid yet, keep the currency in the local draft
     {
@@ -654,5 +761,8 @@ export function usePricingHandlers({
     handleInternationalPriceChange,
     handleInternationalAutoChange,
     handleCurrencyChange,
+    sendStagedPricing,
+    restoreSavedPricing,
+    cancelQueuedPricingSave,
   };
 }

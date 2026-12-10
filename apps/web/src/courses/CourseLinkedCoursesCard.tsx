@@ -12,6 +12,11 @@ import {
 
 export interface CourseLinkedCoursesCardProps {
   courseId: string | null;
+  /**
+   * Inside a closed row that already names it (Edit Course, Pricing): no
+   * card and no heading of its own, only the words under it.
+   */
+  bare?: boolean;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -27,6 +32,7 @@ const STATUS_LABELS: Record<string, string> = {
  */
 export function CourseLinkedCoursesCard({
   courseId,
+  bare = false,
 }: CourseLinkedCoursesCardProps) {
   const linkedQuery = useLinkedCourses(courseId);
   const myCoursesQuery = useMyCourses({ enabled: Boolean(courseId) });
@@ -65,11 +71,19 @@ export function CourseLinkedCoursesCard({
   }
 
   return (
-    <div className="flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow) transition-opacity duration-200">
-      <div className="mb-4.5">
-        <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
-          Linked courses
-        </h3>
+    <div
+      className={
+        bare
+          ? "flex flex-col pb-3"
+          : "flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow) transition-opacity duration-200"
+      }
+    >
+      <div className={bare ? "mb-3.5" : "mb-4.5"}>
+        {bare ? null : (
+          <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
+            Linked courses
+          </h3>
+        )}
         <p className="m-0 text-(--muted) text-[0.83rem]">
           Learners who get this course also get access to the courses linked
           here, including learners who already have it. Only this course appears

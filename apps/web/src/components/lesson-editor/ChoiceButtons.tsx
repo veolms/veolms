@@ -27,12 +27,15 @@ export function ChoiceButtons<T extends string>({
   onChange,
   options,
   disabled = false,
+  touchSize = false,
 }: {
   label: string;
   value: T;
   onChange: (value: T) => void;
   options: ChoiceButtonOption<T>[];
   disabled?: boolean;
+  /** 44px tall at phone width (640px and under), for a touch target. */
+  touchSize?: boolean;
 }) {
   return (
     <div
@@ -55,7 +58,7 @@ export function ChoiceButtons<T extends string>({
               if (!checked) onChange(option.value);
             }}
             onKeyDown={handleRovingRadioKeyDown}
-            className={`inline-flex h-7.5 cursor-pointer items-center gap-1.75 rounded-[7px] px-3 text-[0.78125rem] font-semibold whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-55 ${
+            className={`inline-flex h-7.5 cursor-pointer ${touchSize ? "max-sm:h-11" : ""} items-center gap-1.75 rounded-[7px] px-3 text-[0.78125rem] font-semibold whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-55 ${
               checked
                 ? "bg-(--selected) text-(--text) ring-1 ring-(--accent) ring-inset"
                 : "text-(--le-text-3) hover:bg-(--hover) hover:text-(--text)"

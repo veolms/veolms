@@ -51,6 +51,8 @@ export interface UseShellLayoutEffectsArgs {
   setHydratedWorkspaceRoleKey: Dispatch<SetStateAction<string | null>>;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
   sidebarMode: SidebarMode;
+  /** What the page shows for a saved mode (the course editor's icon strip). */
+  getRenderedSidebarMode: (savedMode: SidebarMode) => SidebarMode;
   setSidebarWidth: Dispatch<SetStateAction<number>>;
   sidebarWidth: number;
   sidebarShellHydratedRef: RefObject<boolean>;
@@ -99,6 +101,7 @@ export function useShellLayoutEffects({
   setHydratedWorkspaceRoleKey,
   setSidebarMode,
   sidebarMode,
+  getRenderedSidebarMode,
   setSidebarWidth,
   sidebarWidth,
   sidebarShellHydratedRef,
@@ -188,8 +191,12 @@ export function useShellLayoutEffects({
       if (shellState.width !== sidebarWidth) setSidebarWidth(shellState.width);
     }
 
-    applySidebarShellToDocument(shellState);
+    applySidebarShellToDocument(
+      shellState,
+      getRenderedSidebarMode(shellState.mode),
+    );
   }, [
+    getRenderedSidebarMode,
     sidebarMode,
     sidebarWidth,
     setSidebarMode,

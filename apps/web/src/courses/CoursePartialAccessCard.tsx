@@ -11,6 +11,7 @@ import { Button } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { Switch } from "../home-page-settings/homePageSettingsControls";
+import { SWITCH_PHONE_TOUCH } from "./course-edit/CourseEditSection";
 import { usePartialAccess, useSavePartialAccess } from "../services/courses";
 import {
   formatPriceWithCurrency,
@@ -19,6 +20,11 @@ import {
 
 export interface CoursePartialAccessCardProps {
   courseId: string | null;
+  /**
+   * Inside a closed row that already names it (Edit Course, Pricing): no
+   * card and no heading of its own, only the words under it.
+   */
+  bare?: boolean;
 }
 
 const fieldClass =
@@ -68,6 +74,7 @@ function wholeNumber(value: string): number | null {
  */
 export function CoursePartialAccessCard({
   courseId,
+  bare = false,
 }: CoursePartialAccessCardProps) {
   const query = usePartialAccess(courseId);
   const save = useSavePartialAccess();
@@ -87,11 +94,19 @@ export function CoursePartialAccessCard({
   }
 
   return (
-    <div className="flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow)">
-      <div className="mb-4.5">
-        <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
-          Partial access
-        </h3>
+    <div
+      className={
+        bare
+          ? "flex flex-col pb-3"
+          : "flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow)"
+      }
+    >
+      <div className={bare ? "mb-3.5" : "mb-4.5"}>
+        {bare ? null : (
+          <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
+            Partial access
+          </h3>
+        )}
         <p className="m-0 text-(--muted) text-[0.83rem]">
           Sell some sections of this course on their own. Each one is a hidden
           course with its own name and price: it is not listed anywhere, and its
@@ -401,6 +416,7 @@ function PartialAccessForm({
                 setDraft((current) => ({ ...current, onSale }))
               }
               label="Enable link"
+              className={SWITCH_PHONE_TOUCH}
             />
           </span>
         </div>
@@ -472,7 +488,7 @@ function PartialAccessForm({
             <li key={section.id}>
               <Checkbox
                 id={`partial-section-${formId}-${section.id}`}
-                className="w-full -ml-2.5"
+                className="w-full -ml-2.5 max-sm:min-h-11"
                 checked={draft.sectionIds.has(section.id)}
                 onCheckedChange={(checked) =>
                   toggleSection(section.id, checked)

@@ -1,14 +1,28 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import type { Icon } from "@phosphor-icons/react";
 import { ListIcon as ListGlyph } from "@phosphor-icons/react/List";
+import { LockIcon } from "@phosphor-icons/react/Lock";
+import { WarningIcon } from "@phosphor-icons/react/Warning";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "../../components/ui/popover";
-import { PartTile } from "../../components/lesson-editor/PartTile";
-import { LESSON_EDITOR_HAIRLINE } from "../../components/lesson-editor/partIdentity";
+import { Drawer, DrawerContent } from "../../components/ui/drawer";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import {
+  LESSON_EDITOR_HAIRLINE,
+  partTile,
+  type TileColour,
+} from "../../components/lesson-editor/partIdentity";
 import type { RailState } from "../../components/lesson-editor/useStoredLayoutState";
 import { SidebarToggleIcon } from "../../shell/SidebarToggleIcon";
 import {
@@ -28,6 +42,49 @@ interface PartListProps {
   parts: readonly LessonEditSideListItem[];
   active: LessonEditPart;
   onSelect: (part: LessonEditPart) => void;
+}
+
+/** One row of a part rail: any kind of part, lesson or course. */
+export interface RailItem<Id extends string> {
+  id: Id;
+  /** The row's name; in tablist mode the accessible name is exactly this. */
+  label: string;
+  tile: { colour: TileColour; icon: Icon };
+  /** A short plain fact beside the name ("3 sections"). */
+  fact?: string;
+  /** The fact is a warning. */
+  warn?: boolean;
+  /** Why the part cannot be opened yet; the row is disabled with a lock. */
+  locked?: string;
+  /** The part holds changes that are not saved. */
+  unsaved?: boolean;
+  /** A count or ✓ when the part holds something. */
+  badge?: string;
+  /** Rows of one group sit together; a new group starts where this changes. */
+  group?: string;
+  /** A heading above the group; read from the group's first row. */
+  groupLabel?: string;
+}
+
+interface RailListProps<Id extends string> {
+  items: readonly RailItem<Id>[];
+  active: Id;
+  onSelect: (id: Id) => void;
+  /** Navigation: rows are buttons. Tablist: rows are tabs. */
+  role?: "navigation" | "tablist";
+  label: string;
+  /**
+   * Inline: the fact sits after the name on one line (lesson parts).
+   * Stacked: the fact is a second line under the name (course parts).
+   */
+  layout?: "inline" | "stacked";
+  /** As a tablist: the `id` of the one tabpanel every tab controls. */
+  panelId?: string;
+}
+
+/** The `id` of a part's tab in the rail, for its tabpanel's name. */
+export function railTabId(panelId: string, id: string) {
+  return `${panelId}-tab-${id}`;
 }
 
 /**
@@ -65,29 +122,43 @@ export function UnsavedDot({
 }
 
 /**
- * The parts, in their two groups. Drawn by the rail and the menu.
+ * The parts, in their groups. Drawn by the rail and the menu.
  * One stop in the Tab order; the arrow keys, Home and End move along it,
  * Enter opens the part. On icons only, the names and counts stay for
  * screen readers (each part's name still starts with its label) and show
- * as a tooltip.
+ * as a tooltip. As a tablist each row is a tab named by its label alone;
+ * its fact, lock reason and unsaved mark are read as its description.
  */
-function PartList({
-  parts,
+function PartList<Id extends string>({
+  items,
   active,
   onSelect,
   mode = "open",
-}: PartListProps & { mode?: RailState }) {
+  role = "navigation",
+  label,
+  layout = "inline",
+  panelId,
+  tabIds = false,
+}: RailListProps<Id> & {
+  mode?: RailState;
+  /** The tabs take `railTabId(panelId, id)` (one copy of the list only). */
+  tabIds?: boolean;
+}) {
   const indicatorId = useId();
+  const idBase = useId();
   const iconsOnly = mode === "icons";
-  const groups = (["lesson", "learn"] as const)
-    .map((group) => ({
-      group,
-      items: parts.filter((part) => part.group === group),
-    }))
-    .filter(({ items }) => items.length > 0);
-  const order = groups.flatMap(({ items }) => items.map((part) => part.id));
-  const buttons = useRef(new Map<LessonEditPart, HTMLButtonElement>());
-  const [focused, setFocused] = useState<LessonEditPart | null>(null);
+  const tabs = role === "tablist";
+  const stacked = layout === "stacked";
+  const groups: { key: string; label?: string; items: RailItem<Id>[] }[] = [];
+  for (const item of items) {
+    const key = item.group ?? "";
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(item);
+    else groups.push({ key, label: item.groupLabel, items: [item] });
+  }
+  const order = items.map((item) => item.id);
+  const buttons = useRef(new Map<Id, HTMLButtonElement>());
+  const [focused, setFocused] = useState<Id | null>(null);
   const tabStop = focused && order.includes(focused) ? focused : active;
 
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -99,41 +170,80 @@ function PartList({
     else if (event.key === "End") next = order.length - 1;
     else return;
     event.preventDefault();
-    const part = order[next];
-    if (!part) return;
-    setFocused(part);
-    buttons.current.get(part)?.focus();
+    const id = order[next];
+    if (!id) return;
+    setFocused(id);
+    buttons.current.get(id)?.focus();
   };
 
   return (
-    <div className="flex flex-col" onKeyDown={moveFocus}>
-      {groups.map(({ group, items }) => (
-        <div key={group} className="flex flex-col gap-0.5">
-          {group === "learn" ? (
+    <div
+      className="flex flex-col"
+      onKeyDown={moveFocus}
+      role={tabs ? "tablist" : undefined}
+      aria-label={tabs ? label : undefined}
+      aria-orientation={tabs ? "vertical" : undefined}
+    >
+      {groups.map(({ key, label: groupLabel, items: rows }) => (
+        <div key={key} className="flex flex-col gap-0.5">
+          {groupLabel ? (
             iconsOnly ? (
               <div className="h-3.5" aria-hidden="true" />
             ) : (
               <p className="m-0 h-8.5 truncate px-2 pt-3 pb-1 text-[0.78rem] font-semibold whitespace-nowrap text-(--muted)">
-                {LESSON_EDIT_GROUP_LABELS[group]}
+                {groupLabel}
               </p>
             )
           ) : null}
-          {items.map((part) => {
-            const selected = part.id === active;
+          {rows.map((item) => {
+            const selected = item.id === active;
+            const rowId = `${idBase}-${item.id}`;
+            const labelId = `${rowId}-label`;
+            const factId = `${rowId}-fact`;
+            const lockedId = `${rowId}-locked`;
+            const metaId = `${rowId}-meta`;
+            // A locked row whose fact is its reason reads it once.
+            const lockedSaid =
+              Boolean(item.locked) && item.locked !== item.fact;
+            const describedBy = [
+              item.fact ? factId : null,
+              lockedSaid ? lockedId : null,
+              item.unsaved || item.badge ? metaId : null,
+            ]
+              .filter(Boolean)
+              .join(" ");
             return (
               <button
-                key={part.id}
+                key={item.id}
                 ref={(element) => {
-                  if (element) buttons.current.set(part.id, element);
-                  else buttons.current.delete(part.id);
+                  if (element) buttons.current.set(item.id, element);
+                  else buttons.current.delete(item.id);
                 }}
                 type="button"
-                tabIndex={part.id === tabStop ? 0 : -1}
-                aria-current={selected ? "page" : undefined}
-                title={iconsOnly ? part.label : undefined}
-                onFocus={() => setFocused(part.id)}
-                onClick={() => onSelect(part.id)}
-                className={`relative flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 text-left text-sm font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
+                id={
+                  tabs && panelId && tabIds
+                    ? railTabId(panelId, item.id)
+                    : undefined
+                }
+                role={tabs ? "tab" : undefined}
+                aria-selected={tabs ? selected : undefined}
+                aria-controls={tabs && panelId ? panelId : undefined}
+                aria-labelledby={tabs ? labelId : undefined}
+                aria-describedby={tabs && describedBy ? describedBy : undefined}
+                aria-disabled={tabs && item.locked ? true : undefined}
+                tabIndex={item.id === tabStop ? 0 : -1}
+                aria-current={!tabs && selected ? "page" : undefined}
+                title={iconsOnly ? item.label : (item.locked ?? undefined)}
+                onFocus={() => setFocused(item.id)}
+                onClick={() => {
+                  if (tabs && item.locked) return;
+                  onSelect(item.id);
+                }}
+                className={`relative flex w-full items-center gap-2.5 rounded-xl px-2 text-left text-sm font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
+                  stacked ? "min-h-12 py-1.5 max-sm:min-h-13" : "h-10"
+                } ${
+                  tabs && item.locked ? "cursor-not-allowed" : "cursor-pointer"
+                } ${
                   selected
                     ? "text-(--text)"
                     : "text-(--text-secondary) hover:bg-(--track) hover:text-(--text)"
@@ -152,16 +262,101 @@ function PartList({
                   />
                 ) : null}
                 <span className="relative flex">
-                  <PartTile part={part.id} size="sm" />
+                  <IconTile
+                    colour={item.tile.colour}
+                    icon={item.tile.icon}
+                    size="sm"
+                  />
                 </span>
+                {stacked ? (
+                  <span
+                    className={
+                      iconsOnly
+                        ? "sr-only"
+                        : "relative flex min-w-0 flex-1 flex-col leading-tight"
+                    }
+                  >
+                    <span id={labelId} className="truncate">
+                      {item.label}
+                    </span>
+                    {item.fact ? (
+                      <span
+                        id={factId}
+                        className={`truncate text-[0.75rem] font-medium ${
+                          item.warn
+                            ? "text-(--status-changes)"
+                            : "text-(--muted)"
+                        }`}
+                      >
+                        {item.fact}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : (
+                  <>
+                    <span
+                      id={labelId}
+                      className={
+                        iconsOnly
+                          ? "sr-only"
+                          : "relative min-w-0 flex-1 truncate"
+                      }
+                    >
+                      {item.label}
+                    </span>
+                    {item.fact ? (
+                      <span
+                        id={factId}
+                        className={
+                          iconsOnly
+                            ? "sr-only"
+                            : `relative shrink-0 text-[0.78rem] font-medium ${
+                                item.warn
+                                  ? "text-(--status-changes)"
+                                  : "text-(--muted)"
+                              }`
+                        }
+                      >
+                        {item.fact}
+                      </span>
+                    ) : null}
+                  </>
+                )}
+                {item.warn && !item.locked ? (
+                  <WarningIcon
+                    size={iconsOnly ? 12 : 15}
+                    weight="bold"
+                    aria-hidden="true"
+                    className={
+                      iconsOnly
+                        ? "absolute bottom-1 left-7.5 text-(--status-changes)"
+                        : "relative shrink-0 text-(--status-changes)"
+                    }
+                  />
+                ) : null}
+                {item.locked ? (
+                  <>
+                    <LockIcon
+                      size={14}
+                      weight="bold"
+                      aria-hidden="true"
+                      className={
+                        // On icons the lock sits at the tile's foot, so the
+                        // unsaved dot at its top corner stays clear of it.
+                        iconsOnly
+                          ? "absolute bottom-1 left-7.5"
+                          : "relative shrink-0 text-(--muted)"
+                      }
+                    />
+                    {lockedSaid ? (
+                      <span id={lockedId} className="sr-only">
+                        {item.locked}
+                      </span>
+                    ) : null}
+                  </>
+                ) : null}
                 <span
-                  className={
-                    iconsOnly ? "sr-only" : "relative min-w-0 flex-1 truncate"
-                  }
-                >
-                  {part.label}
-                </span>
-                <span
+                  id={metaId}
                   className={
                     iconsOnly
                       ? "absolute top-2 left-7.5 flex"
@@ -169,7 +364,7 @@ function PartList({
                   }
                 >
                   <UnsavedDot
-                    show={Boolean(part.unsaved)}
+                    show={Boolean(item.unsaved)}
                     className={
                       iconsOnly
                         ? selected
@@ -178,7 +373,7 @@ function PartList({
                         : ""
                     }
                   />
-                  {part.badge ? (
+                  {item.badge ? (
                     <span
                       className={
                         iconsOnly
@@ -186,7 +381,7 @@ function PartList({
                           : "text-[0.78rem] font-medium text-(--muted)"
                       }
                     >
-                      {part.badge}
+                      {item.badge}
                     </span>
                   ) : null}
                 </span>
@@ -202,27 +397,36 @@ function PartList({
 /**
  * The page's list of parts, like an editor's file list: on the left from
  * 1024 px (232 px, or 64 px on icons only, remembered), and a menu button
- * in the top bar below that.
+ * in the top bar below that. Draws lesson parts and course parts alike.
  */
-export function LessonEditSideList({
+export function PartRail<Id extends string>({
+  heading,
+  label,
   mode,
   onModeChange,
-  ...props
-}: PartListProps & {
+  role = "navigation",
+  toggleLabels,
+  keepHeading = false,
+  ...list
+}: Omit<RailListProps<Id>, "label"> & {
+  heading: ReactNode;
+  label: string;
   mode: RailState;
   onModeChange: (next: RailState) => void;
+  /** The toggle's words; worked out from `label` when not given. */
+  toggleLabels?: { shrink: string; show: string };
+  /** On icons the heading stays, for screen readers only (a page's h1). */
+  keepHeading?: boolean;
 }) {
   const open = mode === "open";
   const navId = useId();
+  const lower = label.toLowerCase();
   const toggleLabel = open
-    ? "Shrink lesson parts to icons"
-    : "Show lesson part names";
-  return (
-    <nav
-      id={navId}
-      aria-label="Lesson parts"
-      className={`lesson-editor-chrome hidden min-w-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-r bg-(--header) p-2.5 lg:flex ${LESSON_EDITOR_HAIRLINE}`}
-    >
+    ? (toggleLabels?.shrink ?? `Shrink ${lower} to icons`)
+    : (toggleLabels?.show ?? `Show ${lower.replace(/s$/, "")} names`);
+  const className = `lesson-editor-chrome hidden min-w-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-r bg-(--header) p-2.5 lg:flex ${LESSON_EDITOR_HAIRLINE}`;
+  const inner = (
+    <>
       <div className="mb-1.5 flex h-9 shrink-0 items-center gap-2">
         <button
           type="button"
@@ -239,24 +443,120 @@ export function LessonEditSideList({
           />
         </button>
         {open ? (
-          <span className="truncate text-[0.8125rem] font-semibold whitespace-nowrap text-(--muted)">
-            Lesson parts
-          </span>
+          <div className="min-w-0 truncate text-[0.8125rem] font-semibold whitespace-nowrap text-(--muted)">
+            {heading}
+          </div>
+        ) : keepHeading ? (
+          <div className="sr-only">{heading}</div>
         ) : null}
       </div>
-      <PartList {...props} mode={mode} />
+      <PartList {...list} label={label} role={role} mode={mode} tabIds />
+    </>
+  );
+  return role === "tablist" ? (
+    <div id={navId} className={className}>
+      {inner}
+    </div>
+  ) : (
+    <nav id={navId} aria-label={label} className={className}>
+      {inner}
     </nav>
   );
 }
 
-/** Below 1024 px: the same list behind a button. */
-export function LessonEditPartMenu(props: PartListProps) {
+/**
+ * Below 1024 px: the same list behind a button, in a popover or (`sheet`)
+ * a sheet that rises from the bottom. `buttonLabel` names the button
+ * (its words are the current part); an amber mark on it when any part
+ * warns.
+ */
+export function PartRailMenu<Id extends string>({
+  label,
+  role = "navigation",
+  sheet,
+  buttonLabel,
+  className = "",
+  ...list
+}: RailListProps<Id> & {
+  /** Open as a bottom sheet with this heading, not a popover. */
+  sheet?: { heading: string };
+  buttonLabel?: string;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
-  const current = props.parts.find((part) => part.id === props.active);
+  const current = list.items.find((item) => item.id === list.active);
+  const warns = list.items.some((item) => item.warn);
+  const listProps = {
+    ...list,
+    label,
+    role,
+    onSelect: (id: Id) => {
+      setOpen(false);
+      list.onSelect(id);
+    },
+  };
+  if (sheet) {
+    return (
+      <>
+        <button
+          type="button"
+          aria-label={buttonLabel}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+          className={`inline-flex h-10 min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-(--surface-strong) px-2.5 text-sm font-semibold whitespace-nowrap text-(--text) transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11 ${className}`}
+        >
+          {current ? (
+            <IconTile
+              colour={current.tile.colour}
+              icon={current.tile.icon}
+              size="sm"
+            />
+          ) : null}
+          <span className="min-w-0 flex-1 truncate text-left">
+            {current?.label ?? label}
+          </span>
+          {warns ? (
+            <WarningIcon
+              size={15}
+              weight="bold"
+              aria-hidden="true"
+              className="shrink-0 text-(--status-changes)"
+            />
+          ) : null}
+          <CaretDown size={12} weight="bold" aria-hidden="true" />
+        </button>
+        <Drawer
+          open={open}
+          onOpenChange={setOpen}
+          swipeDirection="down"
+          showSwipeHandle
+        >
+          <DrawerContent
+            aria-label={label}
+            className="rounded-t-[18px] px-2.5 pb-[max(14px,var(--app-safe-area-bottom,0px))]"
+          >
+            {/* Not a heading: the page's own h1 says the same. */}
+            <p className="m-0 px-2 pt-2 pb-2 text-[0.8125rem] font-semibold text-(--muted)">
+              {sheet.heading}
+            </p>
+            {role === "tablist" ? (
+              <PartList {...listProps} />
+            ) : (
+              <nav aria-label={label}>
+                <PartList {...listProps} />
+              </nav>
+            )}
+          </DrawerContent>
+        </Drawer>
+      </>
+    );
+  }
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        title="Lesson parts"
+        title={label}
+        aria-label={buttonLabel}
         className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-(--surface-strong) px-3 text-sm font-semibold text-(--text) transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) lg:hidden"
       >
         <ListGlyph size={16} weight="bold" aria-hidden="true" />
@@ -264,16 +564,77 @@ export function LessonEditPartMenu(props: PartListProps) {
         <CaretDown size={12} weight="bold" aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-60 p-2">
-        <nav aria-label="Lesson parts">
-          <PartList
-            {...props}
-            onSelect={(part) => {
-              setOpen(false);
-              props.onSelect(part);
-            }}
-          />
-        </nav>
+        {role === "tablist" ? (
+          <PartList {...listProps} />
+        ) : (
+          <nav aria-label={label}>
+            <PartList {...listProps} />
+          </nav>
+        )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** The lesson page's parts as rail rows, in their two groups. */
+function lessonRailItems(
+  parts: readonly LessonEditSideListItem[],
+): RailItem<LessonEditPart>[] {
+  const rows: RailItem<LessonEditPart>[] = [];
+  for (const group of ["lesson", "learn"] as const) {
+    let first = true;
+    for (const part of parts) {
+      if (part.group !== group) continue;
+      rows.push({
+        id: part.id,
+        label: part.label,
+        tile: partTile(part.id),
+        unsaved: part.unsaved,
+        badge: part.badge,
+        group,
+        groupLabel:
+          first && group === "learn"
+            ? LESSON_EDIT_GROUP_LABELS[group]
+            : undefined,
+      });
+      first = false;
+    }
+  }
+  return rows;
+}
+
+/** The lesson page's side list: the rail, with the lesson's parts. */
+export function LessonEditSideList({
+  parts,
+  active,
+  onSelect,
+  mode,
+  onModeChange,
+}: PartListProps & {
+  mode: RailState;
+  onModeChange: (next: RailState) => void;
+}) {
+  return (
+    <PartRail
+      heading="Lesson parts"
+      label="Lesson parts"
+      items={lessonRailItems(parts)}
+      active={active}
+      onSelect={onSelect}
+      mode={mode}
+      onModeChange={onModeChange}
+    />
+  );
+}
+
+/** Below 1024 px: the lesson's parts behind a button. */
+export function LessonEditPartMenu({ parts, active, onSelect }: PartListProps) {
+  return (
+    <PartRailMenu
+      label="Lesson parts"
+      items={lessonRailItems(parts)}
+      active={active}
+      onSelect={onSelect}
+    />
   );
 }

@@ -62,6 +62,9 @@ export interface CoursePageData {
   prefetchAllSections: () => void;
 }
 
+/** Courses whose access answer this load has asked for over a kept copy. */
+const accessAskedThisLoad = new Set<string>();
+
 /**
  * Where a course page's course comes from. What every visitor sees is in
  * the page itself, built ahead of time: the course and its first sections.
@@ -126,6 +129,19 @@ export function useCoursePageData({
     enabled,
     fromTabCopy: hydrated,
   });
+  // A copy kept by this tab is drawn at once, but it is never the answer
+  // for this load: it carries the price, which may have changed since
+  // (`liveCoursePrices` asks once per full load for the same reason). Asked
+  // again once per course per load, however young the copy is.
+  const accessUpdatedAt = accessQuery.dataUpdatedAt;
+  const refetchAccess = accessQuery.refetch;
+  useEffect(() => {
+    if (!enabled || !courseSlug || accessUpdatedAt === 0) return;
+    if (accessUpdatedAt >= performance.timeOrigin) return;
+    if (accessAskedThisLoad.has(courseSlug)) return;
+    accessAskedThisLoad.add(courseSlug);
+    void refetchAccess();
+  }, [enabled, courseSlug, accessUpdatedAt, refetchAccess]);
   // Not while the page hydrates: it must draw what it was built with (no
   // viewer, no price). The page's body hydrates after the rest of the page,
   // and by then this tab's copy of the answer can already be in the cache

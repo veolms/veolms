@@ -6,7 +6,8 @@ import {
 } from "../academyShellConstants";
 
 export interface UseSidebarPresentationArgs {
-  sidebarMode: SidebarMode;
+  /** The mode to show: the saved mode, or the course editor's override. */
+  renderedMode: SidebarMode;
   sidebarWidth: number;
   sidebarResizing: boolean;
   sidebarResizePreviewWidth: number | null;
@@ -38,7 +39,7 @@ export interface UseSidebarPresentationResult {
 }
 
 export function useSidebarPresentation({
-  sidebarMode,
+  renderedMode,
   sidebarWidth,
   sidebarResizing,
   sidebarResizePreviewWidth,
@@ -52,7 +53,7 @@ export function useSidebarPresentation({
   // The first client render of a prerendered document stays deterministic so
   // hydration can match. SPA fallback and auth-gated remounts run this
   // initializer in the browser and adopt the head bootstrap before paint.
-  const renderedSidebarMode = sidebarMode;
+  const renderedSidebarMode = renderedMode;
   const renderedSidebarWidth = sidebarWidth;
   const { collapsed: sidebarCollapsed, hidden: sidebarHidden } =
     getSidebarPresentation(renderedSidebarMode);

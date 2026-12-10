@@ -139,9 +139,17 @@ const getStoredSidebarMaxWidth = (): number => {
   }
 };
 
-export const applySidebarShellToDocument = (state: SidebarShellState) => {
+/**
+ * `state` is the saved shell; `renderedMode` is what the page shows when that
+ * differs (the course editor's icon strip). Only the saved state is kept in
+ * the bootstrap, so a remount never adopts the shown mode as the saved one.
+ */
+export const applySidebarShellToDocument = (
+  state: SidebarShellState,
+  renderedMode: SidebarMode = state.mode,
+) => {
   const root = document.documentElement;
-  root.dataset.sidebarState = state.mode;
+  root.dataset.sidebarState = renderedMode;
   root.style.setProperty("--sidebar-width", `${state.width}px`);
   root.style.setProperty("--sidebar-expanded-width", `${state.width}px`);
   window.__VEO_BOOTSTRAP__ = {

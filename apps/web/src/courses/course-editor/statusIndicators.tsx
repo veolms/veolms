@@ -1,4 +1,3 @@
-import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 
 export type BasicsFieldKey =
@@ -8,63 +7,6 @@ export type BasicsFieldKey =
   | "instructorAlias"
   | "showInstructorName";
 
-export const BasicsFieldStatusIndicator = ({
-  status,
-  testId,
-}: {
-  status: "saving" | "saved" | "failed" | null;
-  testId?: string;
-}) => {
-  if (!status) return null;
-
-  if (status === "saving") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-(--accent)"
-        aria-live="polite"
-      >
-        <CircleNotch
-          size={12}
-          className="animate-spin text-(--accent) shrink-0"
-        />
-        <span>Saving...</span>
-      </span>
-    );
-  }
-
-  if (status === "saved") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-emerald-500"
-        aria-live="polite"
-      >
-        <span>Saved ✓</span>
-      </span>
-    );
-  }
-
-  if (status === "failed") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-rose-500"
-        role="alert"
-      >
-        <WarningCircle
-          size={12}
-          weight="fill"
-          className="shrink-0 text-rose-500"
-        />
-        <span>Save failed</span>
-      </span>
-    );
-  }
-
-  return null;
-};
-
 export type AccessRulesControlKey =
   | "accessType"
   | "durationMode"
@@ -73,63 +15,6 @@ export type AccessRulesControlKey =
   | "enableComments"
   | "enableDownloads"
   | "enableNotes";
-
-export const AccessRulesControlStatusIndicator = ({
-  status,
-  testId,
-}: {
-  status: "saving" | "saved" | "failed" | null;
-  testId?: string;
-}) => {
-  if (!status) return null;
-
-  if (status === "saving") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-(--accent)"
-        aria-live="polite"
-      >
-        <CircleNotch
-          size={12}
-          className="animate-spin text-(--accent) shrink-0"
-        />
-        <span>Saving...</span>
-      </span>
-    );
-  }
-
-  if (status === "saved") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-emerald-500"
-        aria-live="polite"
-      >
-        <span>Saved ✓</span>
-      </span>
-    );
-  }
-
-  if (status === "failed") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-rose-500"
-        role="alert"
-      >
-        <WarningCircle
-          size={12}
-          weight="fill"
-          className="shrink-0 text-rose-500"
-        />
-        <span>Save failed</span>
-      </span>
-    );
-  }
-
-  return null;
-};
 
 export type PricingControlKey =
   | "pricingType"
@@ -147,173 +32,36 @@ export type PricingPriceField =
   | "internationalSellingPrice"
   | "internationalOriginalPrice";
 
-export const PricingControlStatusIndicator = ({
+/**
+ * A field's mark beside its label: only "Save failed" now. Saving and
+ * saved show once, in the top bar's save state, not beside each field.
+ */
+const FieldSaveFailedMark = ({
   status,
   testId,
 }: {
   status: "saving" | "saved" | "failed" | null;
   testId?: string;
 }) => {
-  if (!status) return null;
-
-  if (status === "saving") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-(--accent)"
-        aria-live="polite"
-      >
-        <CircleNotch
-          size={12}
-          className="animate-spin text-(--accent) shrink-0"
-        />
-        <span>Saving...</span>
-      </span>
-    );
-  }
-
-  if (status === "saved") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-emerald-500"
-        aria-live="polite"
-      >
-        <span>Saved ✓</span>
-      </span>
-    );
-  }
-
-  if (status === "failed") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-rose-500"
-        role="alert"
-      >
-        <WarningCircle
-          size={12}
-          weight="fill"
-          className="shrink-0 text-rose-500"
-        />
-        <span>Save failed</span>
-      </span>
-    );
-  }
-
-  return null;
+  if (status !== "failed") return null;
+  return (
+    <span
+      data-testid={testId}
+      className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-rose-500"
+      role="alert"
+    >
+      <WarningCircle
+        size={12}
+        weight="fill"
+        className="shrink-0 text-rose-500"
+      />
+      <span>Save failed</span>
+    </span>
+  );
 };
 
-export const ExtrasControlStatusIndicator = ({
-  status,
-  testId,
-}: {
-  status: "saving" | "saved" | "failed" | null;
-  testId?: string;
-}) => {
-  if (!status) return null;
-
-  if (status === "saving") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-(--accent)"
-        aria-live="polite"
-      >
-        <CircleNotch
-          size={12}
-          className="animate-spin text-(--accent) shrink-0"
-        />
-        <span>Saving...</span>
-      </span>
-    );
-  }
-
-  if (status === "saved") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-emerald-500"
-        aria-live="polite"
-      >
-        <span>Saved ✓</span>
-      </span>
-    );
-  }
-
-  if (status === "failed") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-rose-500"
-        role="alert"
-      >
-        <WarningCircle
-          size={12}
-          weight="fill"
-          className="shrink-0 text-rose-500"
-        />
-        <span>Save failed</span>
-      </span>
-    );
-  }
-
-  return null;
-};
-
-export const CurriculumItemStatusIndicator = ({
-  status,
-  testId,
-}: {
-  status: "saving" | "saved" | "failed" | null;
-  testId?: string;
-}) => {
-  if (!status) return null;
-
-  if (status === "saving") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-(--accent)"
-        aria-live="polite"
-      >
-        <CircleNotch
-          size={12}
-          className="animate-spin text-(--accent) shrink-0"
-        />
-        <span>Saving...</span>
-      </span>
-    );
-  }
-
-  if (status === "saved") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-emerald-500"
-        aria-live="polite"
-      >
-        <span>Saved ✓</span>
-      </span>
-    );
-  }
-
-  if (status === "failed") {
-    return (
-      <span
-        data-testid={testId}
-        className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-rose-500"
-        role="alert"
-      >
-        <WarningCircle
-          size={12}
-          weight="fill"
-          className="shrink-0 text-rose-500"
-        />
-        <span>Save failed</span>
-      </span>
-    );
-  }
-
-  return null;
-};
+export const BasicsFieldStatusIndicator = FieldSaveFailedMark;
+export const AccessRulesControlStatusIndicator = FieldSaveFailedMark;
+export const PricingControlStatusIndicator = FieldSaveFailedMark;
+export const ExtrasControlStatusIndicator = FieldSaveFailedMark;
+export const CurriculumItemStatusIndicator = FieldSaveFailedMark;

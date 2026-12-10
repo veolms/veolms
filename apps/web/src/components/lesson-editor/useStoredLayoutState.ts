@@ -80,7 +80,11 @@ export function useStoredLayoutState<T extends string>(
   fallback: T,
   options?: { forceOnLoad?: T },
 ): [T, (next: T) => void] {
-  const [forced, setForced] = useState<T | undefined>(options?.forceOnLoad);
+  // The keys set since the page opened: `forceOnLoad` no longer applies to
+  // them. Kept per key, so a page that changes the key (one panel state per
+  // part) forces each part's value until that part is set.
+  const [setKeys, setSetKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const forced = setKeys.has(key) ? undefined : options?.forceOnLoad;
   const stored = useSyncExternalStore(
     subscribe,
     () => read(key),
@@ -89,7 +93,7 @@ export function useStoredLayoutState<T extends string>(
   const remembered = allowed.find((value) => value === stored) ?? fallback;
   const set = useCallback(
     (next: T) => {
-      setForced(undefined);
+      setSetKeys((keys) => (keys.has(key) ? keys : new Set(keys).add(key)));
       write(key, next);
     },
     [key],

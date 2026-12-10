@@ -23,6 +23,10 @@ import { setCustomDragImage, inclusionGhostHtml } from "../dragGhosts";
 import type { ExtrasState } from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
 import type { IncludeDraftItem } from "../editorLocalTypes";
+import type { DelayedRemoval } from "../../course-edit/useDelayedRemoval";
+
+/** The Undo wait's key for a "This course includes" line. */
+export const includeRemovalKey = (id: string) => `include:${id}`;
 
 export interface UseExtrasHandlersArgs {
   currentCourseId: string | null;
@@ -87,6 +91,10 @@ export interface UseExtrasHandlersArgs {
   setDeletingIncludeIds: Dispatch<SetStateAction<Set<string>>>;
   savingIncludeIdsRef: RefObject<Set<string>>;
   setSavingIncludeIds: Dispatch<SetStateAction<Set<string>>>;
+  /** Removes a line behind the Undo message (useDelayedRemoval). */
+  removeLater: DelayedRemoval["remove"];
+  /** Ids of lines deleted on the server in this visit. */
+  deletedIncludeIdsRef: RefObject<Set<string>>;
   setIsSavingCertificate: Dispatch<SetStateAction<boolean>>;
   isSavingCertificateRef: RefObject<boolean>;
   clearExtrasControlStatus: (controlKey: string) => void;
@@ -111,7 +119,10 @@ export interface UseExtrasHandlersResult {
     style: { icon?: CourseIncludeIcon; color?: string },
   ) => Promise<void>;
   handleManualInclusionBlur: (id: string) => Promise<void>;
-  handleDeleteManualInclusion: (id: string) => Promise<void>;
+  handleDeleteManualInclusion: (
+    id: string,
+    focusAfterUndo?: () => void,
+  ) => void;
   handleInclusionDragStart: (
     e: React.DragEvent,
     index: number,
@@ -145,6 +156,8 @@ export function useExtrasHandlers({
   setDeletingIncludeIds,
   savingIncludeIdsRef,
   setSavingIncludeIds,
+  removeLater,
+  deletedIncludeIdsRef,
   setIsSavingCertificate,
   isSavingCertificateRef,
   clearExtrasControlStatus,
@@ -389,56 +402,73 @@ export function useExtrasHandlers({
     }
   };
 
-  const handleDeleteManualInclusion = async (id: string) => {
+  // The line goes from the list at once; its DELETE is sent when the Undo
+  // message ends (useDelayedRemoval). A line the server does not have yet
+  // is only dropped here, with Undo too.
+  const handleDeleteManualInclusion = (
+    id: string,
+    focusAfterUndo?: () => void,
+  ) => {
     if (deletingIncludeIdsRef.current.has(id)) return;
+    const index = manualIncludesDraftRef.current.findIndex(
+      (item) => item.id === id,
+    );
+    const removed = manualIncludesDraftRef.current[index];
+    if (!removed) return;
 
     const UUID_REGEX =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const courseId = currentCourseId;
+    const onServer = Boolean(courseId) && UUID_REGEX.test(id);
 
-    // If it is not a real server UUID (e.g. client-only temp item) or no course ID, remove locally
-    if (!currentCourseId || !UUID_REGEX.test(id)) {
-      setManualIncludesDraft((prev) => prev.filter((item) => item.id !== id));
-      clearExtrasControlStatus(id);
-      if (focusedInclusionId === id) {
-        setFocusedInclusionId(null);
-      }
-      if (dragEnabledInclusionId === id) {
-        setDragEnabledInclusionId(null);
-      }
-      return;
+    setManualIncludesDraft((prev) => prev.filter((item) => item.id !== id));
+    clearExtrasControlStatus(id);
+    if (focusedInclusionId === id) {
+      setFocusedInclusionId(null);
+    }
+    if (dragEnabledInclusionId === id) {
+      setDragEnabledInclusionId(null);
     }
 
-    deletingIncludeIdsRef.current.add(id);
-    setDeletingIncludeIds(new Set(deletingIncludeIdsRef.current));
-
-    try {
-      await deleteIncludeMutation.mutateAsync({
-        courseId: currentCourseId,
-        includeId: id,
-      });
-
-      // On success: remove only this inclusion from draft and server baseline
-      setManualIncludesDraft((prev) => prev.filter((item) => item.id !== id));
-      setServerIncludes((prev) => prev.filter((s) => s.id !== id));
-      clearExtrasControlStatus(id);
-      markExtrasControlSaved("inclusions");
-      if (focusedInclusionId === id) {
-        setFocusedInclusionId(null);
-      }
-      if (dragEnabledInclusionId === id) {
-        setDragEnabledInclusionId(null);
-      }
-    } catch (err: unknown) {
-      markExtrasControlFailed(id);
-      markExtrasControlFailed("inclusions");
-      // On failure: keep inclusion visible and show error toast
-      const errorMsg =
-        (err as { message?: string })?.message || "Failed to delete inclusion.";
-      setToastMessage(errorMsg);
-    } finally {
-      deletingIncludeIdsRef.current.delete(id);
+    const send = async () => {
+      if (!onServer || !courseId) return;
+      deletingIncludeIdsRef.current.add(id);
       setDeletingIncludeIds(new Set(deletingIncludeIdsRef.current));
-    }
+      try {
+        await deleteIncludeMutation.mutateAsync({
+          courseId,
+          includeId: id,
+        });
+        deletedIncludeIdsRef.current.add(id);
+        setServerIncludes((prev) => prev.filter((s) => s.id !== id));
+        markExtrasControlSaved("inclusions");
+      } catch (err: unknown) {
+        markExtrasControlFailed("inclusions");
+        const errorMsg =
+          (err as { message?: string })?.message ||
+          "Failed to delete inclusion.";
+        setToastMessage(errorMsg);
+        throw err;
+      } finally {
+        deletingIncludeIdsRef.current.delete(id);
+        setDeletingIncludeIds(new Set(deletingIncludeIdsRef.current));
+      }
+    };
+
+    removeLater({
+      key: includeRemovalKey(id),
+      label: `“${removed.text.trim() || "Untitled line"}”`,
+      send,
+      focusAfterUndo,
+      // Back in its place, unless it is there already.
+      restore: () =>
+        setManualIncludesDraft((prev) => {
+          if (prev.some((item) => item.id === id)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(index, next.length), 0, removed);
+          return next;
+        }),
+    });
   };
 
   const handleInclusionDragStart = (

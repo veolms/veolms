@@ -79,6 +79,12 @@ export function useEdgeResize({
   const [chosen, setChosen] = useState<number | null>(() =>
     readStored(storageKey),
   );
+  // A new key (a page keeping one width per part): read that key's width.
+  const [readKey, setReadKey] = useState(storageKey);
+  if (readKey !== storageKey) {
+    setReadKey(storageKey);
+    setChosen(readStored(storageKey));
+  }
   const [resizing, setResizing] = useState(false);
   // A window resize changes max() and defaultWidth(): draw again.
   const [, setWindowSize] = useState(0);

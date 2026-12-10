@@ -45,7 +45,6 @@ export interface CourseIncludesEditorProps {
   busy: boolean;
   isSaving: (id: string) => boolean;
   isDeleting: (id: string) => boolean;
-  statusOf: (id: string) => "saving" | "saved" | "failed" | null;
   dragEnabledId: string | null;
   setDragEnabledId: (id: string | null) => void;
   onAdd: (preset?: Partial<Omit<CourseIncludePreset, "color">>) => void;
@@ -57,14 +56,15 @@ export interface CourseIncludesEditorProps {
     id: string,
     style: { icon?: CourseIncludeIcon; color?: string },
   ) => void;
-  onDelete: (id: string) => void;
+  /** Removes a line; `focusAfterUndo` puts focus back on it after Undo. */
+  onDelete: (id: string, focusAfterUndo?: () => void) => void;
   onDragStart: (event: DragEvent, index: number, text: string) => void;
   onDragOver: (event: DragEvent, index: number) => void;
   onDragEnd: () => void;
 }
 
 /** The icon in its tinted square, as the learner card draws it. */
-function IncludeIconTile({
+export function IncludeIconTile({
   icon,
   color,
   size = "md",
@@ -92,6 +92,22 @@ function IncludeIconTile({
 }
 
 /**
+ * A line's words as learners see them: the video line is written from the
+ * curriculum, the access line's title from the access rule.
+ */
+export function includeLineWords(
+  item: IncludeDraftItem,
+  videoWords: { title: string; detail: string },
+  accessTitle: string | null,
+): { title: string; detail: string | null | undefined } {
+  if (item.kind === "video") return videoWords;
+  if (item.kind === "access") {
+    return { title: accessTitle ?? item.text, detail: item.detail };
+  }
+  return { title: item.text, detail: item.detail };
+}
+
+/**
  * The course's "This course includes" card, edited where it is shown: each
  * line drawn as learners see it (icon in its tinted square, title, a
  * quieter line), and opened for editing with a click: its words, its icon
@@ -106,7 +122,6 @@ export function CourseIncludesEditor({
   busy,
   isSaving,
   isDeleting,
-  statusOf,
   dragEnabledId,
   setDragEnabledId,
   onAdd,
@@ -120,6 +135,20 @@ export function CourseIncludesEditor({
   onDragEnd,
 }: CourseIncludesEditorProps) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const addRef = useRef<HTMLButtonElement | null>(null);
+  // Removing a line takes its button away: focus goes to "Write your own
+  // line", and back to the line's own button after Undo.
+  const removeLine = (id: string) => {
+    onDelete(id, () =>
+      listRef.current
+        ?.querySelector<HTMLButtonElement>(
+          `li[data-line-id="${CSS.escape(id)}"] button[aria-expanded]`,
+        )
+        ?.focus(),
+    );
+    requestAnimationFrame(() => addRef.current?.focus());
+  };
   const full = items.length >= MAX_COURSE_INCLUDES;
   // The colour the next line gets (one no line uses), shown on the chips.
   const nextColor = pickIncludeColor(items.map((item) => item.color));
@@ -147,7 +176,7 @@ export function CourseIncludesEditor({
 
   return (
     <div className="flex flex-col gap-5">
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      <ul ref={listRef} className="m-0 flex list-none flex-col gap-2 p-0">
         {items.length === 0 ? (
           <li className="rounded-xl border border-dashed border-[color-mix(in_srgb,var(--text)_14%,transparent)] p-5 text-center text-[0.82rem] text-(--muted)">
             Nothing listed yet. Add a line below; learners see this list on the
@@ -160,16 +189,15 @@ export function CourseIncludesEditor({
             item.isPendingCreation || isSaving(item.id) || isDeleting(item.id);
           const isVideo = item.kind === "video";
           const isAccess = item.kind === "access";
-          const title = isVideo
-            ? videoWords.title
-            : isAccess
-              ? (accessTitle ?? item.text)
-              : item.text;
-          const detail = isVideo ? videoWords.detail : item.detail;
-          const status = statusOf(item.id);
+          const { title, detail } = includeLineWords(
+            item,
+            videoWords,
+            accessTitle,
+          );
           return (
             <li
               key={item.id}
+              data-line-id={item.id}
               draggable={!busy && !pending && dragEnabledId === item.id}
               onDragStart={(event) => onDragStart(event, index, title)}
               onDragOver={(event) => onDragOver(event, index)}
@@ -217,18 +245,11 @@ export function CourseIncludesEditor({
                       size={16}
                       className="animate-spin text-(--accent)"
                     />
-                  ) : status === "saved" ? (
-                    <Check
-                      size={15}
-                      weight="bold"
-                      className="text-green-500"
-                      aria-label="Saved"
-                    />
                   ) : null}
                   <button
                     type="button"
                     onClick={() => setOpenId(open ? null : item.id)}
-                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) opacity-0 transition-colors group-hover/line:opacity-100 hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text) focus-visible:opacity-100 max-[768px]:opacity-100"
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) opacity-0 transition-colors group-hover/line:opacity-100 max-sm:size-11 hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text) focus-visible:opacity-100 max-[768px]:opacity-100"
                     aria-label={`Edit ${title}`}
                     title="Edit"
                   >
@@ -239,9 +260,9 @@ export function CourseIncludesEditor({
                     disabled={busy || pending}
                     onClick={() => {
                       if (open) setOpenId(null);
-                      onDelete(item.id);
+                      removeLine(item.id);
                     }}
-                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) opacity-0 transition-colors group-hover/line:opacity-100 hover:bg-red-500/10 hover:text-red-500 focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-30 max-[768px]:opacity-100"
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) opacity-0 transition-colors group-hover/line:opacity-100 max-sm:size-11 hover:bg-red-500/10 hover:text-red-500 focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-30 max-[768px]:opacity-100"
                     aria-label={`Remove ${title}`}
                     title="Remove"
                   >
@@ -273,41 +294,36 @@ export function CourseIncludesEditor({
       </ul>
 
       <div className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-[0.74rem] font-bold tracking-wider text-(--muted) uppercase">
-            Add a line
-          </span>
-          <span
-            className={`text-[0.74rem] font-semibold ${full ? "text-amber-500" : "text-(--muted)"}`}
-          >
-            {items.length} / {MAX_COURSE_INCLUDES}
-          </span>
-        </div>
         {suggestions.length > 0 && !full ? (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[0.8125rem] font-semibold text-(--le-text-2)">
+              Add a line:
+            </span>
             {suggestions.map((preset) => (
               <button
                 key={preset.text}
+                title={preset.text}
                 type="button"
                 disabled={busy}
                 onClick={() => onAdd(preset)}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] py-1.5 pr-3 pl-1.5 text-[0.8rem] font-semibold text-(--text-secondary) transition-colors hover:border-(--accent) hover:text-(--text) disabled:pointer-events-none disabled:opacity-40"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--text)_14%,transparent)] max-w-full min-w-0 max-sm:min-h-11 bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] py-1.5 pr-3 pl-1.5 text-[0.8rem] font-semibold text-(--text-secondary) transition-colors hover:border-(--accent) hover:text-(--text) disabled:pointer-events-none disabled:opacity-40"
               >
                 <IncludeIconTile
                   icon={preset.icon}
                   color={nextColor}
                   size="sm"
                 />
-                {preset.text}
+                <span className="min-w-0 truncate">{preset.text}</span>
               </button>
             ))}
           </div>
         ) : null}
         <button
+          ref={addRef}
           type="button"
           disabled={busy || full}
           onClick={() => onAdd()}
-          className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] text-[0.84rem] font-bold text-(--accent) transition-colors hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed whitespace-nowrap max-sm:h-11 border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] text-[0.84rem] font-bold text-(--accent) transition-colors hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus size={15} weight="bold" />
           {full
@@ -358,8 +374,7 @@ function IncludeLineEditor({
   };
   const fieldClasses =
     "w-full min-w-0 rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] px-3 py-2 text-[0.88rem] text-(--text) outline-none transition-[border-color] focus:border-(--accent) disabled:opacity-60";
-  const labelClasses =
-    "text-[0.74rem] font-bold tracking-wider text-(--muted) uppercase";
+  const labelClasses = "text-[0.8125rem] font-semibold text-(--le-text-2)";
   return (
     <div className="flex flex-col gap-4 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3.5 pt-3.5 pb-4">
       {isVideo ? (
@@ -414,7 +429,7 @@ function IncludeLineEditor({
 
       <div className="flex flex-col gap-2">
         <span className={labelClasses}>Icon</span>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1.5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1.5 max-sm:grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))]">
           {COURSE_INCLUDE_ICONS.map((key) => {
             const Glyph = COURSE_INCLUDE_ICON_GLYPHS[key];
             const selected = item.icon === key;
@@ -454,7 +469,7 @@ function IncludeLineEditor({
                 onClick={() => onStyle({ color: swatch })}
                 aria-label={`Colour ${swatch}`}
                 aria-pressed={selected}
-                className={`size-7 cursor-pointer rounded-full border-2 transition-transform hover:scale-110 disabled:opacity-50 ${
+                className={`size-7 cursor-pointer rounded-full border-2 transition-transform hover:scale-110 disabled:opacity-50 max-sm:size-11 ${
                   selected ? "border-(--text)" : "border-transparent"
                 }`}
                 style={{ backgroundColor: swatch }}
@@ -462,7 +477,7 @@ function IncludeLineEditor({
             );
           })}
           <label
-            className="relative inline-flex size-7 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-[color-mix(in_srgb,var(--text)_30%,transparent)] text-(--muted) hover:text-(--text)"
+            className="relative inline-flex size-7 max-sm:size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-[color-mix(in_srgb,var(--text)_30%,transparent)] text-(--muted) hover:text-(--text)"
             title="Pick any colour"
           >
             <Plus size={13} weight="bold" />
@@ -482,7 +497,7 @@ function IncludeLineEditor({
         <button
           type="button"
           onClick={onDone}
-          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-none bg-(--accent) px-3.5 text-[0.8rem] font-bold text-(--on-accent)"
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-none bg-(--accent) px-3.5 whitespace-nowrap max-sm:h-11 text-[0.8rem] font-bold text-(--on-accent)"
         >
           <Check size={14} weight="bold" />
           Done

@@ -146,6 +146,8 @@ export interface SettingsToggleProps {
   onChange: (checked: boolean) => void;
   label: string;
   disabled?: boolean;
+  /** Extra classes, e.g. a larger touch area on phones. */
+  className?: string;
 }
 
 export function SettingsToggle({
@@ -153,11 +155,12 @@ export function SettingsToggle({
   onChange,
   label,
   disabled = false,
+  className = "",
 }: SettingsToggleProps) {
   return (
     <button
       type="button"
-      className={`settings-toggle shrink-0 ${checked ? "is-on" : ""}`}
+      className={`settings-toggle shrink-0 ${checked ? "is-on" : ""} ${className}`}
       role="switch"
       aria-checked={checked}
       aria-label={label}
