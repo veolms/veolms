@@ -179,9 +179,10 @@ export function LessonCardActionsMenu({
 }: LessonCardActionsMenuProps) {
   const [openedOnce, setOpenedOnce] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  // Whether the card shows notes and quiz itself, as of the menu's opening.
-  const [quickActionsShown, setQuickActionsShown] =
-    useState(notesAndQuizOutside);
+  // Whether the card's notes and quiz buttons were put away (a narrow list),
+  // as of the menu's last opening. Until it is opened they count as in
+  // sight: a card that has just become the open lesson shows them.
+  const [quickActionsPutAway, setQuickActionsPutAway] = useState(false);
   const { statuses, downloadingAll, download, downloadAll } =
     useLessonResourceDownloads({
       courseKey: resources?.courseKey ?? "",
@@ -206,8 +207,9 @@ export function LessonCardActionsMenu({
     return null;
   }
 
-  const notesRow = notesAndQuizOutside && quickActionsShown ? null : notes;
-  const quizRow = notesAndQuizOutside && quickActionsShown ? null : quiz;
+  const quickActionsShown = notesAndQuizOutside && !quickActionsPutAway;
+  const notesRow = quickActionsShown ? null : notes;
+  const quizRow = quickActionsShown ? null : quiz;
   const anyActive = Boolean(
     notesRow?.active || quizRow?.active || practice?.active,
   );
@@ -234,8 +236,8 @@ export function LessonCardActionsMenu({
           if (!open) return;
           if (!openedOnce) setOpenedOnce(true);
           if (notesAndQuizOutside) {
-            setQuickActionsShown(
-              lessonCardQuickActionsShown(triggerRef.current),
+            setQuickActionsPutAway(
+              !lessonCardQuickActionsShown(triggerRef.current),
             );
           }
         }}

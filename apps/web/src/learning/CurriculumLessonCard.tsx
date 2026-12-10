@@ -252,12 +252,15 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
           component && !menuItem ? [{ id, component }] : [],
         )
       : [];
-  // Notes and quiz have buttons of their own; the rest is only in the menu.
   const quiz = hasQuizAction
     ? { active: quizActive, onOpen: () => onOpenQuiz?.(number) }
     : null;
-  const hasQuickActions = Boolean(notes) || hasQuizAction;
+  const hasNotesOrQuiz = Boolean(notes) || hasQuizAction;
+  // Only the open lesson shows its notes and quiz as buttons of their own;
+  // every other lesson lists them in its More menu, like the rest.
+  const hasQuickActions = hasNotesOrQuiz && isActive;
   const hasMenuOnlyItems =
+    (hasNotesOrQuiz && !isActive) ||
     hasPracticeAction ||
     hasResources ||
     Boolean(editLesson) ||
@@ -412,21 +415,24 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
           >
             <LockSimple size={16} weight="fill" />
           </span>
-          {/* Notes and quiz have buttons of their own. In a narrow list
-              there is no room for them: they are put away and the More
-              menu lists them instead. */}
-          <LessonCardQuickActions
-            notes={notes}
-            quiz={quiz}
-            displayNumber={displayNumber}
-            lessonTitle={title}
-            className={`${QUICK_ACTIONS_NARROW_CLASS} ${UNLESS_LOCKED}`}
-          />
+          {/* The open lesson's notes and quiz have buttons of their own.
+              In a narrow list there is no room for them: they are put away
+              and the More menu lists them instead. */}
+          {hasQuickActions ? (
+            <LessonCardQuickActions
+              notes={notes}
+              quiz={quiz}
+              displayNumber={displayNumber}
+              lessonTitle={title}
+              className={`${QUICK_ACTIONS_NARROW_CLASS} ${UNLESS_LOCKED}`}
+            />
+          ) : null}
           {/* The More button holds the rest the lesson offers: practice,
               resources and all that plugins add (their own buttons
-              included, such as a download). It shows on every card the
-              learner can open, hovered or not; with nothing but notes and
-              quiz to hold, only while they are put away. */}
+              included, such as a download), and the notes and quiz of a
+              lesson that is not open. It shows on every card the learner
+              can open, hovered or not; on the open lesson, with nothing but
+              its notes and quiz to hold, only while they are put away. */}
           {showMenu ? (
             <span
               className={`flex ${UNLESS_LOCKED} ${hasMenuOnlyItems ? "" : MORE_ONLY_WHEN_NARROW_CLASS}`}
@@ -436,7 +442,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
                 editLesson={editLesson}
                 notes={notes}
                 quiz={quiz}
-                notesAndQuizOutside
+                notesAndQuizOutside={hasQuickActions}
                 practice={
                   hasPracticeAction
                     ? {
