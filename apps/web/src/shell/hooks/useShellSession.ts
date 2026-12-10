@@ -250,7 +250,17 @@ export function useShellSession({
   const learnerLive = useWorkshopHomeList({
     enabled: isAuthenticated && studentView,
   });
-  const hideLive = studentView && (learnerLive.data?.items.length ?? 0) === 0;
+  // Theirs (registered or invited), or any class running right now; an
+  // open workshop they haven't joined doesn't bring the menu back.
+  // Hidden only once the list says so: no flash while it loads, and a
+  // failed check leaves the menu as it was.
+  const hideLive =
+    studentView &&
+    learnerLive.isSuccess &&
+    !learnerLive.data.items.some(
+      (item) =>
+        item.registered || item.state === "live" || item.state === "join_open",
+    );
   const allNavigationItems = useMemo(
     () =>
       !hydrated

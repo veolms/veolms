@@ -136,6 +136,8 @@ export class LiveRoomController {
   readonly self: LiveSelf;
   connection: LiveConnection = "idle";
   leaveReason: LiveLeaveReason | null = null;
+  /** Whether this call ever got connected (a failed connect never did). */
+  hasConnected = false;
   seat: LiveSeat = "viewer";
   chat: LiveChatMessage[] = [];
   unreadChat = 0;
@@ -428,6 +430,7 @@ export class LiveRoomController {
     this.room.prepareConnection(url, token);
     await this.room.connect(url, token, { autoSubscribe: true });
     this.connection = "connected";
+    this.hasConnected = true;
     this.lastLocks = this.locks;
     this.loadChat();
     // The call shows as soon as the room answers; camera and mic go out
@@ -868,6 +871,8 @@ export class LiveRoomController {
   }
 
   async setHand(up: boolean): Promise<void> {
+    window.clearTimeout(this.handSpeakTimer);
+    this.handSpeakTimer = undefined;
     const at = Date.now();
     this.applyHand(this.self.userId, this.self.name, up, at);
     await this.send({
@@ -888,7 +893,13 @@ export class LiveRoomController {
   private lowerHandAfterSpeaking(): void {
     const speaking =
       this.handRaised && this.micOn && this.room.localParticipant.isSpeaking;
-    if (!speaking || this.handSpeakTimer !== undefined) return;
+    // Only talking that goes on counts: a cough or a pause starts over.
+    if (!speaking) {
+      window.clearTimeout(this.handSpeakTimer);
+      this.handSpeakTimer = undefined;
+      return;
+    }
+    if (this.handSpeakTimer !== undefined) return;
     this.handSpeakTimer = window.setTimeout(() => {
       this.handSpeakTimer = undefined;
       if (this.disposed || !this.handRaised) return;

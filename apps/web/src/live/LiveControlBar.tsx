@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Button } from "../components/Button";
 import { ArrowsInIcon as ArrowsIn } from "@phosphor-icons/react/ArrowsIn";
 import { ArrowsOutIcon as ArrowsOut } from "@phosphor-icons/react/ArrowsOut";
 import { CaretUpIcon as CaretUp } from "@phosphor-icons/react/CaretUp";
@@ -32,7 +33,7 @@ import {
   PopoverTrigger,
 } from "../components/ui/popover";
 import { deviceLabel, type LiveDeviceKind } from "./liveDevices";
-import { MOD_KEY } from "./LiveDialogs";
+import { LiveModal, MOD_KEY } from "./LiveDialogs";
 import { LIVE_REACTIONS } from "./liveMessages";
 import { LiveRoomController } from "./liveRoomController";
 
@@ -351,6 +352,35 @@ export function LiveControlBar({
   const peopleCount = controller.remotes.length + (onCall ? 1 : 0);
   const waiting = isHost && controller.asks.size > 0;
   const presenting = local.isScreenShareEnabled;
+  // Stopping a share mid-explanation by a stray click is easy: ask first.
+  const [confirmStop, setConfirmStop] = useState(false);
+  const present = () => {
+    if (presenting) setConfirmStop(true);
+    else void controller.togglePresenting();
+  };
+  const stopDialog = confirmStop ? (
+    <LiveModal
+      title="Stop presenting?"
+      description="Everyone stops seeing your screen."
+      onClose={() => setConfirmStop(false)}
+      actions={
+        <>
+          <Button variant="quiet" onClick={() => setConfirmStop(false)}>
+            Keep presenting
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              setConfirmStop(false);
+              void controller.togglePresenting();
+            }}
+          >
+            Stop presenting
+          </Button>
+        </>
+      }
+    />
+  ) : null;
   // Hosts present from the bar on a computer, and anyone the host lets (in
   // a meeting, everyone). On a phone it sits in More options, and says why
   // when the phone's browser can't share a screen.
@@ -401,9 +431,7 @@ export function LiveControlBar({
             </DropdownMenuItem>
           ) : null}
           {mayPresent ? (
-            <DropdownMenuItem
-              onClick={() => void controller.togglePresenting()}
-            >
+            <DropdownMenuItem onClick={present}>
               <MonitorArrowUp weight={presenting ? "fill" : "regular"} />
               {presenting ? "Stop presenting" : "Present now"}
             </DropdownMenuItem>
@@ -458,6 +486,7 @@ export function LiveControlBar({
   if (phone) {
     return (
       <div className="flex shrink-0 items-center justify-center gap-3 px-3 pt-2 pb-[max(14px,env(safe-area-inset-bottom))]">
+        {stopDialog}
         {onCall ? (
           <>
             <CallButton
@@ -499,6 +528,7 @@ export function LiveControlBar({
 
   return (
     <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-4 pt-2 pb-4">
+      {stopDialog}
       <p className="m-0 flex min-w-0 items-center text-[15px] text-(--text)">
         <span className="shrink-0 font-medium">{time}</span>
         <span aria-hidden className="mx-3 h-4 w-px shrink-0 bg-(--border)" />
@@ -546,7 +576,7 @@ export function LiveControlBar({
             phone={false}
             label={presenting ? "Stop presenting" : "Present now"}
             active={presenting}
-            onClick={() => void controller.togglePresenting()}
+            onClick={present}
           >
             <MonitorArrowUp size={22} weight="bold" />
           </CallButton>
