@@ -1969,7 +1969,9 @@ export function DiscussionsWorkspace({
   const [sort, setSort] = useState("latest");
   const [qnaStatus, setQnaStatus] = useState("all");
   const [qnaSort, setQnaSort] = useState("latest");
-  const [notesSort, setNotesSort] = useState<"activity" | "latest">("activity");
+  const [notesSort, setNotesSort] = useState<"activity" | "latest" | "oldest">(
+    "activity",
+  );
   const [composer, setComposer] = useState<"question" | "discussion" | null>(
     null,
   );
@@ -2059,7 +2061,7 @@ export function DiscussionsWorkspace({
             status: workspaceStatus as
               "all" | "answered" | "mentioned" | "solved" | "open",
           }),
-      sort: workspaceSort as "activity" | "latest" | "replies",
+      sort: workspaceSort as "activity" | "latest" | "oldest" | "replies",
     };
   })();
 
@@ -2270,7 +2272,8 @@ export function DiscussionsWorkspace({
     if (nextSort === currentSort) return;
 
     if (isQnaTab) setQnaSort(nextSort);
-    else if (isNotesTab) setNotesSort(nextSort as "activity" | "latest");
+    else if (isNotesTab)
+      setNotesSort(nextSort as "activity" | "latest" | "oldest");
     else setSort(nextSort);
     transitionDiscussionScroll({
       destinationKey: getRestorationKeyForTab(activeTab, { sort: nextSort }),
@@ -2800,11 +2803,15 @@ export function DiscussionsWorkspace({
                 "Sort",
                 <div className="discussion-hub__select discussion-hub__select--sort">
                   <Funnel size={17} aria-hidden="true" />
-                  <ThemedSelect<"activity" | "latest">
+                  <ThemedSelect<"activity" | "latest" | "oldest">
                     value={notesSort}
                     onValueChange={setDiscussionSort}
                     ariaLabel={`Sort notes: ${
-                      notesSort === "activity" ? "Latest activity" : "Newest"
+                      notesSort === "activity"
+                        ? "Latest activity"
+                        : notesSort === "oldest"
+                          ? "Oldest"
+                          : "Newest"
                     }`}
                     triggerClassName="discussion-hub__select-trigger"
                     contentClassName={selectContentClassName}
@@ -2815,6 +2822,7 @@ export function DiscussionsWorkspace({
                     options={[
                       ["activity", "Latest activity"],
                       ["latest", "Newest"],
+                      ["oldest", "Oldest"],
                     ]}
                   />
                 </div>,
@@ -2833,14 +2841,18 @@ export function DiscussionsWorkspace({
                               ? "Latest activity"
                               : qnaSort === "latest"
                                 ? "Newest"
-                                : "Most replies"
+                                : qnaSort === "oldest"
+                                  ? "Oldest"
+                                  : "Most replies"
                           }`
                         : `${isCommentsTab ? "Sort comments" : "Sort discussions"}: ${
                             sort === "activity"
                               ? "Latest activity"
                               : sort === "replies"
                                 ? "Most replies"
-                                : "Newest"
+                                : sort === "oldest"
+                                  ? "Oldest"
+                                  : "Newest"
                           }`
                     }
                     triggerClassName="discussion-hub__select-trigger"
@@ -2855,11 +2867,13 @@ export function DiscussionsWorkspace({
                             ["latest", "Newest"],
                             ["activity", "Latest activity"],
                             ["replies", "Most replies"],
+                            ["oldest", "Oldest"],
                           ] as const)
                         : ([
                             ["latest", "Newest"],
                             ["activity", "Latest activity"],
                             ["replies", "Most replies"],
+                            ["oldest", "Oldest"],
                           ] as const)
                     }
                   />
