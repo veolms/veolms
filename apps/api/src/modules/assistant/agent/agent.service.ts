@@ -284,6 +284,9 @@ export function createAgentService(runtime: AssistantRuntime) {
         const card = await repository.findCard(database, cardId);
         if (!card || card.message_seq !== null) return;
         await sendCardMessage(card);
+        // The card may have changed while this was waiting (its final
+        // words, "done"): the message shows it as it is now.
+        await redrawMessage(cardId);
       })().catch(() => postLater(cardId, attempt + 1));
     }, 5_000 * attempt).unref();
   }

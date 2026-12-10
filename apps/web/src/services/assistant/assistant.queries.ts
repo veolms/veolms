@@ -47,9 +47,12 @@ export function useAssistantCards(roomId: string | null, fromSeq?: number) {
   const loadedFrom = useRef<number | undefined>(undefined);
   const query = useQuery({
     queryKey: assistantKeys.cards(roomId ?? "none"),
-    queryFn: () => {
-      loadedFrom.current = from.current;
-      return assistantService.listCards(roomId!, from.current);
+    queryFn: async () => {
+      const reach = from.current;
+      const list = await assistantService.listCards(roomId!, reach);
+      // Only a load that worked counts (a failed one is tried again).
+      loadedFrom.current = reach;
+      return list;
     },
     enabled: Boolean(roomId),
     staleTime: 10_000,
