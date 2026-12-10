@@ -57,6 +57,7 @@ import {
   noteEarlyShakaPreloadAdopted,
   noteShakaSourceLoading,
   onSpeculativeShakaPreload,
+  releaseEarlyShakaLicence,
   waitForEarlyShakaPreloadSession,
   type EarlyShakaPreloadSession,
 } from "./shaka-early-preload";
@@ -1265,6 +1266,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     this.#lastLoad = { src: source.src, options };
     this.#stuckShown = false;
+    // A hovered lesson's preload held its licence until now (it counts
+    // towards the learner's lessons per hour): this is the lesson opened.
+    releaseEarlyShakaLicence(source);
     // Asked for by a reload after an interruption (reloadAfterInterruption).
     const startClean = this.#nextLoadClean;
     this.#nextLoadClean = false;
