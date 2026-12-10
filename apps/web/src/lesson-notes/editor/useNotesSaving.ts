@@ -225,6 +225,17 @@ export function useNotesSaving({
     }
   }, [deleteMutation, editor]);
 
+  /** Puts the saved note back in the editor, as if nothing was typed. */
+  const revert = useCallback(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor
+      .chain()
+      .setMeta(INTERNAL_CHANGE, true)
+      .setContent(saved ? fromDoc(saved.doc) : "")
+      .run();
+    setDirty(false);
+  }, [editor, saved]);
+
   const state: NotesSaveState = dirty
     ? "unsaved"
     : !saved
@@ -247,6 +258,7 @@ export function useNotesSaving({
     save,
     publish,
     remove,
+    revert,
     saving: saveMutation.isPending,
     publishing: publishMutation.isPending,
     deleting: deleteMutation.isPending,

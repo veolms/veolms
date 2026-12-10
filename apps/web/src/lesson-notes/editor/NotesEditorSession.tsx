@@ -39,6 +39,7 @@ import { NotesPageLayout } from "./NotesPageLayout";
 import { SettingsNoticeProvider } from "./settings/SettingsGroup";
 import { NotesToolbar } from "./NotesToolbar";
 import { OwnerNoteMediaImage } from "./OwnerNoteMediaImage";
+import { useKeptNotes } from "./useKeptNotes";
 import { useNoteEditor } from "./useNoteEditor";
 import {
   currentNote,
@@ -203,6 +204,13 @@ export function NotesEditorSession({
     lessonId,
     initial,
     onNotice: setMessage,
+  });
+  // What is typed is kept on this computer until it is saved.
+  useKeptNotes({
+    editor,
+    saved: saving.saved,
+    dirty: saving.dirty,
+    revert: saving.revert,
   });
 
   // The cards the editor shows for a quiz or lab, also in Preview. In
