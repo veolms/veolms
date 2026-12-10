@@ -144,6 +144,102 @@
   --danger: #b8322b;
 }
 
+/* The editors' size (Edit course, Edit lesson): 7% larger than the rest
+   of the app from 640 px (the owner's ask: between 106% and 108% of the
+   old size; phones keep theirs, already sized for touch). One ratio for
+   every step, on the shells' roots (`le-scale`) only, so nothing outside
+   the two editors changes:
+   - body and control text: Tailwind's steps to whole pixels (xs 12 to 13,
+     sm 14 to 15, base 16 to 17, lg 18 to 19, xl 20 to 21, 2xl 24 to 26),
+     and every step written as `calc(<size> * var(--le-scale, 1))`;
+   - the base size, which buttons inherit (foundation.css gives them the
+     parent's font);
+   - spacing (Tailwind's --spacing: 4 px to 4.28 px) and radii;
+   - icons: the icon library writes each size as width and height
+     attributes, which only a selector can reach; in the base layer, so a
+     size class on an icon still wins.
+   Plain CSS because these are tokens scoped to a subtree under a media
+   query, read by every shared piece drawn inside. */
+@media (min-width: 640px) {
+  .le-scale {
+    --le-scale: 1.07;
+    font-size: calc(1rem * 1.07);
+    --spacing: calc(0.25rem * 1.07);
+    --text-xs: 0.8125rem;
+    --text-sm: 0.9375rem;
+    --text-base: 1.0625rem;
+    --text-lg: 1.1875rem;
+    --text-xl: 1.3125rem;
+    --text-2xl: 1.625rem;
+    --radius-sm: calc(0.25rem * 1.07);
+    --radius-md: calc(0.375rem * 1.07);
+    --radius-lg: calc(0.5rem * 1.07);
+    --radius-xl: calc(0.75rem * 1.07);
+    --radius-2xl: calc(1rem * 1.07);
+  }
+}
+
+@layer base {
+  @media (min-width: 640px) {
+    :where(.le-scale) svg[width="10"] {
+      width: calc(10px * 1.07);
+      height: calc(10px * 1.07);
+    }
+    :where(.le-scale) svg[width="11"] {
+      width: calc(11px * 1.07);
+      height: calc(11px * 1.07);
+    }
+    :where(.le-scale) svg[width="12"] {
+      width: calc(12px * 1.07);
+      height: calc(12px * 1.07);
+    }
+    :where(.le-scale) svg[width="13"] {
+      width: calc(13px * 1.07);
+      height: calc(13px * 1.07);
+    }
+    :where(.le-scale) svg[width="14"] {
+      width: calc(14px * 1.07);
+      height: calc(14px * 1.07);
+    }
+    :where(.le-scale) svg[width="15"] {
+      width: calc(15px * 1.07);
+      height: calc(15px * 1.07);
+    }
+    :where(.le-scale) svg[width="16"] {
+      width: calc(16px * 1.07);
+      height: calc(16px * 1.07);
+    }
+    :where(.le-scale) svg[width="17"] {
+      width: calc(17px * 1.07);
+      height: calc(17px * 1.07);
+    }
+    :where(.le-scale) svg[width="18"] {
+      width: calc(18px * 1.07);
+      height: calc(18px * 1.07);
+    }
+    :where(.le-scale) svg[width="19"] {
+      width: calc(19px * 1.07);
+      height: calc(19px * 1.07);
+    }
+    :where(.le-scale) svg[width="20"] {
+      width: calc(20px * 1.07);
+      height: calc(20px * 1.07);
+    }
+    :where(.le-scale) svg[width="22"] {
+      width: calc(22px * 1.07);
+      height: calc(22px * 1.07);
+    }
+    :where(.le-scale) svg[width="24"] {
+      width: calc(24px * 1.07);
+      height: calc(24px * 1.07);
+    }
+    :where(.le-scale) svg[width="26"] {
+      width: calc(26px * 1.07);
+      height: calc(26px * 1.07);
+    }
+  }
+}
+
 /* The chrome (the rail, inner lists, right panels) keeps the site's. */
 .lesson-editor-chrome {
   --main-surface: var(--le-theme-main-surface);
@@ -191,14 +287,14 @@
    classes: two classes each, so these win over controls.css. The list is
    portalled to the body, so it reads only :root tokens. */
 .described-select__trigger.themed-select__trigger {
-  min-height: 38px;
+  min-height: calc(38px * var(--le-scale, 1));
   padding: 0 8px 0 12px;
   border: 1px solid var(--le-field-line);
   border-radius: 10px;
   background: var(--le-field);
   box-shadow: none;
   color: var(--text);
-  font-size: 0.8125rem;
+  font-size: calc(0.8125rem * var(--le-scale, 1));
   font-weight: 500;
   transition: border-color 150ms linear;
 }
@@ -362,8 +458,11 @@
   }
 }
 
-/* The page: the rail (232px, or 64px on icons) and the work. From 1024px;
-   below that the rail is the parts menu in the top bar. */
+/* The page: the rail (260px, or 68px on icons: wider than before with
+   the editors' larger size, and room for a part's whole fact line) and the
+   work. From 1024px, where the editors are always at that size; below
+   that the rail is the parts menu under the top bar. RAIL_WIDTH_PX
+   (useStoredLayoutState.ts) holds the same widths. */
 .lesson-editor-rail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -371,12 +470,12 @@
 
 @media (min-width: 1024px) {
   .lesson-editor-rail-grid {
-    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-columns: 260px minmax(0, 1fr);
     transition: grid-template-columns 240ms var(--lesson-editor-ease);
   }
 
   .lesson-editor-rail-grid[data-rail="icons"] {
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: 68px minmax(0, 1fr);
   }
 }
 
@@ -419,12 +518,12 @@
 /* A part's inner list (quizzes, labs): 260px, a 60px strip, or 0. */
 .lesson-editor-list-grid {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: calc(260px * var(--le-scale, 1)) minmax(0, 1fr);
   transition: grid-template-columns 240ms var(--lesson-editor-ease);
 }
 
 .lesson-editor-list-grid[data-list-state="strip"] {
-  grid-template-columns: 60px minmax(0, 1fr);
+  grid-template-columns: calc(60px * var(--le-scale, 1)) minmax(0, 1fr);
 }
 
 .lesson-editor-list-grid[data-list-state="closed"] {

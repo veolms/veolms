@@ -202,7 +202,7 @@ function PartList<Id extends string>({
             iconsOnly ? (
               <div className="h-3.5" aria-hidden="true" />
             ) : (
-              <p className="m-0 h-8.5 truncate px-2 pt-3 pb-1 text-[0.78rem] font-semibold whitespace-nowrap text-(--muted)">
+              <p className="m-0 h-8.5 truncate px-2 pt-3 pb-1 text-[calc(0.78rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--muted)">
                 {groupLabel}
               </p>
             )
@@ -295,7 +295,7 @@ function PartList<Id extends string>({
                     {item.fact ? (
                       <span
                         id={factId}
-                        className={`${item.factTwoLines ? "line-clamp-2 whitespace-normal" : "truncate"} text-[0.75rem] font-medium ${
+                        className={`${item.factTwoLines ? "line-clamp-2 whitespace-normal" : "truncate"} text-[calc(0.75rem*var(--le-scale,1))] font-medium ${
                           item.warn
                             ? "text-(--status-changes)"
                             : "text-(--muted)"
@@ -323,7 +323,7 @@ function PartList<Id extends string>({
                         className={
                           iconsOnly
                             ? "sr-only"
-                            : `relative shrink-0 text-[0.78rem] font-medium ${
+                            : `relative shrink-0 text-[calc(0.78rem*var(--le-scale,1))] font-medium ${
                                 item.warn
                                   ? "text-(--status-changes)"
                                   : "text-(--muted)"
@@ -391,7 +391,7 @@ function PartList<Id extends string>({
                       className={
                         iconsOnly
                           ? "sr-only"
-                          : "text-[0.78rem] font-medium text-(--muted)"
+                          : "text-[calc(0.78rem*var(--le-scale,1))] font-medium text-(--muted)"
                       }
                     >
                       {item.badge}
@@ -456,7 +456,7 @@ export function PartRail<Id extends string>({
           />
         </button>
         {open ? (
-          <div className="min-w-0 truncate text-[0.8125rem] font-semibold whitespace-nowrap text-(--muted)">
+          <div className="min-w-0 truncate text-[calc(0.8125rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--muted)">
             {heading}
           </div>
         ) : keepHeading ? (
@@ -553,7 +553,7 @@ export function PartRailMenu<Id extends string>({
           className="rounded-t-[18px] px-2.5 pb-[max(14px,var(--app-safe-area-bottom,0px))]"
         >
           {/* Not a heading: the page's own h1 says the same. */}
-          <p className="m-0 px-2 pt-2 pb-2 text-[0.8125rem] font-semibold text-(--muted)">
+          <p className="m-0 px-2 pt-2 pb-2 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--muted)">
             {sheet.heading}
           </p>
           {/* On a short screen the parts scroll inside the sheet. */}

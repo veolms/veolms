@@ -36,7 +36,7 @@ export function CourseEditorSkeleton() {
       data-testid="course-editor-skeleton"
       aria-busy="true"
     >
-      <div className="lesson-editor-depth flex min-h-0 min-w-0 flex-1 flex-col bg-(--main-surface) motion-safe:[&_div:empty]:animate-pulse">
+      <div className="lesson-editor-depth le-scale flex min-h-0 min-w-0 flex-1 flex-col bg-(--main-surface) motion-safe:[&_div:empty]:animate-pulse">
         <h1 className="sr-only">{heading}</h1>
         {/* Top bar: "Courses", the title, the save state and Preview. */}
         <div
@@ -69,7 +69,7 @@ export function CourseEditorSkeleton() {
             className={`lesson-editor-chrome hidden min-w-0 flex-col gap-0.5 border-r bg-(--header) p-2.5 lg:flex ${LESSON_EDITOR_HAIRLINE}`}
             aria-hidden="true"
           >
-            <div className="mb-1.5 flex h-9 items-center px-2 text-[0.8125rem] font-semibold text-(--muted)">
+            <div className="mb-1.5 flex h-9 items-center px-2 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--muted)">
               {heading}
             </div>
             {COURSE_PARTS.map((entry) => (
@@ -99,7 +99,7 @@ export function CourseEditorSkeleton() {
                 <p className="m-0 truncate text-lg leading-tight font-bold tracking-[-0.01em] text-(--text)">
                   {part.label}
                 </p>
-                <p className="m-0 mt-0.75 text-[0.8125rem] text-(--le-text-2)">
+                <p className="m-0 mt-0.75 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-2)">
                   {part.purpose}
                 </p>
               </div>

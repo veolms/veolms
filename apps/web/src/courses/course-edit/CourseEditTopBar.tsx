@@ -58,7 +58,7 @@ export function SaveStateWords({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: reduced ? 0 : 0.15 }}
-        className={`inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold whitespace-nowrap ${
+        className={`inline-flex items-center gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold whitespace-nowrap ${
           status === "failed"
             ? "text-(--danger)"
             : status === "waiting"
@@ -195,7 +195,7 @@ export function CourseEditTopBar({
           {previewOffReason ? (
             <span
               id={reasonId}
-              className="shrink-0 text-[0.78rem] font-medium whitespace-nowrap text-(--muted) max-md:max-w-24 max-md:text-[0.72rem] max-md:leading-tight max-md:whitespace-normal"
+              className="shrink-0 text-[calc(0.78rem*var(--le-scale,1))] font-medium whitespace-nowrap text-(--muted) max-md:max-w-24 max-md:text-[calc(0.72rem*var(--le-scale,1))] max-md:leading-tight max-md:whitespace-normal"
             >
               {previewOffReason}
             </span>

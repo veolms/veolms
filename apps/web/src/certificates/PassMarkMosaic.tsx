@@ -496,12 +496,12 @@ export function PassMarkMosaic({
   return (
     <div className="flex w-full max-w-160 flex-col gap-3">
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <span className="text-[2rem] leading-none font-extrabold tracking-[-0.02em] text-(--text) tabular-nums">
+        <span className="text-[calc(2rem*var(--le-scale,1))] leading-none font-extrabold tracking-[-0.02em] text-(--text) tabular-nums">
           {share}%
         </span>
         <span
           id={readoutId}
-          className="text-[0.84rem] font-semibold text-(--muted) tabular-nums"
+          className="text-[calc(0.84rem*var(--le-scale,1))] font-semibold text-(--muted) tabular-nums"
         >
           {loading ? "Loading the share" : layout.readout(share)}
         </span>
@@ -554,7 +554,7 @@ export function PassMarkMosaic({
         }`}
       >
         <div className="overflow-hidden">
-          <p className="m-0 flex items-center gap-2 rounded-[10px] bg-(--surface-strong) px-3 py-2.25 text-[0.8rem] leading-[1.4] font-semibold text-(--text-secondary)">
+          <p className="m-0 flex items-center gap-2 rounded-[10px] bg-(--surface-strong) px-3 py-2.25 text-[calc(0.8rem*var(--le-scale,1))] leading-[1.4] font-semibold text-(--text-secondary)">
             <LockIcon
               size={14}
               weight="fill"
@@ -569,7 +569,7 @@ export function PassMarkMosaic({
       </span>
 
       {!loading && !messageOpen && share < LOW_BAR ? (
-        <p className="m-0 flex items-center gap-1.5 text-[0.8rem] font-semibold text-[color-mix(in_srgb,var(--color-amber-500)_75%,var(--text))]">
+        <p className="m-0 flex items-center gap-1.5 text-[calc(0.8rem*var(--le-scale,1))] font-semibold text-[color-mix(in_srgb,var(--color-amber-500)_75%,var(--text))]">
           <WarningIcon size={14} weight="fill" className="shrink-0" />
           {layout.lowBar(share)}
         </p>

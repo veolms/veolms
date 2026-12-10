@@ -9,8 +9,8 @@ export const RAIL_STATES: readonly RailState[] = ["open", "icons"];
 
 /** The rail's width from 1024px (below that it is a menu in the top bar). */
 export const RAIL_WIDTH_PX: Record<RailState, number> = {
-  open: 232,
-  icons: 64,
+  open: 260,
+  icons: 68,
 };
 
 /** Where the Edit lesson page remembers how its rail, panels and lists sit. */

@@ -218,12 +218,12 @@ function NotificationRow({
       {/* At least 12rem for the words: a wide control (a button) drops
           under them on a phone instead of squeezing them. */}
       <div className="min-w-0 flex-1 basis-48">
-        <p className="m-0 text-[0.875rem] leading-snug font-semibold text-(--text)">
+        <p className="m-0 text-[calc(0.875rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
           {name}
         </p>
         <p
           id={lineId}
-          className="m-0 mt-0.5 text-[0.8125rem] leading-normal text-(--le-text-2)"
+          className="m-0 mt-0.5 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)"
         >
           {line}
         </p>

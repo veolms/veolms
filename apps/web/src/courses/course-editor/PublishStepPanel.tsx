@@ -77,7 +77,7 @@ export function PublishStepPanel({
           title="When you publish"
           purpose="What learners see from then on"
         >
-          <p className="m-0 text-[0.875rem] leading-normal text-(--text)">
+          <p className="m-0 text-[calc(0.875rem*var(--le-scale,1))] leading-normal text-(--text)">
             After publishing, every saved change is live for learners.
           </p>
         </CourseEditSection>

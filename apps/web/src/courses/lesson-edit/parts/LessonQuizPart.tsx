@@ -297,7 +297,7 @@ export function LessonQuizPart({
           tile={{ colour: "violet", icon: Sliders }}
         >
           {active ? null : (
-            <p className="m-0 px-4.5 text-[0.8125rem] text-(--muted)">
+            <p className="m-0 px-4.5 text-[calc(0.8125rem*var(--le-scale,1))] text-(--muted)">
               The chosen quiz&apos;s settings show here.
             </p>
           )}
@@ -322,10 +322,10 @@ export function LessonQuizPart({
       {!isLoading && !active ? (
         <div className="px-5 py-6 xl:px-7">
           <div className="grid max-w-230 gap-1 rounded-xl bg-(--track) p-7">
-            <strong className="text-[0.94rem] text-(--text)">
+            <strong className="text-[calc(0.94rem*var(--le-scale,1))] text-(--text)">
               No quizzes yet
             </strong>
-            <span className="text-[0.84rem] text-(--muted)">
+            <span className="text-[calc(0.84rem*var(--le-scale,1))] text-(--muted)">
               Make one with New quiz, or from a note&apos;s Check yourself.
             </span>
           </div>

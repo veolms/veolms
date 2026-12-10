@@ -46,7 +46,7 @@ export function LessonVideoCardDetails({
 
       <p
         role="status"
-        className="m-0 flex items-center gap-2 text-[0.8125rem] font-semibold text-(--le-text-2)"
+        className="m-0 flex items-center gap-2 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--le-text-2)"
       >
         {processing ? (
           <span
@@ -64,7 +64,7 @@ export function LessonVideoCardDetails({
 
       {confirmingRemove ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[0.8125rem] text-(--le-text-3)">
+          <span className="text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
             Remove from lesson?
           </span>
           <Button

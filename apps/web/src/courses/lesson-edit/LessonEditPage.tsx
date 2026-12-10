@@ -173,7 +173,7 @@ export function LessonEditPage() {
   return createPortal(
     <MotionConfig reducedMotion="user">
       <LessonEditorDepthContext.Provider value={true}>
-        <FullScreenLayer className="lesson-editor-depth z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
+        <FullScreenLayer className="lesson-editor-depth le-scale z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
           {body}
         </FullScreenLayer>
       </LessonEditorDepthContext.Provider>

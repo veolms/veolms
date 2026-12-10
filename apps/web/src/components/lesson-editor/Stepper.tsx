@@ -73,7 +73,7 @@ export function Stepper({
             onChange(clamp(parsed));
           }
         }}
-        className="le-field h-8 w-12 rounded-lg px-1 text-center text-base! text-(--text) tabular-nums outline-none [appearance:textfield] sm:text-[0.8125rem]! [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="le-field h-8 w-12 rounded-lg px-1 text-center text-base! text-(--text) tabular-nums outline-none [appearance:textfield] sm:text-[calc(0.8125rem*var(--le-scale,1))]! [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <button
         type="button"

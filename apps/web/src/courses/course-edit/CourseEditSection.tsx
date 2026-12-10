@@ -111,10 +111,10 @@ export function ClosedSettingsSection({
         >
           <IconTile colour={colour} icon={icon} size="sm" />
           <span className="min-w-0 flex-1">
-            <span className="block text-[0.9375rem] leading-snug font-bold text-(--text)">
+            <span className="block text-[calc(0.9375rem*var(--le-scale,1))] leading-snug font-bold text-(--text)">
               {title}
             </span>
-            <span className="mt-0.5 block text-[0.84375rem] leading-normal font-normal text-(--le-text-2) sm:truncate">
+            <span className="mt-0.5 block text-[calc(0.84375rem*var(--le-scale,1))] leading-normal font-normal text-(--le-text-2) sm:truncate">
               {summary}
             </span>
           </span>

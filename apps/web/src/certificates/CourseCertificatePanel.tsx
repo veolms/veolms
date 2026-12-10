@@ -85,14 +85,14 @@ export function CourseCertificatePanel({ courseKey }: { courseKey: string }) {
           )}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="m-0 text-[1rem] font-bold text-(--text)">
+          <p className="m-0 text-[calc(1rem*var(--le-scale,1))] font-bold text-(--text)">
             {data.state === "issued"
               ? "You earned the certificate"
               : data.state === "unlocked"
                 ? "Your certificate is ready"
                 : "Certificate of completion"}
           </p>
-          <p className="m-0 mt-0.5 text-[0.84rem] text-(--muted)">
+          <p className="m-0 mt-0.5 text-[calc(0.84rem*var(--le-scale,1))] text-(--muted)">
             {data.state === "issued" && data.certificate
               ? data.certificate.status === "revoked"
                 ? "This certificate has been revoked."
@@ -121,7 +121,10 @@ export function CourseCertificatePanel({ courseKey }: { courseKey: string }) {
             </span>
           ) : null}
           {downloadError ? (
-            <p className="m-0 mt-1.5 text-[0.8rem] text-rose-500" role="alert">
+            <p
+              className="m-0 mt-1.5 text-[calc(0.8rem*var(--le-scale,1))] text-rose-500"
+              role="alert"
+            >
               {downloadError}
             </p>
           ) : null}

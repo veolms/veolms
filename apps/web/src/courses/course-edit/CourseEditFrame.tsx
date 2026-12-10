@@ -324,7 +324,7 @@ export function CourseEditFrame({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="lesson-editor-depth flex min-h-0 min-w-0 flex-1 flex-col bg-(--main-surface)">
+      <div className="lesson-editor-depth le-scale flex min-h-0 min-w-0 flex-1 flex-col bg-(--main-surface)">
         <CourseEditTopBar
           back={back}
           title={title}
@@ -355,7 +355,7 @@ export function CourseEditFrame({
           <PartRail
             {...railProps}
             heading={
-              <h1 className="m-0 truncate text-[0.8125rem] font-semibold">
+              <h1 className="m-0 truncate text-[calc(0.8125rem*var(--le-scale,1))] font-semibold">
                 {heading}
               </h1>
             }
@@ -480,7 +480,7 @@ function PanelRow({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">{title}</span>
             {summary && !open ? (
-              <span className="truncate text-[0.8125rem] font-medium text-(--status-changes)">
+              <span className="truncate text-[calc(0.8125rem*var(--le-scale,1))] font-medium text-(--status-changes)">
                 {summary}
               </span>
             ) : null}
