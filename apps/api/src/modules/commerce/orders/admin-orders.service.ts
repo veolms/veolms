@@ -161,10 +161,25 @@ export async function listOrderCountryOptions(
   database: Executor,
 ): Promise<OrderCountryOptionsResponse> {
   const rows = await adminRepo.listOrderCountryOptions(database);
+  // One entry per code: stored values are trimmed and uppercased, and
+  // anything that isn't a country (empty, "XX") counts as unknown.
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const raw = row.country?.trim().toUpperCase() ?? "";
+    const code =
+      /^[A-Z]{2}$/.test(raw) && raw !== "XX" ? raw : ORDER_COUNTRY_UNKNOWN;
+    counts.set(code, (counts.get(code) ?? 0) + Number(row.order_count));
+  }
   return {
-    countries: rows.map((row) => ({
-      code: row.country ?? ORDER_COUNTRY_UNKNOWN,
-      orderCount: Number(row.order_count),
-    })),
+    countries: [...counts]
+      .map(([code, orderCount]) => ({ code, orderCount }))
+      // Countries by how many orders, unknown last (as the query orders).
+      .sort(
+        (a, b) =>
+          Number(a.code === ORDER_COUNTRY_UNKNOWN) -
+            Number(b.code === ORDER_COUNTRY_UNKNOWN) ||
+          b.orderCount - a.orderCount ||
+          a.code.localeCompare(b.code),
+      ),
   };
 }
