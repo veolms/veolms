@@ -70,7 +70,7 @@ const speechRoutes: RoutePlugin = async (app, options) => {
         tags,
         summary: "Turn one part of a recording into text (staff only)",
         description:
-          "Body: `audio/wav`, PCM mono 16-bit, at most 29 s. `output`: en (English), hi (Hindi, Devanagari) or hinglish (Hindi with English words in English letters). The audio is not stored.",
+          "Body: `audio/wav`, PCM mono 16-bit, at most 29 s. `output`: en (English), hi (Hindi, Devanagari) or hinglish (Hindi written in English letters, e.g. “tum kya kar rahe ho”). The audio is not stored.",
         querystring: chatSpeechQuerySchema,
         response: {
           200: jsonResponse("The text", chatSpeechResponseSchema),
