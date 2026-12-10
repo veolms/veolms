@@ -313,6 +313,23 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
     ],
   },
   {
+    area: "gamification",
+    label: "Points and badges",
+    entries: [
+      entry(
+        "gamification.read",
+        "View points configuration",
+        "Read the points rules, achievement catalogue, awards and leaderboard settings.",
+      ),
+      entry(
+        "gamification.manage",
+        "Manage points and badges",
+        "Change points rules, award badges by hand, write ledger adjustments and rebuild the leaderboards.",
+        ["gamification.read"],
+      ),
+    ],
+  },
+  {
     area: "support",
     label: "Support",
     entries: [

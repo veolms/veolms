@@ -16,6 +16,7 @@ import {
 } from "./modules/commerce/webhooks/payment-event.queue.ts";
 import { CommerceFulfillmentScheduler } from "./modules/commerce/fulfillment/fulfillment.scheduler.ts";
 import { LearningReminderWorker } from "./modules/learning-progress/learning-reminder.worker.ts";
+import { GamificationWorker } from "./modules/gamification/index.ts";
 import { WorkshopReminderWorker } from "./modules/workshops/workshop-reminder.worker.ts";
 import { createWorkshopsService } from "./modules/workshops/workshops.service.ts";
 import { createMediaService } from "./modules/media/media.service.ts";
@@ -116,6 +117,21 @@ export function registerBackgroundJobs(
   });
   learningReminderWorker.start();
 
+  // Points are awarded from the learning, quiz and streak rows the server
+  // already committed. Off by default only when the interval is 0; the
+  // admin "process now" action still runs the same cycle on demand.
+  const gamificationWorker =
+    config.GAMIFICATION_WORKER_INTERVAL_SECONDS > 0
+      ? new GamificationWorker({
+          database,
+          logger: app.log,
+          clock,
+          intervalMs: config.GAMIFICATION_WORKER_INTERVAL_SECONDS * 1000,
+          lookbackDays: config.GAMIFICATION_WORKER_LOOKBACK_DAYS,
+        })
+      : null;
+  gamificationWorker?.start();
+
   const workshopsService = createWorkshopsService({
     database,
     mediaService: createMediaService({ database, services }),
@@ -214,6 +230,7 @@ export function registerBackgroundJobs(
     // shared Kysely instance is destroyed right after these hooks.
     await fulfillmentScheduler.stop();
     await learningReminderWorker.stop();
+    await gamificationWorker?.stop();
     await workshopReminderWorker.stop();
     await stopNotificationLoop?.();
     await stopDiscussionUploadPurge?.();
