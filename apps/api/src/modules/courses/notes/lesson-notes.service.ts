@@ -41,7 +41,10 @@ import {
   noteQuizProblem,
 } from "../../quizzes/index.ts";
 import type { CurriculumService } from "../curriculum/curriculum.service.ts";
-import { getCourseAndVerifyOwner } from "../shared/courses.utils.ts";
+import {
+  getCourseAndVerifyOwner,
+  getCourseForRestore,
+} from "../shared/courses.utils.ts";
 import { importNotionImage } from "./lesson-notes.image-import.ts";
 import * as notesRepo from "./lesson-notes.repository.ts";
 
@@ -424,7 +427,37 @@ export function createLessonNotesService({
     userId: string,
     userRoles?: readonly string[],
   ): Promise<{ success: true }> {
-    await ownedLesson(courseId, lessonId, userId, userRoles);
+    await getCourseForRestore(
+      database,
+      courseId,
+      userId,
+      userRoles,
+      "lesson.content.update",
+    );
+    const parent = await database
+      .selectFrom("course_lessons as lesson")
+      .innerJoin(
+        "course_sections as section",
+        "section.id",
+        "lesson.section_id",
+      )
+      .select([
+        "lesson.deleted_at as lessonDeletedAt",
+        "section.deleted_at as sectionDeletedAt",
+      ])
+      .where("lesson.id", "=", lessonId)
+      .where("lesson.course_id", "=", courseId)
+      .executeTakeFirst();
+    if (!parent) {
+      throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
+    }
+    if (parent.lessonDeletedAt || parent.sectionDeletedAt) {
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.parentDeleted,
+        "This lesson was deleted, so its notes cannot be restored.",
+      );
+    }
     const restored = await notesRepo.restoreNote(
       database,
       lessonId,

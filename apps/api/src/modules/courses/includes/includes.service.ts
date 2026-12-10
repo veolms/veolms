@@ -14,6 +14,7 @@ import { AppError } from "../../../lib/errors.ts";
 import * as includesRepo from "./includes.repository.ts";
 import {
   getCourseAndVerifyOwner as verifyCourseOwner,
+  getCourseForRestore,
   getCourseForViewer,
 } from "../shared/courses.utils.ts";
 
@@ -229,7 +230,8 @@ export function createIncludesService({ database }: IncludesServiceOptions) {
     creatorId: string,
     userRoles?: readonly string[],
   ): Promise<RestoreResult> {
-    await getCourseAndVerifyOwner(
+    await getCourseForRestore(
+      database,
       courseId,
       creatorId,
       userRoles,
