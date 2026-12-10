@@ -219,13 +219,22 @@ export function createConversationService(
     async cards(
       userId: string,
       roomId: string,
+      fromSeq?: number,
     ): Promise<AssistantCardListResponse> {
       await assertOwnConversation(userId, roomId);
-      const rows = await repository.listCards(
-        database,
-        roomId,
-        ASSISTANT_LIMITS.cardsPerPage,
-      );
+      const rows =
+        fromSeq === undefined
+          ? await repository.listCards(
+              database,
+              roomId,
+              ASSISTANT_LIMITS.cardsPerPage,
+            )
+          : await repository.listCardsFrom(
+              database,
+              roomId,
+              fromSeq,
+              ASSISTANT_LIMITS.cardsFromSeqMax,
+            );
       return { cards: rows.map(presentCard) };
     },
 
