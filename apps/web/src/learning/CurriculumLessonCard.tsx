@@ -138,7 +138,8 @@ const UNLESS_LOCKED = "[[data-locked]_&]:hidden [[data-unavailable]_&]:hidden";
  * its buttons come down with its foot. Out of that list nothing changes.
  */
 const CARD_PADDING_NARROW_CLASS =
-  "@max-[330px]/lessons:px-2.5 @max-[330px]/lessons:pt-2 @max-[330px]/lessons:pb-1.5";
+  "@max-[330px]/lessons:px-2.5 @max-[330px]/lessons:pt-2";
+const CARD_FOOT_NARROW_CLASS = "@max-[330px]/lessons:pb-1.5";
 const CARD_TITLE_NARROW_CLASS = "@max-[330px]/lessons:text-[0.8125rem]/5";
 const CARD_FACTS_NARROW_CLASS =
   "@max-[330px]/lessons:mt-1 @max-[330px]/lessons:text-xs/4";
@@ -146,12 +147,14 @@ const CARD_FACTS_NARROW_CLASS =
 // foot, so the corner button sits square in the corner.
 const CARD_ACTIONS_NARROW_CLASS =
   "@max-[330px]/lessons:right-1.5 @max-[330px]/lessons:bottom-1.5";
-// The open lesson's foot keeps the room its buttons take at the right
-// (notes, quiz and More: three 32px buttons, their gaps and the corner's
-// inset), so its length and progress wrap under each other in a narrow
-// list rather than run under the buttons. Room for More is kept even when
-// it has not come yet, as a plugin's More arrives once the page is running.
-const FACTS_BESIDE_QUICK_ACTIONS_CLASS = "flex-wrap pr-[7.5rem]";
+// In a narrow list the open lesson's notes, quiz and More do not fit beside
+// its length and progress, so they take a row of their own below them, in
+// the corner where every card keeps its More. The foot leaves that row's
+// room: the card's narrow foot (pb-1.5), the 32px buttons and, above them,
+// the gap the narrow card has between its title and its length (mt-1).
+// Signed out, the card has no buttons, so its foot is the usual one.
+const FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS =
+  "@max-[330px]/lessons:pb-[calc(0.375rem+2rem+0.25rem)] @max-[330px]/lessons:[[data-unavailable]_&]:pb-1.5";
 
 /**
  * One lesson in the course content list. Watch progress is the percentage
@@ -328,7 +331,9 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
         {/* The card's padding is on this, not on the button, so that a drag
             begun anywhere on the card starts in its text and selects it
             (one begun on the button's own box would not). */}
-        <span className={`block px-3 pt-3 pb-2.5 ${CARD_PADDING_NARROW_CLASS}`}>
+        <span
+          className={`block px-3 pt-3 pb-2.5 ${CARD_PADDING_NARROW_CLASS} ${hasQuickActions ? FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS : CARD_FOOT_NARROW_CLASS}`}
+        >
           {/* Whole-pixel line heights here and in the meta line below: the
             cards stack, so a line box a fraction of a pixel tall would put
             every card after it on a fractional position, where a later
@@ -342,7 +347,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             {displayNumber}. {title}
           </span>
           <span
-            className={`mt-1.5 flex min-h-8 items-center gap-1.5 text-[0.8125rem]/5 font-medium tabular-nums text-(--muted) ${CARD_FACTS_NARROW_CLASS} ${hasQuickActions ? FACTS_BESIDE_QUICK_ACTIONS_CLASS : ""}`}
+            className={`mt-1.5 flex min-h-8 items-center gap-1.5 text-[0.8125rem]/5 font-medium tabular-nums text-(--muted) ${CARD_FACTS_NARROW_CLASS}`}
           >
             <LockSimple
               size={13}
