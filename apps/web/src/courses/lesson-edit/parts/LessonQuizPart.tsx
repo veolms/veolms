@@ -1,4 +1,5 @@
 import { lazy, Suspense, useId, useRef, useState, type ReactNode } from "react";
+import { useKeptRecords } from "../../../editing/drafts";
 import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
 import { PartFrame } from "../../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../../components/lesson-editor/PartHeader";
@@ -136,10 +137,16 @@ export function LessonQuizPart({
 
   const keys = items.map(keyOf);
   const [chosen, setChosen] = useState<string | null>(null);
+  // A quiz with work kept from before opens first, so it is put back.
+  const keptQuizIds = useKeptRecords("quiz:").map(
+    (record) => record.path.slice("quiz:".length).split(".")[0],
+  );
+  const keptItem = items.find((item) => keptQuizIds.includes(item.quizId));
+  const keptQuiz = keptItem ? keyOf(keptItem) : undefined;
   const active =
     chosen === LESSON_QUIZ || (chosen !== null && keys.includes(chosen))
       ? chosen
-      : (keys[0] ?? null);
+      : (keptQuiz ?? keys[0] ?? null);
   const [opened, setOpened] = useState<readonly string[]>([]);
   if (active && !opened.includes(active)) setOpened([...opened, active]);
   const select = (key: string) => {

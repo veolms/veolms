@@ -12,6 +12,7 @@ import {
   type AssignQuizRequest,
   type Quiz,
   type QuizAnswerLimits,
+  type QuizAssignment,
   type QuizQuestionCategory,
   type QuizQuestionType,
 } from "@veolms/contracts";
@@ -60,6 +61,7 @@ import { useAuthStore } from "../../store/auth.store";
 import { useCapabilities } from "../../services/authorization";
 import type { QuizAiResult } from "../../services/question-ai";
 import { useQuizAiAvailable } from "../ai/QuizAiTools";
+import { useKeptQuizWork } from "./useKeptQuizWork";
 import {
   optionsForNewQuestion,
   type OptionDraft,
@@ -236,6 +238,11 @@ export function useQuizAuthoring({
     "after_submit" | "after_attempt" | "never"
   >("after_submit");
   const [required, setRequired] = useState(true);
+  // The quiz's details and rules are in the fields (for kept work).
+  const [detailsLoadedFor, setDetailsLoadedFor] = useState<string | null>(null);
+  const [rulesLoadedFrom, setRulesLoadedFrom] = useState<QuizAssignment | null>(
+    null,
+  );
 
   // Auto-save states
   const [detailsSaveStatus, setDetailsSaveStatus] = useState<
@@ -530,6 +537,7 @@ export function useQuizAuthoring({
     setAvailableFrom(toDateTimeLocal(assignment.availableFrom));
     setAvailableUntil(toDateTimeLocal(assignment.availableUntil));
     setFeedbackMode(assignment.feedbackMode);
+    setRulesLoadedFrom(assignment);
   }, [assignment, courseId, lessonId, quizId]);
 
   useEffect(() => {
@@ -546,6 +554,7 @@ export function useQuizAuthoring({
         description: quiz.data.description ?? "",
         instructions: instr,
       };
+      setDetailsLoadedFor(quizId);
 
       if (
         !courseId &&
@@ -1837,6 +1846,74 @@ export function useQuizAuthoring({
       );
     }
   };
+
+  // What is typed is kept on this computer until its save is confirmed.
+  useKeptQuizWork({
+    quizId,
+    quiz: quiz.data,
+    detailsLoaded: detailsLoadedFor === quizId,
+    rulesFrom: rulesLoadedFrom,
+    details: { title: quizTitle, description, instructions },
+    applyDetails: (details) => {
+      setQuizTitle(details.title);
+      setDescription(details.description);
+      setInstructions(details.instructions);
+    },
+    saveDetails: () => scheduleAutoSaveDetails(),
+    rules: {
+      passPercentage,
+      maxAttempts,
+      timeLimitMinutes,
+      shuffleQuestions,
+      shuffleOptions,
+      availableFrom,
+      availableUntil,
+      feedbackMode,
+      required,
+    },
+    applyRules: (rules) => {
+      setPassPercentage(rules.passPercentage);
+      setMaxAttempts(rules.maxAttempts);
+      setTimeLimitMinutes(rules.timeLimitMinutes);
+      setShuffleQuestions(rules.shuffleQuestions);
+      setShuffleOptions(rules.shuffleOptions);
+      setAvailableFrom(rules.availableFrom);
+      setAvailableUntil(rules.availableUntil);
+      setFeedbackMode(rules.feedbackMode as typeof feedbackMode);
+      setRequired(rules.required);
+    },
+    saveRules: () => scheduleAutoSaveAssignment(),
+    openQuestionId: editingQuestionId,
+    question: {
+      questionType,
+      prompt,
+      points,
+      explanation,
+      category,
+      answerLimits,
+      options,
+    },
+    applyQuestion: (question) => {
+      setQuestionType(question.questionType);
+      setPrompt(question.prompt);
+      setPoints(question.points);
+      setPointsInput(String(question.points));
+      setExplanation(question.explanation);
+      setCategory(question.category);
+      setAnswerLimits(question.answerLimits);
+      setAnswerLimitsInput({
+        minLength: String(question.answerLimits.minLength),
+        maxLength: String(question.answerLimits.maxLength),
+      });
+      setOptions(question.options);
+    },
+    saveQuestion: () => scheduleAutoSaveQuestion(),
+    openQuestion: editQuestion,
+    questions: version?.questions ?? [],
+    editsDetails,
+    editsSettings,
+    editsQuestions,
+  });
 
   return {
     courseId,
