@@ -52,6 +52,9 @@ Object.assign(process.env, {
   API_DOCS_ENABLED: "false",
   NOTIFICATION_INLINE_WORKER: "false",
   OPS_HEARTBEAT_SECONDS: "0",
+  // The gamification worker would race the flow tests' explicit process
+  // cycles; off, like the admin "process now" action.
+  GAMIFICATION_WORKER_INTERVAL_SECONDS: "0",
   DISCUSSION_UPLOAD_PURGE_INTERVAL_HOURS: "0",
   YOUTUBE_IMPORT_ENABLED: "false",
   OTP_RESEND_COOLDOWN_SECONDS: "1",

@@ -148,6 +148,11 @@ export const permissions = [
   // posts in published courses (no moderation).
   "learning.browse",
   "discussion.respond",
+
+  // Points and badges: read the points/leaderboard configuration, and
+  // change rules, award badges by hand and write ledger adjustments.
+  "gamification.read",
+  "gamification.manage",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */

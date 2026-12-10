@@ -26,6 +26,7 @@ export * from "./support.schema.ts";
 export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./coding-practice.schema.ts";
+export * from "./gamification.schema.ts";
 export * from "./ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
@@ -197,6 +198,17 @@ import type {
   LessonPlaybackRecordTable,
 } from "./learning-progress.schema.ts";
 import type {
+  AchievementDefinitionTable,
+  GamificationAuditEventTable,
+  GamificationPeriodFinalizationTable,
+  PointsDailyTotalTable,
+  PointsLeaderboardTotalTable,
+  PointsLedgerTable,
+  PointsRuleVersionTable,
+  UserAchievementAwardTable,
+  UserGamificationSettingsTable,
+} from "./gamification.schema.ts";
+import type {
   SupportAttachmentTable,
   SupportEventTable,
   SupportMessageTable,
@@ -359,6 +371,19 @@ export interface Database {
   lesson_playback_records: LessonPlaybackRecordTable;
   user_learning_settings: UserLearningSettingsTable;
   user_learning_streaks: UserLearningStreakTable;
+
+  // Gamification: versioned rules, the append-only points ledger, derived
+  // totals, the badge catalogue and the badges learners own.
+  points_rule_versions: PointsRuleVersionTable;
+  points_ledger: PointsLedgerTable;
+  points_daily_totals: PointsDailyTotalTable;
+  points_leaderboard_totals: PointsLeaderboardTotalTable;
+  achievement_definitions: AchievementDefinitionTable;
+  user_achievement_awards: UserAchievementAwardTable;
+  gamification_period_finalizations: GamificationPeriodFinalizationTable;
+  gamification_audit_events: GamificationAuditEventTable;
+  user_gamification_settings: UserGamificationSettingsTable;
+
   home_page_settings: HomePageSettingsTable;
   platform_settings: PlatformSettingsTable;
   legal_pages: LegalPageTable;

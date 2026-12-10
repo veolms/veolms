@@ -28,6 +28,7 @@ export * from "./learning-history.ts";
 export * from "./learning-progress.ts";
 export * from "./learner-view.ts";
 export * from "./learning-recent-updates.ts";
+export * from "./gamification.ts";
 export * from "./health.ts";
 export * from "./error.ts";
 export * from "./quiz.ts";

@@ -404,6 +404,28 @@ const serverConfigSchema = z.object({
    * queue depths, email backlog) in the API log. 0 disables it.
    */
   OPS_HEARTBEAT_SECONDS: z.coerce.number().int().min(0).max(3600).default(60),
+  /**
+   * How often, in seconds, the API awards points from committed learning,
+   * quiz and streak rows. Idempotent, so every replica may run it; 0 turns
+   * the worker off (the admin "process now" action still works).
+   */
+  GAMIFICATION_WORKER_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(86_400)
+    .default(300),
+  /**
+   * How many days back each gamification cycle re-reads. The ledger's dedupe
+   * keys make repeated reads free, so this only bounds how late an award can
+   * appear after its source row settled.
+   */
+  GAMIFICATION_WORKER_LOOKBACK_DAYS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(90)
+    .default(7),
   MFA_ENCRYPTION_KEY: z
     .string()
     .min(32, "MFA_ENCRYPTION_KEY must be at least 32 characters")

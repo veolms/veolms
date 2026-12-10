@@ -30,3 +30,13 @@ export {
   type CourseCompletionReader,
   type CourseWatchEvidence,
 } from "./course-completion.service.ts";
+// Used by gamification: points are awarded from the server-persisted daily
+// ledger and the durable streak row, never from a progress request.
+export {
+  createLearningRewardSource,
+  type ActivityDayCursor,
+  type LearningRewardActivityDay,
+  type LearningRewardSource,
+  type LearningStreakRewardRow,
+  type StreakCursor,
+} from "./learning-reward-source.service.ts";

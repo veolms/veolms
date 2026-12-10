@@ -56,6 +56,7 @@ app does; nothing is mocked inside the API.
 | `58-learning-streak.flow.test.ts`                   | A learning day counts at the admin's share of the day's goal; yesterday's run shows until a missed day; a mid-day goal change keeps the day's goal; legacy days keep the old rule                                                                                                |
 | `59-learning-streak-threshold.flow.test.ts`         | An admin's threshold change applies from the learner's next local day, never to a day in progress; 1-100, staff only                                                                                                                                                             |
 | `60-public-learning-graph.flow.test.ts`             | A member's public showcase: a year of days and the all-time streaks for anyone, before and after community sharing; an unknown name is not found                                                                                                                                 |
+| `61-gamification.flow.test.ts`                      | Points and badges: a draft rule version awards nothing, an active one awards each server-recorded event once, leaderboards stay private until a learner opts in, and admin corrections and badge grants are idempotent                                                           |
 
 ## Running them
 
