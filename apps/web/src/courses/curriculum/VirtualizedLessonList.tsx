@@ -24,6 +24,9 @@ const LESSON_ROW_GAP = 10;
 // scroll element reports its actual viewport size.
 const INITIAL_VIRTUALIZER_RECT = { width: 1024, height: 768 };
 const NO_VIRTUAL_ITEMS: VirtualItem[] = [];
+// Transitions of these properties repaint an element but never move it.
+const PAINT_ONLY_TRANSITION =
+  /color|opacity|shadow|filter|outline|visibility|fill|stroke/;
 const LESSON_FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"], audio[controls], video[controls], summary';
 
@@ -118,7 +121,10 @@ export function VirtualizedLessonList<T>({
   const effectiveOverscan =
     overscan ?? (estimatedItemSize <= 60 ? 14 : LESSON_ROW_OVERSCAN);
 
+  // The scroller and the scroll margin are read only by a list that draws
+  // just the rows on screen. A list drawn in full measures nothing.
   useLayoutEffect(() => {
+    if (!virtualized) return;
     const syncScrollMode = () => {
       setUseWindowScroll(resolveScrollElement() === null);
     };
@@ -126,7 +132,7 @@ export function VirtualizedLessonList<T>({
     syncScrollMode();
     window.addEventListener("resize", syncScrollMode);
     return () => window.removeEventListener("resize", syncScrollMode);
-  }, [resolveScrollElement]);
+  }, [resolveScrollElement, virtualized]);
 
   const syncScrollMargin = useCallback(() => {
     const scrollElement = useWindowScroll ? null : resolveScrollElement();
@@ -137,17 +143,50 @@ export function VirtualizedLessonList<T>({
   }, [resolveScrollElement, useWindowScroll]);
 
   useLayoutEffect(() => {
+    if (!virtualized) return;
     syncScrollMargin();
 
     const scrollElement = useWindowScroll ? null : resolveScrollElement();
 
     window.addEventListener("resize", syncScrollMargin);
 
-    const handleTransitionEnd = () => syncScrollMargin();
-    window.addEventListener("transitionend", handleTransitionEnd, {
+    // A transition or animation that ends can leave the list somewhere new,
+    // but only when it ran on an element that holds the list or comes
+    // before it in the scroller, and only when it changed more than colour.
+    // Rows that change size are measured by the virtualizer's own
+    // ResizeObserver. Ends anywhere else on the page are ignored; the ones
+    // that count are measured once, in the next frame.
+    let frame = 0;
+    const handleMotionEnd = (event: Event) => {
+      const list = listRef.current;
+      const target = event.target;
+      if (!list || !(target instanceof Node)) return;
+      if (
+        event instanceof TransitionEvent &&
+        PAINT_ONLY_TRANSITION.test(event.propertyName)
+      ) {
+        return;
+      }
+      if (scrollElement && !scrollElement.contains(target)) return;
+      if (
+        target !== list &&
+        !(
+          target.compareDocumentPosition(list) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        )
+      ) {
+        return;
+      }
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        syncScrollMargin();
+      });
+    };
+    window.addEventListener("transitionend", handleMotionEnd, {
       passive: true,
     });
-    window.addEventListener("animationend", handleTransitionEnd, {
+    window.addEventListener("animationend", handleMotionEnd, {
       passive: true,
     });
 
@@ -177,12 +216,19 @@ export function VirtualizedLessonList<T>({
 
     return () => {
       window.removeEventListener("resize", syncScrollMargin);
-      window.removeEventListener("transitionend", handleTransitionEnd);
-      window.removeEventListener("animationend", handleTransitionEnd);
+      window.removeEventListener("transitionend", handleMotionEnd);
+      window.removeEventListener("animationend", handleMotionEnd);
+      window.cancelAnimationFrame(frame);
       resizeObserver?.disconnect();
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [items.length, resolveScrollElement, syncScrollMargin, useWindowScroll]);
+  }, [
+    items.length,
+    resolveScrollElement,
+    syncScrollMargin,
+    useWindowScroll,
+    virtualized,
+  ]);
 
   const indexById = useMemo(() => {
     const indexes = new Map<string, number>();
