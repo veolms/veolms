@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { remove, stage } from "./draftWriter";
 import { slotOf, useEditorDrafts } from "./EditorDraftsProvider";
-import { sameValue } from "./restoreDecision";
+import { extendTrail, sameValue } from "./restoreDecision";
 import { tabId } from "./tabLock";
 import { NO_LESSON } from "./types";
 
@@ -73,6 +73,8 @@ export function useKeptValue<T>({
   /** The value last written (as JSON), so an unchanged render writes nothing. */
   const written = useRef<unknown>(undefined);
   const hasRecord = useRef(false);
+  /** Earlier values of the kept record since its base (see `KeptRecord.trail`). */
+  const trail = useRef<unknown[]>([]);
   /** The value a restore put on screen; typing past it answers Keep. */
   const restoredValue = useRef<unknown>(undefined);
   const resolvedSlot = useRef<string | null>(null);
@@ -103,12 +105,14 @@ export function useKeptValue<T>({
     hasRecord.current = false;
     written.current = undefined;
     restoredValue.current = undefined;
+    trail.current = [];
     slotBases?.delete(slot);
     const { server: current, stamp: currentStamp } = latest.current;
     const record = resolveSlot(slot, current, currentStamp ?? current);
     if (!record) return;
     hasRecord.current = true;
     written.current = record.value;
+    trail.current = record.trail ?? [];
     restoredValue.current = record.value;
     latest.current.apply(record.value as T);
   }, [active, loaded, placed, ready, resolveSlot, slot, slotBases]);
@@ -129,6 +133,7 @@ export function useKeptValue<T>({
       if (hasRecord.current) remove(key);
       hasRecord.current = false;
       written.current = undefined;
+      trail.current = [];
       bases.delete(slot);
       return;
     }
@@ -143,6 +148,9 @@ export function useKeptValue<T>({
       keep?.();
     }
     if (!bases.has(slot)) bases.set(slot, stamp ?? server);
+    if (hasRecord.current) {
+      trail.current = extendTrail(trail.current, written.current);
+    }
     stage({
       key,
       userId,
@@ -153,6 +161,7 @@ export function useKeptValue<T>({
       label,
       value,
       base: bases.get(slot),
+      trail: trail.current,
       updatedAt: Date.now(),
     });
     hasRecord.current = true;
@@ -167,12 +176,14 @@ export function useKeptValue<T>({
         remove(key);
         hasRecord.current = false;
         written.current = undefined;
+        trail.current = [];
         bases.delete(slot);
         return;
       }
       // Typed on during the save: kept, now starting from what was sent.
       const base = newStamp ?? sent;
       bases.set(slot, base);
+      trail.current = [];
       if (userId && courseId) {
         stage({
           key,
@@ -184,6 +195,7 @@ export function useKeptValue<T>({
           label: latest.current.label,
           value: latest.current.value,
           base,
+          trail: [],
           updatedAt: Date.now(),
         });
         hasRecord.current = true;

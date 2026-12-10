@@ -25,6 +25,12 @@ export interface KeptRecord {
    * someone else has saved over since.
    */
   base: unknown;
+  /**
+   * Earlier values this record held since `base`, oldest first (a few at
+   * most). A server value found here was saved by this person's own typing
+   * (an automatic save the reload cut short), not by someone else.
+   */
+  trail?: unknown[];
   /** When it was last written (ms since 1970). */
   updatedAt: number;
 }

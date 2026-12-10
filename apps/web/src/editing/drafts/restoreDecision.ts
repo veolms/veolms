@@ -23,21 +23,42 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return stable(a) === stable(b);
 }
 
-export type RestoreOutcome = "saved" | "clean" | "clash";
+export type RestoreOutcome = "saved" | "clean" | "own" | "clash";
+
+/** How many earlier values a record keeps, and how large each may be. */
+const TRAIL_LENGTH = 6;
+const TRAIL_ENTRY_CHARS = 64_000;
+
+/**
+ * The trail after a record moves on from `previous`: the earlier values,
+ * oldest first, without repeats; large values are not kept.
+ */
+export function extendTrail(
+  trail: readonly unknown[] | undefined,
+  previous: unknown,
+): unknown[] {
+  const kept = (trail ?? []).filter((entry) => !sameValue(entry, previous));
+  if (previous === undefined) return kept;
+  if (stable(previous).length > TRAIL_ENTRY_CHARS) return kept;
+  return [...kept, previous].slice(-TRAIL_LENGTH);
+}
 
 /**
  * What to do with a kept record now that the server's value is known:
  * - `saved`: the server already has it (the save went through).
  * - `clean`: nobody changed it since; put it back on screen.
+ * - `own`: the server has an earlier value of this same typing (its own
+ *   automatic save landed after the tab went); put it back like `clean`.
  * - `clash`: someone saved it since; offer it, never apply it alone.
  */
 export function decideRestore(
-  record: Pick<KeptRecord, "value" | "base">,
+  record: Pick<KeptRecord, "value" | "base" | "trail">,
   server: unknown,
   stamp: unknown,
 ): RestoreOutcome {
   if (sameValue(server, record.value)) return "saved";
   if (sameValue(stamp, record.base)) return "clean";
+  if (record.trail?.some((earlier) => sameValue(earlier, server))) return "own";
   return "clash";
 }
 

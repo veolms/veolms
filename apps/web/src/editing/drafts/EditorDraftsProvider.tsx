@@ -274,7 +274,10 @@ export function EditorDraftsProvider({
         settleAnswer();
         return null;
       }
-      // Clean: this tab takes it over under its own key.
+      // Clean: this tab takes it over under its own key. When the server
+      // has an earlier value of this typing, it starts from there now.
+      const taken: KeptRecord =
+        outcome === "own" ? { ...record, base: stamp, trail: [] } : record;
       const own = keptKey(
         record.userId,
         record.courseId,
@@ -282,13 +285,13 @@ export function EditorDraftsProvider({
         record.path,
         tabId,
       );
-      stage({ ...record, key: own, tabId, updatedAt: Date.now() });
+      stage({ ...taken, key: own, tabId, updatedAt: Date.now() });
       if (own !== record.key) remove(record.key);
-      bases.set(slot, record.base);
+      bases.set(slot, taken.base);
       if (answerRef.current === "open") {
         setRestored((previous) => new Set(previous).add(slot));
       }
-      return record;
+      return taken;
     },
     [bases, settleAnswer, takePending],
   );
