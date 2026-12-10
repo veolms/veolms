@@ -52,6 +52,24 @@ docker compose down
 
 Avoid `docker compose down -v` and `pnpm db:reset` unless you intend to remove local data. If startup fails, check that Docker is running, the database is healthy (`docker compose ps`), the configured port is free, and `.env` matches your database. See the platform and application notes below for more details.
 
+## Claude assistant settings (optional)
+
+The chat assistant is off by default and needs no configuration for local development. To try it, add these to your `.env` (they are defined in `packages/config/src/index.ts`):
+
+```dotenv
+# Turns the assistant on. When false, /assistant routes answer 404 and nobody sees it in Chats.
+ASSISTANT_ENABLED=false
+# SHA-256 (64 hex characters) of the agent service's token. Leave the line out until the
+# assistant is set up: an empty value is rejected, and while unset the agent routes refuse every call.
+# Make a token with `openssl rand -hex 32`, hash it with `printf %s TOKEN | sha256sum`,
+# and keep the token itself only on the agent's server.
+# ASSISTANT_AGENT_TOKEN_SHA256=
+# Platform roles that may talk to the assistant, comma separated.
+ASSISTANT_ALLOWED_ROLES=admin,instructor
+# Optional: limit access to these user ids, comma separated. Unset means every allowed role may use it.
+# ASSISTANT_ALLOWED_USER_IDS=
+```
+
 ## Useful commands
 
 ```bash
