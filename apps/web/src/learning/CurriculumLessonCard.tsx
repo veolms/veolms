@@ -146,10 +146,12 @@ const CARD_FACTS_NARROW_CLASS =
 // foot, so the corner button sits square in the corner.
 const CARD_ACTIONS_NARROW_CLASS =
   "@max-[330px]/lessons:right-1.5 @max-[330px]/lessons:bottom-1.5";
-// Notes and quiz leave the card for the More menu in a narrow list; a More
-// button that would hold only them shows only then.
-const QUICK_ACTIONS_NARROW_CLASS = "@max-[330px]/lessons:hidden";
-const MORE_ONLY_WHEN_NARROW_CLASS = "@min-[330px]/lessons:hidden";
+// The open lesson's foot keeps the room its buttons take at the right
+// (notes, quiz and More: three 32px buttons, their gaps and the corner's
+// inset), so its length and progress wrap under each other in a narrow
+// list rather than run under the buttons. Room for More is kept even when
+// it has not come yet, as a plugin's More arrives once the page is running.
+const FACTS_BESIDE_QUICK_ACTIONS_CLASS = "flex-wrap pr-[7.5rem]";
 
 /**
  * One lesson in the course content list. Watch progress is the percentage
@@ -255,18 +257,16 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   const quiz = hasQuizAction
     ? { active: quizActive, onOpen: () => onOpenQuiz?.(number) }
     : null;
-  const hasNotesOrQuiz = Boolean(notes) || hasQuizAction;
-  // Only the open lesson shows its notes and quiz as buttons of their own;
-  // every other lesson lists them in its More menu, like the rest.
-  const hasQuickActions = hasNotesOrQuiz && isActive;
-  const hasMenuOnlyItems =
-    (hasNotesOrQuiz && !isActive) ||
+  // Only the open lesson offers its notes and quiz, as buttons of their own
+  // whatever the list's width. Every other lesson offers neither, not even
+  // in its More menu: the learner opens the lesson to reach them.
+  const hasQuickActions = isActive && (Boolean(notes) || hasQuizAction);
+  const showMenu =
     hasPracticeAction ||
     hasResources ||
     Boolean(editLesson) ||
     pluginItems.length > 0 ||
     pluginButtons.length > 0;
-  const showMenu = hasQuickActions || hasMenuOnlyItems;
   // The whole corner is in the markup whenever there is a course to act on,
   // and put away by the card's attributes when nothing in it may show. It
   // is anchored to the card's right edge, so the More button that arrives
@@ -342,7 +342,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             {displayNumber}. {title}
           </span>
           <span
-            className={`mt-1.5 flex min-h-8 items-center gap-1.5 text-[0.8125rem]/5 font-medium tabular-nums text-(--muted) ${CARD_FACTS_NARROW_CLASS}`}
+            className={`mt-1.5 flex min-h-8 items-center gap-1.5 text-[0.8125rem]/5 font-medium tabular-nums text-(--muted) ${CARD_FACTS_NARROW_CLASS} ${hasQuickActions ? FACTS_BESIDE_QUICK_ACTIONS_CLASS : ""}`}
           >
             <LockSimple
               size={13}
@@ -415,34 +415,26 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
           >
             <LockSimple size={16} weight="fill" />
           </span>
-          {/* The open lesson's notes and quiz have buttons of their own.
-              In a narrow list there is no room for them: they are put away
-              and the More menu lists them instead. */}
+          {/* The open lesson's notes and quiz have buttons of their own,
+              in every list, however narrow. */}
           {hasQuickActions ? (
             <LessonCardQuickActions
               notes={notes}
               quiz={quiz}
               displayNumber={displayNumber}
               lessonTitle={title}
-              className={`${QUICK_ACTIONS_NARROW_CLASS} ${UNLESS_LOCKED}`}
+              className={UNLESS_LOCKED}
             />
           ) : null}
           {/* The More button holds the rest the lesson offers: practice,
               resources and all that plugins add (their own buttons
-              included, such as a download), and the notes and quiz of a
-              lesson that is not open. It shows on every card the learner
-              can open, hovered or not; on the open lesson, with nothing but
-              its notes and quiz to hold, only while they are put away. */}
+              included, such as a download). Never notes or quiz. It shows
+              on every card the learner can open, hovered or not. */}
           {showMenu ? (
-            <span
-              className={`flex ${UNLESS_LOCKED} ${hasMenuOnlyItems ? "" : MORE_ONLY_WHEN_NARROW_CLASS}`}
-            >
+            <span className={`flex ${UNLESS_LOCKED}`}>
               <LessonCardActionsMenu
                 lessonTitle={title}
                 editLesson={editLesson}
-                notes={notes}
-                quiz={quiz}
-                notesAndQuizOutside={hasQuickActions}
                 practice={
                   hasPracticeAction
                     ? {
