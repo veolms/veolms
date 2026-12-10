@@ -22,6 +22,7 @@ import type { SidebarPreferences } from "../settings/settingsPreferences";
 import { SIDEBAR_NAV_ITEM_SQUIRCLE_CLASS } from "./academyShellClasses";
 import type { SidebarTooltip } from "./academyShellTypes";
 import { NavCountBadge } from "./NavCountBadge";
+import { useLiveNowCount } from "./hooks/useLiveNowCount";
 import { useHydrated } from "../courses/viewerCourseState";
 
 /**
@@ -85,6 +86,7 @@ export function SidebarNavigation({
   renderedSidebarWidth,
   sharesRoomBelow = false,
 }: SidebarNavigationProps) {
+  const liveNowCount = useLiveNowCount();
   // The menu item a page was opened from is lit by the document's head
   // before the page runs (see routing/navigationOriginEarlyState.ts), by
   // changing the built page's classes. React leaves a class it did not put
@@ -154,7 +156,12 @@ export function SidebarNavigation({
         const active = isNavigationItemActive(item);
         const displayLabel = label;
         const accessibleLabel = displayLabel;
-        const badgeCount = label === "Chats" ? unreadChatCount : 0;
+        const badgeCount =
+          label === "Chats"
+            ? unreadChatCount
+            : label === "Live"
+              ? liveNowCount
+              : 0;
         const badgeId = `sidebar-nav-${label.toLowerCase()}-count`;
         return (
           <Fragment key={label}>
@@ -224,7 +231,9 @@ export function SidebarNavigation({
               <NavCountBadge
                 id={badgeId}
                 count={badgeCount}
-                unreadLabel="unread messages"
+                unreadLabel={
+                  label === "Live" ? "live now" : "unread messages"
+                }
                 className="ml-auto shrink-0 @max-[110px]:absolute @max-[110px]:top-[calc(50%-10px)] @max-[110px]:left-[39px] @max-[110px]:ml-0 @max-[110px]:h-4.5 @max-[110px]:min-w-4.5 @max-[110px]:-translate-x-1/2 @max-[110px]:-translate-y-1/2 @max-[110px]:px-1 @max-[110px]:text-[0.625rem] @max-[110px]:shadow-[0_0_0_2px_var(--surface)] [.courses-app--collapsed_&]:absolute [.courses-app--collapsed_&]:top-[calc(50%-10px)] [.courses-app--collapsed_&]:left-[39px] [.courses-app--collapsed_&]:ml-0 [.courses-app--collapsed_&]:h-4.5 [.courses-app--collapsed_&]:min-w-4.5 [.courses-app--collapsed_&]:-translate-x-1/2 [.courses-app--collapsed_&]:-translate-y-1/2 [.courses-app--collapsed_&]:px-1 [.courses-app--collapsed_&]:text-[0.625rem] [.courses-app--collapsed_&]:shadow-[0_0_0_2px_var(--surface)] [:root[data-sidebar-state=collapsed]_&]:absolute [:root[data-sidebar-state=collapsed]_&]:top-[calc(50%-10px)] [:root[data-sidebar-state=collapsed]_&]:left-[39px] [:root[data-sidebar-state=collapsed]_&]:ml-0 [:root[data-sidebar-state=collapsed]_&]:h-4.5 [:root[data-sidebar-state=collapsed]_&]:min-w-4.5 [:root[data-sidebar-state=collapsed]_&]:-translate-x-1/2 [:root[data-sidebar-state=collapsed]_&]:-translate-y-1/2 [:root[data-sidebar-state=collapsed]_&]:px-1 [:root[data-sidebar-state=collapsed]_&]:text-[0.625rem] [:root[data-sidebar-state=collapsed]_&]:shadow-[0_0_0_2px_var(--surface)]"
               />
             </a>

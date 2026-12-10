@@ -36,6 +36,7 @@ const learnerHomeRoutes: RoutePlugin = async (app, options) => {
     learningProgressService: createLearningProgressService({
       database: options.database,
       services: options.services,
+      clock: options.clock,
     }),
     homeWorkshop: (userId, now) =>
       learnerHomeWorkshop(options.database, userId, now),

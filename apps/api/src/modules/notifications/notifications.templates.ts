@@ -722,7 +722,7 @@ export function renderNotificationTemplate(
         streakDays > 0
           ? {
               title: "Keep your streak alive",
-              body: `You haven't learned today — your ${streakDays}-day streak is on the line. A quick session hits your ${stringValue(data, "goalLabel")} goal.`,
+              body: `You haven't hit today's goal yet — your ${streakDays}-day streak is on the line. A quick session hits your ${stringValue(data, "goalLabel")} goal.`,
             }
           : {
               title: "Time to learn",

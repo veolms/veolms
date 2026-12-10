@@ -11,6 +11,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   LiveLocks,
+  LiveModerateRequest,
   LiveRoomStatus,
   LiveStreamMode,
 } from "@veolms/contracts";
@@ -501,7 +502,7 @@ export function LivePeoplePanel({
   onDeny: (userId: string) => void;
   /** Host: turn off one person's mic or camera, or every learner's. */
   onModerate: (
-    action: "mute" | "camera-off",
+    action: LiveModerateRequest["action"],
     target?: { userId: string; name: string },
   ) => void;
   /** Host: ask one person, or every learner, to turn theirs on. */
@@ -715,6 +716,7 @@ export function LivePeoplePanel({
               const manage = canModerate;
               const isPinned = pinned === participant.identity;
               const target = { userId: info.userId, name };
+              const micBlocked = controller.micBlocked.has(info.userId);
               return (
                 <PersonRow
                   key={participant.identity}
@@ -798,7 +800,7 @@ export function LivePeoplePanel({
                               <MicrophoneSlash />
                               Mute
                             </DropdownMenuItem>
-                          ) : (
+                          ) : micBlocked ? null : (
                             <DropdownMenuItem
                               onClick={() =>
                                 onAskToTurnOn("microphone", info.userId)
@@ -806,6 +808,21 @@ export function LivePeoplePanel({
                             >
                               <Microphone />
                               Ask to unmute
+                            </DropdownMenuItem>
+                          )}
+                          {micBlocked ? (
+                            <DropdownMenuItem
+                              onClick={() => onModerate("allow-mic", target)}
+                            >
+                              <Microphone />
+                              Allow microphone again
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem
+                              onClick={() => onModerate("block-mic", target)}
+                            >
+                              <MicrophoneSlash />
+                              Mute for the whole meeting
                             </DropdownMenuItem>
                           )}
                           {camOn ? (
@@ -969,7 +986,7 @@ function ChatMessage({
   // reactions under it instead of a smiley beside every message.
   const [picking, setPicking] = useState(false);
   const bubbleTone = mine
-    ? `bg-(--accent) text-(--on-accent) ${first ? "rounded-tr-md" : ""} ${message.status === "sending" ? "opacity-70" : ""}`
+    ? `bg-(--accent) text-(--on-accent) ${first ? "rounded-tr-md" : ""}`
     : `bg-(--surface-strong) text-(--text) ${first ? "rounded-tl-md" : ""}`;
   const reactions = Object.entries(message.reactions) as [
     LiveReaction,
@@ -1018,7 +1035,7 @@ function ChatMessage({
             }}
             className={`min-w-0 break-words whitespace-pre-wrap ${
               JUMBO_EMOJI.test(message.text.trim())
-                ? `px-0.5 text-[40px] leading-tight ${message.status === "sending" ? "opacity-70" : ""}`
+                ? `px-0.5 text-[40px] leading-tight`
                 : `rounded-2xl px-3 py-2 text-sm leading-snug ${bubbleTone}`
             }`}
           >

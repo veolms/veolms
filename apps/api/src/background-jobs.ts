@@ -3,6 +3,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { config } from "./config.ts";
 import type { AppServices } from "./services/index.ts";
+import { systemClock, type Clock } from "./lib/clock.ts";
 import {
   createAuthService,
   createSessionService,
@@ -67,6 +68,7 @@ import * as notificationRepo from "./modules/notifications/notifications.reposit
 export interface BackgroundJobsOptions {
   database: Kysely<Database>;
   services: AppServices;
+  clock?: Clock;
 }
 
 /**
@@ -87,7 +89,7 @@ export interface BackgroundJobsOptions {
  */
 export function registerBackgroundJobs(
   app: FastifyInstance,
-  { database, services }: BackgroundJobsOptions,
+  { database, services, clock = systemClock }: BackgroundJobsOptions,
 ): PaymentEventQueue {
   const paymentWorker = createPaymentWorker({
     database,
@@ -117,6 +119,7 @@ export function registerBackgroundJobs(
   const learningReminderWorker = new LearningReminderWorker({
     database,
     logger: app.log,
+    clock,
   });
   learningReminderWorker.start();
 

@@ -878,7 +878,7 @@ export const chatStarListResponseSchema = z.object({
 
 /**
  * Speak to text (staff only): record, get English, Hindi (Devanagari) or
- * Hinglish (Hindi with English words in English letters) text in the box,
+ * Hinglish (Hindi written in English letters) text in the box,
  * edit, send as a normal message. No audio is kept.
  *
  * The browser cuts the recording into parts of at most

@@ -41,6 +41,39 @@ export interface LearningDailyActivityTable {
   seconds: Generated<number>;
   completions: Generated<number>;
   goal_minutes: number | null;
+  /**
+   * Whether the day counts towards the streak. Written by the accrual
+   * statement; a `legacy_v1` row keeps the old rule even before this is
+   * materialised, so reads fall back to `seconds >= 60 OR completions >= 1`.
+   */
+  qualified: Generated<boolean>;
+  /** When the day first crossed the rule; null for legacy rows. */
+  qualified_at: Date | null;
+  /** The admin percentage the day was judged against; null for legacy rows. */
+  streak_threshold_percent: number | null;
+  /** `legacy_v1` or `percentage_v1`; never changed after the row is created. */
+  qualification_rule: Generated<string>;
+}
+
+/**
+ * The durable streak read model, one row per user. Derived from
+ * `learning_daily_activity` and rebuildable from it; `current_streak_days`
+ * is the run ending at `last_qualified_date`, and the API applies the
+ * today/yesterday grace when it presents it.
+ */
+export interface UserLearningStreakTable {
+  user_id: string;
+  current_streak_days: Generated<number>;
+  best_streak_days: Generated<number>;
+  current_streak_start_date: Date | null;
+  best_streak_start_date: Date | null;
+  best_streak_end_date: Date | null;
+  last_qualified_date: Date | null;
+  total_qualified_days: Generated<number>;
+  rule_version: Generated<string>;
+  last_calculated_at: Generated<Date>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
 }
 
 /**

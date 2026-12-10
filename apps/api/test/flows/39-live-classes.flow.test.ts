@@ -15,9 +15,11 @@
  * calls; "being in the room" is what a test says with `connect`.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import type {
+  Meeting,
   EmailWorkshopLearnersResponse,
   LiveJoinResponse,
   LiveModerateResponse,
@@ -25,7 +27,9 @@ import type {
   WorkshopAdmin,
 } from "@veolms/contracts";
 
+import { AccessToken } from "livekit-server-sdk";
 import { FakeLiveKit } from "./setup/fake-livekit.ts";
+import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
 
 // The API reads LIVE_NODES once, when its config is first imported, so the
 // fake server runs (and its address is known) before the app is loaded.
@@ -41,6 +45,17 @@ const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
 
 const MINUTE = 60_000;
+
+/** A LiveKit webhook delivery, signed as the live server signs it. */
+async function liveWebhook(event: Record<string, unknown>) {
+  const body = JSON.stringify(event);
+  const token = new AccessToken(livekit.apiKey, livekit.apiSecret);
+  token.sha256 = createHash("sha256").update(body).digest("base64");
+  return await admin.request("POST", "/v1/live/webhook", body, {
+    authorization: await token.toJwt(),
+    "content-type": "application/webhook+json",
+  });
+}
 
 /** The grants inside a LiveKit token (read without checking the signature). */
 function grantsOf(token: string): {
@@ -385,6 +400,98 @@ await test("the host turns off everyone's mic, or one person's camera", async ()
   assert.equal(nobody.body.error?.code, "LIVE_PARTICIPANT_NOT_FOUND");
 });
 
+await test("the host keeps one learner's mic off for the rest of the meeting", async () => {
+  const mic = livekit.publish(room, first.userId, "MICROPHONE");
+  const sourcesOf = () =>
+    livekit.rooms.get(room)!.get(first.userId)!.permission.canPublishSources ??
+    [];
+
+  const learnerBlock = await second.client.post(`${live}/moderate`, {
+    action: "block-mic",
+    userId: first.userId,
+  });
+  assert.equal(learnerBlock.status, 403);
+
+  const noTarget = await admin.post(`${live}/moderate`, {
+    action: "block-mic",
+  });
+  assert.equal(noTarget.status, 400);
+
+  const self = await admin.post(`${live}/moderate`, {
+    action: "block-mic",
+    userId: FLOW_ADMIN.id,
+  });
+  assert.equal(self.status, 400);
+  assert.equal(self.body.error?.code, "LIVE_BLOCK_SELF");
+
+  const blocked = await admin.post<LiveModerateResponse>(`${live}/moderate`, {
+    action: "block-mic",
+    userId: first.userId,
+  });
+  assert.equal(blocked.status, 200, JSON.stringify(blocked.body));
+  assert.equal(mic.muted, true);
+  assert.ok(!sourcesOf().includes("MICROPHONE"), JSON.stringify(sourcesOf()));
+  assert.ok(sourcesOf().includes("CAMERA"), JSON.stringify(sourcesOf()));
+  assert.deepEqual(livekit.metadataOf(room).micBlocked, [first.userId]);
+
+  // Coming back in doesn't give the mic back.
+  const rejoin = await first.client.post<LiveJoinResponse>(`${live}/join`);
+  assert.equal(rejoin.status, 200);
+  const sources = (
+    grantsOf(rejoin.body.data!.token!) as { canPublishSources?: string[] }
+  ).canPublishSources;
+  assert.ok(
+    sources && !sources.map(String).some((source) => /micro/i.test(source)),
+    JSON.stringify(sources),
+  );
+
+  // Nor does the host changing the room's locks.
+  const locked = await admin.put(`${live}/locks`, {
+    microphone: true,
+    camera: true,
+    chat: true,
+  });
+  assert.equal(locked.status, 200);
+  assert.ok(!sourcesOf().includes("MICROPHONE"), JSON.stringify(sourcesOf()));
+
+  const allowed = await admin.post<LiveModerateResponse>(`${live}/moderate`, {
+    action: "allow-mic",
+    userId: first.userId,
+  });
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+  assert.ok(sourcesOf().includes("MICROPHONE"), JSON.stringify(sourcesOf()));
+  assert.deepEqual(livekit.metadataOf(room).micBlocked, []);
+});
+
+await test("lowering the cap sends the quietest, latest learners to watching", async () => {
+  // Both learners on the call; the first has their camera on.
+  const back = await second.client.post<LiveJoinResponse>(`${live}/join`);
+  assert.equal(back.body.data?.seat, "live", JSON.stringify(back.body));
+  livekit.connect(room, second.userId, "live");
+  livekit.publish(room, first.userId, "CAMERA");
+
+  const lowered = await admin.put<LiveRoomStatus>(`${live}/seat-cap`, {
+    seatCap: 1,
+  });
+  assert.equal(lowered.status, 200, JSON.stringify(lowered.body));
+  const people = livekit.rooms.get(room)!;
+  assert.equal(people.get(second.userId)!.permission.hidden, true);
+  assert.equal(people.get(second.userId)!.permission.canPublish, false);
+  assert.equal(people.get(first.userId)!.permission.hidden, false);
+  assert.equal(lowered.body.data?.liveSeatsUsed, 1);
+  assert.equal(lowered.body.data?.viewers, 1);
+
+  // Reloading doesn't win the seat back: their latest join was watching.
+  const reload = await second.client.post<LiveJoinResponse>(`${live}/join`);
+  assert.equal(reload.body.data?.seat, "viewer", JSON.stringify(reload.body));
+
+  const restored = await admin.put(`${live}/seat-cap`, { seatCap: 2 });
+  assert.equal(restored.status, 200);
+  // Out again, so the tests below start with nobody watching.
+  const removed = await admin.delete(`${live}/participants/${second.userId}`);
+  assert.equal(removed.status, 200);
+});
+
 await test("class pages report what went wrong for the server log", async () => {
   const reported = await first.client.post<{ ok: true }>(`${live}/events`, {
     events: [
@@ -462,6 +569,60 @@ await test("without a replay the stream runs only while someone watches", async 
   const restarted = (await sessionRow()).live_egress_id;
   assert.ok(restarted);
   assert.equal(livekit.egresses.get(restarted)?.status, "EGRESS_STARTING");
+});
+
+await test("the stream restarts for watchers only, and when the recorder fails", async () => {
+  // No replay, nobody watching: a learner on the call asking for the
+  // stream does not start a recorder nobody needs.
+  const off = await admin.put<LiveRoomStatus>(`${live}/stream`, {
+    record: false,
+  });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.equal((await sessionRow()).live_egress_id, null);
+  const asked = await first.client.get(`${live}/stream-token`);
+  assert.equal(asked.status, 200, JSON.stringify(asked.body));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal((await sessionRow()).live_egress_id, null);
+
+  // With the replay kept the recorder runs; when it fails mid-class the
+  // webhook (which names the room only in egressInfo) starts a new one.
+  // (A new delay too, so it starts now rather than at the next check.)
+  const on = await admin.put<LiveRoomStatus>(`${live}/stream`, {
+    record: true,
+    mode: "standard",
+  });
+  assert.equal(on.status, 200, JSON.stringify(on.body));
+  const broken = (await sessionRow()).live_egress_id!;
+  assert.ok(broken);
+
+  // Stopped on purpose (COMPLETE): nothing restarts.
+  const done = await liveWebhook({
+    event: "egress_ended",
+    egressInfo: { egressId: broken, roomName: room, status: "EGRESS_COMPLETE" },
+  });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal((await sessionRow()).live_egress_id, broken);
+
+  const failed = await liveWebhook({
+    event: "egress_ended",
+    egressInfo: { egressId: broken, roomName: room, status: "EGRESS_FAILED" },
+  });
+  assert.equal(failed.status, 200, JSON.stringify(failed.body));
+  const healed = (await sessionRow()).live_egress_id;
+  assert.ok(healed && healed !== broken, `healed: ${healed}`);
+  assert.equal(livekit.egresses.get(healed)?.status, "EGRESS_STARTING");
+
+  // A forged delivery is refused.
+  const forged = await admin.request(
+    "POST",
+    "/v1/live/webhook",
+    JSON.stringify({ event: "egress_ended", egressInfo: { roomName: room } }),
+    {
+      authorization: "Bearer nope",
+      "content-type": "application/webhook+json",
+    },
+  );
+  assert.equal(forged.status, 401);
 });
 
 await test("ending the class closes the room, stops the stream and offers the replay", async () => {
@@ -567,6 +728,47 @@ await test("a draft keeps its watcher settings and can't be emailed yet", async 
   );
   assert.equal(email.status, 409);
   assert.equal(email.body.error?.code, "WORKSHOP_NOT_PUBLISHED");
+});
+
+await test("a meeting ended for everyone stays ended: Join doesn't open it again", async () => {
+  const created = await admin.post<Meeting>("/v1/meetings", {
+    title: "Ends for all",
+    timeZone: "Asia/Kolkata",
+    linkAccess: "anyone",
+    inviteeUserIds: [],
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const meeting = created.body.data!;
+  const meetingSession = meeting.workshop.sessions[0]!;
+  const meetingLive = `/v1/workshops/${meeting.workshop.id}/sessions/${meetingSession.id}/live`;
+
+  // The first person in opens it.
+  const opened = await first.client.post<LiveJoinResponse>(
+    `${meetingLive}/join`,
+  );
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  assert.equal(opened.body.data?.state, "live");
+
+  const ended = await admin.post<LiveRoomStatus>(`${meetingLive}/end`);
+  assert.equal(ended.status, 200, JSON.stringify(ended.body));
+
+  // Joining again doesn't bring the room back.
+  const again = await first.client.post<LiveJoinResponse>(
+    `${meetingLive}/join`,
+  );
+  assert.equal(again.status, 409, JSON.stringify(again.body));
+  assert.equal(again.body.error?.code, "WORKSHOP_SESSION_ENDED");
+
+  // And the meeting's page says it's over, not "Join now".
+  const page = await first.client.get<{
+    sessions: { id: string; state: string }[];
+  }>(`/v1/workshops/${meeting.workshop.slug}`);
+  assert.equal(page.status, 200, JSON.stringify(page.body));
+  assert.equal(
+    page.body.data?.sessions.find((item) => item.id === meetingSession.id)
+      ?.state,
+    "ended",
+  );
 });
 
 await flow.close();

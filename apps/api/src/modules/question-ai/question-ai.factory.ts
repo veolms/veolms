@@ -51,7 +51,9 @@ export function createQuestionAiServices(input: {
     ai,
     authoring: createCodingAuthoringService({
       ...shared,
-      activityCredit: createLearningActivityCredit(),
+      activityCredit: createLearningActivityCredit({
+        database: input.database,
+      }),
     }),
     courseService,
   });

@@ -53,7 +53,10 @@ app does; nothing is mocked inside the API.
 | `54-lesson-edit-page.flow.test.ts`                  | Edit lesson page: a save from an older copy refused, a media attach or reorder not; note-only labs out of learners' lists and counts, still solved, never required, not note-only again once submitted; the quiz list marks "In a note" only from a live lesson's published note    |
 | `56-ta-accounts.flow.test.ts`                       | TA accounts: no email, codes only in the learner's read-only notices chat, locked profile, published courses but no drafts, no admin pages, answers discussions, activity, suspend, relink, remove                                                                                  |
 | `57-meetings.flow.test.ts`                          | Meetings: staff start one in a step, invitees are in, invite-only vs link for everyone, people search, kept out of public lists, own admin tab, calendar consent, call size (25 default, max 300), calendar invite / email / in-app choice                                          |
-| `58-media-worker.flow.test.ts`                      | The built-in media worker: jobs queued with the site profile as it was, profile and site settings by role, lost leases requeued or failed, finished jobs announced once and played, re-process keeps the old video playing, audio jobs and an audio lesson's HLS link, picture jobs |
+| `58-learning-streak.flow.test.ts`                   | A learning day counts at the admin's share of the day's goal; yesterday's run shows until a missed day; a mid-day goal change keeps the day's goal; legacy days keep the old rule                                                                                                   |
+| `59-learning-streak-threshold.flow.test.ts`         | An admin's threshold change applies from the learner's next local day, never to a day in progress; 1-100, staff only                                                                                                                                                                |
+| `60-public-learning-graph.flow.test.ts`             | A member's public showcase: a year of days and the all-time streaks for anyone, before and after community sharing; an unknown name is not found                                                                                                                                    |
+| `61-media-worker.flow.test.ts`                      | The built-in media worker: jobs queued with the site profile as it was, profile and site settings by role, lost leases requeued or failed, finished jobs announced once and played, re-process keeps the old video playing, audio jobs and an audio lesson's HLS link, picture jobs |
 
 ## Running them
 
@@ -93,6 +96,13 @@ Only what lies outside the API:
   signs upload links as usual; `flow.storage.upload(uploadUrl)` stands for
   the browser sending the file, and the API's check that the file arrived
   answers from it.
+- **The learning clock**: the API reads the current instant through a clock
+  (`setup/test-clock.ts`). A file that moves learning days creates its own
+  with `createTestClock(...)`, passes it to `startFlowApp({ clock })`, and
+  moves it with `clock.set(localInstant("2026-12-13"))` to stand on another
+  learning day. That touches neither the machine's clock, the database's
+  `now()`, nor `Date` anywhere else. Other files get the system clock. Sign-in
+  codes, sessions and rate limits keep the real time they run in.
 
 The same setup (this folder's `setup/`) also runs the API for the browser
 tests in `apps/web/tests/journeys/`, on a database of their own

@@ -13,6 +13,7 @@ export type SettingsTab =
 export type PlatformTab =
   | "home"
   | "appearance"
+  | "learning"
   | "security"
   | "general"
   | "invoice"
@@ -81,6 +82,7 @@ export const isSignedInSettingsTab = (tab: SettingsTab) =>
 export const PLATFORM_TABS: readonly PlatformTab[] = [
   "home",
   "appearance",
+  "learning",
   "security",
   "general",
   "invoice",

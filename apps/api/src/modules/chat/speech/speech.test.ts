@@ -66,7 +66,7 @@ await test("sends the right Sarvam mode for each output", async () => {
   for (const [output, mode, language] of [
     ["en", "translate", "unknown"],
     ["hi", "transcribe", "hi-IN"],
-    ["hinglish", "codemix", "unknown"],
+    ["hinglish", "translit", "unknown"],
   ] as const) {
     const { impl, calls } = fakeFetch([
       () => Response.json({ transcript: "  hello  " }),

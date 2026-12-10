@@ -128,11 +128,16 @@ const REACTION_BURST = 6;
  * Lean profile (prd-v2/15 §3): adaptive stream and dynacast on, cameras at
  * 360p with a 180p layer, screen share at 1080p / 15 fps for detail.
  */
+/** How long a raised hand stays up once its owner starts talking. */
+const HAND_LOWER_AFTER_SPEAKING_MS = 6_000;
+
 export class LiveRoomController {
   readonly room: Room;
   readonly self: LiveSelf;
   connection: LiveConnection = "idle";
   leaveReason: LiveLeaveReason | null = null;
+  /** Whether this call ever got connected (a failed connect never did). */
+  hasConnected = false;
   seat: LiveSeat = "viewer";
   chat: LiveChatMessage[] = [];
   unreadChat = 0;
@@ -256,14 +261,32 @@ export class LiveRoomController {
     }
   }
 
+  /** People whose mic a host turned off for the rest of the meeting. */
+  get micBlocked(): ReadonlySet<string> {
+    try {
+      const list = (
+        JSON.parse(this.room.metadata || "{}") as { micBlocked?: unknown }
+      ).micBlocked;
+      return new Set(
+        Array.isArray(list)
+          ? list.filter((id): id is string => typeof id === "string")
+          : [],
+      );
+    } catch {
+      return new Set();
+    }
+  }
+
   get locks(): LiveLocks {
     try {
       const parsed = JSON.parse(this.room.metadata || "{}") as {
         locks?: Partial<Record<keyof LiveLocks, unknown>>;
       };
       const locks = parsed.locks ?? {};
+      // A host can turn one person's mic off until the meeting ends.
+      const blocked = !this.isHost && this.micBlocked.has(this.self.userId);
       return {
-        microphone: locks.microphone !== false,
+        microphone: locks.microphone !== false && !blocked,
         camera: locks.camera !== false,
         chat: locks.chat !== false,
         screen: locks.screen === true,
@@ -407,6 +430,7 @@ export class LiveRoomController {
     this.room.prepareConnection(url, token);
     await this.room.connect(url, token, { autoSubscribe: true });
     this.connection = "connected";
+    this.hasConnected = true;
     this.lastLocks = this.locks;
     this.loadChat();
     // The call shows as soon as the room answers; camera and mic go out
@@ -481,6 +505,7 @@ export class LiveRoomController {
       this.writeChat();
     }
     window.clearTimeout(this.notifyTimer);
+    window.clearTimeout(this.handSpeakTimer);
     window.clearTimeout(this.previewTimer);
     this.flushReports();
     this.listeners.clear();
@@ -846,6 +871,8 @@ export class LiveRoomController {
   }
 
   async setHand(up: boolean): Promise<void> {
+    window.clearTimeout(this.handSpeakTimer);
+    this.handSpeakTimer = undefined;
     const at = Date.now();
     this.applyHand(this.self.userId, this.self.name, up, at);
     await this.send({
@@ -855,6 +882,31 @@ export class LiveRoomController {
       up,
       at,
     });
+  }
+
+  private handSpeakTimer: number | undefined;
+
+  /**
+   * As in Meet: once someone with a raised hand has been talking for a few
+   * seconds they have had their turn, and the hand goes down by itself.
+   */
+  private lowerHandAfterSpeaking(): void {
+    const speaking =
+      this.handRaised && this.micOn && this.room.localParticipant.isSpeaking;
+    // Only talking that goes on counts: a cough or a pause starts over.
+    if (!speaking) {
+      window.clearTimeout(this.handSpeakTimer);
+      this.handSpeakTimer = undefined;
+      return;
+    }
+    if (this.handSpeakTimer !== undefined) return;
+    this.handSpeakTimer = window.setTimeout(() => {
+      this.handSpeakTimer = undefined;
+      if (this.disposed || !this.handRaised) return;
+      void this.setHand(false);
+      this.notice = "Your hand was lowered because you spoke.";
+      this.bump();
+    }, HAND_LOWER_AFTER_SPEAKING_MS);
   }
 
   async askToJoin(): Promise<void> {
@@ -1131,6 +1183,7 @@ export class LiveRoomController {
 
   private reconnectingSince = 0;
   private lastLocks: LiveLocks | null = null;
+  private wasMicBlocked = false;
 
   /** The host changed what learners may use: say so, once per change. */
   private onLocksChanged(): void {
@@ -1154,7 +1207,15 @@ export class LiveRoomController {
               : `${key[0]!.toUpperCase()}${key.slice(1)}s`;
         words.push(`${thing} ${locks[key] ? "turned back on" : "turned off"}`);
       }
-      if (words.length > 0) this.notice = `The host: ${words.join(", ")}`;
+      const blocked = this.micBlocked.has(this.self.userId);
+      if (blocked !== this.wasMicBlocked) {
+        this.wasMicBlocked = blocked;
+        this.notice = blocked
+          ? "The host turned off your microphone for the rest of this meeting."
+          : "The host let you use your microphone again.";
+      } else if (words.length > 0) {
+        this.notice = `The host: ${words.join(", ")}`;
+      }
     }
     this.bump();
   }
@@ -1299,7 +1360,10 @@ export class LiveRoomController {
         this.bump();
       })
       .on(RoomEvent.LocalTrackUnpublished, this.bump)
-      .on(RoomEvent.ActiveSpeakersChanged, this.bump)
+      .on(RoomEvent.ActiveSpeakersChanged, () => {
+        this.lowerHandAfterSpeaking();
+        this.bump();
+      })
       .on(RoomEvent.ParticipantNameChanged, this.bump)
       .on(RoomEvent.ParticipantMetadataChanged, this.bump)
       .on(RoomEvent.ConnectionQualityChanged, this.bump)

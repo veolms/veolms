@@ -1,5 +1,12 @@
-import { useState, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Track, type Participant, type VideoTrack } from "livekit-client";
+import type { LiveModerateRequest } from "@veolms/contracts";
 
 import type { LiveReaction } from "./liveMessages";
 import { participantInfo, type LiveRoomController } from "./liveRoomController";
@@ -14,9 +21,9 @@ const TILED_LIMIT = { desktop: 16, phone: 6 } as const;
 const SIDE_TILES = { desktop: 4, phone: 4 } as const;
 
 /**
- * Who is shown first: hosts, then whoever spoke last, then people with a
- * camera on, then the rest in join order. The viewer's own tile comes
- * after the hosts so they always see themselves.
+ * A steady order, as Meet keeps it: hosts, then you, then everyone else in
+ * the order they joined. Talking never moves a tile; only someone talking
+ * while off screen is brought into view (see `useStickyTiles`).
  */
 export function orderParticipants(
   controller: LiveRoomController,
@@ -26,9 +33,7 @@ export function orderParticipants(
   const rank = (participant: Participant): number => {
     if (participantInfo(participant).role !== "participant") return 0;
     if (participant === local) return 1;
-    if (participant.isSpeaking) return 2;
-    if (participant.isCameraEnabled) return 3;
-    return 4;
+    return 2;
   };
   const everyone: Participant[] =
     controller.seat === "live" ? [local, ...remotes] : remotes;
@@ -37,11 +42,105 @@ export function orderParticipants(
     .sort(
       (a, b) =>
         rank(a.participant) - rank(b.participant) ||
-        (b.participant.lastSpokeAt?.getTime() ?? 0) -
-          (a.participant.lastSpokeAt?.getTime() ?? 0) ||
+        (a.participant.joinedAt?.getTime() ?? 0) -
+          (b.participant.joinedAt?.getTime() ?? 0) ||
         a.index - b.index,
     )
     .map(({ participant }) => participant);
+}
+
+/** Space between tiles, in px (Tailwind gap-2). */
+const GAP = 8;
+
+/**
+ * The tile size that fills the stage best: every column count is tried and
+ * the one giving the biggest tiles wins, so 4 people on a wide screen sit
+ * 2 × 2 or 4 × 1, whichever is larger, with no wide empty bands. Tiles are
+ * 16:9 on a wide stage and squarer on a tall phone.
+ */
+function bestGrid(
+  count: number,
+  width: number,
+  height: number,
+): { columns: number; tileWidth: number; tileHeight: number } {
+  const ratio = width >= height ? 16 / 9 : width / height > 0.62 ? 1 : 4 / 5;
+  let best = { columns: 1, tileWidth: 0, tileHeight: 0 };
+  if (count <= 0 || width <= 0 || height <= 0) return best;
+  for (let columns = 1; columns <= count; columns += 1) {
+    const rows = Math.ceil(count / columns);
+    const byWidth = (width - GAP * (columns - 1)) / columns;
+    const byHeight = ((height - GAP * (rows - 1)) / rows) * ratio;
+    const tileWidth = Math.floor(Math.min(byWidth, byHeight));
+    if (tileWidth > best.tileWidth) {
+      best = { columns, tileWidth, tileHeight: Math.floor(tileWidth / ratio) };
+    }
+  }
+  return best;
+}
+
+/** The element's inner size, kept current as the window or panels change. */
+function useBoxSize(ref: RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const update = () => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      setSize((old) =>
+        old.width === width && old.height === height ? old : { width, height },
+      );
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return size;
+}
+
+/**
+ * Which people get a tile when there are more than fit. Once someone has a
+ * tile they keep it, in the same place; someone off screen who starts
+ * talking takes the place of the visible person quiet the longest (never a
+ * host, never you). Nobody else moves.
+ */
+function useStickyTiles(people: Participant[], slots: number): Participant[] {
+  const order = useRef<string[]>([]);
+  const byId = new Map(people.map((person) => [person.identity, person]));
+  // The earlier places of those still here; newcomers at the end, in order.
+  const kept = order.current.filter((id) => byId.has(id));
+  for (const person of people) {
+    if (!kept.includes(person.identity)) kept.push(person.identity);
+  }
+  if (kept.length > slots) {
+    const shown = kept.slice(0, slots);
+    const hidden = kept.slice(slots);
+    const fixed = (id: string) => {
+      const person = byId.get(id)!;
+      return person.isLocal || participantInfo(person).role !== "participant";
+    };
+    for (const id of [...hidden]) {
+      if (!byId.get(id)!.isSpeaking) continue;
+      let swap = -1;
+      let quietSince = Infinity;
+      shown.forEach((shownId, index) => {
+        if (fixed(shownId)) return;
+        const spoke = byId.get(shownId)!.lastSpokeAt?.getTime() ?? 0;
+        if (spoke < quietSince) {
+          quietSince = spoke;
+          swap = index;
+        }
+      });
+      if (swap < 0) break;
+      const out = shown[swap]!;
+      shown[swap] = id;
+      hidden[hidden.indexOf(id)] = out;
+    }
+    kept.splice(0, kept.length, ...shown, ...hidden);
+  }
+  order.current = kept;
+  return kept.map((id) => byId.get(id)!);
 }
 
 /** The speaker to put on the big screen: pinned, else the last to talk. */
@@ -62,14 +161,6 @@ function mainSpeaker(
         (b.lastSpokeAt?.getTime() ?? 0) - (a.lastSpokeAt?.getTime() ?? 0),
     )[0] ?? people[0]
   );
-}
-
-function gridColumns(count: number, phone: boolean): string {
-  if (phone) return count <= 2 ? "grid-cols-1" : "grid-cols-2";
-  if (count <= 1) return "grid-cols-1";
-  if (count <= 4) return "grid-cols-2";
-  if (count <= 9) return "grid-cols-3";
-  return "grid-cols-4";
 }
 
 function MoreTile({ count }: { count: number }) {
@@ -143,6 +234,7 @@ export function LiveStage({
   onPin,
   onSendToWatching,
   onRemove,
+  onModerate,
 }: {
   controller: LiveRoomController;
   phone: boolean;
@@ -151,6 +243,10 @@ export function LiveStage({
   onPin: (identity: string | null) => void;
   onSendToWatching: (userId: string, name: string) => void;
   onRemove: (userId: string, name: string) => void;
+  onModerate: (
+    action: LiveModerateRequest["action"],
+    target: { userId: string; name: string },
+  ) => void;
 }) {
   // The shared screen's shape, for the screen it belongs to.
   const [shareShape, setShareShape] = useState<{
@@ -181,6 +277,7 @@ export function LiveStage({
         onPin={onPin}
         onSendToWatching={onSendToWatching}
         onRemove={onRemove}
+        onModerate={onModerate}
         small={small}
       />
     );
@@ -332,18 +429,62 @@ export function LiveStage({
   const limit = (layout === "tiled" ? TILED_LIMIT : TILE_LIMIT)[
     phone ? "phone" : "desktop"
   ];
+  return (
+    <TileGrid
+      people={people}
+      limit={limit}
+      tile={(participant) => tile(participant)}
+    />
+  );
+}
+
+/**
+ * Everyone in even rows of equal tiles, as large as the stage allows, the
+ * group centred with the same gap all round and a short last row centred
+ * under the others. Places are kept while people talk.
+ */
+function TileGrid({
+  people,
+  limit,
+  tile,
+}: {
+  people: Participant[];
+  limit: number;
+  tile: (participant: Participant) => ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const size = useBoxSize(box);
   const overflow = people.length > limit;
-  const shown = people.slice(0, overflow ? limit - 1 : limit);
+  const slots = overflow ? limit - 1 : limit;
+  const ordered = useStickyTiles(people, slots);
+  const shown = ordered.slice(0, slots);
   const count = shown.length + (overflow ? 1 : 0);
+  const grid = bestGrid(count, size.width, size.height);
+  const style = { width: grid.tileWidth, height: grid.tileHeight };
+  // The row is exactly `columns` tiles wide, so wrapping never fits an
+  // extra tile into a row and the rows stay even.
+  const rowWidth = grid.columns * grid.tileWidth + (grid.columns - 1) * GAP;
   return (
     <div
-      className={`grid size-full min-h-0 auto-rows-[minmax(0,1fr)] gap-2 ${gridColumns(count, phone)}`}
+      ref={box}
+      className="flex size-full min-h-0 min-w-0 items-center justify-center overflow-hidden"
     >
-      {shown.map((participant) => cell(participant))}
-      {overflow ? (
-        <Cell>
-          <MoreTile count={people.length - shown.length} />
-        </Cell>
+      {grid.tileWidth > 0 ? (
+        <div
+          className="flex flex-wrap content-center justify-center gap-2"
+          style={{ width: rowWidth }}
+        >
+          {shown.map((participant) => (
+            <div key={participant.identity} className="shrink-0" style={style}>
+              {tile(participant)}
+            </div>
+          ))}
+          {overflow ? (
+            <div className="shrink-0" style={style}>
+              <MoreTile count={people.length - shown.length} />
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

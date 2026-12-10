@@ -1108,13 +1108,24 @@ export const Curriculum = memo(function Curriculum({
       return;
 
     handledFocusRequestRef.current = focusRequest;
+    // A search left open would hide the lesson it is opened at (as the
+    // request for the top of the list, it is closed first). Until it is
+    // drawn again, revealAtTop looks for the lesson each frame.
+    if (searchOpen) setSearchOpen(false);
     setExpanded((current) =>
       current.includes(currentSection.id)
         ? current
         : [...current, currentSection.id],
     );
     revealAtTop(() => activeLessonRef.current, { instant: true });
-  }, [focusRequest, currentSection.id, revealAtTop, setExpanded]);
+  }, [
+    focusRequest,
+    currentSection.id,
+    revealAtTop,
+    searchOpen,
+    setExpanded,
+    setSearchOpen,
+  ]);
 
   useEffect(() => {
     if (!topRequest || topRequest === handledTopRequestRef.current)
