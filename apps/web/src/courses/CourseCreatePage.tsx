@@ -142,6 +142,7 @@ import {
   NEW_COURSE,
 } from "../editing/drafts";
 import { KeptCurriculum } from "./course-editor/KeptCurriculum";
+import { KeptIncludes } from "./course-editor/KeptIncludes";
 import { getLessonEditPath } from "./courseEditorRouting";
 import { moveLegacyCardDrafts } from "./course-editor/lessonEditorDraft";
 import {
@@ -2277,6 +2278,13 @@ function CourseEditorPage({
         hydrated={formsHydrated}
         onLessonChange={handleUpdateLesson}
         onEditSectionTitle={handleStartEditSectionTitle}
+      />
+      <KeptIncludes
+        items={manualIncludesDraft}
+        saved={serverIncludes}
+        hydrated={formsHydrated}
+        onText={handleUpdateManualInclusionText}
+        onDetail={handleUpdateManualInclusionDetail}
       />
       <CourseSaveReporterContext.Provider value={reportSave}>
         <CourseEditFrame
