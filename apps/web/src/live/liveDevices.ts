@@ -1,4 +1,6 @@
+import { isNativeEndpointPresent } from "@veolms/react-webview-bridge";
 import { useEffect, useState } from "react";
+import { NATIVE_BRIDGE_NAME } from "../native-bridge/nativeBridge";
 
 export type LiveDeviceKind = "audioinput" | "videoinput" | "audiooutput";
 
@@ -36,6 +38,26 @@ export function saveDevicePreference(
   }
 }
 
+/** Drops a saved choice, so the next try uses the system default. */
+export function forgetDevicePreference(kind: LiveDeviceKind): void {
+  try {
+    const rest = loadDevicePreferences();
+    delete rest[kind];
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
+  } catch {
+    // Nothing saved, or storage refused: nothing to forget.
+  }
+}
+
+/**
+ * A saved camera or mic that is no longer there (unplugged, or the browser
+ * gave it a new id) fails with these. Worth one retry on the default device.
+ */
+export function isMissingDeviceError(error: unknown): boolean {
+  const name = error instanceof Error ? error.name : "";
+  return name === "OverconstrainedError" || name === "NotFoundError";
+}
+
 export interface LiveDeviceIssue {
   kind: "blocked" | "missing" | "busy" | "failed";
   /** `device` names what failed: "camera", "microphone", or both. */
@@ -46,6 +68,14 @@ export interface LiveDeviceIssue {
 export function describeDeviceError(error: unknown): LiveDeviceIssue {
   const name = error instanceof Error ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
+    // The phone app has no address bar: point to its settings instead.
+    if (isNativeEndpointPresent(NATIVE_BRIDGE_NAME)) {
+      return {
+        kind: "blocked",
+        message: (device) =>
+          `The app can't use your ${device}. Allow it in your phone's Settings for this app, or update the app, then try again.`,
+      };
+    }
     return {
       kind: "blocked",
       message: (device) =>
