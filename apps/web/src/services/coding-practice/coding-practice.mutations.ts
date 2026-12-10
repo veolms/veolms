@@ -14,7 +14,7 @@ import type {
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { getApiError } from "../../lib/api-error";
-import { lessonNotesKeys } from "../lesson-notes/lesson-notes.keys";
+import { lessonNotesKeys } from "../lesson-notes";
 import { codingKeys } from "./coding-practice.keys";
 import { codingPracticeService } from "./coding-practice.service";
 

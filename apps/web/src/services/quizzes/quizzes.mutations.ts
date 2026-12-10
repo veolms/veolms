@@ -13,7 +13,7 @@ import type {
   UpdateQuizQuestionRequest,
   UpdateQuizRequest,
 } from "@veolms/contracts";
-import { lessonNotesKeys } from "../lesson-notes/lesson-notes.keys";
+import { lessonNotesKeys } from "../lesson-notes";
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService } from "./quizzes.service";
 import { trackAnalyticsEvent } from "../../lib/analytics-track";
