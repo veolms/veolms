@@ -15,7 +15,7 @@ export function lessonPathOf(
 export function audienceOf(row: {
   course_id: string | null;
   price_minor: number | null;
-  kind?: "workshop" | "meeting";
+  kind: "workshop" | "meeting";
 }): "everyone" | "course" | "paid" | "invited" {
   if (row.kind === "meeting") return "invited";
   if (row.course_id) return "course";

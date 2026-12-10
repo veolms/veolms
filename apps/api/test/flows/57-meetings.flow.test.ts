@@ -329,4 +329,46 @@ await test("'my meetings' lists the ones a person hosts or is invited to, nobody
   assert.equal(anonymous.status, 401);
 });
 
+await test("a meeting's notices and reminders go to the people invited, not every learner", async () => {
+  const { listWorkshopAudienceUserIds } =
+    await import("../../src/modules/workshops/workshop-audience.ts");
+  const { WorkshopReminderWorker } =
+    await import("../../src/modules/workshops/workshop-reminder.worker.ts");
+  const startsAt = new Date(Date.now() + 2 * 24 * 60 * 60_000);
+  const created = await admin.post<Meeting>("/v1/meetings", {
+    title: "Reminder audience meeting",
+    timeZone: "Asia/Kolkata",
+    startsAt: startsAt.toISOString(),
+    inviteeUserIds: [invited.userId],
+    notify: "app",
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const workshopId = created.body.data!.workshop.id;
+
+  const audience = await listWorkshopAudienceUserIds(
+    flow.database,
+    workshopId,
+    async () => [],
+  );
+  assert.ok(audience.includes(invited.userId), "the invitee hears of it");
+  assert.ok(
+    !audience.includes(stranger.userId),
+    "a learner not invited does not",
+  );
+
+  const reminders = new WorkshopReminderWorker({ database: flow.database });
+  await reminders.publishDue(new Date(startsAt.getTime() - 23 * 60 * 60_000));
+  const queued = (
+    await flow.database
+      .selectFrom("outbox_events")
+      .select("payload")
+      .where("event_type", "=", "workshop.reminder")
+      .execute()
+  )
+    .map((event) => event.payload as { workshopId: string; audience: string })
+    .filter((payload) => payload.workshopId === workshopId);
+  assert.equal(queued.length, 1, "the day-before reminder");
+  assert.equal(queued[0]!.audience, "invited");
+});
+
 await flow.close();

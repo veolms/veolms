@@ -6,7 +6,10 @@ import { MicrophoneSlashIcon as MicrophoneSlash } from "@phosphor-icons/react/Mi
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { PushPinSlashIcon as PushPinSlash } from "@phosphor-icons/react/PushPinSlash";
 import { WifiSlashIcon as WifiSlash } from "@phosphor-icons/react/WifiSlash";
-import type { AvatarImageVariant } from "@veolms/contracts";
+import type {
+  AvatarImageVariant,
+  LiveModerateRequest,
+} from "@veolms/contracts";
 
 import { ResponsiveAvatar } from "../components/ResponsiveAvatar";
 
@@ -195,6 +198,7 @@ export function LiveTile({
   onPin,
   onSendToWatching,
   onRemove,
+  onModerate,
   small = false,
 }: {
   controller: LiveRoomController;
@@ -205,6 +209,11 @@ export function LiveTile({
   onPin?: (identity: string | null) => void;
   onSendToWatching?: (userId: string, name: string) => void;
   onRemove?: (userId: string, name: string) => void;
+  /** Host: mute, or keep the mic off for the rest of the meeting. */
+  onModerate?: (
+    action: LiveModerateRequest["action"],
+    target: { userId: string; name: string },
+  ) => void;
   /** A side-column or floating tile: smaller type and badges. */
   small?: boolean;
 }) {
@@ -243,14 +252,17 @@ export function LiveTile({
 
       {/* Name, bottom left, on a dark label that reads on video and on
           the light tiles of a light theme alike. */}
-      <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center rounded-lg bg-black/55 px-2 py-0.5 backdrop-blur-sm">
+      <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-5.5rem)] items-center rounded-lg bg-black/55 px-2 py-0.5 backdrop-blur-sm">
         <span
           className={`truncate font-medium text-white ${small ? "text-[12px]" : "text-[13px]"}`}
         >
           {label}
           {roleLabel[info.role] && !small ? (
-            <span className="ml-1.5 text-white/75">
-              · {roleLabel[info.role]}
+            <span className="text-white/75">
+              <span aria-hidden className="mx-1.5">
+                ·
+              </span>
+              {roleLabel[info.role]}
             </span>
           ) : null}
         </span>
@@ -294,21 +306,22 @@ export function LiveTile({
         ) : null}
       </div>
 
-      {/* Meet's hover pill in the middle of the tile: Pin, More options. */}
+      {/* Pin and More options: a small pill bottom right while pointing
+          at the tile, clear of the face in the middle and the name. */}
       {onPin || canManage ? (
         <div
-          className={`absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden ${menuOpen ? "opacity-100" : ""}`}
+          className={`absolute right-2 bottom-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden ${menuOpen ? "opacity-100" : ""}`}
         >
-          <div className="flex items-center gap-1 rounded-full bg-[#202124]/70 p-1 backdrop-blur-sm">
+          <div className="flex items-center gap-0.5 rounded-full bg-[#202124]/75 p-0.5 backdrop-blur-sm">
             {onPin ? (
               <button
                 type="button"
                 aria-label={pinned ? `Unpin ${name}` : `Pin ${name}`}
                 title={pinned ? "Unpin" : "Pin"}
                 onClick={() => onPin(pinned ? null : participant.identity)}
-                className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full text-white hover:bg-white/15"
+                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-white hover:bg-white/15"
               >
-                {pinned ? <PushPinSlash size={20} /> : <PushPin size={20} />}
+                {pinned ? <PushPinSlash size={16} /> : <PushPin size={16} />}
               </button>
             ) : null}
             {canManage && (onSendToWatching || onRemove) ? (
@@ -316,11 +329,39 @@ export function LiveTile({
                 <DropdownMenuTrigger
                   aria-label={`More options for ${name}`}
                   title="More options"
-                  className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full text-white hover:bg-white/15"
+                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-white hover:bg-white/15"
                 >
-                  <DotsThreeVertical size={20} weight="bold" />
+                  <DotsThreeVertical size={16} weight="bold" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="center">
+                <DropdownMenuContent align="end">
+                  {onModerate && !muted ? (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        onModerate("mute", { userId: info.userId, name })
+                      }
+                    >
+                      Mute
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onModerate ? (
+                    controller.micBlocked.has(info.userId) ? (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          onModerate("allow-mic", { userId: info.userId, name })
+                        }
+                      >
+                        Allow microphone again
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          onModerate("block-mic", { userId: info.userId, name })
+                        }
+                      >
+                        Mute for the whole meeting
+                      </DropdownMenuItem>
+                    )
+                  ) : null}
                   {onSendToWatching ? (
                     <DropdownMenuItem
                       onClick={() => onSendToWatching(info.userId, name)}

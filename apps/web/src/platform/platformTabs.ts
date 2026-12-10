@@ -6,6 +6,7 @@ import { ReceiptIcon as Receipt } from "@phosphor-icons/react/Receipt";
 import { ScalesIcon as Scales } from "@phosphor-icons/react/Scales";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
+import { TrendUpIcon as TrendUp } from "@phosphor-icons/react/TrendUp";
 import type { PlatformTab } from "../routing/tabSessionState";
 import type { PageTabDefinition } from "../settings/settingsTabs";
 
@@ -14,6 +15,7 @@ export const PLATFORM_TAB_DEFINITIONS: readonly PageTabDefinition<PlatformTab>[]
   [
     { id: "home", label: "Home page", Icon: Layout, tone: "blue" },
     { id: "appearance", label: "Appearance", Icon: Palette, tone: "orange" },
+    { id: "learning", label: "Learning", Icon: TrendUp, tone: "green" },
     { id: "security", label: "Security", Icon: ShieldCheck, tone: "cyan" },
     {
       id: "general",
@@ -36,6 +38,7 @@ export const PLATFORM_TAB_DEFINITIONS: readonly PageTabDefinition<PlatformTab>[]
 export const PLATFORM_TAB_PERMISSIONS: Readonly<Record<PlatformTab, string>> = {
   home: "platform.homepage.update",
   appearance: "platform.settings.update",
+  learning: "platform.settings.update",
   security: "platform.settings.update",
   general: "platform.branding.update",
   invoice: "platform.settings.update",

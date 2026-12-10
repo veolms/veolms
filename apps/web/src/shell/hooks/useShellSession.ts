@@ -36,6 +36,7 @@ import {
 import { useAcademyRouteGuardState } from "../../routing/RouteGuards";
 import { isDashboardHomeHint, readHomeHint } from "../../store/homeHint";
 import { subscribeToNothing } from "../academyShellGeometry";
+import { useWorkshopHomeList } from "../../services/workshops";
 import type { AuthUser } from "../../store/auth.store";
 
 export interface UseShellSessionArgs {
@@ -242,7 +243,15 @@ export function useShellSession({
     () => true,
     () => false,
   );
-  const roleNavigationItems = useMemo(
+  // A learner's Live: only while they have a class or meeting coming up
+  // or running (the list behind the bar on their home), not all the time.
+  const studentView =
+    hydrated && !creatorViewExpected && effectiveRole === "student";
+  const learnerLive = useWorkshopHomeList({
+    enabled: isAuthenticated && studentView,
+  });
+  const hideLive = studentView && (learnerLive.data?.items.length ?? 0) === 0;
+  const allNavigationItems = useMemo(
     () =>
       !hydrated
         ? getPrerenderedNavigationItems()
@@ -262,6 +271,13 @@ export function useShellSession({
       isAuthenticated,
       teamNavigation,
     ],
+  );
+  const roleNavigationItems = useMemo(
+    () =>
+      hideLive
+        ? allNavigationItems.filter(([label]) => label !== "Live")
+        : allNavigationItems,
+    [allNavigationItems, hideLive],
   );
   // Every sign-out confirmed in this tab, whichever screen started it.
   useEffect(

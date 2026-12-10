@@ -2,14 +2,20 @@ import type { FastifyBaseLogger } from "fastify";
 import { sql, type Kysely } from "kysely";
 import type { Database } from "@veolms/database";
 
+import { systemClock, type Clock } from "../../lib/clock.ts";
 import { createOutboxService } from "../../events/outbox.service.ts";
-import * as learningProgressRepository from "./learning-progress.repository.ts";
+import {
+  createLearningStreakService,
+  type LearningStreakService,
+} from "./learning-streak.service.ts";
 
 export interface LearningReminderWorkerOptions {
   database: Kysely<Database>;
   logger?: FastifyBaseLogger;
   /** Interval between reminder scans. Default: 15 minutes. */
   intervalMs?: number;
+  clock?: Clock;
+  streakService?: Pick<LearningStreakService, "getSnapshot">;
 }
 
 interface DueReminderRow {
@@ -43,6 +49,8 @@ export class LearningReminderWorker {
   private readonly database: Kysely<Database>;
   private readonly logger?: FastifyBaseLogger;
   private readonly intervalMs: number;
+  private readonly clock: Clock;
+  private readonly streaks: Pick<LearningStreakService, "getSnapshot">;
   private readonly outbox = createOutboxService();
   private timer: NodeJS.Timeout | null = null;
   private initialTimer: NodeJS.Timeout | null = null;
@@ -53,6 +61,13 @@ export class LearningReminderWorker {
     this.database = options.database;
     this.logger = options.logger;
     this.intervalMs = options.intervalMs ?? 15 * 60 * 1000;
+    this.clock = options.clock ?? systemClock;
+    this.streaks =
+      options.streakService ??
+      createLearningStreakService({
+        database: options.database,
+        clock: this.clock,
+      });
   }
 
   start(): void {
@@ -142,6 +157,7 @@ export class LearningReminderWorker {
   }
 
   private async publishDueReminderPage(): Promise<number> {
+    const now = this.clock.now();
     const due = await sql<DueReminderRow>`
       -- Materialized so rows with a zone Postgres cannot use are dropped
       -- before any "at time zone" is evaluated: one such row used to abort
@@ -158,25 +174,44 @@ export class LearningReminderWorker {
         s.daily_goal_minutes,
         s.time_zone,
         s.accrual_floor_date,
-        to_char((now() at time zone s.time_zone)::date, 'YYYY-MM-DD')
-          as local_date
+        to_char(
+          greatest(
+            (${now}::timestamptz at time zone s.time_zone)::date,
+            coalesce(s.accrual_floor_date, '-infinity'::date)
+          ),
+          'YYYY-MM-DD'
+        ) as local_date
       from s
       inner join users u on u.id = s.user_id and u.is_deleted = false
       where s.reminders_enabled
         and s.daily_goal_minutes is not null
-        and lower(to_char(now() at time zone s.time_zone, 'dy'))
+        and lower(to_char(${now}::timestamptz at time zone s.time_zone, 'dy'))
           = any(s.reminder_days)
-        and (now() at time zone s.time_zone)::time >= s.reminder_time
+        and (${now}::timestamptz at time zone s.time_zone)::time
+          >= s.reminder_time
         and not exists (
           select 1 from learning_daily_activity a
           where a.user_id = s.user_id
-            and a.activity_date = (now() at time zone s.time_zone)::date
-            and (a.seconds >= 60 or a.completions >= 1)
+            and a.activity_date = greatest(
+              (${now}::timestamptz at time zone s.time_zone)::date,
+              coalesce(s.accrual_floor_date, '-infinity'::date)
+            )
+            and case
+              when a.qualification_rule = 'legacy_v1'
+                then (a.seconds >= 60 or a.completions >= 1)
+              else a.qualified
+            end
         )
         and not exists (
           select 1 from outbox_events o
           where o.dedupe_key = 'learning.reminder:' || s.user_id || ':'
-            || to_char((now() at time zone s.time_zone)::date, 'YYYY-MM-DD')
+            || to_char(
+              greatest(
+                (${now}::timestamptz at time zone s.time_zone)::date,
+                coalesce(s.accrual_floor_date, '-infinity'::date)
+              ),
+              'YYYY-MM-DD'
+            )
         )
       limit ${PAGE_SIZE}
     `.execute(this.database);
@@ -184,26 +219,20 @@ export class LearningReminderWorker {
     for (const row of due.rows) {
       // Streak context for the copy: the streak that ends yesterday is
       // what tonight's inactivity would break.
-      const aggregates =
-        await learningProgressRepository.getLearningSummaryAggregates(
-          this.database,
-          {
-            userId: row.user_id,
-            timeZone: row.time_zone,
-            floorDate: row.accrual_floor_date,
-          },
-        );
+      const streak = await this.streaks.getSnapshot(row.user_id, {
+        localToday: row.local_date,
+      });
 
       await this.database.transaction().execute(async (transaction) => {
         await this.outbox.publish(transaction, {
           type: "learning.reminder",
           version: 1,
           dedupeKey: `learning.reminder:${row.user_id}:${row.local_date}`,
-          occurredAt: new Date(),
+          occurredAt: now,
           payload: {
             recipientUserId: row.user_id,
             dailyGoalMinutes: row.daily_goal_minutes,
-            streakDays: aggregates.currentStreakDays,
+            streakDays: streak.currentStreakDays,
             localDate: row.local_date,
           },
         });

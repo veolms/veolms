@@ -21,6 +21,7 @@ import { PlatformCertificatesTab } from "../certificates/designs/PlatformCertifi
 import { PlatformAiTab } from "./PlatformAiTab";
 import { PlatformAppearanceTab } from "./PlatformAppearanceTab";
 import { PlatformInvoiceTab } from "./PlatformInvoiceTab";
+import { PlatformLearningTab } from "./PlatformLearningTab";
 import { PlatformLegalPagesTab } from "./legal-pages/PlatformLegalPagesTab";
 import { PlatformSecurityTab } from "./PlatformSecurityTab";
 import { StaticSiteRebuildSection } from "./StaticSiteRebuildSection";
@@ -65,6 +66,8 @@ const PlatformTabContent = memo(function PlatformTabContent({
       );
     case "appearance":
       return <PlatformAppearanceTab setNotice={setNotice} />;
+    case "learning":
+      return <PlatformLearningTab setNotice={setNotice} />;
     case "security":
       return <PlatformSecurityTab setNotice={setNotice} />;
     case "general":
