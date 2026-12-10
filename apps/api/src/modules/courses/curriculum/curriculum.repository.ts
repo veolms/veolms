@@ -75,6 +75,34 @@ export async function softDeleteSection(
     .execute();
 }
 
+/** A section, deleted or not: Restore must find what a delete hid. */
+export async function findSectionIncludingDeleted(
+  database: Kysely<Database>,
+  sectionId: string,
+  courseId: string,
+) {
+  return await database
+    .selectFrom("course_sections")
+    .selectAll()
+    .where("id", "=", sectionId)
+    .where("course_id", "=", courseId)
+    .executeTakeFirst();
+}
+
+export async function restoreSection(
+  database: Kysely<Database>,
+  sectionId: string,
+  courseId: string,
+  now: Date,
+) {
+  await database
+    .updateTable("course_sections")
+    .set({ deleted_at: null, updated_at: now })
+    .where("id", "=", sectionId)
+    .where("course_id", "=", courseId)
+    .execute();
+}
+
 export async function findSectionsByCourseId(
   database: Kysely<Database>,
   courseId: string,
@@ -262,6 +290,64 @@ export async function softDeleteLessonsBySectionId(
     .updateTable("course_lessons")
     .set({ deleted_at: now, updated_at: now })
     .where("section_id", "=", sectionId)
+    .where("deleted_at", "is", null)
+    .execute();
+}
+
+/** The lessons of a section that were deleted at exactly `deletedAt`. */
+export async function findLessonIdsDeletedAt(
+  database: Kysely<Database>,
+  sectionId: string,
+  deletedAt: Date,
+) {
+  const rows = await database
+    .selectFrom("course_lessons")
+    .select("id")
+    .where("section_id", "=", sectionId)
+    .where("deleted_at", "=", deletedAt)
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+export async function restoreLessonsDeletedAt(
+  database: Kysely<Database>,
+  sectionId: string,
+  deletedAt: Date,
+  now: Date,
+) {
+  await database
+    .updateTable("course_lessons")
+    .set({ deleted_at: null, updated_at: now })
+    .where("section_id", "=", sectionId)
+    .where("deleted_at", "=", deletedAt)
+    .execute();
+}
+
+/** A lesson, deleted or not: Restore must find what a delete hid. */
+export async function findLessonIncludingDeleted(
+  database: Kysely<Database>,
+  lessonId: string,
+  courseId: string,
+) {
+  return await database
+    .selectFrom("course_lessons")
+    .selectAll()
+    .where("id", "=", lessonId)
+    .where("course_id", "=", courseId)
+    .executeTakeFirst();
+}
+
+export async function restoreLesson(
+  database: Kysely<Database>,
+  lessonId: string,
+  courseId: string,
+  now: Date,
+) {
+  await database
+    .updateTable("course_lessons")
+    .set({ deleted_at: null, updated_at: now })
+    .where("id", "=", lessonId)
+    .where("course_id", "=", courseId)
     .execute();
 }
 
@@ -484,6 +570,7 @@ export async function softDeleteResourcesByLessonId(
     .updateTable("lesson_resources")
     .set({ deleted_at: now })
     .where("lesson_id", "=", lessonId)
+    .where("deleted_at", "is", null)
     .execute();
 }
 
@@ -499,6 +586,59 @@ export async function softDeleteResourcesByLessonIds(
     .updateTable("lesson_resources")
     .set({ deleted_at: now })
     .where("lesson_id", "in", lessonIds)
+    .where("deleted_at", "is", null)
+    .execute();
+}
+
+/** Brings back the resources of these lessons deleted at exactly `deletedAt`. */
+export async function restoreResourcesDeletedAt(
+  database: Kysely<Database>,
+  lessonIds: string[],
+  deletedAt: Date,
+) {
+  if (lessonIds.length === 0) {
+    return;
+  }
+  await database
+    .updateTable("lesson_resources")
+    .set({ deleted_at: null })
+    .where("lesson_id", "in", lessonIds)
+    .where("deleted_at", "=", deletedAt)
+    .execute();
+}
+
+/** A resource with its lesson's state, deleted or not. */
+export async function findResourceIncludingDeleted(
+  database: Kysely<Database>,
+  resourceId: string,
+  courseId: string,
+) {
+  return await database
+    .selectFrom("lesson_resources")
+    .innerJoin(
+      "course_lessons",
+      "course_lessons.id",
+      "lesson_resources.lesson_id",
+    )
+    .select([
+      "lesson_resources.id",
+      "lesson_resources.lesson_id",
+      "lesson_resources.deleted_at",
+      "course_lessons.deleted_at as lesson_deleted_at",
+    ])
+    .where("lesson_resources.id", "=", resourceId)
+    .where("course_lessons.course_id", "=", courseId)
+    .executeTakeFirst();
+}
+
+export async function restoreResource(
+  database: Kysely<Database>,
+  resourceId: string,
+) {
+  await database
+    .updateTable("lesson_resources")
+    .set({ deleted_at: null })
+    .where("id", "=", resourceId)
     .execute();
 }
 

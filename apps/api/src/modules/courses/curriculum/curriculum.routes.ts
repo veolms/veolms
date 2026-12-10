@@ -360,6 +360,28 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.post(
+    "/courses/:id/sections/:sectionId/restore",
+    {
+      schema: {
+        operationId: "restoreCourseSection",
+        tags: ["Course Curriculum"],
+        summary: "Bring back a deleted section",
+        description:
+          "Brings back the section with the lessons and resources deleted together with it, not ones removed before. A section that is not deleted is left as it is.",
+        params: z.object({ id: z.uuid(), sectionId: z.uuid() }),
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse("Section not found"),
+          409: errorResponse("The course is deleted (PARENT_DELETED)"),
+        },
+      },
+      preHandler: ctx.authorize("course.curriculum.update", "course"),
+    },
+    controller.restoreCourseSection,
+  );
+
+  app.post(
     "/courses/:id/sections/reorder",
     {
       schema: {
@@ -556,6 +578,30 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.post(
+    "/courses/:id/lessons/:lessonId/restore",
+    {
+      schema: {
+        operationId: "restoreCourseLesson",
+        tags: ["Course Curriculum"],
+        summary: "Bring back a deleted lesson",
+        description:
+          "Brings back the lesson with the resources deleted together with it, not ones removed before. Refused while its section or course is deleted. A lesson that is not deleted is left as it is.",
+        params: z.object({ id: z.uuid(), lessonId: z.uuid() }),
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse("Lesson not found"),
+          409: errorResponse(
+            "The section or course is deleted (PARENT_DELETED)",
+          ),
+        },
+      },
+      preHandler: ctx.authorize("lesson.delete", "lesson"),
+    },
+    controller.restoreCourseLesson,
+  );
+
+  app.post(
     "/courses/:id/sections/:sectionId/lessons/reorder",
     {
       schema: {
@@ -623,6 +669,30 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
       preHandler: ctx.authorize("course.curriculum.update", "course"),
     },
     controller.removeLessonResource,
+  );
+
+  app.post(
+    "/courses/:id/resources/:resourceId/restore",
+    {
+      schema: {
+        operationId: "restoreLessonResource",
+        tags: ["Course Curriculum"],
+        summary: "Bring back a removed resource",
+        description:
+          "Refused while its lesson or course is deleted. A resource that is not removed is left as it is.",
+        params: z.object({ id: z.uuid(), resourceId: z.uuid() }),
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse("Resource not found"),
+          409: errorResponse(
+            "The lesson or course is deleted (PARENT_DELETED)",
+          ),
+        },
+      },
+      preHandler: ctx.authorize("course.curriculum.update", "course"),
+    },
+    controller.restoreLessonResource,
   );
 };
 

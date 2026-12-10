@@ -20,7 +20,11 @@ import {
   startFlowApp,
   type FlowClient,
 } from "./setup/flow-app.ts";
-import { createCourse, type FlowCourse } from "./setup/flow-courses.ts";
+import {
+  createCourse,
+  enrollForFree,
+  type FlowCourse,
+} from "./setup/flow-courses.ts";
 import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
 import { insertDraft } from "../../src/modules/courses/notes/lesson-notes.repository.ts";
 
@@ -408,6 +412,231 @@ await test("restoring notes of a deleted lesson or course is refused as PARENT_D
     409,
     "PARENT_DELETED",
   );
+});
+
+const curriculumPath = (course: FlowCourse) => `/v1/courses/${course.id}`;
+
+async function editorSections(course: FlowCourse) {
+  const editor = ok(
+    await admin.get<{ sections: CourseSection[] }>(
+      `${curriculumPath(course)}/editor`,
+    ),
+  );
+  return editor.sections;
+}
+
+async function editorLessonIds(course: FlowCourse) {
+  return (await editorSections(course)).flatMap((section) =>
+    (section.lessons ?? []).map((lesson) => lesson.id),
+  );
+}
+
+async function editorResourceIds(course: FlowCourse) {
+  return (await editorSections(course)).flatMap((section) =>
+    (section.lessons ?? []).flatMap((lesson) =>
+      (lesson.resources ?? []).map((resource) => resource.id),
+    ),
+  );
+}
+
+/** Attaches a file to a lesson straight in the database, as an upload would. */
+async function addResource(lessonId: string, position: number) {
+  const mediaId = crypto.randomUUID();
+  await flow.database
+    .insertInto("media_assets")
+    .values({
+      id: mediaId,
+      owner_id: FLOW_ADMIN.id,
+      type: "document",
+      storage_provider: "s3",
+      storage_key: `protected/media/${mediaId}.pdf`,
+      original_filename: `file-${position}.pdf`,
+      mime_type: "application/pdf",
+      size_bytes: 10,
+      width: null,
+      height: null,
+      duration_seconds: null,
+      metadata: JSON.stringify({}),
+      status: "uploaded",
+      upload_id: null,
+      upload_part_size: null,
+    })
+    .execute();
+  const id = crypto.randomUUID();
+  await flow.database
+    .insertInto("lesson_resources")
+    .values({
+      id,
+      lesson_id: lessonId,
+      media_asset_id: mediaId,
+      title: `File ${position}`,
+      description: null,
+      position,
+      deleted_at: null,
+    })
+    .execute();
+  return id;
+}
+
+await test("a restored section brings back the lessons deleted with it, not one deleted before", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const [first, second] = course.lessons;
+  const sectionId = (await editorSections(course))[0]!.id;
+
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${first!.id}`,
+    ),
+  );
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/sections/${sectionId}`,
+    ),
+  );
+  assert.deepEqual(await editorLessonIds(course), []);
+
+  ok(
+    await admin.post(
+      `${curriculumPath(course)}/sections/${sectionId}/restore`,
+      {},
+    ),
+  );
+  assert.equal((await editorSections(course)).length, 1);
+  assert.deepEqual(await editorLessonIds(course), [second!.id]);
+});
+
+await test("a restored lesson comes back with its resources, not one removed before", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{}, {}],
+  });
+  const lessonId = course.lessons[0]!.id;
+  const kept = await addResource(lessonId, 1);
+  const removedEarlier = await addResource(lessonId, 2);
+  const { client } = await signedUpLearner(flow);
+  assert.equal((await enrollForFree(client, course)).status, 200);
+  ok(
+    await client.post(`/v1/learning-progress/${course.slug}/batch`, {
+      items: [{ lessonId, progressPercent: 100, positionSeconds: 600 }],
+      watchedSeconds: 30,
+      timeZone: "Asia/Kolkata",
+    }),
+  );
+  const learnerProgress = async () =>
+    ok(
+      await client.get<{
+        lessons: { lessonId: string; progressPercent: number }[];
+      }>(`/v1/learning-progress/${course.slug}`),
+    ).lessons.find((lesson) => lesson.lessonId === lessonId)?.progressPercent;
+  assert.equal(await learnerProgress(), 100);
+
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/resources/${removedEarlier}`,
+    ),
+  );
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${lessonId}`,
+    ),
+  );
+  assert.deepEqual(await editorResourceIds(course), []);
+
+  ok(
+    await admin.post(
+      `${curriculumPath(course)}/lessons/${lessonId}/restore`,
+      {},
+    ),
+  );
+  assert.ok((await editorLessonIds(course)).includes(lessonId));
+  assert.deepEqual(await editorResourceIds(course), [kept]);
+  assert.equal(await learnerProgress(), 100);
+});
+
+await test("a lesson or resource inside something deleted is refused", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const [first, second] = course.lessons;
+  const sectionId = (await editorSections(course))[0]!.id;
+  const resourceId = await addResource(first!.id, 1);
+
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${first!.id}`,
+    ),
+  );
+  failsWith(
+    await admin.post(
+      `${curriculumPath(course)}/resources/${resourceId}/restore`,
+      {},
+    ),
+    409,
+    "PARENT_DELETED",
+  );
+
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${second!.id}`,
+    ),
+  );
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/sections/${sectionId}`,
+    ),
+  );
+  failsWith(
+    await admin.post(
+      `${curriculumPath(course)}/lessons/${second!.id}/restore`,
+      {},
+    ),
+    409,
+    "PARENT_DELETED",
+  );
+  assert.deepEqual(await editorLessonIds(course), []);
+});
+
+await test("restoring needs the delete permission", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const [first, second] = course.lessons;
+  const resourceId = await addResource(first!.id, 1);
+  const sectionId = (await editorSections(course))[0]!.id;
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/resources/${resourceId}`,
+    ),
+  );
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${second!.id}`,
+    ),
+  );
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/sections/${sectionId}`,
+    ),
+  );
+
+  const { client } = await signedUpLearner(flow);
+  for (const path of [
+    `/sections/${sectionId}/restore`,
+    `/lessons/${second!.id}/restore`,
+    `/resources/${resourceId}/restore`,
+  ]) {
+    assert.equal(
+      (await client.post(`${curriculumPath(course)}${path}`, {})).status,
+      403,
+    );
+  }
+  assert.deepEqual(await editorLessonIds(course), []);
 });
 
 await flow.close();

@@ -1,5 +1,9 @@
 import { cacheTags, invalidateCache } from "@veolms/api-core";
-import type { Permission } from "@veolms/contracts";
+import {
+  RESTORE_REFUSALS,
+  type Permission,
+  type RestoreResult,
+} from "@veolms/contracts";
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely, Transaction } from "kysely";
@@ -29,6 +33,7 @@ import { createLessonProgressResetService } from "../../learning-progress/index.
 import { createChapterSyncService } from "../chapters/chapters.service.ts";
 import {
   assertOptimisticUpdate,
+  getCourseForRestore,
   mayManageCourse,
   getCourseAndVerifyOwner as verifyCourseOwner,
 } from "../shared/courses.utils.ts";
@@ -368,6 +373,56 @@ export function createCurriculumService({
           now,
         );
       }
+    });
+
+    return { success: true };
+  }
+
+  /**
+   * Brings a deleted section back with the lessons (and their resources)
+   * deleted together with it, not ones removed before. A section that is not
+   * deleted is left as it is.
+   */
+  async function restoreCourseSection(
+    courseId: string,
+    sectionId: string,
+    creatorId: string,
+    userRoles?: readonly string[],
+  ): Promise<RestoreResult> {
+    await getCourseForRestore(
+      database,
+      courseId,
+      creatorId,
+      userRoles,
+      "course.curriculum.update",
+    );
+
+    await database.transaction().execute(async (trx) => {
+      const section = await curriculumRepo.findSectionIncludingDeleted(
+        trx,
+        sectionId,
+        courseId,
+      );
+      if (!section) {
+        throw new AppError(404, "SECTION_NOT_FOUND", "Section not found.");
+      }
+      const deletedAt = section.deleted_at;
+      if (!deletedAt) return;
+
+      const now = new Date();
+      const lessonIds = await curriculumRepo.findLessonIdsDeletedAt(
+        trx,
+        sectionId,
+        deletedAt,
+      );
+      await curriculumRepo.restoreSection(trx, sectionId, courseId, now);
+      await curriculumRepo.restoreLessonsDeletedAt(
+        trx,
+        sectionId,
+        deletedAt,
+        now,
+      );
+      await curriculumRepo.restoreResourcesDeletedAt(trx, lessonIds, deletedAt);
     });
 
     return { success: true };
@@ -964,6 +1019,62 @@ export function createCurriculumService({
     return { success: true };
   }
 
+  /**
+   * Brings a deleted lesson back with the resources deleted together with it,
+   * not ones removed before. Refused while its section is deleted. A lesson
+   * that is not deleted is left as it is. A YouTube import cancelled by the
+   * delete stays cancelled.
+   */
+  async function restoreCourseLesson(
+    courseId: string,
+    lessonId: string,
+    creatorId: string,
+    userRoles?: readonly string[],
+  ): Promise<RestoreResult> {
+    await getCourseForRestore(
+      database,
+      courseId,
+      creatorId,
+      userRoles,
+      "lesson.delete",
+    );
+
+    await database.transaction().execute(async (trx) => {
+      const lesson = await curriculumRepo.findLessonIncludingDeleted(
+        trx,
+        lessonId,
+        courseId,
+      );
+      if (!lesson) {
+        throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
+      }
+      const deletedAt = lesson.deleted_at;
+      if (!deletedAt) return;
+
+      const section = await curriculumRepo.findSectionIncludingDeleted(
+        trx,
+        lesson.section_id,
+        courseId,
+      );
+      if (!section || section.deleted_at) {
+        throw new AppError(
+          409,
+          RESTORE_REFUSALS.parentDeleted,
+          "This lesson's section was deleted, so the lesson cannot be restored.",
+        );
+      }
+
+      await curriculumRepo.restoreLesson(trx, lessonId, courseId, new Date());
+      await curriculumRepo.restoreResourcesDeletedAt(
+        trx,
+        [lessonId],
+        deletedAt,
+      );
+    });
+
+    return { success: true };
+  }
+
   async function reorderSectionLessons(
     courseId: string,
     sectionId: string,
@@ -1181,6 +1292,45 @@ export function createCurriculumService({
     return { success: true };
   }
 
+  /**
+   * Brings a removed resource back. Refused while its lesson is deleted. A
+   * resource that is not removed is left as it is.
+   */
+  async function restoreLessonResource(
+    courseId: string,
+    resourceId: string,
+    creatorId: string,
+    userRoles?: readonly string[],
+  ): Promise<RestoreResult> {
+    await getCourseForRestore(
+      database,
+      courseId,
+      creatorId,
+      userRoles,
+      "course.curriculum.update",
+    );
+
+    const resource = await curriculumRepo.findResourceIncludingDeleted(
+      database,
+      resourceId,
+      courseId,
+    );
+    if (!resource) {
+      throw new AppError(404, "RESOURCE_NOT_FOUND", "Resource not found.");
+    }
+    if (!resource.deleted_at) return { success: true };
+    if (resource.lesson_deleted_at) {
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.parentDeleted,
+        "This resource's lesson was deleted, so the resource cannot be restored.",
+      );
+    }
+
+    await curriculumRepo.restoreResource(database, resourceId);
+    return { success: true };
+  }
+
   // --- Curriculum Read/Query Methods ---
 
   async function findSectionsByCourseId(courseId: string) {
@@ -1298,6 +1448,7 @@ export function createCurriculumService({
     createCourseSection,
     updateCourseSection,
     deleteCourseSection,
+    restoreCourseSection,
     reorderCourseSections,
     createCourseLesson,
     updateCourseLesson,
@@ -1307,9 +1458,11 @@ export function createCurriculumService({
     listLessonContents: (lessonIds: readonly string[]) =>
       listLessonContents(database, lessonIds),
     deleteCourseLesson,
+    restoreCourseLesson,
     reorderSectionLessons,
     addLessonResource,
     removeLessonResource,
+    restoreLessonResource,
     findSectionsByCourseId,
     findLessonsByCourseId,
     listResourcesByCourseId,
