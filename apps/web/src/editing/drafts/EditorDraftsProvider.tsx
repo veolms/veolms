@@ -110,7 +110,13 @@ export function EditorDraftsProvider({
   const legacyRef = useRef(legacy);
   legacyRef.current = legacy;
   const userId = useAuthStore((state) => state.user?.id) ?? null;
-  const [ready, setReady] = useState(false);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const pageKey = `${courseId}|${lessonId ?? NO_LESSON}`;
+  // Ready only for the page now shown: the Edit course page keeps its
+  // provider when its course changes.
+  const ready = loadedFor === pageKey;
+  /** Records this tab wrote before this page opened are from its last visit. */
+  const [mountedAt] = useState(() => Date.now());
   const [answer, setAnswer] = useState<KeptAnswer>("kept");
   const [otherTab, setOtherTab] = useState(false);
   const [pending, setPending] = useState<ReadonlyMap<string, KeptRecord>>(
@@ -141,7 +147,7 @@ export function EditorDraftsProvider({
   useEffect(() => {
     if (!userId) return undefined;
     let cancelled = false;
-    setReady(false);
+    setLoadedFor(null);
     void (async () => {
       void holdTabLock();
       const pageName = `${userId}:${courseId}:${lessonId ?? NO_LESSON}`;
@@ -157,8 +163,11 @@ export function EditorDraftsProvider({
       const moved = legacyRef.current?.(userId) ?? [];
       for (const record of moved) stage(record);
       const fromClosedTabs = [
-        ...records.filter(
-          (record, index) => !alive[index] && record.tabId !== tabId,
+        ...records.filter((record, index) =>
+          record.tabId === tabId
+            ? // Left inside the app and come back: offered too.
+              record.updatedAt < mountedAt
+            : !alive[index],
         ),
         ...moved,
       ];
@@ -203,12 +212,12 @@ export function EditorDraftsProvider({
           : null,
       );
       setAnswer(offered.length ? "open" : "kept");
-      setReady(true);
+      setLoadedFor(`${courseId}|${lessonId ?? NO_LESSON}`);
     })();
     return () => {
       cancelled = true;
     };
-  }, [courseId, lessonId, page, userId]);
+  }, [courseId, lessonId, mountedAt, page, userId]);
 
   // The course page made its course: what was kept under "new" now lives
   // under the course's id (each editor writes it again there).
@@ -241,6 +250,15 @@ export function EditorDraftsProvider({
   const clashesRef = useRef(clashes);
   clashesRef.current = clashes;
 
+  /**
+   * Nothing left to put back (the rest was already saved, clashes, or set
+   * aside): the restore line goes, and editors stop holding their values.
+   */
+  const settleAnswer = useCallback(() => {
+    if (pendingRef.current.size === 0 && restoredRef.current.size === 0)
+      setAnswer((previous) => (previous === "open" ? "kept" : previous));
+  }, []);
+
   const resolve = useCallback(
     (slot: string, server: unknown, stamp: unknown): KeptRecord | null => {
       const record = takePending(slot);
@@ -248,10 +266,12 @@ export function EditorDraftsProvider({
       const outcome = decideRestore(record, server, stamp);
       if (outcome === "saved") {
         remove(record.key);
+        settleAnswer();
         return null;
       }
       if (outcome === "clash") {
         setClashes((previous) => new Map(previous).set(slot, record));
+        settleAnswer();
         return null;
       }
       // Clean: this tab takes it over under its own key.
@@ -270,7 +290,7 @@ export function EditorDraftsProvider({
       }
       return record;
     },
-    [bases, takePending],
+    [bases, settleAnswer, takePending],
   );
 
   const register = useCallback((slot: string, owner: KeptOwner) => {
@@ -316,34 +336,40 @@ export function EditorDraftsProvider({
     setClashes(new Map());
   }, [bases]);
 
-  const forget = useCallback((records: readonly KeptRecord[]) => {
-    for (const record of records) remove(record.key);
-    const gone = new Set(records.map((record) => record.key));
-    setElsewhere((previous) =>
-      previous.filter((record) => !gone.has(record.key)),
-    );
-    const next = new Map(pendingRef.current);
-    for (const [slot, record] of next)
-      if (gone.has(record.key)) next.delete(slot);
-    pendingRef.current = next;
-    setPending(next);
-  }, []);
+  const forget = useCallback(
+    (records: readonly KeptRecord[]) => {
+      for (const record of records) remove(record.key);
+      const gone = new Set(records.map((record) => record.key));
+      setElsewhere((previous) =>
+        previous.filter((record) => !gone.has(record.key)),
+      );
+      const next = new Map(pendingRef.current);
+      for (const [slot, record] of next)
+        if (gone.has(record.key)) next.delete(slot);
+      pendingRef.current = next;
+      setPending(next);
+      settleAnswer();
+    },
+    [settleAnswer],
+  );
 
-  const setAside = useCallback((records: readonly KeptRecord[]) => {
-    if (records.length === 0) return;
-    const gone = new Set(records.map((record) => record.key));
-    const next = new Map(pendingRef.current);
-    for (const [slot, record] of next)
-      if (gone.has(record.key)) next.delete(slot);
-    pendingRef.current = next;
-    setPending(next);
-    setElsewhere((previous) => [
-      ...previous.filter((record) => !gone.has(record.key)),
-      ...records,
-    ]);
-    // Nothing else offered: the restore line goes.
-    if (next.size === 0 && restoredRef.current.size === 0) setAnswer("kept");
-  }, []);
+  const setAside = useCallback(
+    (records: readonly KeptRecord[]) => {
+      if (records.length === 0) return;
+      const gone = new Set(records.map((record) => record.key));
+      const next = new Map(pendingRef.current);
+      for (const [slot, record] of next)
+        if (gone.has(record.key)) next.delete(slot);
+      pendingRef.current = next;
+      setPending(next);
+      setElsewhere((previous) => [
+        ...previous.filter((record) => !gone.has(record.key)),
+        ...records,
+      ]);
+      settleAnswer();
+    },
+    [settleAnswer],
+  );
 
   const keepTheirs = useCallback(() => {
     for (const record of clashesRef.current.values()) remove(record.key);

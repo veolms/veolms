@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { useKeptRecords } from "../../editing/drafts";
+import { useEffect, useState, type ReactNode } from "react";
+import { useEditorDrafts, useKeptRecords } from "../../editing/drafts";
 import { ListDashesIcon as ListDashes } from "@phosphor-icons/react/ListDashes";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
@@ -209,9 +209,21 @@ export function LessonPracticePanel({
   const [goneId, setGoneId] = useState<string | null>(null);
   // With labs and none chosen or being made, a lab with unsaved work kept
   // on this computer opens by itself, else the first.
-  const keptLabIds = useKeptRecords("lab:").map(
+  const keptLabRecords = useKeptRecords("lab:");
+  const keptLabIds = keptLabRecords.map(
     (record) => record.path.slice("lab:".length).split(".")[0],
   );
+  // Kept work of a lab no longer on the lesson: the "was deleted" line.
+  const setAside = useEditorDrafts()?.setAside;
+  useEffect(() => {
+    if (!exercises.data || !setAside) return;
+    const known = new Set(list.map((exercise) => exercise.id));
+    setAside(
+      keptLabRecords.filter(
+        (record) => !known.has(record.path.slice("lab:".length).split(".")[0]!),
+      ),
+    );
+  }, [exercises.data, keptLabRecords, list, setAside]);
   const openable = list.filter((exercise) => exercise.id !== goneId);
   // Chosen for good: the record leaves the list once it is put back.
   const [keptOpen, setKeptOpen] = useState<string | null>(null);

@@ -110,15 +110,18 @@ export function useKeptCourseForms({
 
 /**
  * Whether the saved course has reached the forms: one render after its
- * editor data arrives (the hydration effects fill them in that commit).
+ * editor data arrives (the hydration effects fill them in that commit),
+ * and only for the course now shown.
  */
 export function useFormsHydrated(
   isEditing: boolean,
-  editorData: unknown,
+  editorData: { course?: { id: string } | null } | undefined,
+  courseId: string | null,
 ): boolean {
-  const [seen, setSeen] = useState<unknown>(null);
+  const [seenId, setSeenId] = useState<string | null>(null);
+  const loadedId = editorData?.course?.id ?? null;
   useEffect(() => {
-    if (editorData) setSeen(editorData);
-  }, [editorData]);
-  return !isEditing || seen !== null;
+    if (loadedId) setSeenId(loadedId);
+  }, [loadedId, editorData]);
+  return !isEditing || (seenId !== null && seenId === courseId);
 }

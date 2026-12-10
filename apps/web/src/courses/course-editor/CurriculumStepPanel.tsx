@@ -133,7 +133,7 @@ function SectionTitleInput({
   onSave: (title: string) => void;
 }) {
   const [title, setTitle] = useState(savedTitle);
-  useKeptValue<string>({
+  const { held } = useKeptValue<string>({
     path: sectionTitlePath(sectionId),
     label: `Section ${number} title`,
     value: title,
@@ -149,7 +149,10 @@ function SectionTitleInput({
       disabled={disabled}
       onChange={(e) => setTitle(e.target.value)}
       onClick={(e) => e.stopPropagation()}
-      onBlur={(e) => onSave(e.target.value)}
+      // A title put back waits for Keep (or more typing) before it is sent.
+      onBlur={(e) => {
+        if (!held) onSave(e.target.value);
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           (e.target as HTMLInputElement).blur();

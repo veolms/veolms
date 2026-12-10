@@ -299,6 +299,10 @@ export function useQuizAuthoring({
   // Counts each time the saves run out, so the publish steps below look again.
   const [questionSavesSettled, setQuestionSavesSettled] = useState(0);
   const sendQuestionSaveRef = useRef<(save: QuestionSave) => void>(() => {});
+  /** Set below, where the kept work is wired (it needs the open question). */
+  const keptWorkRef = useRef<{
+    forgetQuestion: (questionId: string) => void;
+  } | null>(null);
   sendQuestionSaveRef.current = (save) => {
     questionSaveInFlightRef.current = true;
     if (updateQuestion.error) {
@@ -311,6 +315,12 @@ export function useQuizAuthoring({
     setQuestionSaveStatus("saving");
     updateQuestion.mutate(save, {
       onSuccess: (updatedQuiz) => {
+        // Closed before its save answered: its kept copy is saved now.
+        if (
+          editingQuestionIdRef.current !== save.questionId &&
+          !queuedQuestionSavesRef.current.has(save.questionId)
+        )
+          keptWorkRef.current?.forgetQuestion(save.questionId);
         // When the first edit on a published quiz clones it into a draft,
         // the server gives every question a new id. Remap the open id to
         // its clone so the question stays open in edit mode.
@@ -1848,7 +1858,7 @@ export function useQuizAuthoring({
   };
 
   // What is typed is kept on this computer until its save is confirmed.
-  useKeptQuizWork({
+  keptWorkRef.current = useKeptQuizWork({
     quizId,
     quiz: quiz.data,
     detailsLoaded: detailsLoadedFor === quizId,

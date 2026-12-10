@@ -9,6 +9,8 @@ import {
 } from "@veolms/contracts";
 import { useEffect, useMemo, useRef } from "react";
 import {
+  forgetKept,
+  NO_LESSON,
   sameValue,
   useEditorDrafts,
   useKeptRecords,
@@ -246,4 +248,19 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     questions,
     quizId,
   ]);
+
+  /**
+   * A question's save answered after it was closed: what it kept is on
+   * the server now, and nothing on screen will clear it.
+   */
+  const forgetQuestion = (questionId: string) => {
+    if (!drafts || !quizId) return;
+    forgetKept(
+      drafts.keyOf(
+        drafts.lessonId ?? NO_LESSON,
+        `quiz:${quizId}.question:${questionId}`,
+      ),
+    );
+  };
+  return { forgetQuestion };
 }

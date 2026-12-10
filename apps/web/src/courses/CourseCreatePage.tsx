@@ -995,7 +995,11 @@ function CourseEditorPage({
   useEffect(() => {
     onCourseIdChange(currentCourseId ?? NEW_COURSE);
   }, [currentCourseId, onCourseIdChange]);
-  const formsHydrated = useFormsHydrated(isEditing, editorData);
+  const formsHydrated = useFormsHydrated(
+    isEditing,
+    editorData,
+    currentCourseId,
+  );
   useKeptCourseForms({
     hydrated: formsHydrated,
     basicsDraft,

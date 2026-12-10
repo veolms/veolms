@@ -1,5 +1,13 @@
-import { lazy, Suspense, useId, useRef, useState, type ReactNode } from "react";
-import { useKeptRecords } from "../../../editing/drafts";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useEditorDrafts, useKeptRecords } from "../../../editing/drafts";
 import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
 import { PartFrame } from "../../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../../components/lesson-editor/PartHeader";
@@ -138,9 +146,22 @@ export function LessonQuizPart({
   const keys = items.map(keyOf);
   const [chosen, setChosen] = useState<string | null>(null);
   // A quiz with work kept from before opens first, so it is put back.
-  const keptQuizIds = useKeptRecords("quiz:").map(
+  const keptQuizRecords = useKeptRecords("quiz:");
+  const keptQuizIds = keptQuizRecords.map(
     (record) => record.path.slice("quiz:".length).split(".")[0],
   );
+  // Kept work of a quiz no longer on the lesson: the "was deleted" line.
+  const setAside = useEditorDrafts()?.setAside;
+  useEffect(() => {
+    if (isLoading || !setAside) return;
+    const known = new Set(items.map((item) => item.quizId));
+    setAside(
+      keptQuizRecords.filter(
+        (record) =>
+          !known.has(record.path.slice("quiz:".length).split(".")[0]!),
+      ),
+    );
+  }, [isLoading, items, keptQuizRecords, setAside]);
   const keptItem = items.find((item) => keptQuizIds.includes(item.quizId));
   const keptQuiz = keptItem ? keyOf(keptItem) : undefined;
   // Chosen for good: the record leaves the list once it is put back.
