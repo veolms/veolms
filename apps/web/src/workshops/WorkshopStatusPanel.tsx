@@ -5,6 +5,7 @@ import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/Enve
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { Button } from "../components/Button";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
+import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import {
   fieldClass,
   surfaceClass,
@@ -82,10 +83,12 @@ export function WorkshopStatusPanel({
   const [refundPaid, setRefundPaid] = useState(true);
   const isPaid = (workshop?.priceMinor ?? 0) > 0;
   const [deleteOpen, setDeleteOpen] = useState(false);
-  // Course and free workshops are emailed unless the box is cleared; a
-  // paid one only when ticked.
+  // Only a course workshop's own learners are emailed unless the box is
+  // cleared; emailing every learner is always a choice, and confirmed.
   const [announceChoice, setAnnounce] = useState<boolean | null>(null);
-  const announce = announceChoice ?? !isPaid;
+  const announce = announceChoice ?? Boolean(workshop?.courseId);
+  const [confirmEmail, setConfirmEmail] = useState(false);
+  const [confirmEmailAll, setConfirmEmailAll] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
   const status = displayStatus(workshop);
   const isDraft = !workshop || workshop.status === "draft";
@@ -171,7 +174,9 @@ export function WorkshopStatusPanel({
                   </label>
                 ) : null}
                 <Button
-                  onClick={() => onPublish(announce)}
+                  onClick={() =>
+                    announce ? setConfirmEmail(true) : onPublish(false)
+                  }
                   disabled={isBusy || !ready}
                   className="w-full"
                 >
@@ -200,7 +205,7 @@ export function WorkshopStatusPanel({
                   <Button
                     onClick={() => {
                       setEmailOpen(false);
-                      onEmailLearners("all");
+                      setConfirmEmailAll(true);
                     }}
                     disabled={isBusy}
                     variant="quiet"
@@ -323,6 +328,48 @@ export function WorkshopStatusPanel({
         ) : null}
       </section>
 
+      <ConfirmActionModal
+        id="workshop-publish-email"
+        isOpen={confirmEmail}
+        onClose={() => setConfirmEmail(false)}
+        onConfirm={() => {
+          setConfirmEmail(false);
+          onPublish(true);
+        }}
+        icon={EnvelopeSimple}
+        iconWeight="regular"
+        title={
+          workshop?.courseId
+            ? `Email learners of ${workshop.courseTitle ?? "the course"}?`
+            : "Email every learner?"
+        }
+        description={
+          workshop?.courseId
+            ? "Publishing sends the details and a calendar invitation to every learner of this course. Emails can't be taken back."
+            : "Publishing sends the details to every learner on your academy, not only those interested. Emails can't be taken back. To publish quietly, cancel and clear the email box."
+        }
+        cancelLabel="Cancel"
+        confirmLabel="Publish and email"
+        pendingLabel="Publishing…"
+        isPending={isBusy}
+      />
+      <ConfirmActionModal
+        id="workshop-email-all"
+        isOpen={confirmEmailAll}
+        onClose={() => setConfirmEmailAll(false)}
+        onConfirm={() => {
+          setConfirmEmailAll(false);
+          onEmailLearners("all");
+        }}
+        icon={EnvelopeSimple}
+        iconWeight="regular"
+        title="Email every learner?"
+        description="The details go to every learner on your academy, not only those in this workshop. Emails can't be taken back."
+        cancelLabel="Cancel"
+        confirmLabel="Email every learner"
+        pendingLabel="Sending…"
+        isPending={isBusy}
+      />
       <ConfirmDeleteModal
         isOpen={deleteOpen}
         title="Delete this workshop?"

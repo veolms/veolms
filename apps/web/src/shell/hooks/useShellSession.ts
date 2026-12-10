@@ -36,6 +36,7 @@ import {
 import { useAcademyRouteGuardState } from "../../routing/RouteGuards";
 import { isDashboardHomeHint, readHomeHint } from "../../store/homeHint";
 import { subscribeToNothing } from "../academyShellGeometry";
+import { useWorkshopHomeList } from "../../services/workshops";
 import type { AuthUser } from "../../store/auth.store";
 
 export interface UseShellSessionArgs {
@@ -242,7 +243,29 @@ export function useShellSession({
     () => true,
     () => false,
   );
-  const roleNavigationItems = useMemo(
+  // A learner's Live: only while they have a class or meeting coming up
+  // or running (the list behind the bar on their home), not all the time.
+  // Keep in step with useLiveEventCount, which counts the same items.
+  const studentView =
+    hydrated && !creatorViewExpected && effectiveRole === "student";
+  const learnerLive = useWorkshopHomeList({
+    enabled: isAuthenticated && studentView,
+  });
+  // Theirs (registered or invited), or any class running right now; an
+  // open workshop they haven't joined doesn't bring the menu back.
+  // Hidden only once the list says so: no flash while it loads, and a
+  // failed check leaves the menu as it was.
+  const hideLive =
+    studentView &&
+    learnerLive.isSuccess &&
+    !learnerLive.data.items.some(
+      (item) =>
+        item.state !== "ended" &&
+        (item.registered ||
+          item.state === "live" ||
+          item.state === "join_open"),
+    );
+  const allNavigationItems = useMemo(
     () =>
       !hydrated
         ? getPrerenderedNavigationItems()
@@ -262,6 +285,13 @@ export function useShellSession({
       isAuthenticated,
       teamNavigation,
     ],
+  );
+  const roleNavigationItems = useMemo(
+    () =>
+      hideLive
+        ? allNavigationItems.filter(([label]) => label !== "Live")
+        : allNavigationItems,
+    [allNavigationItems, hideLive],
   );
   // Every sign-out confirmed in this tab, whichever screen started it.
   useEffect(

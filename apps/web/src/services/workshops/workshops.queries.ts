@@ -157,12 +157,17 @@ export function useWorkshopHomeList(options: { enabled: boolean }) {
     staleTime: 30 * 1000,
     refetchInterval: (query) => {
       const items = query.state.data?.items ?? [];
+      // Only their own classes poll fast: an open class running elsewhere
+      // in the academy shouldn't make every learner ask every 30 s.
       const near = items.some(
         (item) =>
-          item.state !== "upcoming" ||
-          new Date(item.startsAt).getTime() - Date.now() < HOME_WATCH_MS,
+          item.registered &&
+          (item.state !== "upcoming" ||
+            new Date(item.startsAt).getTime() - Date.now() < HOME_WATCH_MS),
       );
-      return near ? 30 * 1000 : false;
+      // Otherwise a slow check, so a new class or meeting shows up in the
+      // menu (a learner's Live) without a reload.
+      return near ? 30 * 1000 : 5 * 60 * 1000;
     },
     refetchIntervalInBackground: false,
   });

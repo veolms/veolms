@@ -55,7 +55,7 @@ import {
 import * as repository from "./workshops.repository.ts";
 import { createRegistration } from "./workshop-orders.ts";
 import type { WorkshopCourseLessons } from "./workshop-course-lessons.ts";
-import { audienceOf, lessonPathOf } from "./workshop-links.ts";
+import { audienceOf, lessonPathOf, sessionStateOf } from "./workshop-links.ts";
 
 export interface WorkshopsServiceDependencies {
   database: Kysely<Database>;
@@ -889,11 +889,7 @@ export function createWorkshopsService({
     const joinable = member?.eligible
       ? (await repository.listSessions(database, row.id))
           .filter((session) => {
-            const state = workshopSessionState(
-              session.starts_at,
-              session.ends_at,
-              now,
-            );
+            const state = sessionStateOf(session, now);
             return state === "join_open" || state === "live";
           })
           .map((session) => ({
