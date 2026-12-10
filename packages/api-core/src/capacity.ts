@@ -17,7 +17,7 @@ import type { FastifyInstance } from "fastify";
  * Full means any of: the whole machine's CPU over CAPACITY_CPU_FULL_PERCENT
  * (5 s average, Postgres included, so it is the same answer from every API
  * process on the machine), memory in use over CAPACITY_MEMORY_FULL_PERCENT,
- * the event loop late by more than 200 ms for 3 seconds in a row, more
+ * the event loop late by more than 200 ms for 8 seconds in a row, more
  * requests waiting for a
  * database connection than a pool holds, or the drain file present. It has
  * room again only when everything is back under the lower "room" levels, so
@@ -149,12 +149,21 @@ function readMemoryPercent(): number {
 const SAMPLE_INTERVAL_MS = 1_000;
 const CPU_WINDOW_SAMPLES = 5;
 /**
- * The event loop counts as late only when it was late in each of the last 3
- * one-second samples. A single slow second (a large JSON response, a garbage
- * collection, a batch job's tick) happens on an idle server about once a
- * minute and would otherwise send its learners elsewhere for no reason.
+ * The event loop counts as late only when it was late in each of the last 8
+ * one-second samples (load shedding uses the same rule).
+ *
+ * A single slow second (a large JSON response, a garbage collection, a batch
+ * job's tick) happens on an idle server about once a minute. On the
+ * production VM the hypervisor also takes most of the CPU away for 2-5
+ * seconds at the start of nearly every minute (measured 10 Dec 2026: the
+ * same fixed piece of work took 4-8x as long in seconds 1-4, on no other
+ * server). Every process on the machine is late together then, so declaring
+ * the server full or shedding requests helps nobody: it only sent learners
+ * elsewhere and answered heartbeats with "server busy" every minute. Real
+ * overload lasts longer than that, and a full database pool still counts at
+ * once.
  */
-export const EVENT_LOOP_SUSTAINED_SAMPLES = 3;
+export const EVENT_LOOP_SUSTAINED_SAMPLES = 8;
 
 /**
  * The event-loop delay to judge capacity by: the lowest of the latest
