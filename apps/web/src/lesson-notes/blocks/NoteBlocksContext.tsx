@@ -40,6 +40,12 @@ export interface NoteBlocksEnvironment {
    * idea's number from 1 by id, and how many there are.
    */
   ideas?: { byId: Map<string, number>; total: number };
+  /**
+   * Opens a picture full screen, from its button in the note. Set only by
+   * the read-only reader (`NoteRenderer`): in an editor a click on a
+   * picture selects it instead, so there pictures are not buttons.
+   */
+  openPicture?: (trigger: HTMLElement) => void;
 }
 
 function MissingMediaImage({ alt, className }: NoteMediaImageProps) {

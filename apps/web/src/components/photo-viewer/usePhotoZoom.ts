@@ -18,8 +18,9 @@ interface View {
 interface PhotoZoomOptions {
   /**
    * A plain wheel on a zoomed picture zooms it further in or out, about the
-   * pointer (the notes' picture viewer). Off, it moves around the picture
-   * (the chat's media viewer).
+   * pointer, and a mouse wheel's notch is a small step (the notes' picture
+   * viewer). Off, the wheel moves around a zoomed picture (the chat's
+   * media viewer).
    */
   wheelZoomsWhenZoomed?: boolean;
 }
@@ -164,7 +165,13 @@ export function usePhotoZoom(
       // wheel. Taken here, the page itself is never zoomed.
       if (event.ctrlKey || (wheelZoomsWhenZoomed && view.scale > 1)) {
         event.preventDefault();
-        const factor = Math.exp(-event.deltaY * 0.01);
+        // With the wheel zooming, a mouse notch (a delta of about 100) is
+        // one gentle step of about 1.2x, not 2.7x; a trackpad pinch sends
+        // small deltas and is not changed.
+        const delta = wheelZoomsWhenZoomed
+          ? Math.max(-20, Math.min(20, event.deltaY))
+          : event.deltaY;
+        const factor = Math.exp(-delta * 0.01);
         apply(zoomAt(view.scale * factor, event.clientX, event.clientY));
         return;
       }
