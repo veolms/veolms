@@ -15,8 +15,17 @@ interface View {
   y: number;
 }
 
+interface PhotoZoomOptions {
+  /**
+   * A plain wheel on a zoomed picture zooms it further in or out, about the
+   * pointer (the notes' picture viewer). Off, it moves around the picture
+   * (the chat's media viewer).
+   */
+  wheelZoomsWhenZoomed?: boolean;
+}
+
 /**
- * Zoom for the photo in the media viewer (WhatsApp's): pinch with two
+ * Zoom for the photo in a full-screen viewer (the chat's, WhatsApp's): pinch with two
  * fingers or on a trackpad, Ctrl + wheel, or double tap / double click to
  * 2.5x and back; drag to move around a zoomed photo. Only the photo grows:
  * the browser's own zoom (which enlarged the whole site, chat and sidebar
@@ -24,7 +33,8 @@ interface View {
  *
  * `stage` is the area that takes the gestures, `photo` the element moved
  * and scaled (by transform, so nothing re-renders while it moves).
- * The view resets whenever `resetKey` changes. Returns the bar's zoom in
+ * The view resets whenever `resetKey` changes. See `PhotoZoomOptions` for
+ * what a plain wheel does on a zoomed picture. Returns the bar's zoom in
  * and zoom out (about the middle of the stage), and whether each can go
  * further.
  */
@@ -32,6 +42,7 @@ export function usePhotoZoom(
   stage: RefObject<HTMLElement | null>,
   photo: RefObject<HTMLElement | null>,
   resetKey: string,
+  { wheelZoomsWhenZoomed = false }: PhotoZoomOptions = {},
 ) {
   const stepRef = useRef<((factor: number) => void) | null>(null);
   const [limits, setLimits] = useState({ atMin: true, atMax: false });
@@ -151,7 +162,7 @@ export function usePhotoZoom(
     const onWheel = (event: WheelEvent) => {
       // A trackpad pinch arrives as a wheel with ctrlKey; so does Ctrl +
       // wheel. Taken here, the page itself is never zoomed.
-      if (event.ctrlKey) {
+      if (event.ctrlKey || (wheelZoomsWhenZoomed && view.scale > 1)) {
         event.preventDefault();
         const factor = Math.exp(-event.deltaY * 0.01);
         apply(zoomAt(view.scale * factor, event.clientX, event.clientY));
@@ -333,7 +344,7 @@ export function usePhotoZoom(
       target.style.willChange = "";
       area.style.cursor = "";
     };
-  }, [photo, resetKey, stage]);
+  }, [photo, resetKey, stage, wheelZoomsWhenZoomed]);
 
   return {
     zoomIn: () => stepRef.current?.(BUTTON_STEP),
