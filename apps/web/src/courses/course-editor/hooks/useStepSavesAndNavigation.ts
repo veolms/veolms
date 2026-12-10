@@ -43,6 +43,7 @@ import type { ApiError } from "../../../lib/api-error";
 import { confirmLeavingLessonNotes } from "../../../store/unsavedLessonNotes";
 import type { IncludeDraftItem } from "../editorLocalTypes";
 import type { StagingGate } from "../../course-edit/useStagedCourseChanges";
+import type { CourseToast } from "../courseToast";
 
 export interface UseStepSavesAndNavigationArgs {
   activeStep: CourseWizardStepId;
@@ -225,7 +226,7 @@ export interface UseStepSavesAndNavigationArgs {
   isPublished: boolean;
   setIsPublished: Dispatch<SetStateAction<boolean>>;
   setIsUnpublishModalOpen: Dispatch<SetStateAction<boolean>>;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   setPublishValidationError: Dispatch<SetStateAction<string | null>>;
   setPublishSaveFailed: Dispatch<SetStateAction<boolean>>;
   triggerPublishSavedBriefly: () => void;
@@ -651,7 +652,10 @@ export function useStepSavesAndNavigation({
     const validation = validatePricing(pricingDraftRef.current);
     if (!validation.isValid) {
       setPricingValidationError(validation.error);
-      setToastMessage(validation.error || "Please fix pricing errors.");
+      setToastMessage({
+        message: validation.error || "Please fix pricing errors.",
+        type: "error",
+      });
       throw new Error(validation.error || "Validation failed");
     }
     setPricingValidationError(null);
@@ -829,7 +833,10 @@ export function useStepSavesAndNavigation({
       if (!flushed) {
         setShowTitleTooltip(true);
         titleInputRef.current?.focus();
-        setToastMessage("Add a course title to continue.");
+        setToastMessage({
+          message: "Add a course title to continue.",
+          type: "error",
+        });
         return;
       }
     }
@@ -841,7 +848,10 @@ export function useStepSavesAndNavigation({
     ) {
       setShowTitleTooltip(true);
       titleInputRef.current?.focus();
-      setToastMessage("Add a course title to continue.");
+      setToastMessage({
+        message: "Add a course title to continue.",
+        type: "error",
+      });
       return;
     }
 
@@ -889,9 +899,10 @@ export function useStepSavesAndNavigation({
       } catch (err: unknown) {
         const stepLabel =
           WIZARD_STEPS.find((s) => s.id === leavingStep)?.label || leavingStep;
-        setToastMessage(
-          `Failed to save ${stepLabel}. Your changes are kept locally.`,
-        );
+        setToastMessage({
+          message: `Failed to save ${stepLabel}. Your changes are kept locally.`,
+          type: "error",
+        });
       } finally {
         setActionLoading(null);
         saveActionInFlightRef.current = false;
@@ -984,20 +995,25 @@ export function useStepSavesAndNavigation({
       // Trigger server validation API
       const res = await refetchValidation();
       if (res.data?.canPublish) {
-        setToastMessage("Course is valid and ready to publish!");
+        setToastMessage({
+          message: "Course is valid and ready to publish!",
+          type: "success",
+        });
       } else {
         const errorCount = res.data?.errors?.length ?? 0;
-        setToastMessage(
-          errorCount > 0
-            ? `Found ${errorCount} issue${errorCount > 1 ? "s" : ""} to fix before publishing.`
-            : "Please fix incomplete sections before publishing.",
-        );
+        setToastMessage({
+          message:
+            errorCount > 0
+              ? `Found ${errorCount} issue${errorCount > 1 ? "s" : ""} to fix before publishing.`
+              : "Please fix incomplete sections before publishing.",
+          type: "error",
+        });
       }
     } catch (err: unknown) {
       const errorMsg =
         (err as { message?: string })?.message ||
         "Failed to save changes or validate course.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setActionLoading(null);
       saveActionInFlightRef.current = false;
@@ -1023,7 +1039,7 @@ export function useStepSavesAndNavigation({
           validationData?.errors?.[0]?.message ||
           "Course failed validation checks. Please review highlighted steps.";
         setPublishValidationError(errorMsg);
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
         return;
       }
 
@@ -1037,18 +1053,20 @@ export function useStepSavesAndNavigation({
       setIsPublished(publishedCourse.status === "published");
       setCourseVersion(publishedCourse.version);
 
-      setToastMessage(
-        (isPublished
-          ? "Course updated and published successfully!"
-          : "Course published successfully!") +
+      setToastMessage({
+        message:
+          (isPublished
+            ? "Course updated and published successfully!"
+            : "Course published successfully!") +
           (notifyLearners ? " Learners are being notified." : ""),
-      );
+        type: "success",
+      });
     } catch (err: unknown) {
       const errorMsg =
         (err as { message?: string })?.message ||
         "Failed to publish course. Please resolve issues and try again.";
       setPublishValidationError(errorMsg);
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setActionLoading(null);
       saveActionInFlightRef.current = false;
@@ -1065,12 +1083,15 @@ export function useStepSavesAndNavigation({
         await unpublishCourseMutation.mutateAsync(currentCourseId);
       setIsPublished(draftCourse.status === "published");
       setCourseVersion(draftCourse.version);
-      setToastMessage("Course unpublished and returned to draft.");
+      setToastMessage({
+        message: "Course unpublished and returned to draft.",
+        type: "success",
+      });
       setIsUnpublishModalOpen(false);
     } catch (err: unknown) {
       const errorMsg =
         (err as { message?: string })?.message || "Failed to unpublish course.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setActionLoading(null);
       saveActionInFlightRef.current = false;

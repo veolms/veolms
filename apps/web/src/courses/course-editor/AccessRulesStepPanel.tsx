@@ -1,16 +1,19 @@
 import { useId, type ReactNode } from "react";
 import type { Icon } from "@phosphor-icons/react";
-import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
+import { ChatCenteredDotsIcon as ChatCenteredDots } from "@phosphor-icons/react/ChatCenteredDots";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
-import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
+import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
 import { QuestionIcon as Question } from "@phosphor-icons/react/Question";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { DescribedSelect } from "../../components/lesson-editor/DescribedSelect";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import { Notice } from "../../components/lesson-editor/Notice";
-import { LESSON_EDITOR_HAIRLINE } from "../../components/lesson-editor/partIdentity";
+import {
+  LESSON_EDITOR_HAIRLINE,
+  type TileColour,
+} from "../../components/lesson-editor/partIdentity";
 import { SettingsToggle } from "../../settings/SettingsControls";
 import {
   CourseEditSection,
@@ -25,7 +28,7 @@ import {
 } from "../course-edit/accessLength";
 import {
   type AccessRulesControlKey,
-  AccessRulesControlStatusIndicator,
+  FieldSaveFailedMark,
 } from "./statusIndicators";
 import type {
   AccessDurationMode,
@@ -126,7 +129,7 @@ export function AccessRulesStepPanel({
         title="How long access lasts"
         purpose="Counted from the day a learner joins"
         trailing={
-          <AccessRulesControlStatusIndicator
+          <FieldSaveFailedMark
             status={getAccessControlDisplayStatus("durationMode")}
             testId="access-rules-status-durationMode"
           />
@@ -163,7 +166,7 @@ export function AccessRulesStepPanel({
               lengthBusy || savingAccessControls.has("fixedDuration")
             }
             status={
-              <AccessRulesControlStatusIndicator
+              <FieldSaveFailedMark
                 status={getAccessControlDisplayStatus("fixedDuration")}
                 testId="access-rules-status-fixedDuration"
               />
@@ -184,10 +187,11 @@ export function AccessRulesStepPanel({
       >
         <TakingPartRow
           icon={Question}
+          colour="violet"
           name="Q&A"
           line="Allow learners to ask questions about lessons."
           status={
-            <AccessRulesControlStatusIndicator
+            <FieldSaveFailedMark
               status={getAccessControlDisplayStatus("enableQA")}
               testId="access-rules-status-enableQA"
             />
@@ -204,11 +208,12 @@ export function AccessRulesStepPanel({
           />
         </TakingPartRow>
         <TakingPartRow
-          icon={ChatCircleText}
+          icon={ChatCenteredDots}
+          colour="sky"
           name="Comments"
           line="Allow learners to comment on course content."
           status={
-            <AccessRulesControlStatusIndicator
+            <FieldSaveFailedMark
               status={getAccessControlDisplayStatus("enableComments")}
               testId="access-rules-status-enableComments"
             />
@@ -225,11 +230,12 @@ export function AccessRulesStepPanel({
           />
         </TakingPartRow>
         <TakingPartRow
-          icon={NotePencil}
+          icon={Notepad}
+          colour="amber"
           name="Notes"
           line="Allow learners to take notes while learning."
           status={
-            <AccessRulesControlStatusIndicator
+            <FieldSaveFailedMark
               status={getAccessControlDisplayStatus("enableNotes")}
               testId="access-rules-status-enableNotes"
             />
@@ -367,15 +373,22 @@ function FixedLength({
   );
 }
 
-/** One way to take part: its icon, name and line, and its switch. */
+/**
+ * One way to take part: its icon, name and line, and its switch. The icon
+ * and colour are the ones the lesson's discussion gives that kind of post
+ * (CommentCard.tsx): Q&A a violet question mark, comments a sky speech
+ * bubble, notes an amber notepad.
+ */
 function TakingPartRow({
   icon,
+  colour,
   name,
   line,
   status,
   children,
 }: {
   icon: Icon;
+  colour: TileColour;
   name: string;
   line: string;
   status: ReactNode;
@@ -385,7 +398,7 @@ function TakingPartRow({
     <div
       className={`flex items-center gap-3 border-t py-3.5 first:border-t-0 ${LESSON_EDITOR_HAIRLINE}`}
     >
-      <IconTile colour="slate" icon={icon} size="sm" />
+      <IconTile colour={colour} icon={icon} size="sm" />
       <div className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="text-[0.875rem] leading-snug font-semibold text-(--text)">

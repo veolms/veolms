@@ -14,7 +14,45 @@ import type {
   CurriculumSectionItem,
 } from "../curriculumItems";
 import type { BasicsFieldKey } from "../statusIndicators";
+import {
+  type BasicsMetaKey,
+  basicsFieldOfMetaKey,
+} from "./useBasicsSaveStatus";
 import type { ApiError } from "../../../lib/api-error";
+import type { CourseToast } from "../courseToast";
+
+/** Shown when a Basics save meets a change made somewhere else (HTTP 409). */
+export const BASICS_CONFLICT_MESSAGE =
+  "This course was changed somewhere else. Your words are kept here; Try again saves them over that change.";
+
+const BASICS_META_KEYS: readonly BasicsMetaKey[] = [
+  "title",
+  "shortDescription",
+  "description",
+  "categoryId",
+  "difficulty",
+  "instructorAlias",
+];
+
+/** The Basics text fields, each with its "Save failed" mark. */
+const BASICS_TEXT_FIELDS = [
+  ["title", "title"],
+  ["shortDescription", "shortDescription"],
+  ["description", "courseDescription"],
+  ["instructorAlias", "instructorAlias"],
+] as const;
+
+/** Whether the draft's value is the one the server holds (text trimmed). */
+const metaValueSaved = (
+  key: BasicsMetaKey,
+  draft: BasicsFormState,
+  saved: BasicsFormState,
+): boolean => draft[key].trim() === saved[key].trim();
+
+const isVersionConflict = (err: unknown): boolean =>
+  typeof err === "object" &&
+  err !== null &&
+  (err as { status?: unknown }).status === 409;
 
 export interface UseBasicsPersistenceArgs {
   onCourseCreated: (courseId: string) => void;
@@ -46,6 +84,12 @@ export interface UseBasicsPersistenceArgs {
   clearBasicsFieldStatus: (fieldKey: BasicsFieldKey) => void;
   markBasicsFieldSaved: (fieldKey: BasicsFieldKey) => void;
   markBasicsFieldFailed: (fieldKey: BasicsFieldKey) => void;
+  clearBasicsFieldFailure: (fieldKey: BasicsFieldKey) => void;
+  basicsConflictHoldRef: RefObject<Set<BasicsMetaKey>>;
+  holdBasicsForConflict: (keys: readonly BasicsMetaKey[]) => void;
+  releaseBasicsConflictHold: (keys?: readonly BasicsMetaKey[]) => void;
+  /** Reads the course again, so the next save carries its fresh version. */
+  onVersionConflict: () => void;
   setIsInitialCurriculumBootstrapInProgress: Dispatch<SetStateAction<boolean>>;
   isInitialCurriculumBootstrapInProgressRef: RefObject<boolean>;
   setShowTitleTooltip: Dispatch<SetStateAction<boolean>>;
@@ -118,7 +162,7 @@ export interface UseBasicsPersistenceArgs {
   >;
   setSections: Dispatch<SetStateAction<CurriculumSectionItem[]>>;
   sectionsRef: RefObject<CurriculumSectionItem[]>;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
 }
 
 export interface UseBasicsPersistenceResult {
@@ -126,7 +170,6 @@ export interface UseBasicsPersistenceResult {
     controlKey:
       "title" | "shortDescription" | "courseDescription" | "instructorAlias",
     targetVersion: number,
-    previousSnapshot: BasicsFormState,
   ) => Promise<
     | {
         id: string;
@@ -164,6 +207,16 @@ export interface UseBasicsPersistenceResult {
     | undefined
   >;
   handleShowInstructorNameChange: (nextValue: boolean) => Promise<void>;
+  /**
+   * The draft as a save may send it: a value held after a conflict goes
+   * out as the server has it, until "Try again" releases it.
+   */
+  sendableBasicsDraft: () => BasicsFormState;
+  /**
+   * Takes "Save failed" off every text field whose draft the server now
+   * holds, and releases such a value from the conflict hold.
+   */
+  settleBasicsFailureMarks: () => void;
 }
 
 export function useBasicsPersistence({
@@ -191,6 +244,11 @@ export function useBasicsPersistence({
   clearBasicsFieldStatus,
   markBasicsFieldSaved,
   markBasicsFieldFailed,
+  clearBasicsFieldFailure,
+  basicsConflictHoldRef,
+  holdBasicsForConflict,
+  releaseBasicsConflictHold,
+  onVersionConflict,
   setIsInitialCurriculumBootstrapInProgress,
   isInitialCurriculumBootstrapInProgressRef,
   setShowTitleTooltip,
@@ -203,11 +261,34 @@ export function useBasicsPersistence({
   sectionsRef,
   setToastMessage,
 }: UseBasicsPersistenceArgs): UseBasicsPersistenceResult {
+  const sendableBasicsDraft = (): BasicsFormState => {
+    const held = basicsConflictHoldRef.current;
+    if (held.size === 0) return basicsDraftRef.current;
+    const saved = serverBasicsRef.current;
+    const draft = { ...basicsDraftRef.current };
+    held.forEach((key) => Object.assign(draft, { [key]: saved[key] }));
+    return draft;
+  };
+
+  const settleBasicsFailureMarks = () => {
+    const draft = basicsDraftRef.current;
+    const saved = serverBasicsRef.current;
+    const settled = BASICS_META_KEYS.filter((key) =>
+      metaValueSaved(key, draft, saved),
+    );
+    BASICS_TEXT_FIELDS.forEach(([key, fieldKey]) => {
+      if (settled.includes(key)) clearBasicsFieldFailure(fieldKey);
+    });
+    const heldSettled = settled.filter((key) =>
+      basicsConflictHoldRef.current.has(key),
+    );
+    if (heldSettled.length > 0) releaseBasicsConflictHold(heldSettled);
+  };
+
   const executeSerializedBasicsMetaMutation = async (
     controlKey:
       "title" | "shortDescription" | "courseDescription" | "instructorAlias",
     targetVersion: number,
-    previousSnapshot: BasicsFormState,
   ) => {
     const priorPromise = inFlightBasicsPromiseRef.current;
 
@@ -226,7 +307,8 @@ export function useBasicsPersistence({
       }
 
       // CRITICAL: Read LATEST draft values and LATEST courseVersion at actual execution time!
-      const latestDraft = basicsDraftRef.current;
+      // A value held after a conflict goes out as the server has it.
+      const latestDraft = sendableBasicsDraft();
       const currentVersion = courseVersionRef.current;
 
       const trimmedTitle = latestDraft.title.trim();
@@ -298,33 +380,47 @@ export function useBasicsPersistence({
           ) {
             markBasicsFieldSaved(controlKey);
           }
+          // Every send carries all the fields, so a value that failed
+          // before may have just gone out with this one.
+          settleBasicsFailureMarks();
         }
         return result;
       } catch (err: unknown) {
-        // Rollback only if no newer edit has superseded this one
+        // Marked failed only if no newer edit has superseded this one
         if (basicsVersionRef.current === targetVersion) {
-          if (
-            controlKey === "title" ||
-            controlKey === "shortDescription" ||
-            controlKey === "courseDescription" ||
-            controlKey === "instructorAlias"
-          ) {
+          if (isVersionConflict(err)) {
+            // The course changed somewhere else. Every value this send
+            // carried that the server does not have is held: no later save
+            // sends it until "Try again". The course is read again so that
+            // "Try again" carries the fresh version; the read keeps the
+            // draft, as it is unsaved.
+            const draft = basicsDraftRef.current;
+            const saved = serverBasicsRef.current;
+            const held = BASICS_META_KEYS.filter(
+              (key) => !metaValueSaved(key, draft, saved),
+            );
+            holdBasicsForConflict(held);
+            const failedFields = held.flatMap((key) => {
+              const fieldKey = basicsFieldOfMetaKey(key);
+              return fieldKey ? [fieldKey] : [];
+            });
+            if (failedFields.length === 0) failedFields.push(controlKey);
+            failedFields.forEach(markBasicsFieldFailed);
+            onVersionConflict();
+            setToastMessage({
+              message: BASICS_CONFLICT_MESSAGE,
+              type: "error",
+            });
+          } else {
             markBasicsFieldFailed(controlKey);
+            // The typed value stays in the field (spec 7.2): the part shows
+            // "Save failed" with "Try again", which sends it again.
+            const errorMsg =
+              err instanceof Error
+                ? err.message
+                : "Could not save the course basics. Your text is kept; try again.";
+            setToastMessage({ message: errorMsg, type: "error" });
           }
-          if (controlKey === "title") {
-            setCourseTitle(previousSnapshot.title);
-          } else if (controlKey === "shortDescription") {
-            setShortDescription(previousSnapshot.shortDescription);
-          } else if (controlKey === "courseDescription") {
-            setCourseDescription(previousSnapshot.description);
-          } else if (controlKey === "instructorAlias") {
-            setInstructorAlias(previousSnapshot.instructorAlias);
-          }
-          const errorMsg =
-            err instanceof Error
-              ? err.message
-              : "Failed to save course basics changes. Reverting to last saved state.";
-          setToastMessage(errorMsg);
         }
         throw err;
       } finally {
@@ -457,7 +553,7 @@ export function useBasicsPersistence({
           bootstrapErr instanceof Error
             ? bootstrapErr.message
             : "Course created, but default section setup could not be completed.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
 
       onCourseCreated(created.id);
@@ -552,17 +648,24 @@ export function useBasicsPersistence({
             err instanceof Error
               ? err.message
               : "Failed to create course. Please try again.";
-          setToastMessage(errorMsg);
+          setToastMessage({ message: errorMsg, type: "error" });
         } finally {
           markBasicsControlSaving("title", false);
         }
         return;
       }
 
-      // Course already exists
+      // Course already exists. A title held after a conflict is sent only
+      // by "Try again".
+      if (basicsConflictHoldRef.current.has("title")) {
+        return;
+      }
       if (!trimmed) {
         setCourseTitle(baseline.title);
-        setToastMessage("Course title cannot be empty.");
+        setToastMessage({
+          message: "Course title cannot be empty.",
+          type: "error",
+        });
         return;
       }
       if (trimmed === baseline.title) {
@@ -579,6 +682,11 @@ export function useBasicsPersistence({
         targetCourseId = currentCourseIdRef.current || currentCourseId;
       }
       if (!targetCourseId) {
+        return;
+      }
+      const heldKey =
+        fieldKey === "courseDescription" ? "description" : fieldKey;
+      if (basicsConflictHoldRef.current.has(heldKey)) {
         return;
       }
       if (fieldKey === "shortDescription") {
@@ -606,13 +714,14 @@ export function useBasicsPersistence({
     markBasicsControlSaving(fieldKey, true);
     inFlightBasicsControlsRef.current[fieldKey] =
       (inFlightBasicsControlsRef.current[fieldKey] || 0) + 1;
-    const previousSnapshot = { ...serverBasicsRef.current };
 
-    return await executeSerializedBasicsMetaMutation(
-      fieldKey,
-      version,
-      previousSnapshot,
-    );
+    try {
+      return await executeSerializedBasicsMetaMutation(fieldKey, version);
+    } catch {
+      // The field already shows "Save failed" (and a toast says why); a
+      // blur that started this save has no one to hand the error to.
+      return undefined;
+    }
   };
 
   const handleShowInstructorNameChange = async (nextValue: boolean) => {
@@ -667,7 +776,7 @@ export function useBasicsPersistence({
           err instanceof Error
             ? err.message
             : "Failed to update instructor name visibility.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightBasicsControlsRef.current.showInstructorName = Math.max(
@@ -684,5 +793,7 @@ export function useBasicsPersistence({
     ensureCourseCreated,
     persistBasicsField,
     handleShowInstructorNameChange,
+    sendableBasicsDraft,
+    settleBasicsFailureMarks,
   };
 }

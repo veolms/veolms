@@ -1,4 +1,4 @@
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import { Checkbox } from "../../components/Checkbox";
@@ -8,7 +8,6 @@ import {
 } from "../../components/lesson-editor/DescribedSelect";
 import { Notice } from "../../components/lesson-editor/Notice";
 import { Switch } from "../../home-page-settings/homePageSettingsControls";
-import type { NavigateTo } from "../../routing/navigation";
 import { useCapabilities } from "../../services/authorization";
 import { CourseQuizPricingCard } from "../CourseQuizPricingCard";
 import {
@@ -20,7 +19,7 @@ import { PriceField } from "../course-edit/pricing/PriceField";
 import { type CourseWizardStepId, parseWizardTab } from "./wizardSteps";
 import {
   type PricingControlKey,
-  PricingControlStatusIndicator,
+  FieldSaveFailedMark,
 } from "./statusIndicators";
 import {
   type PricingField,
@@ -58,9 +57,10 @@ export interface PricingStepPanelProps {
   handleLinkedOnlyChange: (checked: boolean) => void;
   currentCourseId: string | null;
   navigateToStep: (destination: CourseWizardStepId) => Promise<void>;
-  onNavigatePage: NavigateTo | undefined;
   /** A price change waiting for "Save price" (published course). */
   stagedBar?: ReactNode;
+  /** The person may change the price (linked courses, partial access read). */
+  readsSellRows?: boolean;
 }
 
 /** The discount the two prices give, in whole percent; 0 for none. */
@@ -94,8 +94,8 @@ export function PricingStepPanel({
   handleLinkedOnlyChange,
   currentCourseId,
   navigateToStep,
-  onNavigatePage,
   stagedBar,
+  readsSellRows = true,
 }: PricingStepPanelProps) {
   // Quiz pricing is read and saved with quiz.settings.update.
   const setsQuizPricing = useCapabilities().can("quiz.settings.update");
@@ -113,11 +113,18 @@ export function PricingStepPanel({
   // The badge checkbox is off without a discount; the chip says why.
   const discountChipId = useId();
   const failedMark = (key: PricingControlKey) => (
-    <PricingControlStatusIndicator
+    <FieldSaveFailedMark
       status={getPricingControlDisplayStatus(key)}
       testId={`pricing-field-status-${key}`}
     />
   );
+  // Every price control is saved in one request, so its failure has one
+  // mark: drawn beside the control that was changed last (looks only).
+  const [lastChanged, setLastChanged] = useState<
+    "details" | "international" | "linked"
+  >("details");
+  const detailsMark = (where: typeof lastChanged) =>
+    lastChanged === where ? failedMark("pricingDetails") : null;
 
   const currencyChoices = useMemo<DescribedSelectOption<string>[]>(
     () =>
@@ -130,19 +137,11 @@ export function PricingStepPanel({
     [currencyOptions],
   );
 
-  const goToCoupons = () => {
-    if (!onNavigatePage) return;
-    if (!currentCourseId) {
-      onNavigatePage("/coupons/create");
-      return;
-    }
-    const params = new URLSearchParams({ courseId: currentCourseId });
-    params.set(
-      "returnTo",
-      `${window.location.pathname}${window.location.search}`,
-    );
-    onNavigatePage(`/coupons/create?${params.toString()}`);
-  };
+  // A new coupon for this course, in a new tab: the editor stays open here,
+  // so the coupon page has nothing to return to.
+  const couponsHref = currentCourseId
+    ? `/coupons/create?${new URLSearchParams({ courseId: currentCourseId }).toString()}`
+    : "/coupons/create";
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
@@ -151,9 +150,8 @@ export function PricingStepPanel({
         icon={Tag}
         title="Price details"
         purpose="A price of 0 makes the course free"
-        trailing={failedMark("pricingDetails")}
+        trailing={detailsMark("details")}
       >
-        {stagedBar}
         {pricing.linkedOnly ? (
           <Notice title="This course is not for sale on its own">
             It has no price and is hidden from the course list. Learners get it
@@ -162,9 +160,14 @@ export function PricingStepPanel({
           </Notice>
         ) : (
           <>
-            <div className="@container">
-              <div className="grid gap-4 @xl:grid-cols-3">
-                <div className="flex min-w-0 flex-col gap-2">
+            <div
+              className="@container"
+              onChangeCapture={() => setLastChanged("details")}
+            >
+              {/* On a phone the currency takes the row and the two prices
+                  share the next one, as on the Narrow board. */}
+              <div className="grid grid-cols-2 gap-x-3 gap-y-4 @xl:grid-cols-3 @xl:gap-x-4">
+                <div className="col-span-2 flex min-w-0 flex-col gap-2 @xl:col-span-1 [&_[role=combobox]]:min-h-10! max-sm:[&_[role=combobox]]:min-h-11!">
                   <span className="flex items-center gap-2">
                     <span className="text-[0.84375rem] font-semibold text-(--text)">
                       Currency
@@ -175,7 +178,10 @@ export function PricingStepPanel({
                     ariaLabel="Currency"
                     triggerRole="combobox"
                     value={currency}
-                    onValueChange={(value) => void handleCurrencyChange(value)}
+                    onValueChange={(value) => {
+                      setLastChanged("details");
+                      void handleCurrencyChange(value);
+                    }}
                     options={currencyChoices}
                     disabled={fieldsOff || isPricingControlSaving("currency")}
                     searchable
@@ -226,17 +232,22 @@ export function PricingStepPanel({
                 Worked out from the two prices
               </span>
               <Checkbox
+                onCheckedChange={(checked) => {
+                  setLastChanged("details");
+                  handleShowDiscountBadgeChange(checked);
+                }}
                 id="pricing-show-discount-badge"
                 className="-ml-2.5 basis-full max-sm:min-h-11 sm:ml-auto sm:basis-auto"
                 checked={percent > 0 && pricing.showDiscountBadge}
                 disabled={percent === 0}
                 describedBy={percent === 0 ? discountChipId : undefined}
-                onCheckedChange={handleShowDiscountBadgeChange}
                 label="Show the discount badge on the course card"
               />
             </div>
           </>
         )}
+        {/* Under the fields it is about, as on the Pricing board. */}
+        {stagedBar}
       </CourseEditSection>
 
       {pricing.linkedOnly ? null : (
@@ -245,6 +256,7 @@ export function PricingStepPanel({
           icon={Globe}
           title="International price"
           purpose="For buyers outside India, in US dollars"
+          trailing={detailsMark("international")}
         >
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
@@ -259,7 +271,10 @@ export function PricingStepPanel({
             </div>
             <Switch
               checked={pricing.internationalAuto}
-              onChange={handleInternationalAutoChange}
+              onChange={(checked) => {
+                setLastChanged("international");
+                handleInternationalAutoChange(checked);
+              }}
               label="Set automatically"
               className={SWITCH_PHONE_TOUCH}
             />
@@ -275,12 +290,13 @@ export function PricingStepPanel({
               disabled={fieldsOff}
               error={errorFor("internationalSellingPrice")}
               status={failedMark("internationalSellingPrice")}
-              onChange={(value) =>
+              onChange={(value) => {
+                setLastChanged("international");
                 handleInternationalPriceChange(
                   "internationalSellingPrice",
                   value,
-                )
-              }
+                );
+              }}
               onBlur={() => void flushPricingPersistence()}
             />
             <PriceField
@@ -293,12 +309,13 @@ export function PricingStepPanel({
               disabled={fieldsOff}
               error={errorFor("internationalOriginalPrice")}
               status={failedMark("internationalOriginalPrice")}
-              onChange={(value) =>
+              onChange={(value) => {
+                setLastChanged("international");
                 handleInternationalPriceChange(
                   "internationalOriginalPrice",
                   value,
-                )
-              }
+                );
+              }}
               onBlur={() => void flushPricingPersistence()}
             />
           </div>
@@ -323,8 +340,13 @@ export function PricingStepPanel({
       <MoreWaysToSell
         courseId={currentCourseId}
         linkedOnly={pricing.linkedOnly}
-        onLinkedOnlyChange={handleLinkedOnlyChange}
-        onGoToCoupons={goToCoupons}
+        onLinkedOnlyChange={(checked) => {
+          setLastChanged("linked");
+          handleLinkedOnlyChange(checked);
+        }}
+        linkedOnlyStatus={detailsMark("linked")}
+        readsSellRows={readsSellRows}
+        couponsHref={couponsHref}
       />
     </div>
   );

@@ -5,12 +5,7 @@ import { Check } from "@phosphor-icons/react/Check";
 import { LockIcon as Lock } from "@phosphor-icons/react/Lock";
 import { CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { Eye } from "@phosphor-icons/react/Eye";
-import { FileText } from "@phosphor-icons/react/FileText";
-import { HeadphonesIcon as Headphones } from "@phosphor-icons/react/Headphones";
-import { ImageIcon as ImageGlyph } from "@phosphor-icons/react/Image";
 import { PencilSimple } from "@phosphor-icons/react/PencilSimple";
-import { PlayCircle } from "@phosphor-icons/react/PlayCircle";
-import { Question } from "@phosphor-icons/react/Question";
 import {
   useContext,
   useDeferredValue,
@@ -21,6 +16,10 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { CourseSection } from "../../learning/courseContent";
+import {
+  lessonContentTypeGlyph,
+  lessonContentTypeKind,
+} from "../curriculum/LessonContentTypeIcon";
 import { formatDuration } from "../courseAdapter";
 import {
   CurriculumIntentContext,
@@ -290,29 +289,16 @@ function CurriculumSectionRow({
                       const isAudio = contentType === "audio";
                       const isImage = contentType === "image";
                       const isDone = status === "done";
+                      // The kind it is shown as, from the one icon set
+                      // every lesson list uses (an unknown type shows as a
+                      // document).
+                      const kind = lessonContentTypeKind(contentType);
+                      const typeGlyph = lessonContentTypeGlyph(kind);
                       // What the lesson is: a video, a document or a quiz,
                       // or a tick once it is done. It leads the line under
                       // the title, before the lesson's length.
-                      const TypeIcon = isDone
-                        ? CheckCircle
-                        : isDoc
-                          ? FileText
-                          : isQuiz
-                            ? Question
-                            : isAudio
-                              ? Headphones
-                              : isImage
-                                ? ImageGlyph
-                                : PlayCircle;
-                      const typeLabel = isDoc
-                        ? "Document"
-                        : isQuiz
-                          ? "Quiz"
-                          : isAudio
-                            ? "Audio"
-                            : isImage
-                              ? "Image"
-                              : "Video";
+                      const TypeIcon = isDone ? CheckCircle : typeGlyph.Icon;
+                      const typeLabel = typeGlyph.label;
                       return (
                         // A lesson is a small card of its own, as on the
                         // learning page: its title (two lines at most),
@@ -357,25 +343,27 @@ function CurriculumSectionRow({
                                 theme's own colour, a violet document, a
                                 sky-blue quiz, a rose audio lesson, an
                                 emerald image; green once done. */}
+                            {/* Named by the lesson's type for a screen
+                                reader, as the row's first words. */}
                             <TypeIcon
                               size={17}
                               weight="fill"
-                              aria-hidden="true"
+                              role="img"
+                              aria-label={typeLabel}
                               className={`shrink-0 lg:order-first ${
                                 isDone
                                   ? "text-emerald-500"
-                                  : isDoc
+                                  : kind === "document"
                                     ? "text-violet-400 [:root[data-theme=light]_&]:text-violet-600"
-                                    : isQuiz
+                                    : kind === "quiz"
                                       ? "text-sky-400 [:root[data-theme=light]_&]:text-sky-600"
-                                      : isAudio
+                                      : kind === "audio"
                                         ? "text-rose-400 [:root[data-theme=light]_&]:text-rose-600"
-                                        : isImage
+                                        : kind === "image"
                                           ? "text-emerald-400 [:root[data-theme=light]_&]:text-emerald-600"
                                           : "text-(--accent-ink,var(--accent))"
                               }`}
                             />
-                            <span className="sr-only">{typeLabel}, </span>
                             {/* A document with no length says what it is
                                 instead. */}
                             {/* On a wide screen the length is a column of
@@ -387,7 +375,7 @@ function CurriculumSectionRow({
                                 <>
                                   <span className="lg:hidden">{typeLabel}</span>
                                   <span className="hidden lg:inline">
-                                    {isDoc ? "Doc" : typeLabel}
+                                    {kind === "document" ? "Doc" : typeLabel}
                                   </span>
                                 </>
                               )}

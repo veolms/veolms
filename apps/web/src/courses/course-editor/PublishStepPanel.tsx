@@ -10,6 +10,8 @@ export interface PublishStepPanelProps {
   isPublished: boolean;
   /** The server's check; undefined until it is fetched. */
   serverValidation: CourseValidationResponse | undefined;
+  /** When the check was last read (ms), 0 before the first. */
+  validationCheckedAt?: number;
   /** What the checklist's passing rows say (`partFact`). */
   factData: CoursePartFactData;
   /** What is in progress ("publish", "unpublish", "validate", …). */
@@ -35,6 +37,7 @@ export interface PublishStepPanelProps {
 export function PublishStepPanel({
   isPublished,
   serverValidation,
+  validationCheckedAt,
   factData,
   actionLoading,
   isValidating,
@@ -59,6 +62,7 @@ export function PublishStepPanel({
           />
           <PublishChecklist
             validation={serverValidation}
+            checkedAt={validationCheckedAt}
             isValidating={isValidating}
             checking={actionLoading === "validate" || isValidating}
             busy={actionLoading !== null && actionLoading !== "validate"}

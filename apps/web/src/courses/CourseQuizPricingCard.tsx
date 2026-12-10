@@ -64,6 +64,8 @@ export function CourseQuizPricingCard({
 
   const timerRef = useRef<number | null>(null);
   const hasUserEditedRef = useRef(false);
+  // "Try again" in the top bar: sends the price the card holds now.
+  const retryRef = useRef<() => void>(() => {});
 
   // Sync with server data when it loads if user hasn't typed locally
   useEffect(() => {
@@ -146,8 +148,9 @@ export function CourseQuizPricingCard({
 
         reportSave("saved");
       } catch (err: unknown) {
-        // Typing again or leaving the field sends it again.
-        reportSave({ failed: true });
+        // The card still holds the price: "Try again" sends it, and so
+        // does typing again or leaving the field.
+        reportSave({ failed: true, retry: () => retryRef.current() });
         const msg =
           err && typeof err === "object" && "message" in err
             ? String((err as { message: unknown }).message)
@@ -170,6 +173,14 @@ export function CourseQuizPricingCard({
     },
     [performSave],
   );
+
+  retryRef.current = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    void performSave(pricingType, priceInput, salePriceInput);
+  };
 
   const numPrice = Number(priceInput);
   const numSale = Number(salePriceInput);

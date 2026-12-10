@@ -14,6 +14,7 @@ import type {
 import { accessRulesValidity } from "../accessRulesState";
 import type { ApiError } from "../../../lib/api-error";
 import type { StagingGate } from "../../course-edit/useStagedCourseChanges";
+import type { CourseToast } from "../courseToast";
 
 export interface UseAccessRulesHandlersArgs {
   currentCourseId: string | null;
@@ -67,7 +68,7 @@ export interface UseAccessRulesHandlersArgs {
   clearAccessControlStatus: (controlKey: AccessRulesControlKey) => void;
   markAccessControlSaved: (controlKey: AccessRulesControlKey) => void;
   markAccessControlFailed: (controlKey: AccessRulesControlKey) => void;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   /** On a published course access-length edits wait for "Save access". */
   staging: StagingGate;
 }
@@ -197,7 +198,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update access type.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.accessType = Math.max(
@@ -302,7 +303,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update access duration.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.durationMode = Math.max(
@@ -402,7 +403,7 @@ export function useAccessRulesHandlers({
           const errorMsg =
             (err as { message?: string })?.message ||
             "Failed to update fixed access duration.";
-          setToastMessage(errorMsg);
+          setToastMessage({ message: errorMsg, type: "error" });
         }
       } finally {
         inFlightAccessControlsRef.current.fixedDuration = Math.max(
@@ -622,7 +623,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update Q&A setting.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.enableQA = Math.max(
@@ -695,7 +696,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update comments setting.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.enableComments = Math.max(
@@ -766,7 +767,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update notes setting.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.enableNotes = Math.max(

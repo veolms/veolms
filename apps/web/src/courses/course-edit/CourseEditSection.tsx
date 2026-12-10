@@ -54,6 +54,7 @@ export function CourseEditSection({
         title={title}
         purpose={purpose}
         trailing={trailing}
+        trailingBelowOnPhone
         level={3}
       />
       <div className={bodyClassName}>{children}</div>
@@ -109,7 +110,7 @@ export function ClosedSettingsSection({
             <span className="block text-[0.9375rem] leading-snug font-bold text-(--text)">
               {title}
             </span>
-            <span className="mt-0.5 block truncate text-[0.84375rem] leading-normal font-normal text-(--le-text-2)">
+            <span className="mt-0.5 block text-[0.84375rem] leading-normal font-normal text-(--le-text-2) sm:truncate">
               {summary}
             </span>
           </span>

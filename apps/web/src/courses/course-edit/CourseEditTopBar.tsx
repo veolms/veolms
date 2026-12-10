@@ -61,7 +61,11 @@ export function SaveStateWords({
         exit={{ opacity: 0 }}
         transition={{ duration: reduced ? 0 : 0.15 }}
         className={`inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold whitespace-nowrap ${
-          status === "failed" ? "text-(--danger)" : "text-(--text-secondary)"
+          status === "failed"
+            ? "text-(--danger)"
+            : status === "waiting"
+              ? "text-(--status-changes)"
+              : "text-(--text-secondary)"
         }`}
       >
         <Glyph
@@ -80,21 +84,26 @@ export function SaveStateWords({
   );
 }
 
-/** The slot the save state sits in; read out when it changes. */
+/**
+ * The slot the save state sits in; its words are read out when they
+ * change. The action beside them ("Try again") sits outside the live
+ * region, so it is not read with every change.
+ */
 export function SaveStateSlot({
   children,
+  action,
   className = "",
 }: {
   children: ReactNode;
+  action?: ReactNode;
   className?: string;
 }) {
   return (
-    <div
-      role="status"
-      aria-label="Save state"
-      className={`flex shrink-0 items-center ${className}`}
-    >
-      {children}
+    <div className={`flex shrink-0 items-center gap-2 ${className}`}>
+      <div role="status" aria-label="Save state" className="flex items-center">
+        {children}
+      </div>
+      {action}
     </div>
   );
 }
@@ -105,6 +114,8 @@ export interface CourseEditTopBarProps {
   /** null before the course exists (no status word then). */
   isPublished: boolean | null;
   saveState: ReactNode;
+  /** Beside the save state, outside its live region ("Try again"). */
+  saveAction?: ReactNode;
   onPreview?: () => void;
   /** Why "Preview as learner" is off; it is on when this is not given. */
   previewOffReason?: string;
@@ -118,6 +129,7 @@ export function CourseEditTopBar({
   title,
   isPublished,
   saveState,
+  saveAction,
   onPreview,
   previewOffReason,
 }: CourseEditTopBarProps) {
@@ -143,16 +155,24 @@ export function CourseEditTopBar({
         </p>
       </div>
       {isPublished === null ? null : (
-        <span className="flex shrink-0">
+        <span className="flex shrink-0 items-center gap-3">
           {isPublished ? (
             <StatusWord tone="live">Published</StatusWord>
           ) : (
             <StatusWord tone="draft">Draft</StatusWord>
           )}
+          {/* The hairline between the status and the save state (from
+              1024 px, where the save state sits in this bar). */}
+          <span
+            aria-hidden="true"
+            className="h-4 w-px bg-[color-mix(in_srgb,var(--text)_12%,transparent)] max-lg:hidden"
+          />
         </span>
       )}
       {/* Below 1024 px the save state sits beside the parts button. */}
-      <SaveStateSlot className="max-lg:hidden">{saveState}</SaveStateSlot>
+      <SaveStateSlot className="max-lg:hidden" action={saveAction}>
+        {saveState}
+      </SaveStateSlot>
       <button
         type="button"
         onClick={previewOff ? undefined : onPreview}
@@ -173,7 +193,7 @@ export function CourseEditTopBar({
       {previewOffReason ? (
         <span
           id={reasonId}
-          className="shrink-0 text-[0.78rem] font-medium whitespace-nowrap text-(--muted) max-md:sr-only"
+          className="shrink-0 text-[0.78rem] font-medium whitespace-nowrap text-(--muted) max-md:max-w-24 max-md:text-[0.72rem] max-md:leading-tight max-md:whitespace-normal"
         >
           {previewOffReason}
         </span>

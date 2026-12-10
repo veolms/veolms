@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
@@ -26,6 +27,28 @@ const CHECKED_PARTS: readonly {
   { id: "extras", area: "extras" },
 ];
 
+/** "Checked a moment ago", "Checked 2 min ago", "Checked 3 h ago". */
+function checkedWords(checkedAt: number, now: number): string {
+  const minutes = Math.floor((now - checkedAt) / 60_000);
+  if (minutes < 1) return "Checked a moment ago";
+  if (minutes < 60) return `Checked ${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Checked ${hours} h ago`;
+  return `Checked ${new Date(checkedAt).toLocaleDateString()}`;
+}
+
+/** The time now, read again every 30 seconds while `on`. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [on]);
+  return now;
+}
+
 /**
  * The "Pre-publish checklist" (spec §9): a row per part from the server's
  * check, with a tick and the part's fact, or its first problem and a
@@ -34,6 +57,7 @@ const CHECKED_PARTS: readonly {
  */
 export function PublishChecklist({
   validation,
+  checkedAt,
   isValidating,
   checking,
   busy,
@@ -42,6 +66,8 @@ export function PublishChecklist({
   onOpenPart,
 }: {
   validation: CourseValidationResponse | undefined;
+  /** When the check was last read (ms); 0 or absent before the first. */
+  checkedAt?: number;
   /** A check is being fetched. */
   isValidating: boolean;
   /** A check is running ("Check again", or the read on entering Publish). */
@@ -53,12 +79,20 @@ export function PublishChecklist({
   onOpenPart: (part: CourseEditorStepId) => void;
 }) {
   const reduceMotion = useReducedMotion();
+  const checked = Boolean(validation && checkedAt);
+  const now = useNow(checked);
   return (
     <CourseEditSection
       colour="indigo"
       icon={ListChecks}
       title="Pre-publish checklist"
-      purpose="Every part is checked before the course goes live"
+      // When the last check was read, as on the Publish board; before the
+      // first, what the list is for.
+      purpose={
+        checked && checkedAt
+          ? checkedWords(checkedAt, Math.max(now, checkedAt))
+          : "Every part is checked before the course goes live"
+      }
       bodyClassName="flex flex-col px-4.5 py-1"
       trailing={
         <button
@@ -113,7 +147,7 @@ export function PublishChecklist({
                 <p
                   className={`m-0 mt-0.5 flex items-start gap-1.5 text-[0.8125rem] leading-normal ${
                     problem
-                      ? "font-medium text-(--danger)"
+                      ? "font-medium text-(--status-changes)"
                       : "text-(--le-text-2)"
                   }`}
                 >

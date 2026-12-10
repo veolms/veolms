@@ -141,8 +141,10 @@ const getStoredSidebarMaxWidth = (): number => {
 
 /**
  * `state` is the saved shell; `renderedMode` is what the page shows when that
- * differs (the course editor's icon strip). Only the saved state is kept in
- * the bootstrap, so a remount never adopts the shown mode as the saved one.
+ * differs (the course editor's icon strip). `data-sidebar-state` carries the
+ * shown mode for the styles; the saved mode goes to the bootstrap and to
+ * `data-sidebar-saved-state`, so a remount never adopts the shown mode as
+ * the saved one.
  */
 export const applySidebarShellToDocument = (
   state: SidebarShellState,
@@ -150,6 +152,7 @@ export const applySidebarShellToDocument = (
 ) => {
   const root = document.documentElement;
   root.dataset.sidebarState = renderedMode;
+  root.dataset.sidebarSavedState = state.mode;
   root.style.setProperty("--sidebar-width", `${state.width}px`);
   root.style.setProperty("--sidebar-expanded-width", `${state.width}px`);
   window.__VEO_BOOTSTRAP__ = {
@@ -174,14 +177,17 @@ export const getInitialSidebarShellState = (): SidebarShellState => {
   // The bootstrap object can be replaced while the SPA fallback is being
   // swapped for a deep-link route in development. The head script has
   // already applied the same value to the document, so preserve that geometry
-  // before consulting storage or falling back to the default width.
+  // before consulting storage or falling back to the default width. Only the
+  // saved mode is read: `data-sidebar-state` may hold the mode a page shows
+  // instead (the course editor's icon strip).
   const root = document.documentElement;
   const rootWidth = Number.parseFloat(
     root.style.getPropertyValue("--sidebar-width"),
   );
-  if (Number.isFinite(rootWidth) && isSidebarMode(root.dataset.sidebarState)) {
+  const savedMode = root.dataset.sidebarSavedState;
+  if (Number.isFinite(rootWidth) && isSidebarMode(savedMode)) {
     return {
-      mode: root.dataset.sidebarState,
+      mode: savedMode,
       width: clampSidebarWidth(rootWidth, SIDEBAR_MAX_WIDTH_LIMIT),
     };
   }
@@ -193,7 +199,7 @@ export const getInitialSidebarShellState = (): SidebarShellState => {
 };
 
 export const getSidebarShellBootstrapScript = () =>
-  `(()=>{const r=document.documentElement,d=${SIDEBAR_DEFAULT_WIDTH},n=${SIDEBAR_MIN_WIDTH},x=${SIDEBAR_MAX_WIDTH_LIMIT},q=matchMedia(${JSON.stringify(COMPACT_NAVIGATION_QUERY)}).matches;let m="expanded",w=d,a=${SIDEBAR_MAX_WIDTH};try{const s=localStorage.getItem("veolms-sidebar-mode"),l=localStorage.getItem("veolms-sidebar-collapsed");m=s==="expanded"||s==="collapsed"||s==="hidden"?s:l!==null?(l==="true"?"collapsed":"expanded"):(matchMedia(${JSON.stringify(SIDEBAR_RESPONSIVE_COLLAPSE_QUERY)}).matches?"collapsed":"expanded");if(localStorage.getItem("veolms-sidebar-max-width-default-version")===${JSON.stringify(SIDEBAR_MAX_WIDTH_DEFAULT_VERSION)}){const p=JSON.parse(localStorage.getItem("veolms-sidebar-preferences")||"{}"),v=Number(p&&p.sidebarMaxWidth);if(Number.isFinite(v))a=Math.min(x,Math.max(n,v))}const v=Number(localStorage.getItem("veolms-sidebar-width"));if(Number.isFinite(v)&&String(localStorage.getItem("veolms-sidebar-width")||"").trim())w=Math.min(a,Math.max(n,v))}catch{}const s={mode:m,width:w};window.__VEO_BOOTSTRAP__={sidebar:s,navigation:{compact:q}};r.dataset.sidebarState=m;r.dataset.navigationLayout=q?"compact":"wide";r.style.setProperty("--sidebar-width",w+"px");r.style.setProperty("--sidebar-expanded-width",w+"px")})();`;
+  `(()=>{const r=document.documentElement,d=${SIDEBAR_DEFAULT_WIDTH},n=${SIDEBAR_MIN_WIDTH},x=${SIDEBAR_MAX_WIDTH_LIMIT},q=matchMedia(${JSON.stringify(COMPACT_NAVIGATION_QUERY)}).matches;let m="expanded",w=d,a=${SIDEBAR_MAX_WIDTH};try{const s=localStorage.getItem("veolms-sidebar-mode"),l=localStorage.getItem("veolms-sidebar-collapsed");m=s==="expanded"||s==="collapsed"||s==="hidden"?s:l!==null?(l==="true"?"collapsed":"expanded"):(matchMedia(${JSON.stringify(SIDEBAR_RESPONSIVE_COLLAPSE_QUERY)}).matches?"collapsed":"expanded");if(localStorage.getItem("veolms-sidebar-max-width-default-version")===${JSON.stringify(SIDEBAR_MAX_WIDTH_DEFAULT_VERSION)}){const p=JSON.parse(localStorage.getItem("veolms-sidebar-preferences")||"{}"),v=Number(p&&p.sidebarMaxWidth);if(Number.isFinite(v))a=Math.min(x,Math.max(n,v))}const v=Number(localStorage.getItem("veolms-sidebar-width"));if(Number.isFinite(v)&&String(localStorage.getItem("veolms-sidebar-width")||"").trim())w=Math.min(a,Math.max(n,v))}catch{}const s={mode:m,width:w};window.__VEO_BOOTSTRAP__={sidebar:s,navigation:{compact:q}};r.dataset.sidebarState=m;r.dataset.sidebarSavedState=m;r.dataset.navigationLayout=q?"compact":"wide";r.style.setProperty("--sidebar-width",w+"px");r.style.setProperty("--sidebar-expanded-width",w+"px")})();`;
 
 // The prerendered document is always built for the expanded sidebar, and
 // hydration does not patch a mismatched className. When the stored mode is the

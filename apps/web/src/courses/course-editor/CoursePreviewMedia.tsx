@@ -2,7 +2,6 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { LazyExoticComponent } from "react";
 import type { VideoSource } from "@veolms/video-player";
 import { FileVideoPlayer } from "../../components/video";
-import { ImageIcon } from "@phosphor-icons/react/Image";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
@@ -14,81 +13,6 @@ import {
   PictureRowMenu,
 } from "../course-edit/basics/PictureRow";
 import type { DelayedRemoval } from "../course-edit/useDelayedRemoval";
-
-export interface CourseThumbnailRowProps {
-  /** Locked while the course is not saved yet, or basics are saving. */
-  disabled: boolean;
-  thumbnail: string | null;
-  isThumbnailBusy: boolean;
-  /** The upload's percent while the file is sent; null otherwise. */
-  uploadPercent: number | null;
-  /** Present while an upload runs: stops it, the old thumbnail stays. */
-  onCancelUpload?: () => void;
-  thumbnailUploadError: string | null;
-  triggerThumbnailUpload: () => void;
-  /** Uploads and saves an image as the thumbnail (a dropped file). */
-  uploadThumbnailFile: (file: File) => Promise<void>;
-  /** After a failed upload whose file is still held: sends it again. */
-  onRetryUpload?: () => void;
-}
-
-/**
- * The thumbnail's row of "Pictures and trailer": required, so it is only
- * ever replaced, never removed (no ⋮ menu). An image dropped on the row
- * becomes the thumbnail.
- */
-export function CourseThumbnailRow({
-  disabled,
-  thumbnail,
-  isThumbnailBusy,
-  uploadPercent,
-  onCancelUpload,
-  thumbnailUploadError,
-  triggerThumbnailUpload,
-  uploadThumbnailFile,
-  onRetryUpload,
-}: CourseThumbnailRowProps) {
-  const locked = disabled || isThumbnailBusy;
-  return (
-    <PictureRow
-      name="Thumbnail"
-      required
-      detail={
-        thumbnail
-          ? "On the course card and the course page."
-          : "Drop a picture here, or choose a file. 1280 × 720 (16:9), up to 10 MB."
-      }
-      preview={
-        thumbnail ? (
-          <img
-            src={thumbnail}
-            alt="Course Thumbnail"
-            className="block h-full w-full object-cover"
-          />
-        ) : null
-      }
-      empty={ImageIcon}
-      upload={
-        isThumbnailBusy
-          ? { percent: uploadPercent, onCancel: onCancelUpload }
-          : null
-      }
-      error={thumbnailUploadError}
-      onRetry={onRetryUpload}
-      onChooseAnother={triggerThumbnailUpload}
-      disabled={disabled}
-      onDropFile={(file) => void uploadThumbnailFile(file)}
-      dropLabel="Drop an image for the thumbnail"
-      actions={
-        <PictureRowButton
-          label={thumbnail ? "Replace" : "Add thumbnail"}
-          onClick={triggerThumbnailUpload}
-          disabled={locked}
-        />
-      }
-    />
-  );
-}
 
 export interface CourseTrailerRowProps {
   courseId: string | null;

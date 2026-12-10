@@ -12,6 +12,7 @@ import { mediaService } from "../../services/media";
 import { waitForCourseThumbnailCdnUrl } from "../courseMedia";
 import { getThumbnailUploadErrorMessage } from "./basicsState";
 import type { DelayedRemoval } from "../course-edit/useDelayedRemoval";
+import { usePictureFacts } from "../course-edit/basics/usePictureFacts";
 
 type BannerStatus = "idle" | "uploading" | "saving" | "error";
 
@@ -247,6 +248,7 @@ export function CourseBannerUpload({
 
   const locked = disabled || busy;
 
+  const bannerFacts = usePictureFacts(banner, fileName);
   return (
     <>
       <input
@@ -262,9 +264,18 @@ export function CourseBannerUpload({
         <PictureRow
           name="Banner"
           detail={
-            banner
-              ? `${fileName ? `${fileName}. ` : ""}Across the top of the course page on desktop.`
-              : "Drop a picture here, or choose a file. 1920 × 640, up to 10 MB."
+            banner ? (
+              <>
+                {bannerFacts ? (
+                  <span className="block text-(--le-text-2)">
+                    {bannerFacts}
+                  </span>
+                ) : null}
+                Across the top of the course page on desktop.
+              </>
+            ) : (
+              "Drop a picture here, or choose a file. 1920 × 640, up to 10 MB."
+            )
           }
           preview={
             banner ? (

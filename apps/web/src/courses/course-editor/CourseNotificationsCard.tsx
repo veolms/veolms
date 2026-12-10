@@ -35,7 +35,8 @@ export function CourseNotificationsCard({
   isPublished: boolean;
   quizNotificationsEnabled: boolean;
   quizzesPublished: boolean;
-  onToast: (message: string) => void;
+  /** Says what happened: "success" when it was done, "error" when not. */
+  onToast: (message: string, type: "success" | "error") => void;
 }) {
   const upsertSettings = useUpsertSettings();
   const notifyLearners = useNotifyCourseLearners();
@@ -63,12 +64,13 @@ export function CourseNotificationsCard({
             shown
               ? "Learners can see this course's published quizzes."
               : "This course's quizzes are hidden from learners (draft).",
+            "success",
           );
         },
         onError: (error) => {
           setQuizzesShown(null);
           reportQuizzesShown({ failed: true });
-          onToast(getApiError(error).message);
+          onToast(getApiError(error).message, "error");
         },
       },
     );
@@ -88,12 +90,13 @@ export function CourseNotificationsCard({
             settings.quizNotificationsEnabled === true
               ? "Learners will be notified about quizzes."
               : "Quiz notifications are off for this course.",
+            "success",
           );
         },
         onError: (error) => {
           setQuizOn(null);
           reportQuizNotifications({ failed: true });
-          onToast(getApiError(error).message);
+          onToast(getApiError(error).message, "error");
         },
       },
     );
@@ -108,9 +111,9 @@ export function CourseNotificationsCard({
     notifyLearners.mutate(courseId, {
       onSuccess: () => {
         setConfirming(false);
-        onToast("Notification sent to the course's learners.");
+        onToast("Notification sent to the course's learners.", "success");
       },
-      onError: (error) => onToast(getApiError(error).message),
+      onError: (error) => onToast(getApiError(error).message, "error"),
     });
   };
 

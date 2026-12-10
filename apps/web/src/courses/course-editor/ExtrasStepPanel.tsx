@@ -9,7 +9,7 @@ import {
   type ReorderCourseIncludesRequest,
 } from "@veolms/contracts";
 import { CourseIncludesEditor } from "./CourseIncludesEditor";
-import { ExtrasControlStatusIndicator } from "./statusIndicators";
+import { FieldSaveFailedMark } from "./statusIndicators";
 import type { ApiError } from "../../lib/api-error";
 import type { ExtrasState } from "./editorLocalTypes";
 import type { IncludeDraftItem } from "./editorLocalTypes";
@@ -115,7 +115,7 @@ export function ExtrasStepPanel({
         saving={isSavingCertificate}
         onToggle={() => void handleToggleCertificate()}
         failedMark={
-          <ExtrasControlStatusIndicator
+          <FieldSaveFailedMark
             status={getExtrasControlDisplayStatus("enableCertificate")}
             testId="extras-field-status-enableCertificate"
           />
@@ -139,7 +139,7 @@ export function ExtrasStepPanel({
             </span>
           ) : (
             <>
-              <ExtrasControlStatusIndicator
+              <FieldSaveFailedMark
                 status={extrasControlStatus["inclusions"] ?? null}
                 testId="extras-field-status-inclusions"
               />

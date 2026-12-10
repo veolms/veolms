@@ -30,20 +30,6 @@
       58px + 16px + var(--app-viewport-safe-area-bottom, 0px)
     );
   }
-
-  /* Touch targets: the kit's dropdowns are 38 px; on this page's phone
-     layout they are 44 px tall (the kit elsewhere is unchanged). */
-  [data-course-wizard] .described-select__trigger.themed-select__trigger {
-    min-height: 44px;
-  }
-
-  /* The description's tools (the shared formatting toolbar, which
-     scrolls sideways) are 44 px squares here; comments elsewhere keep
-     theirs. */
-  [data-course-wizard] [data-comment-toolbar] [role="toolbar"] button {
-    min-width: 44px;
-    min-height: 44px;
-  }
 }
 
 /* From 641 px the page fills the app's main card, and its work area is

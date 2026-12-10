@@ -30,6 +30,7 @@ import {
 import type { ApiError } from "../../../lib/api-error";
 import type { IncludeDraftItem } from "../editorLocalTypes";
 import type { StagingGate } from "../../course-edit/useStagedCourseChanges";
+import type { CourseToast } from "../courseToast";
 
 export interface UsePricingHandlersArgs {
   currentCourseId: string | null;
@@ -183,7 +184,7 @@ export interface UsePricingHandlersArgs {
   clearPricingControlStatus: (controlKey: PricingControlKey) => void;
   markPricingControlSaved: (controlKey: PricingControlKey) => void;
   markPricingControlFailed: (controlKey: PricingControlKey) => void;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   manualIncludesDraft: IncludeDraftItem[];
   /** On a published course price edits wait for "Save price". */
   staging: StagingGate;
@@ -426,7 +427,7 @@ export function usePricingHandlers({
             err instanceof Error
               ? err.message
               : "Failed to save pricing changes. Reverting to last saved state.";
-          setToastMessage(errorMsg);
+          setToastMessage({ message: errorMsg, type: "error" });
         }
         throw err;
       } finally {

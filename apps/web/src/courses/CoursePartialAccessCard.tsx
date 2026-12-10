@@ -33,9 +33,9 @@ const labelClass = "text-(--text-secondary) text-[0.84rem] font-semibold";
 const rowClass =
   "rounded-[10px] border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]";
 const linkButtonClass =
-  "cursor-pointer border-none bg-transparent p-0 text-[0.78rem] font-bold hover:underline disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer border-none bg-transparent p-0 text-[0.78rem] font-bold hover:underline disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11";
 /** A row's own actions (Copy link, Edit, Delete): small buttons. */
-const rowActionClass = "h-8 gap-1.5 px-3 text-[0.8rem]";
+const rowActionClass = "h-8 gap-1.5 px-3 text-[0.8rem] max-sm:h-11";
 
 interface Draft {
   title: string;
@@ -222,7 +222,7 @@ export function CoursePartialAccessCard({
                             onClick={() => setConfirmingDelete(item.courseId)}
                             disabled={editing !== null || save.isPending}
                             aria-label={`Delete ${item.title}`}
-                            className="size-8 px-0"
+                            className="size-8 px-0 max-sm:size-11"
                           >
                             <Trash size={14} weight="bold" aria-hidden="true" />
                           </Button>
@@ -250,7 +250,7 @@ export function CoursePartialAccessCard({
               variant="quiet"
               onClick={() => setEditing("new")}
               disabled={editing !== null || sections.length === 0}
-              className="w-fit"
+              className="w-fit max-sm:h-11"
             >
               Add partial access
             </Button>

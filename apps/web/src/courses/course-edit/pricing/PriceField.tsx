@@ -74,7 +74,7 @@ export function PriceField({
           aria-describedby={describedBy}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
-          className="h-full min-w-0 flex-1 border-none bg-transparent pr-3.5 pl-2 text-[0.875rem] font-semibold text-(--text) outline-none placeholder:text-(--le-text-4) disabled:cursor-not-allowed disabled:opacity-60"
+          className="h-full min-w-0 flex-1 border-none bg-transparent pr-3.5 pl-2 max-sm:-my-px max-sm:min-h-11 text-[0.875rem] font-semibold text-(--text) outline-none placeholder:text-(--le-text-4) disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
       {error ? (

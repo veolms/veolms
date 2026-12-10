@@ -6,7 +6,7 @@ import type {
   SetStateAction,
 } from "react";
 import { CourseDescriptionEditor } from "../CourseDescriptionEditor";
-import { CourseThumbnailRow, CourseTrailerRow } from "./CoursePreviewMedia";
+import { CourseTrailerRow } from "./CoursePreviewMedia";
 import type { DelayedRemoval } from "../course-edit/useDelayedRemoval";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { ImageIcon } from "@phosphor-icons/react/Image";
@@ -21,10 +21,8 @@ import type {
   RefetchOptions,
   QueryObserverResult,
 } from "@tanstack/react-query";
-import {
-  type BasicsFieldKey,
-  BasicsFieldStatusIndicator,
-} from "./statusIndicators";
+import { type BasicsFieldKey, FieldSaveFailedMark } from "./statusIndicators";
+import { BASICS_CONFLICT_MESSAGE } from "./hooks/useBasicsPersistence";
 import { Notice } from "../../components/lesson-editor/Notice";
 import { SettingRow } from "../../components/lesson-editor/SettingRow";
 import { LESSON_EDITOR_HAIRLINE } from "../../components/lesson-editor/partIdentity";
@@ -45,6 +43,8 @@ export interface BasicsStepPanelProps {
   getBasicsFieldDisplayStatus: (
     fieldKey: BasicsFieldKey,
   ) => "saving" | "saved" | "failed" | null;
+  /** A Basics value is held after the course changed somewhere else. */
+  basicsConflictHeld: boolean;
   currentCourseId: string | null;
   courseTitle: string;
   setCourseTitle: (title: string) => void;
@@ -102,22 +102,13 @@ export interface BasicsStepPanelProps {
   handleThumbnailFileSelect: (
     e: React.ChangeEvent<HTMLInputElement>,
   ) => Promise<void>;
+  /** The thumbnail, as the trailer's poster. */
   thumbnail: string | null;
-  triggerThumbnailUpload: () => void;
-  /** Uploads and saves an image as the thumbnail (a dropped file). */
-  uploadThumbnailFile: (file: File) => Promise<void>;
-  /** The thumbnail upload's percent while the file is sent; null otherwise. */
-  thumbnailUploadPercent: number | null;
-  /** Present while a thumbnail upload runs: stops it. */
-  cancelThumbnailUpload?: () => void;
-  /** Present after a failed thumbnail upload whose file is held. */
-  retryThumbnailUpload?: () => void;
-  thumbnailUploadError: string | null;
   /** Clears the course's trailer. */
   handleRemoveTrailer: () => Promise<void>;
   /** Removes the trailer behind the Undo message (useDelayedRemoval). */
   removeLater: DelayedRemoval["remove"];
-  /** The banner's row, between the thumbnail and the trailer. */
+  /** The banner's row, before the trailer. */
   bannerUpload?: ReactNode;
   LessonVideoUpload: LazyExoticComponent<
     typeof import("../lesson-video-upload/LessonVideoUpload").LessonVideoUpload
@@ -409,6 +400,7 @@ export function BasicsStepPanel({
   titleInputRef,
   setShowTitleTooltip,
   getBasicsFieldDisplayStatus,
+  basicsConflictHeld,
   currentCourseId,
   courseTitle,
   setCourseTitle,
@@ -432,12 +424,6 @@ export function BasicsStepPanel({
   isThumbnailBusy,
   handleThumbnailFileSelect,
   thumbnail,
-  triggerThumbnailUpload,
-  uploadThumbnailFile,
-  thumbnailUploadPercent,
-  cancelThumbnailUpload,
-  retryThumbnailUpload,
-  thumbnailUploadError,
   handleRemoveTrailer,
   removeLater,
   bannerUpload,
@@ -454,6 +440,13 @@ export function BasicsStepPanel({
         title="Name and summary"
         purpose="Shown on the course card and at the top of the course page"
       >
+        {basicsConflictHeld ? (
+          <FieldSaveFailedMark
+            status="failed"
+            reason={BASICS_CONFLICT_MESSAGE}
+            testId="basics-conflict-note"
+          />
+        ) : null}
         <div className="relative flex flex-col gap-2">
           {showTitleTooltip &&
             !isDownstreamUnlocked &&
@@ -494,7 +487,7 @@ export function BasicsStepPanel({
             required
             count={`${courseTitle.length} / 120`}
             status={
-              <BasicsFieldStatusIndicator
+              <FieldSaveFailedMark
                 status={getBasicsFieldDisplayStatus("title")}
                 testId="basics-field-status-title"
               />
@@ -599,7 +592,7 @@ export function BasicsStepPanel({
             label="Short Description"
             count={`${shortDescription.length} / 150`}
             status={
-              <BasicsFieldStatusIndicator
+              <FieldSaveFailedMark
                 status={getBasicsFieldDisplayStatus("shortDescription")}
                 testId="basics-field-status-shortDescription"
               />
@@ -637,15 +630,17 @@ export function BasicsStepPanel({
               'The full story, under "About this course" on the course page'
             }
             trailing={
-              <BasicsFieldStatusIndicator
+              <FieldSaveFailedMark
                 status={getBasicsFieldDisplayStatus("courseDescription")}
                 testId="basics-field-status-courseDescription"
               />
             }
             bodyClassName="flex min-h-80 flex-col px-4.5 py-4"
           >
+            {/* On a phone the formatting tools (which scroll sideways)
+                are 44 px squares. */}
             <div
-              className="flex flex-1 flex-col"
+              className="flex flex-1 flex-col max-sm:[&_[role=toolbar]_button]:min-h-11 max-sm:[&_[role=toolbar]_button]:min-w-11"
               onBlur={() => {
                 void persistBasicsField("courseDescription");
               }}
@@ -674,7 +669,9 @@ export function BasicsStepPanel({
             purpose="What learners see before they read a word"
             bodyClassName={`flex flex-col divide-y px-4.5 py-3 [&>*]:py-3 ${LESSON_EDITOR_HAIRLINE}`}
           >
-            {/* Hidden Thumbnail File Input */}
+            {/* The thumbnail's hidden file input. The thumbnail is added
+                on the course card in the right panel (CourseCardPanel),
+                whose picture opens this input or takes a dropped file. */}
             <input
               type="file"
               ref={thumbnailInputRef}
@@ -687,17 +684,6 @@ export function BasicsStepPanel({
               accept="image/*"
               aria-label="Upload thumbnail"
               className="hidden"
-            />
-            <CourseThumbnailRow
-              disabled={!isDownstreamUnlocked || isBasicsSaving}
-              thumbnail={thumbnail}
-              isThumbnailBusy={isThumbnailBusy}
-              uploadPercent={thumbnailUploadPercent}
-              onCancelUpload={cancelThumbnailUpload}
-              onRetryUpload={retryThumbnailUpload}
-              thumbnailUploadError={thumbnailUploadError}
-              triggerThumbnailUpload={triggerThumbnailUpload}
-              uploadThumbnailFile={uploadThumbnailFile}
             />
             {bannerUpload}
             <CourseTrailerRow
@@ -743,7 +729,7 @@ export function BasicsStepPanel({
                   }}
                   className={`${BASICS_FIELD} h-10 max-sm:h-11`}
                 />
-                <BasicsFieldStatusIndicator
+                <FieldSaveFailedMark
                   status={getBasicsFieldDisplayStatus("instructorAlias")}
                   testId="basics-field-status-instructorAlias"
                 />
@@ -766,7 +752,7 @@ export function BasicsStepPanel({
                   label="Toggle Show Instructor Name"
                   className={SWITCH_PHONE_TOUCH}
                 />
-                <BasicsFieldStatusIndicator
+                <FieldSaveFailedMark
                   status={getBasicsFieldDisplayStatus("showInstructorName")}
                   testId="basics-field-status-showInstructorName"
                 />
