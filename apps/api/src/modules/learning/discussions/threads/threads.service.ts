@@ -296,7 +296,8 @@ export function createThreadsService(
 
   const normalizeNotesWorkspaceSort = (
     sort: ListLearningThreadsQuery["sort"] | undefined,
-  ): "latest" | "activity" => (sort === "activity" ? "activity" : "latest");
+  ): "latest" | "oldest" | "activity" =>
+    sort === "activity" ? "activity" : sort === "oldest" ? "oldest" : "latest";
 
   function mapThreadRow(
     row: ThreadRowWithAuthor,

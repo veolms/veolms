@@ -21,6 +21,7 @@ import type { ExpressionBuilder, Nullable, SelectQueryBuilder } from "kysely";
 import { sql } from "kysely";
 import {
   authorRoleSql,
+  createdAtIdAscSql,
   createdAtIdDescSql,
   updatedAtIdDescSql,
   type DiscussionListCursor,
@@ -671,7 +672,7 @@ export interface WorkspaceNoteFilterOptions {
   visibility?: DiscussionVisibility;
   search?: string;
   pageCursor?: DiscussionListCursor;
-  sort: "latest" | "activity";
+  sort: "latest" | "oldest" | "activity";
   limit: number;
 }
 
@@ -928,6 +929,9 @@ function applyThreadCursor<O>(
   const cursor = options.pageCursor;
   if (!cursor) return query;
   const sort = normalizeThreadSort(options.sort);
+  if (sort === "oldest") {
+    return query.where(createdAtIdAscSql("t", cursor, "learning_threads"));
+  }
   if (sort === "activity" && cursor.updatedAt) {
     return query.where(updatedAtIdDescSql("t", cursor, "learning_threads"));
   }
@@ -1098,6 +1102,8 @@ export function createThreadsRepository(): ThreadsRepository {
           .orderBy("t.replies_count", "desc")
           .orderBy("t.created_at", "desc")
           .orderBy("t.id", "desc");
+      } else if (options.sort === "oldest") {
+        query = query.orderBy("t.created_at", "asc").orderBy("t.id", "asc");
       } else if (options.sort === "activity") {
         query = query.orderBy("t.updated_at", "desc").orderBy("t.id", "desc");
       } else {
@@ -1665,7 +1671,9 @@ export function createThreadsRepository(): ThreadsRepository {
         notesQuery = notesQuery.where(
           options.sort === "activity"
             ? updatedAtIdDescSql("n", options.pageCursor, "learning_notes")
-            : createdAtIdDescSql("n", options.pageCursor, "learning_notes"),
+            : options.sort === "oldest"
+              ? createdAtIdAscSql("n", options.pageCursor, "learning_notes")
+              : createdAtIdDescSql("n", options.pageCursor, "learning_notes"),
         );
       }
 
@@ -1675,10 +1683,15 @@ export function createThreadsRepository(): ThreadsRepository {
               .orderBy("n.updated_at", "desc")
               .orderBy("n.id", "desc")
               .limit(options.limit + 1)
-          : notesQuery
-              .orderBy("n.created_at", "desc")
-              .orderBy("n.id", "desc")
-              .limit(options.limit + 1);
+          : options.sort === "oldest"
+            ? notesQuery
+                .orderBy("n.created_at", "asc")
+                .orderBy("n.id", "asc")
+                .limit(options.limit + 1)
+            : notesQuery
+                .orderBy("n.created_at", "desc")
+                .orderBy("n.id", "desc")
+                .limit(options.limit + 1);
 
       return notesQuery.execute();
     },
