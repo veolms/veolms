@@ -25,7 +25,7 @@ test("staff move through all six course parts from the list, then leave by the a
   ).toBeVisible();
   await expect(
     page.getByRole("banner").getByText("Parts journey", { exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 60_000 });
   for (const [name, slug, heading] of [
     ["Curriculum", "curriculum", "Curriculum"],
     ["Access Rules", "access-rules", "Access Rules"],
@@ -72,7 +72,8 @@ test("a new course opens its parts after a title, and Next leads on", async ({
 }) => {
   await academy.signInAsAdmin();
   await page.goto("/courses/create/basics");
-  await expect(partTab(page, "Curriculum")).toBeDisabled();
+  // A cold dev server can take longer than 15 s to show the new page.
+  await expect(partTab(page, "Curriculum")).toBeDisabled({ timeout: 60_000 });
   await expect(page.getByText("Add a title first").first()).toBeVisible();
   await page
     .getByRole("textbox", { name: "Course Title" })
