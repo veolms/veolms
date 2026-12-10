@@ -55,6 +55,11 @@ export interface EditorDraftsContextValue {
   elsewhere: readonly KeptRecord[];
   /** Deletes kept records for good (Discard on a line of the notice). */
   forget(records: readonly KeptRecord[]): void;
+  /**
+   * Moves kept records whose lesson or section is gone off the restore
+   * offer, to a "was deleted" line with Discard.
+   */
+  setAside(records: readonly KeptRecord[]): void;
   keyOf(lessonId: string, path: string): string;
   /** The base the unsaved change of a slot started from. */
   bases: Map<string, unknown>;
@@ -324,6 +329,22 @@ export function EditorDraftsProvider({
     setPending(next);
   }, []);
 
+  const setAside = useCallback((records: readonly KeptRecord[]) => {
+    if (records.length === 0) return;
+    const gone = new Set(records.map((record) => record.key));
+    const next = new Map(pendingRef.current);
+    for (const [slot, record] of next)
+      if (gone.has(record.key)) next.delete(slot);
+    pendingRef.current = next;
+    setPending(next);
+    setElsewhere((previous) => [
+      ...previous.filter((record) => !gone.has(record.key)),
+      ...records,
+    ]);
+    // Nothing else offered: the restore line goes.
+    if (next.size === 0 && restoredRef.current.size === 0) setAnswer("kept");
+  }, []);
+
   const keepTheirs = useCallback(() => {
     for (const record of clashesRef.current.values()) remove(record.key);
     setClashes(new Map());
@@ -347,6 +368,7 @@ export function EditorDraftsProvider({
             labels,
             elsewhere,
             forget,
+            setAside,
             keyOf,
             bases,
             register,
@@ -373,6 +395,7 @@ export function EditorDraftsProvider({
       offeredAt,
       otherTab,
       page,
+      setAside,
       pending,
       ready,
       register,

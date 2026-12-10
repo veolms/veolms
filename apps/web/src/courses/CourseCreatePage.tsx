@@ -141,6 +141,9 @@ import {
   KeptWorkNotice,
   NEW_COURSE,
 } from "../editing/drafts";
+import { KeptCurriculum } from "./course-editor/KeptCurriculum";
+import { getLessonEditPath } from "./courseEditorRouting";
+import { moveLegacyCardDrafts } from "./course-editor/lessonEditorDraft";
 import {
   useFormsHydrated,
   useKeptCourseForms,
@@ -189,7 +192,15 @@ export interface CourseCreatePageProps {
 export function CourseCreatePage(props: CourseCreatePageProps) {
   const [keptCourseId, setKeptCourseId] = useState<string>(NEW_COURSE);
   return (
-    <EditorDraftsProvider page="course" courseId={keptCourseId}>
+    <EditorDraftsProvider
+      page="course"
+      courseId={keptCourseId}
+      legacy={(userId) =>
+        keptCourseId === NEW_COURSE
+          ? []
+          : moveLegacyCardDrafts(userId, keptCourseId)
+      }
+    >
       <CourseEditorPage {...props} onCourseIdChange={setKeptCourseId} />
     </EditorDraftsProvider>
   );
@@ -2248,7 +2259,25 @@ function CourseEditorPage({
       <CourseStaticPageRefreshNotice
         courseId={followsPageRefresh ? currentCourseId : null}
       />
-      <KeptWorkNotice />
+      {formsHydrated ? (
+        <KeptWorkNotice
+          lessonLink={(lessonId) => {
+            const lessons = sections.flatMap((section) => section.lessons);
+            const index = lessons.findIndex((lesson) => lesson.id === lessonId);
+            if (index < 0 || !currentCourseId) return null;
+            return {
+              name: `Lesson ${index + 1} '${lessons[index]!.title}'`,
+              href: getLessonEditPath(currentCourseId, lessonId),
+            };
+          }}
+        />
+      ) : null}
+      <KeptCurriculum
+        sections={sections}
+        hydrated={formsHydrated}
+        onLessonChange={handleUpdateLesson}
+        onEditSectionTitle={handleStartEditSectionTitle}
+      />
       <CourseSaveReporterContext.Provider value={reportSave}>
         <CourseEditFrame
           mode={isEditing ? "edit" : "create"}

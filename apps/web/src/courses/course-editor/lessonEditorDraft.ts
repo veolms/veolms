@@ -1,15 +1,13 @@
-import type { LessonEditorDraft, StudioLessonContentType } from "../curriculum";
+import {
+  keptKey,
+  LEGACY_BASE,
+  LEGACY_TAB,
+  type KeptRecord,
+} from "../../editing/drafts";
 
 const LESSON_EDITOR_DRAFT_STORAGE_PREFIX = "veolms:lesson-editor-draft:";
-const LESSON_EDITOR_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-export interface StoredLessonEditorDraft extends LessonEditorDraft {
-  description: string;
-  contentMediaId: string | null;
-  savedAt: number;
-}
-
-/** The card's key; the Edit lesson page keeps its own under this plus ":page". */
+/** The card's key; the Edit lesson page kept its own under this plus ":page". */
 export function getLessonEditorDraftStorageKey(
   courseId: string | null,
   lessonId: string,
@@ -17,87 +15,63 @@ export function getLessonEditorDraftStorageKey(
   return `${LESSON_EDITOR_DRAFT_STORAGE_PREFIX}${courseId || "new-course"}:${lessonId}`;
 }
 
-function isStudioLessonContentType(
-  value: unknown,
-): value is StudioLessonContentType {
-  return (
-    value === "video" ||
-    value === "audio" ||
-    value === "image" ||
-    value === "document" ||
-    value === "quiz"
-  );
-}
+/** The fields the card kept in localStorage, and where each is kept now. */
+const CARD_FIELDS = [
+  ["title", "lesson.title", "Lesson title"],
+  ["description", "lesson.description", "Description"],
+  ["contentType", "lesson.contentType", "Content kind"],
+  ["isPublished", "lesson.isPublished", "Published"],
+  ["isPreview", "lesson.isPreview", "Free preview"],
+] as const;
 
-export function readLessonEditorDraft(
-  courseId: string | null,
-  lessonId: string,
-): StoredLessonEditorDraft | null {
-  if (typeof window === "undefined") return null;
-
-  const storageKey = getLessonEditorDraftStorageKey(courseId, lessonId);
+/**
+ * The drafts the curriculum's lesson card kept in localStorage before
+ * unsaved work was kept in IndexedDB: moved once into kept records
+ * (offered, never applied silently) and removed there. One lesson's, or
+ * every lesson's of the course.
+ */
+export function moveLegacyCardDrafts(
+  userId: string,
+  courseId: string,
+  lessonId?: string,
+): KeptRecord[] {
+  if (typeof window === "undefined") return [];
+  const prefix = `${LESSON_EDITOR_DRAFT_STORAGE_PREFIX}${courseId}:`;
+  const records: KeptRecord[] = [];
   try {
-    const rawDraft = window.localStorage.getItem(storageKey);
-    if (!rawDraft) return null;
-
-    const parsed = JSON.parse(rawDraft) as Partial<StoredLessonEditorDraft>;
-    if (
-      typeof parsed.savedAt !== "number" ||
-      Date.now() - parsed.savedAt > LESSON_EDITOR_DRAFT_TTL_MS ||
-      typeof parsed.title !== "string" ||
-      !isStudioLessonContentType(parsed.contentType)
-    ) {
-      window.localStorage.removeItem(storageKey);
-      return null;
+    const keys: string[] = [];
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (!key?.startsWith(prefix) || key.endsWith(":page")) continue;
+      if (lessonId && key !== prefix + lessonId) continue;
+      keys.push(key);
     }
-
-    return {
-      title: parsed.title,
-      description:
-        typeof parsed.description === "string" ? parsed.description : "",
-      contentType: parsed.contentType,
-      contentMediaId:
-        typeof parsed.contentMediaId === "string"
-          ? parsed.contentMediaId
-          : null,
-      isPublished: parsed.isPublished !== false,
-      isPreview: parsed.isPreview === true,
-      savedAt: parsed.savedAt,
-    };
+    for (const key of keys) {
+      const raw = window.localStorage.getItem(key);
+      window.localStorage.removeItem(key);
+      if (!raw) continue;
+      const lesson = key.slice(prefix.length);
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const updatedAt =
+        typeof parsed.savedAt === "number" ? parsed.savedAt : Date.now();
+      for (const [field, path, label] of CARD_FIELDS) {
+        if (parsed[field] === undefined) continue;
+        records.push({
+          key: keptKey(userId, courseId, lesson, path, LEGACY_TAB),
+          userId,
+          courseId,
+          lessonId: lesson,
+          path,
+          tabId: LEGACY_TAB,
+          label,
+          value: parsed[field],
+          base: LEGACY_BASE,
+          updatedAt,
+        });
+      }
+    }
   } catch {
-    window.localStorage.removeItem(storageKey);
-    return null;
+    // A broken old draft is left behind, never in the way.
   }
-}
-
-export function writeLessonEditorDraft(
-  courseId: string | null,
-  lessonId: string,
-  draft: Omit<StoredLessonEditorDraft, "savedAt">,
-): void {
-  if (typeof window === "undefined") return;
-
-  try {
-    window.localStorage.setItem(
-      getLessonEditorDraftStorageKey(courseId, lessonId),
-      JSON.stringify({ ...draft, savedAt: Date.now() }),
-    );
-  } catch {
-    // Local draft persistence is best-effort and must not block editing.
-  }
-}
-
-export function clearLessonEditorDraft(
-  courseId: string | null,
-  lessonId: string,
-): void {
-  if (typeof window === "undefined") return;
-
-  try {
-    window.localStorage.removeItem(
-      getLessonEditorDraftStorageKey(courseId, lessonId),
-    );
-  } catch {
-    // Ignore storage cleanup failures; the saved lesson is already persisted.
-  }
+  return records;
 }

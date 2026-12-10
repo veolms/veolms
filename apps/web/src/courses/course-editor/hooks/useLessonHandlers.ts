@@ -20,11 +20,6 @@ import {
 import { buildLessonChanges } from "../../lesson-edit/buildLessonChanges";
 import { clearVideoPlaybackBootstrapCache } from "../../../learning/videoPlaybackBootstrap";
 import {
-  readLessonEditorDraft,
-  writeLessonEditorDraft,
-  clearLessonEditorDraft,
-} from "../lessonEditorDraft";
-import {
   type CurriculumLessonItem,
   type CurriculumSectionItem,
   getLessonInitialState,
@@ -731,15 +726,6 @@ export function useLessonHandlers({
       ?.lessons.find((lesson) => lesson.id === lessonId);
     if (!currentLesson) return;
 
-    writeLessonEditorDraft(currentCourseId, lessonId, {
-      title: draft.title,
-      description: currentLesson.description || "",
-      contentType: draft.contentType,
-      contentMediaId: currentLesson.contentMediaId ?? null,
-      isPublished: draft.isPublished,
-      isPreview: draft.isPreview,
-    });
-
     handleUpdateLesson(sectionId, lessonId, {
       title: draft.title,
       contentType: draft.contentType,
@@ -770,7 +756,6 @@ export function useLessonHandlers({
 
       // 2. Check whether it is dirty
       if (!isLessonDirty(les)) {
-        clearLessonEditorDraft(currentCourseId, lessonId);
         return true;
       }
 
@@ -877,7 +862,6 @@ export function useLessonHandlers({
           });
 
           markCurriculumItemSaved(lessonId);
-          clearLessonEditorDraft(targetCourseId, lessonId);
           return true;
         } catch (err: unknown) {
           const errorMsg =
@@ -910,7 +894,6 @@ export function useLessonHandlers({
           sectionsRef.current = next;
           return next;
         });
-        clearLessonEditorDraft(targetCourseId, lessonId);
         return true;
       }
     })();
@@ -1114,17 +1097,6 @@ export function useLessonHandlers({
     }
 
     clearVideoPlaybackBootstrapCache();
-    // A cancelled editor leaves a local draft that wins over server data on
-    // the next editor refresh. Keep its media in sync so the draft cannot
-    // restore the replaced video.
-    const storedDraft = readLessonEditorDraft(courseId, lessonId);
-    if (storedDraft) {
-      const { savedAt: _savedAt, ...draft } = storedDraft;
-      writeLessonEditorDraft(courseId, lessonId, {
-        ...draft,
-        contentMediaId: mediaAssetId,
-      });
-    }
     const latestLesson = (sectionsRef.current || sections)
       .find((section) => section.id === sectionId)
       ?.lessons.find((item) => item.id === lessonId);

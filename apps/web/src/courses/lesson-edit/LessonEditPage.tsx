@@ -15,6 +15,7 @@ import { EditorDraftsProvider } from "../../editing/drafts";
 import { LessonEditWorkspace } from "./LessonEditWorkspace";
 import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
 import { moveLegacyLessonPageDraft } from "./useLessonEditDraft";
+import { moveLegacyCardDrafts } from "../course-editor/lessonEditorDraft";
 
 function Message({
   children,
@@ -144,7 +145,11 @@ export function LessonEditPage() {
           courseId={courseId}
           lessonId={lessonId}
           legacy={(userId) =>
-            moveLegacyLessonPageDraft(userId, courseId, lessonId)
+            // Both old browser drafts: this page's and the curriculum card's.
+            [
+              ...moveLegacyLessonPageDraft(userId, courseId, lessonId),
+              ...moveLegacyCardDrafts(userId, courseId, lessonId),
+            ]
           }
         >
           <LessonEditWorkspace

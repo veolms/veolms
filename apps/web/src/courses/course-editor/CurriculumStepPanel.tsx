@@ -2,6 +2,7 @@ import {
   Fragment,
   Suspense,
   lazy,
+  useState,
   type LazyExoticComponent,
   type Dispatch,
   type SetStateAction,
@@ -94,6 +95,8 @@ import { lessonPictureUrl } from "../lessonPicture";
 import { useAuthStore } from "../../store/auth.store";
 import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
 import type { CourseToast } from "./courseToast";
+import { useKeptValue } from "../../editing/drafts";
+import { sectionTitlePath } from "./KeptCurriculum";
 
 /**
  * The open lesson card's Save and Cancel: the Edit lesson page's "Save
@@ -112,6 +115,50 @@ const SECTION_ICON_BUTTON =
  * curriculum, so the lesson counts as changed. An empty title is not
  * copied: the row keeps its last title.
  */
+/**
+ * A section's title while it is typed: kept on this computer until it is
+ * saved (on blur or Enter) and offered back if the page closes first.
+ */
+function SectionTitleInput({
+  sectionId,
+  number,
+  savedTitle,
+  disabled,
+  onSave,
+}: {
+  sectionId: string;
+  number: number;
+  savedTitle: string;
+  disabled: boolean;
+  onSave: (title: string) => void;
+}) {
+  const [title, setTitle] = useState(savedTitle);
+  useKeptValue<string>({
+    path: sectionTitlePath(sectionId),
+    label: `Section ${number} title`,
+    value: title,
+    server: savedTitle,
+    apply: setTitle,
+  });
+  return (
+    <input
+      type="text"
+      className="border border-(--accent) rounded-md px-2 py-0.75 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.9rem] font-semibold outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+      value={title}
+      autoFocus
+      disabled={disabled}
+      onChange={(e) => setTitle(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onBlur={(e) => onSave(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+}
+
 function liftLessonFields(
   patch: LessonEditorFieldsPatch,
 ): Partial<CurriculumLessonItem> {
@@ -1022,27 +1069,17 @@ export function CurriculumStepPanel({
                         className="flex items-center gap-2 max-[768px]:w-full"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <input
-                          type="text"
-                          className="border border-(--accent) rounded-md px-2 py-0.75 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.9rem] font-semibold outline-none disabled:opacity-60 disabled:cursor-not-allowed"
-                          defaultValue={sec.title}
-                          autoFocus
-                          disabled={
+                        <SectionTitleInput
+                          sectionId={sec.id}
+                          number={secIndex + 1}
+                          savedTitle={sec.title}
+                          disabled={Boolean(
                             sec.isPendingCreation ||
-                            updatingSectionId === sec.id
+                              updatingSectionId === sec.id,
+                          )}
+                          onSave={(title) =>
+                            handleSaveSectionTitle(sec.id, title)
                           }
-                          onClick={(e) => e.stopPropagation()}
-                          onBlur={(e) =>
-                            handleSaveSectionTitle(
-                              sec.id,
-                              e.target.value,
-                            )
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              (e.target as HTMLInputElement).blur();
-                            }
-                          }}
                         />
                       </div>
                     ) : (
