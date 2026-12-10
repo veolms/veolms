@@ -1,4 +1,5 @@
 import {
+  ConnectionState,
   DisconnectReason,
   type LocalTrack,
   type LocalTrackPublication,
@@ -31,6 +32,8 @@ import {
 } from "./liveMessages";
 import {
   describeDeviceError,
+  forgetDevicePreference,
+  isMissingDeviceError,
   loadDevicePreferences,
   saveDevicePreference,
   type LiveDeviceIssue,
@@ -556,8 +559,20 @@ export class LiveRoomController {
         }, 3_000)
       : undefined;
     try {
-      if (device === "microphone") await local.setMicrophoneEnabled(on);
-      else await local.setCameraEnabled(on);
+      try {
+        await this.switchLocalDevice(device, on);
+      } catch (error) {
+        // Pressed while the connection was coming back: once it is back,
+        // try again rather than leaving the mic or camera off.
+        if (on && (await this.reconnectedSoon())) {
+          await this.switchLocalDevice(device, on);
+        } else if (on && (await this.forgetMissingDevice(device, error))) {
+          // The chosen camera or mic is gone: try the default one once.
+          await this.switchLocalDevice(device, on);
+        } else {
+          throw error;
+        }
+      }
       this.wants[device] = on;
       delete this.deviceIssues[device];
     } catch (error) {
@@ -575,6 +590,67 @@ export class LiveRoomController {
       if (this.pendingDevice[device] === on) delete this.pendingDevice[device];
       this.bump();
     }
+  }
+
+  private async switchLocalDevice(
+    device: "camera" | "microphone",
+    on: boolean,
+  ): Promise<void> {
+    const local = this.room.localParticipant;
+    if (device === "microphone") await local.setMicrophoneEnabled(on);
+    else await local.setCameraEnabled(on);
+  }
+
+  /**
+   * True once a reconnect that is under way finishes (within 15 s); false
+   * right away when the call is not reconnecting.
+   */
+  private reconnectedSoon(): Promise<boolean> {
+    const state = this.room.state;
+    if (
+      state !== ConnectionState.Reconnecting &&
+      state !== ConnectionState.SignalReconnecting
+    ) {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      const done = (ok: boolean) => {
+        window.clearTimeout(timer);
+        this.room.off(RoomEvent.Reconnected, onBack);
+        this.room.off(RoomEvent.Disconnected, onGone);
+        resolve(ok);
+      };
+      const onBack = () => done(true);
+      const onGone = () => done(false);
+      const timer = window.setTimeout(() => done(false), 15_000);
+      this.room.once(RoomEvent.Reconnected, onBack);
+      this.room.once(RoomEvent.Disconnected, onGone);
+    });
+  }
+
+  /**
+   * The chosen camera or mic is gone (unplugged, a headset switched off):
+   * forget it everywhere it is kept, so the next try opens the default one.
+   * A device picked from the menu is held on the old track as an exact
+   * requirement, so that track goes too. False for any other error.
+   */
+  private async forgetMissingDevice(
+    device: "camera" | "microphone",
+    error: unknown,
+  ): Promise<boolean> {
+    if (!isMissingDeviceError(error)) return false;
+    forgetDevicePreference(device === "camera" ? "videoinput" : "audioinput");
+    const defaults =
+      device === "camera"
+        ? this.room.options.videoCaptureDefaults
+        : this.room.options.audioCaptureDefaults;
+    if (defaults) delete defaults.deviceId;
+    const local = this.room.localParticipant;
+    const old = local.getTrackPublication(
+      device === "camera" ? Track.Source.Camera : Track.Source.Microphone,
+    )?.track;
+    if (old) await local.unpublishTrack(old, true).catch(() => undefined);
+    return true;
   }
 
   /** Whether this browser can share a screen (phones' browsers can't). */
