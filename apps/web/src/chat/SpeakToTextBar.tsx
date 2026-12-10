@@ -46,7 +46,7 @@ function OutputChip({ speech }: { speech: SpeakToText }) {
                   ? "Any language you speak, in English"
                   : option.id === "hi"
                     ? "Hindi, in Devanagari"
-                    : "Hindi with English words as spoken"}
+                    : "Hindi in English letters, like “tum kya kar rahe ho”"}
               </span>
             </span>
             {option.id === speech.output ? (
