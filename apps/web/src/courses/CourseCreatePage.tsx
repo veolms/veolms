@@ -7,7 +7,11 @@ import {
   accessRulesValidity,
   isAccessRuleConfigEqual,
 } from "./course-editor/accessRulesState";
-import { pricingSaleNote, validatePricing } from "./course-editor/pricingState";
+import {
+  isPricingEqual,
+  pricingSaleNote,
+  validatePricing,
+} from "./course-editor/pricingState";
 import "../styles/features/course-wizard.css";
 import { createPortal } from "react-dom";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
@@ -1013,12 +1017,20 @@ function CourseEditorPage({
     applyPricing: (pricing) => {
       pricingDraftRef.current = pricing;
       setPricingDraft(pricing);
+      // A kept price put back on a published course waits for Save price,
+      // as if it had been typed.
+      if (!isPricingEqual(pricing, serverPricingRef.current)) {
+        stagedChanges.gate.stagesEdit("pricing");
+      }
     },
     accessRulesDraft,
     serverAccessRules,
     applyAccessRules: (accessRules) => {
       accessRulesDraftRef.current = accessRules;
       setAccessRulesDraft(accessRules);
+      if (!isAccessRuleConfigEqual(accessRules, serverAccessRules)) {
+        stagedChanges.gate.stagesEdit("access");
+      }
     },
   });
 
