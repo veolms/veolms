@@ -106,6 +106,34 @@ export function networkFailureHttpStatus(
 }
 
 /**
+ * The key server's own words when it refused a licence because the learner
+ * opened too many different lessons (`LESSON_LIMIT_HOUR`, `LESSON_LIMIT_DAY`
+ * from the DRM plugin), or null for any other error. Shaka keeps the
+ * refusal's body third in the data of the network error a failed licence
+ * request (6007) wraps.
+ */
+export function lessonLimitRefusal(error: VideoEngineError): string | null {
+  if (error.code !== "SHAKA_6007") return null;
+  const inner = error.details[0] as { data?: readonly unknown[] } | undefined;
+  const body = inner && typeof inner === "object" ? inner.data?.[2] : null;
+  if (typeof body !== "string") return null;
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown };
+    if (
+      typeof parsed?.error !== "string" ||
+      !parsed.error.startsWith("LESSON_LIMIT_")
+    ) {
+      return null;
+    }
+    return typeof parsed.message === "string" && parsed.message.trim()
+      ? parsed.message.trim()
+      : "You have opened many different lessons in a short time. Please take a short break and try again later.";
+  } catch {
+    return null;
+  }
+}
+
+/**
  * How a failed fetch is to be treated:
  * - "missing": the server says the file is not there (404, 410) or the
  *   request itself is wrong (another 4xx that no new token mends). Asking
