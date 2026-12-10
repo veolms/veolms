@@ -310,9 +310,10 @@ test("owner pastes Notion notes and a learner reads them", async ({
   await notesButton(page, "Publish note").click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 
-  // A learner opens them from the lesson card's Notes button.
+  // A learner opens them from the lesson card's Notes button, which the
+  // open lesson's card has.
   await learnerWithCourse(academy, course);
-  await openLesson(page, course, 1);
+  await openLesson(page, course, 2);
   await openNotesFromMenu(page, 2, "Steeping time");
 
   await expect(page).toHaveURL(/view=notes/u);
