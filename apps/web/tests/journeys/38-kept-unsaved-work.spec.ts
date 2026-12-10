@@ -24,8 +24,11 @@ test("typing survives a crashed tab", async ({ page, academy }) => {
   await page.waitForTimeout(1_500);
 
   // ------------------------------------------------- the tab crashes
+  // Page.crash never answers, so the test waits for the crash itself.
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Page.crash").catch(() => {});
+  const crashed = page.waitForEvent("crash");
+  void cdp.send("Page.crash").catch(() => {});
+  await crashed;
 
   // ----------------------------- opened again: the typing is offered back
   const again = await page.context().newPage();

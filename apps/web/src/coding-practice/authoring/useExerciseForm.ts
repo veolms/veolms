@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CodingExercise,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
+import { sameValue, useKeptValue } from "../../editing/drafts";
 import { getApiError } from "../../lib/api-error";
 import { useUpdateCodingExercise } from "../../services/coding-practice";
 
@@ -57,7 +58,9 @@ export type SaveState = "saved" | "saving" | "unsaved" | "error";
  * The exercise as its author edits it, saved a moment after each change
  * (as the course editor autosaves). `saveNow` waits for everything typed
  * so far to be on the server: validation and publishing check the saved
- * version's fingerprint.
+ * version's fingerprint. Until the server has it, what is typed is also
+ * kept on this computer and offered back if the page closes first; a kept
+ * value put back waits for Keep before it is sent.
  */
 export function useExerciseForm(exercise: CodingExercise) {
   const update = useUpdateCodingExercise();
@@ -69,6 +72,26 @@ export function useExerciseForm(exercise: CodingExercise) {
   const dirty = useRef(false);
   const inFlight = useRef<Promise<CodingExercise | null> | null>(null);
   const latest = useRef<CodingExercise>(exercise);
+  /** The newest saved exercise, for the kept copy to compare against. */
+  const [serverExercise, setServerExercise] = useState(exercise);
+  const serverForm = useMemo(() => formFrom(serverExercise), [serverExercise]);
+
+  const kept = useKeptValue<ExerciseForm>({
+    path: `lab:${exercise.id}.form`,
+    label: `Lab '${serverForm.title}'`,
+    value: form,
+    server: serverForm,
+    stamp: serverExercise.updatedAt,
+    // Put back (or the saved one again on Discard): sent once the restore
+    // notice is answered.
+    apply: (next) => {
+      setForm(next);
+      dirty.current = !sameValue(next, formFrom(latest.current));
+      setSaveState(dirty.current ? "unsaved" : "saved");
+    },
+  });
+  const confirmKept = useRef(kept.confirmSaved);
+  confirmKept.current = kept.confirmSaved;
 
   const send = useCallback(async (): Promise<CodingExercise | null> => {
     if (inFlight.current) await inFlight.current;
@@ -80,6 +103,8 @@ export function useExerciseForm(exercise: CodingExercise) {
       .mutateAsync({ exerciseId: exercise.id, payload })
       .then((saved) => {
         latest.current = saved;
+        setServerExercise(saved);
+        confirmKept.current(payload, saved.updatedAt);
         setSaveError(null);
         setSaveState(dirty.current ? "unsaved" : "saved");
         return saved;
@@ -104,10 +129,10 @@ export function useExerciseForm(exercise: CodingExercise) {
   }, []);
 
   useEffect(() => {
-    if (saveState !== "unsaved") return undefined;
+    if (saveState !== "unsaved" || kept.held) return undefined;
     const timer = window.setTimeout(() => void send(), AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [form, saveState, send]);
+  }, [form, kept.held, saveState, send]);
 
   // Leaving with unsaved changes asks first.
   useEffect(() => {

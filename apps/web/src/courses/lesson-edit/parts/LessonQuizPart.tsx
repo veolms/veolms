@@ -143,10 +143,12 @@ export function LessonQuizPart({
   );
   const keptItem = items.find((item) => keptQuizIds.includes(item.quizId));
   const keptQuiz = keptItem ? keyOf(keptItem) : undefined;
+  // Chosen for good: the record leaves the list once it is put back.
+  if (chosen === null && keptQuiz) setChosen(keptQuiz);
   const active =
     chosen === LESSON_QUIZ || (chosen !== null && keys.includes(chosen))
       ? chosen
-      : (keptQuiz ?? keys[0] ?? null);
+      : (keys[0] ?? null);
   const [opened, setOpened] = useState<readonly string[]>([]);
   if (active && !opened.includes(active)) setOpened([...opened, active]);
   const select = (key: string) => {
