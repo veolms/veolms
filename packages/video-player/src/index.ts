@@ -28,6 +28,7 @@ export type { DecodeRecoveryReport } from "./core/errors";
 export {
   VideoEngineError,
   decodeRecoveryOf,
+  lessonLimitRefusal,
   networkFailureHttpStatus,
   networkFailureKind,
   normalizeUnknownError,
