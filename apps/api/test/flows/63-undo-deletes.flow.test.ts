@@ -19,6 +19,8 @@ import {
   type FlowClient,
 } from "./setup/flow-app.ts";
 import { createCourse, type FlowCourse } from "./setup/flow-courses.ts";
+import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
+import { insertDraft } from "../../src/modules/courses/notes/lesson-notes.repository.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -174,6 +176,49 @@ await test("a learner cannot restore notes", async () => {
     404,
     "NOTES_NOT_FOUND",
   );
+});
+
+await test("a save with a stale stamp after a delete is refused, a first save is not", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const first = ok(await saveNotes(course, "Loaded in an editor"));
+  ok(await admin.request("DELETE", `${notesPath(course)}/draft`));
+
+  const stale = await admin.request("PUT", `${notesPath(course)}/draft`, {
+    doc: doc(para("From the stale editor")),
+    expectedUpdatedAt: first.updatedAt,
+  });
+  failsWith(stale, 409, "NOTES_CHANGED");
+  failsWith(
+    await admin.get(`${notesPath(course)}/draft`),
+    404,
+    "NOTES_NOT_FOUND",
+  );
+
+  const fresh = ok(await saveNotes(course, "A first save"));
+  assert.equal(fresh.status, "draft");
+});
+
+await test("a first save never overwrites live notes it raced with", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  ok(await saveNotes(course, "Winner"));
+  ok(await admin.post(`${notesPath(course)}/publish`, {}));
+  const before = ok(
+    await admin.get<LessonNoteDraftResponse>(`${notesPath(course)}/draft`),
+  );
+
+  const inserted = await insertDraft(flow.database, {
+    lessonId: course.lessons[0]!.id,
+    doc: doc(para("Loser")) as never,
+    plainText: "Loser",
+    updatedBy: FLOW_ADMIN.id,
+    updatedAt: new Date(),
+  });
+  assert.equal(inserted, false);
+  const after = ok(
+    await admin.get<LessonNoteDraftResponse>(`${notesPath(course)}/draft`),
+  );
+  assert.deepEqual(after, before);
+  assert.equal(after.status, "published");
 });
 
 await flow.close();

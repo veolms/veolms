@@ -52,7 +52,6 @@ export async function insertDraft(
     .onConflict((conflict) =>
       conflict
         .column("lesson_id")
-        .where("course_lesson_notes.deleted_at", "is not", null)
         .doUpdateSet({
           doc: JSON.stringify(values.doc),
           plain_text: values.plainText,
@@ -63,7 +62,9 @@ export async function insertDraft(
           created_at: values.updatedAt,
           updated_at: values.updatedAt,
           deleted_at: null,
-        }),
+        })
+        // Only over removed notes: live notes are never overwritten.
+        .where("course_lesson_notes.deleted_at", "is not", null),
     )
     .returning("lesson_id")
     .executeTakeFirst();
