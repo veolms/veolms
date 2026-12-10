@@ -5,10 +5,7 @@ import { buildDicebearSvgUrl, DEFAULT_AVATAR_STYLE } from "@veolms/contracts";
 
 import { createDatabase } from "../client.ts";
 import type { Database } from "../schema.ts";
-import {
-  CLAUDE_ASSISTANT_USER_ID,
-  SYSTEM_NOTICES_USER_ID,
-} from "../schema/index.ts";
+import { mayRunSeed } from "./fresh-check.ts";
 import { ROLES, seedRolesAndPermissions } from "./rbac.ts";
 import { demoThumbnailIds, demoVideoPaths } from "./media.ts";
 import { parseOptions } from "./options.ts";
@@ -36,9 +33,6 @@ function id(name: string): string {
 }
 const academyId = id("academy");
 const adminId = id("admin");
-// User rows the migrations themselves create. They can never sign in, and a
-// freshly migrated database already holds them, so they are not real data.
-const migrationUserIds = [CLAUDE_ASSISTANT_USER_ID, SYSTEM_NOTICES_USER_ID];
 const studentId = (i: number) => id(`student:${i}`);
 const date = new Date("2026-01-01T00:00:00.000Z");
 const titles = [
@@ -457,22 +451,7 @@ async function seedLearningStreaks(
 }
 
 try {
-  const otherAcademy = await db
-    .selectFrom("academy")
-    .select("id")
-    .where("id", "!=", academyId)
-    .executeTakeFirst();
-  const otherUsers = await db
-    .selectFrom("users")
-    .select("id")
-    .where("id", "not in", [adminId, ...migrationUserIds])
-    .executeTakeFirst();
-  const alreadySeeded = await db
-    .selectFrom("academy")
-    .select("id")
-    .where("id", "=", academyId)
-    .executeTakeFirst();
-  if (otherAcademy || (!alreadySeeded && otherUsers))
+  if (!(await mayRunSeed(db, { academyId, adminId })))
     throw new Error(
       "Use a fresh local development database; this seed will not initialize an existing academy.",
     );
