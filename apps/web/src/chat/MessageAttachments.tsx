@@ -162,7 +162,7 @@ function MediaTile({
             ? `Play video ${attachment.name}`
             : `Open photo ${attachment.name}`
         }
-        className="relative block size-full cursor-pointer overflow-hidden rounded-lg border-0 bg-(--chat-input) p-0"
+        className="relative block size-full cursor-pointer overflow-hidden rounded-xl border-0 bg-(--chat-input) p-0"
       >
         {attachment.kind === "image" ? (
           <ChatImage
@@ -224,7 +224,7 @@ function FileTile({
   const [pages, setPages] = useState<number | null>(null);
   const onPages = useCallback((count: number) => setPages(count), []);
   return (
-    <div className="w-72 max-w-full overflow-hidden rounded-lg bg-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_11%,transparent)]">
+    <div className="w-72 max-w-full overflow-hidden rounded-xl bg-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_11%,transparent)]">
       {isPdf ? (
         // WhatsApp: the top of the first page, tap to read it.
         <button

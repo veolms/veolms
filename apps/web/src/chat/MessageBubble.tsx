@@ -176,7 +176,8 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
 }
 
 /**
- * One message, WhatsApp-style: a bubble with a tail on the first of a run,
+ * One message: a rounded bubble as in the live-class chat (the first of a
+ * run has a smaller top corner on the sender's side, no tail), then
  * the sender's name (groups), reply quote, files, text, then time, "Edited"
  * and ticks in the corner. Hover shows the chevron menu and right-click
  * opens it; a long press selects the message, as on WhatsApp's phone app
@@ -484,9 +485,11 @@ export const MessageBubble = memo(function MessageBubble({
       ) : null}
       <div
         className={cn(
-          "relative max-w-[min(65%,560px)] min-w-24 rounded-lg px-2 pt-1.5 pb-1 text-(length:--chat-text,0.92rem) leading-[1.38] text-(--text) shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] max-[640px]:max-w-[85%]",
+          "relative max-w-[min(65%,560px)] min-w-24 rounded-2xl px-2.5 pt-1.5 pb-1 text-(length:--chat-text,0.92rem) leading-[1.38] text-(--text) shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] max-[640px]:max-w-[85%]",
           outgoing ? "bg-(--chat-out)" : "bg-(--chat-in)",
-          firstOfRun && (outgoing ? "rounded-tr-none" : "rounded-tl-none"),
+          // As the live-class chat: a run of one person's messages starts
+          // with a smaller corner at the top on their side.
+          firstOfRun && (outgoing ? "rounded-tr-md" : "rounded-tl-md"),
           onlyMedia && "p-1",
           // A photo or video with a caption: the caption wraps at the
           // photo's width instead of widening the bubble (WhatsApp).
@@ -500,8 +503,6 @@ export const MessageBubble = memo(function MessageBubble({
         data-bubble
         ref={swipe.bubbleRef}
       >
-        {firstOfRun ? <Tail outgoing={outgoing} /> : null}
-
         {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
           <div className="mb-0.5 flex items-baseline gap-1.5 px-0.5 text-[0.8rem] font-semibold">
             {ctx.onOpenPerson ? (
@@ -550,7 +551,7 @@ export const MessageBubble = memo(function MessageBubble({
                   )
                 : onJumpTo(message.replyTo!.seq, message.seq)
             }
-            className="mb-1 block w-full cursor-pointer overflow-hidden rounded-md border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left"
+            className="mb-1 block w-full cursor-pointer overflow-hidden rounded-lg border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left"
           >
             <ReplyQuoteBody
               title={quoteTitle(
@@ -838,25 +839,6 @@ export const MessageBubble = memo(function MessageBubble({
     </ContextMenu>
   );
 }, sameBubble);
-
-function Tail({ outgoing }: { outgoing: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 8 13"
-      className={cn(
-        // chat-tail: the blink on a message opened from a link reaches the
-        // tail too (chat.css), not only the bubble.
-        "chat-tail absolute top-0 h-3.25 w-2",
-        outgoing
-          ? "-right-2 fill-(--chat-out) [--tail-fill:var(--chat-out)]"
-          : "-left-2 -scale-x-100 fill-(--chat-in) [--tail-fill:var(--chat-in)]",
-      )}
-    >
-      <path d="M0 0h8L1.5 9.5C1 10.3 0 10 0 9z" />
-    </svg>
-  );
-}
 
 function Meta({
   overlay,
