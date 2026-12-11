@@ -161,7 +161,7 @@ const canRestoreDiscussionScroll = ({ top }: ApplicationScrollPosition) => {
   if (top <= (getDiscussionStickPoint() ?? 0)) return true;
 
   const feed = document.querySelector<HTMLElement>(
-    "[data-discussion-workspace-virtual-feed]",
+    "[data-discussion-workspace-page-feed]",
   );
   // Still loading: the position is followed while the list grows.
   if (!feed) return true;
@@ -2922,11 +2922,12 @@ export function DiscussionsWorkspace({
                 matchMenuToContainer={isQnaTab}
                 options={
                   isQnaTab
-                    ? ([
+                    ? // Answered: the team replied (or it is solved);
+                      // Unanswered: no reply from the team yet.
+                      ([
                         ["all", "All"],
-                        ["open", "Open"],
-                        ["answered", "Answered"],
-                        ["solved", "Solved"],
+                        ["team_answered", "Answered"],
+                        ["unanswered", "Unanswered"],
                       ] as const)
                     : ([
                         ["all", "Status"],
