@@ -176,8 +176,8 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
 }
 
 /**
- * One message: a rounded bubble as in the live-class chat (the first of a
- * run has a smaller top corner on the sender's side, no tail), then
+ * One message: a bubble rounded the same on every corner, as in the
+ * live-class chat (no tail), then
  * the sender's name (groups), reply quote, files, text, then time, "Edited"
  * and ticks in the corner. Hover shows the chevron menu and right-click
  * opens it; a long press selects the message, as on WhatsApp's phone app
@@ -485,11 +485,8 @@ export const MessageBubble = memo(function MessageBubble({
       ) : null}
       <div
         className={cn(
-          "relative max-w-[min(65%,560px)] min-w-24 rounded-2xl px-2.5 pt-1.5 pb-1 text-(length:--chat-text,0.92rem) leading-[1.38] text-(--text) shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] max-[640px]:max-w-[85%]",
+          "relative max-w-[min(65%,560px)] min-w-24 rounded-2xl px-3 pt-1.5 pb-1 text-(length:--chat-text,0.92rem) leading-[1.38] text-(--text) shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] max-[640px]:max-w-[85%]",
           outgoing ? "bg-(--chat-out)" : "bg-(--chat-in)",
-          // As the live-class chat: a run of one person's messages starts
-          // with a smaller corner at the top on their side.
-          firstOfRun && (outgoing ? "rounded-tr-md" : "rounded-tl-md"),
           onlyMedia && "p-1",
           // A photo or video with a caption: the caption wraps at the
           // photo's width instead of widening the bubble (WhatsApp).
