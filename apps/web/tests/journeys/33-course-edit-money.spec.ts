@@ -129,3 +129,29 @@ test("fixed access of 30 days stays 30 days", async ({ page, academy }) => {
     /Days/u,
   );
 });
+
+test("a partial access price being typed survives closing and opening its row", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Partial price kept",
+    status: "draft",
+    pricing: "paid",
+    price: 2999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  const row = page.getByRole("button", { name: /^Partial access/u });
+  await row.click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Add partial access" }).click();
+  // The partial access price, not the course's own (both are "Selling
+  // price").
+  const price = page.getByPlaceholder("1499");
+  await price.fill("1499");
+  // Closed and opened again before Save: the price is still there.
+  await row.click();
+  await expect(price).toBeHidden();
+  await row.click();
+  await expect(price).toHaveValue("1499");
+});

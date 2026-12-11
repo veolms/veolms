@@ -276,3 +276,46 @@ test("a removed course highlight can be undone for a moment, then goes when the 
   ).toBeVisible({ timeout: 60_000 });
   await expect(remove).toBeHidden();
 });
+
+test("with all ten highlights, one removed and a new one added at once are both kept", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  const course = await academy.createCourse({
+    title: "Full highlights",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  // The most a course may have.
+  for (let n = 1; n <= 10; n += 1) {
+    const made = await context.request.post(
+      `http://127.0.0.1:${PORTS.api}/v1/courses/${course.id}/includes`,
+      { data: { text: `Highlight ${n}`, kind: "custom" } },
+    );
+    expect(made.ok()).toBe(true);
+  }
+  await page.goto(`/courses/${course.id}/edit/extras`);
+  const lastLine = page.getByRole("button", { name: "Remove Highlight 10" });
+  await lastLine.click({ timeout: 90_000 });
+  await expect(undoMessage(page, "Highlight 10")).toBeVisible();
+
+  // Added while the removal still waits behind its Undo message.
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/courses\/[^/]+\/includes$/u.test(new URL(response.url()).pathname),
+  );
+  await page.getByRole("button", { name: "Write your own line" }).click();
+  expect((await created).ok()).toBe(true);
+  await expect(
+    page.getByRole("button", { name: "Edit Something learners get" }),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Edit Something learners get" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(lastLine).toBeHidden();
+});
