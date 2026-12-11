@@ -954,6 +954,10 @@ export function CourseCreatePage({
     handleSetInclusionStyle,
     handleManualInclusionBlur,
     handleDeleteManualInclusion,
+    failedRestoreInclude,
+    isRetryingRestoreInclude,
+    handleRetryRestoreInclude,
+    handleDismissFailedRestoreInclude,
     handleInclusionDragStart,
     handleInclusionDragOver,
     handleInclusionDragEnd,
@@ -2096,6 +2100,10 @@ export function CourseCreatePage({
         handleUpdateManualInclusionDetail={handleUpdateManualInclusionDetail}
         handleSetInclusionStyle={handleSetInclusionStyle}
         handleDeleteManualInclusion={handleDeleteManualInclusion}
+        failedRestoreInclude={failedRestoreInclude}
+        isRetryingRestoreInclude={isRetryingRestoreInclude}
+        handleRetryRestoreInclude={handleRetryRestoreInclude}
+        handleDismissFailedRestoreInclude={handleDismissFailedRestoreInclude}
         handleAddManualInclusion={handleAddManualInclusion}
       >
         <CourseNotificationsCard

@@ -67,6 +67,13 @@ export interface CourseIncludesEditorProps {
   ) => void;
   /** Removes a line; `focusAfterUndo` puts focus back on it after Undo. */
   onDelete: (id: string, focusAfterUndo?: () => void) => void;
+  /** A removed line that could not be put back automatically, ready to retry. */
+  failedRestore?: {
+    label: string;
+    retrying: boolean;
+    onRetry: () => void;
+    onDismiss: () => void;
+  } | null;
   onDragStart: (event: DragEvent, index: number, text: string) => void;
   onDragOver: (event: DragEvent, index: number) => void;
   onDragEnd: () => void;
@@ -142,6 +149,7 @@ export function CourseIncludesEditor({
   onCommit,
   onStyle,
   onDelete,
+  failedRestore,
   onDragStart,
   onDragOver,
   onDragEnd,
@@ -341,10 +349,14 @@ export function CourseIncludesEditor({
                     Try again
                   </button>
                 </p>
-              ) : ownOptions.length === 0 ? (
+              ) : ownOptionsQuery.isSuccess && ownOptions.length === 0 ? (
                 <p className="m-0 text-[0.78rem] text-(--muted)">
                   None yet. Write your own below; it stays here for every course
                   you make.
+                </p>
+              ) : ownOptions.length === 0 ? (
+                <p className="m-0 text-[0.78rem] text-(--muted)">
+                  Loading your own options…
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-2">
@@ -513,6 +525,30 @@ export function CourseIncludesEditor({
             {items.length} of {MAX_COURSE_INCLUDES}
           </span>
         </div>
+        {failedRestore ? (
+          <p
+            role="alert"
+            className="m-0 flex flex-wrap items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/8 px-3 py-2 text-[0.82rem] font-semibold text-red-500"
+          >
+            <span>“{failedRestore.label}” could not be put back.</span>
+            <button
+              type="button"
+              disabled={failedRestore.retrying || busy}
+              onClick={failedRestore.onRetry}
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[0.82rem] font-bold text-(--accent) max-sm:h-11 disabled:opacity-50"
+            >
+              {failedRestore.retrying ? "Putting back…" : "Try again"}
+            </button>
+            <button
+              type="button"
+              disabled={failedRestore.retrying}
+              onClick={failedRestore.onDismiss}
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[0.82rem] font-semibold text-(--muted) max-sm:h-11 hover:text-(--text) disabled:opacity-50"
+            >
+              Dismiss
+            </button>
+          </p>
+        ) : null}
         <ul ref={listRef} className="m-0 flex list-none flex-col gap-2 p-0">
           {items.length === 0 ? (
             <li className="rounded-xl border border-dashed border-[color-mix(in_srgb,var(--text)_14%,transparent)] p-5 text-center text-[0.82rem] text-(--muted)">
