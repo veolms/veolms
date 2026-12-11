@@ -162,7 +162,7 @@ function MediaTile({
             ? `Play video ${attachment.name}`
             : `Open photo ${attachment.name}`
         }
-        className="relative block size-full cursor-pointer overflow-hidden rounded-xl border-0 bg-(--chat-input) p-0"
+        className="relative block size-full cursor-pointer overflow-hidden rounded-2xl border-0 bg-(--chat-input) p-0"
       >
         {attachment.kind === "image" ? (
           <ChatImage

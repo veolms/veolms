@@ -107,6 +107,8 @@ interface MessageBubbleProps {
   message: ChatMessage;
   ctx: BubbleContext;
   firstOfRun: boolean;
+  /** The last of one person's run (the bubbles of a run join up). */
+  lastOfRun: boolean;
   /**
    * The right-click menu is for a mouse. Without one it only made every
    * message cost several times what it needs.
@@ -138,6 +140,7 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
   if (
     before.message !== after.message ||
     before.firstOfRun !== after.firstOfRun ||
+    before.lastOfRun !== after.lastOfRun ||
     before.rightClickMenu !== after.rightClickMenu ||
     before.onAction !== after.onAction ||
     before.onOpenMedia !== after.onOpenMedia ||
@@ -176,8 +179,8 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
 }
 
 /**
- * One message: a bubble rounded the same on every corner, as in the
- * live-class chat (no tail), then
+ * One message: a rounded bubble (yours a soft accent gradient, theirs a
+ * raised card) whose run joins up on the sender's side, then
  * the sender's name (groups), reply quote, files, text, then time, "Edited"
  * and ticks in the corner. Hover shows the chevron menu and right-click
  * opens it; a long press selects the message, as on WhatsApp's phone app
@@ -187,6 +190,7 @@ export const MessageBubble = memo(function MessageBubble({
   message,
   ctx,
   firstOfRun,
+  lastOfRun,
   rightClickMenu,
   onAction,
   onOpenMedia,
@@ -335,7 +339,8 @@ export const MessageBubble = memo(function MessageBubble({
       // Even gaps: 4px within one person's run, 10px between people.
       // Padding, not margin: a selected or highlighted row is tinted
       // edge to edge with no gaps between rows (WhatsApp).
-      firstOfRun ? "pt-2.5" : "pt-1",
+      // A run of one person's messages stacks close; 12px between people.
+      firstOfRun ? "pt-3" : "pt-0.5",
       reactions.length > 0 && "pb-3.5",
       selecting &&
         isSelected &&
@@ -462,10 +467,10 @@ export const MessageBubble = memo(function MessageBubble({
         </span>
       ) : null}
       {ctx.isGroup && !outgoing ? (
-        // Groups: the sender's picture beside the first of their run
-        // (WhatsApp, Telegram); tapping it shows their card.
-        <span className="mr-1.5 w-8 shrink-0">
-          {firstOfRun && message.sender ? (
+        // Groups: the sender's picture at the foot of their run, beside
+        // its last bubble; tapping it shows their card.
+        <span className="mr-2 w-8 shrink-0 self-end">
+          {lastOfRun && message.sender ? (
             <button
               type="button"
               aria-label={`${message.sender.name}’s profile`}
@@ -485,8 +490,17 @@ export const MessageBubble = memo(function MessageBubble({
       ) : null}
       <div
         className={cn(
-          "relative max-w-[min(65%,560px)] min-w-24 rounded-2xl px-3 pt-1.5 pb-1 text-(length:--chat-text,0.92rem) leading-[1.38] text-(--text) shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] max-[640px]:max-w-[85%]",
-          outgoing ? "bg-(--chat-out)" : "bg-(--chat-in)",
+          "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-3.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
+          outgoing
+            ? // Yours: a soft accent gradient with a glow under it; links,
+              // mentions, quotes, ticks and the time turn light on it.
+              "bg-[linear-gradient(140deg,color-mix(in_srgb,var(--accent)_74%,#1e3a8a),color-mix(in_srgb,var(--accent)_62%,#5b21b6))] text-white shadow-[0_10px_22px_-14px_color-mix(in_srgb,var(--accent)_95%,transparent)] [--text:#fff] [--accent-ink:#fff] [--chat-read:#7dd3fc] [--muted:rgb(255_255_255/0.72)] [--text-secondary:rgb(255_255_255/0.85)]"
+            : // Theirs: a raised card, a hairline edge and a soft shadow.
+              "bg-(--chat-in) text-(--text) shadow-[0_8px_20px_-16px_rgb(0_0_0/0.6)] ring-1 ring-[color-mix(in_srgb,var(--text)_7%,transparent)]",
+          // A run joins up: on the sender's side the corners where bubbles
+          // meet tighten, so the run reads as one stack.
+          !firstOfRun && (outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
+          !lastOfRun && (outgoing ? "rounded-br-[6px]" : "rounded-bl-[6px]"),
           onlyMedia && "p-1",
           // A photo or video with a caption: the caption wraps at the
           // photo's width instead of widening the bubble (WhatsApp).
