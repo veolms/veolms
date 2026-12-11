@@ -283,10 +283,16 @@ test("a lesson that is not open has no Notes or Quiz, on its card or in its More
 }) => {
   const course = await courseWithMenu(academy);
   await writeLessonNotes(course, 2);
+
+  // Lesson 2 has notes and a quiz: open, its card shows both.
+  await openLesson(page, course, 2);
+  await expect(notesButton(page, 2)).toBeVisible();
+  await expect(quizButton(page, 2)).toBeVisible();
+
   await openLesson(page, course, 1);
 
-  // Lesson 2 has notes and a quiz but is not open: no buttons for them on
-  // its card, even hovered.
+  // Lesson 2 is not open now: no buttons for its notes and quiz on its
+  // card, even hovered.
   await lessonInList(page, 2).hover();
   await expect(notesButton(page, 2)).toHaveCount(0);
   await expect(quizButton(page, 2)).toHaveCount(0);
