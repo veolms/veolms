@@ -29,8 +29,12 @@ export interface DelayedRemoval {
   pending: { key: string; label: string } | null;
   /** Undoes `key`'s removal; a key no longer waiting is ignored. */
   undo(key: string): void;
-  /** Sends the waiting removal now (part change, leaving, a new upload). */
-  flush(): Promise<void>;
+  /**
+   * Sends the waiting removal now (part change, leaving, a new upload), or
+   * waits for one already being sent. False when that removal failed (the
+   * item is back on the page); true otherwise.
+   */
+  flush(): Promise<boolean>;
   /** True while `key` waits in its Undo message, not yet sent. */
   isPending(key: string): boolean;
 }
@@ -48,6 +52,8 @@ export function useDelayedRemoval(): DelayedRemoval {
     label: string;
   } | null>(null);
   const itemRef = useRef<DelayedRemovalItem | null>(null);
+  // The removal being sent right now, if any: true once it is done.
+  const sendingRef = useRef<Promise<boolean> | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Takes the waiting removal off the message, without sending it.
@@ -60,13 +66,23 @@ export function useDelayedRemoval(): DelayedRemoval {
     return item;
   }, []);
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async (): Promise<boolean> => {
     const item = take();
-    if (!item) return;
+    if (!item) return (await sendingRef.current) ?? true;
+    const sending = (async () => {
+      try {
+        await item.send();
+        return true;
+      } catch {
+        item.restore();
+        return false;
+      }
+    })();
+    sendingRef.current = sending;
     try {
-      await item.send();
-    } catch {
-      item.restore();
+      return await sending;
+    } finally {
+      if (sendingRef.current === sending) sendingRef.current = null;
     }
   }, [take]);
 

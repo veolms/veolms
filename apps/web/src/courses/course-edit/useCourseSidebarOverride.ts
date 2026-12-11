@@ -17,8 +17,9 @@ export function getCourseEditorSidebarMode(
   savedMode: SidebarMode,
   openForVisit: boolean,
 ): SidebarMode {
-  if (savedMode === "hidden") return "hidden";
-  return openForVisit ? "expanded" : "collapsed";
+  // Opened for this visit: the full menu, even when it is saved as hidden.
+  if (openForVisit) return "expanded";
+  return savedMode === "hidden" ? "hidden" : "collapsed";
 }
 
 export interface CourseSidebarOverride {
@@ -41,10 +42,9 @@ export function useCourseSidebarOverride(
   const onCourseEditor = isCourseEditorPath(pathname);
   const [openForVisit, setOpenForVisit] = useState(false);
   if (!onCourseEditor && openForVisit) setOpenForVisit(false);
-  const savedHidden = savedMode === "hidden";
   const toggle = useCallback(() => {
-    if (!savedHidden) setOpenForVisit((current) => !current);
-  }, [savedHidden]);
+    setOpenForVisit((current) => !current);
+  }, []);
 
   if (!onCourseEditor) {
     return {

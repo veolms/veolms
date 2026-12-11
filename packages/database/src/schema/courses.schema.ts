@@ -173,6 +173,21 @@ export interface CourseSettingsTable {
   updated_at: Generated<Date>;
 }
 
+/**
+ * A creator's own "This course includes" option, offered on every course they
+ * edit (see 20261211120000). Picking it copies it into `course_includes`.
+ */
+export interface CourseIncludeOptionTable {
+  id: string;
+  owner_id: string;
+  text: string;
+  detail: string | null;
+  icon: string | null;
+  color: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface CourseIncludeTable {
   id: string;
   course_id: string;

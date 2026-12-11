@@ -65,3 +65,44 @@ test("staff turn the pass-mark dial with the keyboard to 85, and it stays after 
     "85 percent of lessons",
   );
 });
+
+test("a 6-lesson course shows 6 lesson squares, and picking the last asks for all 6 lessons (100%)", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  // Six published lessons and one draft lesson, which does not count.
+  const course = await academy.createCourse({
+    title: "Pass-mark mosaic squares journey",
+    status: "published",
+    lessons: [
+      { preview: true },
+      {},
+      {},
+      {},
+      {},
+      {},
+      { title: "Not published yet", published: false },
+    ],
+  });
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/courses/${course.id}/edit/extras`);
+
+  const certificate = page.getByRole("switch", { name: "Toggle certificate" });
+  await expect(certificate).toBeVisible({ timeout: 90_000 });
+  if ((await certificate.getAttribute("aria-checked")) === "false") {
+    await certificate.click();
+    await expect(saveState(page, "All saved")).toBeVisible();
+  }
+
+  const dial = page.getByRole("slider", { name: "Completion required" });
+  await expect(dial).toBeVisible();
+  // One square per lesson that counts, each named by its lesson.
+  await expect(dial.getByTitle(/^Lesson \d+ of 6\b/)).toHaveCount(6);
+
+  await dial.getByTitle(/^Lesson 6 of 6\b/).click();
+  await expect(dial).toHaveAttribute("aria-valuenow", "100");
+  await expect(page.getByText("100%", { exact: true })).toBeVisible();
+  await expect(page.getByText("6 of 6 lessons", { exact: true })).toBeVisible();
+});

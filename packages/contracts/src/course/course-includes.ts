@@ -2,9 +2,10 @@ import { z } from "zod";
 
 /**
  * The lines of a course's "This course includes" card: what a learner gets
- * with it, each with an icon and a colour. Every course starts with
- * `DEFAULT_COURSE_INCLUDES`, and its editor can change, reorder, remove and
- * add lines.
+ * with it, each with an icon and a colour. A new course starts with none:
+ * its editor picks lines from the ready-made options
+ * (`DEFAULT_COURSE_INCLUDES`, `SUGGESTED_COURSE_INCLUDES`) and their own
+ * options, then can change, reorder and remove them.
  */
 
 /** The icons a line can carry; the web app maps each key to its glyph. */
@@ -90,7 +91,10 @@ export interface CourseIncludePreset {
   color: string;
 }
 
-/** The lines every course starts with (the user's list, 2026-10-16). */
+/**
+ * The standard ready-made lines, offered first (the user's list, 2026-10-16).
+ * A course that has no stored lines (an old page) is shown these.
+ */
 export const DEFAULT_COURSE_INCLUDES: readonly CourseIncludePreset[] = [
   {
     kind: "access",
@@ -129,11 +133,29 @@ export const DEFAULT_COURSE_INCLUDES: readonly CourseIncludePreset[] = [
   },
 ];
 
-/** Lines the editor can add with one click, beyond the defaults. */
+/** Lines the editor can pick with one click, beyond the defaults. */
 export const SUGGESTED_COURSE_INCLUDES: readonly Omit<
   CourseIncludePreset,
   "color"
 >[] = [
+  {
+    kind: "custom",
+    text: "In-depth lectures",
+    detail: "Every topic explained step by step",
+    icon: "book-open",
+  },
+  {
+    kind: "custom",
+    text: "Notes for every lesson",
+    detail: "Read and revise at your own pace",
+    icon: "file-text",
+  },
+  {
+    kind: "custom",
+    text: "Hands-on coding practice",
+    detail: "Write and run code as you learn",
+    icon: "terminal-window",
+  },
   {
     kind: "custom",
     text: "Downloadable lectures",
@@ -189,6 +211,9 @@ export const SUGGESTED_COURSE_INCLUDES: readonly Omit<
     icon: "headset",
   },
 ];
+
+/** How many options of their own a creator can keep. */
+export const MAX_COURSE_INCLUDE_OPTIONS = 30;
 
 /** How many lines a course's card can have. */
 export const MAX_COURSE_INCLUDES = 10;

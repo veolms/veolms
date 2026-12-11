@@ -225,12 +225,10 @@ test("a removed course highlight can be undone for a moment, then goes when the 
       /\/courses\/[^/]+\/includes$/u.test(new URL(response.url()).pathname),
   );
   await page
-    .getByRole("button", { name: "Write your own line" })
+    .getByRole("button", { name: "Priority support", exact: true })
     .click({ timeout: 90_000 });
   expect((await created).ok()).toBe(true);
-  await page
-    .getByRole("button", { name: "Edit Something learners get" })
-    .click();
+  await page.getByRole("button", { name: "Edit Priority support" }).click();
   const updated = page.waitForResponse(
     (response) =>
       response.request().method() === "PATCH" &&
@@ -276,3 +274,208 @@ test("a removed course highlight can be undone for a moment, then goes when the 
   ).toBeVisible({ timeout: 60_000 });
   await expect(remove).toBeHidden();
 });
+
+test("with all ten highlights, one removed and a new one added at once are both kept", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  const course = await academy.createCourse({
+    title: "Full highlights",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  // The most a course may have.
+  for (let n = 1; n <= 10; n += 1) {
+    const made = await context.request.post(
+      `http://127.0.0.1:${PORTS.api}/v1/courses/${course.id}/includes`,
+      { data: { text: `Highlight ${n}`, kind: "custom" } },
+    );
+    expect(made.ok()).toBe(true);
+  }
+  await page.goto(`/courses/${course.id}/edit/extras`);
+  const lastLine = page.getByRole("button", { name: "Remove Highlight 10" });
+  await lastLine.click({ timeout: 90_000 });
+  await expect(undoMessage(page, "Highlight 10")).toBeVisible();
+
+  // Added while the removal still waits behind its Undo message.
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/courses\/[^/]+\/includes$/u.test(new URL(response.url()).pathname),
+  );
+  await page
+    .getByRole("button", { name: "Priority support", exact: true })
+    .click();
+  expect((await created).ok()).toBe(true);
+  await expect(
+    page.getByRole("button", { name: "Edit Priority support" }),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Edit Priority support" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(lastLine).toBeHidden();
+});
+
+test("a ready-made highlight is picked with one click and taken off with a second", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  const course = await academy.createCourse({
+    title: "Picked highlights",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/extras`);
+
+  const option = page.getByRole("button", {
+    name: "In-depth lectures",
+    exact: true,
+  });
+  await expect(option).toHaveAttribute("aria-pressed", "false", {
+    timeout: 90_000,
+  });
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/courses\/[^/]+\/includes$/u.test(new URL(response.url()).pathname),
+  );
+  await option.click();
+  expect((await created).ok()).toBe(true);
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+  const line = page.getByRole("button", { name: "Remove In-depth lectures" });
+  await expect(line).toBeVisible();
+
+  // The second click takes the line off, with Undo; the option stays.
+  const deleted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      /\/courses\/[^/]+\/includes\/[^/]+$/u.test(
+        new URL(response.url()).pathname,
+      ),
+  );
+  await option.click();
+  await expect(option).toHaveAttribute("aria-pressed", "false");
+  await expect(line).toBeHidden();
+  await expect(undoMessage(page, "In-depth lectures")).toBeVisible();
+  await expect(undoMessage(page, "In-depth lectures")).toBeHidden({
+    timeout: 12_000,
+  });
+  expect((await deleted).ok()).toBe(true);
+
+  await page.reload();
+  await expect(option).toHaveAttribute("aria-pressed", "false", {
+    timeout: 60_000,
+  });
+  await expect(line).toBeHidden();
+});
+
+test("a new course has no highlights", async ({ page, context, academy }) => {
+  test.setTimeout(180_000);
+  await academy.signInAsAdmin();
+  // Made as the "New course" button makes it.
+  const made = await context.request.post(
+    `http://127.0.0.1:${PORTS.api}/v1/courses`,
+    { data: { title: "No highlights yet" } },
+  );
+  expect(made.ok()).toBe(true);
+  const courseId = ((await made.json()) as { data: { id: string } }).data.id;
+
+  const lines = await context.request.get(
+    `http://127.0.0.1:${PORTS.api}/v1/courses/${courseId}/includes`,
+  );
+  expect(lines.ok()).toBe(true);
+  expect(
+    ((await lines.json()) as { data: { items: unknown[] } }).data.items,
+  ).toEqual([]);
+
+  await page.goto(`/courses/${courseId}/edit/extras`);
+  await expect(page.getByText("Nothing picked yet")).toBeVisible({
+    timeout: 90_000,
+  });
+  await expect(
+    page.getByRole("button", {
+      name: "Certificate of completion",
+      exact: true,
+    }),
+  ).toHaveAttribute("aria-pressed", "false");
+});
+
+test("an own option shows on the creator's other course, and clicking adds it", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const first = await academy.createCourse({
+    title: "Own option made here",
+    status: "draft",
+  });
+  const second = await academy.createCourse({
+    title: "Own option used here",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  // The admin is shared by every journey: a title of this run's own.
+  const title = `Live Q&A ${Date.now() % 100_000}`;
+
+  await page.goto(`/courses/${first.id}/edit/extras`);
+  await page
+    .getByRole("button", { name: "Write your own line" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);
+  await page
+    .getByRole("textbox", { name: "Line under it", exact: true })
+    .fill("Ask the instructor every Sunday");
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/course-include-options"),
+  );
+  await page.getByRole("button", { name: "Save option" }).click();
+  const savedResponse = await saved;
+  expect(savedResponse.ok()).toBe(true);
+  const optionId = ((await savedResponse.json()) as { data: { id: string } })
+    .data.id;
+  try {
+    await useOwnOptionOnSecondCourse(page, title, second.id);
+  } finally {
+    // The admin is shared by every journey: its options are kept to 30.
+    await page.request.delete(
+      `http://127.0.0.1:${PORTS.api}/v1/course-include-options/${optionId}`,
+    );
+  }
+});
+
+async function useOwnOptionOnSecondCourse(
+  page: Page,
+  title: string,
+  secondId: string,
+) {
+  const option = page.getByRole("button", { name: title, exact: true });
+  // Writing it does not put it on this course.
+  await expect(option).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    page.getByRole("button", { name: `Remove ${title}` }),
+  ).toHaveCount(0);
+
+  await page.goto(`/courses/${secondId}/edit/extras`);
+  await expect(option).toHaveAttribute("aria-pressed", "false", {
+    timeout: 90_000,
+  });
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/courses\/[^/]+\/includes$/u.test(new URL(response.url()).pathname),
+  );
+  await option.click();
+  expect((await created).ok()).toBe(true);
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: `Remove ${title}` }),
+  ).toBeVisible({ timeout: 60_000 });
+}
