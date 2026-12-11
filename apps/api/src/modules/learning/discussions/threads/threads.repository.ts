@@ -32,6 +32,7 @@ import { publicLessonDiscussionPredicate } from "../shared/lesson-discussion-acc
 import {
   authorMatchesSql,
   containsPattern,
+  teamRepliedSql,
   threadRepliesMatchSql,
 } from "../shared/discussion.utils.ts";
 import { exactCursorTimestamp } from "../../../../lib/keyset.ts";
@@ -940,6 +941,17 @@ function applyThreadFilters<O>(
     q = q
       .where("t.replies_count", "=", 0)
       .where("t.accepted_answer_id", "is", null);
+  } else if (options.status === "team_answered") {
+    q = q.where((eb: ExpressionBuilder<ThreadsAliasedDB, "t">) =>
+      eb.or([
+        eb("t.accepted_answer_id", "is not", null),
+        teamRepliedSql("t.id"),
+      ]),
+    );
+  } else if (options.status === "unanswered") {
+    q = q
+      .where("t.accepted_answer_id", "is", null)
+      .where(sql<boolean>`not ${teamRepliedSql("t.id")}`);
   } else if (options.status === "mentioned") {
     if (!options.currentUserId) {
       q = q.where(sql<boolean>`1 = 0`);

@@ -86,22 +86,35 @@ export function MessageAttachments({
 
   return (
     <div className="flex flex-col gap-1">
-      {media.length === 1 ? (
-        <MediaTile
-          attachment={media[0]!}
-          single
-          onOpen={() => onOpenMedia(viewable, 0)}
-        />
-      ) : media.length > 1 ? (
-        <div className="grid w-72 max-w-full grid-cols-2 gap-1">
-          {media.slice(0, 4).map((attachment, index) => (
+      {media.length > 0 ? (
+        // The photo (or grid) is cut to the bubble's leaf: soft corners
+        // but one, tight at the top on the sender's side, so a square
+        // picture still shows the bubble's shape.
+        <div
+          className={
+            outgoing
+              ? "w-fit max-w-full overflow-hidden rounded-[16px] rounded-tr-[4px]"
+              : "w-fit max-w-full overflow-hidden rounded-[16px] rounded-tl-[4px]"
+          }
+        >
+          {media.length === 1 ? (
             <MediaTile
-              key={attachment.id}
-              attachment={attachment}
-              more={index === 3 && media.length > 4 ? media.length - 4 : 0}
-              onOpen={() => onOpenMedia(viewable, index)}
+              attachment={media[0]!}
+              single
+              onOpen={() => onOpenMedia(viewable, 0)}
             />
-          ))}
+          ) : (
+            <div className="grid w-72 max-w-full grid-cols-2 gap-1">
+              {media.slice(0, 4).map((attachment, index) => (
+                <MediaTile
+                  key={attachment.id}
+                  attachment={attachment}
+                  more={index === 3 && media.length > 4 ? media.length - 4 : 0}
+                  onOpen={() => onOpenMedia(viewable, index)}
+                />
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
       {others.map((attachment) =>
@@ -162,7 +175,7 @@ function MediaTile({
             ? `Play video ${attachment.name}`
             : `Open photo ${attachment.name}`
         }
-        className="relative block size-full cursor-pointer overflow-hidden rounded-lg border-0 bg-(--chat-input) p-0"
+        className={`relative block size-full cursor-pointer overflow-hidden border-0 bg-(--chat-input) p-0 ${single ? "" : "rounded-[4px]"}`}
       >
         {attachment.kind === "image" ? (
           <ChatImage
@@ -224,7 +237,7 @@ function FileTile({
   const [pages, setPages] = useState<number | null>(null);
   const onPages = useCallback((count: number) => setPages(count), []);
   return (
-    <div className="w-72 max-w-full overflow-hidden rounded-lg bg-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_11%,transparent)]">
+    <div className="w-72 max-w-full overflow-hidden rounded-xl bg-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_11%,transparent)]">
       {isPdf ? (
         // WhatsApp: the top of the first page, tap to read it.
         <button

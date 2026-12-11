@@ -335,6 +335,14 @@ export function DiscussionPageBar({
   useRaisePageScrollButton(barRef, showing);
   const narrow = useNarrowPageBar(barRef, showing);
   const [tuckedAway, showAgain] = useTuckAwayWhileReading(showing);
+  // After a click the numbers move along (the current page stays in the
+  // middle), so another number slides under the pointer. It is not lit
+  // as hovered until the pointer moves: it looked like a second choice.
+  const [hoverPaused, setHoverPaused] = useState(false);
+  const goTo = (number: number) => {
+    setHoverPaused(true);
+    onPageChange(number);
+  };
 
   if (!showing) return null;
   const totalPages = Math.max(1, Math.ceil(total / perPage));
@@ -371,7 +379,11 @@ export function DiscussionPageBar({
 
       <nav
         aria-label="Pages"
-        className="flex items-center gap-1 group-data-narrow/pagebar:gap-2"
+        className="group/pages flex items-center gap-1 group-data-narrow/pagebar:gap-2"
+        data-hover-paused={hoverPaused ? "" : undefined}
+        onPointerMove={() => {
+          if (hoverPaused) setHoverPaused(false);
+        }}
       >
         <button
           type="button"
@@ -379,7 +391,7 @@ export function DiscussionPageBar({
           title="Previous page"
           className={stepButtonClasses}
           disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
+          onClick={() => goTo(page - 1)}
         >
           <CaretLeft size={16} weight="bold" aria-hidden="true" />
         </button>
@@ -402,11 +414,12 @@ export function DiscussionPageBar({
                   : `Go to page ${number}`
               }
               aria-current={number === page ? "page" : undefined}
-              onClick={() => onPageChange(number)}
+              onClick={() => goTo(number)}
               className={`h-9 min-w-9 rounded-[10px] border px-2 text-[0.84375rem] font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) group-data-narrow/pagebar:hidden ${
                 number === page
-                  ? "border-[color-mix(in_srgb,var(--accent)_55%,transparent)] bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-(--text)"
-                  : "border-transparent bg-transparent text-(--text-secondary,var(--text)) hover:bg-(--hover)"
+                  ? // The page shown: solid, nothing else looks like it.
+                    "border-(--accent) bg-(--accent) text-(--on-accent,#fff)"
+                  : "border-transparent bg-transparent text-(--text-secondary,var(--text)) hover:bg-(--hover) hover:text-(--text) group-data-hover-paused/pages:hover:bg-transparent group-data-hover-paused/pages:hover:text-(--text-secondary,var(--text))"
               }`}
             >
               {formatDiscussionCount(number)}
@@ -426,7 +439,7 @@ export function DiscussionPageBar({
           title="Next page"
           className={stepButtonClasses}
           disabled={page >= totalPages}
-          onClick={() => onPageChange(page + 1)}
+          onClick={() => goTo(page + 1)}
         >
           <CaretRight size={16} weight="bold" aria-hidden="true" />
         </button>

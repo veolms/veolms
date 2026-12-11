@@ -48,8 +48,21 @@ export const questionFilterStatusSchema = z.enum([
   "mentioned",
   "solved",
   "open",
+  /** Someone on the team (any role but student) replied, or it is solved. */
+  "team_answered",
+  /** No reply from the team, and not solved. */
+  "unanswered",
 ]);
 export type QuestionFilterStatus = z.infer<typeof questionFilterStatusSchema>;
+
+/** Where one question stands (a card's badge); the filter has more choices. */
+export const questionStateSchema = z.enum([
+  "answered",
+  "mentioned",
+  "solved",
+  "open",
+]);
+export type QuestionState = z.infer<typeof questionStateSchema>;
 
 export const learningAuthorSchema = z.object({
   id: z.uuid(),
@@ -322,7 +335,7 @@ export const workspaceDiscussionItemSchema = z.object({
   lessonNumber: z.number().int().positive().nullable().optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   author: workspaceDiscussionAuthorSchema,
-  status: questionFilterStatusSchema.optional(),
+  status: questionStateSchema.optional(),
   visibility: discussionVisibilitySchema.optional(),
   isLocked: z.boolean().optional(),
   repliesCount: z.number().int().nonnegative().default(0),
