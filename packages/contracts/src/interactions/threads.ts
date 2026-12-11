@@ -214,6 +214,23 @@ export const listLearningThreadsQuerySchema = z.object({
   kind: z.enum(["all", "comment", "question", "note", "qna"]).default("all"),
   tab: discussionTabSchema.optional(),
   courseId: z.uuid().optional(),
+  /**
+   * Several courses at once (the Discussions page's course filter), as
+   * comma-separated ids: only their discussions. Used in place of
+   * `courseId`; the workspace feed reads it.
+   */
+  courseIds: z
+    .preprocess(
+      (value) =>
+        typeof value === "string"
+          ? value
+              .split(",")
+              .map((id) => id.trim())
+              .filter(Boolean)
+          : value,
+      z.array(z.uuid()).min(1).max(50),
+    )
+    .optional(),
   lessonId: z.uuid().optional(),
   search: z.string().trim().max(200).optional(),
   status: questionFilterStatusSchema.default("all"),

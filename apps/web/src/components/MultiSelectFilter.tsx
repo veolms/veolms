@@ -1,8 +1,8 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 import type { OrderFilterMode } from "@veolms/contracts";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
-import { CheckboxIndicator } from "../../components/Checkbox";
-import { FilterDropdown } from "../../components/FilterDropdown";
+import { CheckboxIndicator } from "./Checkbox";
+import { FilterDropdown } from "./FilterDropdown";
 
 export interface MultiSelectOption {
   id: string;
@@ -43,11 +43,13 @@ export interface MultiSelectFilterProps {
   emptyText?: string;
   triggerClassName?: string;
   contentClassName?: string;
+  /** The Exclude switch (show everything but the ticked ones). On by default. */
+  allowExclude?: boolean;
 }
 
 /**
- * A filter of several choices: tick any number of options to show only
- * orders matching one of them, or switch on Exclude to show every order
+ * A filter of several choices (Orders, Discussions): tick any number of
+ * options to show only items matching one of them, or switch on Exclude to show every order
  * except those. Nothing ticked is no filter. The choice is applied when the
  * dropdown closes (Done, a click outside, Esc).
  */
@@ -65,6 +67,7 @@ export function MultiSelectFilter({
   emptyText = "Nothing to choose from yet.",
   triggerClassName = "",
   contentClassName = "w-[22rem]",
+  allowExclude = true,
 }: MultiSelectFilterProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<MultiSelectValue>(value);
@@ -150,36 +153,38 @@ export function MultiSelectFilter({
       triggerClassName={triggerClassName}
       contentClassName={contentClassName}
     >
-      <div className="flex items-center justify-between gap-3 border-b border-(--border) px-4 py-3">
-        <label htmlFor={switchId} className="text-xs text-(--muted)">
-          {excluding
-            ? `Showing all except selected ${noun}`
-            : `Showing only selected ${noun}`}
-        </label>
-        <span className="flex items-center gap-2">
-          <span
-            className="text-xs font-semibold text-(--text)"
-            aria-hidden="true"
-          >
-            Exclude
-          </span>
-          <button
-            id={switchId}
-            type="button"
-            role="switch"
-            aria-checked={excluding}
-            aria-label="Exclude selected"
-            onClick={() =>
-              setDraft({ ...draft, mode: excluding ? "include" : "exclude" })
-            }
-            className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${excluding ? "bg-(--accent)" : "bg-[color-mix(in_srgb,var(--text)_22%,transparent)]"}`}
-          >
+      {allowExclude && (
+        <div className="flex items-center justify-between gap-3 border-b border-(--border) px-4 py-3">
+          <label htmlFor={switchId} className="text-xs text-(--muted)">
+            {excluding
+              ? `Showing all except selected ${noun}`
+              : `Showing only selected ${noun}`}
+          </label>
+          <span className="flex items-center gap-2">
             <span
-              className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform ${excluding ? "translate-x-4" : ""}`}
-            />
-          </button>
-        </span>
-      </div>
+              className="text-xs font-semibold text-(--text)"
+              aria-hidden="true"
+            >
+              Exclude
+            </span>
+            <button
+              id={switchId}
+              type="button"
+              role="switch"
+              aria-checked={excluding}
+              aria-label="Exclude selected"
+              onClick={() =>
+                setDraft({ ...draft, mode: excluding ? "include" : "exclude" })
+              }
+              className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${excluding ? "bg-(--accent)" : "bg-[color-mix(in_srgb,var(--text)_22%,transparent)]"}`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform ${excluding ? "translate-x-4" : ""}`}
+              />
+            </button>
+          </span>
+        </div>
+      )}
 
       {searchPlaceholder && (
         <div className="border-b border-(--border) px-3 py-2.5">
