@@ -152,9 +152,11 @@ const CARD_ACTIONS_NARROW_CLASS =
 // the corner where every card keeps its More. The foot leaves that row's
 // room: the card's narrow foot (pb-1.5), the 32px buttons and, above them,
 // the gap the narrow card has between its title and its length (mt-1).
-// Signed out, the card has no buttons, so its foot is the usual one.
+// Signed out, or on a lesson the learner cannot open, the card shows no
+// notes or quiz (a locked one only its lock, beside its length), so its foot
+// is the usual one.
 const FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS =
-  "@max-[330px]/lessons:pb-[calc(0.375rem+2rem+0.25rem)] @max-[330px]/lessons:[[data-unavailable]_&]:pb-1.5";
+  "@max-[330px]/lessons:pb-[calc(0.375rem+2rem+0.25rem)] @max-[330px]/lessons:[[data-unavailable]_&]:pb-1.5 @max-[330px]/lessons:[[data-locked]_&]:pb-1.5";
 
 /**
  * One lesson in the course content list. Watch progress is the percentage
