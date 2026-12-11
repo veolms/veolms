@@ -179,8 +179,9 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
 }
 
 /**
- * One message: a rounded bubble (yours a soft accent gradient, theirs a
- * raised card) whose run joins up on the sender's side, then
+ * One message: a leaf-shaped bubble (soft corners but one, tight on the
+ * sender's side: at the top for the first of a run, else at the bottom),
+ * then
  * the sender's name (groups), reply quote, files, text, then time, "Edited"
  * and ticks in the corner. Hover shows the chevron menu and right-click
  * opens it; a long press selects the message, as on WhatsApp's phone app
@@ -492,15 +493,19 @@ export const MessageBubble = memo(function MessageBubble({
         className={cn(
           "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-3.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
           outgoing
-            ? // Yours: a soft accent gradient with a glow under it; links,
-              // mentions, quotes, ticks and the time turn light on it.
-              "bg-[linear-gradient(140deg,color-mix(in_srgb,var(--accent)_74%,#1e3a8a),color-mix(in_srgb,var(--accent)_62%,#5b21b6))] text-white shadow-[0_10px_22px_-14px_color-mix(in_srgb,var(--accent)_95%,transparent)] [--text:#fff] [--accent-ink:#fff] [--chat-read:#7dd3fc] [--muted:rgb(255_255_255/0.72)] [--text-secondary:rgb(255_255_255/0.85)]"
-            : // Theirs: a raised card, a hairline edge and a soft shadow.
-              "bg-(--chat-in) text-(--text) shadow-[0_8px_20px_-16px_rgb(0_0_0/0.6)] ring-1 ring-[color-mix(in_srgb,var(--text)_7%,transparent)]",
-          // A run joins up: on the sender's side the corners where bubbles
-          // meet tighten, so the run reads as one stack.
-          !firstOfRun && (outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
-          !lastOfRun && (outgoing ? "rounded-br-[6px]" : "rounded-bl-[6px]"),
+            ? // Yours: deep indigo from the accent; links, mentions, quotes,
+              // ticks and the time turn light on it.
+              "bg-[color-mix(in_srgb,var(--accent)_70%,#312e81)] text-white [--text:#fff] [--accent-ink:#fff] [--chat-read:#7dd3fc] [--muted:rgb(255_255_255/0.72)] [--text-secondary:rgb(255_255_255/0.85)]"
+            : "bg-(--chat-in) text-(--text)",
+          // Leaf: soft corners all round but one, on the sender's side: the
+          // first of a run is tight at the top, the rest at the bottom.
+          firstOfRun
+            ? outgoing
+              ? "rounded-tr-[6px]"
+              : "rounded-tl-[6px]"
+            : outgoing
+              ? "rounded-br-[6px]"
+              : "rounded-bl-[6px]",
           onlyMedia && "p-1",
           // A photo or video with a caption: the caption wraps at the
           // photo's width instead of widening the bubble (WhatsApp).
