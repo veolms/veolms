@@ -101,13 +101,19 @@ export async function putMany(
   }
 }
 
-/** Deletes the records with these keys in one transaction. */
-export async function deleteMany(keys: readonly string[]): Promise<void> {
+/**
+ * Deletes the records with these keys in one transaction; `strict` as for
+ * `putMany`.
+ */
+export async function deleteMany(
+  keys: readonly string[],
+  strict: boolean,
+): Promise<void> {
   if (keys.length === 0) return;
   const db = await openDb();
   if (!db) return;
   try {
-    const transaction = writeTransaction(db, true);
+    const transaction = writeTransaction(db, strict);
     const store = transaction.objectStore(STORE);
     for (const key of keys) store.delete(key);
     await done(transaction);

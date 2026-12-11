@@ -33,7 +33,7 @@ async function writeOnce(strict: boolean): Promise<void> {
     if (record) puts.push(record);
     else deletes.push(key);
   }
-  await Promise.all([putMany(puts, strict), deleteMany(deletes)]);
+  await Promise.all([putMany(puts, strict), deleteMany(deletes, strict)]);
 }
 
 /**
@@ -80,8 +80,12 @@ function schedule() {
 function listen() {
   if (listening || typeof window === "undefined") return;
   listening = true;
-  // Leaving a box, hiding the tab, or the page going away: write to disk.
-  window.addEventListener("focusout", () => void flush(true), true);
+  // Leaving a box: write now, in the quick mode. A write that waits for the
+  // disk can take half a second, and the next box's typing waits behind it:
+  // a reload then loses that typing. Waiting for the disk is left to a
+  // pause (SETTLE_MS) and to the tab going away.
+  window.addEventListener("focusout", () => void flush(false), true);
+  // Hiding the tab, or the page going away: write to disk.
   window.addEventListener("pagehide", () => void flush(true));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") void flush(true);
