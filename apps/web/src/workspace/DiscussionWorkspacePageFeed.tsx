@@ -21,9 +21,9 @@ interface DiscussionWorkspacePageFeedProps {
  * an ordinary list. A virtual list placed its rows from estimated heights,
  * so after a page or page-size change, or a fast scroll, rows overlapped or
  * left blank gaps until they were measured; a page this short needs none
- * of that. Cards off the screen still cost little: the browser skips their
- * layout and painting (`content-visibility: auto`) and keeps the height
- * they last had, so the scroll bar does not jump.
+ * of that. No `content-visibility` on the rows either: it clips what a
+ * card draws outside its own box, and the selected and hovered card reaches
+ * through the page gutter to the panel edges (with its accent line there).
  */
 export function DiscussionWorkspacePageFeed({
   cards,
@@ -47,7 +47,6 @@ export function DiscussionWorkspacePageFeed({
             key={itemKey}
             data-discussion-workspace-row
             data-item-key={itemKey}
-            className="[contain-intrinsic-size:auto_122px] [content-visibility:auto]"
           >
             {renderCard(card)}
           </div>
