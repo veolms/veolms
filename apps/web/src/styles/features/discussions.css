@@ -994,23 +994,16 @@
 }
 
 @media (max-width: 520px) {
+  /* Phones: the page gutter alone, as on Settings (no extra side padding);
+     the tab bar and its line run from screen edge to screen edge (their
+     own rules above take them through the gutter). */
   .discussion-hub {
-    --discussion-hub-inline-padding: 12px;
-    padding-right: var(--discussion-hub-inline-padding);
-    padding-left: var(--discussion-hub-inline-padding);
-  }
-  .discussion-hub__tabs {
-    margin-right: -12px;
-    margin-left: -12px;
-    padding-right: 12px;
-    padding-left: 12px;
+    --discussion-hub-inline-padding: 0px;
   }
   .discussion-hub__filters {
     grid-template-columns: 1fr 1fr;
     gap: 8px;
-    padding: 9px;
-    margin-inline: -12px;
-    padding-inline: 12px;
+    padding-block: 9px;
   }
   .discussion-hub__search {
     grid-column: 1 / -1;
