@@ -253,7 +253,7 @@ export function DiscussionWorkspaceRow({
       </ProfileLink>
       {/* On a phone the name line sits beside the picture and the rest
           runs under both, from the picture's left edge (the list's phone
-          width, as in DiscussionWorkspaceVirtualFeed). */}
+          width). */}
       <div className="flex min-w-0 flex-1 flex-col gap-2 max-[48.75rem]:contents max-[48.75rem]:[&>*:not(:first-child)]:col-span-2">
         <div
           className={`flex min-w-0 flex-col max-[48.75rem]:self-center ${menu ? "pr-10" : ""}`}

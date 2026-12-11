@@ -32,7 +32,7 @@ import { getStatusTone } from "./orderHelpers";
 import {
   MultiSelectFilter,
   type MultiSelectGroup,
-} from "./filters/MultiSelectFilter";
+} from "../components/MultiSelectFilter";
 
 export interface OrderFiltersBarProps {
   state: OrdersFilterState;
