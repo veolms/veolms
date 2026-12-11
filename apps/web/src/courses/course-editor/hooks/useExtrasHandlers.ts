@@ -183,15 +183,20 @@ export function useExtrasHandlers({
   const [focusedInclusionId, setFocusedInclusionId] = useState<string | null>(
     null,
   );
-  // The line last removed behind the Undo message.
+  // The line last removed behind the Undo message, and where it was.
   const lastRemovedIncludeIdRef = useRef<string | null>(null);
+  const lastRemovedIncludeRef = useRef<{
+    line: IncludeDraftItem;
+    index: number;
+  } | null>(null);
 
   // A line from a preset (a suggestion) or a blank one to fill in. Its
   // colour is one no other line uses.
   const handleAddManualInclusion = async (
     preset?: Partial<CourseIncludePreset>,
   ) => {
-    if (manualIncludesDraftRef.current.length >= MAX_COURSE_INCLUDES) return;
+    const linesBefore = manualIncludesDraftRef.current.length;
+    if (linesBefore >= MAX_COURSE_INCLUDES) return;
     const defaultText =
       preset?.text?.trim().slice(0, COURSE_INCLUDE_TEXT_MAX) ||
       "Something learners get";
@@ -231,11 +236,24 @@ export function useExtrasHandlers({
     }
 
     // 3. Immediately trigger create mutation. A line removed behind the
-    // Undo message is still on the server until it is sent: sent first,
-    // so a full list (a line removed, another added) has room.
+    // Undo message (or being removed) is still on the server until its
+    // DELETE is done. When the new line needs its place (the list was
+    // full), that DELETE goes first; otherwise both go on their own and
+    // Undo stays.
     const waiting = lastRemovedIncludeIdRef.current;
-    if (waiting && isRemovalWaiting(includeRemovalKey(waiting))) {
-      await sendRemovalNow();
+    const removalOpen =
+      waiting !== null &&
+      (isRemovalWaiting(includeRemovalKey(waiting)) ||
+        deletingIncludeIdsRef.current.has(waiting));
+    const needsItsPlace = removalOpen && linesBefore + 1 >= MAX_COURSE_INCLUDES;
+    const freedLine = needsItsPlace ? lastRemovedIncludeRef.current : null;
+    if (needsItsPlace && !(await sendRemovalNow())) {
+      // The DELETE failed: that line is back and its error shows; the new
+      // one would not fit.
+      setManualIncludesDraft((prev) =>
+        prev.filter((item) => item.id !== tempId),
+      );
+      return;
     }
     try {
       const created = await createIncludeMutation.mutateAsync({
@@ -268,6 +286,47 @@ export function useExtrasHandlers({
       const errorMsg =
         (err as { message?: string })?.message || "Failed to add inclusion.";
       setToastMessage({ message: errorMsg, type: "error" });
+      // The line removed to make room is gone from the server and its Undo
+      // has ended: put it back, so a failed add loses nothing.
+      if (freedLine) await putBackRemovedLine(targetCourseId, freedLine);
+    }
+  };
+
+  const putBackRemovedLine = async (
+    courseId: string,
+    { line, index }: { line: IncludeDraftItem; index: number },
+  ) => {
+    const label = line.text.trim() || "Untitled line";
+    try {
+      const restored = await createIncludeMutation.mutateAsync({
+        courseId,
+        payload: {
+          text: line.text,
+          detail: line.detail ?? null,
+          icon: (line.icon as CourseIncludeIcon | null) ?? undefined,
+          color: line.color ?? undefined,
+          kind: line.kind,
+        },
+      });
+      setManualIncludesDraft((prev) => {
+        const next = [...prev];
+        next.splice(Math.min(index, next.length), 0, {
+          ...line,
+          id: restored.id,
+          isPendingCreation: false,
+        });
+        return next;
+      });
+      setServerIncludes((prev) => [...prev, restored]);
+      setToastMessage({
+        message: `The new line was not added, so “${label}” is back.`,
+        type: "error",
+      });
+    } catch {
+      setToastMessage({
+        message: `The new line was not added, and “${label}” could not be put back. Add it again.`,
+        type: "error",
+      });
     }
   };
 
@@ -446,6 +505,7 @@ export function useExtrasHandlers({
     const courseId = currentCourseId;
     const onServer = Boolean(courseId) && UUID_REGEX.test(id);
     lastRemovedIncludeIdRef.current = id;
+    lastRemovedIncludeRef.current = { line: removed, index };
 
     setManualIncludesDraft((prev) => prev.filter((item) => item.id !== id));
     clearExtrasControlStatus(id);

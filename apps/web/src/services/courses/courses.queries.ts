@@ -25,6 +25,7 @@ import type {
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { courseKeys } from "./courses.keys";
+import { useAuthStore } from "../../store/auth.store";
 import { coursesService } from "./courses.service";
 import { hasValidCourseCurriculum } from "../../courses/staticCurriculum";
 import { withOfflineFallback } from "../../lib/offline-data";
@@ -519,10 +520,11 @@ export function fetchCourseAccess(
 
 /** The signed-in creator's own "This course includes" options (staff). */
 export function useCourseIncludeOptions(options?: { enabled?: boolean }) {
+  const userId = useAuthStore((state) => state.user?.id);
   return useQuery<CourseIncludeOptionsListResponse, ApiError>({
-    queryKey: courseKeys.includeOptions(),
+    queryKey: courseKeys.includeOptions(userId ?? ""),
     queryFn: () => coursesService.listIncludeOptions(),
-    enabled: options?.enabled ?? true,
+    enabled: Boolean(userId) && (options?.enabled ?? true),
     staleTime: 60_000,
   });
 }

@@ -38,6 +38,7 @@ import {
   useDeleteCourseIncludeOption,
   useUpdateCourseIncludeOption,
 } from "../../services/courses";
+import { useCapabilities } from "../../services/authorization/authorization.queries";
 import type { IncludeDraftItem } from "./editorLocalTypes";
 
 export interface CourseIncludesEditorProps {
@@ -151,7 +152,11 @@ export function CourseIncludesEditor({
   const [draft, setDraft] = useState<OptionDraft>(EMPTY_OPTION);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const ownOptionsQuery = useCourseIncludeOptions();
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Own options are for staff who can make courses (the routes ask for
+  // course.create); others still pick the ready-made ones.
+  const canOwnOptions = useCapabilities().can("course.create");
+  const ownOptionsQuery = useCourseIncludeOptions({ enabled: canOwnOptions });
   const ownOptions = ownOptionsQuery.data?.items ?? [];
   const createOption = useCreateCourseIncludeOption();
   const updateOption = useUpdateCourseIncludeOption();
@@ -199,8 +204,10 @@ export function CourseIncludesEditor({
       : false;
 
   const openForm = (option?: CourseIncludeOption) => {
+    if (savingOption) return;
     setFormError(null);
     setConfirmDeleteId(null);
+    setDeleteError(null);
     setFormFor(option?.id ?? "new");
     setDraft(
       option
@@ -227,6 +234,10 @@ export function CourseIncludesEditor({
     };
     if (!payload.text) {
       setFormError("Give the option a title.");
+      return;
+    }
+    if (READY_MADE_TITLES.has(payload.text.toLowerCase())) {
+      setFormError("That is already one of the ready-made options above.");
       return;
     }
     const done = {
@@ -304,7 +315,10 @@ export function CourseIncludesEditor({
             ))}
           </div>
 
-          {ownOptions.length > 0 || formFor === "new" ? (
+          {canOwnOptions &&
+          (ownOptions.length > 0 ||
+            formFor === "new" ||
+            ownOptionsQuery.isError) ? (
             <>
               <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                 <span className={SUBHEAD}>Your own options</span>
@@ -312,7 +326,22 @@ export function CourseIncludesEditor({
                   Kept for all your courses
                 </span>
               </div>
-              {ownOptions.length === 0 ? (
+              {ownOptionsQuery.isError ? (
+                <p
+                  role="alert"
+                  className="m-0 flex flex-wrap items-center gap-2 text-[0.78rem] font-semibold text-red-500"
+                >
+                  Your own options could not be loaded.
+                  <button
+                    type="button"
+                    disabled={ownOptionsQuery.isFetching}
+                    onClick={() => void ownOptionsQuery.refetch()}
+                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[0.78rem] font-bold text-(--accent) max-sm:h-11 disabled:opacity-50"
+                  >
+                    Try again
+                  </button>
+                </p>
+              ) : ownOptions.length === 0 ? (
                 <p className="m-0 text-[0.78rem] text-(--muted)">
                   None yet. Write your own below; it stays here for every course
                   you make.
@@ -358,18 +387,24 @@ export function CourseIncludesEditor({
                             <button
                               type="button"
                               disabled={deleteOption.isPending}
-                              onClick={() =>
+                              onClick={() => {
+                                setDeleteError(null);
                                 deleteOption.mutate(option.id, {
-                                  onSettled: () => setConfirmDeleteId(null),
-                                })
-                              }
+                                  onSuccess: () => setConfirmDeleteId(null),
+                                  onError: (error: { message: string }) =>
+                                    setDeleteError(error.message),
+                                });
+                              }}
                               className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-red-500/12 px-2.5 text-[0.78rem] font-bold text-red-500 max-sm:h-11 disabled:opacity-50"
                             >
                               Delete option
                             </button>
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteId(null)}
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                setDeleteError(null);
+                              }}
                               className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[0.78rem] font-semibold text-(--muted) max-sm:h-11 hover:text-(--text)"
                             >
                               Keep
@@ -379,6 +414,7 @@ export function CourseIncludesEditor({
                           <>
                             <button
                               type="button"
+                              disabled={savingOption}
                               onClick={() => openForm(option)}
                               aria-label={`Edit option ${option.text}`}
                               title="Edit option"
@@ -388,7 +424,11 @@ export function CourseIncludesEditor({
                             </button>
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteId(option.id)}
+                              disabled={savingOption}
+                              onClick={() => {
+                                setDeleteError(null);
+                                setConfirmDeleteId(option.id);
+                              }}
                               aria-label={`Delete option ${option.text}`}
                               title="Delete option (courses using it keep their line)"
                               className={`${ICON_BUTTON} hover:bg-red-500/10 hover:text-red-500`}
@@ -402,6 +442,14 @@ export function CourseIncludesEditor({
                   })}
                 </div>
               )}
+              {deleteError ? (
+                <p
+                  role="alert"
+                  className="m-0 text-[0.78rem] font-semibold text-red-500"
+                >
+                  {deleteError}
+                </p>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -425,6 +473,7 @@ export function CourseIncludesEditor({
               accessTitle={null}
               disabled={savingOption}
               autoFocus
+              freeColorAtOnce
               onTextChange={(text) => setDraft((d) => ({ ...d, text }))}
               onDetailChange={(detail) => setDraft((d) => ({ ...d, detail }))}
               onCommit={() => undefined}
@@ -441,7 +490,7 @@ export function CourseIncludesEditor({
               onDone={saveForm}
             />
           </div>
-        ) : (
+        ) : !canOwnOptions ? null : (
           <button
             ref={addRef}
             type="button"
@@ -605,6 +654,13 @@ const EMPTY_OPTION: OptionDraft = {
   color: FALLBACK_INCLUDE_COLOR,
 };
 
+/** The ready-made options' titles: an own option may not repeat one. */
+const READY_MADE_TITLES = new Set(
+  [...DEFAULT_COURSE_INCLUDES, ...SUGGESTED_COURSE_INCLUDES].flatMap(
+    (preset) => (preset.kind === "custom" ? [preset.text.toLowerCase()] : []),
+  ),
+);
+
 const SUBHEAD = "text-[0.8125rem] font-semibold text-(--le-text-2)";
 
 const ICON_BUTTON =
@@ -685,6 +741,7 @@ function IncludeLineEditor({
   onCancel,
   error,
   autoFocus,
+  freeColorAtOnce = false,
 }: {
   item: IncludeDraftItem;
   isVideo: boolean;
@@ -702,6 +759,11 @@ function IncludeLineEditor({
   onCancel?: () => void;
   error?: string | null;
   autoFocus?: boolean;
+  /**
+   * The free colour goes straight to onStyle: an option's draft sends
+   * nothing until Save, so it must hold the colour last picked.
+   */
+  freeColorAtOnce?: boolean;
 }) {
   const color = item.color || FALLBACK_INCLUDE_COLOR;
   // The free colour picker reports every step of a drag; only where it
@@ -715,6 +777,10 @@ function IncludeLineEditor({
   );
   const pickFreeColor = (value: string) => {
     if (colorTimer.current) clearTimeout(colorTimer.current);
+    if (freeColorAtOnce) {
+      onStyle({ color: value });
+      return;
+    }
     colorTimer.current = setTimeout(() => onStyle({ color: value }), 350);
   };
   const fieldClasses =
@@ -851,6 +917,7 @@ function IncludeLineEditor({
         {onCancel ? (
           <button
             type="button"
+            disabled={disabled}
             onClick={onCancel}
             className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-3 text-[0.8rem] font-semibold text-(--muted) max-sm:h-11 hover:text-(--text)"
           >

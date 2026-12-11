@@ -1570,6 +1570,19 @@ export function CourseCreatePage({
       },
     };
   };
+  // Basics' "Try again" also sends a thumbnail held after a failed upload,
+  // after the fields when they failed too.
+  const withThumbnailRetry = (part: PartSave): PartSave => {
+    const resendThumbnail = retryThumbnailUpload;
+    if (!resendThumbnail) return part;
+    return {
+      status: part.status,
+      retry: async () => {
+        if (part.retry) await part.retry();
+        await resendThumbnail();
+      },
+    };
+  };
   const { reports: reportedSaves, reportSave } = useCourseSaveReports();
   // A price that cannot be saved shows as "Save failed" once typing pauses,
   // so the words do not flash while a price is typed through a wrong value
@@ -1592,16 +1605,18 @@ export function CourseCreatePage({
     // Nothing to say while the editor's loading placeholder shows.
     courseExists: Boolean(currentCourseId) && !isInitialLoadingCourse,
     parts: [
-      partSave(
-        "basics",
-        isBasicsDirty,
-        // "Try again" is the click that lets a value held after a conflict
-        // go out over the other change.
-        () => {
-          releaseBasicsConflictHold();
-          BASICS_FIELD_KEYS.forEach(clearBasicsFieldStatus);
-        },
-        setBasicsSaveFailed,
+      withThumbnailRetry(
+        partSave(
+          "basics",
+          isBasicsDirty,
+          // "Try again" is the click that lets a value held after a conflict
+          // go out over the other change.
+          () => {
+            releaseBasicsConflictHold();
+            BASICS_FIELD_KEYS.forEach(clearBasicsFieldStatus);
+          },
+          setBasicsSaveFailed,
+        ),
       ),
       { status: stepSaveStatus.curriculum },
       partSave(

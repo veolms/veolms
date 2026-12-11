@@ -947,7 +947,9 @@ export function useCreateCourseIncludeOption() {
   >({
     mutationFn: (payload) => coursesService.createIncludeOption(payload),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: courseKeys.includeOptions() }),
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.includeOptionsAll(),
+      }),
   });
 }
 
@@ -961,7 +963,9 @@ export function useUpdateCourseIncludeOption() {
     mutationFn: ({ optionId, payload }) =>
       coursesService.updateIncludeOption(optionId, payload),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: courseKeys.includeOptions() }),
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.includeOptionsAll(),
+      }),
   });
 }
 
@@ -970,6 +974,8 @@ export function useDeleteCourseIncludeOption() {
   return useMutation<{ success: boolean }, ApiError, string>({
     mutationFn: (optionId) => coursesService.deleteIncludeOption(optionId),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: courseKeys.includeOptions() }),
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.includeOptionsAll(),
+      }),
   });
 }
