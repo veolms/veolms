@@ -6,6 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { sql } from "kysely";
+
 import { MAX_COURSE_INCLUDES } from "@veolms/contracts";
 import type {
   CourseIncludeItem,
@@ -948,6 +950,233 @@ await test("a deleted lab comes back on its lecture", async () => {
     `/v1/coding-assignments/${listed[0]!.assignmentId}`,
   );
   assert.equal(opened.status, 200, JSON.stringify(opened.body));
+});
+
+/** A published quiz attached to lesson 2 of a free course. */
+async function attachedQuiz(title: string) {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}],
+  });
+  const lessonId = course.lessons[1]!.id;
+  const quiz = await newQuiz(title);
+  const published = ok(
+    await admin.post<Quiz>(`/v1/quizzes/${quiz.id}/publish`),
+  );
+  const attached = ok(
+    await admin.post<QuizAssignment>(
+      `/v1/courses/${course.id}/lessons/${lessonId}/quiz-assignment`,
+      { quizVersionId: published.versions.find((v) => v.publishedAt)!.id },
+    ),
+    201,
+  );
+  const { id: _id, quizId: _quizId, courseId: _courseId, ...shown } = attached;
+  return { course, quiz, shown };
+}
+
+await test("a hidden quiz comes back hidden", async () => {
+  const quiz = await newQuiz("Hidden");
+  const hidden = ok(
+    await admin.post<Quiz>(`/v1/quizzes/${quiz.id}/publish`, {
+      visibility: "draft",
+    }),
+  );
+  assert.equal(hidden.status, "draft");
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  ok(await admin.post(`/v1/quizzes/${quiz.id}/restore`, {}));
+  assert.equal((await readQuiz(quiz.id)).status, "draft");
+});
+
+await test("a restore sends learners no new notice", async () => {
+  const { quiz, shown } = await attachedQuiz("No second notice");
+  const notices = async () =>
+    (
+      await flow.database
+        .selectFrom("outbox_events")
+        .select("payload")
+        .where("event_type", "=", "quiz.assigned")
+        .execute()
+    ).filter((row) => (row.payload as { quizId?: string }).quizId === quiz.id)
+      .length;
+  assert.equal(await notices(), 1);
+
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  ok(
+    await admin.post(`/v1/quizzes/${quiz.id}/restore`, {
+      assignments: [shown],
+    }),
+  );
+  assert.equal((await readQuiz(quiz.id)).assignments.length, 1);
+  assert.equal(await notices(), 1);
+});
+
+await test("a double restore is a no-op", async () => {
+  const { quiz, shown } = await attachedQuiz("Sent twice");
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  const restore = () =>
+    admin.post(`/v1/quizzes/${quiz.id}/restore`, { assignments: [shown] });
+  const [first, second] = await Promise.all([restore(), restore()]);
+  ok(first);
+  ok(second);
+  assert.equal((await readQuiz(quiz.id)).assignments.length, 1);
+});
+
+/**
+ * Deletes the first question of a published quiz by its published id, then
+ * makes the draft look like one cloned before copies recorded their source.
+ */
+async function oldDraftWithDeletedQuestion(title: string) {
+  const quiz = await newQuiz(title);
+  const published = ok(
+    await admin.post<Quiz>(`/v1/quizzes/${quiz.id}/publish`),
+  );
+  const question = published.editableVersion!.questions[0]!;
+  ok(await deleteQuestion(quiz.id, question.id));
+  const draft = (await readQuiz(quiz.id)).editableVersion!;
+  await flow.database
+    .updateTable("quiz_questions")
+    .set({ configuration: sql`configuration - 'sourceQuestionId'` })
+    .where("quiz_version_id", "=", draft.id)
+    .execute();
+  return { quiz, question, draft };
+}
+
+await test("a question deleted from an old draft is found by its place", async () => {
+  const { quiz, question } = await oldDraftWithDeletedQuestion("Old draft");
+  ok(await restoreQuestion(quiz.id, question.id));
+  assert.deepEqual(
+    (await readQuiz(quiz.id)).editableVersion!.questions.map((q) => q.prompt),
+    ["2 + 2 = ?", "3 + 3 = ?"],
+  );
+});
+
+await test("a question restore that finds nothing answers 404", async () => {
+  const { quiz, question, draft } =
+    await oldDraftWithDeletedQuestion("Nothing found");
+  await flow.database
+    .updateTable("quiz_questions")
+    .set({ position: 99, prompt: "Changed" })
+    .where("quiz_version_id", "=", draft.id)
+    .where("deleted_at", "is not", null)
+    .execute();
+  failsWith(
+    await restoreQuestion(quiz.id, question.id),
+    404,
+    "QUESTION_NOT_FOUND",
+  );
+});
+
+await test("a lab restore sent twice, or for a lab not deleted, changes nothing", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Twice");
+  const before = (await readLab(exerciseId)).assignments;
+  const links = linksOf(before);
+
+  // Not deleted: nothing happens, the placement keeps its id.
+  ok(await restoreLab(exerciseId, links));
+  assert.deepEqual((await readLab(exerciseId)).assignments, before);
+
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  ok(await restoreLab(exerciseId, links));
+  const once = (await readLab(exerciseId)).assignments;
+  ok(await restoreLab(exerciseId, links));
+  assert.deepEqual((await readLab(exerciseId)).assignments, once);
+});
+
+await test("a lab restore is refused for a deleted course, a stranger, or bad placements", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const other = await createCourse(flow, { lessons: [{}, {}] });
+  const exerciseId = await newLab(course, "Refused");
+  const links = linksOf((await readLab(exerciseId)).assignments);
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+
+  const { client: learner } = await signedUpLearner(flow);
+  assert.equal((await restoreLab(exerciseId, links, learner)).status, 403);
+  // A lecture of another course, or placed twice.
+  failsWith(
+    await restoreLab(exerciseId, [
+      { ...links[0]!, lessonId: other.lessons[0]!.id },
+    ]),
+    404,
+    "LESSON_NOT_FOUND",
+  );
+  failsWith(
+    await restoreLab(exerciseId, [links[0]!, links[0]!]),
+    400,
+    "CODING_RESTORE_DUPLICATE_LINK",
+  );
+
+  ok(await admin.delete(`/v1/courses/${course.id}`));
+  failsWith(await restoreLab(exerciseId, links), 409, "PARENT_DELETED");
+  assert.equal((await restoreLab(exerciseId, links, learner)).status, 403);
+});
+
+await test("deleting a lab leaves its updated time as it was", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }, {}] });
+  const exerciseId = await newLab(course, "Same time");
+  const links = linksOf((await readLab(exerciseId)).assignments);
+  const read = async () =>
+    ok(
+      await admin.get<{ updatedAt: string }>(
+        `/v1/coding-exercises/${exerciseId}`,
+      ),
+    ).updatedAt;
+  const before = await read();
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  ok(await restoreLab(exerciseId, links));
+  assert.equal(await read(), before);
+});
+
+await test("a lab a learner opened or drafted cannot be deleted", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Has learner work");
+  const { client: learner } = await signedUpLearner(flow);
+  await enrollForFree(learner, course);
+  const assignmentId = (await readLab(exerciseId)).assignments[0]!.id;
+  const opened = ok(
+    await learner.get<{ exercise: { versionId: string } }>(
+      `/v1/coding-assignments/${assignmentId}`,
+    ),
+  );
+
+  ok(
+    await learner.put(`/v1/coding-assignments/${assignmentId}/draft`, {
+      versionId: opened.exercise.versionId,
+      files: [{ path: "index.js", content: "function sum(a, b) {}\n" }],
+    }),
+  );
+  failsWith(
+    await admin.delete(`/v1/coding-exercises/${exerciseId}`),
+    409,
+    "CODING_HAS_LEARNER_WORK",
+  );
+  assert.equal((await readLab(exerciseId)).assignments.length, 1);
+});
+
+await test("a lab restore onto a deleted lesson is refused as PARENT_DELETED", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Lesson gone");
+  const links = linksOf((await readLab(exerciseId)).assignments);
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  ok(
+    await admin.request(
+      "DELETE",
+      `/v1/courses/${course.id}/lessons/${course.lessons[1]!.id}`,
+    ),
+  );
+  failsWith(await restoreLab(exerciseId, links), 409, "PARENT_DELETED");
 });
 
 await flow.close();
