@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { codingSolutionPolicySchema } from "./coding-practice.ts";
 import { assignQuizRequestSchema } from "./quiz.ts";
 
 /** What every restore route answers. */
@@ -33,3 +34,26 @@ export const restoreQuizRequestSchema = z.strictObject({
     .default([]),
 });
 export type RestoreQuizRequest = z.infer<typeof restoreQuizRequestSchema>;
+
+/**
+ * Restores a lab: where it was on the lectures, as the page that deleted it
+ * showed them. Deleting a lab removes its placements, so nothing on the
+ * server remembers them; they are put back as they were.
+ */
+export const restoreCodingExerciseRequestSchema = z.strictObject({
+  links: z
+    .array(
+      z.strictObject({
+        lessonId: z.uuid().nullable(),
+        exerciseVersionId: z.uuid().nullable(),
+        required: z.boolean(),
+        noteOnly: z.boolean(),
+        solutionPolicy: codingSolutionPolicySchema,
+        solutionAfterFailedSubmits: z.number().int().min(1).max(50),
+      }),
+    )
+    .default([]),
+});
+export type RestoreCodingExerciseRequest = z.infer<
+  typeof restoreCodingExerciseRequestSchema
+>;

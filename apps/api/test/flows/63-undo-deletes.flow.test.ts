@@ -816,4 +816,138 @@ await test("a question deleted from a published quiz is restored on its draft", 
   assert.deepEqual(strip(after), strip(published.editableVersion!));
 });
 
+/** A published `sum` lab on the course's second lecture. */
+const SUM_LAB = {
+  statement: "Write `sum(a, b)` that returns the sum of `a` and `b`.",
+  starterFiles: [{ path: "index.js", content: "function sum(a, b) {\n}\n" }],
+  solutionFiles: [
+    { path: "index.js", content: "function sum(a, b) {\n  return a + b;\n}\n" },
+  ],
+  entry: { file: "index.js", name: "sum" },
+  tests: {
+    format: "cases",
+    cases: [
+      {
+        id: "t1",
+        name: "Adds",
+        args: [2, 3],
+        expected: 5,
+        compare: "deepEqual",
+        hidden: false,
+      },
+    ],
+  },
+};
+
+interface LabAssignment {
+  id: string;
+  exerciseId: string;
+  exerciseVersionId: string | null;
+  lessonId: string | null;
+  required: boolean;
+  noteOnly: boolean;
+  solutionPolicy: "after_pass" | "after_failed_submits" | "always" | "never";
+  solutionAfterFailedSubmits: number;
+}
+
+async function newLab(course: FlowCourse, title: string, noteOnly = false) {
+  const created = ok(
+    await admin.post<{ id: string }>(
+      `/v1/courses/${course.id}/coding-exercises`,
+      {
+        lessonId: course.lessons[1]!.id,
+        title,
+        kind: "function",
+        noteOnly,
+      },
+    ),
+    201,
+  );
+  const written = ok(
+    await admin.patch<{ editable: { suiteHash: string } }>(
+      `/v1/coding-exercises/${created.id}`,
+      SUM_LAB,
+    ),
+  );
+  ok(
+    await admin.post(`/v1/coding-exercises/${created.id}/publish`, {
+      suiteHash: written.editable.suiteHash,
+      solutionPassed: true,
+      starterFailed: true,
+    }),
+  );
+  return created.id;
+}
+
+async function readLab(exerciseId: string) {
+  return ok(
+    await admin.get<{ assignments: LabAssignment[] }>(
+      `/v1/coding-exercises/${exerciseId}`,
+    ),
+  );
+}
+
+/** What the page that deletes a lab sends back to restore it. */
+function linksOf(assignments: LabAssignment[]) {
+  return assignments.map(
+    ({
+      lessonId,
+      exerciseVersionId,
+      required,
+      noteOnly,
+      solutionPolicy,
+      solutionAfterFailedSubmits,
+    }) => ({
+      lessonId,
+      exerciseVersionId,
+      required,
+      noteOnly,
+      solutionPolicy,
+      solutionAfterFailedSubmits,
+    }),
+  );
+}
+
+function restoreLab(
+  exerciseId: string,
+  links: ReturnType<typeof linksOf>,
+  client: FlowClient = admin,
+) {
+  return client.post(`/v1/coding-exercises/${exerciseId}/restore`, { links });
+}
+
+function lecturePractice(client: FlowClient, course: FlowCourse) {
+  return client.get<{
+    items: { assignmentId: string; title: string }[];
+  }>(`/v1/courses/${course.id}/lessons/${course.lessons[1]!.id}/practice`);
+}
+
+await test("a deleted lab comes back on its lecture", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Add two numbers");
+  const { client: learner } = await signedUpLearner(flow);
+  await enrollForFree(learner, course);
+  const before = (await readLab(exerciseId)).assignments;
+  assert.equal(before.length, 1);
+
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  assert.deepEqual(ok(await lecturePractice(learner, course)).items, []);
+
+  ok(await restoreLab(exerciseId, linksOf(before)));
+  const listed = ok(await lecturePractice(learner, course)).items;
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]!.title, "Add two numbers");
+  const after = (await readLab(exerciseId)).assignments;
+  assert.equal(after[0]!.exerciseId, exerciseId);
+  assert.equal(after[0]!.id, listed[0]!.assignmentId);
+  assert.deepEqual(linksOf(after), linksOf(before));
+  const opened = await learner.get(
+    `/v1/coding-assignments/${listed[0]!.assignmentId}`,
+  );
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+});
+
 await flow.close();

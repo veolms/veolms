@@ -7,12 +7,14 @@ import type {
   LessonNoteDoc,
   CodingAssignment,
   CreateCodingExerciseRequest,
+  RestoreCodingExerciseRequest,
   PublishCodingExerciseRequest,
   UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { noteLinkRefs } from "@veolms/lesson-notes";
 import { AppError } from "../../../lib/errors.ts";
+import { getCourseForRestore } from "../../courses/shared/courses.utils.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
   presentAssignment,
@@ -540,10 +542,83 @@ export function createAuthoringService(options: CodingServiceOptions) {
     const now = new Date();
     await database.transaction().execute(async (trx) => {
       for (const link of links) await repo.deleteAssignment(trx, link.id);
-      await repo.updateExercise(trx, exerciseId, {
-        deleted_at: now,
-        updated_at: now,
-      });
+      // Only `deleted_at`: nothing else on the row changes, so a restore
+      // brings it back exactly as it was.
+      await repo.updateExercise(trx, exerciseId, { deleted_at: now });
+    });
+    return { success: true as const };
+  }
+
+  /**
+   * Brings a deleted lab back. `remove` deleted its placements on the
+   * lectures and nothing here remembers them, so the page that deleted it
+   * sends them back; each is checked (a lecture of the lab's course that is
+   * not deleted, a version of this lab) and inserted again with the lab, in
+   * one transaction. A lab that is not deleted is left as it is. Learners
+   * are told nothing: no notice is sent when a lab is deleted either.
+   */
+  async function restore(
+    actor: CodingActor,
+    exerciseId: string,
+    payload: RestoreCodingExerciseRequest,
+  ) {
+    const exercise = await repo.findExerciseWithDeleted(database, exerciseId);
+    if (!exercise) throw CodingErrors.exerciseNotFound();
+    // Permission first; a deleted course answers PARENT_DELETED.
+    const course = await getCourseForRestore(
+      database,
+      exercise.course_id,
+      actor.id,
+      actor.roles,
+      "coding.manage",
+    );
+    if (!exercise.deleted_at) return { success: true as const };
+    const places = new Set<string | null>();
+    for (const link of payload.links) {
+      if (places.has(link.lessonId))
+        throw new AppError(
+          400,
+          "CODING_RESTORE_DUPLICATE_LINK",
+          "A lab is placed once on a lecture.",
+        );
+      places.add(link.lessonId);
+      if (
+        link.lessonId &&
+        !(await courseService.findLessonById(course.id, link.lessonId))
+      )
+        throw new AppError(404, "LESSON_NOT_FOUND", "Lecture not found.");
+      if (link.exerciseVersionId) {
+        const version = await repo.findVersion(
+          database,
+          link.exerciseVersionId,
+        );
+        if (version?.exercise_id !== exerciseId)
+          throw new AppError(
+            400,
+            "CODING_VERSION_MISMATCH",
+            "That version does not belong to this exercise.",
+          );
+      }
+    }
+    const now = new Date();
+    await database.transaction().execute(async (trx) => {
+      // False when a restore sent a moment ago already did it.
+      if (!(await repo.restoreExercise(trx, exerciseId))) return;
+      for (const link of payload.links) {
+        await repo.insertAssignment(trx, {
+          id: crypto.randomUUID(),
+          exercise_id: exerciseId,
+          exercise_version_id: link.exerciseVersionId,
+          course_id: course.id,
+          lesson_id: link.lessonId,
+          required: link.required,
+          note_only: link.noteOnly,
+          solution_policy: link.solutionPolicy,
+          solution_after_failed_submits: link.solutionAfterFailedSubmits,
+          created_at: now,
+          updated_at: now,
+        });
+      }
     });
     return { success: true as const };
   }
@@ -613,6 +688,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
     update,
     publish,
     remove,
+    restore,
   };
 }
 

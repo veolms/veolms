@@ -27,6 +27,35 @@ export function findExercise(database: DatabaseExecutor, id: string) {
     .executeTakeFirst();
 }
 
+/** An exercise whether or not it was deleted: what a restore looks up. */
+export function findExerciseWithDeleted(
+  database: DatabaseExecutor,
+  id: string,
+) {
+  return database
+    .selectFrom("coding_exercises")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirst();
+}
+
+/**
+ * Brings a deleted exercise back by clearing `deleted_at`, and only that:
+ * the delete changes nothing else on the row. It updates only a row that is
+ * still deleted, so a restore sent twice (or at the same time) changes
+ * nothing the second time. Returns whether this call restored it.
+ */
+export async function restoreExercise(database: DatabaseExecutor, id: string) {
+  const restored = await database
+    .updateTable("coding_exercises")
+    .set({ deleted_at: null })
+    .where("id", "=", id)
+    .where("deleted_at", "is not", null)
+    .returning("id")
+    .executeTakeFirst();
+  return Boolean(restored);
+}
+
 export async function updateExercise(
   database: DatabaseExecutor,
   id: string,

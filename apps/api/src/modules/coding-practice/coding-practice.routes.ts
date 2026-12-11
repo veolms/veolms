@@ -15,6 +15,8 @@ import {
   createCodingExerciseRequestSchema,
   lecturePracticeResponseSchema,
   publishCodingExerciseRequestSchema,
+  restoreCodingExerciseRequestSchema,
+  restoreResultSchema,
   saveCodingDraftRequestSchema,
   saveCodingDraftResponseSchema,
   submitCodingRequestSchema,
@@ -188,6 +190,24 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
       preHandler: can("coding.manage"),
     },
     controller.remove,
+  );
+  app.post(
+    "/coding-exercises/:id/restore",
+    {
+      schema: {
+        operationId: "restoreCodingExercise",
+        tags,
+        summary: "Bring a deleted lab back, on the lectures it was on",
+        params: exerciseParams,
+        body: restoreCodingExerciseRequestSchema,
+        response: {
+          200: jsonResponse("Exercise restored", restoreResultSchema),
+          ...errors,
+        },
+      },
+      preHandler: can("coding.manage"),
+    },
+    controller.restore,
   );
 
   app.patch(
