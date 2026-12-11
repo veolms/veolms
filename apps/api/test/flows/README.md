@@ -61,6 +61,7 @@ app does; nothing is mocked inside the API.
 | `63-discussions-numbered-pages.flow.test.ts`        | Discussions numbered pages: `page` sends the total and no cursor, pages hold every post once in order, past-the-end page, search count, cursor paging unchanged, Bookmarks oldest first                                                                                          |
 | `64-discussions-several-courses.flow.test.ts`       | Discussions course filter with several courses: only their discussions and their count, the filter still lists every course, one id same as `courseId`, unknown or bad ids refused                                                                                               |
 | `65-discussions-qna-team-answered.flow.test.ts`     | Discussions Q&A filter: Answered = a team member replied (or solved), Unanswered = the rest, including questions only learners replied to; together every question                                                                                                               |
+| `66-custom-themes.flow.test.ts`                     | Custom themes: private create/list/get/update/delete, owner-only 404s, per-owner case-insensitive names, revision conflicts, removing a mode, invalid/oversized documents, the public versioned JSON Schema                                                                      |
 
 ## Running them
 

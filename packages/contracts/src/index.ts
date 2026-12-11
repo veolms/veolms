@@ -51,3 +51,5 @@ export * from "./chat.ts";
 export * from "./assistant.ts";
 export * from "./storage.ts";
 export * from "./fuzzy-text.ts";
+export * from "./theme.ts";
+export * from "./theme-json-schema.ts";
