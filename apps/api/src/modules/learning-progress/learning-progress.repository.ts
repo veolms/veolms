@@ -1275,3 +1275,16 @@ export async function countCourseCompletion(
     completedLessons: Number(row?.completed_lessons ?? 0),
   };
 }
+
+/** Learners with progress on the lesson, each once. */
+export async function countLessonLearners(
+  database: LearningProgressExecutor,
+  lessonId: string,
+): Promise<number> {
+  const row = await database
+    .selectFrom("learning_progress")
+    .select(sql<number>`count(distinct user_id)::int`.as("count"))
+    .where("lesson_id", "=", lessonId)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}

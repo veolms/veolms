@@ -1830,3 +1830,95 @@ export async function listNoteUsableQuizzes(
     .limit(limit)
     .execute();
 }
+
+/* ------------------------------------------------------------------- uses */
+
+/** Lessons the quiz is attached to; deleted lessons and courses left out. */
+export async function countQuizLessons(
+  database: DatabaseExecutor,
+  quizId: string,
+): Promise<number> {
+  const row = await database
+    .selectFrom("quiz_assignments as qa")
+    .innerJoin("course_lessons as l", "l.id", "qa.lesson_id")
+    .innerJoin("courses as c", "c.id", "l.course_id")
+    .select(sql<number>`count(distinct qa.lesson_id)::int`.as("count"))
+    .where("qa.quiz_id", "=", quizId)
+    .where("l.deleted_at", "is", null)
+    .where("c.deleted_at", "is", null)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+/** Learners who sent an attempt at any version of the quiz. */
+export async function countQuizLearnersAnswered(
+  database: DatabaseExecutor,
+  quizId: string,
+): Promise<number> {
+  const row = await database
+    .selectFrom("quiz_attempts as a")
+    .innerJoin("quiz_versions as v", "v.id", "a.quiz_version_id")
+    .select(sql<number>`count(distinct a.user_id)::int`.as("count"))
+    .where("v.quiz_id", "=", quizId)
+    .where("a.submitted_at", "is not", null)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+/** A question that is not deleted, of a quiz that is not deleted. */
+export async function findLiveQuestion(
+  database: DatabaseExecutor,
+  questionId: string,
+) {
+  return await database
+    .selectFrom("quiz_questions as qq")
+    .innerJoin("quiz_versions as v", "v.id", "qq.quiz_version_id")
+    .innerJoin("quizzes as q", "q.id", "v.quiz_id")
+    .select(["qq.id", "q.id as quiz_id"])
+    .where("qq.id", "=", questionId)
+    .where("qq.deleted_at", "is", null)
+    .where("q.deleted_at", "is", null)
+    .executeTakeFirst();
+}
+
+/**
+ * Learners who answered the question: in this version, or in the published
+ * versions it was copied from (a draft's copy keeps `sourceQuestionId`, so
+ * the copies are followed back to the first).
+ */
+export async function countQuestionLearnersAnswered(
+  database: DatabaseExecutor,
+  questionId: string,
+): Promise<number> {
+  const { rows } = await sql<{ count: number }>`
+    with recursive copied_from(id) as (
+      select ${questionId}::text
+      union
+      select qq.configuration->>'sourceQuestionId'
+      from quiz_questions qq
+      join copied_from on qq.id::text = copied_from.id
+      where qq.configuration->>'sourceQuestionId' is not null
+    )
+    select count(distinct a.user_id)::int as count
+    from quiz_attempt_answers ans
+    join quiz_attempts a on a.id = ans.attempt_id
+    where ans.question_id::text in (select id from copied_from)
+  `.execute(database);
+  return rows[0]?.count ?? 0;
+}
+
+/** Quizzes, not deleted, attached to any of these lessons. */
+export async function countLessonQuizzes(
+  database: DatabaseExecutor,
+  lessonIds: readonly string[],
+): Promise<number> {
+  if (lessonIds.length === 0) return 0;
+  const row = await database
+    .selectFrom("quiz_assignments as qa")
+    .innerJoin("quizzes as q", "q.id", "qa.quiz_id")
+    .select(sql<number>`count(distinct qa.quiz_id)::int`.as("count"))
+    .where("qa.lesson_id", "in", [...lessonIds])
+    .where("q.deleted_at", "is", null)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}

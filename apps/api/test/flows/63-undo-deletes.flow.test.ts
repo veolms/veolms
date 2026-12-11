@@ -16,7 +16,11 @@ import type {
   LessonNoteDraftResponse,
   Quiz,
   QuizAssignment,
+  ThingUses,
 } from "@veolms/contracts";
+import { grantPlatformRole } from "@veolms/database";
+
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 
 import {
   signedInAdmin,
@@ -1177,6 +1181,267 @@ await test("a lab restore onto a deleted lesson is refused as PARENT_DELETED", a
     ),
   );
   failsWith(await restoreLab(exerciseId, links), 409, "PARENT_DELETED");
+});
+
+/** What the delete question asks about a thing of the course. */
+function usesOf(
+  course: FlowCourse,
+  kind: "quiz" | "lab" | "section" | "lesson" | "question",
+  id: string,
+  client: FlowClient = admin,
+) {
+  return client.get<ThingUses>(
+    `/v1/courses/${course.id}/uses?kind=${kind}&id=${id}`,
+  );
+}
+
+/** Nothing uses it: every count the answer has. */
+const NO_USES: ThingUses = {
+  notes: 0,
+  lessons: 0,
+  lessonsInside: 0,
+  quizzes: 0,
+  labs: 0,
+  resources: 0,
+  learnersAnswered: 0,
+  learnersWithWork: 0,
+  learnersStarted: 0,
+};
+
+/** Saves the lesson's notes (not published) with these blocks. */
+function saveNoteBlocks(
+  lessonId: string,
+  course: FlowCourse,
+  blocks: unknown[],
+) {
+  return admin.request(
+    "PUT",
+    `/v1/courses/${course.id}/lessons/${lessonId}/notes/draft`,
+    { doc: doc(...blocks) },
+  );
+}
+
+/** A learner answers every question of the quiz; submits it unless told not to. */
+async function answerQuiz(
+  learner: FlowClient,
+  assignmentId: string,
+  submit = true,
+) {
+  const attempt = ok(
+    await learner.post<{
+      id: string;
+      questions: { id: string; options: { id: string }[] }[];
+    }>(`/v1/quiz-assignments/${assignmentId}/attempts`, {}),
+    201,
+  );
+  ok(
+    await learner.put(`/v1/quiz-attempts/${attempt.id}/answers`, {
+      answers: attempt.questions.map((question) => ({
+        questionId: question.id,
+        responseValue: { selectedOptionIds: [question.options[0]!.id] },
+      })),
+    }),
+  );
+  if (submit) ok(await learner.post(`/v1/quiz-attempts/${attempt.id}/submit`));
+}
+
+/** A published quiz attached to a lesson of the course; its assignment id. */
+async function quizOnLesson(
+  course: FlowCourse,
+  lessonId: string,
+  title: string,
+) {
+  const quiz = await newQuiz(title);
+  const published = ok(
+    await admin.post<Quiz>(`/v1/quizzes/${quiz.id}/publish`),
+  );
+  const attached = ok(
+    await admin.post<QuizAssignment>(
+      `/v1/courses/${course.id}/lessons/${lessonId}/quiz-assignment`,
+      { quizVersionId: published.versions.find((v) => v.publishedAt)!.id },
+    ),
+    201,
+  );
+  return { quiz: published, assignmentId: attached.id };
+}
+
+await test("what uses a quiz is counted for its delete question", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const [first, second, third] = course.lessons;
+  const { quiz, assignmentId } = await quizOnLesson(
+    course,
+    second!.id,
+    "Counted quiz",
+  );
+  for (const lesson of [first!, second!]) {
+    ok(
+      await saveNoteBlocks(lesson.id, course, [
+        { type: "quiz", quizId: quiz.id },
+      ]),
+    );
+  }
+  // Notes deleted since are not counted.
+  ok(
+    await saveNoteBlocks(third!.id, course, [
+      { type: "quiz", quizId: quiz.id },
+    ]),
+  );
+  ok(
+    await admin.request(
+      "DELETE",
+      `/v1/courses/${course.id}/lessons/${third!.id}/notes/draft`,
+    ),
+  );
+
+  for (const label of ["usesquiz1", "usesquiz2", "usesquiz3"]) {
+    const { client } = await signedUpLearner(flow, label);
+    assert.equal((await enrollForFree(client, course)).status, 200);
+    // The third learner started an attempt and never sent it.
+    await answerQuiz(client, assignmentId, label !== "usesquiz3");
+  }
+
+  assert.deepEqual(ok(await usesOf(course, "quiz", quiz.id)), {
+    ...NO_USES,
+    lessons: 1,
+    notes: 2,
+    learnersAnswered: 2,
+  });
+});
+
+await test("what uses a lab, section, lesson or question is counted", async () => {
+  // A lab on lecture 2, linked from that lecture's notes, with one
+  // learner's work saved on it.
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const [first, second, third] = course.lessons;
+  const exerciseId = await newLab(course, "Counted lab");
+  const labAssignmentId = (await readLab(exerciseId)).assignments[0]!.id;
+  const labBlock = { type: "lab", assignmentId: labAssignmentId };
+  ok(await saveNoteBlocks(second!.id, course, [labBlock]));
+  ok(await saveNoteBlocks(third!.id, course, [labBlock]));
+  ok(
+    await admin.request(
+      "DELETE",
+      `/v1/courses/${course.id}/lessons/${third!.id}/notes/draft`,
+    ),
+  );
+  const { client: learner, userId } = await signedUpLearner(flow, "useslab");
+  assert.equal((await enrollForFree(learner, course)).status, 200);
+  const opened = ok(
+    await learner.get<{ exercise: { versionId: string } }>(
+      `/v1/coding-assignments/${labAssignmentId}`,
+    ),
+  );
+  ok(
+    await learner.put(`/v1/coding-assignments/${labAssignmentId}/draft`, {
+      versionId: opened.exercise.versionId,
+      files: [{ path: "index.js", content: "function sum(a, b) {}\n" }],
+    }),
+  );
+  assert.deepEqual(ok(await usesOf(course, "lab", exerciseId)), {
+    ...NO_USES,
+    lessons: 1,
+    notes: 1,
+    learnersWithWork: 1,
+  });
+
+  // The section: three lectures, the third deleted with its file. Lecture 1
+  // keeps one file and had another removed; lecture 2 has a file, the lab,
+  // a quiz and notes, and the learner started it.
+  const sectionId = (await editorSections(course))[0]!.id;
+  await addResource(first!.id, 1);
+  const removedId = await addResource(first!.id, 2);
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/resources/${removedId}`,
+    ),
+  );
+  await addResource(second!.id, 1);
+  await addResource(third!.id, 1);
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${third!.id}`,
+    ),
+  );
+  const { quiz, assignmentId } = await quizOnLesson(
+    course,
+    second!.id,
+    "Counted in its lesson",
+  );
+  await answerQuiz(learner, assignmentId);
+  await flow.database
+    .insertInto("learning_progress")
+    .values({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      course_id: course.id,
+      lesson_id: second!.id,
+      progress_percent: 40,
+      position_seconds: null,
+      position_updated_at: null,
+    })
+    .execute();
+
+  assert.deepEqual(ok(await usesOf(course, "section", sectionId)), {
+    ...NO_USES,
+    lessonsInside: 2,
+    quizzes: 1,
+    labs: 1,
+    resources: 2,
+  });
+  assert.deepEqual(ok(await usesOf(course, "lesson", second!.id)), {
+    ...NO_USES,
+    notes: 1,
+    quizzes: 1,
+    labs: 1,
+    resources: 1,
+    learnersStarted: 1,
+  });
+  const questionId = (await readQuiz(quiz.id)).editableVersion!.questions[0]!
+    .id;
+  assert.deepEqual(ok(await usesOf(course, "question", questionId)), {
+    ...NO_USES,
+    learnersAnswered: 1,
+  });
+});
+
+await test("only course staff can ask what uses a thing", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const sectionId = (await editorSections(course))[0]!.id;
+
+  const { client: learner } = await signedUpLearner(flow, "usesreader");
+  assert.equal(
+    (await usesOf(course, "section", sectionId, learner)).status,
+    403,
+  );
+
+  // An instructor of another course.
+  const teacher = await signedUpLearner(flow, "usesteacher");
+  await grantPlatformRole(flow.database, {
+    userId: teacher.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const own = await createCourse(flow, { lessons: [{}] });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: teacher.userId })
+    .where("id", "=", own.id)
+    .execute();
+  const stranger = flow.visitor();
+  await stranger.signIn(teacher.learner.email);
+  const ownSectionId = (await editorSections(own))[0]!.id;
+  ok(await usesOf(own, "section", ownSectionId, stranger));
+  assert.equal(
+    (await usesOf(course, "section", sectionId, stranger)).status,
+    403,
+  );
 });
 
 await flow.close();

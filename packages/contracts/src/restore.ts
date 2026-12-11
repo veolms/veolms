@@ -57,3 +57,51 @@ export const restoreCodingExerciseRequestSchema = z.strictObject({
 export type RestoreCodingExerciseRequest = z.infer<
   typeof restoreCodingExerciseRequestSchema
 >;
+
+/** The things whose delete question asks what uses them. */
+export const thingUsesKindSchema = z.enum([
+  "quiz",
+  "lab",
+  "section",
+  "lesson",
+  "question",
+]);
+export type ThingUsesKind = z.infer<typeof thingUsesKindSchema>;
+
+/** Which thing of the course to count the uses of. */
+export const thingUsesQuerySchema = z.strictObject({
+  kind: thingUsesKindSchema,
+  id: z.uuid(),
+});
+export type ThingUsesQuery = z.infer<typeof thingUsesQuerySchema>;
+
+const useCount = z.number().int().min(0);
+
+/**
+ * What uses a thing, for its delete question. Only rows that are not
+ * deleted count; a count that does not apply to the kind is 0.
+ *
+ * - `notes`: lesson notes that show the quiz or lab (their draft or their
+ *   published copy); for a lesson, its own notes (0 or 1).
+ * - `lessons`: lessons the quiz or lab is attached to.
+ * - `lessonsInside`: lessons in the section.
+ * - `quizzes`, `labs`, `resources`: those attached to the lesson, or to the
+ *   section's lessons.
+ * - `learnersAnswered`: learners who sent an attempt at the quiz, or
+ *   answered the question.
+ * - `learnersWithWork`: learners with work saved on the lab (a draft, their
+ *   progress or a submission), which stops it being deleted.
+ * - `learnersStarted`: learners with progress on the lesson.
+ */
+export const thingUsesSchema = z.object({
+  notes: useCount,
+  lessons: useCount,
+  lessonsInside: useCount,
+  quizzes: useCount,
+  labs: useCount,
+  resources: useCount,
+  learnersAnswered: useCount,
+  learnersWithWork: useCount,
+  learnersStarted: useCount,
+});
+export type ThingUses = z.infer<typeof thingUsesSchema>;

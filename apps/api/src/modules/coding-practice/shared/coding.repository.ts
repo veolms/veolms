@@ -400,6 +400,78 @@ export async function hasLearnerWork(
   return Boolean(draft || state);
 }
 
+/**
+ * The learners whose work deleting these assignments would erase: a
+ * submission (`countSubmissions`), a draft or a learner state
+ * (`hasLearnerWork`). Each learner once.
+ */
+export async function countLearnersWithWork(
+  database: DatabaseExecutor,
+  assignmentIds: readonly string[],
+): Promise<number> {
+  if (assignmentIds.length === 0) return 0;
+  const ids = [...assignmentIds];
+  const row = await database
+    .selectFrom(
+      database
+        .selectFrom("coding_drafts")
+        .select("user_id")
+        .where("assignment_id", "in", ids)
+        .union(
+          database
+            .selectFrom("coding_learner_states")
+            .select("user_id")
+            .where("assignment_id", "in", ids),
+        )
+        .union(
+          database
+            .selectFrom("coding_submissions")
+            .select("user_id")
+            .where("assignment_id", "in", ids),
+        )
+        .as("work"),
+    )
+    .select(sql<number>`count(*)::int`.as("count"))
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+/**
+ * The lessons whose lab list shows the exercise (a placement only in the
+ * notes is not one); deleted lessons left out.
+ */
+export async function countExerciseLessons(
+  database: DatabaseExecutor,
+  exerciseId: string,
+): Promise<number> {
+  const row = await database
+    .selectFrom("coding_assignments as a")
+    .innerJoin("course_lessons as l", "l.id", "a.lesson_id")
+    .select(sql<number>`count(distinct a.lesson_id)::int`.as("count"))
+    .where("a.exercise_id", "=", exerciseId)
+    .where("a.note_only", "=", false)
+    .where("l.deleted_at", "is", null)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+/** Exercises, not deleted, in the lab list of any of these lessons. */
+export async function countLessonExercises(
+  database: DatabaseExecutor,
+  lessonIds: readonly string[],
+): Promise<number> {
+  if (lessonIds.length === 0) return 0;
+  const row = await database
+    .selectFrom("coding_assignments as a")
+    .innerJoin("coding_exercises as e", "e.id", "a.exercise_id")
+    .select(sql<number>`count(distinct a.exercise_id)::int`.as("count"))
+    .where("a.lesson_id", "in", [...lessonIds])
+    .where("a.note_only", "=", false)
+    .where("e.deleted_at", "is", null)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
 /** A lesson whether or not it was deleted: what a restore checks a link against. */
 export function findLessonWithDeleted(
   database: DatabaseExecutor,
