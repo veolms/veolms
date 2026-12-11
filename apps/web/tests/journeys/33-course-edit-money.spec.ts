@@ -146,8 +146,11 @@ test("a partial access price being typed survives closing and opening its row", 
   await row.click({ timeout: 60_000 });
   await page.getByRole("button", { name: "Add partial access" }).click();
   // The partial access price, not the course's own (both are "Selling
-  // price").
-  const price = page.getByPlaceholder("1499");
+  // price"): found inside the Partial access row's own body.
+  const body = page.locator(
+    `[id="${await row.getAttribute("aria-controls")}"]`,
+  );
+  const price = body.getByLabel(/^Selling price/u);
   await price.fill("1499");
   // Closed and opened again before Save: the price is still there.
   await row.click();

@@ -436,7 +436,25 @@ test("an own option shows on the creator's other course, and clicking adds it", 
       new URL(response.url()).pathname.endsWith("/course-include-options"),
   );
   await page.getByRole("button", { name: "Save option" }).click();
-  expect((await saved).ok()).toBe(true);
+  const savedResponse = await saved;
+  expect(savedResponse.ok()).toBe(true);
+  const optionId = ((await savedResponse.json()) as { data: { id: string } })
+    .data.id;
+  try {
+    await useOwnOptionOnSecondCourse(page, title, second.id);
+  } finally {
+    // The admin is shared by every journey: its options are kept to 30.
+    await page.request.delete(
+      `http://127.0.0.1:${PORTS.api}/v1/course-include-options/${optionId}`,
+    );
+  }
+});
+
+async function useOwnOptionOnSecondCourse(
+  page: Page,
+  title: string,
+  secondId: string,
+) {
   const option = page.getByRole("button", { name: title, exact: true });
   // Writing it does not put it on this course.
   await expect(option).toHaveAttribute("aria-pressed", "false");
@@ -444,7 +462,7 @@ test("an own option shows on the creator's other course, and clicking adds it", 
     page.getByRole("button", { name: `Remove ${title}` }),
   ).toHaveCount(0);
 
-  await page.goto(`/courses/${second.id}/edit/extras`);
+  await page.goto(`/courses/${secondId}/edit/extras`);
   await expect(option).toHaveAttribute("aria-pressed", "false", {
     timeout: 90_000,
   });
@@ -460,4 +478,4 @@ test("an own option shows on the creator's other course, and clicking adds it", 
   await expect(
     page.getByRole("button", { name: `Remove ${title}` }),
   ).toBeVisible({ timeout: 60_000 });
-});
+}
