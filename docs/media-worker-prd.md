@@ -115,7 +115,7 @@ Ladder rules: at least one rung; never upscale (taller rungs are `not_applicable
 | fpsCap                                 | null (source) or 10/15/24/30/60   | from profile     |
 | keyframeIntervalSeconds                | 1–10                              | = segment length |
 | segmentSeconds                         | 2, 4, 6                           | 2                |
-| segmentFormat                          | fmp4, ts                          | fmp4             |
+| segmentFormat                          | fmp4 (CMAF), ts                   | fmp4             |
 | pixelFormat                            | yuv420p, yuv420p10le              | yuv420p          |
 | audioCodec                             | aac, opus                         | aac              |
 | audioChannels                          | mono, stereo, source              | profile          |
@@ -145,6 +145,7 @@ Same queue call for YouTube import, home hero video, manifest CLI, re-process.
 
 ## Audio lessons and image variants
 
+- Video output with fMP4 is CMAF: each quality is a video-only track, and the audio is encoded and stored once per bitrate in its own track (`audio-<bitrate>k/`) that the qualities share (`#EXT-X-MEDIA` audio groups). With `first_ready`, the later run's audio is named apart (`audio-<bitrate>k-r2/`) so the published audio is never written over. TS output keeps the audio inside every quality.
 - Audio: attaching audio to an Audio lesson queues a `video_jobs` row with `kind=audio`. Output: audio-only HLS (fMP4 AAC) at `audio.bitratesKbps` (default [64, 128]), loudness normalised (default on), channels mono/stereo. No profiles.
 - Images: today images are ready on upload and the CDN Worker makes sizes on demand; `image_jobs` exists but nothing processes it. With the media worker, upload-complete also queues an `image_jobs` row; the worker writes WebP variants at `images.variantWidths` and records them in `media_assets.metadata.variants`. The image stays `ready` at upload.
 

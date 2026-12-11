@@ -11,6 +11,7 @@ import type { VideoQualityLevel } from "@veolms/contracts/media";
 import {
   audioRenditionName,
   buildAudioEncodePlan,
+  audioTracksFor,
   buildVideoEncodeArgs,
   buildVideoEncodePlan,
   listMasterPlaylistUris,
@@ -389,15 +390,22 @@ async function runVideo(
   for (const [index, renditions] of runs.entries()) {
     const qualities = renditions.map((r) => r.quality);
     const runDir = path.join(input.workDir, `out${index}`);
+    // A later run's audio tracks get their own names (`first_ready`), so
+    // the audio the first run published is never written over.
+    const audioNameSuffix = index === 0 ? "" : `-r${index + 1}`;
     await Promise.all(
-      qualities.map((quality) =>
-        fsp.mkdir(path.join(runDir, quality), { recursive: true }),
+      [
+        ...qualities,
+        ...audioTracksFor(renditions, audioNameSuffix).map((t) => t.name),
+      ].map((folder) =>
+        fsp.mkdir(path.join(runDir, folder), { recursive: true }),
       ),
     );
     const args = buildVideoEncodeArgs({
       ...common,
       outputDir: runDir,
       renditions,
+      audioNameSuffix,
     });
     input.logger.info("Encoding", { qualities, args });
     await setRenditionStatus(context.db, job.id, qualities, "processing");

@@ -40,14 +40,21 @@ export function listMasterPlaylistUris(master: string): string[] {
 }
 
 /**
- * One master from several: header tags of the first, then every variant
- * (later masters win on a duplicate URI), highest bandwidth first.
+ * One master from several: header tags of the first, every audio track
+ * (`#EXT-X-MEDIA`, which the variants point at by group), then every
+ * variant (later masters win on a duplicate URI), highest bandwidth first.
  */
 export function mergeMasterPlaylists(masters: readonly string[]): string {
   const byUri = new Map<string, MasterVariant>();
+  const media = new Map<string, string>();
   for (const master of masters) {
     for (const variant of parseMasterVariants(master)) {
       byUri.set(variant.uri, variant);
+    }
+    for (const line of master.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("#EXT-X-MEDIA:")) continue;
+      media.set(/URI="([^"]+)"/.exec(trimmed)?.[1] ?? trimmed, trimmed);
     }
   }
   const header = (masters[0] ?? "")
@@ -65,6 +72,7 @@ export function mergeMasterPlaylists(masters: readonly string[]): string {
   );
   return `${[
     ...header,
+    ...media.values(),
     ...variants.flatMap((variant) => [variant.info, variant.uri]),
   ].join("\n")}\n`;
 }

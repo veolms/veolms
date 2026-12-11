@@ -38,6 +38,39 @@ export interface VideoEncodeInput {
   hwaccel?: Hwaccel;
   /** Honour the profile's extra arguments (MEDIA_WORKER_ALLOW_RAW_ARGS). */
   allowExtraArgs?: boolean;
+  /**
+   * Added to the audio tracks' folder and group names, so a later FFmpeg run
+   * of the same job (`first_ready`) never writes over an earlier run's audio.
+   */
+  audioNameSuffix?: string;
+}
+
+/**
+ * fMP4 output is CMAF: each quality is a video-only track and the audio is
+ * stored once per bitrate, in its own track (`audio-<bitrate>k/`) that the
+ * qualities using that bitrate share. TS output keeps audio in every quality.
+ */
+export interface PlannedAudioTrack {
+  bitrateKbps: number;
+  /** Folder under the output directory, and the playlist's NAME. */
+  name: string;
+  /** HLS audio group (FFmpeg writes GROUP-ID="group_<group>"). */
+  group: string;
+}
+
+/** The shared audio tracks a CMAF run writes for these renditions. */
+export function audioTracksFor(
+  renditions: readonly Pick<PlannedRendition, "audioBitrateKbps">[],
+  suffix = "",
+): PlannedAudioTrack[] {
+  const bitrates = [
+    ...new Set(renditions.map((r) => Math.round(r.audioBitrateKbps))),
+  ].sort((a, b) => b - a);
+  return bitrates.map((bitrateKbps) => ({
+    bitrateKbps,
+    name: `audio-${bitrateKbps}k${suffix}`,
+    group: `a${bitrateKbps}${suffix.replace(/[^a-z0-9]/giu, "")}`,
+  }));
 }
 
 export interface AudioEncodeInput {
@@ -328,6 +361,8 @@ function hlsMuxerArgs(input: {
   segmentSeconds: number;
   segmentFormat: "fmp4" | "ts";
   varStreamMap: string;
+  /** Mark the fMP4 segments as CMAF (brand `cmfc`). */
+  cmaf?: boolean;
 }): string[] {
   const fmp4 = input.segmentFormat === "fmp4";
   const variantDir = path.join(input.outputDir, "%v");
@@ -343,6 +378,7 @@ function hlsMuxerArgs(input: {
     "-hls_segment_type",
     fmp4 ? "fmp4" : "mpegts",
     ...(fmp4 ? ["-hls_fmp4_init_filename", "init.mp4"] : []),
+    ...(fmp4 && input.cmaf ? ["-hls_segment_options", "movflags=+cmaf"] : []),
     "-hls_segment_filename",
     toFfmpegPath(path.join(variantDir, `segment_%05d.${fmp4 ? "m4s" : "ts"}`)),
     "-master_pl_name",
@@ -422,6 +458,12 @@ export function buildVideoEncodeArgs(
       : "aac";
   const hasAudio = input.probe.hasAudio;
   const count = renditions.length;
+  // CMAF: one shared audio track per bitrate; TS: audio in every quality.
+  const cmaf = segmentFormat === "fmp4";
+  const audioTracks = cmaf
+    ? audioTracksFor(renditions, input.audioNameSuffix)
+    : [];
+  const audioOutputs = cmaf ? audioTracks.length : count;
   const keyframeSeconds = keyframeIntervalFor(settings);
 
   // Video filter graph: optional deinterlace, then one chain per rendition.
@@ -447,7 +489,7 @@ export function buildVideoEncodeArgs(
     graph.push(`[vsrc${i}]${steps.join(",")}[vout${i}]`);
   });
   const audioGraph = hasAudio
-    ? audioFilter(count, settings.loudnessNormalize)
+    ? audioFilter(audioOutputs, settings.loudnessNormalize)
     : null;
   if (audioGraph) graph.push(audioGraph);
 
@@ -462,9 +504,9 @@ export function buildVideoEncodeArgs(
 
   renditions.forEach((_, i) => args.push("-map", `[vout${i}]`));
   if (hasAudio) {
-    renditions.forEach((_, i) =>
-      args.push("-map", audioGraph ? `[aout${i}]` : "0:a:0"),
-    );
+    for (let i = 0; i < audioOutputs; i++) {
+      args.push("-map", audioGraph ? `[aout${i}]` : "0:a:0");
+    }
   }
 
   args.push(
@@ -508,10 +550,13 @@ export function buildVideoEncodeArgs(
 
   if (hasAudio) {
     args.push("-c:a", audioCodec, "-ar", "48000");
-    renditions.forEach((rendition, i) => {
+    const bitrates = cmaf
+      ? audioTracks.map((track) => track.bitrateKbps)
+      : renditions.map((rendition) => rendition.audioBitrateKbps);
+    bitrates.forEach((bitrate, i) => {
       args.push(
         `-b:a:${i}`,
-        kbps(rendition.audioBitrateKbps),
+        kbps(bitrate),
         ...audioChannelArgs(settings.audioChannels, i),
       );
     });
@@ -521,18 +566,30 @@ export function buildVideoEncodeArgs(
     args.push(...input.snapshot.extraArgs);
   }
 
-  const varStreamMap = renditions
-    .map(
-      (rendition, i) =>
-        `v:${i}${hasAudio ? `,a:${i}` : ""},name:${rendition.quality}`,
-    )
-    .join(" ");
+  const groupOf = (bitrate: number) =>
+    audioTracks.find((track) => track.bitrateKbps === Math.round(bitrate))
+      ?.group;
+  const varStreamMap = [
+    ...(cmaf && hasAudio
+      ? audioTracks.map(
+          (track, i) =>
+            `a:${i},agroup:${track.group},default:yes,name:${track.name}`,
+        )
+      : []),
+    ...renditions.map((rendition, i) => {
+      if (!hasAudio) return `v:${i},name:${rendition.quality}`;
+      return cmaf
+        ? `v:${i},agroup:${groupOf(rendition.audioBitrateKbps)},name:${rendition.quality}`
+        : `v:${i},a:${i},name:${rendition.quality}`;
+    }),
+  ].join(" ");
   args.push(
     ...hlsMuxerArgs({
       outputDir: input.outputDir,
       segmentSeconds: settings.segmentSeconds,
       segmentFormat,
       varStreamMap,
+      cmaf,
     }),
   );
   return args;

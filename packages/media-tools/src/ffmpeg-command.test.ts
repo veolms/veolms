@@ -11,6 +11,7 @@ import {
   buildHwaccelTestArgs,
   buildVideoEncodeArgs,
   buildVideoEncodePlan,
+  audioTracksFor,
   keyframeIntervalFor,
   LOUDNORM_FILTER,
   videoEncoderFor,
@@ -84,7 +85,7 @@ describe("buildVideoEncodePlan", () => {
     assert.equal(byQuality["240p"], "pending");
     assert.equal(
       valueAfter(args, "-var_stream_map"),
-      "v:0,a:0,name:720p v:1,a:1,name:480p v:2,a:2,name:360p v:3,a:3,name:240p",
+      "a:0,agroup:a128,default:yes,name:audio-128k a:1,agroup:a64,default:yes,name:audio-64k v:0,agroup:a128,name:720p v:1,agroup:a128,name:480p v:2,agroup:a128,name:360p v:3,agroup:a64,name:240p",
     );
     const graph = valueAfter(args, "-filter_complex")!;
     assert.match(graph, /split=4/);
@@ -107,7 +108,10 @@ describe("buildVideoEncodePlan", () => {
       renditions.filter((r) => r.status === "not_applicable").length,
       4,
     );
-    assert.equal(valueAfter(args, "-var_stream_map"), "v:0,a:0,name:240p");
+    assert.equal(
+      valueAfter(args, "-var_stream_map"),
+      "a:0,agroup:a64,default:yes,name:audio-64k v:0,agroup:a64,name:240p",
+    );
     assert.match(valueAfter(args, "-filter_complex")!, /scale=320:180/);
   });
 
@@ -290,7 +294,54 @@ describe("buildVideoEncodePlan", () => {
       outputDir: "/out",
       renditions: [lowest],
     });
-    assert.equal(valueAfter(args, "-var_stream_map"), "v:0,a:0,name:240p");
+    assert.equal(
+      valueAfter(args, "-var_stream_map"),
+      "a:0,agroup:a64,default:yes,name:audio-64k v:0,agroup:a64,name:240p",
+    );
+  });
+
+  it("names a later run's audio apart, so it never writes over the first run's", () => {
+    const { renditions } = plan(snapshot());
+    const rest = renditions.filter((r) => r.status === "pending").slice(0, -1);
+    const args = buildVideoEncodeArgs({
+      snapshot: snapshot(),
+      probe: probe720,
+      inputPath: "/in.mp4",
+      outputDir: "/out",
+      renditions: rest,
+      audioNameSuffix: "-r2",
+    });
+    assert.equal(
+      valueAfter(args, "-var_stream_map"),
+      "a:0,agroup:a128r2,default:yes,name:audio-128k-r2 v:0,agroup:a128r2,name:720p v:1,agroup:a128r2,name:480p v:2,agroup:a128r2,name:360p",
+    );
+    assert.deepEqual(audioTracksFor(rest, "-r2"), [
+      { bitrateKbps: 128, name: "audio-128k-r2", group: "a128r2" },
+    ]);
+  });
+
+  it("writes CMAF: audio once per bitrate, shared by the qualities", () => {
+    const { args } = plan(snapshot());
+    assert.equal(valueAfter(args, "-hls_segment_options"), "movflags=+cmaf");
+    // Camera: 128k for 720p-360p and 64k for 240p, so two audio encodes.
+    assert.equal(valueAfter(args, "-b:a:0"), "128k");
+    assert.equal(valueAfter(args, "-b:a:1"), "64k");
+    assert.ok(!args.includes("-b:a:2"));
+    assert.equal(args.filter((arg) => arg.startsWith("[aout")).length, 2);
+    assert.match(
+      valueAfter(args, "-filter_complex")!,
+      /asplit=2\[aout0\]\[aout1\]/,
+    );
+  });
+
+  it("keeps audio in every quality with MPEG-TS segments, which are not CMAF", () => {
+    const { args } = plan(snapshot({ encoder: { segmentFormat: "ts" } }));
+    assert.ok(!args.includes("-hls_segment_options"));
+    assert.equal(
+      valueAfter(args, "-var_stream_map"),
+      "v:0,a:0,name:720p v:1,a:1,name:480p v:2,a:2,name:360p v:3,a:3,name:240p",
+    );
+    assert.equal(valueAfter(args, "-b:a:3"), "64k");
   });
 });
 
@@ -453,6 +504,23 @@ describe("HLS master helpers", () => {
       ["720p/index.m3u8", "480p/index.m3u8", "360p/index.m3u8"],
     );
     assert.ok(merged.startsWith("#EXTM3U\n#EXT-X-VERSION:7\n"));
+  });
+
+  it("keeps every run's audio tracks when merging", () => {
+    const first = `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_a64",NAME="audio_0",DEFAULT=YES,URI="audio-64k/index.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=426x240,AUDIO="group_a64"\n240p/index.m3u8\n`;
+    const second = `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_a128r2",NAME="audio_0",DEFAULT=YES,URI="audio-128k-r2/index.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1280x720,AUDIO="group_a128r2"\n720p/index.m3u8\n`;
+    const merged = mergeMasterPlaylists([first, second]);
+    assert.deepEqual(listMasterPlaylistUris(merged).sort(), [
+      "240p/index.m3u8",
+      "720p/index.m3u8",
+      "audio-128k-r2/index.m3u8",
+      "audio-64k/index.m3u8",
+    ]);
+    // The audio tracks come before the variants that point at them.
+    assert.ok(
+      merged.indexOf("#EXT-X-MEDIA:") < merged.indexOf("#EXT-X-STREAM-INF:"),
+    );
+    assert.match(merged, /AUDIO="group_a64"\n240p\/index\.m3u8/);
   });
 });
 
