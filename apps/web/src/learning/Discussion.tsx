@@ -119,6 +119,10 @@ import {
 } from "./discussion-editor/types";
 import { preloadDiscussionEditor } from "./discussion-editor/DiscussionEditor";
 import {
+  getDiscussionFeedChoice,
+  rememberDiscussionFeedChoice,
+} from "./discussion/discussionFeedChoice";
+import {
   NO_LEGACY_KEYS,
   useSessionStorageState,
 } from "./useSessionStorageState";
@@ -300,8 +304,15 @@ function DiscussionInner({
   const [entryKind, setEntryKind] =
     useState<DiscussionEntryKind>(firstAvailableKind);
   const [visibility, setVisibility] = useState<DiscussionVisibility>("public");
+  // The order and kind the learner last picked in this course carry over
+  // from lesson to lesson; a kind this lesson does not offer falls back
+  // below, as any other.
+  const [rememberedFeedChoice] = useState(() =>
+    getDiscussionFeedChoice(courseSlug),
+  );
   const [selectedEntryFilter, setEntryFilter] = useState<DiscussionEntryFilter>(
-    enabledKinds.length === 1 ? enabledKinds[0]! : "all",
+    rememberedFeedChoice.entryFilter ??
+      (enabledKinds.length === 1 ? enabledKinds[0]! : "all"),
   );
   // The filter buttons show the choice at once; everything the choice
   // changes (the queries, the counts, the list) follows it as a deferred
@@ -311,7 +322,23 @@ function DiscussionInner({
   // stood still and the pressed button lagged (Chrome without a graphics
   // card, 2026-11-11).
   const entryFilter = useDeferredValue(selectedEntryFilter);
-  const [chosenFeedView, setFeedView] = useState<DiscussionFeedView>("top");
+  const [chosenFeedView, setFeedView] = useState<DiscussionFeedView>(
+    rememberedFeedChoice.feedView ?? "top",
+  );
+  const chooseEntryFilter = useCallback(
+    (entryFilter: DiscussionEntryFilter) => {
+      rememberDiscussionFeedChoice(courseSlug, { entryFilter });
+      setEntryFilter(entryFilter);
+    },
+    [courseSlug],
+  );
+  const chooseFeedView = useCallback(
+    (feedView: DiscussionFeedView) => {
+      rememberDiscussionFeedChoice(courseSlug, { feedView });
+      setFeedView(feedView);
+    },
+    [courseSlug],
+  );
   // "Mine" is only there for a learner who is signed in; one who signs out
   // while it is chosen is back on the top ones.
   const feedView: DiscussionFeedView =
@@ -2876,8 +2903,8 @@ function DiscussionInner({
             }}
             onSubmit={submitEntry}
             onCancelEdit={() => setEditingEntry(null)}
-            onEntryFilterChange={setEntryFilter}
-            onFeedViewChange={setFeedView}
+            onEntryFilterChange={chooseEntryFilter}
+            onFeedViewChange={chooseFeedView}
             onLike={onLike}
             onEdit={beginEditingEntry}
             onDelete={deleteEntry}
