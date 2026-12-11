@@ -1506,4 +1506,48 @@ await test("what uses a thing the course does not have answers 404", async () =>
   );
 });
 
+await test("a quiz put in your own note doesn't tell you its uses unless you may delete it", async () => {
+  // Another author's published quiz, in no lesson, so a note may show it.
+  const quiz = await newQuiz("Someone else's quiz");
+  ok(await admin.post(`/v1/quizzes/${quiz.id}/publish`));
+  const questionId = (await readQuiz(quiz.id)).editableVersion!.questions[0]!
+    .id;
+
+  // An instructor of their own course only, who did not write the quiz.
+  const teacher = await signedUpLearner(flow, "usesnoteteacher");
+  await grantPlatformRole(flow.database, {
+    userId: teacher.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const own = await createCourse(flow, { lessons: [{}] });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: teacher.userId })
+    .where("id", "=", own.id)
+    .execute();
+  const instructor = flow.visitor();
+  await instructor.signIn(teacher.learner.email);
+
+  // They put the quiz in their lesson's notes and publish them: their
+  // course now shows it.
+  const ownNotes = `/v1/courses/${own.id}/lessons/${own.lessons[0]!.id}/notes`;
+  ok(
+    await instructor.request("PUT", `${ownNotes}/draft`, {
+      doc: doc({ type: "quiz", quizId: quiz.id }),
+    }),
+  );
+  ok(await instructor.post(`${ownNotes}/publish`, {}));
+
+  failsWith(
+    await usesOf(own, "quiz", quiz.id, instructor),
+    404,
+    "QUIZ_NOT_FOUND",
+  );
+  failsWith(
+    await usesOf(own, "question", questionId, instructor),
+    404,
+    "QUESTION_NOT_FOUND",
+  );
+});
+
 await flow.close();
