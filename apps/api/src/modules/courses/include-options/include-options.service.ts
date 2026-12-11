@@ -1,6 +1,8 @@
 import type { Kysely } from "kysely";
 import {
+  DEFAULT_COURSE_INCLUDES,
   MAX_COURSE_INCLUDE_OPTIONS,
+  SUGGESTED_COURSE_INCLUDES,
   type CourseIncludeOption,
   type CreateCourseIncludeOptionRequest,
   type UpdateCourseIncludeOptionRequest,
@@ -48,16 +50,38 @@ export function createIncludeOptionsService({
     ownerId: string,
     payload: CreateCourseIncludeOptionRequest,
   ) {
-    if (
-      (await optionsRepo.countOptionsByOwner(database, ownerId)) >=
-      MAX_COURSE_INCLUDE_OPTIONS
-    ) {
-      throw new AppError(
-        400,
-        "TOO_MANY_INCLUDE_OPTIONS",
-        `You can keep at most ${MAX_COURSE_INCLUDE_OPTIONS} options of your own. Delete one to add another.`,
-      );
-    }
+    // The count and the insert run while the creator's row is locked, so two
+    // creations at once cannot both pass the limit.
+    return await database
+      .transaction()
+      .execute(async (trx) => {
+        await optionsRepo.lockOwner(trx, ownerId);
+        if (
+          (await optionsRepo.countOptionsByOwner(trx, ownerId)) >=
+          MAX_COURSE_INCLUDE_OPTIONS
+        ) {
+          throw new AppError(
+            400,
+            "TOO_MANY_INCLUDE_OPTIONS",
+            `You can keep at most ${MAX_COURSE_INCLUDE_OPTIONS} options of your own. Delete one to add another.`,
+          );
+        }
+        if (
+          isReadyMadeTitle(payload.text) ||
+          (await optionsRepo.findOptionByTitle(trx, ownerId, payload.text))
+        ) {
+          throw optionExists();
+        }
+        return await insertNewOption(trx, ownerId, payload);
+      })
+      .catch(sameTitleAsExists);
+  }
+
+  async function insertNewOption(
+    trx: Kysely<Database>,
+    ownerId: string,
+    payload: CreateCourseIncludeOptionRequest,
+  ) {
     const now = new Date();
     const row = {
       id: crypto.randomUUID(),
@@ -69,7 +93,7 @@ export function createIncludeOptionsService({
       created_at: now,
       updated_at: now,
     };
-    await optionsRepo.insertOption(database, row);
+    await optionsRepo.insertOption(trx, row);
     return formatOption(row);
   }
 
@@ -78,6 +102,18 @@ export function createIncludeOptionsService({
     optionId: string,
     payload: UpdateCourseIncludeOptionRequest,
   ) {
+    if (
+      payload.text !== undefined &&
+      (isReadyMadeTitle(payload.text) ||
+        (await optionsRepo.findOptionByTitle(
+          database,
+          ownerId,
+          payload.text,
+          optionId,
+        )))
+    ) {
+      throw optionExists();
+    }
     const values: Parameters<typeof optionsRepo.updateOption>[3] = {
       updated_at: new Date(),
     };
@@ -85,12 +121,9 @@ export function createIncludeOptionsService({
     if (payload.detail !== undefined) values.detail = payload.detail || null;
     if (payload.icon !== undefined) values.icon = payload.icon;
     if (payload.color !== undefined) values.color = payload.color;
-    const result = await optionsRepo.updateOption(
-      database,
-      optionId,
-      ownerId,
-      values,
-    );
+    const result = await optionsRepo
+      .updateOption(database, optionId, ownerId, values)
+      .catch(sameTitleAsExists);
     if (Number(result.numUpdatedRows) === 0) throw optionNotFound();
     const row = await optionsRepo.findOptionById(database, optionId, ownerId);
     if (!row) throw optionNotFound();
@@ -104,6 +137,33 @@ export function createIncludeOptionsService({
   }
 
   return { listOptions, createOption, updateOption, deleteOption };
+}
+
+/** The ready-made options' titles, which an own option may not repeat. */
+const READY_MADE_TITLES = new Set(
+  [...DEFAULT_COURSE_INCLUDES, ...SUGGESTED_COURSE_INCLUDES].flatMap(
+    (preset) => (preset.kind === "custom" ? [preset.text.toLowerCase()] : []),
+  ),
+);
+
+function isReadyMadeTitle(text: string) {
+  return READY_MADE_TITLES.has(text.trim().toLowerCase());
+}
+
+/** The unique title index caught a title saved at the same moment. */
+function sameTitleAsExists(error: unknown): never {
+  if ((error as { code?: string } | null)?.code === "23505") {
+    throw optionExists();
+  }
+  throw error;
+}
+
+function optionExists() {
+  return new AppError(
+    409,
+    "INCLUDE_OPTION_EXISTS",
+    "You already have an option with this title, or it is a ready-made one.",
+  );
 }
 
 function optionNotFound() {

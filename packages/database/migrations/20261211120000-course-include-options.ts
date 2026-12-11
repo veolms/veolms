@@ -23,6 +23,12 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     create index if not exists course_include_options_owner
       on course_include_options (owner_id, created_at)
   `.execute(database);
+  // One option per title for each creator: a course line with that title is
+  // that option on the course.
+  await sql`
+    create unique index if not exists course_include_options_owner_text
+      on course_include_options (owner_id, lower(text))
+  `.execute(database);
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {

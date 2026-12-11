@@ -1,4 +1,4 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { Database } from "@veolms/database";
 
 const OPTION_COLUMNS = ["id", "text", "detail", "icon", "color"] as const;
@@ -15,6 +15,35 @@ export async function findOptionsByOwner(
     .orderBy("created_at", "asc")
     .orderBy("id", "asc")
     .execute();
+}
+
+/**
+ * Holds the creator's user row until the transaction ends, so two option
+ * creations by the same creator run one after the other.
+ */
+export async function lockOwner(database: Kysely<Database>, ownerId: string) {
+  await database
+    .selectFrom("users")
+    .select("id")
+    .where("id", "=", ownerId)
+    .forUpdate()
+    .executeTakeFirst();
+}
+
+/** The creator's option with this title (any case), other than `exceptId`. */
+export async function findOptionByTitle(
+  database: Kysely<Database>,
+  ownerId: string,
+  text: string,
+  exceptId?: string,
+) {
+  let query = database
+    .selectFrom("course_include_options")
+    .select("id")
+    .where("owner_id", "=", ownerId)
+    .where(sql<string>`lower(text)`, "=", text.trim().toLowerCase());
+  if (exceptId) query = query.where("id", "<>", exceptId);
+  return await query.executeTakeFirst();
 }
 
 export async function countOptionsByOwner(
