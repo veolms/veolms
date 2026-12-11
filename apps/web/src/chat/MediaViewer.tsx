@@ -27,8 +27,8 @@ import type { BubbleContext } from "./MessageBubble";
 import { MediaViewerBar, type ViewerAction } from "./MediaViewerBar";
 import { MessageText } from "./MessageText";
 import { usePhoneLayout } from "./usePhoneLayout";
-import { usePhotoZoom } from "./usePhotoZoom";
-import { useViewerSwipe } from "./useViewerSwipe";
+import { usePhotoZoom } from "../components/photo-viewer/usePhotoZoom";
+import { useViewerSwipe } from "../components/photo-viewer/useViewerSwipe";
 import { VideoThumb } from "./VideoThumb";
 
 /**
