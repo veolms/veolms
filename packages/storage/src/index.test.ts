@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import { Readable } from "node:stream";
+import { describe, it } from "node:test";
+import {
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3ServiceException,
+  type S3Client,
+} from "@aws-sdk/client-s3";
+
+import { S3StorageService } from "./index.ts";
+
+function notFoundError(): S3ServiceException {
+  return new S3ServiceException({
+    name: "NoSuchKey",
+    $fault: "client",
+    $metadata: { httpStatusCode: 404 },
+  });
+}
+
+function createMemoryClient() {
+  const buckets = new Map<string, Map<string, Buffer>>();
+  const ensureBucket = (name: string) => {
+    let bucket = buckets.get(name);
+    if (!bucket) {
+      bucket = new Map();
+      buckets.set(name, bucket);
+    }
+    return bucket;
+  };
+
+  const calls: Array<{ op: string; bucket: string; key?: string }> = [];
+
+  const client = {
+    config: {},
+    async send(command: unknown) {
+      if (command instanceof PutObjectCommand) {
+        const bucket = command.input.Bucket!;
+        const key = command.input.Key!;
+        calls.push({ op: "put", bucket, key });
+        const raw = command.input.Body;
+        const buffer = Buffer.isBuffer(raw)
+          ? raw
+          : Buffer.from(raw as Uint8Array);
+        ensureBucket(bucket).set(key, buffer);
+        return {};
+      }
+      if (command instanceof HeadObjectCommand) {
+        const bucket = command.input.Bucket!;
+        const key = command.input.Key!;
+        calls.push({ op: "head", bucket, key });
+        const value = ensureBucket(bucket).get(key);
+        if (!value) throw notFoundError();
+        return { ContentLength: value.length, ContentType: "application/json" };
+      }
+      if (command instanceof GetObjectCommand) {
+        const bucket = command.input.Bucket!;
+        const key = command.input.Key!;
+        calls.push({ op: "get", bucket, key });
+        const value = ensureBucket(bucket).get(key);
+        if (!value) throw notFoundError();
+        return {
+          Body: Readable.from([value]),
+          ContentLength: value.length,
+          ContentType: "application/json",
+        };
+      }
+      if (command instanceof DeleteObjectCommand) {
+        const bucket = command.input.Bucket!;
+        const key = command.input.Key!;
+        calls.push({ op: "delete", bucket, key });
+        ensureBucket(bucket).delete(key);
+        return {};
+      }
+      if (command instanceof DeleteObjectsCommand) {
+        const bucket = command.input.Bucket!;
+        const keys = (command.input.Delete?.Objects ?? [])
+          .map((item) => item.Key)
+          .filter((key): key is string => Boolean(key));
+        calls.push({ op: "deleteBatch", bucket, key: keys.join(",") });
+        for (const key of keys) ensureBucket(bucket).delete(key);
+        return {};
+      }
+      if (command instanceof ListObjectsV2Command) {
+        const bucket = command.input.Bucket!;
+        const prefix = command.input.Prefix ?? "";
+        calls.push({ op: "list", bucket, key: prefix });
+        const Contents = [...ensureBucket(bucket).entries()]
+          .filter(([key]) => key.startsWith(prefix))
+          .map(([Key, buf]) => ({ Key, Size: buf.length }));
+        return { Contents, IsTruncated: false };
+      }
+      throw new Error(`Unexpected S3 command: ${String(command)}`);
+    },
+  };
+
+  return {
+    client: client as unknown as S3Client,
+    buckets,
+    ensureBucket,
+    calls,
+  };
+}
+
+describe("S3StorageService secondary bucket routing", () => {
+  it("routes keys matching secondaryBucketPrefixes to secondaryBucket and leaves others on primary", async () => {
+    const memory = createMemoryClient();
+    const v1Key = "transcoded/old-video/storyboard/index.json";
+    const v2Key = "transcoded/jsv2e-123/storyboard/index.json";
+    const v2SlashPrefixKey = "transcoded/jsv2u-exact/storyboard/g1/index.json";
+
+    memory
+      .ensureBucket("procodrr-media")
+      .set(v1Key, Buffer.from('{"bucket":"v1"}'));
+    memory
+      .ensureBucket("procodrr-media-v2")
+      .set(v2Key, Buffer.from('{"bucket":"v2"}'));
+    memory
+      .ensureBucket("procodrr-media-v2")
+      .set(v2SlashPrefixKey, Buffer.from('{"bucket":"v2-exact"}'));
+
+    const storage = new S3StorageService({
+      bucket: "procodrr-media",
+      secondaryBucket: "procodrr-media-v2",
+      secondaryBucketPrefixes: [
+        " /transcoded/jsv2e- ",
+        "transcoded/jsv2u-exact/",
+      ],
+      client: memory.client,
+    });
+
+    assert.equal(storage.getBucket(), "procodrr-media");
+    assert.equal(storage.getBucket(v1Key), "procodrr-media");
+    assert.equal(storage.getBucket(v2Key), "procodrr-media-v2");
+    assert.equal(storage.getBucket(`/${v2Key}`), "procodrr-media-v2");
+    assert.equal(storage.getBucket(v2SlashPrefixKey), "procodrr-media-v2");
+    assert.equal(
+      storage.getBucket("transcoded/jsv2u-exact-other/file.mpd"),
+      "procodrr-media",
+    );
+
+    const headV1 = await storage.headObject(v1Key);
+    const headV2 = await storage.headObject(v2Key);
+    assert.ok(headV1 && headV1.contentLength! > 0);
+    assert.ok(headV2 && headV2.contentLength! > 0);
+
+    const getV2 = await storage.getObject(v2Key);
+    assert.ok(getV2);
+    const chunks: Buffer[] = [];
+    for await (const chunk of getV2.body) chunks.push(Buffer.from(chunk));
+    assert.equal(Buffer.concat(chunks).toString("utf8"), '{"bucket":"v2"}');
+
+    const sizesV2 = await storage.listObjectSizes("transcoded/jsv2e-123/");
+    assert.equal(sizesV2.get(v2Key), '{"bucket":"v2"}'.length);
+
+    await storage.deleteObjects([v1Key, v2Key]);
+    assert.equal(memory.ensureBucket("procodrr-media").has(v1Key), false);
+    assert.equal(memory.ensureBucket("procodrr-media-v2").has(v2Key), false);
+
+    assert.deepEqual(
+      memory.calls.filter((call) => call.op === "deleteBatch"),
+      [
+        { op: "deleteBatch", bucket: "procodrr-media", key: v1Key },
+        { op: "deleteBatch", bucket: "procodrr-media-v2", key: v2Key },
+      ],
+    );
+  });
+
+  it("stays single-bucket when secondaryBucket or prefixes are absent", async () => {
+    const memory = createMemoryClient();
+    const v2Key = "transcoded/jsv2e-123/storyboard/index.json";
+    memory
+      .ensureBucket("procodrr-media-v2")
+      .set(v2Key, Buffer.from('{"bucket":"v2"}'));
+
+    const storage = new S3StorageService({
+      bucket: "procodrr-media",
+      client: memory.client,
+    });
+
+    assert.equal(storage.getBucket(v2Key), "procodrr-media");
+    assert.equal(await storage.getObject(v2Key), null);
+  });
+});
