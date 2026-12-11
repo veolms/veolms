@@ -1850,17 +1850,65 @@ export async function countQuizLessons(
   return row?.count ?? 0;
 }
 
-/** Learners who sent an attempt at any version of the quiz. */
+/**
+ * Whether the course uses the quiz: attached to one of its lessons, or shown
+ * in the notes (draft or published copy) of one of its live lessons.
+ */
+export async function isQuizInCourse(
+  database: DatabaseExecutor,
+  quizId: string,
+  courseId: string,
+): Promise<boolean> {
+  const vars = sql`jsonb_build_object('id', ${quizId}::text)`;
+  const path = sql`'lax $.** ? (@.type == "quiz" && @.quizId == $id)'`;
+  const row = await database
+    .selectNoFrom((eb) => [
+      eb
+        .or([
+          eb.exists(
+            eb
+              .selectFrom("quiz_assignments as qa")
+              .select("qa.id")
+              .where("qa.quiz_id", "=", quizId)
+              .where("qa.course_id", "=", courseId),
+          ),
+          eb.exists(
+            eb
+              .selectFrom("course_lesson_notes as n")
+              .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
+              .select("n.lesson_id")
+              .where("l.course_id", "=", courseId)
+              .where("l.deleted_at", "is", null)
+              .where("n.deleted_at", "is", null)
+              .where(
+                sql<boolean>`(jsonb_path_exists(n.doc, ${path}, ${vars}) or coalesce(jsonb_path_exists(n.published_doc, ${path}, ${vars}), false))`,
+              ),
+          ),
+        ])
+        .as("found"),
+    ])
+    .executeTakeFirst();
+  return Boolean(row?.found);
+}
+
+/**
+ * Learners who sent an attempt at the quiz. Like `countLearnerAttempts`,
+ * the one asking and the course's creator are not learners here.
+ */
 export async function countQuizLearnersAnswered(
   database: DatabaseExecutor,
   quizId: string,
+  actorId: string,
 ): Promise<number> {
   const row = await database
     .selectFrom("quiz_attempts as a")
-    .innerJoin("quiz_versions as v", "v.id", "a.quiz_version_id")
+    .innerJoin("quiz_assignments as qa", "qa.id", "a.assignment_id")
+    .innerJoin("courses as c", "c.id", "qa.course_id")
     .select(sql<number>`count(distinct a.user_id)::int`.as("count"))
-    .where("v.quiz_id", "=", quizId)
+    .where("qa.quiz_id", "=", quizId)
     .where("a.submitted_at", "is not", null)
+    .where("a.user_id", "<>", actorId)
+    .where(sql<boolean>`a.user_id is distinct from c.creator_id`)
     .executeTakeFirst();
   return row?.count ?? 0;
 }
@@ -1884,25 +1932,31 @@ export async function findLiveQuestion(
 /**
  * Learners who answered the question: in this version, or in the published
  * versions it was copied from (a draft's copy keeps `sourceQuestionId`, so
- * the copies are followed back to the first).
+ * the copies are followed back to the first). Like `countLearnerAttempts`,
+ * the one asking and the course's creator are not learners here.
  */
 export async function countQuestionLearnersAnswered(
   database: DatabaseExecutor,
   questionId: string,
+  actorId: string,
 ): Promise<number> {
   const { rows } = await sql<{ count: number }>`
     with recursive copied_from(id) as (
-      select ${questionId}::text
+      select ${questionId}::uuid
       union
-      select qq.configuration->>'sourceQuestionId'
+      select (qq.configuration->>'sourceQuestionId')::uuid
       from quiz_questions qq
-      join copied_from on qq.id::text = copied_from.id
+      join copied_from on qq.id = copied_from.id
       where qq.configuration->>'sourceQuestionId' is not null
     )
     select count(distinct a.user_id)::int as count
     from quiz_attempt_answers ans
     join quiz_attempts a on a.id = ans.attempt_id
-    where ans.question_id::text in (select id from copied_from)
+    join quiz_assignments qa on qa.id = a.assignment_id
+    join courses c on c.id = qa.course_id
+    where ans.question_id in (select id from copied_from)
+      and a.user_id <> ${actorId}::uuid
+      and a.user_id is distinct from c.creator_id
   `.execute(database);
   return rows[0]?.count ?? 0;
 }

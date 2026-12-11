@@ -1444,4 +1444,66 @@ await test("only course staff can ask what uses a thing", async () => {
   );
 });
 
+await test("staff of another course can't read what uses a quiz", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}],
+  });
+  const { quiz } = await quizOnLesson(
+    course,
+    course.lessons[1]!.id,
+    "Not yours",
+  );
+
+  const teacher = await signedUpLearner(flow, "usesquizteacher");
+  await grantPlatformRole(flow.database, {
+    userId: teacher.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const own = await createCourse(flow, { lessons: [{}] });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: teacher.userId })
+    .where("id", "=", own.id)
+    .execute();
+  const instructor = flow.visitor();
+  await instructor.signIn(teacher.learner.email);
+
+  failsWith(
+    await usesOf(own, "quiz", quiz.id, instructor),
+    404,
+    "QUIZ_NOT_FOUND",
+  );
+});
+
+await test("what uses a thing the course does not have answers 404", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const other = await createCourse(flow, { lessons: [{}] });
+  const exerciseId = await newLab(course, "Another course's lab");
+  const { quiz } = await quizOnLesson(
+    course,
+    course.lessons[1]!.id,
+    "Another course's quiz",
+  );
+  const sectionId = (await editorSections(course))[0]!.id;
+
+  for (const [kind, id, code] of [
+    ["lab", exerciseId, "CODING_EXERCISE_NOT_FOUND"],
+    ["section", sectionId, "SECTION_NOT_FOUND"],
+    ["lesson", course.lessons[0]!.id, "LESSON_NOT_FOUND"],
+    ["quiz", quiz.id, "QUIZ_NOT_FOUND"],
+  ] as const) {
+    failsWith(await usesOf(other, kind, id), 404, code);
+  }
+  const unknown = { ...other, id: crypto.randomUUID() };
+  failsWith(
+    await usesOf(unknown, "section", sectionId),
+    404,
+    "COURSE_NOT_FOUND",
+  );
+});
+
 await flow.close();

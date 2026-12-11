@@ -50,12 +50,15 @@ export function createThingUsesService({
     kind: ThingUsesKind,
     courseId: string,
     id: string,
+    actor: { id: string; roles: readonly string[] },
   ): Promise<ThingUses | null> {
     switch (kind) {
       case "quiz": {
-        // A quiz belongs to the academy, not to one course: deleting it
-        // takes it out of every course, so every course's uses count.
-        const found = await quizUses(database, id);
+        // Asked only for a quiz this course uses, by someone who may
+        // delete it. A quiz belongs to the academy, not to one course:
+        // deleting it takes it out of every course, so every course's
+        // uses count.
+        const found = await quizUses(database, actor, courseId, id);
         if (!found) return null;
         return {
           ...NO_USES,
@@ -64,7 +67,7 @@ export function createThingUsesService({
         };
       }
       case "question": {
-        const found = await questionUses(database, id);
+        const found = await questionUses(database, actor, courseId, id);
         return found && { ...NO_USES, ...found };
       }
       case "lab": {
@@ -121,7 +124,8 @@ export function createThingUsesService({
 
   /**
    * Staff of the course only (403 otherwise); 404 for a course, or a
-   * thing, it does not have.
+   * thing, it does not have. A quiz or question the asker may not delete
+   * answers 404 too, so asking tells nothing about it.
    */
   async function getThingUses(
     courseId: string,
@@ -137,7 +141,10 @@ export function createThingUsesService({
       userRoles,
       "course.curriculum.update",
     );
-    const uses = await count(kind, courseId, id);
+    const uses = await count(kind, courseId, id, {
+      id: userId,
+      roles: userRoles ?? [],
+    });
     if (!uses) throw new AppError(404, ...NOT_FOUND[kind]);
     return uses;
   }
