@@ -47,11 +47,10 @@ export const isAccessRuleConfigEqual = (
 ): boolean => {
   const normA = normalizeAccessRulesState(a);
   const normB = normalizeAccessRulesState(b);
+  // A length is the days it gives: "2 Weeks" and "14 Days" are the same.
   const durationMatch =
     normA.durationMode === normB.durationMode &&
-    (normA.durationMode !== "fixed" ||
-      (normA.fixedDurationValue === normB.fixedDurationValue &&
-        normA.fixedDurationUnit === normB.fixedDurationUnit));
+    (normA.durationMode !== "fixed" || sameFixedLength(normA, normB));
   return normA.accessType === normB.accessType && durationMatch;
 };
 
@@ -104,3 +103,15 @@ export const accessRulesValidity = (
             DAYS_PER_UNIT[state.fixedDurationUnit],
         }
       : null;
+
+/**
+ * Two fixed lengths that give the same days. A form that says "2 Weeks"
+ * keeps saying it when the server sends back its 14 days.
+ */
+export const sameFixedLength = (
+  a: AccessRulesFormState,
+  b: AccessRulesFormState,
+): boolean =>
+  a.durationMode === "fixed" &&
+  b.durationMode === "fixed" &&
+  accessRulesValidity(a)?.durationDays === accessRulesValidity(b)?.durationDays;

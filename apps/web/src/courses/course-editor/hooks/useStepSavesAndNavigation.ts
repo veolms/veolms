@@ -42,6 +42,8 @@ import {
 import type { ApiError } from "../../../lib/api-error";
 import { confirmLeavingLessonNotes } from "../../../store/unsavedLessonNotes";
 import type { IncludeDraftItem } from "../editorLocalTypes";
+import type { StagingGate } from "../../course-edit/useStagedCourseChanges";
+import type { CourseToast } from "../courseToast";
 
 export interface UseStepSavesAndNavigationArgs {
   activeStep: CourseWizardStepId;
@@ -159,6 +161,11 @@ export interface UseStepSavesAndNavigationArgs {
     { courseId: string; includeId: string },
     unknown
   >;
+  /**
+   * True for a "This course includes" line whose removal waits behind its
+   * Undo message or is being sent: the diff delete leaves it alone.
+   */
+  isIncludeRemovalHeld: (includeId: string) => boolean;
   publishCourseMutation: UseMutationResult<
     {
       id: string;
@@ -219,7 +226,7 @@ export interface UseStepSavesAndNavigationArgs {
   isPublished: boolean;
   setIsPublished: Dispatch<SetStateAction<boolean>>;
   setIsUnpublishModalOpen: Dispatch<SetStateAction<boolean>>;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   setPublishValidationError: Dispatch<SetStateAction<string | null>>;
   setPublishSaveFailed: Dispatch<SetStateAction<boolean>>;
   triggerPublishSavedBriefly: () => void;
@@ -262,6 +269,11 @@ export interface UseStepSavesAndNavigationArgs {
     | undefined
   >;
   flushBasicsPersistence: () => Promise<boolean>;
+  /**
+   * Staged money changes (a published course's price and access length):
+   * no step save sends them, only their own Save.
+   */
+  staging: StagingGate;
 }
 
 export interface UseStepSavesAndNavigationResult {
@@ -271,6 +283,8 @@ export interface UseStepSavesAndNavigationResult {
   handleValidateCourseAction: () => Promise<void>;
   handleFinalPublishCourse: (notifyLearners?: boolean) => Promise<void>;
   handleConfirmUnpublishCourse: () => Promise<void>;
+  /** Sends one part's form as it is now (as leaving the part does). */
+  saveStep: (step: CourseWizardStepId) => Promise<unknown>;
 }
 
 export function useStepSavesAndNavigation({
@@ -306,6 +320,7 @@ export function useStepSavesAndNavigation({
   createIncludeMutation,
   updateIncludeMutation,
   deleteIncludeMutation,
+  isIncludeRemovalHeld,
   publishCourseMutation,
   unpublishCourseMutation,
   actionLoading,
@@ -362,6 +377,7 @@ export function useStepSavesAndNavigation({
   ensureCourseCreated,
   persistBasicsField,
   flushBasicsPersistence,
+  staging,
 }: UseStepSavesAndNavigationArgs): UseStepSavesAndNavigationResult {
   const saveBasicsStep = async (explicitCourseId?: string | null) => {
     const targetCourseId = explicitCourseId || currentCourseId;
@@ -534,6 +550,8 @@ export function useStepSavesAndNavigation({
   };
 
   const saveAccessRulesStep = async (explicitCourseId?: string | null) => {
+    // A staged access length waits for "Save access".
+    if (staging.holds("access")) return { accessRule: null };
     await flushFixedDurationPersistence();
 
     const currentDraft = accessRulesDraftRef.current;
@@ -618,6 +636,8 @@ export function useStepSavesAndNavigation({
   };
 
   const savePricingStep = async (explicitCourseId?: string | null) => {
+    // A staged price waits for "Save price".
+    if (staging.holds("pricing")) return { ...serverPricingRef.current };
     await flushPricingPersistence();
 
     // If already saved and clean, do not fire redundant duplicate mutation
@@ -632,7 +652,10 @@ export function useStepSavesAndNavigation({
     const validation = validatePricing(pricingDraftRef.current);
     if (!validation.isValid) {
       setPricingValidationError(validation.error);
-      setToastMessage(validation.error || "Please fix pricing errors.");
+      setToastMessage({
+        message: validation.error || "Please fix pricing errors.",
+        type: "error",
+      });
       throw new Error(validation.error || "Validation failed");
     }
     setPricingValidationError(null);
@@ -673,9 +696,12 @@ export function useStepSavesAndNavigation({
 
       // Sync manual includes if dirty
       if (isManualIncludesDirty) {
-        // Delete removed items
+        // Delete removed items. A line still in its Undo wait (or whose
+        // DELETE that wait already sent) is not this save's to delete.
         const deleted = serverIncludes.filter(
-          (s) => !manualIncludesDraft.some((m) => m.id === s.id),
+          (s) =>
+            !manualIncludesDraft.some((m) => m.id === s.id) &&
+            !isIncludeRemovalHeld(s.id),
         );
         if (deleted.length > 0) {
           await Promise.all(
@@ -721,15 +747,18 @@ export function useStepSavesAndNavigation({
         // Refetch latest includes list from server
         const listRes = await coursesService.listIncludes(targetCourseId!);
         setServerIncludes(listRes.items);
+        // A line waiting to be removed stays off the list.
         setManualIncludesDraft(
-          listRes.items.map((inc) => ({
-            id: inc.id,
-            text: inc.text,
-            detail: inc.detail,
-            icon: inc.icon,
-            color: inc.color,
-            kind: inc.kind,
-          })),
+          listRes.items
+            .filter((inc) => !isIncludeRemovalHeld(inc.id))
+            .map((inc) => ({
+              id: inc.id,
+              text: inc.text,
+              detail: inc.detail,
+              icon: inc.icon,
+              color: inc.color,
+              kind: inc.kind,
+            })),
         );
       }
 
@@ -759,21 +788,22 @@ export function useStepSavesAndNavigation({
     }
   };
 
-  const saveCurrentStep = async () => {
-    if (activeStep === "basics") {
+  const saveStep = async (step: CourseWizardStepId) => {
+    if (step === "basics") {
       return await saveBasicsStep();
-    } else if (activeStep === "curriculum") {
+    } else if (step === "curriculum") {
       return await saveCurriculumStep();
-    } else if (activeStep === "access-rules") {
+    } else if (step === "access-rules") {
       return await saveAccessRulesStep();
-    } else if (activeStep === "pricing") {
+    } else if (step === "pricing") {
       return await savePricingStep();
-    } else if (activeStep === "extras") {
+    } else if (step === "extras") {
       return await saveExtrasStep();
-    } else if (activeStep === "publish") {
+    } else if (step === "publish") {
       return await savePublishStep();
     }
   };
+  const saveCurrentStep = () => saveStep(activeStep);
 
   const navigateToStep = async (destination: CourseWizardStepId) => {
     cancelTitleCreationDebounce();
@@ -803,7 +833,10 @@ export function useStepSavesAndNavigation({
       if (!flushed) {
         setShowTitleTooltip(true);
         titleInputRef.current?.focus();
-        setToastMessage("Add a course title to continue.");
+        setToastMessage({
+          message: "Add a course title to continue.",
+          type: "error",
+        });
         return;
       }
     }
@@ -815,14 +848,21 @@ export function useStepSavesAndNavigation({
     ) {
       setShowTitleTooltip(true);
       titleInputRef.current?.focus();
-      setToastMessage("Add a course title to continue.");
+      setToastMessage({
+        message: "Add a course title to continue.",
+        type: "error",
+      });
       return;
     }
 
     if (saveActionInFlightRef.current) return;
     saveActionInFlightRef.current = true;
 
-    const wasDirty = isStepDirty(leavingStep);
+    // A staged change is not this step's to save.
+    const holdsStaged =
+      (leavingStep === "pricing" && staging.holds("pricing")) ||
+      (leavingStep === "access-rules" && staging.holds("access"));
+    const wasDirty = isStepDirty(leavingStep) && !holdsStaged;
 
     // Prepare and activate the destination before persisting the previous
     // step. This keeps the tab and panel responsive while draft persistence
@@ -859,9 +899,10 @@ export function useStepSavesAndNavigation({
       } catch (err: unknown) {
         const stepLabel =
           WIZARD_STEPS.find((s) => s.id === leavingStep)?.label || leavingStep;
-        setToastMessage(
-          `Failed to save ${stepLabel}. Your changes are kept locally.`,
-        );
+        setToastMessage({
+          message: `Failed to save ${stepLabel}. Your changes are kept locally.`,
+          type: "error",
+        });
       } finally {
         setActionLoading(null);
         saveActionInFlightRef.current = false;
@@ -926,10 +967,11 @@ export function useStepSavesAndNavigation({
     if (activeStep === "pricing") {
       await flushPricingPersistence();
     }
-    if (needsAccessRulesSave) {
+    // Staged money changes are sent by their own Save only.
+    if (needsAccessRulesSave && !staging.holds("access")) {
       pendingSaves.push(saveAccessRulesStep(targetCourseId));
     }
-    if (isPricingDirty) {
+    if (isPricingDirty && !staging.holds("pricing")) {
       pendingSaves.push(savePricingStep(targetCourseId));
     }
     if (isExtrasDirty) {
@@ -953,20 +995,25 @@ export function useStepSavesAndNavigation({
       // Trigger server validation API
       const res = await refetchValidation();
       if (res.data?.canPublish) {
-        setToastMessage("Course is valid and ready to publish!");
+        setToastMessage({
+          message: "Course is valid and ready to publish!",
+          type: "success",
+        });
       } else {
         const errorCount = res.data?.errors?.length ?? 0;
-        setToastMessage(
-          errorCount > 0
-            ? `Found ${errorCount} issue${errorCount > 1 ? "s" : ""} to fix before publishing.`
-            : "Please fix incomplete sections before publishing.",
-        );
+        setToastMessage({
+          message:
+            errorCount > 0
+              ? `Found ${errorCount} issue${errorCount > 1 ? "s" : ""} to fix before publishing.`
+              : "Please fix incomplete sections before publishing.",
+          type: "error",
+        });
       }
     } catch (err: unknown) {
       const errorMsg =
         (err as { message?: string })?.message ||
         "Failed to save changes or validate course.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setActionLoading(null);
       saveActionInFlightRef.current = false;
@@ -992,7 +1039,7 @@ export function useStepSavesAndNavigation({
           validationData?.errors?.[0]?.message ||
           "Course failed validation checks. Please review highlighted steps.";
         setPublishValidationError(errorMsg);
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
         return;
       }
 
@@ -1006,18 +1053,20 @@ export function useStepSavesAndNavigation({
       setIsPublished(publishedCourse.status === "published");
       setCourseVersion(publishedCourse.version);
 
-      setToastMessage(
-        (isPublished
-          ? "Course updated and published successfully!"
-          : "Course published successfully!") +
+      setToastMessage({
+        message:
+          (isPublished
+            ? "Course updated and published successfully!"
+            : "Course published successfully!") +
           (notifyLearners ? " Learners are being notified." : ""),
-      );
+        type: "success",
+      });
     } catch (err: unknown) {
       const errorMsg =
         (err as { message?: string })?.message ||
         "Failed to publish course. Please resolve issues and try again.";
       setPublishValidationError(errorMsg);
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setActionLoading(null);
       saveActionInFlightRef.current = false;
@@ -1034,12 +1083,15 @@ export function useStepSavesAndNavigation({
         await unpublishCourseMutation.mutateAsync(currentCourseId);
       setIsPublished(draftCourse.status === "published");
       setCourseVersion(draftCourse.version);
-      setToastMessage("Course unpublished and returned to draft.");
+      setToastMessage({
+        message: "Course unpublished and returned to draft.",
+        type: "success",
+      });
       setIsUnpublishModalOpen(false);
     } catch (err: unknown) {
       const errorMsg =
         (err as { message?: string })?.message || "Failed to unpublish course.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setActionLoading(null);
       saveActionInFlightRef.current = false;
@@ -1052,5 +1104,6 @@ export function useStepSavesAndNavigation({
     handleValidateCourseAction,
     handleFinalPublishCourse,
     handleConfirmUnpublishCourse,
+    saveStep,
   };
 }

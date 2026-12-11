@@ -1,0 +1,278 @@
+/**
+ * Undo on the Edit Course page. Removing a banner or a "This course
+ * includes" line waits about 8 seconds with an "Undo" message: Undo sends
+ * nothing, the end of the wait or changing part sends the removal.
+ *
+ * The test API keeps uploaded files in memory (fake-object-storage.ts): a
+ * browser's upload to the link the API signed is handed to it here. The
+ * image pipeline is not running, so the CDN copies of an uploaded picture
+ * are answered here with the picture itself (as in 28-lesson-thumbnail).
+ */
+import { deflateSync } from "node:zlib";
+import type { BrowserContext, Page, Response } from "@playwright/test";
+
+import { CONTROL_URL, PORTS } from "./support/ports";
+import { expect, test } from "./support/test";
+
+const CDN = `http://127.0.0.1:${PORTS.cdn}`;
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, PUT, OPTIONS",
+  "Access-Control-Allow-Headers": "*",
+};
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k += 1) {
+    c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return c >>> 0;
+});
+
+function crc32(bytes: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc = CRC_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, crc]);
+}
+
+/** A plain teal PNG of the given size. */
+function makePicture(width: number, height: number): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // RGB
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x += 1) {
+    row[1 + x * 3] = 20;
+    row[2 + x * 3] = 150;
+    row[3 + x * 3] = 140;
+  }
+  const pixels = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(pixels)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+const BANNER = makePicture(1920, 640);
+
+/** Storage takes the upload; the CDN answers every picture copy. */
+async function servePictures(context: BrowserContext) {
+  await context.route("http://127.0.0.1:9/**", async (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      const received = await fetch(`${CONTROL_URL}/storage/uploads`, {
+        method: "POST",
+        body: JSON.stringify({ url: request.url() }),
+      });
+      await route.fulfill({ status: received.ok ? 200 : 500, headers: CORS });
+      return;
+    }
+    await route.fulfill({ status: 200, headers: CORS });
+  });
+  await context.route(`${CDN}/public/thumbnails/**`, (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { ...CORS, "Content-Type": "image/png" },
+      body: BANNER,
+    }),
+  );
+}
+
+function partTab(page: Page, name: string) {
+  return page.getByRole("tab", { name, exact: true });
+}
+
+/** The top bar's save words. */
+function saveState(page: Page, words: string) {
+  return page
+    .getByRole("status", { name: "Save state" })
+    .getByText(words, { exact: true });
+}
+
+/** The Undo message after a removal (not the top bar's save state). */
+function undoMessage(page: Page, words: string) {
+  return page
+    .getByRole("status")
+    .filter({ hasText: words })
+    .filter({ has: page.getByRole("button", { name: "Undo" }) });
+}
+
+/** The banner's save, with a picture or (null) without one. */
+function bannerSaved(page: Page, removed: boolean): Promise<Response> {
+  return page.waitForResponse((response) => {
+    const request = response.request();
+    if (request.method() !== "PATCH") return false;
+    if (!/\/courses\/[^/]+\/basics$/u.test(new URL(response.url()).pathname)) {
+      return false;
+    }
+    const body = request.postDataJSON() as { bannerMediaId?: string | null };
+    if (!("bannerMediaId" in body)) return false;
+    return removed ? body.bannerMediaId === null : body.bannerMediaId !== null;
+  });
+}
+
+async function uploadBanner(page: Page) {
+  const saved = bannerSaved(page, false);
+  await page.getByLabel("Upload banner").setInputFiles({
+    name: "course-banner.png",
+    mimeType: "image/png",
+    buffer: BANNER,
+  });
+  expect((await saved).status()).toBe(200);
+  await expect(saveState(page, "All saved")).toBeVisible();
+}
+
+async function removeBanner(page: Page) {
+  await page.getByRole("button", { name: "Banner", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Remove banner" }).click();
+}
+
+/** The banner row holds a banner: its ⋮ menu and "Replace" show. */
+async function expectBanner(page: Page) {
+  await expect(
+    page.getByRole("button", { name: "Banner", exact: true }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Add banner" })).toBeHidden();
+}
+
+test("a removed banner can be undone for a moment, then goes when the message ends or the part changes", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const course = await academy.createCourse({
+    title: "Undo journey",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await expect(page.getByRole("button", { name: "Add banner" })).toBeVisible({
+    timeout: 90_000,
+  });
+
+  await uploadBanner(page);
+  await expect(page.getByText("course-banner.png")).toBeVisible();
+
+  // Undo sends nothing: after a reload the banner is still there.
+  await removeBanner(page);
+  await expect(page.getByRole("button", { name: "Add banner" })).toBeVisible();
+  await undoMessage(page, "Banner removed")
+    .getByRole("button", { name: "Undo" })
+    .click();
+  await expect(undoMessage(page, "Banner removed")).toBeHidden();
+  await page.reload();
+  await expectBanner(page);
+
+  // The message ends: the removal is sent.
+  const removed = bannerSaved(page, true);
+  await removeBanner(page);
+  await expect(undoMessage(page, "Banner removed")).toBeVisible();
+  await expect(undoMessage(page, "Banner removed")).toBeHidden({
+    timeout: 12_000,
+  });
+  expect((await removed).status()).toBe(200);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Add banner" })).toBeVisible({
+    timeout: 60_000,
+  });
+
+  // Changing part sends it at once.
+  await uploadBanner(page);
+  const sentOnLeave = bannerSaved(page, true);
+  await removeBanner(page);
+  await expect(undoMessage(page, "Banner removed")).toBeVisible();
+  await partTab(page, "Pricing").click();
+  expect((await sentOnLeave).status()).toBe(200);
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await expect(page.getByRole("button", { name: "Add banner" })).toBeVisible({
+    timeout: 60_000,
+  });
+});
+
+test("a removed course highlight can be undone for a moment, then goes when the message ends", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  const course = await academy.createCourse({
+    title: "Highlights journey",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/extras`);
+
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/courses\/[^/]+\/includes$/u.test(new URL(response.url()).pathname),
+  );
+  await page
+    .getByRole("button", { name: "Write your own line" })
+    .click({ timeout: 90_000 });
+  expect((await created).ok()).toBe(true);
+  await page
+    .getByRole("button", { name: "Edit Something learners get" })
+    .click();
+  const updated = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      /\/courses\/[^/]+\/includes\/[^/]+$/u.test(
+        new URL(response.url()).pathname,
+      ),
+  );
+  await page
+    .getByRole("textbox", { name: "Title", exact: true })
+    .fill("Lifetime updates");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  expect((await updated).ok()).toBe(true);
+  await expect(saveState(page, "All saved")).toBeVisible();
+
+  // Undo sends nothing: after a reload the line is still there.
+  const remove = page.getByRole("button", { name: "Remove Lifetime updates" });
+  await remove.click();
+  await expect(remove).toBeHidden();
+  await undoMessage(page, "Lifetime updates")
+    .getByRole("button", { name: "Undo" })
+    .click();
+  await expect(remove).toBeVisible();
+  await page.reload();
+  await expect(remove).toBeVisible({ timeout: 60_000 });
+
+  // The message ends: the line is deleted.
+  const deleted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      /\/courses\/[^/]+\/includes\/[^/]+$/u.test(
+        new URL(response.url()).pathname,
+      ),
+  );
+  await remove.click();
+  await expect(undoMessage(page, "Lifetime updates")).toBeVisible();
+  await expect(undoMessage(page, "Lifetime updates")).toBeHidden({
+    timeout: 12_000,
+  });
+  expect((await deleted).ok()).toBe(true);
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Write your own line" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(remove).toBeHidden();
+});

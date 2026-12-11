@@ -1,6 +1,13 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { accessIncludeTitle } from "./overview/coursePurchasePerks";
-import { accessRulesValidity } from "./course-editor/accessRulesState";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  accessIncludeTitle,
+  videoIncludeWords,
+} from "./overview/coursePurchasePerks";
+import {
+  accessRulesValidity,
+  isAccessRuleConfigEqual,
+} from "./course-editor/accessRulesState";
+import { pricingSaleNote, validatePricing } from "./course-editor/pricingState";
 import "../styles/features/course-wizard.css";
 import { createPortal } from "react-dom";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
@@ -20,7 +27,6 @@ import { ToastNotification } from "../ToastNotification";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { NavigateTo } from "../routing/navigation";
-import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import {
   useCourseEditor,
@@ -29,25 +35,42 @@ import {
   useCreateCourse,
   useUpdateCourseBasics,
 } from "../services/courses";
-import { waitForCourseThumbnailCdnUrl } from "./courseMedia";
 import { CourseBannerUpload } from "./course-editor/CourseBannerUpload";
-import { MEDIA_MAX_SIZES } from "@veolms/contracts";
-import { mediaService } from "../services/media";
+import { isBasicsMetaEqual } from "./course-editor/basicsState";
+import { useCourseThumbnailUpload } from "./course-edit/useCourseThumbnailUpload";
+import { AddSectionButton } from "./course-edit/AddSectionButton";
 import {
-  getThumbnailUploadErrorMessage,
-  isBasicsMetaEqual,
-} from "./course-editor/basicsState";
+  BUYER_PRICE_PANEL,
+  BuyerPricePanel,
+} from "./course-edit/panels/BuyerPricePanel";
+import {
+  ACCESS_RULES_PANEL,
+  AccessRulesPanel,
+} from "./course-edit/panels/AccessRulesPanel";
+import {
+  INCLUDES_PANEL,
+  IncludesPanel,
+} from "./course-edit/panels/IncludesPanel";
+import {
+  COURSE_CARD_PANEL,
+  COURSE_CARD_PICTURE_ATTRIBUTE,
+  CourseCardPanel,
+  scrollToCardPicture,
+} from "./course-edit/panels/CourseCardPanel";
 import {
   type CurriculumLessonItem,
   isLessonDirty,
 } from "./course-editor/curriculumItems";
 import {
-  WIZARD_STEPS,
   WIZARD_STEP_IDS,
   WIZARD_STEP_PERMISSIONS,
   type CourseWizardStepId,
 } from "./course-editor/wizardSteps";
-import { type BasicsFieldKey } from "./course-editor/statusIndicators";
+import {
+  type AccessRulesControlKey,
+  type BasicsFieldKey,
+  type PricingControlKey,
+} from "./course-editor/statusIndicators";
 import { CourseWizardSkeleton } from "./course-editor/CourseWizardSkeleton";
 import { PricingStepPanel } from "./course-editor/PricingStepPanel";
 import { AccessRulesStepPanel } from "./course-editor/AccessRulesStepPanel";
@@ -56,14 +79,33 @@ import { PublishStepPanel } from "./course-editor/PublishStepPanel";
 import { ExtrasStepPanel } from "./course-editor/ExtrasStepPanel";
 import { BasicsStepPanel } from "./course-editor/BasicsStepPanel";
 import { CurriculumStepPanel } from "./course-editor/CurriculumStepPanel";
-import { CourseEditorHeader } from "./course-editor/CourseEditorHeader";
-import { CourseEditorStepsNav } from "./course-editor/CourseEditorStepsNav";
-import { CourseEditorFooter } from "./course-editor/CourseEditorFooter";
-import { CourseEditorMobileStepStatus } from "./course-editor/CourseEditorMobileStepStatus";
-import { CourseEditorMobileActionBar } from "./course-editor/CourseEditorMobileActionBar";
+import { CourseEditFrame, CoursePartPane } from "./course-edit/CourseEditFrame";
+import {
+  CourseSaveRetry,
+  CourseSaveState,
+} from "./course-edit/CourseSaveState";
+import {
+  CourseSaveReporterContext,
+  useCourseSaveReports,
+  useCourseSaveState,
+  type CourseSaveState as CourseSaveStateValue,
+  type PartSave,
+} from "./course-edit/useCourseSaveState";
+import { NextPartButton } from "./course-edit/NextPartButton";
+import { useStagedCourseChanges } from "./course-edit/useStagedCourseChanges";
+import { StagedChangeBar } from "./course-edit/StagedChangeBar";
+import { StagedChangesLeaveGuard } from "./course-edit/StagedChangesLeaveGuard";
+import {
+  accessChangeMessage,
+  pricingChangeMessage,
+} from "./course-edit/stagedChangeMessages";
+import { partFact } from "./course-edit/CoursePartFacts";
+import { COURSE_PARTS } from "./course-edit/courseParts";
+import type { RailItem } from "./lesson-edit/LessonEditSideList";
 import { CoursePreviewModal } from "./course-editor/CoursePreviewModal";
 import { CourseCategoriesModal } from "./course-editor/CourseCategoriesModal";
 import { CourseNotificationsCard } from "./course-editor/CourseNotificationsCard";
+import type { CourseToast } from "./course-editor/courseToast";
 import { PublishNotifyDialog } from "./course-editor/PublishNotifyDialog";
 import { useWizardNavigationState } from "./course-editor/hooks/useWizardNavigationState";
 import { useBasicsDraftState } from "./course-editor/hooks/useBasicsDraftState";
@@ -85,10 +127,44 @@ import { usePricingHandlers } from "./course-editor/hooks/usePricingHandlers";
 import { usePreviewAndChecklist } from "./course-editor/hooks/usePreviewAndChecklist";
 import { useBasicsPersistence } from "./course-editor/hooks/useBasicsPersistence";
 import { useStepSavesAndNavigation } from "./course-editor/hooks/useStepSavesAndNavigation";
+import { includeRemovalKey } from "./course-editor/hooks/useExtrasHandlers";
+import {
+  useDelayedRemoval,
+  type DelayedRemoval,
+} from "./course-edit/useDelayedRemoval";
+import { UndoToast } from "./course-edit/UndoToast";
+import { AnimatePresence } from "motion/react";
 import { useCapabilities } from "../services/authorization/authorization.queries";
 import { useAuthStore } from "../store/auth.store";
 
 const getCurriculumLessonKey = (lesson: CurriculumLessonItem) => lesson.id;
+
+/** Every field of a part whose failure mark "Try again" clears. */
+const BASICS_FIELD_KEYS: readonly BasicsFieldKey[] = [
+  "title",
+  "shortDescription",
+  "courseDescription",
+  "instructorAlias",
+  "showInstructorName",
+];
+const ACCESS_CONTROL_KEYS: readonly AccessRulesControlKey[] = [
+  "accessType",
+  "durationMode",
+  "fixedDuration",
+  "enableQA",
+  "enableComments",
+  "enableDownloads",
+  "enableNotes",
+];
+const PRICING_CONTROL_KEYS: readonly PricingControlKey[] = [
+  "pricingType",
+  "currency",
+  "sellingPrice",
+  "originalPrice",
+  "internationalSellingPrice",
+  "internationalOriginalPrice",
+  "pricingDetails",
+];
 
 export interface CourseCreatePageProps {
   courseId?: string;
@@ -112,25 +188,35 @@ export function CourseCreatePage({
     activeStep,
     setActiveStep,
     pendingWizardNavigationRef,
+    ownRouteArrivalRef,
     mountedTabs,
     setMountedTabs,
-    tabRefs,
-    stepsNavRef,
     mountedLessonEditorIds,
     editingLessonTarget,
     setEditingLessonTarget,
     rememberLessonEditor,
     navigateToStepRef,
-    handleNavMouseDown,
-    handleNavMouseLeave,
-    handleNavMouseUp,
-    handleNavMouseMove,
   } = useWizardNavigationState({
     propCourseId,
     propEditCourseId,
   });
 
+  // A removed banner, trailer or includes line waits 8 s behind "Undo"
+  // (spec §8.2). Changing part sends it at once.
+  const delayedRemoval = useDelayedRemoval();
+  const flushDelayedRemoval = delayedRemoval.flush;
+  const pendingRemoval = delayedRemoval.pending;
+  // Lines whose DELETE went through: a list read back later leaves them out.
+  const deletedIncludeIdsRef = useRef(new Set<string>());
+  const removalStepRef = useRef(activeStep);
+  useEffect(() => {
+    if (removalStepRef.current === activeStep) return;
+    removalStepRef.current = activeStep;
+    void flushDelayedRemoval();
+  }, [activeStep, flushDelayedRemoval]);
+
   const {
+    serverBasics,
     setServerBasics,
     setBasicsDraft,
     isBasicsDirty,
@@ -179,151 +265,40 @@ export function CourseCreatePage({
     activeEditId,
   });
 
-  async function handleThumbnailFileSelect(
-    e: React.ChangeEvent<HTMLInputElement>,
-  ): Promise<void> {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) await uploadThumbnailFile(file);
-  }
-
-  /** A picked or dropped image, uploaded and saved as the thumbnail. */
-  async function uploadThumbnailFile(file: File): Promise<void> {
-    if (isThumbnailBusy) return;
-
-    const contentType = file.type.toLowerCase();
-    if (!contentType.startsWith("image/")) {
-      setThumbnailUploadError("Please choose an image file for the thumbnail.");
-      setThumbnailUploadStatus("error");
-      return;
-    }
-    if (file.size <= 0) {
-      setThumbnailUploadError("The selected thumbnail is empty.");
-      setThumbnailUploadStatus("error");
-      return;
-    }
-    if (file.size > MEDIA_MAX_SIZES.image) {
-      setThumbnailUploadError("Thumbnail images must be 10 MB or smaller.");
-      setThumbnailUploadStatus("error");
-      return;
-    }
-
-    const targetCourseId = currentCourseIdRef.current || currentCourseId;
-    if (!targetCourseId) {
-      setThumbnailUploadError(
-        "Save the course title before uploading a thumbnail.",
-      );
-      setThumbnailUploadStatus("error");
-      return;
-    }
-
-    const requestId = ++thumbnailRequestIdRef.current;
-    const previousThumbnail = thumbnail;
-    const previousMediaId = thumbnailMediaIdRef.current;
-    const previousObjectUrl = thumbnailObjectUrlRef.current;
-    const imageUrl = URL.createObjectURL(file);
-
-    thumbnailObjectUrlRef.current = imageUrl;
-    thumbnailDirtyRef.current = true;
-    setThumbnail(imageUrl);
-    setThumbnailUploadError(null);
-    setThumbnailUploadStatus("uploading");
-
-    const requestIsActive = () =>
-      thumbnailMountedRef.current &&
-      thumbnailRequestIdRef.current === requestId;
-
-    const restorePreviousThumbnail = () => {
-      if (!requestIsActive()) return;
-      URL.revokeObjectURL(imageUrl);
-      thumbnailObjectUrlRef.current = previousObjectUrl;
-      thumbnailMediaIdRef.current = previousMediaId;
-      setThumbnail(previousThumbnail);
-      setThumbnailMediaId(previousMediaId);
-      thumbnailDirtyRef.current = false;
-    };
-
-    const uploadAbortController = new AbortController();
-    thumbnailUploadAbortControllerRef.current = uploadAbortController;
-
-    try {
-      if (!(await flushBasicsPersistence()) || !requestIsActive()) {
-        throw new Error(
-          "Save the course details before uploading a thumbnail.",
-        );
-      }
-
-      const presigned = await mediaService.presignMediaUpload({
-        filename: file.name,
-        contentType: file.type,
-        fileSize: file.size,
-        type: "image",
-        visibility: "public",
-      });
-
-      if (!requestIsActive()) return;
-
-      await mediaService.uploadFileToPresignedUrl(
-        presigned.uploadUrl,
-        file,
-        undefined,
-        uploadAbortController.signal,
-      );
-
-      if (!requestIsActive()) return;
-      setThumbnailUploadStatus("confirming");
-      const confirmation = await mediaService.confirmUpload(
-        presigned.mediaAssetId,
-      );
-
-      if (!requestIsActive()) return;
-      setThumbnailUploadStatus("processing");
-      const processedThumbnailUrl = await waitForCourseThumbnailCdnUrl(
-        presigned.mediaAssetId,
-        { signal: uploadAbortController.signal },
-      );
-
-      if (!requestIsActive()) return;
-      setThumbnailUploadStatus("saving");
-
+  const {
+    uploadThumbnailFile,
+    handleThumbnailFileSelect,
+    thumbnailUploadPercent,
+    cancelThumbnailUpload,
+    retryThumbnailUpload,
+  } = useCourseThumbnailUpload({
+    currentCourseId,
+    currentCourseIdRef,
+    thumbnail,
+    setThumbnail,
+    setThumbnailMediaId,
+    setThumbnailUploadStatus,
+    setThumbnailUploadError,
+    isThumbnailBusy,
+    thumbnailMediaIdRef,
+    thumbnailDirtyRef,
+    thumbnailObjectUrlRef,
+    thumbnailUploadAbortControllerRef,
+    thumbnailRequestIdRef,
+    thumbnailMountedRef,
+    flushBasicsPersistence: () => flushBasicsPersistence(),
+    saveThumbnailMediaId: async (courseId, thumbnailMediaId) => {
+      // A thumbnail removal still in its Undo wait goes first, so it cannot
+      // clear the new thumbnail after it is saved.
+      await delayedRemoval.flush();
       const updated = await updateBasicsMutation.mutateAsync({
-        id: targetCourseId,
-        payload: {
-          thumbnailMediaId: presigned.mediaAssetId,
-          version: courseVersionRef.current,
-        },
+        id: courseId,
+        payload: { thumbnailMediaId, version: courseVersionRef.current },
       });
-
-      if (!requestIsActive()) return;
-
       setCourseVersion(updated.version);
       courseVersionRef.current = updated.version;
-      thumbnailMediaIdRef.current = presigned.mediaAssetId;
-      setThumbnailMediaId(presigned.mediaAssetId);
-      setThumbnail(processedThumbnailUrl);
-      thumbnailDirtyRef.current = false;
-      setThumbnailUploadStatus("idle");
-      setThumbnailUploadError(null);
-
-      if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
-      thumbnailObjectUrlRef.current = null;
-    } catch (error: unknown) {
-      if (
-        !requestIsActive() ||
-        (error instanceof Error && error.name === "AbortError")
-      ) {
-        return;
-      }
-
-      restorePreviousThumbnail();
-      setThumbnailUploadStatus("error");
-      setThumbnailUploadError(getThumbnailUploadErrorMessage(error));
-    } finally {
-      if (thumbnailUploadAbortControllerRef.current === uploadAbortController) {
-        thumbnailUploadAbortControllerRef.current = null;
-      }
-    }
-  }
+    },
+  });
 
   async function saveBannerMediaId(
     bannerMediaId: string | null,
@@ -332,6 +307,9 @@ export function CourseCreatePage({
     if (!targetCourseId) {
       throw new Error("Save the course title before adding a banner.");
     }
+    // A removal still in its Undo wait goes first, so it cannot clear the
+    // new banner after it is saved.
+    if (bannerMediaId !== null) await delayedRemoval.flush();
     const updated = await updateBasicsMutation.mutateAsync({
       id: targetCourseId,
       payload: { bannerMediaId, version: courseVersionRef.current },
@@ -345,12 +323,97 @@ export function CourseCreatePage({
     thumbnailInputRef.current?.click();
   };
 
+  // The card's bin: the thumbnail goes from the card at once; the removal
+  // is sent when its Undo message ends (useDelayedRemoval), as the
+  // banner's. Publishing still needs a thumbnail (the server's check).
+  const removeThumbnail = () => {
+    if (isThumbnailBusy) return;
+    const targetCourseId = currentCourseIdRef.current || currentCourseId;
+    const previousThumbnail = thumbnail;
+    const previousMediaId = thumbnailMediaIdRef.current;
+    // Any upload or removal after this one is the active one.
+    const requestId = ++thumbnailRequestIdRef.current;
+    const isActive = () => thumbnailRequestIdRef.current === requestId;
+    // Held while the removal waits, so a read of the course does not put
+    // the saved thumbnail back.
+    thumbnailDirtyRef.current = true;
+    thumbnailMediaIdRef.current = null;
+    setThumbnail(null);
+    setThumbnailMediaId(null);
+    setThumbnailUploadError(null);
+    setThumbnailUploadStatus("idle");
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(`[${COURSE_CARD_PICTURE_ATTRIBUTE}]`)
+        ?.focus(),
+    );
+
+    const putBack = () => {
+      if (!isActive()) return;
+      thumbnailMediaIdRef.current = previousMediaId;
+      setThumbnailMediaId(previousMediaId);
+      setThumbnail(previousThumbnail);
+      thumbnailDirtyRef.current = false;
+    };
+    if (!targetCourseId || !previousMediaId) {
+      thumbnailDirtyRef.current = false;
+      return;
+    }
+
+    removeBasicsLater({
+      key: "thumbnail",
+      label: "Thumbnail",
+      send: async () => {
+        try {
+          if (!(await flushBasicsPersistence())) {
+            throw new Error(
+              "Save the course details before removing the thumbnail.",
+            );
+          }
+          const updated = await updateBasicsMutation.mutateAsync({
+            id: targetCourseId,
+            payload: {
+              thumbnailMediaId: null,
+              version: courseVersionRef.current,
+            },
+          });
+          setCourseVersion(updated.version);
+          courseVersionRef.current = updated.version;
+          if (isActive()) {
+            thumbnailDirtyRef.current = false;
+            if (thumbnailObjectUrlRef.current) {
+              URL.revokeObjectURL(thumbnailObjectUrlRef.current);
+              thumbnailObjectUrlRef.current = null;
+            }
+          }
+        } catch (caught: unknown) {
+          if (isActive()) {
+            setThumbnailUploadError(
+              caught instanceof Error
+                ? caught.message
+                : "Thumbnail removal failed. Please try again.",
+            );
+            setThumbnailUploadStatus("error");
+          }
+          throw caught;
+        }
+      },
+      restore: putBack,
+      focusAfterUndo: () =>
+        document
+          .querySelector<HTMLElement>(`[${COURSE_CARD_PICTURE_ATTRIBUTE}]`)
+          ?.focus(),
+    });
+  };
+
   const handleTrailerMediaAttached = async (
     mediaAssetId: string,
   ): Promise<boolean> => {
     if (!currentCourseId || !editorData?.course) return false;
 
     try {
+      // A trailer removal still in its Undo wait goes first.
+      await delayedRemoval.flush();
       // The version this page last saved: the thumbnail and banner move it
       // ahead of the editor data until that is read again.
       const updated = await updateBasicsMutation.mutateAsync({
@@ -403,10 +466,31 @@ export function CourseCreatePage({
     clearBasicsFieldStatus,
     markBasicsFieldSaved,
     markBasicsFieldFailed,
+    clearBasicsFieldFailure,
+    basicsConflictHoldRef,
+    basicsConflictHeld,
+    holdBasicsForConflict,
+    releaseBasicsConflictHold,
   } = useBasicsSaveStatus({
     setVideoTrailer,
     videoTrailerInputRef,
   });
+
+  // A banner or trailer removal sent after its Undo wait that fails puts
+  // the item back (its row says why) and marks Basics failed, so the top
+  // bar says "Save failed" until the next save, as a rolled-back switch.
+  const removeBasicsLater: DelayedRemoval["remove"] = (item) =>
+    delayedRemoval.remove({
+      ...item,
+      send: async () => {
+        try {
+          await item.send();
+        } catch (caught: unknown) {
+          setBasicsSaveFailed(true);
+          throw caught;
+        }
+      },
+    });
 
   const getBasicsFieldDisplayStatus = (
     fieldKey: BasicsFieldKey,
@@ -451,6 +535,7 @@ export function CourseCreatePage({
     activeStep,
     setActiveStep,
     pendingWizardNavigationRef,
+    ownRouteArrivalRef,
     courseTitle,
     currentCourseId,
     currentCourseIdRef,
@@ -496,10 +581,12 @@ export function CourseCreatePage({
   });
   const {
     data: serverValidation,
+    dataUpdatedAt: validationCheckedAt,
     refetch: refetchValidation,
     isFetching: isValidating,
   } = useCourseValidation(currentCourseId, {
-    enabled: activeStep === "publish",
+    // Read when the course opens, for the marks in the list of parts.
+    enabled: Boolean(currentCourseId),
   });
   const createCourseMutation = useCreateCourse();
   const updateBasicsMutation = useUpdateCourseBasics();
@@ -607,7 +694,10 @@ export function CourseCreatePage({
       setCategoryId(created.id);
       setNewCategoryName("");
       setAddCategoryError("");
-      setToastMessage(`Category "${created.name}" created successfully.`);
+      setToastMessage({
+        message: `Category "${created.name}" created successfully.`,
+        type: "success",
+      });
     } catch {
       setAddCategoryError("Failed to create category. Please try again.");
     }
@@ -622,9 +712,15 @@ export function CourseCreatePage({
       if (categoryId === targetId) {
         setCategoryId("");
       }
-      setToastMessage(`Category "${targetName}" deleted successfully.`);
+      setToastMessage({
+        message: `Category "${targetName}" deleted successfully.`,
+        type: "success",
+      });
     } catch {
-      setToastMessage(`Failed to delete category "${targetName}".`);
+      setToastMessage({
+        message: `Failed to delete category "${targetName}".`,
+        type: "error",
+      });
     } finally {
       setCategoryToDelete(null);
     }
@@ -731,17 +827,24 @@ export function CourseCreatePage({
     pricingOverallStatus,
     isPublished,
     setIsPublished,
-    publishSettings,
-    setPublishSettings,
-    expandedValidationArea,
-    setExpandedValidationArea,
     isUnpublishModalOpen,
     setIsUnpublishModalOpen,
   } = usePricingState({
     isSavingPricing,
   });
 
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // On a published course the price and the access length wait for their
+  // own Save; nothing else sends them.
+  const stagedChanges = useStagedCourseChanges({
+    isPublished,
+    pricing: { dirty: isPricingDirty, saved: serverPricingRef.current },
+    access: {
+      dirty: !isAccessRuleConfigEqual(accessRulesDraft, serverAccessRules),
+      saved: serverAccessRules,
+    },
+  });
+
+  const [toastMessage, setToastMessage] = useState<CourseToast | null>(null);
 
   const {
     publishValidationError,
@@ -878,6 +981,8 @@ export function CourseCreatePage({
     setDeletingIncludeIds,
     savingIncludeIdsRef,
     setSavingIncludeIds,
+    removeLater: delayedRemoval.remove,
+    deletedIncludeIdsRef,
     setIsSavingCertificate,
     isSavingCertificateRef,
     clearExtrasControlStatus,
@@ -888,7 +993,6 @@ export function CourseCreatePage({
   });
 
   const {
-    handleAccessTypeChange,
     handleDurationModeChange,
     flushFixedDurationPersistence,
     handleFixedDurationValueChange,
@@ -896,6 +1000,9 @@ export function CourseCreatePage({
     handleToggleQA,
     handleToggleComments,
     handleToggleNotes,
+    sendStagedAccess,
+    restoreSavedAccess,
+    cancelQueuedAccessSave,
   } = useAccessRulesHandlers({
     currentCourseId,
     currentCourseIdRef,
@@ -916,6 +1023,7 @@ export function CourseCreatePage({
     markAccessControlSaved,
     markAccessControlFailed,
     setToastMessage,
+    staging: stagedChanges.gate,
   });
 
   const {
@@ -1069,6 +1177,9 @@ export function CourseCreatePage({
     handleInternationalPriceChange,
     handleInternationalAutoChange,
     handleCurrencyChange,
+    sendStagedPricing,
+    restoreSavedPricing,
+    cancelQueuedPricingSave,
   } = usePricingHandlers({
     currentCourseId,
     currentCourseIdRef,
@@ -1094,14 +1205,22 @@ export function CourseCreatePage({
     markPricingControlFailed,
     setToastMessage,
     manualIncludesDraft,
+    staging: stagedChanges.gate,
+  });
+  stagedChanges.connect({
+    pricing: {
+      send: sendStagedPricing,
+      restore: restoreSavedPricing,
+      cancelQueuedSave: cancelQueuedPricingSave,
+    },
+    access: {
+      send: sendStagedAccess,
+      restore: restoreSavedAccess,
+      cancelQueuedSave: cancelQueuedAccessSave,
+    },
   });
 
-  const {
-    activePreviewData,
-    getChecklistState,
-    validationChecklistItems,
-    isCourseReadyToPublish,
-  } = usePreviewAndChecklist({
+  const { activePreviewData } = usePreviewAndChecklist({
     courseTitle,
     shortDescription,
     courseDescription,
@@ -1113,22 +1232,16 @@ export function CourseCreatePage({
     currentCourseId,
     courseVersion,
     thumbnailMediaId,
+    thumbnail,
     isPreviewModalOpen,
     editorData,
     previewData,
-    isValidating,
-    serverValidation,
     sections,
     accessRulesDraft,
-    accessRules,
     pricingDraft,
-    pricing,
     isPublished,
-    setExpandedValidationArea,
     manualIncludesDraft,
     extras,
-    totalSections,
-    totalLessons,
   });
 
   const handlePreviewAction = async () => {
@@ -1170,6 +1283,8 @@ export function CourseCreatePage({
     ensureCourseCreated,
     persistBasicsField,
     handleShowInstructorNameChange,
+    sendableBasicsDraft,
+    settleBasicsFailureMarks,
   } = useBasicsPersistence({
     onCourseCreated: setCreatedCourseId,
     setServerBasics,
@@ -1195,6 +1310,11 @@ export function CourseCreatePage({
     clearBasicsFieldStatus,
     markBasicsFieldSaved,
     markBasicsFieldFailed,
+    clearBasicsFieldFailure,
+    basicsConflictHoldRef,
+    holdBasicsForConflict,
+    releaseBasicsConflictHold,
+    onVersionConflict: () => void refetchEditor(),
     setIsInitialCurriculumBootstrapInProgress,
     isInitialCurriculumBootstrapInProgressRef,
     setShowTitleTooltip,
@@ -1244,27 +1364,27 @@ export function CourseCreatePage({
       }
     }
 
+    // A value held after a conflict counts as saved here: only "Try again"
+    // sends it.
     const isMetaDirty = !isBasicsMetaEqual(
-      basicsDraftRef.current,
+      sendableBasicsDraft(),
       serverBasicsRef.current,
     );
     if (isMetaDirty) {
-      if (!basicsDraftRef.current.title.trim()) {
+      if (!sendableBasicsDraft().title.trim()) {
         setCourseTitle(serverBasicsRef.current.title);
-        setToastMessage("Course title cannot be empty.");
+        setToastMessage({
+          message: "Course title cannot be empty.",
+          type: "error",
+        });
         return false;
       }
       const version = ++basicsVersionRef.current;
       markBasicsControlSaving("title", true);
       inFlightBasicsControlsRef.current.title =
         (inFlightBasicsControlsRef.current.title || 0) + 1;
-      const previousSnapshot = { ...serverBasicsRef.current };
       try {
-        await executeSerializedBasicsMetaMutation(
-          "title",
-          version,
-          previousSnapshot,
-        );
+        await executeSerializedBasicsMetaMutation("title", version);
         return true;
       } catch {
         return false;
@@ -1287,11 +1407,10 @@ export function CourseCreatePage({
 
   const {
     navigateToStep,
-    previousStepId,
-    nextStepId,
     handleValidateCourseAction,
     handleFinalPublishCourse,
     handleConfirmUnpublishCourse,
+    saveStep,
   } = useStepSavesAndNavigation({
     activeStep,
     setActiveStep,
@@ -1325,6 +1444,10 @@ export function CourseCreatePage({
     createIncludeMutation,
     updateIncludeMutation,
     deleteIncludeMutation,
+    isIncludeRemovalHeld: (includeId) =>
+      delayedRemoval.isPending(includeRemovalKey(includeId)) ||
+      deletingIncludeIdsRef.current.has(includeId) ||
+      deletedIncludeIdsRef.current.has(includeId),
     publishCourseMutation,
     unpublishCourseMutation,
     actionLoading,
@@ -1381,6 +1504,7 @@ export function CourseCreatePage({
     ensureCourseCreated,
     persistBasicsField,
     flushBasicsPersistence,
+    staging: stagedChanges.gate,
   });
 
   // A step this person cannot change (Basics, where the editor opens, for a
@@ -1390,12 +1514,216 @@ export function CourseCreatePage({
     ? WIZARD_STEP_IDS.find(isStepAllowed)
     : undefined;
   const activeStepAllowed = !permissionsKnown || isStepAllowed(activeStep);
+  // Linked courses and partial access answer 403 without the price
+  // permission: they are read only once it is known to be held.
+  const readsSellRows = permissionsKnown && isStepAllowed("pricing");
   useEffect(() => {
     if (activeStepAllowed || !firstAllowedStep) return;
     void navigateToStep(firstAllowedStep);
     // navigateToStep is rebuilt each render; the step decides.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStepAllowed, firstAllowedStep]);
+
+  // Each part's save state, as the old footer showed it.
+  const stepSaveStatus: Record<
+    CourseWizardStepId,
+    "saving" | "saved" | "failed" | null
+  > = {
+    basics: basicsOverallStatus,
+    curriculum: curriculumOverallStatus,
+    "access-rules": accessRulesOverallStatus,
+    pricing: pricingOverallStatus,
+    extras: extrasOverallStatus,
+    publish: publishOverallStatus,
+  };
+  // "Try again" for a part: only while it failed and the page still holds a
+  // value the server does not have (a switch rolled back holds none). A
+  // staged money change is never sent from here, only by its own Save. The
+  // failure marks go first, so the top bar says "Saving…" meanwhile.
+  const partSave = (
+    step: CourseWizardStepId,
+    holdsValue: boolean,
+    clearFailed: () => void,
+    setFailed: (failed: boolean) => void,
+  ): PartSave => {
+    const status = stepSaveStatus[step];
+    if (status !== "failed" || !holdsValue) return { status };
+    return {
+      status,
+      retry: async () => {
+        clearFailed();
+        try {
+          await saveStep(step);
+        } catch {
+          setFailed(true);
+        }
+      },
+    };
+  };
+  const { reports: reportedSaves, reportSave } = useCourseSaveReports();
+  // A price that cannot be saved shows as "Save failed" once typing pauses,
+  // so the words do not flash while a price is typed through a wrong value
+  // (looks only: nothing is sent either way).
+  const priceInvalidNow =
+    isPricingDirty &&
+    !stagedChanges.pricing.staged &&
+    !validatePricing(pricing).isValid;
+  const [priceInvalidShown, setPriceInvalidShown] = useState(false);
+  const typedPrice = JSON.stringify(pricing);
+  useEffect(() => {
+    if (!priceInvalidNow) {
+      setPriceInvalidShown(false);
+      return;
+    }
+    const timer = setTimeout(() => setPriceInvalidShown(true), 800);
+    return () => clearTimeout(timer);
+  }, [priceInvalidNow, typedPrice]);
+  const courseSaveState = useCourseSaveState({
+    // Nothing to say while the editor's loading placeholder shows.
+    courseExists: Boolean(currentCourseId) && !isInitialLoadingCourse,
+    parts: [
+      partSave(
+        "basics",
+        isBasicsDirty,
+        // "Try again" is the click that lets a value held after a conflict
+        // go out over the other change.
+        () => {
+          releaseBasicsConflictHold();
+          BASICS_FIELD_KEYS.forEach(clearBasicsFieldStatus);
+        },
+        setBasicsSaveFailed,
+      ),
+      { status: stepSaveStatus.curriculum },
+      partSave(
+        "access-rules",
+        needsAccessRulesSave && !stagedChanges.access.staged,
+        () => ACCESS_CONTROL_KEYS.forEach(clearAccessControlStatus),
+        setAccessRulesSaveFailed,
+      ),
+      // A price that cannot be saved is not sent: the top bar says so
+      // (its reason is under the field) until it is fixed and saves.
+      priceInvalidNow
+        ? { status: priceInvalidShown ? "failed" : null }
+        : partSave(
+            "pricing",
+            isPricingDirty && !stagedChanges.pricing.staged,
+            () => PRICING_CONTROL_KEYS.forEach(clearPricingControlStatus),
+            setPricingSaveFailed,
+          ),
+      partSave(
+        "extras",
+        isManualIncludesDirty,
+        () =>
+          Object.keys(extrasControlStatus).forEach(clearExtrasControlStatus),
+        setExtrasSaveFailed,
+      ),
+      { status: stepSaveStatus.publish },
+    ],
+    reports: reportedSaves,
+    waiting: stagedChanges.count,
+    waitingSaveFailed: Boolean(
+      (stagedChanges.pricing.staged && stagedChanges.pricing.error) ||
+      (stagedChanges.access.staged && stagedChanges.access.error),
+    ),
+  });
+  // While a wrong price waits out its 800 ms, the top bar keeps what it
+  // said before. It never says "All saved" then, as the price is not
+  // saved: with nothing else before, it says "Save failed" at once.
+  const shownSaveStateRef = useRef<CourseSaveStateValue | null>(null);
+  const shownBefore = shownSaveStateRef.current;
+  const topBarSaveState: CourseSaveStateValue =
+    priceInvalidNow && !priceInvalidShown && courseSaveState.kind === "saved"
+      ? shownBefore && shownBefore.kind !== "saved"
+        ? shownBefore
+        : { kind: "failed", waiting: courseSaveState.waiting }
+      : courseSaveState;
+  shownSaveStateRef.current = topBarSaveState;
+
+  // A value held after a conflict that the server now has (the course read
+  // again brought the same words, or they were typed back) is held no more.
+  useEffect(() => {
+    if (basicsConflictHeld) settleBasicsFailureMarks();
+    // settleBasicsFailureMarks is rebuilt each render; the values decide.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    basicsConflictHeld,
+    serverBasics,
+    courseTitle,
+    shortDescription,
+    courseDescription,
+    instructorAlias,
+    categoryId,
+    difficultyLevel,
+  ]);
+
+  // The list's marks come from the server's check: read again once every
+  // part's saving has settled.
+  const anyStepSaving = Object.values(stepSaveStatus).some(
+    (status) => status === "saving",
+  );
+  const savingSeenRef = useRef(false);
+  useEffect(() => {
+    if (anyStepSaving) {
+      savingSeenRef.current = true;
+      return;
+    }
+    if (!savingSeenRef.current) return;
+    savingSeenRef.current = false;
+    if (currentCourseId) void refetchValidation();
+    // refetchValidation is stable; the settling decides.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyStepSaving, currentCourseId]);
+
+  // Entering Publish reads the check again: a change that reports no save
+  // state (a lesson edited in another tab, say) would leave it stale.
+  const stepBeforeRef = useRef(activeStep);
+  useEffect(() => {
+    const before = stepBeforeRef.current;
+    stepBeforeRef.current = activeStep;
+    if (activeStep !== "publish" || before === "publish") return;
+    if (currentCourseId) void refetchValidation();
+    // refetchValidation is stable; entering the part decides.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeStep]);
+
+  // A publish blocked by a missing thumbnail: "Open Basics" shows why under
+  // the course card and brings the card into view (its panel opened).
+  const thumbnailProblem =
+    serverValidation?.sections.basics.errors.find((error) =>
+      /thumbnail/iu.test(error),
+    ) ?? null;
+  const [thumbnailBlockMessage, setThumbnailBlockMessage] = useState<
+    string | null
+  >(null);
+  // Once a thumbnail is added the message has done its job.
+  if (thumbnail && thumbnailBlockMessage) setThumbnailBlockMessage(null);
+  const [cardRevealAsked, setCardRevealAsked] = useState(false);
+  const [cardReveal, setCardReveal] = useState(0);
+  const activeStepRef = useRef(activeStep);
+  activeStepRef.current = activeStep;
+  const openPartToFix = async (step: CourseWizardStepId) => {
+    const revealCard = step === "basics" && thumbnailProblem && !thumbnail;
+    if (revealCard) {
+      setThumbnailBlockMessage(thumbnailProblem);
+      setCardRevealAsked(true);
+    }
+    await navigateToStep(step);
+    if (!revealCard) return;
+    // A move that did not land on Basics (refused or cancelled) drops the
+    // ask, so a later visit does not open the card. Read a frame later,
+    // once the move has been drawn.
+    requestAnimationFrame(() => {
+      if (activeStepRef.current !== "basics") setCardRevealAsked(false);
+    });
+  };
+  useEffect(() => {
+    if (!cardRevealAsked || activeStep !== "basics") return;
+    setCardRevealAsked(false);
+    setCardReveal((count) => count + 1);
+    // The card's panel opens on this render; its picture is scrolled to
+    // once it is drawn.
+    scrollToCardPicture();
+  }, [cardRevealAsked, activeStep]);
 
   if (isEditorError && !editorData && isEditing) {
     return (
@@ -1455,6 +1783,368 @@ export function CourseCreatePage({
     );
   }
 
+  // What each part's one-line fact is made from (the list of parts and
+  // the Publish checklist). A price or access change waiting for its Save
+  // is not live yet: the facts show the saved values (its bar says what
+  // waits).
+  // A staged price, or a typed one that cannot be saved, leaves the facts
+  // on the price that is saved.
+  const factPricing = stagedChanges.pricing.staged
+    ? stagedChanges.pricing.saved
+    : validatePricing(pricing).isValid
+      ? pricing
+      : serverPricingRef.current;
+  const factAccessRules = stagedChanges.access.staged
+    ? stagedChanges.access.saved
+    : accessRules;
+  const factData = {
+    title: courseTitle,
+    hasThumbnail: Boolean(thumbnailMediaId || thumbnail),
+    hasDescription: Boolean(courseDescription.trim()),
+    sections: totalSections,
+    lessons: totalLessons,
+    access: (() => {
+      const validity = accessRulesValidity(factAccessRules);
+      if (!validity) return null;
+      return validity.durationType === "lifetime"
+        ? { lifetime: true as const }
+        : { lifetime: false as const, days: validity.durationDays ?? 0 };
+    })(),
+    price: {
+      linkedOnly: factPricing.linkedOnly,
+      sellingPrice: factPricing.sellingPrice,
+      currency: factPricing.currency,
+    },
+    certificate: extras.enableCertificate,
+    isPublished,
+    validation: serverValidation,
+  };
+  // The include lines' video words: the Extras editor and its panel.
+  const includeVideoWords = videoIncludeWords({
+    duration: computedDuration,
+    lessons: totalLessons,
+    sections: totalSections,
+  });
+  const includeAccessTitle = accessIncludeTitle(
+    accessRulesValidity(accessRules),
+  );
+
+  // Whether the course card's row (below 1024 px) starts open: while the
+  // course has no thumbnail. Undefined until the course is read (a new
+  // course has none). Its summary says a thumbnail is needed while none
+  // is set.
+  const courseKnown = Boolean(editorData) || !currentCourseId;
+  const hasCardThumbnail = Boolean(
+    thumbnail || thumbnailMediaId || editorData?.course?.thumbnailMediaId,
+  );
+  const cardRowStartsOpen = courseKnown ? !hasCardThumbnail : undefined;
+  const cardRowSummary =
+    courseKnown && !hasCardThumbnail ? "Thumbnail needed" : undefined;
+
+  const renderPart = (panelStep: CourseWizardStepId) =>
+    panelStep === "basics" ? (
+      <BasicsStepPanel
+        isEditing={isEditing}
+        showTitleTooltip={showTitleTooltip}
+        isDownstreamUnlocked={isDownstreamUnlocked}
+        isInitialCourseCreationPending={isInitialCourseCreationPending}
+        titleInputRef={titleInputRef}
+        setShowTitleTooltip={setShowTitleTooltip}
+        getBasicsFieldDisplayStatus={getBasicsFieldDisplayStatus}
+        basicsConflictHeld={basicsConflictHeld}
+        currentCourseId={currentCourseId}
+        courseTitle={courseTitle}
+        setCourseTitle={setCourseTitle}
+        clearBasicsFieldStatus={clearBasicsFieldStatus}
+        currentCourseIdRef={currentCourseIdRef}
+        cancelTitleCreationDebounce={cancelTitleCreationDebounce}
+        titleCreationDebounceTimerRef={titleCreationDebounceTimerRef}
+        persistBasicsField={persistBasicsField}
+        createCourseMutation={createCourseMutation}
+        shortDescription={shortDescription}
+        setShortDescription={setShortDescription}
+        courseDescription={courseDescription}
+        setCourseDescription={setCourseDescription}
+        instructorAlias={instructorAlias}
+        setInstructorAlias={setInstructorAlias}
+        showInstructorName={showInstructorName}
+        isBasicsControlSaving={isBasicsControlSaving}
+        handleShowInstructorNameChange={handleShowInstructorNameChange}
+        thumbnailInputRef={thumbnailInputRef}
+        isBasicsSaving={isBasicsSaving}
+        isThumbnailBusy={isThumbnailBusy}
+        handleThumbnailFileSelect={handleThumbnailFileSelect}
+        thumbnail={thumbnail}
+        handleRemoveTrailer={handleRemoveTrailer}
+        removeLater={removeBasicsLater}
+        bannerUpload={
+          <CourseBannerUpload
+            courseId={currentCourseId}
+            disabled={!isDownstreamUnlocked || isBasicsSaving}
+            serverBannerMediaId={editorData?.course.bannerMediaId}
+            serverBannerUrl={editorData?.course.bannerUrl}
+            flushBasicsPersistence={flushBasicsPersistence}
+            saveBannerMediaId={saveBannerMediaId}
+            removeLater={removeBasicsLater}
+          />
+        }
+        LessonVideoUpload={LessonVideoUpload}
+        editorData={editorData}
+        handleTrailerMediaAttached={handleTrailerMediaAttached}
+        refetchEditor={refetchEditor}
+      />
+    ) : panelStep === "curriculum" ? (
+      <CurriculumStepPanel
+        editingLessonTarget={editingLessonTarget}
+        sections={sections}
+        editorData={editorData}
+        courseTitle={courseTitle}
+        savingLessonId={savingLessonId}
+        setEditingLessonTarget={setEditingLessonTarget}
+        handleCancelLessonDraft={handleCancelLessonDraft}
+        handleUpdateLesson={handleUpdateLesson}
+        persistLesson={persistLesson}
+        setToastMessage={setToastMessage}
+        handleDeleteLesson={handleDeleteLesson}
+        currentCourseId={currentCourseId}
+        handleLessonMediaAttached={handleLessonMediaAttached}
+        handleLessonContentRemoved={handleLessonContentRemoved}
+        handleLessonProcessingComplete={handleLessonProcessingComplete}
+        handleCreateLessonResource={handleCreateLessonResource}
+        handleLessonResourceAdded={handleLessonResourceAdded}
+        handleDeleteLessonResource={handleDeleteLessonResource}
+        handleLessonResourceRemoved={handleLessonResourceRemoved}
+        isReorderingSections={isReorderingSections}
+        reorderSectionsMutation={reorderSectionsMutation}
+        isCreatingSection={isCreatingSection}
+        createSectionMutation={createSectionMutation}
+        createCourseMutation={createCourseMutation}
+        handleAddSection={handleAddSection}
+        deletingSectionId={deletingSectionId}
+        draggedSectionIndex={draggedSectionIndex}
+        dragEnabledSectionId={dragEnabledSectionId}
+        updatingSectionId={updatingSectionId}
+        handleSectionDragStart={handleSectionDragStart}
+        handleSectionDragOver={handleSectionDragOver}
+        handleSectionDragEnd={handleSectionDragEnd}
+        sectionHeaderElementsRef={sectionHeaderElementsRef}
+        lessonElementsRef={lessonElementsRef}
+        handleToggleSectionExpand={handleToggleSectionExpand}
+        setDragEnabledSectionId={setDragEnabledSectionId}
+        handleSaveSectionTitle={handleSaveSectionTitle}
+        handleStartEditSectionTitle={handleStartEditSectionTitle}
+        reorderingLessonsSectionId={reorderingLessonsSectionId}
+        getCurriculumItemDisplayStatus={getCurriculumItemDisplayStatus}
+        handleDeleteSection={handleDeleteSection}
+        getCurriculumLessonKey={getCurriculumLessonKey}
+        pinnedVirtualizedLessonIds={pinnedVirtualizedLessonIds}
+        draggedLessonState={draggedLessonState}
+        lessonDropTarget={lessonDropTarget}
+        dragEnabledLessonId={dragEnabledLessonId}
+        deletingLessonId={deletingLessonId}
+        reorderLessonsMutation={reorderLessonsMutation}
+        createLessonResourceMutation={createLessonResourceMutation}
+        deleteLessonResourceMutation={deleteLessonResourceMutation}
+        mountedLessonEditorIds={mountedLessonEditorIds}
+        requestedSectionId={requestedSectionId}
+        requestedLessonId={requestedLessonId}
+        rememberLessonEditor={rememberLessonEditor}
+        handleToggleLessonExpand={handleToggleLessonExpand}
+        navigateToCurriculumFocus={navigateToCurriculumFocus}
+        handleLessonDragStart={handleLessonDragStart}
+        handleLessonDragOver={handleLessonDragOver}
+        handleLessonDragOverSection={handleLessonDragOverSection}
+        handleLessonDragEnd={handleLessonDragEnd}
+        setDragEnabledLessonId={setDragEnabledLessonId}
+        handleLessonTitleBlur={handleLessonTitleBlur}
+        handleCancelEditLessonTitle={handleCancelEditLessonTitle}
+        handleStartEditLessonTitle={handleStartEditLessonTitle}
+        handleCancelLessonDescriptionEdit={handleCancelLessonDescriptionEdit}
+        handleLessonFieldBlur={handleLessonFieldBlur}
+        handleLessonDiscreteChange={handleLessonDiscreteChange}
+        LessonVideoUpload={LessonVideoUpload}
+        creatingLessonSectionId={creatingLessonSectionId}
+        createLessonMutation={createLessonMutation}
+        handleAddLesson={handleAddLesson}
+      />
+    ) : panelStep === "access-rules" ? (
+      <AccessRulesStepPanel
+        getAccessControlDisplayStatus={getAccessControlDisplayStatus}
+        isAccessRulesSaving={isAccessRulesSaving}
+        savingAccessControls={savingAccessControls}
+        accessRules={accessRules}
+        saleNote={pricingSaleNote(stagedChanges.pricing.saved)}
+        handleDurationModeChange={handleDurationModeChange}
+        handleFixedDurationValueChange={handleFixedDurationValueChange}
+        flushFixedDurationPersistence={flushFixedDurationPersistence}
+        handleFixedDurationUnitChange={handleFixedDurationUnitChange}
+        handleToggleQA={handleToggleQA}
+        handleToggleComments={handleToggleComments}
+        handleToggleNotes={handleToggleNotes}
+        stagedBar={
+          <StagedChangeBar
+            shown={stagedChanges.access.staged}
+            message={accessChangeMessage(
+              stagedChanges.access.saved,
+              accessRules,
+            )}
+            saveLabel="Save access"
+            onSave={() => void stagedChanges.access.save()}
+            onUndo={stagedChanges.access.undo}
+            saving={stagedChanges.access.saving}
+            offReason={
+              accessRulesValidity(accessRules)
+                ? undefined
+                : "Choose how long access lasts."
+            }
+            error={stagedChanges.access.error}
+            className="mb-4"
+          />
+        }
+      >
+        <PluginCourseEditorSections
+          step="access-rules"
+          courseId={currentCourseId}
+          courseSlug={editorData?.course.slug}
+          notify={(message) => setToastMessage({ message, type: "info" })}
+        />
+      </AccessRulesStepPanel>
+    ) : panelStep === "pricing" ? (
+      <PricingStepPanel
+        readsSellRows={readsSellRows}
+        pricingValidationError={pricingValidationError}
+        getPricingControlDisplayStatus={getPricingControlDisplayStatus}
+        pricing={pricing}
+        isPricingDirty={isPricingDirty}
+        handleCurrencyChange={handleCurrencyChange}
+        currencyOptions={currencyOptions}
+        isSavingPricing={isSavingPricing}
+        isPricingControlSaving={isPricingControlSaving}
+        handleSellingPriceChange={handleSellingPriceChange}
+        flushPricingPersistence={flushPricingPersistence}
+        handleOriginalPriceChange={handleOriginalPriceChange}
+        handleInternationalPriceChange={handleInternationalPriceChange}
+        handleInternationalAutoChange={handleInternationalAutoChange}
+        handleShowDiscountBadgeChange={handleShowDiscountBadgeChange}
+        handleLinkedOnlyChange={handleLinkedOnlyChange}
+        currentCourseId={currentCourseId}
+        navigateToStep={navigateToStep}
+        stagedBar={
+          <StagedChangeBar
+            shown={stagedChanges.pricing.staged}
+            message={pricingChangeMessage(stagedChanges.pricing.saved, pricing)}
+            saveLabel="Save price"
+            onSave={() => void stagedChanges.pricing.save()}
+            onUndo={stagedChanges.pricing.undo}
+            saving={stagedChanges.pricing.saving}
+            offReason={validatePricing(pricing).error ?? undefined}
+            error={stagedChanges.pricing.error}
+            className="mb-5"
+          />
+        }
+      />
+    ) : panelStep === "extras" ? (
+      <ExtrasStepPanel
+        courseId={currentCourseId}
+        getExtrasControlDisplayStatus={getExtrasControlDisplayStatus}
+        extras={extras}
+        isSavingCertificate={isSavingCertificate}
+        handleToggleCertificate={handleToggleCertificate}
+        handleCertificateTemplateChange={handleCertificateTemplateChange}
+        handleToggleAutoEmailCertificate={handleToggleAutoEmailCertificate}
+        videoWords={includeVideoWords}
+        accessTitle={includeAccessTitle}
+        isReorderingIncludes={isReorderingIncludes}
+        reorderIncludesMutation={reorderIncludesMutation}
+        extrasControlStatus={extrasControlStatus}
+        manualIncludesDraft={manualIncludesDraft}
+        isExtrasSaving={isExtrasSaving}
+        deletingIncludeIds={deletingIncludeIds}
+        savingIncludeIds={savingIncludeIds}
+        dragEnabledInclusionId={dragEnabledInclusionId}
+        handleInclusionDragStart={handleInclusionDragStart}
+        handleInclusionDragOver={handleInclusionDragOver}
+        handleInclusionDragEnd={handleInclusionDragEnd}
+        setDragEnabledInclusionId={setDragEnabledInclusionId}
+        handleManualInclusionBlur={handleManualInclusionBlur}
+        handleUpdateManualInclusionText={handleUpdateManualInclusionText}
+        handleUpdateManualInclusionDetail={handleUpdateManualInclusionDetail}
+        handleSetInclusionStyle={handleSetInclusionStyle}
+        handleDeleteManualInclusion={handleDeleteManualInclusion}
+        handleAddManualInclusion={handleAddManualInclusion}
+      >
+        <CourseNotificationsCard
+          key={currentCourseId ?? "new"}
+          courseId={currentCourseId}
+          isPublished={isPublished}
+          quizNotificationsEnabled={
+            editorData?.settings?.quizNotificationsEnabled ?? false
+          }
+          quizzesPublished={editorData?.settings?.quizzesPublished !== false}
+          onToast={(message, type) => setToastMessage({ message, type })}
+        />
+        <PluginCourseEditorSections
+          step="extras"
+          courseId={currentCourseId}
+          courseSlug={editorData?.course.slug}
+          notify={(message) => setToastMessage({ message, type: "info" })}
+        />
+      </ExtrasStepPanel>
+    ) : (
+      <PublishStepPanel
+        isPublished={isPublished}
+        serverValidation={serverValidation}
+        validationCheckedAt={validationCheckedAt}
+        factData={factData}
+        actionLoading={actionLoading}
+        isValidating={isValidating}
+        onPublish={() => void openPublishDialog()}
+        onUnpublish={() => setIsUnpublishModalOpen(true)}
+        onCheckAgain={() => void handleValidateCourseAction()}
+        onOpenPart={(step) => void openPartToFix(step)}
+        publishValidationError={publishValidationError}
+      />
+    );
+
+  // The list of parts: each with its fact, or the reason it is locked.
+  const lockReason = (stepId: CourseWizardStepId): string | undefined =>
+    permissionsKnown && !isStepAllowed(stepId)
+      ? "Your role cannot change this part."
+      : !isInitialLoadingCourse && !isDownstreamUnlocked && stepId !== "basics"
+        ? "Add a title first"
+        : undefined;
+  const railItems: RailItem<CourseWizardStepId>[] = COURSE_PARTS.map((part) => {
+    const locked = lockReason(part.id);
+    const said = locked
+      ? { fact: locked, warn: false }
+      : isInitialLoadingCourse
+        ? { fact: undefined, warn: false }
+        : partFact(part.id, factData);
+    return {
+      id: part.id,
+      label: part.label,
+      tile: { colour: part.colour, icon: part.icon },
+      fact: said.fact,
+      warn: said.warn,
+      // The lock reason is the spec's sentence: shown in full, on two lines.
+      factTwoLines: Boolean(locked),
+      locked,
+      // A money change waiting for its Save.
+      unsaved:
+        (part.id === "pricing" && stagedChanges.pricing.staged) ||
+        (part.id === "access-rules" && stagedChanges.access.staged),
+    };
+  });
+  const activeRow = railItems.find((item) => item.id === activeStep);
+
+  // "Next: <part>" on a draft: the next part this person may change.
+  const nextPartOf = (stepId: CourseWizardStepId) => {
+    const at = COURSE_PARTS.findIndex((part) => part.id === stepId);
+    return COURSE_PARTS.slice(at + 1).find(
+      (part) => !permissionsKnown || isStepAllowed(part.id),
+    );
+  };
+
   return (
     <div
       className="relative flex w-full flex-1 flex-col min-h-full p-0 text-[--text] box-border"
@@ -1463,413 +2153,209 @@ export function CourseCreatePage({
       <CourseStaticPageRefreshNotice
         courseId={followsPageRefresh ? currentCourseId : null}
       />
-      {/* Wizard Header */}
-      <CourseEditorHeader
-        handleBack={handleBack}
-        isEditing={isEditing}
-        isPublished={isPublished}
-        activeStep={activeStep}
-        publishValidationError={publishValidationError}
-        isLoading={isInitialLoadingCourse}
-      />
-
-      {/* Wizard Steps Navigation */}
-      <CourseEditorStepsNav
-        stepsNavRef={stepsNavRef}
-        isEditing={isEditing}
-        handleNavMouseDown={handleNavMouseDown}
-        handleNavMouseLeave={handleNavMouseLeave}
-        handleNavMouseUp={handleNavMouseUp}
-        handleNavMouseMove={handleNavMouseMove}
-        activeStep={activeStep}
-        isStepDirty={isStepDirty}
-        tabRefs={tabRefs}
-        isDownstreamUnlocked={isDownstreamUnlocked}
-        actionLoading={actionLoading}
-        isInitialLoadingCourse={isInitialLoadingCourse}
-        navigateToStep={
-          isInitialLoadingCourse
-            ? async (step) => {
-                setActiveStep(step);
-              }
-            : navigateToStep
-        }
-        isStepAllowed={isStepAllowed}
-      />
-
-      {/* Wizard Step Panels using SwipeableTabPanel */}
-      {isInitialLoadingCourse ? (
-        <CourseWizardSkeleton activeStep={activeStep} />
-      ) : (
-        <Suspense fallback={<CourseWizardSkeleton activeStep={activeStep} />}>
-          <SwipeableTabPanel
-            tabs={WIZARD_STEP_IDS}
-            activeTab={activeStep}
-            onTabChange={(newStep) => {
-              void navigateToStep(newStep);
-            }}
-            tabListRef={stepsNavRef}
-            id="course-wizard-tab-panel"
-            className="course-wizard-tab-content relative min-h-0 flex-1 flex flex-col pt-4 pb-6 max-[640px]:pt-3"
-            stateAttribute="data-wizard-step"
-            labelledBy={`course-wizard-tab-${activeStep}`}
-            disabled={
-              actionLoading !== null ||
-              (!isDownstreamUnlocked && activeStep === "basics")
-            }
-            spaceBetween={32}
-          >
-            {(panelStep) =>
-              !mountedTabs.has(panelStep) ? null : panelStep === "basics" ? (
-                <BasicsStepPanel
-                  isEditing={isEditing}
-                  showTitleTooltip={showTitleTooltip}
-                  isDownstreamUnlocked={isDownstreamUnlocked}
-                  isInitialCourseCreationPending={
-                    isInitialCourseCreationPending
+      <CourseSaveReporterContext.Provider value={reportSave}>
+        <CourseEditFrame
+          mode={isEditing ? "edit" : "create"}
+          title={currentCourseId ? serverBasics.title || null : null}
+          isPublished={currentCourseId ? isPublished : null}
+          active={activeStep}
+          onSelect={(step) => {
+            if (isInitialLoadingCourse) {
+              // Still loading: nothing to save yet, so the part changes at
+              // once. Marked as a page move, so the address still naming the
+              // old part does not pull the page back to it.
+              if (step === activeStep) return;
+              pendingWizardNavigationRef.current = step;
+              setActiveStep(step);
+            } else void navigateToStep(step);
+          }}
+          rail={railItems}
+          revealPanel={cardReveal}
+          courseKey={currentCourseId}
+          saveState={<CourseSaveState state={topBarSaveState} />}
+          saveAction={<CourseSaveRetry state={topBarSaveState} />}
+          onPreview={() => void handlePreviewAction()}
+          previewOffReason={currentCourseId ? undefined : "Add a title first"}
+          header={{
+            facts: activeRow?.fact ? (
+              <span
+                className={
+                  activeRow.warn ? "text-(--status-changes)" : undefined
+                }
+              >
+                {activeRow.fact}
+              </span>
+            ) : null,
+            actions:
+              activeStep === "curriculum" && !editingLessonTarget ? (
+                <AddSectionButton
+                  place="header"
+                  creatorId={editorData?.course.creatorId}
+                  creating={
+                    isCreatingSection ||
+                    createSectionMutation.isPending ||
+                    createCourseMutation.isPending
                   }
-                  titleInputRef={titleInputRef}
-                  setShowTitleTooltip={setShowTitleTooltip}
-                  getBasicsFieldDisplayStatus={getBasicsFieldDisplayStatus}
-                  currentCourseId={currentCourseId}
-                  courseTitle={courseTitle}
-                  setCourseTitle={setCourseTitle}
-                  clearBasicsFieldStatus={clearBasicsFieldStatus}
-                  currentCourseIdRef={currentCourseIdRef}
-                  cancelTitleCreationDebounce={cancelTitleCreationDebounce}
-                  titleCreationDebounceTimerRef={titleCreationDebounceTimerRef}
-                  persistBasicsField={persistBasicsField}
-                  createCourseMutation={createCourseMutation}
-                  shortDescription={shortDescription}
-                  setShortDescription={setShortDescription}
-                  courseDescription={courseDescription}
-                  setCourseDescription={setCourseDescription}
-                  instructorAlias={instructorAlias}
-                  setInstructorAlias={setInstructorAlias}
-                  showInstructorName={showInstructorName}
-                  isBasicsControlSaving={isBasicsControlSaving}
-                  handleShowInstructorNameChange={
-                    handleShowInstructorNameChange
+                  busy={
+                    isReorderingSections || reorderSectionsMutation.isPending
                   }
-                  thumbnailInputRef={thumbnailInputRef}
-                  isBasicsSaving={isBasicsSaving}
-                  isThumbnailBusy={isThumbnailBusy}
-                  handleThumbnailFileSelect={handleThumbnailFileSelect}
-                  thumbnail={thumbnail}
-                  triggerThumbnailUpload={triggerThumbnailUpload}
-                  uploadThumbnailFile={uploadThumbnailFile}
-                  thumbnailUploadError={thumbnailUploadError}
-                  handleRemoveTrailer={handleRemoveTrailer}
-                  bannerUpload={
-                    <CourseBannerUpload
-                      courseId={currentCourseId}
-                      disabled={!isDownstreamUnlocked || isBasicsSaving}
-                      serverBannerMediaId={editorData?.course.bannerMediaId}
-                      serverBannerUrl={editorData?.course.bannerUrl}
-                      flushBasicsPersistence={flushBasicsPersistence}
-                      saveBannerMediaId={saveBannerMediaId}
-                      hero={{
-                        title: courseTitle,
-                        shortDescription,
-                        sections: totalSections,
-                        lessons: totalLessons,
-                        duration: computedDuration,
-                        thumbnail,
+                  onAdd={() => void handleAddSection()}
+                />
+              ) : undefined,
+          }}
+          panel={
+            activeStep === "basics"
+              ? {
+                  ...COURSE_CARD_PANEL,
+                  // Below 1024 px the card is a row at the end of Basics:
+                  // open at first while the course has no thumbnail (it is
+                  // added there), closed once it has one. Unknown until the
+                  // course is read.
+                  row: {
+                    startsOpen: cardRowStartsOpen,
+                    summary: cardRowSummary,
+                  },
+                  node: (
+                    <CourseCardPanel
+                      title={courseTitle}
+                      shortDescription={shortDescription}
+                      description={courseDescription}
+                      thumbnail={thumbnail}
+                      instructorAlias={instructorAlias}
+                      showInstructorName={showInstructorName}
+                      pricing={pricing}
+                      sections={totalSections}
+                      lessons={totalLessons}
+                      duration={computedDuration}
+                      DiscussionMarkdown={DiscussionMarkdown}
+                      thumbnailActions={{
+                        disabled: !isDownstreamUnlocked || isBasicsSaving,
+                        busy: isThumbnailBusy,
+                        percent: thumbnailUploadPercent,
+                        onCancel: cancelThumbnailUpload,
+                        onRetry: retryThumbnailUpload,
+                        error: thumbnailUploadError,
+                        onPick: triggerThumbnailUpload,
+                        onDropFile: (file) => void uploadThumbnailFile(file),
+                        // A published course keeps its thumbnail: it can
+                        // only be changed there.
+                        onRemove:
+                          thumbnail && !isPublished
+                            ? removeThumbnail
+                            : undefined,
+                        required: thumbnailBlockMessage,
                       }}
                     />
+                  ),
+                }
+              : activeStep === "access-rules"
+                ? {
+                    ...ACCESS_RULES_PANEL,
+                    node: (
+                      <AccessRulesPanel
+                        accessRules={
+                          // A length waiting for "Save access" is not live:
+                          // the panel says what learners get now.
+                          stagedChanges.access.staged
+                            ? {
+                                ...accessRules,
+                                durationMode:
+                                  stagedChanges.access.saved.durationMode,
+                                fixedDurationValue:
+                                  stagedChanges.access.saved.fixedDurationValue,
+                                fixedDurationUnit:
+                                  stagedChanges.access.saved.fixedDurationUnit,
+                              }
+                            : accessRules
+                        }
+                      />
+                    ),
                   }
-                  LessonVideoUpload={LessonVideoUpload}
-                  editorData={editorData}
-                  handleTrailerMediaAttached={handleTrailerMediaAttached}
-                  refetchEditor={refetchEditor}
-                  totalSections={totalSections}
-                  totalLessons={totalLessons}
-                  computedDuration={computedDuration}
-                  DiscussionMarkdown={DiscussionMarkdown}
-                />
-              ) : panelStep === "curriculum" ? (
-                <CurriculumStepPanel
-                  editingLessonTarget={editingLessonTarget}
-                  sections={sections}
-                  editorData={editorData}
-                  courseTitle={courseTitle}
-                  savingLessonId={savingLessonId}
-                  setEditingLessonTarget={setEditingLessonTarget}
-                  handleCancelLessonDraft={handleCancelLessonDraft}
-                  handleUpdateLesson={handleUpdateLesson}
-                  persistLesson={persistLesson}
-                  setToastMessage={setToastMessage}
-                  handleDeleteLesson={handleDeleteLesson}
-                  currentCourseId={currentCourseId}
-                  handleLessonMediaAttached={handleLessonMediaAttached}
-                  handleLessonContentRemoved={handleLessonContentRemoved}
-                  handleLessonProcessingComplete={
-                    handleLessonProcessingComplete
-                  }
-                  handleCreateLessonResource={handleCreateLessonResource}
-                  handleLessonResourceAdded={handleLessonResourceAdded}
-                  handleDeleteLessonResource={handleDeleteLessonResource}
-                  handleLessonResourceRemoved={handleLessonResourceRemoved}
-                  isReorderingSections={isReorderingSections}
-                  reorderSectionsMutation={reorderSectionsMutation}
-                  isCreatingSection={isCreatingSection}
-                  createSectionMutation={createSectionMutation}
-                  createCourseMutation={createCourseMutation}
-                  handleAddSection={handleAddSection}
-                  deletingSectionId={deletingSectionId}
-                  draggedSectionIndex={draggedSectionIndex}
-                  dragEnabledSectionId={dragEnabledSectionId}
-                  updatingSectionId={updatingSectionId}
-                  handleSectionDragStart={handleSectionDragStart}
-                  handleSectionDragOver={handleSectionDragOver}
-                  handleSectionDragEnd={handleSectionDragEnd}
-                  sectionHeaderElementsRef={sectionHeaderElementsRef}
-                  lessonElementsRef={lessonElementsRef}
-                  handleToggleSectionExpand={handleToggleSectionExpand}
-                  setDragEnabledSectionId={setDragEnabledSectionId}
-                  handleSaveSectionTitle={handleSaveSectionTitle}
-                  handleStartEditSectionTitle={handleStartEditSectionTitle}
-                  reorderingLessonsSectionId={reorderingLessonsSectionId}
-                  getCurriculumItemDisplayStatus={
-                    getCurriculumItemDisplayStatus
-                  }
-                  handleDeleteSection={handleDeleteSection}
-                  getCurriculumLessonKey={getCurriculumLessonKey}
-                  pinnedVirtualizedLessonIds={pinnedVirtualizedLessonIds}
-                  draggedLessonState={draggedLessonState}
-                  lessonDropTarget={lessonDropTarget}
-                  dragEnabledLessonId={dragEnabledLessonId}
-                  deletingLessonId={deletingLessonId}
-                  reorderLessonsMutation={reorderLessonsMutation}
-                  createLessonResourceMutation={createLessonResourceMutation}
-                  deleteLessonResourceMutation={deleteLessonResourceMutation}
-                  mountedLessonEditorIds={mountedLessonEditorIds}
-                  requestedSectionId={requestedSectionId}
-                  requestedLessonId={requestedLessonId}
-                  rememberLessonEditor={rememberLessonEditor}
-                  handleToggleLessonExpand={handleToggleLessonExpand}
-                  navigateToCurriculumFocus={navigateToCurriculumFocus}
-                  handleLessonDragStart={handleLessonDragStart}
-                  handleLessonDragOver={handleLessonDragOver}
-                  handleLessonDragOverSection={handleLessonDragOverSection}
-                  handleLessonDragEnd={handleLessonDragEnd}
-                  setDragEnabledLessonId={setDragEnabledLessonId}
-                  handleLessonTitleBlur={handleLessonTitleBlur}
-                  handleCancelEditLessonTitle={handleCancelEditLessonTitle}
-                  handleStartEditLessonTitle={handleStartEditLessonTitle}
-                  handleCancelLessonDescriptionEdit={
-                    handleCancelLessonDescriptionEdit
-                  }
-                  handleLessonFieldBlur={handleLessonFieldBlur}
-                  handleLessonDiscreteChange={handleLessonDiscreteChange}
-                  LessonVideoUpload={LessonVideoUpload}
-                  creatingLessonSectionId={creatingLessonSectionId}
-                  createLessonMutation={createLessonMutation}
-                  handleAddLesson={handleAddLesson}
-                />
-              ) : panelStep === "access-rules" ? (
-                <AccessRulesStepPanel
-                  getAccessControlDisplayStatus={getAccessControlDisplayStatus}
-                  isAccessRulesSaving={isAccessRulesSaving}
-                  savingAccessControls={savingAccessControls}
-                  accessRules={accessRules}
-                  handleAccessTypeChange={handleAccessTypeChange}
-                  handleDurationModeChange={handleDurationModeChange}
-                  handleFixedDurationValueChange={
-                    handleFixedDurationValueChange
-                  }
-                  flushFixedDurationPersistence={flushFixedDurationPersistence}
-                  handleFixedDurationUnitChange={handleFixedDurationUnitChange}
-                  handleToggleQA={handleToggleQA}
-                  handleToggleComments={handleToggleComments}
-                  handleToggleNotes={handleToggleNotes}
-                >
-                  <PluginCourseEditorSections
-                    step="access-rules"
-                    courseId={currentCourseId}
-                    courseSlug={editorData?.course.slug}
-                    notify={setToastMessage}
-                  />
-                </AccessRulesStepPanel>
-              ) : panelStep === "pricing" ? (
-                <PricingStepPanel
-                  pricingValidationError={pricingValidationError}
-                  getPricingControlDisplayStatus={
-                    getPricingControlDisplayStatus
-                  }
-                  pricing={pricing}
-                  handleCurrencyChange={handleCurrencyChange}
-                  currencyOptions={currencyOptions}
-                  isSavingPricing={isSavingPricing}
-                  isPricingControlSaving={isPricingControlSaving}
-                  handleSellingPriceChange={handleSellingPriceChange}
-                  flushPricingPersistence={flushPricingPersistence}
-                  handleOriginalPriceChange={handleOriginalPriceChange}
-                  handleInternationalPriceChange={
-                    handleInternationalPriceChange
-                  }
-                  handleInternationalAutoChange={handleInternationalAutoChange}
-                  handleShowDiscountBadgeChange={handleShowDiscountBadgeChange}
-                  handleLinkedOnlyChange={handleLinkedOnlyChange}
-                  currentCourseId={currentCourseId}
-                  navigateToStep={navigateToStep}
-                  onNavigatePage={onNavigatePage}
-                />
-              ) : panelStep === "extras" ? (
-                <ExtrasStepPanel
-                  courseId={currentCourseId}
-                  getExtrasControlDisplayStatus={getExtrasControlDisplayStatus}
-                  extras={extras}
-                  isSavingCertificate={isSavingCertificate}
-                  handleToggleCertificate={handleToggleCertificate}
-                  handleCertificateTemplateChange={
-                    handleCertificateTemplateChange
-                  }
-                  handleToggleAutoEmailCertificate={
-                    handleToggleAutoEmailCertificate
-                  }
-                  totalSections={totalSections}
-                  totalLessons={totalLessons}
-                  computedDuration={computedDuration}
-                  accessTitle={accessIncludeTitle(
-                    accessRulesValidity(accessRules),
-                  )}
-                  isReorderingIncludes={isReorderingIncludes}
-                  reorderIncludesMutation={reorderIncludesMutation}
-                  extrasControlStatus={extrasControlStatus}
-                  manualIncludesDraft={manualIncludesDraft}
-                  isExtrasSaving={isExtrasSaving}
-                  deletingIncludeIds={deletingIncludeIds}
-                  savingIncludeIds={savingIncludeIds}
-                  dragEnabledInclusionId={dragEnabledInclusionId}
-                  handleInclusionDragStart={handleInclusionDragStart}
-                  handleInclusionDragOver={handleInclusionDragOver}
-                  handleInclusionDragEnd={handleInclusionDragEnd}
-                  setDragEnabledInclusionId={setDragEnabledInclusionId}
-                  handleManualInclusionBlur={handleManualInclusionBlur}
-                  handleUpdateManualInclusionText={
-                    handleUpdateManualInclusionText
-                  }
-                  handleUpdateManualInclusionDetail={
-                    handleUpdateManualInclusionDetail
-                  }
-                  handleSetInclusionStyle={handleSetInclusionStyle}
-                  handleDeleteManualInclusion={handleDeleteManualInclusion}
-                  handleAddManualInclusion={handleAddManualInclusion}
-                >
-                  <CourseNotificationsCard
-                    key={currentCourseId ?? "new"}
-                    courseId={currentCourseId}
-                    isPublished={isPublished}
-                    quizNotificationsEnabled={
-                      editorData?.settings?.quizNotificationsEnabled ?? false
+                : activeStep === "extras"
+                  ? {
+                      ...INCLUDES_PANEL,
+                      node: (
+                        <IncludesPanel
+                          items={manualIncludesDraft}
+                          videoWords={includeVideoWords}
+                          accessTitle={includeAccessTitle}
+                        />
+                      ),
                     }
-                    quizzesPublished={
-                      editorData?.settings?.quizzesPublished !== false
-                    }
-                    onToast={setToastMessage}
-                  />
-                  <PluginCourseEditorSections
-                    step="extras"
-                    courseId={currentCourseId}
-                    courseSlug={editorData?.course.slug}
-                    notify={setToastMessage}
-                  />
-                </ExtrasStepPanel>
-              ) : panelStep === "publish" ? (
-                <PublishStepPanel
-                  isPublished={isPublished}
-                  publishSettings={publishSettings}
-                  setPublishSettings={setPublishSettings}
-                  validationChecklistItems={validationChecklistItems}
-                  getChecklistState={getChecklistState}
-                  serverValidation={serverValidation}
-                  expandedValidationArea={expandedValidationArea}
-                  setExpandedValidationArea={setExpandedValidationArea}
-                  isCourseReadyToPublish={isCourseReadyToPublish}
-                />
-              ) : (
-                <div className="relative z-10 grid grid-cols-1 min-[1100px]:grid-cols-[minmax(0,1.8fr)_minmax(300px,1fr)] gap-6 items-start max-[768px]:gap-4.5 w-full min-w-0">
-                  <section className="relative z-10 rounded-[14px] p-6 bg-(--surface) shadow-(--card-shadow) max-[768px]:p-4">
-                    <div className="mb-4.5">
-                      <h2 className="m-0 text-(--text) text-[1.18rem] font-[650] tracking-[-0.015em]">
-                        {WIZARD_STEPS.find((s) => s.id === panelStep)?.label}
-                      </h2>
-                      <p className="m-0 mt-1 mb-5 text-(--muted) text-[0.82rem]">
-                        This section will allow configuring course {panelStep}.
-                      </p>
-                    </div>
-                  </section>
-                </div>
-              )
-            }
-          </SwipeableTabPanel>
-        </Suspense>
-      )}
-
-      {/* Sticky Bottom Action Bar (Desktop / Tablet) */}
-      <CourseEditorFooter
-        activeStep={activeStep}
-        isPublished={isPublished}
-        isAnyApiInProgress={isAnyApiInProgress}
-        isPreviewLoading={isPreviewLoading}
-        handlePreviewAction={handlePreviewAction}
-        basicsOverallStatus={basicsOverallStatus}
-        curriculumOverallStatus={curriculumOverallStatus}
-        accessRulesOverallStatus={accessRulesOverallStatus}
-        pricingOverallStatus={pricingOverallStatus}
-        extrasOverallStatus={extrasOverallStatus}
-        publishOverallStatus={publishOverallStatus}
-        actionLoading={actionLoading}
-        previousStepId={previousStepId}
-        navigateToStep={navigateToStep}
-        handleValidateCourseAction={handleValidateCourseAction}
-        isValidating={isValidating}
-        isDownstreamUnlocked={isDownstreamUnlocked}
-        nextStepId={nextStepId}
-        setIsUnpublishModalOpen={setIsUnpublishModalOpen}
-        isCourseReadyToPublish={isCourseReadyToPublish}
-        handleFinalPublishCourse={openPublishDialog}
-      />
-
-      {/* Mobile Sticky / Fixed Bottom Save Status Pill (Basics only, above mobile bar) */}
-      <CourseEditorMobileStepStatus
-        activeStep={activeStep}
-        basicsOverallStatus={basicsOverallStatus}
-        curriculumOverallStatus={curriculumOverallStatus}
-        accessRulesOverallStatus={accessRulesOverallStatus}
-        pricingOverallStatus={pricingOverallStatus}
-        extrasOverallStatus={extrasOverallStatus}
-        publishOverallStatus={publishOverallStatus}
-      />
-
-      {/* Mobile Sticky / Fixed Bottom Action Bar */}
-      <CourseEditorMobileActionBar
-        isPreviewModalOpen={isPreviewModalOpen}
-        isAddCategoryModalOpen={isAddCategoryModalOpen}
-        categoryToDelete={categoryToDelete}
-        activeStep={activeStep}
-        isPublished={isPublished}
-        isAnyApiInProgress={isAnyApiInProgress}
-        isPreviewLoading={isPreviewLoading}
-        handlePreviewAction={handlePreviewAction}
-        actionLoading={actionLoading}
-        previousStepId={previousStepId}
-        navigateToStep={navigateToStep}
-        handleValidateCourseAction={handleValidateCourseAction}
-        isValidating={isValidating}
-        isDownstreamUnlocked={isDownstreamUnlocked}
-        nextStepId={nextStepId}
-        setIsUnpublishModalOpen={setIsUnpublishModalOpen}
-        isCourseReadyToPublish={isCourseReadyToPublish}
-        handleFinalPublishCourse={openPublishDialog}
-      />
+                  : activeStep === "pricing"
+                    ? {
+                        ...BUYER_PRICE_PANEL,
+                        node: (
+                          <BuyerPricePanel
+                            readsSellRows={readsSellRows}
+                            courseId={currentCourseId}
+                            title={courseTitle}
+                            thumbnail={thumbnail}
+                            pricing={pricing}
+                            saved={stagedChanges.pricing.saved}
+                            unsaved={isPricingDirty}
+                            isPublished={isPublished}
+                          />
+                        ),
+                      }
+                    : undefined
+          }
+        >
+          {isInitialLoadingCourse ? (
+            <CourseWizardSkeleton activeStep={activeStep} />
+          ) : (
+            <Suspense
+              fallback={<CourseWizardSkeleton activeStep={activeStep} />}
+            >
+              {COURSE_PARTS.map(({ id: step }) => {
+                if (!mountedTabs.has(step)) return null;
+                const next = nextPartOf(step);
+                return (
+                  <CoursePartPane key={step} shown={step === activeStep}>
+                    {renderPart(step)}
+                    {next && !isPublished ? (
+                      <NextPartButton
+                        nextLabel={next.label}
+                        onNext={() => void navigateToStep(next.id)}
+                        offReason={
+                          !isDownstreamUnlocked
+                            ? "Add a title first"
+                            : undefined
+                        }
+                        busy={actionLoading !== null}
+                      />
+                    ) : null}
+                  </CoursePartPane>
+                );
+              })}
+            </Suspense>
+          )}
+        </CourseEditFrame>
+      </CourseSaveReporterContext.Provider>
+      {/* The bottom dock: the Undo message above, the leave question below,
+          so neither covers the other. At phone width it sits above the
+          app's bottom bar. Its live region is always there, so the Undo
+          message is read out when it appears. */}
+      <div className="pointer-events-none fixed inset-x-3 bottom-4 z-150 mx-auto flex max-w-xl flex-col items-center max-[640px]:bottom-[calc(58px+12px+var(--app-viewport-safe-area-bottom,0px))]">
+        <div role="status" className="flex w-full flex-col items-center">
+          <AnimatePresence>
+            {pendingRemoval ? (
+              <UndoToast
+                key={pendingRemoval.key}
+                text={`${pendingRemoval.label} removed`}
+                onUndo={() => delayedRemoval.undo(pendingRemoval.key)}
+              />
+            ) : null}
+          </AnimatePresence>
+        </div>
+        <StagedChangesLeaveGuard waiting={stagedChanges.count} />
+      </div>
 
       {/* Floating Action Feedback Toast */}
       {toastMessage && (
         <ToastNotification
-          message={toastMessage}
-          type="success"
+          message={toastMessage.message}
+          type={toastMessage.type}
           onDismiss={() => setToastMessage(null)}
         />
       )}
@@ -1933,7 +2419,6 @@ export function CourseCreatePage({
 
       <PublishNotifyDialog
         open={isPublishDialogOpen}
-        republish={isPublished}
         onCancel={() => setIsPublishDialogOpen(false)}
         onPublish={(notifyLearners) => {
           setIsPublishDialogOpen(false);

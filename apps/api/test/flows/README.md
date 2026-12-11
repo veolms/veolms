@@ -57,6 +57,7 @@ app does; nothing is mocked inside the API.
 | `59-learning-streak-threshold.flow.test.ts`         | An admin's threshold change applies from the learner's next local day, never to a day in progress; 1-100, staff only                                                                                                                                                             |
 | `60-public-learning-graph.flow.test.ts`             | A member's public showcase: a year of days and the all-time streaks for anyone, before and after community sharing; an unknown name is not found                                                                                                                                 |
 | `61-discussions-oldest-sort.flow.test.ts`           | Staff Discussions "Oldest" sort on Comments, Q&A and Notes: oldest first, cursor paging, mismatched cursor refused, default still newest                                                                                                                                         |
+| `62-seed-fresh-database.flow.test.ts`               | The local demo seed takes a freshly migrated database (only the rows migrations make) for a fresh one; it refuses one with real users or another academy, and runs again on its own                                                                                              |
 
 ## Running them
 

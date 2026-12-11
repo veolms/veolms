@@ -1,29 +1,42 @@
-import { Checkbox } from "../../components/Checkbox";
-import { CourseQuizPricingCard } from "../CourseQuizPricingCard";
-import { CourseLinkedCoursesCard } from "../CourseLinkedCoursesCard";
-import { CoursePartialAccessCard } from "../CoursePartialAccessCard";
-import { ArrowUpRightIcon as ArrowUpRight } from "@phosphor-icons/react/ArrowUpRight";
-import { InfoIcon as Info } from "@phosphor-icons/react/Info";
-import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
+import { useId, useMemo, useState, type ReactNode } from "react";
+import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
-import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import { ThemedSelect } from "../../ThemedSelect";
+import { Checkbox } from "../../components/Checkbox";
+import {
+  DescribedSelect,
+  type DescribedSelectOption,
+} from "../../components/lesson-editor/DescribedSelect";
+import { Notice } from "../../components/lesson-editor/Notice";
 import { Switch } from "../../home-page-settings/homePageSettingsControls";
-import type { NavigateTo } from "../../routing/navigation";
 import { useCapabilities } from "../../services/authorization";
+import { CourseQuizPricingCard } from "../CourseQuizPricingCard";
+import {
+  CourseEditSection,
+  SWITCH_PHONE_TOUCH,
+} from "../course-edit/CourseEditSection";
+import { MoreWaysToSell } from "../course-edit/pricing/MoreWaysToSell";
+import { PriceField } from "../course-edit/pricing/PriceField";
 import { type CourseWizardStepId, parseWizardTab } from "./wizardSteps";
 import {
   type PricingControlKey,
-  PricingControlStatusIndicator,
+  FieldSaveFailedMark,
 } from "./statusIndicators";
-import { type PricingFormState, getCurrencySymbol } from "./pricingState";
+import {
+  type PricingField,
+  type PricingFormState,
+  getCurrencySymbol,
+  validatePricing,
+} from "./pricingState";
 
 export interface PricingStepPanelProps {
+  /** Why the price was not saved on leaving the part (cleared by typing). */
   pricingValidationError: string | null;
   getPricingControlDisplayStatus: (
     controlKey: PricingControlKey,
   ) => "saving" | "saved" | "failed" | null;
   pricing: PricingFormState;
+  /** The form differs from the saved price: its errors show as typed. */
+  isPricingDirty: boolean;
   handleCurrencyChange: (val: string) => Promise<void>;
   currencyOptions: (readonly [
     string,
@@ -44,13 +57,30 @@ export interface PricingStepPanelProps {
   handleLinkedOnlyChange: (checked: boolean) => void;
   currentCourseId: string | null;
   navigateToStep: (destination: CourseWizardStepId) => Promise<void>;
-  onNavigatePage: NavigateTo | undefined;
+  /** A price change waiting for "Save price" (published course). */
+  stagedBar?: ReactNode;
+  /** The person may change the price (linked courses, partial access read). */
+  readsSellRows?: boolean;
 }
 
+/** The discount the two prices give, in whole percent; 0 for none. */
+function discountPercent(pricing: PricingFormState): number {
+  const sell = parseFloat(pricing.sellingPrice.replace(/,/g, ""));
+  const orig = parseFloat(pricing.originalPrice.replace(/,/g, ""));
+  if (isNaN(sell) || isNaN(orig) || sell < 0 || orig <= sell) return 0;
+  return Math.round(((orig - sell) / orig) * 100);
+}
+
+/**
+ * The Pricing part (spec §9): "Price details", "International price",
+ * "Course quiz pricing", then "More ways to sell this course". With
+ * "Linked course only" on, the price sections close and a note says why.
+ */
 export function PricingStepPanel({
   pricingValidationError,
   getPricingControlDisplayStatus,
   pricing,
+  isPricingDirty,
   handleCurrencyChange,
   currencyOptions,
   isSavingPricing,
@@ -64,466 +94,260 @@ export function PricingStepPanel({
   handleLinkedOnlyChange,
   currentCourseId,
   navigateToStep,
-  onNavigatePage,
+  stagedBar,
+  readsSellRows = true,
 }: PricingStepPanelProps) {
   // Quiz pricing is read and saved with quiz.settings.update.
   const setsQuizPricing = useCapabilities().can("quiz.settings.update");
-  // prettier-ignore
+  const currency = pricing.currency || "INR";
+  const symbol = getCurrencySymbol(currency);
+  // A price that cannot be saved says why under its field as it is typed
+  // (drafts too), or after leaving the part refused it.
+  const check = validatePricing(pricing);
+  const shownError =
+    !check.isValid && (isPricingDirty || pricingValidationError) ? check : null;
+  const errorFor = (field: PricingField) =>
+    shownError?.field === field ? shownError.error : null;
+  const fieldsOff = isSavingPricing || isPricingControlSaving("pricingType");
+  const percent = discountPercent(pricing);
+  // The badge checkbox is off without a discount; the chip says why.
+  const discountChipId = useId();
+  const failedMark = (key: PricingControlKey) => (
+    <FieldSaveFailedMark
+      status={getPricingControlDisplayStatus(key)}
+      testId={`pricing-field-status-${key}`}
+    />
+  );
+  // Every price control is saved in one request, so its failure has one
+  // mark: drawn beside the control that was changed last (looks only).
+  const [lastChanged, setLastChanged] = useState<
+    "details" | "international" | "linked"
+  >("details");
+  const detailsMark = (where: typeof lastChanged) =>
+    lastChanged === where ? failedMark("pricingDetails") : null;
+
+  const currencyChoices = useMemo<DescribedSelectOption<string>[]>(
+    () =>
+      currencyOptions.map(([code, label, extra]) => ({
+        value: code,
+        label,
+        description: `Shown as ${getCurrencySymbol(code)}1,999`,
+        searchKeywords: extra?.searchKeywords,
+      })),
+    [currencyOptions],
+  );
+
+  // A new coupon for this course, in a new tab: the editor stays open here,
+  // so the coupon page has nothing to return to.
+  const couponsHref = currentCourseId
+    ? `/coupons/create?${new URLSearchParams({ courseId: currentCourseId }).toString()}`
+    : "/coupons/create";
+
   return (
-    <div className="flex w-full flex-col gap-5">
-      {pricingValidationError && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[0.84rem] font-semibold text-red-400">
-          <WarningCircle
-            size={18}
-            weight="bold"
-            className="shrink-0"
-          />
-          <span>{pricingValidationError}</span>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-5 max-[768px]:gap-3.5 w-full min-w-0">
-        {/* Price details */}
-        <div
-          className={`flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow) transition-opacity duration-200 `}
-        >
-          <div className="flex items-center justify-between mb-4.5">
-            <div>
-              <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
-                Price details
-              </h3>
-              <p className="m-0 text-(--muted) text-[0.83rem]">
-                Set the price for your course. A price of 0 makes it
-                free.
-              </p>
-            </div>
-          </div>
-
-          {/* Linked course only */}
-          <div className="flex items-start justify-between gap-4 mb-5 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_55%,var(--surface))] px-4 py-3.5">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-(--text) text-[0.88rem] font-semibold">
-                  Linked course only
-                </span>
-                <PricingControlStatusIndicator
-                  status={getPricingControlDisplayStatus(
-                    "pricingDetails",
-                  )}
-                  testId="pricing-field-status-linkedOnly"
+    <div className="flex w-full min-w-0 flex-col gap-4">
+      <CourseEditSection
+        colour="green"
+        icon={Tag}
+        title="Price details"
+        purpose="A price of 0 makes the course free"
+        trailing={detailsMark("details")}
+      >
+        {pricing.linkedOnly ? (
+          <Notice title="This course is not for sale on its own">
+            It has no price and is hidden from the course list. Learners get it
+            through a course that links it. Turn off “Linked course only” below
+            to give it a price.
+          </Notice>
+        ) : (
+          <>
+            <div
+              className="@container"
+              onChangeCapture={() => setLastChanged("details")}
+            >
+              {/* On a phone the currency takes the row and the two prices
+                  share the next one, as on the Narrow board. */}
+              <div className="grid grid-cols-2 gap-x-3 gap-y-4 @xl:grid-cols-3 @xl:gap-x-4">
+                <div className="col-span-2 flex min-w-0 flex-col gap-2 @xl:col-span-1 [&_[role=combobox]]:min-h-10! max-sm:[&_[role=combobox]]:min-h-11!">
+                  <span className="flex items-center gap-2">
+                    <span className="text-[0.84375rem] font-semibold text-(--text)">
+                      Currency
+                    </span>
+                    {failedMark("currency")}
+                  </span>
+                  <DescribedSelect<string>
+                    ariaLabel="Currency"
+                    triggerRole="combobox"
+                    value={currency}
+                    onValueChange={(value) => {
+                      setLastChanged("details");
+                      void handleCurrencyChange(value);
+                    }}
+                    options={currencyChoices}
+                    disabled={fieldsOff || isPricingControlSaving("currency")}
+                    searchable
+                    searchPlaceholder="Search currencies by name or code..."
+                  />
+                </div>
+                <PriceField
+                  id="selling-price"
+                  label="Selling price"
+                  symbol={symbol}
+                  value={pricing.sellingPrice}
+                  placeholder="1999"
+                  disabled={fieldsOff}
+                  error={errorFor("sellingPrice")}
+                  status={failedMark("sellingPrice")}
+                  hint="What learners pay. 0 makes it free."
+                  onChange={handleSellingPriceChange}
+                  onBlur={() => void flushPricingPersistence()}
+                />
+                <PriceField
+                  id="original-price"
+                  label="Original price"
+                  symbol={symbol}
+                  value={pricing.originalPrice}
+                  placeholder="2999"
+                  disabled={fieldsOff}
+                  error={errorFor("originalPrice")}
+                  status={failedMark("originalPrice")}
+                  hint="Optional. Shown struck through."
+                  onChange={handleOriginalPriceChange}
+                  onBlur={() => void flushPricingPersistence()}
                 />
               </div>
-              <p className="m-0 mt-1 text-(--muted) text-[0.8rem]">
-                No price and not for sale. Hidden from the course list;
-                learners get it only through a course that links it.
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span
+                id={discountChipId}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[0.78125rem] font-bold whitespace-nowrap ${
+                  percent > 0
+                    ? "bg-[color-mix(in_srgb,var(--status-live)_14%,transparent)] text-(--status-live)"
+                    : "bg-[color-mix(in_srgb,var(--text)_7%,transparent)] text-(--le-text-3)"
+                }`}
+              >
+                <Tag size={13} weight="bold" aria-hidden="true" />
+                {percent > 0 ? `${percent}% off` : "No discount"}
+              </span>
+              <span className="text-[0.8125rem] text-(--le-text-3)">
+                Worked out from the two prices
+              </span>
+              <Checkbox
+                onCheckedChange={(checked) => {
+                  setLastChanged("details");
+                  handleShowDiscountBadgeChange(checked);
+                }}
+                id="pricing-show-discount-badge"
+                className="-ml-2.5 basis-full max-sm:min-h-11 sm:ml-auto sm:basis-auto"
+                checked={percent > 0 && pricing.showDiscountBadge}
+                disabled={percent === 0}
+                describedBy={percent === 0 ? discountChipId : undefined}
+                label="Show the discount badge on the course card"
+              />
+            </div>
+          </>
+        )}
+        {/* Under the fields it is about, as on the Pricing board. */}
+        {stagedBar}
+      </CourseEditSection>
+
+      {pricing.linkedOnly ? null : (
+        <CourseEditSection
+          colour="sky"
+          icon={Globe}
+          title="International price"
+          purpose="For buyers outside India, in US dollars"
+          trailing={detailsMark("international")}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="m-0 text-[0.84375rem] font-semibold text-(--text)">
+                Set automatically
+              </p>
+              <p className="m-0 mt-0.5 text-[0.8125rem] leading-normal text-(--le-text-2)">
+                {pricing.internationalAuto
+                  ? "Worked out from the price above at today's rate, rounded up to .99. Typing a price here turns this off."
+                  : `Off: buyers outside India pay the prices below. Leave both empty to sell in ${currency} everywhere.`}
               </p>
             </div>
             <Switch
-              checked={pricing.linkedOnly}
-              onChange={handleLinkedOnlyChange}
-              label="Linked course only"
+              checked={pricing.internationalAuto}
+              onChange={(checked) => {
+                setLastChanged("international");
+                handleInternationalAutoChange(checked);
+              }}
+              label="Set automatically"
+              className={SWITCH_PHONE_TOUCH}
             />
           </div>
-
-          {pricing.linkedOnly ? (
-            <div className="flex items-start gap-2.5 text-(--muted) text-[0.82rem]">
-              <LinkSimple size={16} weight="bold" className="shrink-0 mt-0.5" />
-              <span>
-                To give this course to learners, open the course that
-                includes it and add it under Linked courses on its
-                Pricing tab. Turn this off and enter a price to sell it
-                on its own.
-              </span>
-            </div>
-          ) : (
-          <div className="flex flex-col gap-1.75">
-            {/* Currency Combobox Field */}
-            <div className="flex flex-col gap-2 mb-5">
-              <div className="flex items-center justify-between">
-                <label
-                  id="currency-label"
-                  className="text-(--text-secondary) text-[0.84rem] font-semibold"
-                >
-                  Currency{" "}
-                  <span className="text-[#ff5252] ml-0.5">*</span>
-                </label>
-                <PricingControlStatusIndicator
-                  status={getPricingControlDisplayStatus(
-                    "currency",
-                  )}
-                  testId="pricing-field-status-currency"
-                />
-              </div>
-              <ThemedSelect
-                value={pricing.currency || "INR"}
-                onValueChange={handleCurrencyChange}
-                options={currencyOptions}
-                disabled={
-                  isSavingPricing ||
-                  isPricingControlSaving("pricingType") ||
-                  isPricingControlSaving("currency")
-                }
-                ariaLabel="Select currency"
-                searchable
-                searchPlaceholder="Search currencies by name or code..."
-                triggerClassName="!w-full !h-11 !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !rounded-[10px] !px-3.5 !py-0 !text-(--text) !bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] !text-[0.88rem] !font-medium disabled:!opacity-60 disabled:!cursor-not-allowed"
-              />
-              <p className="m-0 mt-1 text-(--muted) text-[0.78rem]">
-                Choose the currency for course pricing.
-              </p>
-            </div>
-
-            {/* Selling Price Field */}
-            <div className="flex flex-col gap-2 mb-5">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="selling-price"
-                  className="text-(--text-secondary) text-[0.84rem] font-semibold"
-                >
-                  Selling price{" "}
-                  <span className="text-[#ff5252] ml-0.5">*</span>
-                </label>
-                <PricingControlStatusIndicator
-                  status={getPricingControlDisplayStatus(
-                    "sellingPrice",
-                  )}
-                  testId="pricing-field-status-sellingPrice"
-                />
-              </div>
-              <div className="relative flex items-center w-full">
-                <span className="absolute left-3.5 text-(--muted) text-[0.9rem] font-semibold pointer-events-none">
-                  {getCurrencySymbol(pricing.currency || "INR")}
-                </span>
-                <input
-                  id="selling-price"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  disabled={
-                    isSavingPricing ||
-                    isPricingControlSaving("pricingType")
-                  }
-                  value={pricing.sellingPrice}
-                  onChange={(e) =>
-                    handleSellingPriceChange(e.target.value)
-                  }
-                  onBlur={() => {
-                    void flushPricingPersistence();
-                  }}
-                  placeholder="1999"
-                  className="w-full border border-[color-mix(in_srgb,var(--text)_12%,transparent)] rounded-[10px] py-2.5 pr-3.5 pl-8 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.9rem] font-semibold outline-none transition-[border-color] duration-150 focus:border-(--accent) disabled:opacity-60 disabled:cursor-not-allowed"
-                />
-              </div>
-              <p className="m-0 mt-1 text-(--muted) text-[0.78rem]">
-                This is the price learners will pay. Enter 0 to make
-                the course free.
-              </p>
-            </div>
-
-            {/* Original Price Field */}
-            <div className="flex flex-col gap-2 mb-5">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="original-price"
-                  className="text-(--text-secondary) text-[0.84rem] font-semibold"
-                >
-                  Original price
-                </label>
-                <PricingControlStatusIndicator
-                  status={getPricingControlDisplayStatus(
-                    "originalPrice",
-                  )}
-                  testId="pricing-field-status-originalPrice"
-                />
-              </div>
-              <div className="relative flex items-center w-full">
-                <span className="absolute left-3.5 text-(--muted) text-[0.9rem] font-semibold pointer-events-none">
-                  {getCurrencySymbol(pricing.currency || "INR")}
-                </span>
-                <input
-                  id="original-price"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  disabled={
-                    isSavingPricing ||
-                    isPricingControlSaving("pricingType")
-                  }
-                  value={pricing.originalPrice}
-                  onChange={(e) =>
-                    handleOriginalPriceChange(e.target.value)
-                  }
-                  onBlur={() => {
-                    void flushPricingPersistence();
-                  }}
-                  placeholder="2999"
-                  className="w-full border border-[color-mix(in_srgb,var(--text)_12%,transparent)] rounded-[10px] py-2.5 pr-3.5 pl-8 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.9rem] font-semibold outline-none transition-[border-color] duration-150 focus:border-(--accent) disabled:opacity-60 disabled:cursor-not-allowed"
-                />
-              </div>
-              <p className="m-0 mt-1 text-(--muted) text-[0.78rem]">
-                Optional. Shown struck through beside the selling
-                price.
-              </p>
-            </div>
-
-            {/* Dynamic Discount Calculation Badge */}
-            {(() => {
-              const sell = parseFloat(
-                pricing.sellingPrice.replace(/,/g, ""),
-              );
-              const orig = parseFloat(
-                pricing.originalPrice.replace(/,/g, ""),
-              );
-              let discountPercent = 0;
-              let isValidDiscount = false;
-
-              if (
-                !isNaN(sell) &&
-                !isNaN(orig) &&
-                sell >= 0 &&
-                orig > sell
-              ) {
-                discountPercent = Math.round(
-                  ((orig - sell) / orig) * 100,
+          <div className="grid gap-4 sm:grid-cols-2">
+            <PriceField
+              id="international-selling-price"
+              label="Sale price (USD)"
+              symbol="$"
+              inputMode="decimal"
+              value={pricing.internationalSellingPrice}
+              placeholder="43.99"
+              disabled={fieldsOff}
+              error={errorFor("internationalSellingPrice")}
+              status={failedMark("internationalSellingPrice")}
+              onChange={(value) => {
+                setLastChanged("international");
+                handleInternationalPriceChange(
+                  "internationalSellingPrice",
+                  value,
                 );
-                isValidDiscount = discountPercent > 0;
-              }
-
-              return (
-                <div className="flex items-center gap-3 mt-1 flex-wrap">
-                  <div
-                    className={`inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap border rounded-lg px-2.5 py-1.5 text-[0.80rem] font-bold transition-[border-color,background-color,color] duration-150 ease-out ${
-                      isValidDiscount
-                        ? "is-active border-green-500/40 text-green-400 bg-green-500/12"
-                        : "border-[color-mix(in_srgb,var(--text)_12%,transparent)] text-(--muted) bg-[color-mix(in_srgb,var(--text)_5%,transparent)]"
-                    }`}
-                  >
-                    <Tag
-                      size={15}
-                      weight="bold"
-                      className="shrink-0"
-                    />
-                    <span className="whitespace-nowrap leading-none">
-                      {isValidDiscount
-                        ? `${discountPercent}% OFF`
-                        : "0% OFF"}
-                    </span>
-                  </div>
-                  <span className="text-(--muted) text-[0.8rem] leading-tight">
-                    Discount is calculated automatically.
-                  </span>
-                  <Checkbox
-                    id="pricing-show-discount-badge"
-                    className="basis-full -ml-2.5"
-                    checked={
-                      isValidDiscount && pricing.showDiscountBadge
-                    }
-                    disabled={!isValidDiscount}
-                    onCheckedChange={handleShowDiscountBadgeChange}
-                    label="Show this discount as a badge on the course card"
-                  />
-                </div>
-              );
-            })()}
-
-            {/* Price for buyers outside India */}
-            <div className="mt-5 flex flex-col gap-3.5 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_55%,var(--surface))] px-4 py-3.5">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <span className="text-(--text) text-[0.88rem] font-semibold">
-                    International price (USD)
-                  </span>
-                  <p className="m-0 mt-1 text-(--muted) text-[0.8rem]">
-                    {pricing.internationalAuto
-                      ? "Buyers outside India pay this in US dollars. It is worked out from today's exchange rate, rounded up to .99, and again whenever the price above changes. Type a price to set your own."
-                      : `Buyers outside India pay this in US dollars. Leave both empty to sell the course in ${pricing.currency || "INR"} everywhere, or turn Automatic on.`}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-(--text-secondary) text-[0.8rem] font-semibold">
-                    Automatic
-                  </span>
-                  <Switch
-                    checked={pricing.internationalAuto}
-                    onChange={handleInternationalAutoChange}
-                    label="Work out the international price automatically"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3 max-[560px]:grid-cols-1">
-                <DollarPriceField
-                  id="international-selling-price"
-                  label="Selling price"
-                  placeholder="43.99"
-                  value={pricing.internationalSellingPrice}
-                  status={getPricingControlDisplayStatus(
-                    "internationalSellingPrice",
-                  )}
-                  disabled={
-                    isSavingPricing || isPricingControlSaving("pricingType")
-                  }
-                  onChange={(value) =>
-                    handleInternationalPriceChange(
-                      "internationalSellingPrice",
-                      value,
-                    )
-                  }
-                  onBlur={() => {
-                    void flushPricingPersistence();
-                  }}
-                />
-                <DollarPriceField
-                  id="international-original-price"
-                  label="Original price"
-                  placeholder="64.99"
-                  value={pricing.internationalOriginalPrice}
-                  status={getPricingControlDisplayStatus(
-                    "internationalOriginalPrice",
-                  )}
-                  disabled={
-                    isSavingPricing || isPricingControlSaving("pricingType")
-                  }
-                  onChange={(value) =>
-                    handleInternationalPriceChange(
-                      "internationalOriginalPrice",
-                      value,
-                    )
-                  }
-                  onBlur={() => {
-                    void flushPricingPersistence();
-                  }}
-                />
-              </div>
-              <p className="m-0 text-(--muted) text-[0.78rem]">
-                Coupons with a fixed amount off are in rupees; for these
-                buyers they take off the same share of the price.
-              </p>
-            </div>
+              }}
+              onBlur={() => void flushPricingPersistence()}
+            />
+            <PriceField
+              id="international-original-price"
+              label="Price before discount (USD)"
+              symbol="$"
+              inputMode="decimal"
+              value={pricing.internationalOriginalPrice}
+              placeholder="64.99"
+              disabled={fieldsOff}
+              error={errorFor("internationalOriginalPrice")}
+              status={failedMark("internationalOriginalPrice")}
+              onChange={(value) => {
+                setLastChanged("international");
+                handleInternationalPriceChange(
+                  "internationalOriginalPrice",
+                  value,
+                );
+              }}
+              onBlur={() => void flushPricingPersistence()}
+            />
           </div>
-          )}
-        </div>
-      </div>
+          <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-3)">
+            Coupons with a fixed amount off are in rupees; for these buyers they
+            take off the same share of the price.
+          </p>
+        </CourseEditSection>
+      )}
 
-      {/* Courses that come free with this one */}
-      <CourseLinkedCoursesCard courseId={currentCourseId} />
-
-      {/* Parts of this course sold on their own */}
-      <CoursePartialAccessCard courseId={currentCourseId} />
-
-      {/* Card 3: Quiz Pricing */}
-      {setsQuizPricing && (
+      {setsQuizPricing ? (
         <CourseQuizPricingCard
           courseId={currentCourseId}
-          courseCurrency={pricing.currency || "INR"}
+          courseCurrency={currency}
           onNavigateTab={(tab) => {
             const stepId = parseWizardTab(tab);
             if (stepId) void navigateToStep(stepId);
           }}
         />
-      )}
+      ) : null}
 
-      {/* Bottom Card: Coupons Banner */}
-      <div className="flex items-center justify-between border border-[color-mix(in_srgb,var(--text)_10%,transparent)] rounded-[14px] px-5.5 py-4 bg-(--surface) shadow-(--card-shadow) max-[768px]:flex-col max-[768px]:items-start max-[768px]:gap-3.5">
-        <div className="flex items-center gap-3.5">
-          <div className="flex w-9.5 h-9.5 items-center justify-center rounded-[10px] text-(--accent) bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] shrink-0">
-            <Info size={20} weight="bold" />
-          </div>
-          <div>
-            <strong className="block mb-0.5 text-(--text) text-[0.92rem] font-[650]">
-              Coupons
-            </strong>
-            <p className="m-0 text-(--muted) text-[0.82rem]">
-              Create and manage coupon codes separately from the
-              Coupons section.
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          style={{
-            fontSize: "0.80rem",
-            fontWeight: 700,
-            height: "34px",
-            borderRadius: "8px",
-            gap: "6px",
-            paddingLeft: "18px",
-            paddingRight: "18px",
-          }}
-          className="inline-flex items-center justify-center border-none text-(--on-accent,#ffffff) bg-(--accent) cursor-pointer shadow-[0_3px_10px_var(--accent-shadow)] transition-all duration-150 ease-out hover:bg-(--accent-hover,var(--accent)) hover:shadow-[0_4px_14px_var(--accent-shadow)] max-[768px]:w-full max-[768px]:justify-center"
-          onClick={() => {
-            if (!onNavigatePage) return;
-            if (!currentCourseId) {
-              onNavigatePage("/coupons/create");
-              return;
-            }
-            const params = new URLSearchParams({
-              courseId: currentCourseId,
-            });
-            params.set(
-              "returnTo",
-              `${window.location.pathname}${window.location.search}`,
-            );
-            onNavigatePage(`/coupons/create?${params.toString()}`);
-          }}
-        >
-          Go to Coupons <ArrowUpRight size={15} weight="bold" />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** A price in dollars and cents, as the international price asks for it. */
-function DollarPriceField({
-  id,
-  label,
-  placeholder,
-  value,
-  status,
-  disabled,
-  onChange,
-  onBlur,
-}: {
-  id: string;
-  label: string;
-  placeholder: string;
-  value: string;
-  status: "saving" | "saved" | "failed" | null;
-  disabled: boolean;
-  onChange: (value: string) => void;
-  onBlur: () => void;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <label
-          htmlFor={id}
-          className="text-(--text-secondary) text-[0.84rem] font-semibold"
-        >
-          {label}
-        </label>
-        <PricingControlStatusIndicator
-          status={status}
-          testId={`pricing-field-status-${id}`}
-        />
-      </div>
-      <div className="relative flex w-full items-center">
-        <span className="pointer-events-none absolute left-3.5 text-[0.9rem] font-semibold text-(--muted)">
-          $
-        </span>
-        <input
-          id={id}
-          type="text"
-          inputMode="decimal"
-          disabled={disabled}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
-          placeholder={placeholder}
-          className="w-full rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] py-2.5 pr-3.5 pl-8 text-[0.9rem] font-semibold text-(--text) outline-none transition-[border-color] duration-150 focus:border-(--accent) disabled:cursor-not-allowed disabled:opacity-60"
-        />
-      </div>
+      <MoreWaysToSell
+        courseId={currentCourseId}
+        linkedOnly={pricing.linkedOnly}
+        onLinkedOnlyChange={(checked) => {
+          setLastChanged("linked");
+          handleLinkedOnlyChange(checked);
+        }}
+        linkedOnlyStatus={detailsMark("linked")}
+        readsSellRows={readsSellRows}
+        couponsHref={couponsHref}
+      />
     </div>
   );
 }

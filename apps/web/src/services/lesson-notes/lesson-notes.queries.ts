@@ -133,7 +133,10 @@ export function useNoteLinks(
       (options?.enabled ?? true) &&
       (refs.quizIds.length > 0 || refs.assignmentIds.length > 0),
     staleTime: 0,
-    refetchOnWindowFocus: false,
+    // A quiz or lab is often deleted or published in another tab (a note
+    // card's "Edit quiz" opens the quiz builder in one): asked again on
+    // coming back, so the cards and the page's counts follow.
+    refetchOnWindowFocus: true,
   });
 }
 

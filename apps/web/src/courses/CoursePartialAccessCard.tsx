@@ -11,6 +11,7 @@ import { Button } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { Switch } from "../home-page-settings/homePageSettingsControls";
+import { SWITCH_PHONE_TOUCH } from "./course-edit/CourseEditSection";
 import { usePartialAccess, useSavePartialAccess } from "../services/courses";
 import {
   formatPriceWithCurrency,
@@ -19,6 +20,11 @@ import {
 
 export interface CoursePartialAccessCardProps {
   courseId: string | null;
+  /**
+   * Inside a closed row that already names it (Edit Course, Pricing): no
+   * card and no heading of its own, only the words under it.
+   */
+  bare?: boolean;
 }
 
 const fieldClass =
@@ -27,9 +33,9 @@ const labelClass = "text-(--text-secondary) text-[0.84rem] font-semibold";
 const rowClass =
   "rounded-[10px] border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]";
 const linkButtonClass =
-  "cursor-pointer border-none bg-transparent p-0 text-[0.78rem] font-bold hover:underline disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer border-none bg-transparent p-0 text-[0.78rem] font-bold hover:underline disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11";
 /** A row's own actions (Copy link, Edit, Delete): small buttons. */
-const rowActionClass = "h-8 gap-1.5 px-3 text-[0.8rem]";
+const rowActionClass = "h-8 gap-1.5 px-3 text-[0.8rem] max-sm:h-11";
 
 interface Draft {
   title: string;
@@ -68,6 +74,7 @@ function wholeNumber(value: string): number | null {
  */
 export function CoursePartialAccessCard({
   courseId,
+  bare = false,
 }: CoursePartialAccessCardProps) {
   const query = usePartialAccess(courseId);
   const save = useSavePartialAccess();
@@ -87,11 +94,19 @@ export function CoursePartialAccessCard({
   }
 
   return (
-    <div className="flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow)">
-      <div className="mb-4.5">
-        <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
-          Partial access
-        </h3>
+    <div
+      className={
+        bare
+          ? "flex flex-col pb-3"
+          : "flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow)"
+      }
+    >
+      <div className={bare ? "mb-3.5" : "mb-4.5"}>
+        {bare ? null : (
+          <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
+            Partial access
+          </h3>
+        )}
         <p className="m-0 text-(--muted) text-[0.83rem]">
           Sell some sections of this course on their own. Each one is a hidden
           course with its own name and price: it is not listed anywhere, and its
@@ -207,7 +222,7 @@ export function CoursePartialAccessCard({
                             onClick={() => setConfirmingDelete(item.courseId)}
                             disabled={editing !== null || save.isPending}
                             aria-label={`Delete ${item.title}`}
-                            className="size-8 px-0"
+                            className="size-8 px-0 max-sm:size-11"
                           >
                             <Trash size={14} weight="bold" aria-hidden="true" />
                           </Button>
@@ -235,7 +250,7 @@ export function CoursePartialAccessCard({
               variant="quiet"
               onClick={() => setEditing("new")}
               disabled={editing !== null || sections.length === 0}
-              className="w-fit"
+              className="w-fit max-sm:h-11"
             >
               Add partial access
             </Button>
@@ -401,6 +416,7 @@ function PartialAccessForm({
                 setDraft((current) => ({ ...current, onSale }))
               }
               label="Enable link"
+              className={SWITCH_PHONE_TOUCH}
             />
           </span>
         </div>
@@ -472,7 +488,7 @@ function PartialAccessForm({
             <li key={section.id}>
               <Checkbox
                 id={`partial-section-${formId}-${section.id}`}
-                className="w-full -ml-2.5"
+                className="w-full -ml-2.5 max-sm:min-h-11"
                 checked={draft.sectionIds.has(section.id)}
                 onCheckedChange={(checked) =>
                   toggleSection(section.id, checked)

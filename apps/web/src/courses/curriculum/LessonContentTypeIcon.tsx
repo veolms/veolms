@@ -13,6 +13,9 @@ interface ContentTypeIconMeta {
     size?: number;
     weight?: "fill";
     className?: string;
+    "aria-hidden"?: boolean | "true" | "false";
+    role?: string;
+    "aria-label"?: string;
   }>;
   label: string;
   path: string;
@@ -46,13 +49,34 @@ const CONTENT_TYPE_ICONS: Record<LessonListContentType, ContentTypeIconMeta> = {
   },
 };
 
+/**
+ * The kind a lesson is shown as in every lesson list. Any other or empty
+ * type shows as a document.
+ */
+export function lessonContentTypeKind(
+  contentType: LessonListContentType | string | undefined,
+): LessonListContentType {
+  return contentType &&
+    Object.prototype.hasOwnProperty.call(CONTENT_TYPE_ICONS, contentType)
+    ? (contentType as LessonListContentType)
+    : "document";
+}
+
 function resolveContentTypeIcon(
   contentType: LessonListContentType | string | undefined,
 ): ContentTypeIconMeta {
-  if (contentType && contentType in CONTENT_TYPE_ICONS) {
-    return CONTENT_TYPE_ICONS[contentType as LessonListContentType];
-  }
-  return CONTENT_TYPE_ICONS.video;
+  return CONTENT_TYPE_ICONS[lessonContentTypeKind(contentType)];
+}
+
+/**
+ * The shared glyph and name for a lesson's type, for a list that colours
+ * and sizes the glyph itself (the course page, the lesson sidebar).
+ */
+export function lessonContentTypeGlyph(
+  contentType: LessonListContentType | string | undefined,
+): Pick<ContentTypeIconMeta, "Icon" | "label"> {
+  const { Icon, label } = resolveContentTypeIcon(contentType);
+  return { Icon, label };
 }
 
 export function lessonContentTypeIconSvg(

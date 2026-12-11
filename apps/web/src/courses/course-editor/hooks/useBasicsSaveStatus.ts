@@ -8,6 +8,32 @@ import {
 } from "react";
 import type { BasicsFieldKey } from "../statusIndicators";
 
+/** A Basics value sent with every Basics save (the draft's own names). */
+export type BasicsMetaKey =
+  | "title"
+  | "shortDescription"
+  | "description"
+  | "categoryId"
+  | "difficulty"
+  | "instructorAlias";
+
+/** The field whose "Save failed" mark speaks for a Basics value, if any. */
+export const basicsFieldOfMetaKey = (
+  key: BasicsMetaKey,
+): BasicsFieldKey | null => {
+  if (key === "description") return "courseDescription";
+  if (key === "categoryId" || key === "difficulty") return null;
+  return key;
+};
+
+const metaKeyOfBasicsField = (
+  fieldKey: BasicsFieldKey,
+): BasicsMetaKey | null => {
+  if (fieldKey === "courseDescription") return "description";
+  if (fieldKey === "showInstructorName") return null;
+  return fieldKey;
+};
+
 export interface UseBasicsSaveStatusArgs {
   setVideoTrailer: Dispatch<SetStateAction<string | null>>;
   videoTrailerInputRef: RefObject<HTMLInputElement | null>;
@@ -39,6 +65,18 @@ export interface UseBasicsSaveStatusResult {
   clearBasicsFieldStatus: (fieldKey: BasicsFieldKey) => void;
   markBasicsFieldSaved: (fieldKey: BasicsFieldKey) => void;
   markBasicsFieldFailed: (fieldKey: BasicsFieldKey) => void;
+  /** Takes a field's "Save failed" mark away, and nothing else. */
+  clearBasicsFieldFailure: (fieldKey: BasicsFieldKey) => void;
+  /**
+   * Values held after the course changed somewhere else (HTTP 409): no
+   * save sends them until "Try again" releases them.
+   */
+  basicsConflictHoldRef: RefObject<Set<BasicsMetaKey>>;
+  /** True while any value is held that way. */
+  basicsConflictHeld: boolean;
+  holdBasicsForConflict: (keys: readonly BasicsMetaKey[]) => void;
+  /** Releases the given held values, or all of them. */
+  releaseBasicsConflictHold: (keys?: readonly BasicsMetaKey[]) => void;
 }
 
 export function useBasicsSaveStatus({
@@ -153,7 +191,25 @@ export function useBasicsSaveStatus({
     };
   }, []);
 
+  const basicsConflictHoldRef = useRef<Set<BasicsMetaKey>>(new Set());
+  const [basicsConflictHeld, setBasicsConflictHeld] = useState(false);
+
+  const holdBasicsForConflict = (keys: readonly BasicsMetaKey[]) => {
+    keys.forEach((key) => basicsConflictHoldRef.current.add(key));
+    setBasicsConflictHeld(basicsConflictHoldRef.current.size > 0);
+  };
+
+  const releaseBasicsConflictHold = (keys?: readonly BasicsMetaKey[]) => {
+    if (keys) keys.forEach((key) => basicsConflictHoldRef.current.delete(key));
+    else basicsConflictHoldRef.current.clear();
+    setBasicsConflictHeld(basicsConflictHoldRef.current.size > 0);
+  };
+
   const clearBasicsFieldStatus = (fieldKey: BasicsFieldKey) => {
+    // A held value keeps its "Save failed" mark while it is typed in: it is
+    // still not saved, and only "Try again" sends it.
+    const metaKey = metaKeyOfBasicsField(fieldKey);
+    if (metaKey && basicsConflictHoldRef.current.has(metaKey)) return;
     if (basicsFieldTimersRef.current[fieldKey]) {
       clearTimeout(basicsFieldTimersRef.current[fieldKey]);
       delete basicsFieldTimersRef.current[fieldKey];
@@ -205,6 +261,15 @@ export function useBasicsSaveStatus({
     }
     setShowBasicsSavedBriefly(false);
   };
+
+  const clearBasicsFieldFailure = (fieldKey: BasicsFieldKey) => {
+    setBasicsFieldStatus((prev) => {
+      if (prev[fieldKey] !== "failed") return prev;
+      const next = { ...prev };
+      delete next[fieldKey];
+      return next;
+    });
+  };
   return {
     triggerVideoTrailerUpload,
     handleRemoveVideoTrailer,
@@ -226,5 +291,10 @@ export function useBasicsSaveStatus({
     clearBasicsFieldStatus,
     markBasicsFieldSaved,
     markBasicsFieldFailed,
+    clearBasicsFieldFailure,
+    basicsConflictHoldRef,
+    basicsConflictHeld,
+    holdBasicsForConflict,
+    releaseBasicsConflictHold,
   };
 }

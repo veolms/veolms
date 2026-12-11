@@ -32,6 +32,7 @@ import {
 } from "../curriculumItems";
 import type { PersistLessonOptions } from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
+import type { CourseToast } from "../courseToast";
 
 export interface UseLessonHandlersArgs {
   onLessonCreated: (sectionId: string, lessonId: string) => void;
@@ -327,7 +328,7 @@ export interface UseLessonHandlersArgs {
   clearCurriculumItemStatus: (itemId: string) => void;
   markCurriculumItemSaved: (itemId: string) => void;
   markCurriculumItemFailed: (itemId: string) => void;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   setDeleteModalState: Dispatch<
     SetStateAction<{
       isOpen: boolean;
@@ -519,7 +520,10 @@ export function useLessonHandlers({
             : s,
         ),
       );
-      setToastMessage("Please enter a course title on the Basics tab first.");
+      setToastMessage({
+        message: "Please enter a course title on the Basics tab first.",
+        type: "error",
+      });
       setCreatingLessonSectionId(null);
       return;
     }
@@ -556,7 +560,7 @@ export function useLessonHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to create section on server.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
         setCreatingLessonSectionId(null);
         return;
       }
@@ -632,7 +636,7 @@ export function useLessonHandlers({
       );
       const errorMsg =
         (err as { message?: string })?.message || "Failed to create lesson.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setCreatingLessonSectionId(null);
     }
@@ -669,12 +673,15 @@ export function useLessonHandlers({
                 };
               }),
             );
-            setToastMessage(`Lesson "${les.title}" deleted.`);
+            setToastMessage({
+              message: `Lesson "${les.title}" deleted.`,
+              type: "success",
+            });
           } catch (err: unknown) {
             const errorMsg =
               (err as { message?: string })?.message ||
               "Failed to delete lesson.";
-            setToastMessage(errorMsg);
+            setToastMessage({ message: errorMsg, type: "error" });
           } finally {
             setDeletingLessonId(null);
           }
@@ -770,7 +777,10 @@ export function useLessonHandlers({
       // 3. Validate existing lesson title rules
       const trimmedTitle = les.title.trim();
       if (!trimmedTitle) {
-        setToastMessage("Lesson title cannot be empty.");
+        setToastMessage({
+          message: "Lesson title cannot be empty.",
+          type: "error",
+        });
         return false;
       }
 
@@ -825,11 +835,13 @@ export function useLessonHandlers({
                 });
               }
               // The unsaved fields stay in the lesson for another try.
-              setToastMessage(
-                "changedElsewhere" in result
-                  ? LESSON_CHANGED_MESSAGE
-                  : result.error.message || "Failed to update lesson.",
-              );
+              setToastMessage({
+                message:
+                  "changedElsewhere" in result
+                    ? LESSON_CHANGED_MESSAGE
+                    : result.error.message || "Failed to update lesson.",
+                type: "error",
+              });
               markCurriculumItemFailed(lessonId);
               return false;
             }
@@ -871,7 +883,7 @@ export function useLessonHandlers({
           const errorMsg =
             (err as { message?: string })?.message ||
             "Failed to update lesson.";
-          setToastMessage(errorMsg);
+          setToastMessage({ message: errorMsg, type: "error" });
           markCurriculumItemFailed(lessonId);
           return false;
         } finally {
@@ -1092,10 +1104,12 @@ export function useLessonHandlers({
         return true;
       }
     } catch (err: unknown) {
-      setToastMessage(
-        (err as { message?: string })?.message ||
+      setToastMessage({
+        message:
+          (err as { message?: string })?.message ||
           `The ${kind === "document" ? "document" : kind} could not be attached to this lesson.`,
-      );
+        type: "error",
+      });
       return false;
     }
 
@@ -1152,10 +1166,12 @@ export function useLessonHandlers({
       clearVideoPlaybackBootstrapCache();
       return true;
     } catch (err: unknown) {
-      setToastMessage(
-        (err as { message?: string })?.message ||
+      setToastMessage({
+        message:
+          (err as { message?: string })?.message ||
           "The file could not be removed from this lesson.",
-      );
+        type: "error",
+      });
       return false;
     }
   };

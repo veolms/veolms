@@ -254,11 +254,14 @@ export function useLessonDescription(
 }
 
 /** The courses that come free with a course (editor only). */
-export function useLinkedCourses(courseId: string | null) {
+export function useLinkedCourses(
+  courseId: string | null,
+  options?: { enabled?: boolean },
+) {
   return useQuery<LinkedCoursesListResponse, ApiError>({
     queryKey: courseKeys.linkedCourses(courseId ?? ""),
     queryFn: () => coursesService.listLinkedCourses(courseId!),
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
@@ -289,11 +292,14 @@ export function usePartialAccessOptions() {
 }
 
 /** The parts of a course sold on their own (editor only). */
-export function usePartialAccess(courseId: string | null) {
+export function usePartialAccess(
+  courseId: string | null,
+  options?: { enabled?: boolean },
+) {
   return useQuery<PartialAccessListResponse, ApiError>({
     queryKey: courseKeys.partialAccess(courseId ?? ""),
     queryFn: () => coursesService.listPartialAccess(courseId!),
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
