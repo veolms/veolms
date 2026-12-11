@@ -1,9 +1,10 @@
 /**
- * A lesson card in the course's lesson list has its own Notes and Quiz
- * buttons and one "More" button. The More menu holds the rest the lesson
- * offers: coding practice and the files to download. A learner opens each,
- * a lesson they cannot open has none of them, the menu works from the
- * keyboard and on a phone, and in a narrow list Notes and Quiz move into it.
+ * The open lesson's card in the course's lesson list has its own Notes and
+ * Quiz buttons and one "More" button, also in a narrow list; every other
+ * lesson has neither Notes nor Quiz, on its card or in its More menu. The
+ * More menu holds the rest the lesson offers: coding practice and the files
+ * to download. A learner opens each, a lesson they cannot open has none of
+ * them, and the menu works from the keyboard and on a phone.
  *
  * The course is free and given to the learner. Its lesson 2 has a quiz, one
  * practice question and two files; the paid course used for the lock has
@@ -58,6 +59,34 @@ function quizButton(page: Page, lessonNumber: number) {
   });
 }
 
+function notesButton(page: Page, lessonNumber: number) {
+  return page.getByRole("button", {
+    name: new RegExp(`^Notes for lecture ${lessonNumber}: `, "u"),
+  });
+}
+
+/** Lesson notes, written and published as their owner would. */
+async function writeLessonNotes(course: TestCourse, lessonNumber: number) {
+  const response = await fetch(`${CONTROL_URL}/lesson-notes`, {
+    method: "POST",
+    body: JSON.stringify({
+      courseId: course.id,
+      lessonId: course.lessons[lessonNumber - 1]!.id,
+      doc: {
+        schemaVersion: 1,
+        blocks: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Notes for this lesson." }],
+          },
+        ],
+      },
+      publish: true,
+    }),
+  });
+  if (!response.ok) throw new Error(`Lesson notes: ${await response.text()}`);
+}
+
 function moreButton(page: Page, lessonNumber: number) {
   return page.getByRole("button", {
     name: new RegExp(`^More for Lesson ${lessonNumber}$`, "u"),
@@ -69,7 +98,8 @@ test("a learner opens a lesson's quiz from its own button on the card", async ({
   academy,
 }) => {
   const course = await courseWithMenu(academy);
-  await openLesson(page, course, 1);
+  // Only the open lesson's card has its own Quiz button.
+  await openLesson(page, course, 2);
 
   await quizButton(page, 2).click();
 
@@ -240,12 +270,34 @@ test("a learner sees and opens the More menu of a lesson that is not playing, wi
 
   // The pointer is nowhere near the lesson list.
   await page.mouse.move(0, 0);
-  await expect(quizButton(page, 2)).toBeVisible();
   await expect(moreButton(page, 2)).toBeVisible();
   await moreButton(page, 2).click();
   await expect(
     page.getByRole("menuitem", { name: "Coding practice" }),
   ).toBeVisible();
+});
+
+test("a lesson that is not open has no Notes or Quiz, on its card or in its More menu", async ({
+  page,
+  academy,
+}) => {
+  const course = await courseWithMenu(academy);
+  await writeLessonNotes(course, 2);
+  await openLesson(page, course, 1);
+
+  // Lesson 2 has notes and a quiz but is not open: no buttons for them on
+  // its card, even hovered.
+  await lessonInList(page, 2).hover();
+  await expect(notesButton(page, 2)).toHaveCount(0);
+  await expect(quizButton(page, 2)).toHaveCount(0);
+
+  // Nor rows in its More menu, which still holds the rest.
+  await moreButton(page, 2).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Coding practice" }),
+  ).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Notes" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Quiz" })).toHaveCount(0);
 });
 
 /**
@@ -353,21 +405,21 @@ test.describe("in a narrow lesson list", () => {
   // A phone this narrow leaves the lessons sheet's list under 330px.
   test.use({ viewport: { width: 320, height: 720 }, hasTouch: true });
 
-  test("a learner opens a lesson's quiz from the More menu, where it moved for lack of room", async ({
+  test("the open lesson keeps its Notes and Quiz buttons, and its quiz opens from one", async ({
     page,
     academy,
   }) => {
     const course = await courseWithMenu(academy);
-    await openLesson(page, course, 1);
+    await writeLessonNotes(course, 2);
+    await openLesson(page, course, 2);
 
     await page
       .getByRole("button", { name: /lessons/iu })
       .first()
       .click();
-    await expect(moreButton(page, 2)).toBeVisible();
-    await expect(quizButton(page, 2)).toBeHidden();
-    await moreButton(page, 2).click();
-    await page.getByRole("menuitem", { name: "Quiz" }).click();
+    await expect(notesButton(page, 2)).toBeVisible();
+    await expect(quizButton(page, 2)).toBeVisible();
+    await quizButton(page, 2).click();
 
     await expect(page).toHaveURL(/view=quiz/u);
     await expect(page.getByText("2 + 2 = ?")).toBeVisible({ timeout: 60_000 });
