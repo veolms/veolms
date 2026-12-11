@@ -21,6 +21,7 @@ export type InteractionStatus = z.infer<typeof interactionStatusSchema>;
 
 export const threadSortSchema = z.enum([
   "latest",
+  "oldest",
   "recent",
   "activity",
   "replies",
