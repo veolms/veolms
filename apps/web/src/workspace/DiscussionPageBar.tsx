@@ -24,8 +24,9 @@ export const formatDiscussionCount = (value: number) =>
 
 const PER_PAGE_PRESETS = [10, 20, 30, 50, 100] as const;
 
+/** Previous and Next: arrows only, square (their names are for screen readers). */
 const stepButtonClasses =
-  "inline-flex h-10 items-center gap-1.5 rounded-[11px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-transparent text-[0.84375rem] font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent group-data-narrow/pagebar:h-11 group-data-narrow/pagebar:rounded-xl group-data-narrow/pagebar:text-sm";
+  "inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-transparent text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent group-data-narrow/pagebar:size-10 group-data-narrow/pagebar:rounded-xl";
 
 interface PerPageMenuProps {
   value: number;
@@ -89,7 +90,7 @@ function DiscussionPerPageMenu({ value, onChange }: PerPageMenuProps) {
         side="top"
         align="start"
         hideCaret
-        triggerClassName="h-10! min-w-[4.875rem] justify-between gap-2.5! rounded-[11px]! pr-2.5! pl-3.5! font-bold! tabular-nums group-data-narrow/pagebar:h-11! group-data-narrow/pagebar:min-w-[5.125rem] group-data-narrow/pagebar:rounded-xl! border-0! bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_20%,transparent)]!"
+        triggerClassName="h-9! min-w-[4.5rem] justify-between gap-2! rounded-[10px]! pr-2.5! pl-3! font-bold! tabular-nums group-data-narrow/pagebar:h-10! group-data-narrow/pagebar:rounded-xl! border-0! bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_20%,transparent)]!"
         contentClassName="w-[14.75rem]"
         trigger={
           <>
@@ -348,7 +349,7 @@ export function DiscussionPageBar({
       // and the hub's own side padding (phones), down over the page's bottom
       // padding, and kept in view while the list scrolls. On a phone it
       // stands on the bottom menu and drops with it when the menu hides.
-      className={`group/pagebar sticky bottom-[calc(-1*var(--application-page-block-end,0px))] z-20 -mx-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] -mb-(--application-page-block-end) flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_2%,var(--card-ground,var(--main-surface)))] px-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] py-3 data-narrow:flex-col data-narrow:items-stretch data-narrow:pb-4 max-[640px]:transition-[bottom,translate] max-[640px]:duration-220 max-[640px]:ease-[cubic-bezier(0.16,1,0.3,1)] ${
+      className={`group/pagebar sticky bottom-[calc(-1*var(--application-page-block-end,0px))] z-20 -mx-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] -mb-(--application-page-block-end) flex items-center justify-between gap-x-4 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_2%,var(--card-ground,var(--main-surface)))] px-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] py-2 max-[640px]:transition-[bottom,translate] max-[640px]:duration-220 max-[640px]:ease-[cubic-bezier(0.16,1,0.3,1)] ${
         bottomNavHidden
           ? "max-[640px]:bottom-[env(safe-area-inset-bottom,0px)]"
           : "max-[640px]:bottom-[calc(58px+env(safe-area-inset-bottom,0px))]"
@@ -362,12 +363,7 @@ export function DiscussionPageBar({
       data-narrow={narrow ? "" : undefined}
       onFocus={showAgain}
     >
-      <div className="flex items-center justify-between gap-2.5 group-data-narrow/pagebar:order-2">
-        <DiscussionPerPageMenu value={perPage} onChange={onPerPageChange} />
-        <p className="m-0 text-[0.84375rem] text-(--text-secondary,var(--text)) tabular-nums hidden group-data-narrow/pagebar:block">
-          {range}
-        </p>
-      </div>
+      <DiscussionPerPageMenu value={perPage} onChange={onPerPageChange} />
 
       <p className="m-0 text-[0.84375rem] text-(--text-secondary,var(--text)) tabular-nums group-data-narrow/pagebar:hidden">
         {range}
@@ -375,16 +371,17 @@ export function DiscussionPageBar({
 
       <nav
         aria-label="Pages"
-        className="flex items-center gap-1.5 group-data-narrow/pagebar:order-1 group-data-narrow/pagebar:justify-between group-data-narrow/pagebar:gap-2.5"
+        className="flex items-center gap-1 group-data-narrow/pagebar:gap-2"
       >
         <button
           type="button"
-          className={`${stepButtonClasses} pr-3.5 pl-2.5 group-data-narrow/pagebar:pr-4 group-data-narrow/pagebar:pl-3`}
+          aria-label="Previous page"
+          title="Previous page"
+          className={stepButtonClasses}
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
         >
-          <CaretLeft size={15} weight="bold" aria-hidden="true" />
-          Previous
+          <CaretLeft size={16} weight="bold" aria-hidden="true" />
         </button>
         {discussionPageNumbers(page, totalPages).map((number, index) =>
           number === null ? (
@@ -406,7 +403,7 @@ export function DiscussionPageBar({
               }
               aria-current={number === page ? "page" : undefined}
               onClick={() => onPageChange(number)}
-              className={`h-10 min-w-10 rounded-[11px] border px-2 text-[0.84375rem] font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) group-data-narrow/pagebar:hidden ${
+              className={`h-9 min-w-9 rounded-[10px] border px-2 text-[0.84375rem] font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) group-data-narrow/pagebar:hidden ${
                 number === page
                   ? "border-[color-mix(in_srgb,var(--accent)_55%,transparent)] bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-(--text)"
                   : "border-transparent bg-transparent text-(--text-secondary,var(--text)) hover:bg-(--hover)"
@@ -416,21 +413,22 @@ export function DiscussionPageBar({
             </button>
           ),
         )}
-        <span className="text-sm text-(--text-secondary,var(--text)) hidden group-data-narrow/pagebar:inline">
-          Page{" "}
-          <strong className="text-(--text) tabular-nums">
+        <span className="hidden min-w-14 text-center text-sm whitespace-nowrap text-(--text-secondary,var(--text)) tabular-nums group-data-narrow/pagebar:inline">
+          <span className="sr-only">Page </span>
+          <strong className="text-(--text)">
             {formatDiscussionCount(page)}
           </strong>{" "}
           of {formatDiscussionCount(totalPages)}
         </span>
         <button
           type="button"
-          className={`${stepButtonClasses} pr-2.5 pl-3.5 group-data-narrow/pagebar:pr-3 group-data-narrow/pagebar:pl-4`}
+          aria-label="Next page"
+          title="Next page"
+          className={stepButtonClasses}
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
         >
-          Next
-          <CaretRight size={15} weight="bold" aria-hidden="true" />
+          <CaretRight size={16} weight="bold" aria-hidden="true" />
         </button>
       </nav>
     </footer>
@@ -467,11 +465,12 @@ export function DiscussionListCount({
   onClearSearch,
 }: DiscussionListCountProps) {
   if (total === undefined) {
+    // Takes the line's room, as the count does once it is in, so what sits
+    // after it (the phone's filter button) is already where it stays.
     return (
-      <span
-        aria-hidden="true"
-        className="block h-6 w-36 animate-pulse self-center rounded-md bg-(--hover)"
-      />
+      <span aria-hidden="true" className="flex min-w-0 flex-1 self-center">
+        <span className="block h-6 w-36 animate-pulse rounded-md bg-(--hover)" />
+      </span>
     );
   }
   const [one, many] = TAB_NOUNS[tab] ?? TAB_NOUNS.all!;

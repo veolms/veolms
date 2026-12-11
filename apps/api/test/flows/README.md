@@ -55,6 +55,7 @@ app does; nothing is mocked inside the API.
 | `57-meetings.flow.test.ts`                          | Meetings: staff start one in a step, invitees are in, invite-only vs link for everyone, people search, kept out of public lists, own admin tab, calendar consent, call size (25 default, max 300), calendar invite / email / in-app choice                                       |
 | `61-discussions-oldest-sort.flow.test.ts`           | Staff Discussions "Oldest" sort on Comments, Q&A and Notes: oldest first, cursor paging, mismatched cursor refused, default still newest                                                                                                                                         |
 | `63-discussions-numbered-pages.flow.test.ts`        | Discussions numbered pages: `page` sends the total and no cursor, pages hold every post once in order, past-the-end page, search count, cursor paging unchanged, Bookmarks oldest first                                                                                          |
+| `64-discussions-several-courses.flow.test.ts`       | Discussions course filter with several courses: only their discussions and their count, the filter still lists every course, one id same as `courseId`, unknown or bad ids refused                                                                                               |
 
 ## Running them
 

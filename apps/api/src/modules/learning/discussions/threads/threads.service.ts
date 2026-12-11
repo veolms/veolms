@@ -811,6 +811,18 @@ export function createThreadsService(
         roles: query.roles || [],
       };
       const tab = query.tab || "q-and-a";
+      // The course filter may pick several courses; one is the usual
+      // single-course case.
+      const pickedCourseIds = query.courseIds?.length
+        ? [...new Set(query.courseIds)]
+        : null;
+      if (pickedCourseIds?.length === 1 && !query.courseId) {
+        query = { ...query, courseId: pickedCourseIds[0] };
+      }
+      const severalCourses =
+        pickedCourseIds && pickedCourseIds.length > 1 && !query.courseId
+          ? pickedCourseIds
+          : null;
       // Anyone on the team may have something to moderate; which courses,
       // if any, is the permission check in listStaffReadableCourseIds.
       const isStaff = actor.roles.some((r) => r.toLowerCase() !== "student");
@@ -836,6 +848,14 @@ export function createThreadsService(
           await courseAccess.assertCanAccessCourse(db, actor, query.courseId);
         }
       }
+      for (const courseId of severalCourses ?? []) {
+        if (!(await discussionRepo.findActiveCourseId(db, courseId))) {
+          throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
+        }
+        if (tab !== "saved") {
+          await courseAccess.assertCanAccessCourse(db, actor, courseId);
+        }
+      }
 
       // The staff view (everyone's threads, read-only) covers the courses
       // the actor reads as staff: every course with "View discussions" (or
@@ -850,12 +870,14 @@ export function createThreadsService(
         isStaff &&
         (staffCourseIds === "all" ||
           (staffCourseIds.length > 0 &&
-            (!query.courseId || staffCourseIds.includes(query.courseId))));
+            (!query.courseId || staffCourseIds.includes(query.courseId)) &&
+            (!severalCourses ||
+              severalCourses.every((id) => staffCourseIds.includes(id)))));
       const effectiveMine =
         isAuthorRestrictedTab && !hasStaffView ? true : query.mine;
 
       // Notes use the canonical course-access policy for every role.
-      const accessibleCourseIds =
+      let accessibleCourseIds =
         tab === "saved" ||
         tab === "following" ||
         tab === "notes" ||
@@ -888,6 +910,15 @@ export function createThreadsService(
           db,
           accessibleCourseIds,
         );
+      }
+      // Several courses picked: every tab filters by this set (the filter
+      // above still lists all the courses the actor reads).
+      if (severalCourses) {
+        const readable = accessibleCourseIds;
+        accessibleCourseIds =
+          readable === "all"
+            ? severalCourses
+            : severalCourses.filter((id) => readable.includes(id));
       }
 
       const academyId = await resolveAcademyId(db);
