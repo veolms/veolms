@@ -129,11 +129,29 @@ export const DEFAULT_COURSE_INCLUDES: readonly CourseIncludePreset[] = [
   },
 ];
 
-/** Lines the editor can add with one click, beyond the defaults. */
+/** Lines the editor can pick with one click, beyond the defaults. */
 export const SUGGESTED_COURSE_INCLUDES: readonly Omit<
   CourseIncludePreset,
   "color"
 >[] = [
+  {
+    kind: "custom",
+    text: "In-depth lectures",
+    detail: "Every topic explained step by step",
+    icon: "book-open",
+  },
+  {
+    kind: "custom",
+    text: "Notes for every lesson",
+    detail: "Read and revise at your own pace",
+    icon: "file-text",
+  },
+  {
+    kind: "custom",
+    text: "Hands-on coding practice",
+    detail: "Write and run code as you learn",
+    icon: "terminal-window",
+  },
   {
     kind: "custom",
     text: "Downloadable lectures",

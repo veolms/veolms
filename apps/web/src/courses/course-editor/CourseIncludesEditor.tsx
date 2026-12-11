@@ -111,8 +111,9 @@ export function includeLineWords(
  * The course's "This course includes" card, edited where it is shown: each
  * line drawn as learners see it (icon in its tinted square, title, a
  * quieter line), and opened for editing with a click: its words, its icon
- * and its colour. Lines can be reordered by their handle, removed, and
- * added from ready-made suggestions or written from scratch. The square
+ * and its colour. Lines can be reordered by their handle, removed, picked
+ * on or off from the ready-made options (always shown, the picked ones
+ * marked) or written from scratch. The square
  * behind an icon is always a tint of the icon's own colour.
  */
 export function CourseIncludesEditor({
@@ -139,7 +140,8 @@ export function CourseIncludesEditor({
   const addRef = useRef<HTMLButtonElement | null>(null);
   // Removing a line takes its button away: focus goes to "Write your own
   // line", and back to the line's own button after Undo.
-  const removeLine = (id: string) => {
+  // A line taken off from its ready-made option keeps focus on that option.
+  const removeLine = (id: string, keepFocus = false) => {
     onDelete(id, () =>
       listRef.current
         ?.querySelector<HTMLButtonElement>(
@@ -147,32 +149,39 @@ export function CourseIncludesEditor({
         )
         ?.focus(),
     );
-    requestAnimationFrame(() => addRef.current?.focus());
+    if (!keepFocus) requestAnimationFrame(() => addRef.current?.focus());
   };
   const full = items.length >= MAX_COURSE_INCLUDES;
   // The colour the next line gets (one no line uses), shown on the chips.
   const nextColor = pickIncludeColor(items.map((item) => item.color));
 
-  // Ready-made lines not on the card yet: the standard ones first, then
-  // the extras.
-  const titles = new Set(items.map((item) => item.text.trim().toLowerCase()));
-  const hasVideo = items.some((item) => item.kind === "video");
-  const hasAccess = items.some((item) => item.kind === "access");
-  const suggestions = [...DEFAULT_COURSE_INCLUDES, ...SUGGESTED_COURSE_INCLUDES]
-    .filter((preset) =>
-      preset.kind === "video"
-        ? !hasVideo
-        : preset.kind === "access"
-          ? !hasAccess
-          : !titles.has(preset.text.toLowerCase()),
-    )
-    .map((preset) =>
-      preset.kind === "video"
-        ? { ...preset, text: "On-demand video (from your curriculum)" }
-        : preset.kind === "access"
-          ? { ...preset, text: "Access (from your access rules)" }
-          : preset,
+  // Every ready-made line, the standard ones first, each with the card's
+  // line it is (if picked). The video and access lines match by kind, the
+  // others by title.
+  const options = [
+    ...DEFAULT_COURSE_INCLUDES,
+    ...SUGGESTED_COURSE_INCLUDES,
+  ].map((preset) => {
+    const line = items.find((item) =>
+      preset.kind === "custom"
+        ? item.kind === "custom" &&
+          item.text.trim().toLowerCase() === preset.text.toLowerCase()
+        : item.kind === preset.kind,
     );
+    const label =
+      preset.kind === "video"
+        ? "On-demand video"
+        : preset.kind === "access"
+          ? "Access period"
+          : preset.text;
+    const hint =
+      preset.kind === "video"
+        ? "Its words come from your curriculum"
+        : preset.kind === "access"
+          ? "Its words come from your access rules"
+          : (preset.detail ?? preset.text);
+    return { preset, line, label, hint };
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -298,30 +307,90 @@ export function CourseIncludesEditor({
       </ul>
 
       <div className="flex flex-col gap-2.5">
-        {suggestions.length > 0 && !full ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[0.8125rem] font-semibold text-(--le-text-2)">
-              Add a line:
+        <div
+          role="group"
+          aria-labelledby="course-includes-picker"
+          className="flex flex-col gap-2"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <span
+              id="course-includes-picker"
+              className="text-[0.8125rem] font-semibold text-(--le-text-2)"
+            >
+              Pick what this course includes
             </span>
-            {suggestions.map((preset) => (
-              <button
-                key={preset.text}
-                title={preset.text}
-                type="button"
-                disabled={busy}
-                onClick={() => onAdd(preset)}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--text)_14%,transparent)] max-w-full min-w-0 max-sm:min-h-11 bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] py-1.5 pr-3 pl-1.5 text-[0.8rem] font-semibold text-(--text-secondary) transition-colors hover:border-(--accent) hover:text-(--text) disabled:pointer-events-none disabled:opacity-40"
-              >
-                <IncludeIconTile
-                  icon={preset.icon}
-                  color={nextColor}
-                  size="sm"
-                />
-                <span className="min-w-0 truncate">{preset.text}</span>
-              </button>
-            ))}
+            <span className="text-[0.75rem] text-(--muted)" aria-live="polite">
+              {full
+                ? `All ${MAX_COURSE_INCLUDES} lines are used. Remove one to pick another.`
+                : "One click adds a line. Click again to take it off."}
+            </span>
           </div>
-        ) : null}
+          <div className="flex flex-wrap gap-2">
+            {options.map(({ preset, line, label, hint }) => {
+              const picked = Boolean(line);
+              const linePending = line
+                ? Boolean(line.isPendingCreation) ||
+                  isSaving(line.id) ||
+                  isDeleting(line.id)
+                : false;
+              const disabled = busy || linePending || (!picked && full);
+              return (
+                <button
+                  key={`${preset.kind}:${preset.text}`}
+                  type="button"
+                  aria-pressed={picked}
+                  disabled={disabled}
+                  title={
+                    !picked && full
+                      ? `All ${MAX_COURSE_INCLUDES} lines are used`
+                      : hint
+                  }
+                  onClick={() => {
+                    if (line) {
+                      if (openId === line.id) setOpenId(null);
+                      removeLine(line.id, true);
+                    } else {
+                      onAdd(preset);
+                    }
+                  }}
+                  className={`inline-flex max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border py-1.5 pr-2.5 pl-1.5 text-[0.8rem] font-semibold transition-colors max-sm:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-45 ${
+                    picked
+                      ? "border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--text) hover:bg-[color-mix(in_srgb,var(--accent)_18%,var(--surface))]"
+                      : "border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] text-(--text-secondary) hover:border-(--accent) hover:text-(--text)"
+                  }`}
+                >
+                  <IncludeIconTile
+                    icon={line?.icon ?? preset.icon}
+                    color={line?.color ?? nextColor}
+                    size="sm"
+                  />
+                  <span className="min-w-0 truncate">{label}</span>
+                  {linePending ? (
+                    <CircleNotch
+                      size={14}
+                      className="shrink-0 animate-spin text-(--accent)"
+                      aria-hidden
+                    />
+                  ) : picked ? (
+                    <Check
+                      size={14}
+                      weight="bold"
+                      className="shrink-0 text-(--accent)"
+                      aria-hidden
+                    />
+                  ) : (
+                    <Plus
+                      size={13}
+                      weight="bold"
+                      className="shrink-0 text-(--muted)"
+                      aria-hidden
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <button
           ref={addRef}
           type="button"
