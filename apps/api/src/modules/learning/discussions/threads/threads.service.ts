@@ -869,7 +869,12 @@ export function createThreadsService(
         accessibleCourseIds.length === 0 &&
         tab !== "saved"
       ) {
-        return { items: [], courses: [], nextCursor: null };
+        return {
+          items: [],
+          courses: [],
+          nextCursor: null,
+          ...(query.page ? { total: 0 } : {}),
+        };
       }
 
       // The course options feed the filter dropdown, which the client fills
@@ -893,7 +898,19 @@ export function createThreadsService(
           : tab === "mentions"
             ? MENTIONS_WORKSPACE_SORT
             : normalizeThreadSort(query.sort);
-      const pageCursor = decodeDiscussionCursor(query.cursor);
+      // A numbered page (the Discussions page's page bar) skips rows by
+      // offset, sends the list's total, and has no cursor to a next page;
+      // otherwise the cursor pages on as before.
+      const pageNumber = query.page;
+      const offset = pageNumber ? (pageNumber - 1) * limit : undefined;
+      const pageCursor = pageNumber
+        ? undefined
+        : decodeDiscussionCursor(query.cursor);
+      const paged = <T extends { nextCursor: string | null }>(
+        response: T,
+        total: number | undefined,
+      ): T & { total?: number } =>
+        pageNumber ? { ...response, nextCursor: null, total } : response;
 
       if (
         tab === "saved" &&
@@ -929,7 +946,7 @@ export function createThreadsService(
             "The pagination cursor does not match the requested Note sort.",
           );
         }
-        const noteRows = await threadsRepo.listWorkspaceNotes(db, {
+        const noteOptions = {
           academyId,
           userId: actor.userId,
           courseId: query.courseId,
@@ -941,7 +958,14 @@ export function createThreadsService(
           pageCursor,
           sort: noteSort,
           limit,
-        });
+          offset,
+        };
+        const [noteRows, noteTotal] = await Promise.all([
+          threadsRepo.listWorkspaceNotes(db, noteOptions),
+          pageNumber
+            ? threadsRepo.countWorkspaceNotes(db, noteOptions)
+            : undefined,
+        ]);
         const { page, hasMore } = takePage(noteRows, limit);
 
         const noteIds = page.map((n) => n.id);
@@ -991,27 +1015,31 @@ export function createThreadsService(
           });
         }
 
-        return {
-          items,
-          courses,
-          nextCursor,
-        };
+        return paged({ items, courses, nextCursor }, noteTotal);
       }
 
       // Tab: Mentions (one workspace item per exact mention source)
       if (tab === "mentions") {
-        const mentionRows = await threadsRepo.listMentionItems(db, {
+        const mentionOptions = {
           academyId,
           currentUserId: actor.userId,
           pageCursor,
           limit,
+          offset,
+          oldestFirst: Boolean(pageNumber) && query.sort === "oldest",
           ...(accessibleCourseIds !== "all" ? { accessibleCourseIds } : {}),
           ...(query.courseId ? { courseId: query.courseId } : {}),
           ...(query.lessonId ? { lessonId: query.lessonId } : {}),
           ...(query.kind ? { kind: query.kind } : {}),
           ...(query.search ? { search: query.search } : {}),
           ...(query.visibility ? { visibility: query.visibility } : {}),
-        });
+        };
+        const [mentionRows, mentionTotal] = await Promise.all([
+          threadsRepo.listMentionItems(db, mentionOptions),
+          pageNumber
+            ? threadsRepo.countMentionItems(db, mentionOptions)
+            : undefined,
+        ]);
 
         const { page, hasMore } = takePage(mentionRows, limit);
         const threadIds = page
@@ -1129,17 +1157,13 @@ export function createThreadsService(
               })
             : null;
 
-        return {
-          items,
-          courses,
-          nextCursor,
-        };
+        return paged({ items, courses, nextCursor }, mentionTotal);
       }
 
       // Tab: Saved / Bookmarks. The bookmark relationship is the driving
       // dataset so threads and notes share one globally ordered stream.
       if (tab === "saved") {
-        const bookmarkRows = await bookmarksRepo.listWorkspaceBookmarks(db, {
+        const bookmarkOptions = {
           academyId,
           currentUserId: actor.userId,
           accessibleCourseIds,
@@ -1150,7 +1174,15 @@ export function createThreadsService(
           visibility: query.visibility,
           pageCursor,
           limit,
-        });
+          offset,
+          oldestFirst: Boolean(pageNumber) && query.sort === "oldest",
+        };
+        const [bookmarkRows, bookmarkTotal] = await Promise.all([
+          bookmarksRepo.listWorkspaceBookmarks(db, bookmarkOptions),
+          pageNumber
+            ? bookmarksRepo.countWorkspaceBookmarks(db, bookmarkOptions)
+            : undefined,
+        ]);
 
         const { page, hasMore } = takePage(bookmarkRows, limit);
         const threadIds = page
@@ -1195,11 +1227,7 @@ export function createThreadsService(
               })
             : null;
 
-        return {
-          items,
-          courses,
-          nextCursor,
-        };
+        return paged({ items, courses, nextCursor }, bookmarkTotal);
       }
 
       if (
@@ -1231,10 +1259,14 @@ export function createThreadsService(
         academyId,
         currentUserId: actor.userId,
         pageCursor,
+        offset,
         ...(accessibleCourseIds !== "all" ? { accessibleCourseIds } : {}),
       };
 
-      const threadRows = await threadsRepo.listThreads(db, threadOptions);
+      const [threadRows, threadTotal] = await Promise.all([
+        threadsRepo.listThreads(db, threadOptions),
+        pageNumber ? threadsRepo.countThreads(db, threadOptions) : undefined,
+      ]);
 
       const { page, hasMore } = takePage(threadRows, limit);
 
@@ -1290,11 +1322,7 @@ export function createThreadsService(
         });
       }
 
-      return {
-        items,
-        courses,
-        nextCursor,
-      };
+      return paged({ items, courses, nextCursor }, threadTotal);
     },
   };
 

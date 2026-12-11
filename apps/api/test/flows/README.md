@@ -54,6 +54,7 @@ app does; nothing is mocked inside the API.
 | `56-ta-accounts.flow.test.ts`                       | TA accounts: no email, codes only in the learner's read-only notices chat, locked profile, published courses but no drafts, no admin pages, answers discussions, activity, suspend, relink, remove                                                                               |
 | `57-meetings.flow.test.ts`                          | Meetings: staff start one in a step, invitees are in, invite-only vs link for everyone, people search, kept out of public lists, own admin tab, calendar consent, call size (25 default, max 300), calendar invite / email / in-app choice                                       |
 | `61-discussions-oldest-sort.flow.test.ts`           | Staff Discussions "Oldest" sort on Comments, Q&A and Notes: oldest first, cursor paging, mismatched cursor refused, default still newest                                                                                                                                         |
+| `63-discussions-numbered-pages.flow.test.ts`        | Discussions numbered pages: `page` sends the total and no cursor, pages hold every post once in order, past-the-end page, search count, cursor paging unchanged, Bookmarks oldest first                                                                                          |
 
 ## Running them
 
