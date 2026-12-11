@@ -319,3 +319,57 @@ test("with all ten highlights, one removed and a new one added at once are both 
   ).toBeVisible({ timeout: 60_000 });
   await expect(lastLine).toBeHidden();
 });
+
+test("a ready-made highlight is picked with one click and taken off with a second", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  const course = await academy.createCourse({
+    title: "Picked highlights",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/extras`);
+
+  const option = page.getByRole("button", {
+    name: "In-depth lectures",
+    exact: true,
+  });
+  await expect(option).toHaveAttribute("aria-pressed", "false", {
+    timeout: 90_000,
+  });
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/courses\/[^/]+\/includes$/u.test(new URL(response.url()).pathname),
+  );
+  await option.click();
+  expect((await created).ok()).toBe(true);
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+  const line = page.getByRole("button", { name: "Remove In-depth lectures" });
+  await expect(line).toBeVisible();
+
+  // The second click takes the line off, with Undo; the option stays.
+  const deleted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      /\/courses\/[^/]+\/includes\/[^/]+$/u.test(
+        new URL(response.url()).pathname,
+      ),
+  );
+  await option.click();
+  await expect(option).toHaveAttribute("aria-pressed", "false");
+  await expect(line).toBeHidden();
+  await expect(undoMessage(page, "In-depth lectures")).toBeVisible();
+  await expect(undoMessage(page, "In-depth lectures")).toBeHidden({
+    timeout: 12_000,
+  });
+  expect((await deleted).ok()).toBe(true);
+
+  await page.reload();
+  await expect(option).toHaveAttribute("aria-pressed", "false", {
+    timeout: 60_000,
+  });
+  await expect(line).toBeHidden();
+});
