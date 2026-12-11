@@ -252,6 +252,58 @@ function useNarrowPageBar(
   return narrow;
 }
 
+/**
+ * A phone has little room to read in, so the bar slides away while the
+ * learner scrolls down through the list and comes back as soon as they
+ * scroll up, at the top of the page, and at its end (where the next page
+ * is the next step). Wider screens keep it in view.
+ */
+const PAGE_BAR_TUCK_QUERY = "(max-width: 640px)";
+const PAGE_BAR_SCROLL_STEP = 6;
+const PAGE_BAR_EDGE = 96;
+
+function useTuckAwayWhileReading(showing: boolean) {
+  const [tuckedAway, setTuckedAway] = useState(false);
+  useEffect(() => {
+    if (!showing) return undefined;
+    const phone = window.matchMedia(PAGE_BAR_TUCK_QUERY);
+    let lastY = window.scrollY;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const y = window.scrollY;
+      const delta = y - lastY;
+      const pageEnd =
+        document.documentElement.scrollHeight - window.innerHeight;
+      if (!phone.matches || y < PAGE_BAR_EDGE || y > pageEnd - PAGE_BAR_EDGE) {
+        setTuckedAway(false);
+        lastY = y;
+      } else if (delta > PAGE_BAR_SCROLL_STEP) {
+        setTuckedAway(true);
+        lastY = y;
+      } else if (delta < -PAGE_BAR_SCROLL_STEP) {
+        setTuckedAway(false);
+        lastY = y;
+      }
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    const onScreenChange = () => {
+      if (!phone.matches) setTuckedAway(false);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    phone.addEventListener("change", onScreenChange);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      phone.removeEventListener("change", onScreenChange);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [showing]);
+  const showAgain = () => setTuckedAway(false);
+  return [tuckedAway, showAgain] as const;
+}
+
 /** Read by the shell's page scroll button (`ShellMainFrame`). */
 const PAGE_SCROLL_BUTTON_CLEARANCE = "--page-elastic-scroller-clearance";
 
@@ -281,6 +333,7 @@ export function DiscussionPageBar({
   const showing = total > 0;
   useRaisePageScrollButton(barRef, showing);
   const narrow = useNarrowPageBar(barRef, showing);
+  const [tuckedAway, showAgain] = useTuckAwayWhileReading(showing);
 
   if (!showing) return null;
   const totalPages = Math.max(1, Math.ceil(total / perPage));
@@ -295,13 +348,19 @@ export function DiscussionPageBar({
       // and the hub's own side padding (phones), down over the page's bottom
       // padding, and kept in view while the list scrolls. On a phone it
       // stands on the bottom menu and drops with it when the menu hides.
-      className={`group/pagebar sticky bottom-[calc(-1*var(--application-page-block-end,0px))] z-20 -mx-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] -mb-(--application-page-block-end) flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_2%,var(--card-ground,var(--main-surface)))] px-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] py-3 data-narrow:flex-col data-narrow:items-stretch data-narrow:pb-4 max-[640px]:transition-[bottom] max-[640px]:duration-220 max-[640px]:ease-[cubic-bezier(0.16,1,0.3,1)] ${
+      className={`group/pagebar sticky bottom-[calc(-1*var(--application-page-block-end,0px))] z-20 -mx-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] -mb-(--application-page-block-end) flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_2%,var(--card-ground,var(--main-surface)))] px-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] py-3 data-narrow:flex-col data-narrow:items-stretch data-narrow:pb-4 max-[640px]:transition-[bottom,translate] max-[640px]:duration-220 max-[640px]:ease-[cubic-bezier(0.16,1,0.3,1)] ${
         bottomNavHidden
           ? "max-[640px]:bottom-[env(safe-area-inset-bottom,0px)]"
           : "max-[640px]:bottom-[calc(58px+env(safe-area-inset-bottom,0px))]"
+      } ${
+        // Slides down behind the bottom menu (which sits above it).
+        tuckedAway
+          ? "max-[640px]:translate-y-[calc(100%+58px+env(safe-area-inset-bottom,0px))]"
+          : ""
       }`}
       aria-label="Discussion pages"
       data-narrow={narrow ? "" : undefined}
+      onFocus={showAgain}
     >
       <div className="flex items-center justify-between gap-2.5 group-data-narrow/pagebar:order-2">
         <DiscussionPerPageMenu value={perPage} onChange={onPerPageChange} />
