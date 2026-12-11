@@ -17,6 +17,21 @@ const basicsText = (basics: BasicsFormState): KeptBasics => ({
   instructorAlias: basics.instructorAlias,
 });
 
+/**
+ * The price as the person set it. While the international price is
+ * automatic, the server works it out from the rupee prices, so its dollar
+ * figures are left out: otherwise the page's own save, which brings them
+ * back changed, would look like someone else's change after a reload.
+ */
+const keptPricing = (pricing: PricingFormState): PricingFormState =>
+  pricing.internationalAuto
+    ? {
+        ...pricing,
+        internationalSellingPrice: "",
+        internationalOriginalPrice: "",
+      }
+    : pricing;
+
 interface KeptFormOptions<T> {
   path: string;
   label: string;
@@ -85,6 +100,15 @@ export function useKeptCourseForms({
 }: UseKeptCourseFormsArgs) {
   const basicsValue = useMemo(() => basicsText(basicsDraft), [basicsDraft]);
   const basicsServer = useMemo(() => basicsText(serverBasics), [serverBasics]);
+  const pricingValue = useMemo(() => keptPricing(pricingDraft), [pricingDraft]);
+  const pricingServer = useMemo(
+    () => keptPricing(serverPricing),
+    [serverPricing],
+  );
+  // A kept automatic price comes back with the dollar figures the form
+  // shows now (the server's), not the blanks it was kept with.
+  const pricingDraftRef = useRef(pricingDraft);
+  pricingDraftRef.current = pricingDraft;
   useKeptForm<KeptBasics>({
     path: "course.basics",
     label: "Course details",
@@ -95,9 +119,20 @@ export function useKeptCourseForms({
   useKeptForm<PricingFormState>({
     path: "course.pricing",
     label: "Price",
-    value: pricingDraft,
-    server: hydrated ? serverPricing : undefined,
-    apply: applyPricing,
+    value: pricingValue,
+    server: hydrated ? pricingServer : undefined,
+    apply: (pricing) =>
+      applyPricing(
+        pricing.internationalAuto
+          ? {
+              ...pricing,
+              internationalSellingPrice:
+                pricingDraftRef.current.internationalSellingPrice,
+              internationalOriginalPrice:
+                pricingDraftRef.current.internationalOriginalPrice,
+            }
+          : pricing,
+      ),
   });
   useKeptForm<AccessRulesFormState>({
     path: "course.access",
