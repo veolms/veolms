@@ -196,7 +196,7 @@ const quizRoutes: RoutePlugin = async (app, options) => {
         tags: ["Quizzes"],
         summary: "Bring back a deleted quiz",
         description:
-          "Brings the quiz back, published when a version of it was ever published, otherwise a draft, and attaches it again to the lessons sent, as Assign attaches it. A quiz that is not deleted is left as it is.",
+          "Brings the quiz back, shown to learners or hidden as it was, and attaches it again to the lessons sent, as Assign attaches it, without a new notice to learners. A quiz that is not deleted is left as it is.",
         params: idParam("id"),
         body: restoreQuizRequestSchema,
         response: {

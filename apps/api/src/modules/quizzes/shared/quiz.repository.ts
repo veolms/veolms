@@ -306,15 +306,31 @@ export async function softDeleteQuiz(
   quizId: string,
   deletedAt: Date,
 ) {
+  // The status is kept (`deleted_at` hides the quiz), so a restore brings it
+  // back shown or hidden as it was. Quizzes deleted before that are
+  // "archived".
   return await database
     .updateTable("quizzes")
-    .set({
-      status: "archived",
-      deleted_at: deletedAt,
-      updated_at: deletedAt,
-    })
+    .set({ deleted_at: deletedAt, updated_at: deletedAt })
     .where("id", "=", quizId)
     .execute();
+}
+
+/**
+ * The deleted quiz, locked until the restore commits; undefined when it is
+ * not deleted, so a restore sent twice finds nothing the second time.
+ */
+export async function lockDeletedQuiz(
+  database: DatabaseExecutor,
+  quizId: string,
+) {
+  return await database
+    .selectFrom("quizzes")
+    .select(["status", "deleted_at"])
+    .where("id", "=", quizId)
+    .where("deleted_at", "is not", null)
+    .forUpdate()
+    .executeTakeFirst();
 }
 
 /** Brings a deleted quiz back, shown to learners or kept as a draft. */
@@ -327,6 +343,7 @@ export async function restoreQuiz(
     .updateTable("quizzes")
     .set({ status, deleted_at: null, updated_at: new Date() })
     .where("id", "=", quizId)
+    .where("deleted_at", "is not", null)
     .execute();
 }
 
@@ -590,13 +607,38 @@ export async function softDeleteQuestion(
     .execute();
 }
 
+/** A question of this quiz, deleted or not, with its version. */
+export async function findQuestionWithDeleted(
+  database: DatabaseExecutor,
+  quizId: string,
+  questionId: string,
+) {
+  return await database
+    .selectFrom("quiz_questions")
+    .innerJoin(
+      "quiz_versions",
+      "quiz_versions.id",
+      "quiz_questions.quiz_version_id",
+    )
+    .select([
+      "quiz_questions.id",
+      "quiz_questions.quiz_version_id",
+      "quiz_questions.position",
+      "quiz_questions.prompt",
+      "quiz_questions.deleted_at",
+      "quiz_versions.published_at",
+    ])
+    .where("quiz_versions.quiz_id", "=", quizId)
+    .where("quiz_questions.id", "=", questionId)
+    .executeTakeFirst();
+}
+
 /**
- * The rows of this quiz a restore of `questionId` may mean, deleted ones
- * included: the question itself, and the draft copies made of it (a copy
- * records the id it was made from), each with whether its version is
- * published.
+ * The copies made of a question in this quiz's later versions (a copy
+ * records the id it was made from), deleted ones included, each with
+ * whether its version is published.
  */
-export async function listQuestionRowsForRestore(
+export async function listQuestionCopies(
   database: DatabaseExecutor,
   quizId: string,
   questionId: string,
@@ -614,16 +656,24 @@ export async function listQuestionRowsForRestore(
       "quiz_versions.published_at",
     ])
     .where("quiz_versions.quiz_id", "=", quizId)
-    .where((eb) =>
-      eb.or([
-        eb("quiz_questions.id", "=", questionId),
-        eb(
-          sql<string>`quiz_questions.configuration->>'sourceQuestionId'`,
-          "=",
-          questionId,
-        ),
-      ]),
+    .where(
+      sql<string>`quiz_questions.configuration->>'sourceQuestionId'`,
+      "=",
+      questionId,
     )
+    .execute();
+}
+
+/** A version's questions, deleted ones included, in authored order. */
+export async function listQuestionsWithDeleted(
+  database: DatabaseExecutor,
+  versionId: string,
+) {
+  return await database
+    .selectFrom("quiz_questions")
+    .select(["id", "position", "prompt", "configuration", "deleted_at"])
+    .where("quiz_version_id", "=", versionId)
+    .orderBy("position", "asc")
     .execute();
 }
 
@@ -1040,6 +1090,8 @@ export async function restoreRevertedQuizLessons(
   revertedAt: Date,
 ) {
   if (lessonIds.length === 0) return;
+  // Relies on `deleteQuiz` writing one stamp to both quizzes.deleted_at and
+  // course_lessons.updated_at.
   const hiddenAt = new Date(revertedAt.getTime() + 1);
   await sql`
     update course_lessons set content_type = 'quiz',

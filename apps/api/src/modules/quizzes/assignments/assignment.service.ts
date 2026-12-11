@@ -81,13 +81,18 @@ export function createAssignmentService(options: QuizServiceOptions) {
    * Attaches a published quiz version to a lesson. `executor` is the
    * caller's transaction when the attachment is part of a larger change
    * (restoring a deleted quiz); the checks and the insert then run in it.
+   * `notify: false` tells no learner: a restored quiz's learners were told
+   * when it was first attached.
    */
   async function assign(
     actor: QuizActor,
     courseId: string,
     lessonId: string,
     payload: AssignQuizRequest,
-    executor: DatabaseExecutor = database,
+    {
+      executor = database,
+      notify = true,
+    }: { executor?: DatabaseExecutor; notify?: boolean } = {},
   ) {
     const course = await requireCourse(courseId);
     await assertCanManageCourse(
@@ -173,7 +178,7 @@ export function createAssignmentService(options: QuizServiceOptions) {
       // A quiz attached as a draft (by hand or by AI) is hidden from
       // learners: telling them about it would point at nothing. Staff
       // notify learners when they publish it.
-      if (quiz.status !== "published") return inserted;
+      if (!notify || quiz.status !== "published") return inserted;
       await outbox.publish(trx, {
         type: "quiz.assigned",
         version: 1,
