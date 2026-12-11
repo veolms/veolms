@@ -179,9 +179,8 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
 }
 
 /**
- * One message: a leaf-shaped bubble (soft corners but one, tight on the
- * sender's side: at the top for the first of a run, else at the bottom),
- * then
+ * One message: a leaf-shaped bubble (soft corners but one, tight at the
+ * top on the sender's side, the same on every message), then
  * the sender's name (groups), reply quote, files, text, then time, "Edited"
  * and ticks in the corner. Hover shows the chevron menu and right-click
  * opens it; a long press selects the message, as on WhatsApp's phone app
@@ -497,15 +496,9 @@ export const MessageBubble = memo(function MessageBubble({
               // ticks and the time turn light on it.
               "bg-[color-mix(in_srgb,var(--accent)_70%,#312e81)] text-white [--text:#fff] [--accent-ink:#fff] [--chat-read:#7dd3fc] [--muted:rgb(255_255_255/0.72)] [--text-secondary:rgb(255_255_255/0.85)]"
             : "bg-(--chat-in) text-(--text)",
-          // Leaf: soft corners all round but one, on the sender's side: the
-          // first of a run is tight at the top, the rest at the bottom.
-          firstOfRun
-            ? outgoing
-              ? "rounded-tr-[6px]"
-              : "rounded-tl-[6px]"
-            : outgoing
-              ? "rounded-br-[6px]"
-              : "rounded-bl-[6px]",
+          // Leaf: soft corners all round but one, the same on every
+          // message: tight at the top on the sender's side.
+          outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]",
           onlyMedia && "p-1",
           // A photo or video with a caption: the caption wraps at the
           // photo's width instead of widening the bubble (WhatsApp).
