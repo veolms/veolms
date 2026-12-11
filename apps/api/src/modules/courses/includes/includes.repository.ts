@@ -1,5 +1,5 @@
 import { type Kysely } from "kysely";
-import type { Database, DatabaseExecutor } from "@veolms/database";
+import type { Database } from "@veolms/database";
 
 const INCLUDE_COLUMNS = [
   "id",
@@ -37,26 +37,6 @@ export async function insertInclude(
     updated_at: Date;
   },
 ) {
-  await database.insertInto("course_includes").values(values).execute();
-}
-
-/** Several lines at once (a new course's standard lines). */
-export async function insertIncludes(
-  database: DatabaseExecutor,
-  values: Array<{
-    id: string;
-    course_id: string;
-    text: string;
-    detail: string | null;
-    icon: string;
-    color: string;
-    kind: "custom" | "video" | "access";
-    position: number;
-    created_at: Date;
-    updated_at: Date;
-  }>,
-) {
-  if (values.length === 0) return;
   await database.insertInto("course_includes").values(values).execute();
 }
 

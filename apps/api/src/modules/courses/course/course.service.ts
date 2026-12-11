@@ -123,7 +123,6 @@ import {
   createLinksService,
   type LinksService,
 } from "../links/links.service.ts";
-import { seedDefaultIncludes } from "../includes/includes.service.ts";
 import {
   isLessonListedInOverview,
   resolveOverviewVisibility,
@@ -918,8 +917,7 @@ export function createCourseService({
       created_at: now,
       updated_at: now,
     });
-    // Every course starts with the standard "This course includes" lines.
-    await seedDefaultIncludes(database, courseId);
+    // "This course includes" starts empty: the editor picks its lines.
 
     return {
       id: courseId,

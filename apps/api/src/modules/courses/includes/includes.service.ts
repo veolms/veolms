@@ -4,13 +4,11 @@ import type { Kysely } from "kysely";
 import type { Database } from "@veolms/database";
 import {
   COURSE_INCLUDE_PALETTE,
-  DEFAULT_COURSE_INCLUDES,
   MAX_COURSE_INCLUDES,
   type CreateCourseIncludeRequest,
   type UpdateCourseIncludeRequest,
   type CourseIncludeItem,
 } from "@veolms/contracts";
-import type { DatabaseExecutor } from "@veolms/database";
 import { AppError } from "../../../lib/errors.ts";
 import * as includesRepo from "./includes.repository.ts";
 import {
@@ -267,32 +265,6 @@ export function createIncludesService({ database }: IncludesServiceOptions) {
     deleteCourseInclude,
     reorderCourseIncludes,
   };
-}
-
-/**
- * A new course's standard lines (`DEFAULT_COURSE_INCLUDES`), written with the
- * caller's executor so they go in with the course.
- */
-export async function seedDefaultIncludes(
-  database: DatabaseExecutor,
-  courseId: string,
-) {
-  const now = new Date();
-  await includesRepo.insertIncludes(
-    database,
-    DEFAULT_COURSE_INCLUDES.map((line, position) => ({
-      id: crypto.randomUUID(),
-      course_id: courseId,
-      text: line.text,
-      detail: line.detail,
-      icon: line.icon,
-      color: line.color,
-      kind: line.kind,
-      position,
-      created_at: now,
-      updated_at: now,
-    })),
-  );
 }
 
 export type IncludesService = ReturnType<typeof createIncludesService>;
