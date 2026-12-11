@@ -166,7 +166,7 @@ export function ShellMainFrame({
           bottomClearance={
             renderMain
               ? "var(--learning-elastic-scroller-clearance, 268px)"
-              : "clamp(96px, 28dvh, 200px)"
+              : "var(--page-elastic-scroller-clearance, clamp(96px, 28dvh, 200px))"
           }
           minScrollScreens={renderMain ? 1 : 2}
         />
