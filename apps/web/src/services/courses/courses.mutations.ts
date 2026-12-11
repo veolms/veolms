@@ -17,11 +17,13 @@ import type {
   CourseSettings,
   CourseStatusResponse,
   CourseIncludeItem,
+  CourseIncludeOption,
   LinkedCoursesListResponse,
   PartialAccessListResponse,
   CreatePartialAccessRequest,
   UpdatePartialAccessRequest,
   CreateCategoryRequest,
+  CreateCourseIncludeOptionRequest,
   CreateCourseIncludeRequest,
   CreateCourseLessonRequest,
   CreateLessonResourceRequest,
@@ -36,6 +38,7 @@ import type {
   LessonResource,
   UpdateCourseAccessRuleRequest,
   UpdateCourseBasicsRequest,
+  UpdateCourseIncludeOptionRequest,
   UpdateCourseIncludeRequest,
   UpdateCourseLessonRequest,
   UpdateCoursePricingRequest,
@@ -931,5 +934,42 @@ export function useReorderCourses() {
       void queryClient.invalidateQueries({ queryKey: courseKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: homeKeys.all });
     },
+  });
+}
+
+/** A creator's own options: every change refreshes their list. */
+export function useCreateCourseIncludeOption() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    CourseIncludeOption,
+    ApiError,
+    CreateCourseIncludeOptionRequest
+  >({
+    mutationFn: (payload) => coursesService.createIncludeOption(payload),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: courseKeys.includeOptions() }),
+  });
+}
+
+export function useUpdateCourseIncludeOption() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    CourseIncludeOption,
+    ApiError,
+    { optionId: string; payload: UpdateCourseIncludeOptionRequest }
+  >({
+    mutationFn: ({ optionId, payload }) =>
+      coursesService.updateIncludeOption(optionId, payload),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: courseKeys.includeOptions() }),
+  });
+}
+
+export function useDeleteCourseIncludeOption() {
+  const queryClient = useQueryClient();
+  return useMutation<{ success: boolean }, ApiError, string>({
+    mutationFn: (optionId) => coursesService.deleteIncludeOption(optionId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: courseKeys.includeOptions() }),
   });
 }

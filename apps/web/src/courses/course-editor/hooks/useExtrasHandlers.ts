@@ -115,7 +115,7 @@ export interface UseExtrasHandlersResult {
   focusedInclusionId: string | null;
   setFocusedInclusionId: Dispatch<SetStateAction<string | null>>;
   handleAddManualInclusion: (
-    preset?: Partial<Omit<CourseIncludePreset, "color">>,
+    preset?: Partial<CourseIncludePreset>,
   ) => Promise<void>;
   handleUpdateManualInclusionText: (id: string, text: string) => void;
   handleUpdateManualInclusionDetail: (id: string, detail: string) => void;
@@ -189,7 +189,7 @@ export function useExtrasHandlers({
   // A line from a preset (a suggestion) or a blank one to fill in. Its
   // colour is one no other line uses.
   const handleAddManualInclusion = async (
-    preset?: Partial<Omit<CourseIncludePreset, "color">>,
+    preset?: Partial<CourseIncludePreset>,
   ) => {
     if (manualIncludesDraftRef.current.length >= MAX_COURSE_INCLUDES) return;
     const defaultText =
@@ -199,9 +199,13 @@ export function useExtrasHandlers({
       text: defaultText,
       detail: preset?.detail ?? null,
       icon: preset?.icon ?? "check-circle",
-      color: pickIncludeColor(
-        manualIncludesDraftRef.current.map((item) => item.color),
-      ),
+      // A creator's own option brings its colour; a ready-made one takes
+      // the first colour no line uses.
+      color:
+        preset?.color ??
+        pickIncludeColor(
+          manualIncludesDraftRef.current.map((item) => item.color),
+        ),
       kind: preset?.kind ?? "custom",
     } as const;
     const tempId = `temp-inc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;

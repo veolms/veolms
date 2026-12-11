@@ -5,6 +5,7 @@ import type {
   CourseAccessListResponse,
   CourseAccessResponse,
   CourseEditorDataResponse,
+  CourseIncludeOptionsListResponse,
   CourseOverviewResponse,
   CoursePublicCurriculum,
   CourseStaticPageRefreshStatusResponse,
@@ -513,5 +514,15 @@ export function fetchCourseAccess(
     queryFn: () => coursesService.getAccess(courseKey),
     staleTime: 60 * 1000,
     retry: false,
+  });
+}
+
+/** The signed-in creator's own "This course includes" options (staff). */
+export function useCourseIncludeOptions(options?: { enabled?: boolean }) {
+  return useQuery<CourseIncludeOptionsListResponse, ApiError>({
+    queryKey: courseKeys.includeOptions(),
+    queryFn: () => coursesService.listIncludeOptions(),
+    enabled: options?.enabled ?? true,
+    staleTime: 60_000,
   });
 }

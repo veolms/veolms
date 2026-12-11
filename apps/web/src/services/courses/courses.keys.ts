@@ -4,6 +4,8 @@ export const courseKeys = {
   pagedLists: (filters: { limit: number; search: string; sort: string }) =>
     [...courseKeys.lists(), "paged", filters] as const,
   mine: () => [...courseKeys.all, "mine"] as const,
+  // The signed-in creator's own "This course includes" options.
+  includeOptions: () => [...courseKeys.all, "include-options"] as const,
   details: () => [...courseKeys.all, "detail"] as const,
   detail: (slug: string) => [...courseKeys.details(), slug] as const,
   overviews: () => [...courseKeys.all, "overview"] as const,

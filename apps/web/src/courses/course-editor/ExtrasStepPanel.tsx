@@ -62,7 +62,7 @@ export interface ExtrasStepPanelProps {
     focusAfterUndo?: () => void,
   ) => void;
   handleAddManualInclusion: (
-    preset?: Partial<Omit<CourseIncludePreset, "color">>,
+    preset?: Partial<CourseIncludePreset>,
   ) => Promise<void>;
   /** The course being edited; none before its first save. */
   courseId?: string | null;
