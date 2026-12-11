@@ -107,6 +107,8 @@ interface MessageBubbleProps {
   message: ChatMessage;
   ctx: BubbleContext;
   firstOfRun: boolean;
+  /** The last of one person's run (the bubbles of a run join up). */
+  lastOfRun: boolean;
   /**
    * The right-click menu is for a mouse. Without one it only made every
    * message cost several times what it needs.
@@ -138,6 +140,7 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
   if (
     before.message !== after.message ||
     before.firstOfRun !== after.firstOfRun ||
+    before.lastOfRun !== after.lastOfRun ||
     before.rightClickMenu !== after.rightClickMenu ||
     before.onAction !== after.onAction ||
     before.onOpenMedia !== after.onOpenMedia ||
@@ -176,7 +179,8 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
 }
 
 /**
- * One message, WhatsApp-style: a bubble with a tail on the first of a run,
+ * One message: a leaf-shaped bubble (soft corners but one, tight at the
+ * top on the sender's side, the same on every message), then
  * the sender's name (groups), reply quote, files, text, then time, "Edited"
  * and ticks in the corner. Hover shows the chevron menu and right-click
  * opens it; a long press selects the message, as on WhatsApp's phone app
@@ -186,6 +190,7 @@ export const MessageBubble = memo(function MessageBubble({
   message,
   ctx,
   firstOfRun,
+  lastOfRun,
   rightClickMenu,
   onAction,
   onOpenMedia,
@@ -334,7 +339,8 @@ export const MessageBubble = memo(function MessageBubble({
       // Even gaps: 4px within one person's run, 10px between people.
       // Padding, not margin: a selected or highlighted row is tinted
       // edge to edge with no gaps between rows (WhatsApp).
-      firstOfRun ? "pt-2.5" : "pt-1",
+      // A run of one person's messages stacks close; 12px between people.
+      firstOfRun ? "pt-3" : "pt-0.5",
       reactions.length > 0 && "pb-3.5",
       selecting &&
         isSelected &&
@@ -461,10 +467,10 @@ export const MessageBubble = memo(function MessageBubble({
         </span>
       ) : null}
       {ctx.isGroup && !outgoing ? (
-        // Groups: the sender's picture beside the first of their run
-        // (WhatsApp, Telegram); tapping it shows their card.
-        <span className="mr-1.5 w-8 shrink-0">
-          {firstOfRun && message.sender ? (
+        // Groups: the sender's picture at the foot of their run, beside
+        // its last bubble; tapping it shows their card.
+        <span className="mr-2 w-8 shrink-0 self-end">
+          {lastOfRun && message.sender ? (
             <button
               type="button"
               aria-label={`${message.sender.name}’s profile`}
@@ -484,9 +490,15 @@ export const MessageBubble = memo(function MessageBubble({
       ) : null}
       <div
         className={cn(
-          "relative max-w-[min(65%,560px)] min-w-24 rounded-lg px-2 pt-1.5 pb-1 text-(length:--chat-text,0.92rem) leading-[1.38] text-(--text) shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] max-[640px]:max-w-[85%]",
-          outgoing ? "bg-(--chat-out)" : "bg-(--chat-in)",
-          firstOfRun && (outgoing ? "rounded-tr-none" : "rounded-tl-none"),
+          "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-3.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
+          outgoing
+            ? // Yours: deep indigo from the accent; links, mentions, quotes,
+              // ticks and the time turn light on it.
+              "bg-[color-mix(in_srgb,var(--accent)_70%,#312e81)] text-white [--text:#fff] [--accent-ink:#fff] [--chat-read:#7dd3fc] [--muted:rgb(255_255_255/0.72)] [--text-secondary:rgb(255_255_255/0.85)]"
+            : "bg-(--chat-in) text-(--text)",
+          // Leaf: soft corners all round but one, the same on every
+          // message: tight at the top on the sender's side.
+          outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]",
           onlyMedia && "p-1",
           // A photo or video with a caption: the caption wraps at the
           // photo's width instead of widening the bubble (WhatsApp).
@@ -500,8 +512,6 @@ export const MessageBubble = memo(function MessageBubble({
         data-bubble
         ref={swipe.bubbleRef}
       >
-        {firstOfRun ? <Tail outgoing={outgoing} /> : null}
-
         {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
           <div className="mb-0.5 flex items-baseline gap-1.5 px-0.5 text-[0.8rem] font-semibold">
             {ctx.onOpenPerson ? (
@@ -550,7 +560,7 @@ export const MessageBubble = memo(function MessageBubble({
                   )
                 : onJumpTo(message.replyTo!.seq, message.seq)
             }
-            className="mb-1 block w-full cursor-pointer overflow-hidden rounded-md border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left"
+            className="mb-1 block w-full cursor-pointer overflow-hidden rounded-lg border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left"
           >
             <ReplyQuoteBody
               title={quoteTitle(
@@ -838,25 +848,6 @@ export const MessageBubble = memo(function MessageBubble({
     </ContextMenu>
   );
 }, sameBubble);
-
-function Tail({ outgoing }: { outgoing: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 8 13"
-      className={cn(
-        // chat-tail: the blink on a message opened from a link reaches the
-        // tail too (chat.css), not only the bubble.
-        "chat-tail absolute top-0 h-3.25 w-2",
-        outgoing
-          ? "-right-2 fill-(--chat-out) [--tail-fill:var(--chat-out)]"
-          : "-left-2 -scale-x-100 fill-(--chat-in) [--tail-fill:var(--chat-in)]",
-      )}
-    >
-      <path d="M0 0h8L1.5 9.5C1 10.3 0 10 0 9z" />
-    </svg>
-  );
-}
 
 function Meta({
   overlay,

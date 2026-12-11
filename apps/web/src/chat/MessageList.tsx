@@ -711,17 +711,10 @@ export function MessageList({
                 .map((message, offset) => {
                   const index = day.start + offset;
                   const previous = rows[index - 1];
-                  const newDay =
-                    !previous ||
-                    !sameDay(previous.createdAt, message.createdAt);
-                  const firstOfRun =
-                    newDay ||
-                    !previous ||
-                    previous.kind === "system" ||
-                    previous.sender?.id !== message.sender?.id ||
-                    new Date(message.createdAt).getTime() -
-                      new Date(previous.createdAt).getTime() >
-                      RUN_GAP_MS;
+                  const next = rows[index + 1];
+                  // One person's run: same sender, same day, close in time.
+                  const firstOfRun = startsRun(previous, message);
+                  const lastOfRun = !next || startsRun(message, next);
                   const showUnread =
                     unreadCount > 0 &&
                     message.seq > unreadAfterSeq &&
@@ -754,6 +747,7 @@ export function MessageList({
                         message={message}
                         ctx={bubbleCtx}
                         firstOfRun={firstOfRun}
+                        lastOfRun={lastOfRun}
                         rightClickMenu={rightClickMenu}
                         onAction={calls.onAction}
                         onOpenMedia={calls.onOpenMedia}
@@ -933,5 +927,23 @@ function PendingStatus({
         ? `Preparing ${Math.round((preparing.preparing ?? 0) * 100)}%`
         : `Uploading ${Math.round(progress * 100)}%`}
     </div>
+  );
+}
+
+/** Whether `message` begins a new run after `previous` (a new person, a new
+ * day, a system line between, or a long pause). */
+function startsRun(
+  previous: ChatMessage | undefined,
+  message: ChatMessage,
+): boolean {
+  return (
+    !previous ||
+    !sameDay(previous.createdAt, message.createdAt) ||
+    previous.kind === "system" ||
+    message.kind === "system" ||
+    previous.sender?.id !== message.sender?.id ||
+    new Date(message.createdAt).getTime() -
+      new Date(previous.createdAt).getTime() >
+      RUN_GAP_MS
   );
 }
