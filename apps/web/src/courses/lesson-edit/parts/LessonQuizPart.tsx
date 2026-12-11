@@ -3,7 +3,10 @@ import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
 import { PartFrame } from "../../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../../components/lesson-editor/PartHeader";
 import { ResizeGrip } from "../../../components/lesson-editor/ResizeGrip";
-import { PART_PURPOSES } from "../../../components/lesson-editor/partIdentity";
+import {
+  PART_PURPOSES,
+  partTile,
+} from "../../../components/lesson-editor/partIdentity";
 import { SidePanel } from "../../../components/lesson-editor/SidePanel";
 import {
   LESSON_EDIT_STORAGE,
@@ -218,7 +221,7 @@ export function LessonQuizPart({
   const header = (
     <div ref={headerRef} className="contents">
       <PartHeader
-        part="quiz"
+        tile={partTile("quiz")}
         title="Quiz"
         purpose={PART_PURPOSES.quiz}
         facts={

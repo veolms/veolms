@@ -14,6 +14,7 @@ import type {
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { getApiError } from "../../lib/api-error";
+import { lessonNotesKeys } from "../lesson-notes";
 import { codingKeys } from "./coding-practice.keys";
 import { codingPracticeService } from "./coding-practice.service";
 
@@ -114,6 +115,8 @@ export function useDeleteCodingExercise() {
       void qc.invalidateQueries({
         queryKey: [...codingKeys.all, "course-practice"],
       });
+      // Notes that hold the lab now say it is gone, and count it no more.
+      void qc.invalidateQueries({ queryKey: lessonNotesKeys.allLinks() });
     },
   });
 }

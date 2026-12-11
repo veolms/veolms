@@ -1043,8 +1043,10 @@ export function LessonMediaWorkspace({
               </h4>
             ) : null}
 
+            {/* The buttons go under the name when the row has no room
+                for both (a narrow column, a phone), never past its edge. */}
             <div
-              className={`flex items-center justify-between gap-3 ${
+              className={`flex flex-wrap items-center justify-between gap-3 ${
                 isGroupedVideo
                   ? "mt-0 rounded-none border-0 bg-transparent p-0"
                   : "mt-3 rounded-[10px] sm:rounded-[12px] border border-[color-mix(in_srgb,var(--text)_6%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_50%,var(--surface))] p-2.5 sm:p-3"

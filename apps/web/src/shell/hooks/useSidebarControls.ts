@@ -38,6 +38,8 @@ export interface UseSidebarControlsArgs {
   /** A click on the logo: the home page, as on most sites. */
   onLogoPress: () => void;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
+  /** On the course editor: opens or folds the menu for the visit, unsaved. */
+  toggleCourseEditorSidebar: (() => void) | null;
   sidebarWidth: number;
   compactNavigation: boolean;
   setEdgeSidebarOpen: Dispatch<SetStateAction<boolean>>;
@@ -85,6 +87,7 @@ export interface UseSidebarControlsResult {
 export function useSidebarControls({
   onLogoPress,
   setSidebarMode,
+  toggleCourseEditorSidebar,
   sidebarWidth,
   compactNavigation,
   setEdgeSidebarOpen,
@@ -191,9 +194,11 @@ export function useSidebarControls({
       setEdgeSidebarOpen(false);
       return;
     }
-    setSidebarMode((current) =>
-      current === "expanded" ? "collapsed" : "expanded",
-    );
+    if (toggleCourseEditorSidebar) toggleCourseEditorSidebar();
+    else
+      setSidebarMode((current) =>
+        current === "expanded" ? "collapsed" : "expanded",
+      );
     setPaletteMenu(false);
     setEdgeSidebarOpen(false);
   };

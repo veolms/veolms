@@ -276,6 +276,21 @@ export function createAgentService(runtime: AssistantRuntime) {
     );
   }
 
+  /** A card whose message could not be posted: tried again, a few times. */
+  function postLater(cardId: string, attempt = 1) {
+    if (attempt > 4) return;
+    setTimeout(() => {
+      void (async () => {
+        const card = await repository.findCard(database, cardId);
+        if (!card || card.message_seq !== null) return;
+        await sendCardMessage(card);
+        // The card may have changed while this was waiting (its final
+        // words, "done"): the message shows it as it is now.
+        await redrawMessage(cardId);
+      })().catch(() => postLater(cardId, attempt + 1));
+    }, 5_000 * attempt).unref();
+  }
+
   return {
     /** New items, waiting up to `waitSeconds` when there are none. */
     async inbox(query: {
@@ -418,9 +433,15 @@ export function createAgentService(runtime: AssistantRuntime) {
           json: JSON.stringify(cardEvent(before, after, ops, patch)),
         });
         const finished = isFinishedState(after.state);
+        // The change is saved and live. Its chat message following it is a
+        // copy: when that fails the agent must not hear "failed", or it
+        // sends the same words again (they would show twice). The next
+        // change posts or redraws the message again.
         if (after.message_seq === null) {
-          after = await sendCardMessage(after);
-          lastEdits.set(after.id, Date.now());
+          const unposted = after;
+          after = await sendCardMessage(after).catch(() => after);
+          if (after.message_seq !== null) lastEdits.set(after.id, Date.now());
+          else postLater(unposted.id);
         } else {
           // State, links, title and steps show at once; words may wait.
           const now =
@@ -430,7 +451,7 @@ export function createAgentService(runtime: AssistantRuntime) {
             patch.steps !== undefined ||
             patch.text !== undefined ||
             finished;
-          await redrawSoon(after.id, now);
+          await redrawSoon(after.id, now).catch(() => undefined);
         }
         if (finished) forgetCard(after.id);
       }

@@ -4,24 +4,31 @@ import {
   ORDERS_PAGE_SIZE_PRESETS,
 } from "@veolms/contracts";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import { FilterDropdown } from "./filters/FilterDropdown";
+import { FilterDropdown } from "./FilterDropdown";
 
 export interface RowsPerPageControlProps {
   value: number;
   disabled?: boolean;
   onChange: (pageSize: number) => void;
+  /** The words before the button. */
+  label?: string;
+  /** The most a custom number may be. */
+  max?: number;
 }
 
 const PRESET_SET = new Set<number>(ORDERS_PAGE_SIZE_PRESETS);
 
 /**
- * YouTube-Studio-inspired "Rows per page" selector for the Orders footer:
- * presets (10, 20, 30, 50, 100) plus an inline custom row-count option.
+ * YouTube-Studio-inspired "Rows per page" selector for a list's footer
+ * (Orders, Discussions): presets (10, 20, 30, 50, 100) plus an inline
+ * custom row-count option.
  */
 export function RowsPerPageControl({
   value,
   disabled = false,
   onChange,
+  label = "Rows per page:",
+  max = ORDERS_MAX_PAGE_SIZE,
 }: RowsPerPageControlProps) {
   const [open, setOpen] = useState(false);
   const [customExpanded, setCustomExpanded] = useState(false);
@@ -61,13 +68,8 @@ export function RowsPerPageControl({
     event.preventDefault();
     const trimmed = customDraft.trim();
     const parsed = Number(trimmed);
-    if (
-      !trimmed ||
-      !Number.isInteger(parsed) ||
-      parsed < 1 ||
-      parsed > ORDERS_MAX_PAGE_SIZE
-    ) {
-      setCustomError(`Enter a whole number from 1 to ${ORDERS_MAX_PAGE_SIZE}.`);
+    if (!trimmed || !Number.isInteger(parsed) || parsed < 1 || parsed > max) {
+      setCustomError(`Enter a whole number from 1 to ${max}.`);
       customInputRef.current?.focus();
       return;
     }
@@ -80,13 +82,13 @@ export function RowsPerPageControl({
   return (
     <div className="flex items-center gap-2">
       <span id={labelId} className="text-sm whitespace-nowrap text-(--muted)">
-        Rows per page:
+        {label}
       </span>
       <FilterDropdown
         open={open}
         onOpenChange={openChange}
         disabled={disabled}
-        label={`Rows per page: ${value}`}
+        label={`${label.replace(/:$/, "")}: ${value}`}
         side="top"
         align="end"
         finalFocus={() => (suppressFocusReturnRef.current ? false : true)}
@@ -96,7 +98,7 @@ export function RowsPerPageControl({
       >
         <div className="border-b border-(--border) px-3.5 py-2.5">
           <p className="m-0 text-[0.6875rem] font-bold tracking-wider text-(--muted) uppercase">
-            Rows per page
+            {label.replace(/:$/, "")}
           </p>
         </div>
 
@@ -163,7 +165,7 @@ export function RowsPerPageControl({
                 htmlFor={inputId}
                 className="block text-[0.6875rem] font-semibold text-(--muted)"
               >
-                Rows (1–{ORDERS_MAX_PAGE_SIZE})
+                Rows (1–{max})
               </label>
               <div className="flex items-center gap-2">
                 <input
@@ -171,7 +173,7 @@ export function RowsPerPageControl({
                   id={inputId}
                   type="number"
                   min={1}
-                  max={ORDERS_MAX_PAGE_SIZE}
+                  max={max}
                   step={1}
                   inputMode="numeric"
                   value={customDraft}

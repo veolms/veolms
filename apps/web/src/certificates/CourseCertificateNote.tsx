@@ -1,7 +1,7 @@
 import { CERTIFICATE_COURSE_NOTE_MAX_LENGTH } from "@veolms/contracts/certificate";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-import { Button } from "../components/Button";
+import { useReportSave } from "../courses/course-edit/useCourseSaveState";
 import {
   useCourseCertificates,
   useUpdateCertificateSettings,
@@ -12,7 +12,8 @@ import { certificateInputClass } from "./certificateUi";
  * The course editor's "Line under the course title": what the certificate
  * prints under the course's name ("270+ hours of comprehensive backend
  * engineering coursework."). Left empty, the certificate writes one from
- * the course's length, shown as the placeholder.
+ * the course's length, shown as the placeholder. The line saves on leaving
+ * the field; the top bar shows the save.
  */
 export function CourseCertificateNote({
   courseId,
@@ -30,6 +31,28 @@ export function CourseCertificateNote({
   const [draft, setDraft] = useState<string | null>(null);
   const inputId = useId();
   const noteId = useId();
+  const report = useReportSave("certificate-note");
+  // True from a failed send until a send settles or the saved line is back.
+  const failedRef = useRef(false);
+
+  const send = (courseNote: string | null) => {
+    report("saving");
+    save.mutate(
+      { courseNote },
+      {
+        onSuccess: () => {
+          failedRef.current = false;
+          setDraft(null);
+          report("saved");
+        },
+        // The typed line is still in the field and can be sent again.
+        onError: () => {
+          failedRef.current = true;
+          report({ failed: true, retry: () => send(courseNote) });
+        },
+      },
+    );
+  };
 
   if (list.error?.status === 403) return null;
 
@@ -52,24 +75,27 @@ export function CourseCertificateNote({
           maxLength={CERTIFICATE_COURSE_NOTE_MAX_LENGTH}
           disabled={disabled || loading}
           placeholder={automatic ?? "Written from the course's length"}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            // A new line replaces the one that failed: the top bar keeps
+            // "Save failed", without "Try again", until leaving the field
+            // sends it.
+            if (save.isError) {
+              save.reset();
+              report({ failed: true });
+            }
+          }}
+          onBlur={() => {
+            if (changed && !disabled) send(draft.trim() || null);
+            else if (!changed && failedRef.current) {
+              // Typed back to the saved line: nothing is left to send.
+              failedRef.current = false;
+              report("saved");
+            }
+          }}
           aria-describedby={noteId}
           className={`${certificateInputClass} h-10 min-w-0 flex-1 text-sm ${loading ? "animate-pulse" : ""}`}
         />
-        {changed ? (
-          <Button
-            className="h-9 shrink-0 rounded-lg px-3.5 text-sm"
-            disabled={save.isPending || disabled}
-            onClick={() =>
-              save.mutate(
-                { courseNote: draft.trim() || null },
-                { onSuccess: () => setDraft(null) },
-              )
-            }
-          >
-            {save.isPending ? "Saving…" : "Save"}
-          </Button>
-        ) : null}
       </div>
       <p
         id={noteId}

@@ -24,9 +24,11 @@ export const assistantService = {
   openConversation: () =>
     api.post<AssistantConversationResponse>("/assistant/conversation", {}),
 
-  listCards: (roomId: string) =>
+  listCards: (roomId: string, fromSeq?: number) =>
     api.get<AssistantCardListResponse>(
-      `/assistant/cards?roomId=${encodeURIComponent(roomId)}`,
+      `/assistant/cards?roomId=${encodeURIComponent(roomId)}${
+        fromSeq ? `&fromSeq=${fromSeq}` : ""
+      }`,
     ),
 
   getCard: (cardId: string) =>

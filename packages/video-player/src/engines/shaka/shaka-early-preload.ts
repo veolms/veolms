@@ -50,6 +50,11 @@ export interface EarlyShakaPreloadSession {
   /** Stops following late extensions (see `followLateExtensions`). */
   unfollowExtensions?: () => void;
   /**
+   * Set when the preload may fetch the video but not its licence yet (a
+   * lesson merely hovered): see `holdLicence` in `startEarlyShakaPreload`.
+   */
+  licenceHold?: LicenceHold;
+  /**
    * The engine that adopted this preload's player when it attached (see
    * `claimEarlyShakaPreloadSession`). From then on the player is that
    * engine's: no other engine adopts it, and nothing else destroys it or
@@ -111,6 +116,97 @@ export function earlyShakaPreloadMatches(
   const src = loaded?.src ?? session.manifestUrl;
   const id = loaded?.id ?? session.mediaKey;
   return src === source.src || Boolean(id && source.id && id === source.id);
+}
+
+/**
+ * Keeps a preload's licence request waiting until the lesson is opened.
+ * The key server counts every video whose licence a learner gets, and
+ * stops one past 30 in an hour (a course being copied). A hover readies its
+ * lesson, licence included, so a pointer crossing a list of lessons used to
+ * unlock each row it rested on: two learners were stopped on 9 Dec 2026
+ * having played none of the 30 videos counted. The manifest and first
+ * segments are still fetched; only the licence waits, and goes out the
+ * moment the lesson is opened (about one round trip before its picture).
+ */
+interface LicenceHold {
+  released: boolean;
+  release(): void;
+  /** The player is going away: the waiting request fails, nothing is sent. */
+  cancel(): void;
+  wait: Promise<void>;
+}
+
+function createLicenceHold(): LicenceHold {
+  let resolve: () => void = () => undefined;
+  let reject: (reason: unknown) => void = () => undefined;
+  const wait = new Promise<void>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  // A cancelled hold is never awaited by anyone who would report it.
+  wait.catch(() => undefined);
+  const hold: LicenceHold = {
+    released: false,
+    wait,
+    release() {
+      if (hold.released) return;
+      hold.released = true;
+      resolve();
+    },
+    cancel() {
+      if (hold.released) return;
+      hold.released = true;
+      reject(new Error("The preload was dropped before its lesson opened."));
+    },
+  };
+  return hold;
+}
+
+/** Shaka's RequestType.LICENSE, when the build does not export the enum. */
+const SHAKA_LICENSE_REQUEST = 2;
+
+/**
+ * Wraps a preload's networking filters so its licence requests wait for
+ * `hold`, and its player's `destroy` cancels the hold first: Shaka waits
+ * for a pending request filter before a player can be destroyed.
+ */
+function holdLicenceRequests(
+  player: ShakaPlayerLike,
+  filters: ShakaNetworkingFilters,
+  hold: LicenceHold,
+  runtime: ShakaRuntimeLike,
+): void {
+  const licenceType =
+    runtime.net?.NetworkingEngine?.RequestType?.LICENSE ??
+    SHAKA_LICENSE_REQUEST;
+  const inner = filters.requestFilter;
+  filters.requestFilter = async (type, request, context) => {
+    if (type === licenceType && !hold.released) {
+      markPreload("licence-held");
+      await hold.wait;
+      markPreload("licence-released");
+    }
+    await inner?.(type, request, context);
+  };
+  const destroy = player.destroy.bind(player);
+  player.destroy = () => {
+    hold.cancel();
+    return destroy();
+  };
+}
+
+/**
+ * `source`'s lesson is being opened: a preload of it that was holding its
+ * licence (a hovered lesson) asks for it now. Called by the engine as it
+ * starts loading a source, before it looks for a preload or a standby of it.
+ */
+export function releaseEarlyShakaLicence(
+  source: Pick<VideoSource, "src" | "id">,
+): void {
+  const session = getEarlyShakaPreloadSession();
+  if (!session?.licenceHold || session.licenceHold.released) return;
+  if (!earlyShakaPreloadMatches(session, source)) return;
+  session.licenceHold.release();
 }
 
 type SpeculativePreloadListener = (session: EarlyShakaPreloadSession) => void;
@@ -282,6 +378,7 @@ export function noteEarlyShakaPreloadAdopted(
   session: EarlyShakaPreloadSession,
 ): void {
   lastAdoptedManifestUrl = session.manifestUrl;
+  session.licenceHold?.release();
 }
 
 /**
@@ -384,6 +481,11 @@ export async function startEarlyShakaPreload(
     runtimeLoader?: () => Promise<unknown>;
     /** A hovered or next lesson, not the page being opened. */
     speculative?: boolean;
+    /**
+     * Fetch the start of the video but not its licence until the lesson is
+     * opened (a hover: see `LicenceHold`). Only with `speculative`.
+     */
+    holdLicence?: boolean;
   } = {},
 ): Promise<EarlyShakaPreloadSession | null> {
   if (typeof document === "undefined") {
@@ -408,7 +510,10 @@ export async function startEarlyShakaPreload(
   const takeOver = (candidate: EarlyShakaPreloadSession) => {
     candidate.mediaKey = source.id;
     // The page now opening this lesson owns the preload from here on.
-    if (!options.speculative) candidate.speculative = false;
+    if (!options.speculative) {
+      candidate.speculative = false;
+      candidate.licenceHold?.release();
+    }
     settleEarlySession();
     return candidate;
   };
@@ -503,6 +608,17 @@ export async function startEarlyShakaPreload(
       return session;
     }
 
+    if (options.speculative && options.holdLicence) {
+      session.licenceHold = createLicenceHold();
+      holdLicenceRequests(
+        player,
+        networkingFilters,
+        session.licenceHold,
+        runtime,
+      );
+    } else {
+      session.licenceHold = undefined;
+    }
     registerShakaNetworkingFilters(player, networkingFilters);
     session.player = player;
     session.preloadedFor = { src: source.src, id: source.id };

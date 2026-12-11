@@ -1,0 +1,131 @@
+/**
+ * Money on the Edit Course page. On a published course a new price waits
+ * for "Save price": leaving the part, Preview and Unpublish never send it.
+ */
+import type { Page } from "@playwright/test";
+
+import {
+  expect,
+  openCoursePage,
+  openSecondBrowser,
+  test,
+} from "./support/test";
+
+function partTab(page: Page, name: string) {
+  return page.getByRole("tab", { name, exact: true });
+}
+
+/** The top bar's save words. */
+function saveState(page: Page, words: string) {
+  return page
+    .getByRole("status", { name: "Save state" })
+    .getByText(words, { exact: true });
+}
+
+test("a new price on a published course waits for Save price", async ({
+  page,
+  academy,
+  browser,
+}) => {
+  const course = await academy.createCourse({
+    title: "Priced course",
+    status: "published",
+    pricing: "paid",
+    price: 4999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  const selling = page.getByRole("textbox", { name: "Selling price" });
+  await selling.fill("3999");
+  await expect(
+    page.getByText("Price changed from ₹4,999 to ₹3,999."),
+  ).toBeVisible();
+  await expect(saveState(page, "1 change waiting for you")).toBeVisible();
+  await partTab(page, "Basics").click();
+  await partTab(page, "Pricing").click();
+  await page.getByRole("button", { name: "Preview as learner" }).click();
+  await page.keyboard.press("Escape");
+
+  const learner = await openSecondBrowser(
+    browser,
+    await academy.createLearner(),
+  );
+  await openCoursePage(learner.page, course);
+  await expect(learner.page.getByText("₹4,999").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Save price" }).click();
+  await expect(saveState(page, "All saved")).toBeVisible();
+  await learner.page.reload();
+  await expect(
+    learner.page.getByText("₹3,999").filter({ visible: true }).first(),
+  ).toBeVisible();
+
+  await selling.fill("2999");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(selling).toHaveValue("3999");
+
+  // Unpublishing with a new price waiting does not send it, nor drop it.
+  await selling.fill("2999");
+  await expect(saveState(page, "1 change waiting for you")).toBeVisible();
+  await partTab(page, "Publish").click();
+  await page.getByRole("button", { name: "Unpublish", exact: true }).click();
+  await page.getByRole("button", { name: "Hold to Unpublish" }).focus();
+  await page.keyboard.down("Enter");
+  await expect(
+    page.getByRole("banner").getByText("Draft", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.up("Enter");
+  await partTab(page, "Pricing").click();
+  await expect(
+    page.getByText("Price changed from ₹3,999 to ₹2,999."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save price" })).toBeVisible();
+
+  // Reloading with a change waiting asks first; after it the page shows
+  // the price that was saved.
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: "Selling price" }),
+  ).toHaveValue("3999");
+  await learner.context.close();
+});
+
+test("a wrong price says why and is not saved", async ({ page, academy }) => {
+  const course = await academy.createCourse({
+    title: "Wrong price",
+    status: "draft",
+    pricing: "paid",
+    price: 4999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  await page.getByRole("textbox", { name: "Original price" }).fill("9999");
+  await page.getByRole("textbox", { name: "Selling price" }).fill("12000");
+  await expect(
+    page.getByText("Sale price cannot be greater than original price."),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: "Selling price" }),
+  ).toHaveValue("4999");
+});
+
+test("fixed access of 30 days stays 30 days", async ({ page, academy }) => {
+  const course = await academy.createCourse({
+    title: "Thirty days",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/access-rules`);
+  await page.getByRole("radio", { name: /Fixed time/u }).click();
+  await page.getByRole("spinbutton", { name: "How long" }).fill("30");
+  await expect(saveState(page, "All saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("spinbutton", { name: "How long" })).toHaveValue(
+    "30",
+  );
+  await expect(page.getByRole("combobox", { name: "Unit" })).toHaveText(
+    /Days/u,
+  );
+});

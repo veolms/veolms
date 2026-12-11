@@ -1,17 +1,21 @@
-import { CERTIFICATE_MIN_THRESHOLD_PERCENT } from "@veolms/contracts/certificate";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { Button } from "../components/Button";
+import { useReportSave } from "../courses/course-edit/useCourseSaveState";
 import {
   useCourseCertificates,
   useUpdateCertificateSettings,
 } from "../services/certificates";
+import { useCourseEditor } from "../services/courses";
+import { PassMarkMosaic } from "./PassMarkMosaic";
 
 /**
  * The course editor's "completion required": the share of the course's
  * lessons a learner must finish to unlock the certificate. Unset, the
  * course uses the academy's share (Platform > Certificates). Learners who
- * already unlocked or hold one keep it whatever the new value.
+ * already unlocked or hold one keep it whatever the new value. The share is
+ * a lesson mosaic, one square per published lesson; it saves on its own
+ * once the change settles, and the top bar shows the save.
  */
 export function CourseCertificateThreshold({
   courseId,
@@ -23,76 +27,112 @@ export function CourseCertificateThreshold({
   const list = useCourseCertificates(courseId, "");
   const save = useUpdateCertificateSettings(courseId);
   const saved = list.data?.pages[0]?.thresholdPercent;
+  // The published lessons the server counts; the mosaic waits for them, so
+  // it does not first show the academy-wide view. Without them (the
+  // editor failed to load) it shows the 5% squares.
+  const editor = useCourseEditor(courseId);
+  const lessonCount = editor.data
+    ? editor.data.sections.reduce(
+        (count, section) =>
+          count +
+          (section.lessons ?? []).filter((lesson) => lesson.isPublished).length,
+        0,
+      )
+    : editor.error
+      ? 0
+      : null;
   const source = list.data?.pages[0]?.thresholdSource;
-  // What the person typed, or null to show the saved value.
-  const [draft, setDraft] = useState<string | null>(null);
-  const inputId = useId();
+  const labelId = useId();
   const noteId = useId();
+  const report = useReportSave("certificate-threshold");
+  // True from a failed send until a send settles or the saved share is back.
+  const failedRef = useRef(false);
+  // False once this field is going. The mosaic hands on a waiting change as it
+  // goes, after the top bar already forgot this field: that save still runs,
+  // but must not report "Saving…", whose end the field can no longer report.
+  // (React clears this field's effects before the mosaic's.)
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const send = (thresholdPercent: number | null) => {
+    if (!mountedRef.current) {
+      save.mutate({ thresholdPercent });
+      return;
+    }
+    report("saving");
+    save.mutate(
+      { thresholdPercent },
+      {
+        onSuccess: () => {
+          failedRef.current = false;
+          report("saved");
+        },
+        // The chosen share is still on the mosaic and can be sent again.
+        onError: () => {
+          failedRef.current = true;
+          report({
+            failed: true,
+            retry:
+              thresholdPercent === null
+                ? undefined
+                : () => send(thresholdPercent),
+          });
+        },
+      },
+    );
+  };
 
   // Without the right to see the course's certificates, nothing to set.
   if (list.error?.status === 403) return null;
-  const value = draft ?? (saved === undefined ? "" : String(saved));
-  const loading = saved === undefined;
-
-  const number = Number(value);
-  const valid =
-    loading ||
-    (value.trim() !== "" &&
-      Number.isInteger(number) &&
-      number >= CERTIFICATE_MIN_THRESHOLD_PERCENT &&
-      number <= 100);
-  const changed = !loading && draft !== null && number !== saved;
 
   return (
     <div className="flex flex-col gap-2">
-      <label
-        htmlFor={inputId}
+      <span
+        id={labelId}
         className="text-[0.84rem] font-semibold text-(--text-secondary)"
       >
         Completion required
-      </label>
-      <div className="flex items-center gap-2">
-        <input
-          id={inputId}
-          type="number"
-          inputMode="numeric"
-          min={CERTIFICATE_MIN_THRESHOLD_PERCENT}
-          max={100}
-          step={1}
-          value={value}
-          disabled={disabled || saved === undefined}
-          onChange={(event) => setDraft(event.target.value)}
-          aria-invalid={!valid}
-          aria-describedby={noteId}
-          className={`h-10 w-20 rounded-lg border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] px-3 text-center text-[0.9rem] font-semibold text-(--text) outline-none focus:border-(--accent) focus:ring-2 focus:ring-(--accent)/20 aria-invalid:border-rose-500 ${loading ? "animate-pulse" : ""}`}
-        />
-        <span className="text-[0.86rem] font-bold text-(--text)">
-          % of lessons
-        </span>
-        {changed ? (
-          <Button
-            className="ml-auto h-9 rounded-lg px-3.5 text-sm"
-            disabled={!valid || save.isPending || disabled}
-            onClick={() =>
-              save.mutate(
-                { thresholdPercent: number },
-                { onSuccess: () => setDraft(null) },
-              )
+      </span>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <PassMarkMosaic
+          value={lessonCount === null ? null : (saved ?? null)}
+          onCommit={(thresholdPercent) => {
+            if (thresholdPercent !== saved) send(thresholdPercent);
+            else if (failedRef.current) {
+              // Back on the saved share after a failed save:
+              // nothing is left to send.
+              failedRef.current = false;
+              save.reset();
+              report("saved");
             }
-          >
-            {save.isPending ? "Saving…" : "Save"}
-          </Button>
-        ) : source === "course" ? (
+          }}
+          onTurnStart={() => {
+            // A new change replaces the one that failed: the top bar keeps
+            // "Save failed", without "Try again", until the change settles.
+            if (failedRef.current) {
+              save.reset();
+              report({ failed: true });
+            }
+          }}
+          labelledBy={labelId}
+          describedBy={noteId}
+          disabled={disabled}
+          lessonCount={lessonCount}
+        />
+        {source === "course" ? (
           <Button
             variant="quiet"
-            className="ml-auto h-9 rounded-lg px-3 text-sm"
-            disabled={save.isPending || disabled}
-            onClick={() =>
-              save.mutate(
-                { thresholdPercent: null },
-                { onSuccess: () => setDraft(null) },
-              )
-            }
+            className="h-9 rounded-lg px-3 text-sm max-sm:h-11"
+            // Not disabled while a save runs: a click within 0.6 s of a
+            // change blurs the mosaic, whose save starts before the click lands.
+            // The saves queue (one mutation scope), so this one goes last.
+            disabled={disabled}
+            onClick={() => send(null)}
           >
             Use the academy&apos;s
           </Button>
@@ -100,13 +140,11 @@ export function CourseCertificateThreshold({
       </div>
       <p
         id={noteId}
-        className={`m-0 text-[0.78rem] ${!valid || save.error ? "text-rose-500" : "text-(--muted)"}`}
+        className={`m-0 text-[0.78rem] ${save.error ? "text-rose-500" : "text-(--muted)"}`}
       >
-        {!valid
-          ? `Enter a whole number from ${CERTIFICATE_MIN_THRESHOLD_PERCENT} to 100.`
-          : save.error
-            ? save.error.message
-            : `${source === "academy" ? "The academy's share, set in Platform > Certificates; enter a number to give this course its own. " : "This course's own share. "}Learners unlock the certificate once they finish this share of the lessons (quizzes count when passed). Changing it never takes away one already unlocked.`}
+        {save.error
+          ? save.error.message
+          : `${source === "academy" ? "The academy's share, set in Platform > Certificates; choose a share to give this course its own. " : "This course's own share. "}Learners unlock the certificate once they finish this share of the lessons (quizzes count when passed). Changing it never takes away one already unlocked.`}
       </p>
     </div>
   );

@@ -23,6 +23,8 @@ import { Button } from "../components/Button";
 import { DeviceSelect } from "./LiveDialogs";
 import {
   describeDeviceError,
+  forgetDevicePreference,
+  isMissingDeviceError,
   loadDevicePreferences,
   saveDevicePreference,
   useMicrophoneLevel,
@@ -203,6 +205,12 @@ export function LiveLobby({
       })
       .catch((error: unknown) => {
         if (cancelled) return;
+        // The saved camera is gone: fall back to the default one.
+        if (chosen.videoinput && isMissingDeviceError(error)) {
+          forgetDevicePreference("videoinput");
+          setChosen(({ videoinput: _gone, ...rest }) => rest);
+          return;
+        }
         setIssues((current) => ({
           ...current,
           camera: describeDeviceError(error),
@@ -239,6 +247,12 @@ export function LiveLobby({
       })
       .catch((error: unknown) => {
         if (cancelled) return;
+        // The saved mic is gone: fall back to the default one.
+        if (chosen.audioinput && isMissingDeviceError(error)) {
+          forgetDevicePreference("audioinput");
+          setChosen(({ audioinput: _gone, ...rest }) => rest);
+          return;
+        }
         setIssues((current) => ({
           ...current,
           microphone: describeDeviceError(error),

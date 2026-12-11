@@ -13,6 +13,8 @@ export interface DescribedSelectOption<T extends string> {
   tone?: DescribedSelectTone;
   /** A small decorative icon before the label, when it has no status dot. */
   icon?: ReactNode;
+  /** More words the search finds the choice by (a currency's code). */
+  searchKeywords?: string;
 }
 
 export interface DescribedSelectProps<T extends string> {
@@ -23,6 +25,11 @@ export interface DescribedSelectProps<T extends string> {
   disabled?: boolean;
   /** On a rail or panel (one step darker); otherwise a field on a card. */
   onPanel?: boolean;
+  /** A search box over a long list (currencies). */
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  /** See `ThemedSelect`: the trigger as an ARIA select-only combobox. */
+  triggerRole?: "combobox";
 }
 
 /**
@@ -43,16 +50,27 @@ export function DescribedSelect<T extends string>({
   options,
   disabled = false,
   onPanel = false,
+  searchable = false,
+  searchPlaceholder,
+  triggerRole,
 }: DescribedSelectProps<T>) {
   const themedOptions = useMemo(
     () =>
       options.map(
-        ({ value: optionValue, label, description, tone, icon }) =>
+        ({
+          value: optionValue,
+          label,
+          description,
+          tone,
+          icon,
+          searchKeywords,
+        }) =>
           [
             optionValue,
             label,
             {
               description,
+              searchKeywords,
               flag: tone ? (
                 <span className="described-select__dot" data-tone={tone} />
               ) : (
@@ -71,6 +89,9 @@ export function DescribedSelect<T extends string>({
       options={themedOptions}
       disabled={disabled}
       ariaLabel={ariaLabel}
+      searchable={searchable}
+      searchPlaceholder={searchPlaceholder}
+      triggerRole={triggerRole}
       triggerClassName={`described-select__trigger ${
         onPanel ? "described-select__trigger--panel" : ""
       }`}

@@ -22,6 +22,7 @@ import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { DotsSixVerticalIcon as DotsSixVertical } from "@phosphor-icons/react/DotsSixVertical";
 import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
+import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
@@ -30,6 +31,14 @@ import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSi
 import { VideoIcon as Video } from "@phosphor-icons/react/Video";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
+import { Button } from "../../components/Button";
+import { NumberTile } from "../../components/lesson-editor/NumberTile";
+import { AddSectionButton } from "../course-edit/AddSectionButton";
+import {
+  DashedAddRow,
+  SWITCH_PHONE_TOUCH,
+} from "../course-edit/CourseEditSection";
+
 import { ThemedSelect } from "../../ThemedSelect";
 import { SettingsToggle } from "../../settings/SettingsControls";
 import type { UseMutationResult } from "@tanstack/react-query";
@@ -59,7 +68,7 @@ import {
   type DraggedLessonState,
   type LessonDropTarget,
 } from "./curriculumItems";
-import { CurriculumItemStatusIndicator } from "./statusIndicators";
+import { FieldSaveFailedMark } from "./statusIndicators";
 import type { ApiError } from "../../lib/api-error";
 import type { PersistLessonOptions } from "./editorLocalTypes";
 import {
@@ -84,6 +93,19 @@ import { useLessonThumbnail } from "./hooks/useLessonThumbnail";
 import { lessonPictureUrl } from "../lessonPicture";
 import { useAuthStore } from "../../store/auth.store";
 import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
+import type { CourseToast } from "./courseToast";
+
+/**
+ * The open lesson card's Save and Cancel: the Edit lesson page's "Save
+ * lesson" size (34 px, 0.84rem), 44 px on a phone. The `!`s win over the
+ * shared button's own height, padding and size.
+ */
+const CARD_ACTION_SIZE =
+  "h-8.5! px-3! text-[0.84rem]! max-sm:h-11! max-sm:px-4!";
+
+/** An icon button of a section's row (rename, delete, open or close). */
+const SECTION_ICON_BUTTON =
+  "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent p-0 text-(--le-text-3) transition-colors duration-150 hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none max-sm:h-11 max-sm:w-11";
 
 /**
  * The lesson card's unsaved title, visibility and Free Preview go into the
@@ -237,7 +259,7 @@ export interface CurriculumStepPanelProps {
     lessonId: string,
     options?: PersistLessonOptions,
   ) => Promise<boolean>;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   handleDeleteLesson: (sectionId: string, lessonId: string) => void;
   currentCourseId: string | null;
   handleLessonMediaAttached: (
@@ -599,7 +621,9 @@ export function CurriculumStepPanel({
               filledContentTypes={getFilledContentTypes(activeLesson)}
               savedContentType={activeLesson.initialState?.contentType ?? activeLesson.contentType}
               onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(activeSection.id, activeLesson.id) : undefined}
-              onNotice={setToastMessage}
+              onNotice={(message) =>
+                setToastMessage({ message, type: "error" })
+              }
               onFieldsChange={(patch) => handleUpdateLesson(activeSection.id, activeLesson.id, liftLessonFields(patch))}
               loadFileLink={currentCourseId ? (kind) => coursesService.getLessonContentLink(currentCourseId, activeLesson.id, kind).then((link) => link.url) : undefined}
               readingBody={activeLesson.readingBody ?? ""}
@@ -646,9 +670,10 @@ export function CurriculumStepPanel({
                   { collapseOnSuccess: false },
                 );
                 if (saved) {
-                  setToastMessage(
-                    "Lesson changes saved successfully.",
-                  );
+                  setToastMessage({
+                    message: "Lesson changes saved successfully.",
+                    type: "success",
+                  });
                   setEditingLessonTarget(null);
                 }
               }}
@@ -711,15 +736,16 @@ export function CurriculumStepPanel({
                   );
                   // A failed attach has already shown its own error.
                   if (!attached) return;
-                  setToastMessage(
-                    "File uploaded and attached.",
-                  );
+                  setToastMessage({
+                    message: "File uploaded and attached.",
+                    type: "success",
+                  });
                 } catch (err: unknown) {
-                  setToastMessage(
-                    err instanceof Error
-                      ? err.message
-                      : "Media upload failed.",
-                  );
+                  setToastMessage({
+                    message:
+                      err instanceof Error ? err.message : "Media upload failed.",
+                    type: "error",
+                  });
                 }
               } : undefined}
               onAddResourceFile={editsSections ? async (file) => {
@@ -758,15 +784,16 @@ export function CurriculumStepPanel({
                       mediaAssetId: created.mediaAssetId,
                     },
                   );
-                  setToastMessage(
-                    "Resource attached successfully.",
-                  );
+                  setToastMessage({
+                    message: "Resource attached successfully.",
+                    type: "success",
+                  });
                 } catch (err: unknown) {
-                  setToastMessage(
-                    err instanceof Error
-                      ? err.message
-                      : "Resource upload failed.",
-                  );
+                  setToastMessage({
+                    message:
+                      err instanceof Error ? err.message : "Resource upload failed.",
+                    type: "error",
+                  });
                 }
               } : undefined}
               onDeleteResource={editsSections ? async (resId) => {
@@ -782,13 +809,16 @@ export function CurriculumStepPanel({
                       resItem,
                     );
                   }
-                  setToastMessage("Resource removed.");
+                  setToastMessage({
+                    message: "Resource removed.",
+                    type: "success",
+                  });
                 } catch (err: unknown) {
-                  setToastMessage(
-                    err instanceof Error
-                      ? err.message
-                      : "Could not remove resource.",
-                  );
+                  setToastMessage({
+                    message:
+                      err instanceof Error ? err.message : "Could not remove resource.",
+                    type: "error",
+                  });
                 }
               } : undefined}
               descriptionSection={
@@ -818,66 +848,17 @@ export function CurriculumStepPanel({
       })()
     ) : (
       <div className="course-wizard-curriculum-panel flex flex-col gap-4 w-full flex-1 min-h-0">
-        {/* Header row */}
-        <div className="flex items-center justify-between mb-2 max-[768px]:flex-col max-[768px]:items-start max-[768px]:gap-3">
-          <div className="">
-            <h2 className="m-0 text-(--text) text-[1.25rem] font-bold tracking-[-0.015em]">
-              Course Curriculum
-            </h2>
-            <p className="m-0 mt-1 text-(--muted) text-[0.85rem]">
-              Organize your course into sections and lessons. You
-              can reorder them anytime.
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5">
-            {(isReorderingSections ||
-              reorderSectionsMutation.isPending) && (
-              <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2.5 py-1 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
-                <CircleNotch
-                  size={13}
-                  className="animate-spin text-(--accent)"
-                />
-                <span>Saving section order...</span>
-              </span>
-            )}
-            <button
-              type="button"
-              hidden={!editsSections}
-              disabled={
-                isCreatingSection ||
-                createSectionMutation.isPending ||
-                createCourseMutation.isPending ||
-                isReorderingSections ||
-                reorderSectionsMutation.isPending
-              }
-              style={{
-                fontSize: "0.80rem",
-                fontWeight: 700,
-                height: "34px",
-                borderRadius: "8px",
-                gap: "6px",
-                paddingLeft: "16px",
-                paddingRight: "16px",
-              }}
-              className="inline-flex items-center justify-center border-none text-(--on-accent,#ffffff) bg-(--accent) cursor-pointer shadow-[0_3px_10px_var(--accent-shadow)] transition-all duration-150 ease-out hover:bg-(--accent-hover,var(--accent)) hover:shadow-[0_4px_14px_var(--accent-shadow)] disabled:opacity-60 disabled:cursor-not-allowed max-[768px]:whitespace-nowrap max-[768px]:self-start"
-              onClick={handleAddSection}
-            >
-              {isCreatingSection ||
-              createSectionMutation.isPending ||
-              createCourseMutation.isPending ? (
-                <>
-                  <CircleNotch size={15} className="animate-spin" />
-                  <span>Creating...</span>
-                </>
-              ) : (
-                <>
-                  <Plus size={15} weight="bold" />
-                  <span>Add Section</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
+        {/* "Add section" sits in the part's header; the order's save
+            shows here while it runs. */}
+        {(isReorderingSections || reorderSectionsMutation.isPending) && (
+          <p
+            role="status"
+            className="m-0 inline-flex items-center gap-1.5 text-[0.8125rem] text-(--le-text-2)"
+          >
+            <CircleNotch size={13} className="animate-spin text-(--accent)" />
+            <span>Saving section order...</span>
+          </p>
+        )}
 
         {currentCourseId &&
         sections.some((section) => section.lessons.length > 0) ? (
@@ -916,49 +897,25 @@ export function CurriculumStepPanel({
               Add your first section to start building your course
               curriculum.
             </p>
-            <button
-              type="button"
-              hidden={!editsSections}
-              disabled={
-                isCreatingSection ||
-                createSectionMutation.isPending ||
-                createCourseMutation.isPending ||
-                isReorderingSections ||
-                reorderSectionsMutation.isPending
-              }
-              style={{
-                fontSize: "0.80rem",
-                fontWeight: 700,
-                height: "34px",
-                borderRadius: "8px",
-                gap: "6px",
-                paddingLeft: "16px",
-                paddingRight: "16px",
-                marginTop: "18px",
-              }}
-              className="inline-flex items-center justify-center border-none text-(--on-accent,#ffffff) bg-(--accent) cursor-pointer shadow-[0_3px_10px_var(--accent-shadow)] transition-all duration-150 ease-out hover:bg-(--accent-hover,var(--accent)) hover:shadow-[0_4px_14px_var(--accent-shadow)] disabled:opacity-60 disabled:cursor-not-allowed"
-              onClick={handleAddSection}
-            >
-              {isCreatingSection ||
-              createSectionMutation.isPending ||
-              createCourseMutation.isPending ? (
-                <>
-                  <CircleNotch size={15} className="animate-spin" />
-                  <span>Creating...</span>
-                </>
-              ) : (
-                <>
-                  <Plus size={15} weight="bold" />
-                  <span>Add Section</span>
-                </>
-              )}
-            </button>
+            <div className="mt-4.5 w-full max-w-80">
+              <AddSectionButton
+                place="row"
+                creatorId={editorData?.course?.creatorId}
+                creating={
+                  isCreatingSection ||
+                  createSectionMutation.isPending ||
+                  createCourseMutation.isPending
+                }
+                busy={isReorderingSections || reorderSectionsMutation.isPending}
+                onAdd={() => void handleAddSection()}
+              />
+            </div>
           </div>
         ) : (
           sections.map((sec, secIndex) => (
             <div
               key={sec.id}
-              className={`border rounded-[14px] bg-(--surface) shadow-(--card-shadow) overflow-hidden transition-[border-color,box-shadow,opacity] duration-150 ${
+              className={`le-card rounded-xl border bg-(--surface) overflow-hidden transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${
                 deletingSectionId === sec.id
                   ? "opacity-45 pointer-events-none border-red-500/30"
                   : draggedSectionIndex === secIndex
@@ -966,7 +923,7 @@ export function CurriculumStepPanel({
                     : lessonDropTarget?.sectionId === sec.id &&
                         lessonDropTarget.lessonId === null
                       ? "border-(--accent) shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
-                      : "border-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+                      : "border-transparent"
               }`}
               draggable={
                 editsSections &&
@@ -1001,11 +958,11 @@ export function CurriculumStepPanel({
                 }}
                 id={`section-header-${sec.id}`}
                 data-section-id={sec.id}
-                className="flex items-center justify-between px-[18px] py-3.5 bg-[color-mix(in_srgb,var(--text)_2%,transparent)] select-none cursor-pointer max-[768px]:flex-wrap max-[768px]:gap-2.5 max-[768px]:p-[12px_14px]"
+                className="flex min-h-16 items-center justify-between gap-3 px-3.5 py-3 select-none cursor-pointer transition-colors duration-150 hover:bg-(--hover) motion-reduce:transition-none max-[768px]:gap-2 max-[768px]:p-[10px_8px_10px_12px]"
                 onClick={() => handleToggleSectionExpand(sec.id)}
                 title="Click to toggle section"
               >
-                <div className="flex items-center gap-3 max-[768px]:flex-1 max-[768px]:w-full max-[768px]:min-w-0 max-[768px]:gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-3 max-[768px]:gap-2">
                   <span
                     hidden={!editsSections}
                     className={`flex items-center justify-center text-(--muted) transition-opacity duration-150 ${
@@ -1053,10 +1010,13 @@ export function CurriculumStepPanel({
                   >
                     <DotsSixVertical size={18} />
                   </span>
-                  <div className="flex items-center gap-2.5 max-[768px]:flex-1 max-[768px]:min-w-0 max-[768px]:flex-wrap max-[768px]:gap-1.5">
-                    <span className="text-(--text) text-[0.92rem] font-bold max-[768px]:whitespace-nowrap max-[768px]:shrink-0">
-                      Section {secIndex + 1}
-                    </span>
+                  {/* Filled with the accent while the section is open,
+                      from the same state as its expand button. */}
+                  <NumberTile
+                    n={secIndex + 1}
+                    accent={Boolean(sec.isExpanded)}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col">
                     {sec.isEditingTitle ? (
                       <div
                         className="flex items-center gap-2 max-[768px]:w-full"
@@ -1087,7 +1047,7 @@ export function CurriculumStepPanel({
                       </div>
                     ) : (
                       <span
-                        className={`text-(--text) text-[0.92rem] font-semibold max-[768px]:break-words max-[768px]:min-w-0 ${
+                        className={`min-w-0 break-words text-(--text) text-[0.9375rem] leading-snug font-bold ${
                           sec.isPendingCreation ||
                           updatingSectionId === sec.id ||
                           deletingSectionId === sec.id
@@ -1103,15 +1063,15 @@ export function CurriculumStepPanel({
                         {sec.title}
                       </span>
                     )}
-                    <span className="ml-1 text-(--muted) text-[0.76rem] font-normal">
+                    <span className="mt-0.5 text-[0.8125rem] font-normal text-(--le-text-3)">
                       {sec.lessons.length}{" "}
                       {sec.lessons.length === 1
-                        ? "Lesson"
-                        : "Lessons"}
+                        ? "lesson"
+                        : "lessons"}
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 max-[768px]:w-full max-[768px]:justify-between max-[768px]:pt-2 max-[768px]:border-t max-[768px]:border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+                <div className="flex shrink-0 items-center gap-1 max-[768px]:gap-0">
                   {sec.isPendingCreation ? (
                     <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                       <CircleNotch
@@ -1137,7 +1097,7 @@ export function CurriculumStepPanel({
                       <span>Saving order...</span>
                     </span>
                   ) : (
-                    <CurriculumItemStatusIndicator
+                    <FieldSaveFailedMark
                       status={getCurriculumItemDisplayStatus(
                         sec.id,
                       )}
@@ -1152,7 +1112,7 @@ export function CurriculumStepPanel({
                       updatingSectionId === sec.id ||
                       deletingSectionId === sec.id
                     }
-                    className="inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--surface)48%,transparent)] hover:border-[color-mix(in_srgb,var(--surface-strong)90%,transparent)] transition-[color,background-color,border-color] duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none"
+                    className={SECTION_ICON_BUTTON}
                     aria-label="Edit section title"
                     title="Edit section title"
                     onClick={(e) => {
@@ -1177,7 +1137,7 @@ export function CurriculumStepPanel({
                       deletingSectionId === sec.id ||
                       updatingSectionId === sec.id
                     }
-                    className="inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:!text-[#ef4444] hover:!bg-red-500/10 hover:!border-red-500/30 transition-all duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none"
+                    className={`${SECTION_ICON_BUTTON} hover:text-(--danger)`}
                     aria-label="Delete section"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1196,7 +1156,7 @@ export function CurriculumStepPanel({
                   <button
                     type="button"
                     disabled={deletingSectionId === sec.id}
-                    className={`inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--surface)48%,transparent)] hover:border-[color-mix(in_srgb,var(--surface-strong)90%,transparent)] transition-all duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none [&>svg]:transition-transform [&>svg]:duration-200 ${
+                    className={`${SECTION_ICON_BUTTON} [&>svg]:transition-transform [&>svg]:duration-200 motion-reduce:[&>svg]:transition-none ${
                       sec.isExpanded
                         ? "is-expanded [&>svg]:rotate-180"
                         : ""
@@ -1206,6 +1166,7 @@ export function CurriculumStepPanel({
                         ? "Collapse section"
                         : "Expand section"
                     }
+                    aria-expanded={Boolean(sec.isExpanded)}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleToggleSectionExpand(sec.id);
@@ -1227,7 +1188,7 @@ export function CurriculumStepPanel({
                 <div
                   className={`min-h-0 overflow-hidden border-t border-transparent transition-[padding,border-color] duration-280 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                     sec.isExpanded
-                      ? "px-4 pt-3 pb-4 border-t-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+                      ? "px-3 pt-3 pb-3 border-t-(--le-card-line)"
                       : "px-4 py-0"
                   }`}
                 >
@@ -1403,7 +1364,6 @@ export function CurriculumStepPanel({
                                         onClick={() =>
                                           void toggleLesson()
                                         }
-                                        title="Expand lesson editor"
                                       >
                                         <div className="flex min-w-0 flex-1 items-center gap-2.5 max-[768px]:w-full max-[768px]:gap-2">
                                           <span
@@ -1581,7 +1541,7 @@ export function CurriculumStepPanel({
                                                 disabled={
                                                   les.isPendingCreation
                                                 }
-                                                className="mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-transparent bg-[color-mix(in_srgb,var(--text)_6%,transparent)] text-(--muted) opacity-0 transition-[opacity,color,background-color] duration-150 group-hover/title:opacity-100 group-focus-within/title:opacity-100 hover:bg-[color-mix(in_srgb,var(--text)_14%,transparent)] hover:text-(--text) focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-30"
+                                                className="mr-1 inline-flex h-7 w-7 shrink-0 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-[8px] border border-transparent bg-[color-mix(in_srgb,var(--text)_6%,transparent)] text-(--muted) opacity-0 max-sm:enabled:opacity-100 max-sm:disabled:opacity-30 transition-[opacity,color,background-color] duration-150 group-hover/title:opacity-100 group-focus-within/title:opacity-100 hover:bg-[color-mix(in_srgb,var(--text)_14%,transparent)] hover:text-(--text) focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-30"
                                                 onClick={(e) => {
                                                   e.stopPropagation();
                                                   handleStartEditLessonTitle(
@@ -1598,7 +1558,7 @@ export function CurriculumStepPanel({
                                             </div>
                                           )}
                                         </div>
-                                        <div className="flex items-center gap-2 max-[768px]:w-full max-[768px]:justify-between max-[768px]:pt-2 max-[768px]:border-t max-[768px]:border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+                                        <div className="flex items-center gap-2 max-[768px]:w-full max-sm:flex-wrap max-[768px]:justify-between max-[768px]:pt-2 max-[768px]:border-t max-[768px]:border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
                                           {les.isPendingCreation ? (
                                             <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                                               <CircleNotch
@@ -1621,7 +1581,7 @@ export function CurriculumStepPanel({
                                               </span>
                                             </span>
                                           ) : (
-                                            <CurriculumItemStatusIndicator
+                                            <FieldSaveFailedMark
                                               status={getCurriculumItemDisplayStatus(
                                                 les.id,
                                               )}
@@ -1647,40 +1607,53 @@ export function CurriculumStepPanel({
                                             pending={les.isPendingCreation}
                                           />
                                           {isEditorOpen && (
-                                            <>
-                                              <button
-                                                type="button"
+                                            // On a phone the two take a line of
+                                            // their own under the others, half each.
+                                            <div className="flex items-center gap-2 max-sm:order-last max-sm:grid max-sm:w-full max-sm:grid-cols-2">
+                                              {/* The card's main action, drawn as the Edit
+                                                  lesson page's "Save lesson": the same
+                                                  floppy disk, colours and size. Its name
+                                                  stays "Save". */}
+                                              <Button
+                                                variant="primary"
+                                                elevation="flat"
                                                 disabled={
                                                   savingLessonId ===
                                                     les.id ||
                                                   deletingLessonId ===
                                                     les.id
                                                 }
-                                                className="inline-flex h-7 items-center rounded-[8px] bg-(--accent) px-2.5 text-[14px]! font-[700]! text-(--on-accent,#ffffff) shadow-[0_2px_8px_var(--accent-shadow)] transition-colors hover:bg-(--accent-hover,var(--accent)) disabled:cursor-not-allowed disabled:opacity-50"
+                                                className={CARD_ACTION_SIZE}
                                                 onClick={(e) => {
                                                   e.stopPropagation();
                                                   lessonEditorRef.current?.save();
                                                 }}
                                               >
+                                                <FloppyDisk
+                                                  size={16}
+                                                  weight="bold"
+                                                  aria-hidden="true"
+                                                />
                                                 Save
-                                              </button>
-                                              <button
-                                                type="button"
+                                              </Button>
+                                              <Button
+                                                variant="quiet"
+                                                elevation="flat"
                                                 disabled={
                                                   savingLessonId ===
                                                     les.id ||
                                                   deletingLessonId ===
                                                     les.id
                                                 }
-                                                className="inline-flex h-7 items-center rounded-[8px] bg-transparent px-2.5 text-[14px]! font-[700]! text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50"
+                                                className={CARD_ACTION_SIZE}
                                                 onClick={(e) => {
                                                   e.stopPropagation();
                                                   lessonEditorRef.current?.cancel();
                                                 }}
                                               >
                                                 Cancel
-                                              </button>
-                                            </>
+                                              </Button>
+                                            </div>
                                           )}
                                           <button
                                             type="button"
@@ -1690,7 +1663,7 @@ export function CurriculumStepPanel({
                                               deletingLessonId ===
                                                 les.id
                                             }
-                                            className="inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:!text-[#ef4444] hover:!bg-red-500/10 hover:!border-red-500/30 transition-all duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                                            className="inline-flex w-7 h-7 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:!text-[#ef4444] hover:!bg-red-500/10 hover:!border-red-500/30 transition-all duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed"
                                             aria-label="Delete lesson"
                                             onClick={(e) => {
                                               e.stopPropagation();
@@ -1712,7 +1685,7 @@ export function CurriculumStepPanel({
                                           </button>
                                           <button
                                             type="button"
-                                            className={`inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--surface)48%,transparent)] hover:border-[color-mix(in_srgb,var(--surface-strong)90%,transparent)] transition-all duration-150 bg-transparent cursor-pointer p-0 [&>svg]:transition-transform [&>svg]:duration-200 ${
+                                            className={`inline-flex w-7 h-7 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--surface)48%,transparent)] hover:border-[color-mix(in_srgb,var(--surface-strong)90%,transparent)] transition-all duration-150 bg-transparent cursor-pointer p-0 [&>svg]:transition-transform [&>svg]:duration-200 ${
                                               isExpanded
                                                 ? "is-expanded [&>svg]:rotate-180"
                                                 : ""
@@ -1807,7 +1780,9 @@ export function CurriculumStepPanel({
                                                 filledContentTypes={getFilledContentTypes(les)}
                                                 savedContentType={les.initialState?.contentType ?? les.contentType}
                                                 onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(sec.id, les.id) : undefined}
-                                                onNotice={setToastMessage}
+                                                onNotice={(message) =>
+                                                  setToastMessage({ message, type: "error" })
+                                                }
                                                 onFieldsChange={(patch) => handleUpdateLesson(sec.id, les.id, liftLessonFields(patch))}
                                                 loadFileLink={currentCourseId ? (kind) => coursesService.getLessonContentLink(currentCourseId, les.id, kind).then((link) => link.url) : undefined}
                                                 readingBody={les.readingBody ?? ""}
@@ -1876,9 +1851,10 @@ export function CurriculumStepPanel({
                                                       },
                                                     );
                                                   if (saved) {
-                                                    setToastMessage(
-                                                      "Lesson changes saved successfully.",
-                                                    );
+                                                    setToastMessage({
+                                                      message: "Lesson changes saved successfully.",
+                                                      type: "success",
+                                                    });
                                                     // The card stays open with its editor, so Save
                                                     // and Cancel stay too: closing the editor here
                                                     // left the editor showing without them.
@@ -1929,16 +1905,15 @@ export function CurriculumStepPanel({
                                                     // A failed attach has already shown its own error.
                                                     if (!attached)
                                                       return;
-                                                    setToastMessage(
-                                                      "File uploaded and attached.",
-                                                    );
+                                                    setToastMessage({
+                                                      message: "File uploaded and attached.",
+                                                      type: "success",
+                                                    });
                                                   } catch (err: unknown) {
-                                                    setToastMessage(
-                                                      err instanceof
+                                                    setToastMessage({ message: err instanceof
                                                         Error
                                                         ? err.message
-                                                        : "Media upload failed.",
-                                                    );
+                                                        : "Media upload failed.", type: "error" });
                                                   }
                                                 } : undefined}
                                                 descriptionSection={
@@ -2455,6 +2430,9 @@ export function CurriculumStepPanel({
                                                           );
                                                         }}
                                                         label="Toggle Free Preview"
+                                                        className={
+                                                          SWITCH_PHONE_TOUCH
+                                                        }
                                                         disabled={
                                                           !editsLessonDetails
                                                         }
@@ -2541,37 +2519,47 @@ export function CurriculumStepPanel({
                     )}
 
                   {/* Add Lesson Action */}
-                  <div hidden={!addsLessons} className="mt-3.5">
-                    <button
-                      type="button"
+                  <div hidden={!addsLessons} className="mt-2.5">
+                    <DashedAddRow
+                      icon={Plus}
+                      busy={
+                        creatingLessonSectionId === sec.id ? (
+                          <CircleNotch
+                            size={14}
+                            className="animate-spin text-(--accent)"
+                          />
+                        ) : undefined
+                      }
                       disabled={
                         sec.isPendingCreation ||
                         creatingLessonSectionId === sec.id ||
                         createLessonMutation.isPending
                       }
-                      className="inline-flex items-center gap-1.5 text-(--muted) enabled:hover:text-(--text) text-[0.82rem] font-medium border-0 bg-transparent p-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none enabled:cursor-pointer"
                       onClick={() => handleAddLesson(sec.id)}
                     >
-                      {creatingLessonSectionId === sec.id ? (
-                        <>
-                          <CircleNotch
-                            size={14}
-                            className="animate-spin text-(--accent)"
-                          />
-                          <span>Adding Lesson...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus size={16} /> Add Lesson
-                        </>
-                      )}
-                    </button>
+                      {creatingLessonSectionId === sec.id
+                        ? "Adding Lesson..."
+                        : "Add Lesson"}
+                    </DashedAddRow>
                   </div>
                 </div>
               </div>
             </div>
           ))
         )}
+        {sections.length > 0 ? (
+          <AddSectionButton
+            place="row"
+            creatorId={editorData?.course?.creatorId}
+            creating={
+              isCreatingSection ||
+              createSectionMutation.isPending ||
+              createCourseMutation.isPending
+            }
+            busy={isReorderingSections || reorderSectionsMutation.isPending}
+            onAdd={() => void handleAddSection()}
+          />
+        ) : null}
       </div>
     )
   );

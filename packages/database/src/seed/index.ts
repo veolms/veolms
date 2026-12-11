@@ -5,6 +5,7 @@ import { buildDicebearSvgUrl, DEFAULT_AVATAR_STYLE } from "@veolms/contracts";
 
 import { createDatabase } from "../client.ts";
 import type { Database } from "../schema.ts";
+import { mayRunSeed } from "./fresh-check.ts";
 import { ROLES, seedRolesAndPermissions } from "./rbac.ts";
 import { demoThumbnailIds, demoVideoPaths } from "./media.ts";
 import { parseOptions } from "./options.ts";
@@ -450,22 +451,7 @@ async function seedLearningStreaks(
 }
 
 try {
-  const otherAcademy = await db
-    .selectFrom("academy")
-    .select("id")
-    .where("id", "!=", academyId)
-    .executeTakeFirst();
-  const otherUsers = await db
-    .selectFrom("users")
-    .select("id")
-    .where("id", "!=", adminId)
-    .executeTakeFirst();
-  const alreadySeeded = await db
-    .selectFrom("academy")
-    .select("id")
-    .where("id", "=", academyId)
-    .executeTakeFirst();
-  if (otherAcademy || (!alreadySeeded && otherUsers))
+  if (!(await mayRunSeed(db, { academyId, adminId })))
     throw new Error(
       "Use a fresh local development database; this seed will not initialize an existing academy.",
     );

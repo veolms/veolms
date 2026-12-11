@@ -66,10 +66,14 @@ function OutputChip({ speech }: { speech: SpeakToText }) {
 export function SpeakToTextBar({
   speech,
   iconButton,
+  sendsAtOnce = false,
 }: {
   speech: SpeakToText;
   iconButton: string;
+  /** Claude's chat: the text is sent as soon as it is ready. */
+  sendsAtOnce?: boolean;
 }) {
+  const doneLabel = sendsAtOnce ? "Done: send as text" : "Done: turn into text";
   if (speech.phase === "converting") {
     return (
       <div className="flex items-center gap-3 py-1" aria-live="polite">
@@ -87,7 +91,9 @@ export function SpeakToTextBar({
           aria-hidden="true"
         />
         <span className="min-w-0 flex-1 truncate text-[0.9rem] text-(--muted)">
-          Turning your voice into text…
+          {sendsAtOnce
+            ? "Turning your voice into text and sending it…"
+            : "Turning your voice into text…"}
         </span>
       </div>
     );
@@ -137,8 +143,8 @@ export function SpeakToTextBar({
       <button
         type="button"
         onClick={() => void speech.finish()}
-        aria-label="Done: turn into text"
-        title="Done: turn into text"
+        aria-label={doneLabel}
+        title={doneLabel}
         className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)"
       >
         <Check size={22} weight="bold" />

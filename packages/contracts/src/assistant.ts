@@ -56,6 +56,8 @@ export const ASSISTANT_LIMITS = {
   inboxMaxItems: 50,
   uploadMaxBytes: 50 * 1024 * 1024,
   cardsPerPage: 50,
+  /** Cards back to the oldest message a chat has loaded, at most. */
+  cardsFromSeqMax: 500,
 } as const;
 
 export const assistantCardKindSchema = z.enum([
@@ -373,6 +375,11 @@ export type AssistantConversationResponse = z.infer<
 
 export const assistantCardListQuerySchema = z.strictObject({
   roomId: z.uuid(),
+  /**
+   * Every card back to this message (the oldest the chat has loaded), so
+   * older replies keep their card; without it, the newest page.
+   */
+  fromSeq: z.coerce.number().int().min(1).optional(),
 });
 export const assistantCardListResponseSchema = z.object({
   cards: z.array(assistantCardSchema),
