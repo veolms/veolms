@@ -164,6 +164,10 @@ export type MentionFilterOptions = Partial<
   accessibleCourseIds?: readonly string[];
   pageCursor?: DiscussionListCursor;
   limit: number;
+  /** Rows to skip, for a numbered page (in place of `pageCursor`). */
+  offset?: number;
+  /** Oldest mention first (numbered pages only; a cursor pages newest first). */
+  oldestFirst?: boolean;
 };
 
 function createMentionSourceQuery(db: DatabaseExecutor) {
@@ -431,6 +435,8 @@ export type ThreadFilterOptions = ListLearningThreadsQuery & {
   accessibleCourseIds?: readonly string[];
   pageCursor?: DiscussionListCursor;
   ids?: readonly string[];
+  /** Rows to skip, for a numbered page (in place of `pageCursor`). */
+  offset?: number;
 };
 
 export interface ThreadsRepository {
@@ -463,6 +469,12 @@ export interface ThreadsRepository {
     options: ThreadFilterOptions,
   ): Promise<ThreadRowWithAuthor[]>;
 
+  /** How many threads `listThreads` finds with these filters, all pages. */
+  countThreads(
+    db: DatabaseExecutor,
+    options: ThreadFilterOptions,
+  ): Promise<number>;
+
   listPublicPopularThreads(
     db: DatabaseExecutor,
     options: {
@@ -483,6 +495,12 @@ export interface ThreadsRepository {
     db: DatabaseExecutor,
     options: MentionFilterOptions,
   ): Promise<MentionWorkspaceRow[]>;
+
+  /** How many mentions `listMentionItems` finds, all pages. */
+  countMentionItems(
+    db: DatabaseExecutor,
+    options: MentionFilterOptions,
+  ): Promise<number>;
 
   updateThread(
     db: DatabaseExecutor,
@@ -623,6 +641,12 @@ export interface ThreadsRepository {
     options: WorkspaceNoteFilterOptions,
   ): Promise<WorkspaceNoteRow[]>;
 
+  /** How many notes `listWorkspaceNotes` finds, all pages. */
+  countWorkspaceNotes(
+    db: DatabaseExecutor,
+    options: WorkspaceNoteFilterOptions,
+  ): Promise<number>;
+
   /** Active direct replies under each of the given replies. */
   countActiveRepliesByParent(
     db: DatabaseExecutor,
@@ -674,6 +698,98 @@ export interface WorkspaceNoteFilterOptions {
   pageCursor?: DiscussionListCursor;
   sort: "latest" | "oldest" | "activity";
   limit: number;
+  /** Rows to skip, for a numbered page (in place of `pageCursor`). */
+  offset?: number;
+}
+
+/**
+ * The workspace's Notes tab before its paging and order: the one place its
+ * filters live, so the page and its count agree.
+ */
+function filterWorkspaceNotes(
+  db: DatabaseExecutor,
+  options: WorkspaceNoteFilterOptions,
+) {
+  let query = db
+    .selectFrom("learning_notes as n")
+    // Active accounts only: a note by a deactivated account stays
+    // listed and is presented without an author.
+    .leftJoin("users as u", (join) =>
+      join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+    )
+    .innerJoin("courses as c", "c.id", "n.course_id")
+    .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
+    .select([
+      "n.id",
+      "n.user_id as userId",
+      "u.display_name as authorName",
+      "u.username as authorUsername",
+      "u.avatar_data_url as authorAvatarUrl",
+      "n.course_id as courseId",
+      "c.title as courseTitle",
+      "n.lesson_id as lessonId",
+      "l.title as lessonTitle",
+      "n.timestamp_seconds as timestampSeconds",
+      "n.title",
+      "n.content",
+      "n.plain_text as plainText",
+      "n.visibility",
+      "n.likes_count as likesCount",
+      "n.created_at as createdAt",
+      "n.updated_at as updatedAt",
+    ])
+    .where("n.academy_id", "=", options.academyId)
+    .where("c.deleted_at", "is", null)
+    .whereRef("l.course_id", "=", "n.course_id");
+
+  if (options.courseId) {
+    query = query.where("n.course_id", "=", options.courseId);
+  } else if (options.accessibleCourseIds !== "all") {
+    query = query.where("n.course_id", "in", [...options.accessibleCourseIds]);
+  }
+
+  if (options.lessonId) {
+    query = query.where("n.lesson_id", "=", options.lessonId);
+  }
+
+  if (options.mine === true) {
+    // `mine=true` is an ownership constraint for every role.
+    query = query.where("n.user_id", "=", options.userId);
+    if (options.visibility) {
+      query = query.where("n.visibility", "=", options.visibility);
+    }
+  } else if (
+    options.visibility === "private" ||
+    options.visibility === "unlisted"
+  ) {
+    // Canonical Note discovery does not list another user's private or
+    // unlisted Notes. Preserve that rule for the workspace feed.
+    query = query
+      .where("n.user_id", "=", options.userId)
+      .where("n.visibility", "=", options.visibility);
+  } else if (options.visibility === "public") {
+    query = query.where("n.visibility", "=", "public");
+  } else {
+    query = query.where((eb) =>
+      eb.or([
+        eb("n.user_id", "=", options.userId),
+        eb("n.visibility", "=", "public"),
+      ]),
+    );
+  }
+
+  if (options.search) {
+    const pattern = containsPattern(options.search);
+    query = query.where((eb) =>
+      eb.or([
+        eb(sql`lower(n.title)`, "like", pattern),
+        eb(sql`lower(n.plain_text)`, "like", pattern),
+        authorMatchesSql("n.user_id", pattern),
+      ]),
+    );
+  }
+
+  return query;
 }
 
 function applyThreadFilters<O>(
@@ -1110,8 +1226,20 @@ export function createThreadsRepository(): ThreadsRepository {
         query = query.orderBy("t.created_at", "desc").orderBy("t.id", "desc");
       }
 
-      const rows = await query.limit(options.limit + 1).execute();
+      query = query.limit(options.limit + 1);
+      if (options.offset) query = query.offset(options.offset);
+      const rows = await query.execute();
       return rows as ThreadRowWithAuthor[];
+    },
+
+    async countThreads(db, options) {
+      const row = await applyThreadFilters(
+        db.selectFrom("learning_threads as t"),
+        options,
+      )
+        .select(sql<number>`count(*)::int`.as("total"))
+        .executeTakeFirst();
+      return Number(row?.total ?? 0);
     },
 
     async listPublicPopularThreads(
@@ -1208,13 +1336,25 @@ export function createThreadsRepository(): ThreadsRepository {
     async listMentionItems(db, options) {
       let query = createMentionSourceQuery(db);
       query = applyMentionFilters(query, options);
-      const rows = await query
+      const direction = options.oldestFirst ? "asc" : "desc";
+      let listQuery = query
         .select(mentionWorkspaceSelect)
-        .orderBy("m.created_at", "desc")
-        .orderBy("m.id", "desc")
-        .limit(options.limit + 1)
-        .execute();
+        .orderBy("m.created_at", direction)
+        .orderBy("m.id", direction)
+        .limit(options.limit + 1);
+      if (options.offset) listQuery = listQuery.offset(options.offset);
+      const rows = await listQuery.execute();
       return rows as MentionWorkspaceRow[];
+    },
+
+    async countMentionItems(db, options) {
+      const row = await applyMentionFilters(createMentionSourceQuery(db), {
+        ...options,
+        pageCursor: undefined,
+      })
+        .select(sql<number>`count(*)::int`.as("total"))
+        .executeTakeFirst();
+      return Number(row?.total ?? 0);
     },
 
     async updateThread(db, threadId, updates) {
@@ -1582,90 +1722,7 @@ export function createThreadsRepository(): ThreadsRepository {
     },
 
     async listWorkspaceNotes(db, options) {
-      let notesQuery = db
-        .selectFrom("learning_notes as n")
-        // Active accounts only: a note by a deactivated account stays
-        // listed and is presented without an author.
-        .leftJoin("users as u", (join) =>
-          join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
-        )
-        .innerJoin("courses as c", "c.id", "n.course_id")
-        .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
-        .select([
-          "n.id",
-          "n.user_id as userId",
-          "u.display_name as authorName",
-          "u.username as authorUsername",
-          "u.avatar_data_url as authorAvatarUrl",
-          "n.course_id as courseId",
-          "c.title as courseTitle",
-          "n.lesson_id as lessonId",
-          "l.title as lessonTitle",
-          "n.timestamp_seconds as timestampSeconds",
-          "n.title",
-          "n.content",
-          "n.plain_text as plainText",
-          "n.visibility",
-          "n.likes_count as likesCount",
-          "n.created_at as createdAt",
-          "n.updated_at as updatedAt",
-        ])
-        .where("n.academy_id", "=", options.academyId)
-        .where("c.deleted_at", "is", null)
-        .whereRef("l.course_id", "=", "n.course_id");
-
-      if (options.courseId) {
-        notesQuery = notesQuery.where("n.course_id", "=", options.courseId);
-      } else if (options.accessibleCourseIds !== "all") {
-        notesQuery = notesQuery.where("n.course_id", "in", [
-          ...options.accessibleCourseIds,
-        ]);
-      }
-
-      if (options.lessonId) {
-        notesQuery = notesQuery.where("n.lesson_id", "=", options.lessonId);
-      }
-
-      if (options.mine === true) {
-        // `mine=true` is an ownership constraint for every role.
-        notesQuery = notesQuery.where("n.user_id", "=", options.userId);
-        if (options.visibility) {
-          notesQuery = notesQuery.where(
-            "n.visibility",
-            "=",
-            options.visibility,
-          );
-        }
-      } else if (
-        options.visibility === "private" ||
-        options.visibility === "unlisted"
-      ) {
-        // Canonical Note discovery does not list another user's private or
-        // unlisted Notes. Preserve that rule for the workspace feed.
-        notesQuery = notesQuery
-          .where("n.user_id", "=", options.userId)
-          .where("n.visibility", "=", options.visibility);
-      } else if (options.visibility === "public") {
-        notesQuery = notesQuery.where("n.visibility", "=", "public");
-      } else {
-        notesQuery = notesQuery.where((eb) =>
-          eb.or([
-            eb("n.user_id", "=", options.userId),
-            eb("n.visibility", "=", "public"),
-          ]),
-        );
-      }
-
-      if (options.search) {
-        const pattern = containsPattern(options.search);
-        notesQuery = notesQuery.where((eb) =>
-          eb.or([
-            eb(sql`lower(n.title)`, "like", pattern),
-            eb(sql`lower(n.plain_text)`, "like", pattern),
-            authorMatchesSql("n.user_id", pattern),
-          ]),
-        );
-      }
+      let notesQuery = filterWorkspaceNotes(db, options);
 
       if (options.pageCursor) {
         notesQuery = notesQuery.where(
@@ -1692,8 +1749,17 @@ export function createThreadsRepository(): ThreadsRepository {
                 .orderBy("n.created_at", "desc")
                 .orderBy("n.id", "desc")
                 .limit(options.limit + 1);
+      if (options.offset) notesQuery = notesQuery.offset(options.offset);
 
       return notesQuery.execute();
+    },
+
+    async countWorkspaceNotes(db, options) {
+      const row = await filterWorkspaceNotes(db, options)
+        .clearSelect()
+        .select(sql<number>`count(*)::int`.as("total"))
+        .executeTakeFirst();
+      return Number(row?.total ?? 0);
     },
 
     async countActiveRepliesByParent(db, replyIds) {

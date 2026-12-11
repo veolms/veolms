@@ -71,6 +71,10 @@ export interface BookmarkWorkspaceFilterOptions extends Pick<
   accessibleCourseIds: readonly string[] | "all";
   pageCursor?: DiscussionListCursor;
   limit?: number;
+  /** Rows to skip, for a numbered page (in place of `pageCursor`). */
+  offset?: number;
+  /** Oldest bookmark first (numbered pages only; a cursor pages newest first). */
+  oldestFirst?: boolean;
 }
 
 const bookmarkWorkspaceSelect = [
@@ -240,18 +244,36 @@ export interface BookmarksRepository {
     db: DatabaseExecutor,
     options: BookmarkWorkspaceFilterOptions,
   ): Promise<BookmarkWorkspaceRow[]>;
+
+  /** How many bookmarks `listWorkspaceBookmarks` finds, all pages. */
+  countWorkspaceBookmarks(
+    db: DatabaseExecutor,
+    options: BookmarkWorkspaceFilterOptions,
+  ): Promise<number>;
 }
 
 export function createBookmarksRepository(): BookmarksRepository {
   return {
     async listWorkspaceBookmarks(db, options) {
-      const query = applyBookmarkFilters(joinBookmarkSources(db), options)
+      const direction = options.oldestFirst ? "asc" : "desc";
+      let query = applyBookmarkFilters(joinBookmarkSources(db), options)
         .select([...bookmarkWorkspaceSelect])
-        .orderBy("b.created_at", "desc")
-        .orderBy("b.id", "desc")
+        .orderBy("b.created_at", direction)
+        .orderBy("b.id", direction)
         .limit((options.limit ?? 20) + 1);
+      if (options.offset) query = query.offset(options.offset);
 
       return (await query.execute()) as BookmarkWorkspaceRow[];
+    },
+
+    async countWorkspaceBookmarks(db, options) {
+      const row = await applyBookmarkFilters(joinBookmarkSources(db), {
+        ...options,
+        pageCursor: undefined,
+      })
+        .select(sql<number>`count(*)::int`.as("total"))
+        .executeTakeFirst();
+      return Number(row?.total ?? 0);
     },
   };
 }

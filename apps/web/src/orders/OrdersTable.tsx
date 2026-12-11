@@ -17,7 +17,7 @@ import {
   SkeletonListCard,
   SkeletonTableRow,
 } from "./OrdersTableRows";
-import { RowsPerPageControl } from "./RowsPerPageControl";
+import { RowsPerPageControl } from "../components/RowsPerPageControl";
 
 /** Cap skeleton rows so large page sizes keep loading fast and bounded. */
 const MAX_SKELETON_ROWS = 12;
