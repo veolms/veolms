@@ -13,6 +13,7 @@ import type {
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { noteLinkRefs } from "@veolms/lesson-notes";
+import { RESTORE_REFUSALS } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
 import { getCourseForRestore } from "../../courses/shared/courses.utils.ts";
 import * as repo from "../shared/coding.repository.ts";
@@ -527,7 +528,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
     return await present((await repo.findExercise(database, exerciseId))!);
   }
 
-  /** Deletes an exercise, unless learners have already practised it. */
+  /** Deletes an exercise, unless learners have practised it or saved work on it. */
   async function remove(actor: CodingActor, exerciseId: string) {
     await requireEditable(actor, exerciseId);
     const links = await repo.listLinksByExercise(database, exerciseId);
@@ -537,6 +538,13 @@ export function createAuthoringService(options: CodingServiceOptions) {
           409,
           "CODING_EXERCISE_PRACTISED",
           "Learners have already practised this exercise, so it can't be deleted. Detach it from its lectures instead.",
+        );
+      // Deleting the placement also erases what learners saved on it.
+      if (await repo.hasLearnerWork(database, link.id))
+        throw new AppError(
+          409,
+          "CODING_HAS_LEARNER_WORK",
+          "Learners have already opened or saved work on this exercise, so it can't be deleted. Detach it from its lectures instead.",
         );
     }
     const now = new Date();
@@ -582,11 +590,20 @@ export function createAuthoringService(options: CodingServiceOptions) {
           "A lab is placed once on a lecture.",
         );
       places.add(link.lessonId);
-      if (
-        link.lessonId &&
-        !(await courseService.findLessonById(course.id, link.lessonId))
-      )
-        throw new AppError(404, "LESSON_NOT_FOUND", "Lecture not found.");
+      if (link.lessonId) {
+        const lesson = await repo.findLessonWithDeleted(
+          database,
+          link.lessonId,
+        );
+        if (!lesson || lesson.course_id !== course.id)
+          throw new AppError(404, "LESSON_NOT_FOUND", "Lecture not found.");
+        if (lesson.deleted_at)
+          throw new AppError(
+            409,
+            RESTORE_REFUSALS.parentDeleted,
+            "A lecture of this lab was deleted, so it cannot be restored there.",
+          );
+      }
       if (link.exerciseVersionId) {
         const version = await repo.findVersion(
           database,

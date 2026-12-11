@@ -375,6 +375,44 @@ export async function countSubmissions(
 }
 
 /**
+ * Whether any learner has work saved on the assignment: code kept for later
+ * (a draft) or practice time and progress (a learner state). Deleting the
+ * assignment would erase it.
+ */
+export async function hasLearnerWork(
+  database: DatabaseExecutor,
+  assignmentId: string,
+) {
+  const [draft, state] = await Promise.all([
+    database
+      .selectFrom("coding_drafts")
+      .select("assignment_id")
+      .where("assignment_id", "=", assignmentId)
+      .limit(1)
+      .executeTakeFirst(),
+    database
+      .selectFrom("coding_learner_states")
+      .select("assignment_id")
+      .where("assignment_id", "=", assignmentId)
+      .limit(1)
+      .executeTakeFirst(),
+  ]);
+  return Boolean(draft || state);
+}
+
+/** A lesson whether or not it was deleted: what a restore checks a link against. */
+export function findLessonWithDeleted(
+  database: DatabaseExecutor,
+  lessonId: string,
+) {
+  return database
+    .selectFrom("course_lessons")
+    .select(["id", "course_id", "deleted_at"])
+    .where("id", "=", lessonId)
+    .executeTakeFirst();
+}
+
+/**
  * Moves one assignment between the lesson's lab list and its notes only, and
  * makes it not required. Turning note-only on happens only while nobody has
  * submitted it, checked in the same statement so a submit cannot slip in
