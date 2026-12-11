@@ -79,20 +79,28 @@ export function NotePictureViewer({
   const zoom = usePhotoZoom(stageRef, photoRef, `${index}:${picture?.src}`, {
     wheelZoomsWhenZoomed: true,
   });
+  const captionRef = useRef<HTMLParagraphElement>(null);
   const canPrevious = index > 0;
   const canNext = index < pictures.length - 1;
-  useViewerSwipe(stageRef, slideRef, {
-    canPrevious,
-    canNext,
-    onPrevious: () => onIndex(index - 1),
-    onNext: () => onIndex(index + 1),
-    isZoomed: zoom.isZoomed,
-  });
 
-  // The latest of each, for the key handler and for the way out.
+  // The latest of each, for the key handler, a swipe and the way out.
   const latest = useRef({ index, pictures, zoom, onIndex, onClose });
   useEffect(() => {
     latest.current = { index, pictures, zoom, onIndex, onClose };
+  });
+  // A swipe lands a moment after the finger lifts: it steps from the
+  // picture shown then, so ← / → pressed meanwhile are not undone.
+  const step = (by: -1 | 1) => {
+    const now = latest.current;
+    const next = now.index + by;
+    if (next >= 0 && next < now.pictures.length) now.onIndex(next);
+  };
+  useViewerSwipe(stageRef, slideRef, {
+    canPrevious,
+    canNext,
+    onPrevious: () => step(-1),
+    onNext: () => step(1),
+    isZoomed: zoom.isZoomed,
   });
 
   useEffect(() => {
@@ -132,11 +140,23 @@ export function NotePictureViewer({
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  // The lesson behind never scrolls under the viewer.
+  // The lesson behind never scrolls under the viewer. A long caption
+  // scrolls itself (`overscroll-contain` keeps that from reaching the page).
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const stop = (event: WheelEvent) => event.preventDefault();
+    const stop = (event: WheelEvent) => {
+      const caption = captionRef.current;
+      if (
+        caption &&
+        event.target instanceof Node &&
+        caption.contains(event.target) &&
+        caption.scrollHeight > caption.clientHeight
+      ) {
+        return;
+      }
+      event.preventDefault();
+    };
     root.addEventListener("wheel", stop, { passive: false });
     return () => root.removeEventListener("wheel", stop);
   }, []);
@@ -155,6 +175,15 @@ export function NotePictureViewer({
     };
   }, []);
 
+  // ‹ or › goes when the first or last picture is reached: if it had focus,
+  // focus stays in the viewer rather than dropping to the page.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (root && !root.contains(document.activeElement)) {
+      root.focus({ preventScroll: true });
+    }
+  }, [index]);
+
   if (!picture) return null;
 
   const counter =
@@ -167,6 +196,9 @@ export function NotePictureViewer({
       aria-modal="true"
       aria-label={picture.name || "Picture"}
       tabIndex={-1}
+      // A lesson player behind (a note posted in the lesson's discussion)
+      // leaves the viewer's keys alone: ← / → move pictures, not the video.
+      data-video-player-shortcuts-off=""
       className="fixed inset-0 z-1400 flex touch-none flex-col bg-black/95 text-white outline-none animate-in fade-in duration-150 motion-reduce:animate-none"
       onClick={onClose}
       onKeyDown={(event) => {
@@ -293,7 +325,8 @@ export function NotePictureViewer({
       </div>
       {picture.caption ? (
         <p
-          className="m-0 max-h-24 shrink-0 touch-pan-y overflow-y-auto px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[0.92rem] leading-snug break-words text-white/88"
+          ref={captionRef}
+          className="m-0 max-h-24 shrink-0 touch-pan-y overflow-y-auto overscroll-contain px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[0.92rem] leading-snug break-words text-white/88"
           onClick={(event) => event.stopPropagation()}
         >
           {picture.caption}

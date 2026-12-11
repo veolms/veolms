@@ -54,6 +54,9 @@ export function NoteImageBlock({ block }: { block: NoteImageBlockData }) {
             type="button"
             data-note-picture=""
             aria-haspopup="dialog"
+            // A picture with neither alt text nor caption still says what
+            // the button does.
+            aria-label={name ? undefined : "Open picture"}
             className={`${OPEN_BUTTON_CLASS} ${ideasLook ? "rounded-xl" : "rounded-md"}`}
             onClick={(event) => openPicture(event.currentTarget)}
           >
