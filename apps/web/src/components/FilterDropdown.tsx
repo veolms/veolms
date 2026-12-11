@@ -1,12 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "../../components/ui/popover";
-import { Drawer, DrawerContent, DrawerTitle } from "../../components/ui/drawer";
-import { useSidePanelVariant } from "../../components/useSidePanelVariant";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
+import { useSidePanelVariant } from "./useSidePanelVariant";
 
 export const filterTriggerClasses =
   "inline-flex h-11 min-w-0 items-center gap-2 rounded-xl border border-(--border) bg-(--card-surface) px-3.5 text-sm font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-[open]:border-(--accent) data-[open]:bg-[color-mix(in_srgb,var(--accent)_10%,var(--card-surface))]";

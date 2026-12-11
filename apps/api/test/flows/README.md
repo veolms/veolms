@@ -58,6 +58,7 @@ app does; nothing is mocked inside the API.
 | `60-public-learning-graph.flow.test.ts`             | A member's public showcase: a year of days and the all-time streaks for anyone, before and after community sharing; an unknown name is not found                                                                                                                                 |
 | `61-discussions-oldest-sort.flow.test.ts`           | Staff Discussions "Oldest" sort on Comments, Q&A and Notes: oldest first, cursor paging, mismatched cursor refused, default still newest                                                                                                                                         |
 | `62-seed-fresh-database.flow.test.ts`               | The local demo seed takes a freshly migrated database (only the rows migrations make) for a fresh one; it refuses one with real users or another academy, and runs again on its own                                                                                              |
+| `63-discussions-numbered-pages.flow.test.ts`        | Discussions numbered pages: `page` sends the total and no cursor, pages hold every post once in order, past-the-end page, search count, cursor paging unchanged, Bookmarks oldest first                                                                                          |
 
 ## Running them
 

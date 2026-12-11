@@ -2,7 +2,7 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import type { OrderFilterMode } from "@veolms/contracts";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { CheckboxIndicator } from "../../components/Checkbox";
-import { FilterDropdown } from "./FilterDropdown";
+import { FilterDropdown } from "../../components/FilterDropdown";
 
 export interface MultiSelectOption {
   id: string;

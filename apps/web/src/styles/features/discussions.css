@@ -95,9 +95,25 @@
 
 .discussion-hub__header {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 14px 28px;
+}
+
+/* The search sits in the header, beside the title; on a phone it takes
+   the line under it. */
+.discussion-hub__header .discussion-hub__search {
+  flex: 0 1 420px;
+  min-width: 240px;
+  min-height: 46px;
+}
+
+@media (max-width: 780px) {
+  .discussion-hub__header .discussion-hub__search {
+    flex-basis: 100%;
+    min-width: 0;
+  }
 }
 
 .discussion-hub__header h1 {
@@ -114,21 +130,6 @@
   color: var(--muted);
   font-size: 0.88rem;
   line-height: 1.5;
-}
-
-.discussion-hub__header-icon {
-  display: inline-flex;
-  width: 64px;
-  height: 64px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: 19px;
-  color: var(--accent-ink, var(--accent));
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-  box-shadow: 0 14px 26px
-    color-mix(in srgb, var(--accent-shadow) 40%, transparent);
-  margin-top: -4px;
 }
 
 .discussion-hub__sticky-region {
@@ -392,11 +393,17 @@
 }
 
 .discussion-hub__filters--mentions {
-  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr);
+  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr) minmax(
+      150px,
+      0.75fr
+    );
 }
 
 .discussion-hub__filters--following {
-  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr);
+  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr) minmax(
+      150px,
+      0.75fr
+    );
 }
 
 .discussion-hub__search,
@@ -991,15 +998,6 @@
     --discussion-hub-inline-padding: 12px;
     padding-right: var(--discussion-hub-inline-padding);
     padding-left: var(--discussion-hub-inline-padding);
-  }
-  .discussion-hub__header-icon {
-    width: 52px;
-    height: 52px;
-    border-radius: 16px;
-  }
-  .discussion-hub__header-icon svg {
-    width: 24px;
-    height: 24px;
   }
   .discussion-hub__tabs {
     margin-right: -12px;
@@ -3141,7 +3139,10 @@
 /* Bookmarks are a mixed-source collection. Keep one deterministic card
    rhythm while letting the right rail identify Q&A, comments, and notes. */
 .discussion-hub__filters--bookmarks {
-  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr);
+  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr) minmax(
+      150px,
+      0.75fr
+    );
 }
 
 .discussion-thread--bookmark {

@@ -61,6 +61,14 @@ import {
 } from "../routing/tabSessionState";
 import type { DiscussionTab } from "../routing/tabSessionState";
 import { useDiscussionsWorkspace } from "../services/learning-interactions";
+import { DiscussionListCount, DiscussionPageBar } from "./DiscussionPageBar";
+import {
+  DISCUSSION_PAGE_PARAM,
+  readDiscussionPageParam,
+  readDiscussionPerPage,
+  rememberDiscussionPerPage,
+  type ListSortTab,
+} from "./discussionPaging";
 import { useAuthStore } from "../store/auth.store";
 import { ThemedSelect } from "../ThemedSelect";
 import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
@@ -1972,6 +1980,11 @@ export function DiscussionsWorkspace({
   const [notesSort, setNotesSort] = useState<"activity" | "latest" | "oldest">(
     "activity",
   );
+  // Mentions, Following and Bookmarks each keep their own order: Following
+  // by latest activity, the other two newest first, as before.
+  const [listSorts, setListSorts] = useState<
+    Record<ListSortTab, "activity" | "latest" | "oldest">
+  >({ mentions: "latest", following: "activity", saved: "latest" });
   const [composer, setComposer] = useState<"question" | "discussion" | null>(
     null,
   );
@@ -2021,12 +2034,20 @@ export function DiscussionsWorkspace({
   const effectiveOwnership: DiscussionEffectiveOwnership =
     role === "student" && !isTaAccount ? "mine" : "all";
 
-  const workspaceQuery = (() => {
+  const listSortTab: ListSortTab | null = isMentionsTab
+    ? "mentions"
+    : isFollowingTab
+      ? "following"
+      : isBookmarksTab
+        ? "saved"
+        : null;
+
+  // What the list holds; the page and page size are added below.
+  const workspaceFilters = (() => {
     const sharedQuery = {
       tab: activeTab,
       ...(selectedCourseId !== "all" ? { courseId: selectedCourseId } : {}),
       ...(debouncedQuery.trim() ? { search: debouncedQuery.trim() } : {}),
-      limit: 20,
     };
 
     if (isNotesTab) {
@@ -2037,16 +2058,9 @@ export function DiscussionsWorkspace({
       };
     }
 
-    if (isFollowingTab) {
-      return {
-        ...sharedQuery,
-        sort: "activity" as const,
-      };
+    if (listSortTab) {
+      return { ...sharedQuery, sort: listSorts[listSortTab] };
     }
-
-    if (isBookmarksTab) return sharedQuery;
-
-    if (isMentionsTab) return sharedQuery;
 
     return {
       ...sharedQuery,
@@ -2064,6 +2078,22 @@ export function DiscussionsWorkspace({
       sort: workspaceSort as "activity" | "latest" | "oldest" | "replies",
     };
   })();
+
+  // The numbered page. Another tab, filter, search or sort is another list,
+  // which starts on its first page; a reload keeps the page (`?page=`).
+  const workspaceFilterKey = JSON.stringify(workspaceFilters);
+  const [perPage, setPerPage] = useState(readDiscussionPerPage);
+  const [pageChoice, setPageChoice] = useState(() => ({
+    key: workspaceFilterKey,
+    page: readDiscussionPageParam(),
+  }));
+  const currentPage =
+    pageChoice.key === workspaceFilterKey ? pageChoice.page : 1;
+  const workspaceQuery = {
+    ...workspaceFilters,
+    limit: perPage,
+    page: currentPage,
+  };
 
   const currentDiscussionPath = `${location.pathname}${location.search}${location.hash}`;
   const effectiveSearch = debouncedQuery.trim();
@@ -2151,7 +2181,73 @@ export function DiscussionsWorkspace({
     hasNextPage,
     fetchNextPage,
     refetch,
+    isPlaceholderData: isChangingPage,
   } = workspaceQueryResult;
+  const listTotal = workspaceData?.pages[0]?.total;
+
+  // A new page starts at the top of the list. The page changes a frame
+  // after the scroll: the virtual list re-measures its rows when the page
+  // changes, and before it has seen the scroll event it would put the old
+  // scroll position back.
+  const showPageFromTop = (change: () => void) => {
+    const scrollElement = loadMoreRef.current
+      ? findScrollableAncestor(loadMoreRef.current)
+      : null;
+    // Phones scroll the whole page, wider screens the main panel.
+    scrollElement?.scrollTo({ top: 0, behavior: "instant" });
+    window.scrollTo({ top: 0, behavior: "instant" });
+    window.requestAnimationFrame(change);
+  };
+  const goToPage = (page: number) => {
+    if (page === currentPage || page < 1) return;
+    showPageFromTop(() => setPageChoice({ key: workspaceFilterKey, page }));
+  };
+  // A new page size opens the page that holds the first item on view.
+  const changePerPage = (nextPerPage: number) => {
+    if (nextPerPage === perPage) return;
+    const firstShown = (currentPage - 1) * perPage;
+    rememberDiscussionPerPage(nextPerPage);
+    showPageFromTop(() => {
+      setPerPage(nextPerPage);
+      setPageChoice({
+        key: workspaceFilterKey,
+        page: Math.floor(firstShown / nextPerPage) + 1,
+      });
+    });
+  };
+  // A page past the end (items deleted, or an old `?page=` link) moves to
+  // the last page there is.
+  useEffect(() => {
+    if (listTotal === undefined || isChangingPage) return;
+    const lastPage = Math.max(1, Math.ceil(listTotal / perPage));
+    if (currentPage > lastPage) {
+      setPageChoice({ key: workspaceFilterKey, page: lastPage });
+    }
+  }, [currentPage, isChangingPage, listTotal, perPage, workspaceFilterKey]);
+  // The address keeps the page (`?page=2`); the first page needs none. A
+  // menu that closes with a step back (the Per page menu does, so the Back
+  // button can close it) brings back the address it opened on, so a step
+  // back writes the page again.
+  useEffect(() => {
+    const discussionsPath = window.location.pathname;
+    const writePage = () => {
+      const url = new URL(window.location.href);
+      // A step back to another page of the app is left as it is.
+      if (url.pathname !== discussionsPath) return;
+      if (currentPage > 1)
+        url.searchParams.set(DISCUSSION_PAGE_PARAM, String(currentPage));
+      else url.searchParams.delete(DISCUSSION_PAGE_PARAM);
+      if (url.href === window.location.href) return;
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    };
+    writePage();
+    window.addEventListener("popstate", writePage);
+    return () => window.removeEventListener("popstate", writePage);
+  }, [currentPage, location.key]);
 
   const cards = useMemo(
     () =>
@@ -2268,10 +2364,21 @@ export function DiscussionsWorkspace({
   };
 
   const setDiscussionSort = (nextSort: string) => {
-    const currentSort = isQnaTab ? qnaSort : isNotesTab ? notesSort : sort;
+    const currentSort = listSortTab
+      ? listSorts[listSortTab]
+      : isQnaTab
+        ? qnaSort
+        : isNotesTab
+          ? notesSort
+          : sort;
     if (nextSort === currentSort) return;
 
-    if (isQnaTab) setQnaSort(nextSort);
+    if (listSortTab)
+      setListSorts((current) => ({
+        ...current,
+        [listSortTab]: nextSort as "activity" | "latest" | "oldest",
+      }));
+    else if (isQnaTab) setQnaSort(nextSort);
     else if (isNotesTab)
       setNotesSort(nextSort as "activity" | "latest" | "oldest");
     else setSort(nextSort);
@@ -2796,8 +2903,46 @@ export function DiscussionsWorkspace({
               />
             </div>,
           )}
-        {isMentionsTab || isFollowingTab || isBookmarksTab
-          ? null
+        {listSortTab
+          ? field(
+              "Sort",
+              <div className="discussion-hub__select discussion-hub__select--sort">
+                <Funnel size={17} aria-hidden="true" />
+                <ThemedSelect<"activity" | "latest" | "oldest">
+                  value={listSorts[listSortTab]}
+                  onValueChange={setDiscussionSort}
+                  ariaLabel={`Sort ${
+                    isMentionsTab
+                      ? "mentions"
+                      : isFollowingTab
+                        ? "followed discussions"
+                        : "bookmarks"
+                  }: ${
+                    listSorts[listSortTab] === "activity"
+                      ? "Latest activity"
+                      : listSorts[listSortTab] === "oldest"
+                        ? "Oldest"
+                        : "Newest"
+                  }`}
+                  triggerClassName="discussion-hub__select-trigger"
+                  contentClassName={selectContentClassName}
+                  menuMaxWidth={inSheet ? Number.POSITIVE_INFINITY : undefined}
+                  matchMenuToContainer
+                  options={
+                    isFollowingTab
+                      ? [
+                          ["activity", "Latest activity"],
+                          ["latest", "Newest"],
+                          ["oldest", "Oldest"],
+                        ]
+                      : [
+                          ["latest", "Newest"],
+                          ["oldest", "Oldest"],
+                        ]
+                  }
+                />
+              </div>,
+            )
           : isNotesTab
             ? field(
                 "Sort",
@@ -2901,33 +3046,14 @@ export function DiscussionsWorkspace({
       aria-label="Filter discussions"
     >
       <div className="discussion-hub__filter-toolbar" data-filter-bar="">
-        <label className="discussion-hub__search">
-          <MagnifyingGlass size={19} aria-hidden="true" />
-          <span className="sr-only">Search discussions</span>
-          <input
-            id="workspace-discussions-search-input"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={
-              isQnaTab
-                ? "Search your questions..."
-                : isCommentsTab
-                  ? "Search your comments..."
-                  : isNotesTab
-                    ? "Search your notes..."
-                    : isMentionsTab
-                      ? "Search mentions..."
-                      : isFollowingTab
-                        ? "Search followed discussions..."
-                        : isBookmarksTab
-                          ? "Search bookmarks"
-                          : "Search discussions by title or keyword..."
-            }
-            data-search-shortcut-target
-            aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
-          />
-          <SearchShortcutHint />
-        </label>
+        <DiscussionListCount
+          tab={activeTab}
+          total={isWorkspacePending || isLoadingError ? undefined : listTotal}
+          page={currentPage}
+          perPage={perPage}
+          search={effectiveSearch}
+          onClearSearch={() => setQuery("")}
+        />
         <button
           ref={mobileFiltersTriggerRef}
           type="button"
@@ -3007,9 +3133,33 @@ export function DiscussionsWorkspace({
               <h1 id="discussions-title">Discussions</h1>
               <p>All your discussions in one place.</p>
             </div>
-            <span className="discussion-hub__header-icon" aria-hidden="true">
-              <ChatCircleDots size={28} weight="duotone" />
-            </span>
+            <label className="discussion-hub__search">
+              <MagnifyingGlass size={19} aria-hidden="true" />
+              <span className="sr-only">Search discussions</span>
+              <input
+                id="workspace-discussions-search-input"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={
+                  isQnaTab
+                    ? "Search your questions..."
+                    : isCommentsTab
+                      ? "Search your comments..."
+                      : isNotesTab
+                        ? "Search your notes..."
+                        : isMentionsTab
+                          ? "Search mentions..."
+                          : isFollowingTab
+                            ? "Search followed discussions..."
+                            : isBookmarksTab
+                              ? "Search bookmarks"
+                              : "Search discussions by title or keyword..."
+                }
+                data-search-shortcut-target
+                aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
+              />
+              <SearchShortcutHint />
+            </label>
           </header>
 
           <div ref={stickyRegionRef} className="discussion-hub__sticky-region">
@@ -3190,8 +3340,9 @@ export function DiscussionsWorkspace({
                     <div className="discussion-hub__layout">
                       <main className="discussion-hub__feed">
                         <div
-                          className="discussion-hub__thread-list"
+                          className={`discussion-hub__thread-list transition-opacity duration-150 ${isChangingPage ? "opacity-55" : ""}`}
                           aria-live="polite"
+                          aria-busy={isChangingPage || undefined}
                         >
                           {isWorkspacePending ? (
                             <DiscussionWorkspaceSkeletonList
@@ -3346,6 +3497,17 @@ export function DiscussionsWorkspace({
               }}
             </SwipeableTabPanel>
           </DiscussionCourseThumbnailsContext.Provider>
+          {/* Outside the swiper: its overflow clip would stop the bar
+            sticking to the bottom of the page. */}
+          {!isWorkspacePending && !isLoadingError && listTotal !== undefined ? (
+            <DiscussionPageBar
+              page={currentPage}
+              perPage={perPage}
+              total={listTotal}
+              onPageChange={goToPage}
+              onPerPageChange={changePerPage}
+            />
+          ) : null}
         </div>
         {/* Always there, so that a tab with nothing in it, or a closed
           panel on a desktop (its gutter at the frame's edge), does not take
