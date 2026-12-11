@@ -1,6 +1,18 @@
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
-import { RowsPerPageControl } from "../components/RowsPerPageControl";
+import { CaretUpIcon as CaretUp } from "@phosphor-icons/react/CaretUp";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { FilterDropdown } from "../components/FilterDropdown";
+import { useMobileBottomNavHidden } from "../shell/mobileBottomNavHidden";
 import {
   DISCUSSION_MAX_PER_PAGE,
   discussionPageNumbers,
@@ -10,8 +22,238 @@ const numberFormat = new Intl.NumberFormat("en-IN");
 export const formatDiscussionCount = (value: number) =>
   numberFormat.format(value);
 
+const PER_PAGE_PRESETS = [10, 20, 30, 50, 100] as const;
+
 const stepButtonClasses =
-  "inline-flex h-10 items-center gap-1.5 rounded-xl border border-(--border) bg-transparent px-3 text-sm font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent max-[780px]:h-11";
+  "inline-flex h-10 items-center gap-1.5 rounded-[11px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-transparent text-[0.84375rem] font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent group-data-narrow/pagebar:h-11 group-data-narrow/pagebar:rounded-xl group-data-narrow/pagebar:text-sm";
+
+interface PerPageMenuProps {
+  value: number;
+  onChange: (perPage: number) => void;
+}
+
+/** "Per page" and its menu: the usual sizes, or any number up to 100. */
+function DiscussionPerPageMenu({ value, onChange }: PerPageMenuProps) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const labelId = useId();
+  const inputId = useId();
+  const hintId = useId();
+
+  const openChange = (next: boolean) => {
+    if (next) {
+      setDraft("");
+      setError(null);
+    }
+    setOpen(next);
+  };
+
+  useEffect(() => {
+    if (error) inputRef.current?.focus();
+  }, [error]);
+
+  const choose = (perPage: number) => {
+    setOpen(false);
+    if (perPage !== value) onChange(perPage);
+  };
+
+  const applyCustom = (event: FormEvent) => {
+    event.preventDefault();
+    const raw = draft.trim();
+    const parsed = Number(raw);
+    if (!raw || !Number.isInteger(parsed) || parsed < 1) {
+      setError(`Enter a whole number from 1 to ${DISCUSSION_MAX_PER_PAGE}.`);
+      return;
+    }
+    if (parsed > DISCUSSION_MAX_PER_PAGE) {
+      setError(`The most you can show is ${DISCUSSION_MAX_PER_PAGE}.`);
+      return;
+    }
+    choose(parsed);
+  };
+
+  return (
+    <div className="flex items-center gap-2.5">
+      <span
+        id={labelId}
+        className="text-[0.8125rem] whitespace-nowrap text-(--muted)"
+      >
+        Per page
+      </span>
+      <FilterDropdown
+        open={open}
+        onOpenChange={openChange}
+        label={`Per page: ${value}`}
+        side="top"
+        align="start"
+        hideCaret
+        triggerClassName="h-10! min-w-[4.875rem] justify-between gap-2.5! rounded-[11px]! pr-2.5! pl-3.5! font-bold! tabular-nums group-data-narrow/pagebar:h-11! group-data-narrow/pagebar:min-w-[5.125rem] group-data-narrow/pagebar:rounded-xl! border-0! bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_20%,transparent)]!"
+        contentClassName="w-[14.75rem]"
+        trigger={
+          <>
+            <span className="tabular-nums">{value}</span>
+            <CaretUp
+              size={15}
+              weight="bold"
+              aria-hidden="true"
+              className="shrink-0 text-(--muted)"
+            />
+          </>
+        }
+      >
+        <div className="p-1.5">
+          <div role="menu" aria-labelledby={labelId}>
+            {PER_PAGE_PRESETS.map((preset) => {
+              const active = preset === value;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active}
+                  onClick={() => choose(preset)}
+                  className={`flex h-[2.375rem] w-full items-center justify-between rounded-[9px] pr-2.5 pl-3 text-sm font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) max-[780px]:h-11 ${
+                    active
+                      ? "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--text)"
+                      : "text-(--text-secondary,var(--text)) hover:bg-(--hover)"
+                  }`}
+                >
+                  <span>{preset} per page</span>
+                  {active ? (
+                    <Check
+                      size={16}
+                      weight="bold"
+                      aria-hidden="true"
+                      className="text-(--accent-ink,var(--accent))"
+                    />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+          <form
+            noValidate
+            onSubmit={applyCustom}
+            className="mx-1 mt-1.5 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] px-0.5 pt-2.5 pb-1.5"
+          >
+            <label
+              htmlFor={inputId}
+              className="block text-xs font-bold text-(--text-secondary,var(--text))"
+            >
+              Custom
+            </label>
+            <div className="mt-1.5 flex gap-2">
+              <input
+                ref={inputRef}
+                id={inputId}
+                type="number"
+                min={1}
+                max={DISCUSSION_MAX_PER_PAGE}
+                step={1}
+                inputMode="numeric"
+                placeholder="e.g. 45"
+                value={draft}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  if (error) setError(null);
+                }}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={hintId}
+                className={`h-[2.375rem] min-w-0 flex-1 rounded-[9px] border bg-(--card-ground,var(--main-surface)) px-[11px] text-sm text-(--text) tabular-nums outline-none focus:border-(--accent) max-[780px]:h-11 ${
+                  error
+                    ? "border-rose-400"
+                    : "border-[color-mix(in_srgb,var(--accent)_20%,transparent)]"
+                }`}
+              />
+              <button
+                type="submit"
+                className="h-[2.375rem] shrink-0 rounded-[9px] bg-(--accent) px-3.5 text-[0.84375rem] font-bold text-(--on-accent,#fff) hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-[780px]:h-11"
+              >
+                Apply
+              </button>
+            </div>
+            <p
+              id={hintId}
+              role="status"
+              className={`m-0 mt-[7px] text-[0.71875rem] ${
+                error ? "text-rose-400" : "text-(--muted)"
+              }`}
+            >
+              {error ?? `Any number from 1 to ${DISCUSSION_MAX_PER_PAGE}.`}
+            </p>
+          </form>
+        </div>
+      </FilterDropdown>
+    </div>
+  );
+}
+
+/**
+ * The page's "scroll to the bottom" button sits about 200px up; with the
+ * page bar along the bottom (and, on a phone, the bottom menu under it)
+ * it would land on the bar, so it goes above the bar while the bar shows.
+ */
+function useRaisePageScrollButton(
+  barRef: RefObject<HTMLElement | null>,
+  showing: boolean,
+) {
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!showing || !bar) return undefined;
+    const root = document.documentElement;
+    const phone = window.matchMedia("(max-width: 640px)");
+    const place = () => {
+      const below = bar.offsetHeight + (phone.matches ? 58 : 0) + 52;
+      root.style.setProperty(
+        PAGE_SCROLL_BUTTON_CLEARANCE,
+        `max(clamp(96px, 28dvh, 200px), ${below}px)`,
+      );
+    };
+    place();
+    const sizes = new ResizeObserver(place);
+    sizes.observe(bar);
+    phone.addEventListener("change", place);
+    return () => {
+      sizes.disconnect();
+      phone.removeEventListener("change", place);
+      root.style.removeProperty(PAGE_SCROLL_BUTTON_CLEARANCE);
+    };
+  }, [barRef, showing]);
+}
+
+/**
+ * The bar stacks into two rows (pages over the per-page control, as on a
+ * phone) when the panel is too narrow for one row: a phone, a tablet, or
+ * the list beside an open discussion. It goes by its own width.
+ */
+const NARROW_PAGE_BAR_WIDTH = 820;
+
+function useNarrowPageBar(
+  barRef: RefObject<HTMLElement | null>,
+  showing: boolean,
+) {
+  const [narrow, setNarrow] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.innerWidth <= NARROW_PAGE_BAR_WIDTH,
+  );
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!showing || !bar) return undefined;
+    const measure = () =>
+      setNarrow(bar.getBoundingClientRect().width <= NARROW_PAGE_BAR_WIDTH);
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(bar);
+    return () => sizes.disconnect();
+  }, [barRef, showing]);
+  return narrow;
+}
+
+/** Read by the shell's page scroll button (`ShellMainFrame`). */
+const PAGE_SCROLL_BUTTON_CLEARANCE = "--page-elastic-scroller-clearance";
 
 export interface DiscussionPageBarProps {
   page: number;
@@ -22,9 +264,10 @@ export interface DiscussionPageBarProps {
 }
 
 /**
- * Under the Discussions list: how many to show on a page, which of them are
- * showing, and the pages. On a phone the pages are Previous and Next around
- * "Page 2 of 13".
+ * The bar along the bottom of the Discussions panel, edge to edge: how many
+ * to show on a page, which of them are showing, and the pages. On a phone
+ * the pages are Previous and Next around "Page 2 of 13", over Per page and
+ * the range.
  */
 export function DiscussionPageBar({
   page,
@@ -33,7 +276,13 @@ export function DiscussionPageBar({
   onPageChange,
   onPerPageChange,
 }: DiscussionPageBarProps) {
-  if (total <= 0) return null;
+  const barRef = useRef<HTMLElement>(null);
+  const bottomNavHidden = useMobileBottomNavHidden();
+  const showing = total > 0;
+  useRaisePageScrollButton(barRef, showing);
+  const narrow = useNarrowPageBar(barRef, showing);
+
+  if (!showing) return null;
   const totalPages = Math.max(1, Math.ceil(total / perPage));
   const first = (page - 1) * perPage + 1;
   const last = Math.min(page * perPage, total);
@@ -41,32 +290,37 @@ export function DiscussionPageBar({
 
   return (
     <footer
-      className="sticky bottom-[calc(-1*var(--application-page-block-end,0px))] z-20 -mx-px flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 border-t border-(--border) bg-(--card-ground,var(--main-surface)) py-3 max-[780px]:static max-[780px]:flex-col max-[780px]:items-stretch"
+      ref={barRef}
+      // Edge to edge along the bottom of the panel, through the page gutter
+      // and the hub's own side padding (phones), down over the page's bottom
+      // padding, and kept in view while the list scrolls. On a phone it
+      // stands on the bottom menu and drops with it when the menu hides.
+      className={`group/pagebar sticky bottom-[calc(-1*var(--application-page-block-end,0px))] z-20 -mx-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] -mb-(--application-page-block-end) flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_2%,var(--card-ground,var(--main-surface)))] px-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] py-3 data-narrow:flex-col data-narrow:items-stretch data-narrow:pb-4 max-[640px]:transition-[bottom] max-[640px]:duration-220 max-[640px]:ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        bottomNavHidden
+          ? "max-[640px]:bottom-[env(safe-area-inset-bottom,0px)]"
+          : "max-[640px]:bottom-[calc(58px+env(safe-area-inset-bottom,0px))]"
+      }`}
       aria-label="Discussion pages"
+      data-narrow={narrow ? "" : undefined}
     >
-      <div className="flex items-center justify-between gap-4 max-[780px]:order-2">
-        <RowsPerPageControl
-          label="Per page"
-          max={DISCUSSION_MAX_PER_PAGE}
-          value={perPage}
-          onChange={onPerPageChange}
-        />
-        <p className="m-0 text-sm text-(--text-secondary,var(--text)) tabular-nums min-[781px]:hidden">
+      <div className="flex items-center justify-between gap-2.5 group-data-narrow/pagebar:order-2">
+        <DiscussionPerPageMenu value={perPage} onChange={onPerPageChange} />
+        <p className="m-0 text-[0.84375rem] text-(--text-secondary,var(--text)) tabular-nums hidden group-data-narrow/pagebar:block">
           {range}
         </p>
       </div>
 
-      <p className="m-0 text-sm text-(--text-secondary,var(--text)) tabular-nums max-[780px]:hidden">
+      <p className="m-0 text-[0.84375rem] text-(--text-secondary,var(--text)) tabular-nums group-data-narrow/pagebar:hidden">
         {range}
       </p>
 
       <nav
         aria-label="Pages"
-        className="flex items-center gap-1.5 max-[780px]:order-1 max-[780px]:justify-between"
+        className="flex items-center gap-1.5 group-data-narrow/pagebar:order-1 group-data-narrow/pagebar:justify-between group-data-narrow/pagebar:gap-2.5"
       >
         <button
           type="button"
-          className={`${stepButtonClasses} pl-2.5`}
+          className={`${stepButtonClasses} pr-3.5 pl-2.5 group-data-narrow/pagebar:pr-4 group-data-narrow/pagebar:pl-3`}
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
         >
@@ -78,7 +332,7 @@ export function DiscussionPageBar({
             <span
               key={`gap-${index}`}
               aria-hidden="true"
-              className="w-7 text-center text-sm text-(--muted) max-[780px]:hidden"
+              className="w-7 text-center text-sm text-(--muted) group-data-narrow/pagebar:hidden"
             >
               …
             </span>
@@ -93,17 +347,17 @@ export function DiscussionPageBar({
               }
               aria-current={number === page ? "page" : undefined}
               onClick={() => onPageChange(number)}
-              className={`h-10 min-w-10 rounded-xl border px-2 text-sm font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-[780px]:hidden ${
+              className={`h-10 min-w-10 rounded-[11px] border px-2 text-[0.84375rem] font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) group-data-narrow/pagebar:hidden ${
                 number === page
-                  ? "border-[color-mix(in_srgb,var(--accent)_55%,transparent)] bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent-ink,var(--accent))"
-                  : "border-transparent bg-transparent text-(--text) hover:bg-(--hover)"
+                  ? "border-[color-mix(in_srgb,var(--accent)_55%,transparent)] bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-(--text)"
+                  : "border-transparent bg-transparent text-(--text-secondary,var(--text)) hover:bg-(--hover)"
               }`}
             >
               {formatDiscussionCount(number)}
             </button>
           ),
         )}
-        <span className="text-sm text-(--text-secondary,var(--text)) min-[781px]:hidden">
+        <span className="text-sm text-(--text-secondary,var(--text)) hidden group-data-narrow/pagebar:inline">
           Page{" "}
           <strong className="text-(--text) tabular-nums">
             {formatDiscussionCount(page)}
@@ -112,7 +366,7 @@ export function DiscussionPageBar({
         </span>
         <button
           type="button"
-          className={`${stepButtonClasses} pr-2.5`}
+          className={`${stepButtonClasses} pr-2.5 pl-3.5 group-data-narrow/pagebar:pr-3 group-data-narrow/pagebar:pl-4`}
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
         >

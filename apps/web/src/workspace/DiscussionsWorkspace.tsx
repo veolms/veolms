@@ -2193,10 +2193,27 @@ export function DiscussionsWorkspace({
     const scrollElement = loadMoreRef.current
       ? findScrollableAncestor(loadMoreRef.current)
       : null;
+    const atTop = (scrollElement?.scrollTop ?? 0) <= 0 && window.scrollY <= 0;
+    if (atTop) {
+      window.requestAnimationFrame(change);
+      return;
+    }
+    // The new page only comes in once the list has seen the scroll to the
+    // top: with the old position still in mind, it moved the page back down
+    // by each row it measured above that position.
+    let changed = false;
+    const changeOnce = () => {
+      if (changed) return;
+      changed = true;
+      window.removeEventListener("scroll", changeOnce, true);
+      window.clearTimeout(fallback);
+      window.requestAnimationFrame(change);
+    };
+    window.addEventListener("scroll", changeOnce, true);
+    const fallback = window.setTimeout(changeOnce, 150);
     // Phones scroll the whole page, wider screens the main panel.
     scrollElement?.scrollTo({ top: 0, behavior: "instant" });
     window.scrollTo({ top: 0, behavior: "instant" });
-    window.requestAnimationFrame(change);
   };
   const goToPage = (page: number) => {
     if (page === currentPage || page < 1) return;
