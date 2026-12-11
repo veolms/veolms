@@ -64,6 +64,7 @@ export function decodeCursor<T = Record<string, unknown>>(
 }
 
 export function normalizeThreadSort(sort?: string): string {
+  if (sort === "oldest") return "oldest";
   if (sort === "activity") return "activity";
   if (sort === "replies") return "replies";
   if (sort === "popular" || sort === "highest_engagement") return "popular";
@@ -155,6 +156,27 @@ export function createdAtIdDescSql(
     or (
       ${sql.raw(`${alias}.created_at`)} = ${boundary}
       and ${sql.raw(`${alias}.id`)} < ${cursor.id}::uuid
+    )
+  )`;
+}
+
+/** Oldest first: rows that come after the cursor row, going forward in time. */
+export function createdAtIdAscSql(
+  alias: string,
+  cursor: DiscussionListCursor,
+  table: string,
+) {
+  const boundary = exactCursorTimestamp(
+    [table],
+    "created_at",
+    cursor.id,
+    cursor.createdAt,
+  );
+  return sql<boolean>`(
+    ${sql.raw(`${alias}.created_at`)} > ${boundary}
+    or (
+      ${sql.raw(`${alias}.created_at`)} = ${boundary}
+      and ${sql.raw(`${alias}.id`)} > ${cursor.id}::uuid
     )
   )`;
 }

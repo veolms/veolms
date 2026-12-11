@@ -21,6 +21,7 @@ export type InteractionStatus = z.infer<typeof interactionStatusSchema>;
 
 export const threadSortSchema = z.enum([
   "latest",
+  "oldest",
   "recent",
   "activity",
   "replies",
@@ -221,6 +222,11 @@ export const listLearningThreadsQuerySchema = z.object({
   mine: z.stringbool().optional(),
   cursor: z.string().max(512).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  /**
+   * A numbered page (1 is the first), in place of `cursor`: the workspace
+   * feed then skips `(page - 1) * limit` items and also sends `total`.
+   */
+  page: z.coerce.number().int().min(1).max(100_000).optional(),
 });
 export type ListLearningThreadsQuery = z.infer<
   typeof listLearningThreadsQuerySchema
@@ -341,6 +347,8 @@ export const discussionsWorkspaceResponseSchema = z.object({
   /** The course filter options. Sent with the first page only. */
   courses: z.array(discussionsWorkspaceCourseOptionSchema),
   nextCursor: z.string().nullable(),
+  /** How many items the whole list holds. Sent when `page` was asked for. */
+  total: z.number().int().nonnegative().optional(),
 });
 export type DiscussionsWorkspaceResponse = z.infer<
   typeof discussionsWorkspaceResponseSchema
