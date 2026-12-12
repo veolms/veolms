@@ -66,7 +66,10 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
       services: options.services,
     }),
     accessService: createAccessService(),
-    activityCredit: createLearningActivityCredit(),
+    activityCredit: createLearningActivityCredit({
+      database: options.database,
+      clock: options.clock,
+    }),
   };
   const controller = createCodingPracticeController({
     authoring: createAuthoringService(shared),

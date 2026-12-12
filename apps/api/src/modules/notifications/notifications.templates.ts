@@ -552,6 +552,17 @@ export function renderNotificationTemplate(
       };
       break;
     }
+    case "support.ticket_created": {
+      const label =
+        stringValue(data, "ticketKind") === "feedback"
+          ? "feedback"
+          : "support report";
+      inApp = {
+        title: "New " + label + " #" + stringValue(data, "ticketNumber"),
+        body: stringValue(data, "ticketTitle"),
+      };
+      break;
+    }
     case "support.reply_posted":
       inApp = {
         title: `Reply to your ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")}`,
@@ -722,7 +733,7 @@ export function renderNotificationTemplate(
         streakDays > 0
           ? {
               title: "Keep your streak alive",
-              body: `You haven't learned today — your ${streakDays}-day streak is on the line. A quick session hits your ${stringValue(data, "goalLabel")} goal.`,
+              body: `You haven't hit today's goal yet — your ${streakDays}-day streak is on the line. A quick session hits your ${stringValue(data, "goalLabel")} goal.`,
             }
           : {
               title: "Time to learn",

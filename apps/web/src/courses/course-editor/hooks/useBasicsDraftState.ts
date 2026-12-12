@@ -19,6 +19,8 @@ export interface UseBasicsDraftStateArgs {
 }
 
 export interface UseBasicsDraftStateResult {
+  /** The basics as last saved (the page's top bar shows its title). */
+  serverBasics: BasicsFormState;
   setServerBasics: Dispatch<SetStateAction<BasicsFormState>>;
   setBasicsDraft: Dispatch<SetStateAction<BasicsFormState>>;
   isBasicsDirty: boolean;
@@ -180,6 +182,7 @@ export function useBasicsDraftState({
   const [videoTrailer, setVideoTrailer] = useState<string | null>(null);
   const videoTrailerInputRef = useRef<HTMLInputElement | null>(null);
   return {
+    serverBasics,
     setServerBasics,
     setBasicsDraft,
     isBasicsDirty,

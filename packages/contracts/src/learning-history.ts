@@ -57,6 +57,16 @@ export const learningHistoryDaySchema = z.strictObject({
   completions: z.number().int().nonnegative(),
   /** The learner's goal as it stood that day, in minutes. */
   goalMinutes: z.number().int().positive(),
+  /** Whether the day counted towards the streak. */
+  qualified: z.boolean(),
+  /** What the day had to reach; null for a legacy day. */
+  requiredSeconds: z.number().int().nonnegative().nullable(),
+  /** The threshold the day was judged by; null for a legacy day. */
+  thresholdPercent: z.number().int().min(1).max(100).nullable(),
+  /** When the day first qualified; null for legacy days. */
+  qualifiedAt: z.string().nullable(),
+  /** Which rule decided the day. */
+  qualificationRule: z.enum(["legacy_v1", "percentage_v1"]),
   /**
    * What the day went to, longest first. Empty for a day recorded before
    * courses were kept (only its total is known).
@@ -64,6 +74,48 @@ export const learningHistoryDaySchema = z.strictObject({
   courses: z.array(learningHistoryCourseShareSchema),
 });
 export type LearningHistoryDay = z.infer<typeof learningHistoryDaySchema>;
+
+/** How many weeks of days the public contribution graph shows. */
+export const PUBLIC_LEARNING_GRAPH_WEEKS = 53;
+
+/**
+ * One day in the public contribution graph: enough to draw its square and
+ * tell a visitor how much was learned, without the day's courses.
+ */
+export const publicLearningDaySchema = z.strictObject({
+  date: localDateSchema,
+  seconds: z.number().int().nonnegative(),
+  completions: z.number().int().nonnegative(),
+  /** The learner's goal as it stood that day, in minutes. */
+  goalMinutes: z.number().int().positive(),
+  /** Whether the day counted towards the streak. */
+  qualified: z.boolean(),
+});
+export type PublicLearningDay = z.infer<typeof publicLearningDaySchema>;
+
+/**
+ * What a visitor sees of a member's learning on their public profile: a year
+ * of days and the all-time streaks that came out of them.
+ *
+ * The profile's showcase is public, so the answer is the same for every
+ * visitor. The member's choice to share in the community (the Progress page)
+ * is separate.
+ */
+export const publicLearningGraphResponseSchema = z.strictObject({
+  /** Today in the learner's calendar. */
+  today: localDateSchema,
+  /** The learner's goal now, in minutes. */
+  goalMinutes: z.number().int().positive(),
+  /** The run ending today or yesterday, from the durable streak. */
+  currentStreakDays: z.number().int().nonnegative(),
+  /** The longest run ever, not only in the last 12 months. */
+  bestStreakDays: z.number().int().nonnegative(),
+  /** The days with something recorded, oldest first. */
+  days: z.array(publicLearningDaySchema),
+});
+export type PublicLearningGraphResponse = z.infer<
+  typeof publicLearningGraphResponseSchema
+>;
 
 export const learningHistoryCourseSchema = z.strictObject({
   id: z.uuid(),
@@ -91,16 +143,16 @@ export type LearningHistoryResponse = z.infer<
   typeof learningHistoryResponseSchema
 >;
 
-/** One member who shares their progress, with their last seven days. */
+/** One member who shares their progress, with their current week so far. */
 export const learningCommunityLearnerSchema = z.strictObject({
   learner: learningHistoryLearnerSchema,
   /** The viewer themself: they are listed with the others when they share. */
   isYou: z.boolean(),
   goalMinutes: z.number().int().positive(),
   todaySeconds: z.number().int().nonnegative(),
-  /** The last seven days, today included. */
+  /** This calendar week (Monday to Sunday so far), today included. */
   weekSeconds: z.number().int().nonnegative(),
-  /** How many of those seven days met the goal of the day. */
+  /** How many of this week's days so far met the goal of the day. */
   weekGoalsMet: z.number().int().min(0).max(7),
 });
 export type LearningCommunityLearner = z.infer<
@@ -108,7 +160,7 @@ export type LearningCommunityLearner = z.infer<
 >;
 
 export const learningCommunityResponseSchema = z.strictObject({
-  /** Most time in the last seven days first. */
+  /** Most time this week first. */
   learners: z.array(learningCommunityLearnerSchema),
 });
 export type LearningCommunityResponse = z.infer<
@@ -139,9 +191,15 @@ z.globalRegistry.add(learningHistoryResponseSchema, {
   description:
     "A learner's days of learning in a range, with the goal of each day and its courses.",
 });
+z.globalRegistry.add(publicLearningGraphResponseSchema, {
+  id: "PublicLearningGraphResponse",
+  description:
+    "A member's learning for their public profile: a year of days and the all-time streaks.",
+});
 z.globalRegistry.add(learningCommunityResponseSchema, {
   id: "LearningCommunityResponse",
-  description: "Members who share their progress, with their last seven days.",
+  description:
+    "Members who share their progress, with their current week so far.",
 });
 z.globalRegistry.add(progressSharingResponseSchema, {
   id: "ProgressSharingResponse",

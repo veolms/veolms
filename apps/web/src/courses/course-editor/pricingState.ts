@@ -209,12 +209,21 @@ export function getCurrencySymbol(currencyCode: string): string {
   }
 }
 
+/** A price field of the form, as `validatePricing` names the one at fault. */
+export type PricingField =
+  | "sellingPrice"
+  | "originalPrice"
+  | "internationalSellingPrice"
+  | "internationalOriginalPrice";
+
 export function validatePricing(pricing: PricingState): {
   isValid: boolean;
   error: string | null;
+  /** The field the error belongs under. */
+  field: PricingField | null;
 } {
   // A linked-only course has no price.
-  if (pricing.linkedOnly) return { isValid: true, error: null };
+  if (pricing.linkedOnly) return { isValid: true, error: null, field: null };
 
   const rawSell = pricing.sellingPrice.replace(/,/g, "").trim();
   const sellNum = parseFloat(rawSell);
@@ -224,6 +233,7 @@ export function validatePricing(pricing: PricingState): {
     return {
       isValid: false,
       error: "Please enter a selling price. Enter 0 to make the course free.",
+      field: "sellingPrice",
     };
   }
 
@@ -234,12 +244,14 @@ export function validatePricing(pricing: PricingState): {
       return {
         isValid: false,
         error: "Original price must be a valid number greater than 0.",
+        field: "originalPrice",
       };
     }
     if (sellNum > origNum) {
       return {
         isValid: false,
         error: "Sale price cannot be greater than original price.",
+        field: "sellingPrice",
       };
     }
   }
@@ -252,6 +264,7 @@ export function validatePricing(pricing: PricingState): {
         isValid: false,
         error:
           "A free course is free everywhere: remove the international price, or give the course a price.",
+        field: "internationalSellingPrice",
       };
     }
     const intlSellCents = dollarsToCents(intlSell);
@@ -260,6 +273,7 @@ export function validatePricing(pricing: PricingState): {
         isValid: false,
         error:
           "Enter the international selling price in dollars, at least 1.00, or leave both international prices empty.",
+        field: "internationalSellingPrice",
       };
     }
     if (intlOrig) {
@@ -269,6 +283,7 @@ export function validatePricing(pricing: PricingState): {
           isValid: false,
           error:
             "International original price must be an amount such as 64.99.",
+          field: "internationalOriginalPrice",
         };
       }
       if (intlSellCents > intlOrigCents) {
@@ -276,12 +291,13 @@ export function validatePricing(pricing: PricingState): {
           isValid: false,
           error:
             "International selling price cannot be greater than its original price.",
+          field: "internationalSellingPrice",
         };
       }
     }
   }
 
-  return { isValid: true, error: null };
+  return { isValid: true, error: null, field: null };
 }
 
 /** The price for buyers outside India the form asks for, or null for none. */
@@ -385,4 +401,18 @@ export function pricingFormFromServer(pricing: {
         : "",
     internationalAuto: pricing.internationalAuto !== false,
   });
+}
+
+/**
+ * What a saved price means for who opens the lessons, for the note on
+ * Access Rules: free (a price of 0), not sold on its own, or neither.
+ */
+export function pricingSaleNote(
+  saved: PricingFormState,
+): "free" | "linked-only" | null {
+  if (saved.linkedOnly) return "linked-only";
+  return saved.sellingPrice.trim() !== "" &&
+    derivePricingType(saved.sellingPrice) === "free"
+    ? "free"
+    : null;
 }

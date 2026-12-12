@@ -15,10 +15,13 @@ export function Switch({
   checked,
   onChange,
   label,
+  className = "",
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
+  /** Added to the switch (a larger touch area, say). */
+  className?: string;
 }) {
   return (
     <button
@@ -31,7 +34,7 @@ export function Switch({
         checked
           ? "bg-(--accent)"
           : "bg-[color-mix(in_srgb,var(--text)_22%,transparent)]"
-      }`}
+      } ${className}`}
     >
       <span
         className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${

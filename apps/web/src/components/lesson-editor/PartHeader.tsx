@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import type { Icon } from "@phosphor-icons/react";
-import { PartTile } from "./PartTile";
+import { IconTile } from "./IconTile";
 import {
   LESSON_EDITOR_HAIRLINE,
   LESSON_EDITOR_ICON_BUTTON,
-  type LessonPartKind,
+  type TileColour,
 } from "./partIdentity";
 
 /** The button in a part header that opens and closes the part's panel. */
@@ -42,40 +42,52 @@ function PanelToggle({
 /**
  * The top of every part: its tile, its name, one line that says what the
  * part is for followed by its facts, then the part's own actions and,
- * last, the button for its panel, all on one line.
+ * last, the button for its panel, all on one line. With
+ * `actionsBelowOnPhone`, a part with actions has them drop under its name
+ * on a phone (under 640 px), so the purpose line keeps its width.
  */
 export function PartHeader({
-  part,
+  tile,
   title,
   purpose,
   facts,
   actions,
   panelToggle,
+  headingLevel = 2,
+  actionsBelowOnPhone = false,
 }: {
-  part: LessonPartKind;
+  /** The part's colour and icon (`partTile(part)` for a lesson part). */
+  tile: { colour: TileColour; icon: Icon };
   title: string;
   /** What the part is for, in one plain line (PART_PURPOSES). */
   purpose: string;
   facts: ReactNode;
   actions?: ReactNode;
   panelToggle?: PanelToggleProps;
+  /** The title's heading level; 2 unless the page has no heading above. */
+  headingLevel?: 1 | 2;
+  /** On a phone, the actions take their own line under the name. */
+  actionsBelowOnPhone?: boolean;
 }) {
+  const Heading = headingLevel === 1 ? "h1" : "h2";
   return (
     <div
-      className={`flex min-h-19 shrink-0 items-center gap-3.5 border-b bg-(--main-surface) px-6 pt-4.5 pb-4 ${LESSON_EDITOR_HAIRLINE}`}
+      className={`flex min-h-19 shrink-0 items-center border-b ${actionsBelowOnPhone ? "flex-wrap gap-x-3.5 gap-y-3" : "gap-3.5"} bg-(--main-surface) px-6 pt-4.5 pb-4 ${LESSON_EDITOR_HAIRLINE}`}
     >
-      <PartTile part={part} size="lg" />
+      <IconTile colour={tile.colour} icon={tile.icon} size="lg" />
       <div className="min-w-0 flex-1">
-        <h2 className="m-0 truncate text-lg leading-tight font-bold tracking-[-0.01em] text-(--text)">
+        <Heading className="m-0 truncate text-lg leading-tight font-bold tracking-[-0.01em] text-(--text)">
           {title}
-        </h2>
+        </Heading>
         <div className="mt-0.75 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] text-(--le-text-4)">
           <span className="text-(--le-text-2)">{purpose}</span>
           {facts}
         </div>
       </div>
       {actions || panelToggle ? (
-        <div className="flex shrink-0 flex-nowrap items-center gap-2">
+        <div
+          className={`flex shrink-0 flex-nowrap items-center gap-2 ${actionsBelowOnPhone && actions ? "max-sm:w-full max-sm:pl-13.5" : ""}`}
+        >
           {actions}
           {panelToggle ? <PanelToggle {...panelToggle} /> : null}
         </div>

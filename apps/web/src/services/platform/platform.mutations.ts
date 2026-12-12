@@ -41,6 +41,7 @@ export function useUpdatePlatformSettings() {
               },
               security: { ...previous.settings.security, ...changes.security },
               invoice: { ...previous.settings.invoice, ...changes.invoice },
+              learning: { ...previous.settings.learning, ...changes.learning },
             },
           },
         );
@@ -55,10 +56,10 @@ export function useUpdatePlatformSettings() {
     onSuccess: (saved, changes) => {
       queryClient.setQueryData(platformKeys.settings(), saved);
       // Visitors are never sent the invoice details; neither is this copy.
-      const { appearance, security } = saved.settings;
+      const { appearance, security, learning } = saved.settings;
       queryClient.setQueryData<PublicPlatformSettingsResponse>(
         platformKeys.publicSettings(),
-        { appearance, security },
+        { appearance, security, learning },
       );
       if (changes.security?.requireVerifiedPhoneForEnrollment !== undefined) {
         void queryClient.invalidateQueries({ queryKey: authKeys.config() });

@@ -13,13 +13,15 @@ import {
 } from "react";
 import { useSearchParams } from "react-router";
 import type { Course, CourseLesson, Permission } from "@veolms/contracts";
-import { walkNoteBlocks } from "@veolms/lesson-notes";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import "../../components/lesson-editor/lesson-editor.css";
 import { InnerListReopenButton } from "../../components/lesson-editor/InnerListItem";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../components/lesson-editor/PartHeader";
-import { PART_PURPOSES } from "../../components/lesson-editor/partIdentity";
+import {
+  PART_PURPOSES,
+  partTile,
+} from "../../components/lesson-editor/partIdentity";
 import { SidePanel } from "../../components/lesson-editor/SidePanel";
 import {
   LESSON_EDIT_STORAGE,
@@ -74,6 +76,7 @@ import {
 } from "./lessonEditParts";
 import { LessonDescriptionPart } from "./parts/LessonDescriptionPart";
 import { LessonQuizPart } from "./parts/LessonQuizPart";
+import { useSavedNoteLinks } from "./useSavedNoteLinks";
 import { LessonResourcesPart } from "./parts/LessonResourcesPart";
 import { useLessonEditFields } from "./useLessonEditFields";
 import { useLessonPartBadges } from "./useLessonPartBadges";
@@ -208,14 +211,16 @@ export function LessonEditWorkspace({
   const notesDraft = useLessonNoteDraft(course.id, lesson.id, {
     enabled: false,
   });
-  const noteCounts = { idea: 0, quiz: 0, lab: 0 };
-  for (const block of notesDraft.data?.doc.blocks ?? []) {
-    if (block.type === "idea") noteCounts.idea += 1;
-  }
-  walkNoteBlocks(notesDraft.data?.doc.blocks ?? [], (block) => {
-    if (block.type === "quiz" || block.type === "lab")
-      noteCounts[block.type] += 1;
-  });
+  // Its quizzes and labs: each once, minus those deleted since, from the
+  // same answer the Quiz part and the rail count with.
+  const noteLinks = useSavedNoteLinks(course.id, lesson.id, false);
+  const noteCounts = {
+    idea: (notesDraft.data?.doc.blocks ?? []).filter(
+      (block) => block.type === "idea",
+    ).length,
+    quiz: noteLinks.liveQuizIds.length,
+    lab: noteLinks.liveAssignmentIds.length,
+  };
 
   // The lesson's labs, from the list the Practice part loads (one request).
   const exercises = useCourseCodingExercises(course.id, {
@@ -435,7 +440,7 @@ export function LessonEditWorkspace({
 
   const headerOf = (part: LessonEditSideListItem, ownActions?: ReactNode) => (
     <PartHeader
-      part={part.id}
+      tile={partTile(part.id)}
       title={part.label}
       purpose={PART_PURPOSES[part.id]}
       facts={

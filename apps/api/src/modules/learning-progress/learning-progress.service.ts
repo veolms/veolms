@@ -26,6 +26,7 @@ import {
   type AccessService,
 } from "../access/index.ts";
 import { config } from "../../config.ts";
+import { systemClock, type Clock } from "../../lib/clock.ts";
 import { AppError } from "../../lib/errors.ts";
 import type { AppServices } from "../../services/index.ts";
 import {
@@ -33,12 +34,20 @@ import {
   type CourseContentKey,
   type CourseService,
 } from "../courses/index.ts";
+import {
+  createPlatformSettingsService,
+  type PlatformSettingsService,
+} from "../platform/index.ts";
 import { createOutboxService } from "../../events/outbox.service.ts";
 import {
   createQuizCompletionService,
   type QuizCompletionService,
 } from "../quizzes/index.ts";
 import * as learningProgressRepository from "./learning-progress.repository.ts";
+import {
+  createLearningStreakService,
+  type LearningStreakService,
+} from "./learning-streak.service.ts";
 
 /**
  * Known legacy-to-canonical aliases where Intl.resolvedOptions().timeZone
@@ -415,12 +424,18 @@ export interface LearningProgressService {
 export function createLearningProgressService({
   database,
   services,
+  clock = systemClock,
+  platformSettings = createPlatformSettingsService({ database, clock }),
+  streakService = createLearningStreakService({ database, clock }),
   accessService = createAccessService(),
   courseService = createCourseService({ database, services }),
   quizCompletionService = createQuizCompletionService({ database }),
 }: {
   database: Kysely<Database>;
   services: AppServices;
+  clock?: Clock;
+  platformSettings?: Pick<PlatformSettingsService, "getStreakThresholdPolicy">;
+  streakService?: Pick<LearningStreakService, "rebuild" | "getSnapshot">;
   accessService?: AccessService;
   courseService?: Pick<
     CourseService,
@@ -676,7 +691,7 @@ export function createLearningProgressService({
       );
     }
 
-    const now = new Date();
+    const now = clock.now();
     const playedOrder = new Map(
       [...positionByLessonId.keys()].map((lessonId, index) => [
         lessonId,
@@ -742,6 +757,9 @@ export function createLearningProgressService({
     // intact history/streak.
     await seedTimeZoneFromDevice(user.id, input.timeZone);
 
+    // The threshold in force today, read from the cached platform settings.
+    const thresholdPolicy = await platformSettings.getStreakThresholdPolicy();
+
     // One statement: progress, the day's activity, and — when this batch
     // takes the day across the learner's goal — the goal-completed event.
     // A heartbeat, so it does not wait for the replica (`withLocalCommit`):
@@ -754,14 +772,26 @@ export function createLearningProgressService({
         DEFAULT_DAILY_GOAL_MINUTES,
         rowsToUpsert,
         watchedSeconds,
+        thresholdPolicy,
+        now,
       ),
     );
 
     if (accrual) {
+      // A day that has just qualified changes the streak; more time on a
+      // day that already qualified changes nothing. Rebuilding is idempotent.
+      if (!accrual.previous_qualified && accrual.qualified) {
+        try {
+          await streakService.rebuild(user.id);
+        } catch {
+          // A heartbeat must not fail on the read model; a later read
+          // rebuilds it from the ledger.
+        }
+      }
       // A failed notification must never fail the heartbeat. A milestone
       // missed here is picked up on the learner's next learning day.
       try {
-        await publishStreakMilestone(user.id, accrual);
+        await publishStreakMilestone(user.id, accrual, now);
       } catch {
         // See above.
       }
@@ -888,26 +918,17 @@ export function createLearningProgressService({
   async function publishStreakMilestone(
     userId: string,
     accrual: learningProgressRepository.DailyActivityAccrual,
+    now: Date,
   ) {
-    const wasQualified =
-      accrual.previous_seconds >= 60 || accrual.previous_completions >= 1;
-    const isQualified = accrual.seconds >= 60 || accrual.completions >= 1;
-    if (wasQualified || !isQualified) return;
+    if (accrual.previous_qualified || !accrual.qualified) return;
 
-    const settings = await learningProgressRepository.findUserLearningSettings(
-      database,
-      userId,
-    );
-    const aggregates =
-      await learningProgressRepository.getLearningSummaryAggregates(database, {
-        userId,
-        timeZone: settings?.time_zone ?? "UTC",
-        floorDate: settings?.accrual_floor_date,
-      });
-    const streak = aggregates.currentStreakDays;
+    const streak = await streakService.getSnapshot(userId, {
+      localToday: accrual.activity_date,
+    });
     const milestone = LEARNING_STREAK_MILESTONES.find(
       (days) =>
-        streak >= days && streak <= days + STREAK_MILESTONE_CATCH_UP_DAYS,
+        streak.currentStreakDays >= days &&
+        streak.currentStreakDays <= days + STREAK_MILESTONE_CATCH_UP_DAYS,
     );
     if (milestone === undefined) return;
 
@@ -916,7 +937,7 @@ export function createLearningProgressService({
         type: "learning.streak_milestone",
         version: 1,
         dedupeKey: `learning.streak_milestone:${userId}:${milestone}`,
-        occurredAt: new Date(),
+        occurredAt: now,
         payload: { recipientUserId: userId, streakDays: milestone },
       });
     });
@@ -1043,16 +1064,21 @@ export function createLearningProgressService({
         reminder_time: input.reminderTime,
         time_zone: timeZone,
       },
+      clock.now(),
     );
     usersWithSettings.add(user.id);
-    // Today is judged against the goal as it now stands; the days before
-    // keep the goal they were learned under.
-    await learningProgressRepository.stampTodayGoal(database, {
-      userId: user.id,
-      goalMinutes: row.daily_goal_minutes ?? DEFAULT_DAILY_GOAL_MINUTES,
-      timeZone: row.time_zone,
-      floorDate: row.accrual_floor_date,
-    });
+    // A goal change before the day's first activity applies to the day; a
+    // day that already has a row keeps the goal it began with.
+    await learningProgressRepository.stampTodayGoal(
+      database,
+      {
+        userId: user.id,
+        goalMinutes: row.daily_goal_minutes ?? DEFAULT_DAILY_GOAL_MINUTES,
+        timeZone: row.time_zone,
+        floorDate: row.accrual_floor_date,
+      },
+      clock.now(),
+    );
     return presentGoalSettings(row);
   }
 
@@ -1063,23 +1089,35 @@ export function createLearningProgressService({
       database,
       user.id,
     );
-    const aggregates =
-      await learningProgressRepository.getLearningSummaryAggregates(database, {
-        userId: user.id,
-        timeZone: settings?.time_zone ?? "UTC",
-        floorDate: settings?.accrual_floor_date,
-      });
 
     // Every learner has a goal: their own, or the default until they
     // choose one.
     const chosenGoalMinutes = settings?.daily_goal_minutes ?? null;
     const dailyGoalMinutes = chosenGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES;
     const goalSeconds = dailyGoalMinutes * 60;
+    const thresholdPolicy = await platformSettings.getStreakThresholdPolicy();
+    const now = clock.now();
+    const aggregates =
+      await learningProgressRepository.getLearningSummaryAggregates(database, {
+        userId: user.id,
+        timeZone: settings?.time_zone ?? "UTC",
+        floorDate: settings?.accrual_floor_date,
+        goalMinutesFallback: dailyGoalMinutes,
+        thresholdPolicy,
+        now,
+      });
+    const streak = await streakService.getSnapshot(user.id, {
+      localToday: aggregates.today || undefined,
+    });
+    const todayGoalMinutes = aggregates.todayGoalMinutes ?? dailyGoalMinutes;
+    // The day keeps the goal it began with, so today's share and what is
+    // left are measured against that, not a goal changed since.
+    const todayGoalSeconds = todayGoalMinutes * 60;
     const todayPct =
-      goalSeconds > 0
+      todayGoalSeconds > 0
         ? Math.min(
             100,
-            Math.floor((aggregates.todaySeconds / goalSeconds) * 100),
+            Math.floor((aggregates.todaySeconds / todayGoalSeconds) * 100),
           )
         : 0;
 
@@ -1089,13 +1127,24 @@ export function createLearningProgressService({
       todaySeconds: aggregates.todaySeconds,
       todayCompletions: aggregates.todayCompletions,
       todayPct,
-      remainingSeconds: Math.max(0, goalSeconds - aggregates.todaySeconds),
+      remainingSeconds: Math.max(0, todayGoalSeconds - aggregates.todaySeconds),
       goalCompletedToday:
-        goalSeconds > 0 && aggregates.todaySeconds >= goalSeconds,
+        todayGoalSeconds > 0 && aggregates.todaySeconds >= todayGoalSeconds,
       weekSeconds: aggregates.weekSeconds,
       weekTargetSeconds: goalSeconds * 7,
-      currentStreakDays: aggregates.currentStreakDays,
-      bestStreakDays: aggregates.bestStreakDays,
+      currentStreakDays: streak.currentStreakDays,
+      bestStreakDays: streak.bestStreakDays,
+      currentStreakStartDate: streak.currentStreakStartDate,
+      bestStreakStartDate: streak.bestStreakStartDate,
+      bestStreakEndDate: streak.bestStreakEndDate,
+      lastQualifiedDate: streak.lastQualifiedDate,
+      lastActivityDate: aggregates.lastActivityDate,
+      totalSeconds: aggregates.totalSeconds,
+      totalQualifiedDays: streak.totalQualifiedDays,
+      todayGoalMinutes,
+      todayRequiredSeconds: aggregates.todayRequiredSeconds,
+      todayQualified: aggregates.todayQualified,
+      streakThresholdPercent: aggregates.todayThresholdPercent,
     };
   }
 

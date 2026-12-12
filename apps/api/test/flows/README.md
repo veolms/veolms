@@ -53,7 +53,11 @@ app does; nothing is mocked inside the API.
 | `54-lesson-edit-page.flow.test.ts`                  | Edit lesson page: a save from an older copy refused, a media attach or reorder not; note-only labs out of learners' lists and counts, still solved, never required, not note-only again once submitted; the quiz list marks "In a note" only from a live lesson's published note |
 | `56-ta-accounts.flow.test.ts`                       | TA accounts: no email, codes only in the learner's read-only notices chat, locked profile, published courses but no drafts, no admin pages, answers discussions, activity, suspend, relink, remove                                                                               |
 | `57-meetings.flow.test.ts`                          | Meetings: staff start one in a step, invitees are in, invite-only vs link for everyone, people search, kept out of public lists, own admin tab, calendar consent, call size (25 default, max 300), calendar invite / email / in-app choice                                       |
+| `58-learning-streak.flow.test.ts`                   | A learning day counts at the admin's share of the day's goal; yesterday's run shows until a missed day; a mid-day goal change keeps the day's goal; legacy days keep the old rule                                                                                                |
+| `59-learning-streak-threshold.flow.test.ts`         | An admin's threshold change applies from the learner's next local day, never to a day in progress; 1-100, staff only                                                                                                                                                             |
+| `60-public-learning-graph.flow.test.ts`             | A member's public showcase: a year of days and the all-time streaks for anyone, before and after community sharing; an unknown name is not found                                                                                                                                 |
 | `61-discussions-oldest-sort.flow.test.ts`           | Staff Discussions "Oldest" sort on Comments, Q&A and Notes: oldest first, cursor paging, mismatched cursor refused, default still newest                                                                                                                                         |
+| `62-seed-fresh-database.flow.test.ts`               | The local demo seed takes a freshly migrated database (only the rows migrations make) for a fresh one; it refuses one with real users or another academy, and runs again on its own                                                                                              |
 | `63-discussions-numbered-pages.flow.test.ts`        | Discussions numbered pages: `page` sends the total and no cursor, pages hold every post once in order, past-the-end page, search count, cursor paging unchanged, Bookmarks oldest first                                                                                          |
 | `64-discussions-several-courses.flow.test.ts`       | Discussions course filter with several courses: only their discussions and their count, the filter still lists every course, one id same as `courseId`, unknown or bad ids refused                                                                                               |
 | `65-discussions-qna-team-answered.flow.test.ts`     | Discussions Q&A filter: Answered = a team member replied (or solved), Unanswered = the rest, including questions only learners replied to; together every question                                                                                                               |
@@ -96,6 +100,13 @@ Only what lies outside the API:
   signs upload links as usual; `flow.storage.upload(uploadUrl)` stands for
   the browser sending the file, and the API's check that the file arrived
   answers from it.
+- **The learning clock**: the API reads the current instant through a clock
+  (`setup/test-clock.ts`). A file that moves learning days creates its own
+  with `createTestClock(...)`, passes it to `startFlowApp({ clock })`, and
+  moves it with `clock.set(localInstant("2026-12-13"))` to stand on another
+  learning day. That touches neither the machine's clock, the database's
+  `now()`, nor `Date` anywhere else. Other files get the system clock. Sign-in
+  codes, sessions and rate limits keep the real time they run in.
 
 The same setup (this folder's `setup/`) also runs the API for the browser
 tests in `apps/web/tests/journeys/`, on a database of their own

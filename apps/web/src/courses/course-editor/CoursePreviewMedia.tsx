@@ -1,33 +1,25 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import type { DragEvent, LazyExoticComponent } from "react";
+import type { LazyExoticComponent } from "react";
 import type { VideoSource } from "@veolms/video-player";
 import { FileVideoPlayer } from "../../components/video";
-import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
-import { ImageIcon } from "@phosphor-icons/react/Image";
+import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "../../components/ui/dropdown-menu";
 import type { LessonVideoUploadHandle } from "../lesson-video-upload/LessonVideoUpload";
+import {
+  PictureRow,
+  PictureRowButton,
+  PictureRowMenu,
+} from "../course-edit/basics/PictureRow";
+import type { DelayedRemoval } from "../course-edit/useDelayedRemoval";
 
-export interface CoursePreviewMediaProps {
+export interface CourseTrailerRowProps {
   courseId: string | null;
   /** Locked while the course is not saved yet, or basics are saving. */
   disabled: boolean;
+  /** The thumbnail, as the trailer's poster. */
   thumbnail: string | null;
-  isThumbnailBusy: boolean;
-  thumbnailUploadError: string | null;
-  triggerThumbnailUpload: () => void;
-  /** Uploads and saves an image as the thumbnail (a dropped file). */
-  uploadThumbnailFile: (file: File) => Promise<void>;
   trailerMediaId: string | null | undefined;
   LessonVideoUpload: LazyExoticComponent<
     typeof import("../lesson-video-upload/LessonVideoUpload").LessonVideoUpload
@@ -35,37 +27,34 @@ export interface CoursePreviewMediaProps {
   handleTrailerMediaAttached: (mediaAssetId: string) => Promise<boolean>;
   onTrailerProcessed: () => void;
   handleRemoveTrailer: () => Promise<void>;
+  /** Removes the trailer behind the Undo message (useDelayedRemoval). */
+  removeLater: DelayedRemoval["remove"];
 }
 
-/** The dark glass the buttons over the picture wear, in either theme. */
-const overlayButtonClasses =
-  "absolute top-2 z-20 inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-none bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
-
 /**
- * The course preview's picture, where the thumbnail and the trailer are both
- * set. The thumbnail is the picture; with a trailer it carries a play button
- * that plays the trailer in its place. The ⋯ menu in its corner replaces the
- * thumbnail (which is required, so it is never removed) and adds, replaces
- * or removes the trailer. An image dropped on it becomes the thumbnail, a
- * video the trailer.
+ * The trailer's row of "Pictures and trailer": "Add trailer" or "Replace"
+ * opens the video uploader in its own pop-up (with its percent and cancel),
+ * the ⋮ menu removes the trailer, and "Play trailer" plays it under the
+ * row. A video dropped on the row is uploaded as the trailer.
  */
-export function CoursePreviewMedia({
+export function CourseTrailerRow({
   courseId,
   disabled,
   thumbnail,
-  isThumbnailBusy,
-  thumbnailUploadError,
-  triggerThumbnailUpload,
-  uploadThumbnailFile,
   trailerMediaId,
   LessonVideoUpload,
   handleTrailerMediaAttached,
   onTrailerProcessed,
   handleRemoveTrailer,
-}: CoursePreviewMediaProps) {
+  removeLater,
+}: CourseTrailerRowProps) {
   const [playing, setPlaying] = useState(false);
   const [removingTrailer, setRemovingTrailer] = useState(false);
-  const [dragging, setDragging] = useState(false);
+  // While its removal waits behind the Undo message the trailer is hidden.
+  const [removalWaiting, setRemovalWaiting] = useState(false);
+  // The row and its main button, for focus after a removal and after Undo.
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const mainButtonRef = useRef<HTMLButtonElement | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
   const trailerUploadRef = useRef<LessonVideoUploadHandle | null>(null);
   // A trailer picked in this session plays from the file at once, before
@@ -90,6 +79,7 @@ export function CoursePreviewMedia({
     previewFileRef.current = file;
     if (file) {
       keepLocalTrailerRef.current = false;
+      setRemovalWaiting(false);
       setPlaying(false);
       setLocalTrailerUrl(URL.createObjectURL(file));
     } else if (!keepLocalTrailerRef.current) {
@@ -103,207 +93,153 @@ export function CoursePreviewMedia({
     return attached;
   };
 
-  const hasTrailer = Boolean(trailerMediaId || localTrailerUrl);
-  const thumbnailLocked = disabled || isThumbnailBusy;
-  const trailerLocked = disabled || !courseId || removingTrailer;
-  const canUploadThumbnail = !thumbnail && !thumbnailLocked;
+  const localTrailerUrlRef = useRef(localTrailerUrl);
+  localTrailerUrlRef.current = localTrailerUrl;
 
-  const removeTrailer = async () => {
+  const hasTrailer =
+    Boolean(trailerMediaId || localTrailerUrl) && !removalWaiting;
+  const trailerLocked = disabled || !courseId || removingTrailer;
+
+  // The trailer goes from the row at once; the removal is sent when its
+  // Undo message ends (useDelayedRemoval).
+  const removeTrailer = () => {
     setPlaying(false);
-    setRemovingTrailer(true);
-    try {
-      await handleRemoveTrailer();
-      keepLocalTrailerRef.current = false;
-      setLocalTrailerUrl(null);
-    } finally {
-      setRemovingTrailer(false);
-    }
+    setDropError(null);
+    setRemovalWaiting(true);
+    // The ⋮ menu goes with the trailer: focus goes to "Add trailer".
+    requestAnimationFrame(() => mainButtonRef.current?.focus());
+    const removedLocalUrl = localTrailerUrl;
+    removeLater({
+      key: "trailer",
+      label: "Trailer",
+      send: async () => {
+        setRemovingTrailer(true);
+        try {
+          await handleRemoveTrailer();
+          // A trailer picked since then keeps playing from its file.
+          if (localTrailerUrlRef.current === removedLocalUrl) {
+            keepLocalTrailerRef.current = false;
+            setLocalTrailerUrl(null);
+          }
+        } catch (caught: unknown) {
+          setDropError(
+            caught instanceof Error
+              ? caught.message
+              : "The trailer could not be removed. Please try again.",
+          );
+          throw caught;
+        } finally {
+          setRemovalWaiting(false);
+          setRemovingTrailer(false);
+        }
+      },
+      restore: () => setRemovalWaiting(false),
+      focusAfterUndo: () =>
+        rowRef.current
+          ?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')
+          ?.focus(),
+    });
   };
 
-  const acceptsDrop = (event: DragEvent) =>
-    !disabled && event.dataTransfer.types.includes("Files");
-
-  const dropFile = (event: DragEvent<HTMLDivElement>) => {
-    if (!acceptsDrop(event)) return;
-    event.preventDefault();
-    setDragging(false);
-    const file = event.dataTransfer.files[0];
-    if (!file) return;
-    const type = file.type.toLowerCase();
-    if (type.startsWith("image/")) {
-      if (thumbnailLocked) return;
-      setDropError(null);
-      void uploadThumbnailFile(file);
-    } else if (type.startsWith("video/")) {
-      if (trailerLocked) return;
-      setDropError(null);
-      trailerUploadRef.current?.open(file);
-    } else {
-      setDropError(
-        "Drop an image for the thumbnail or a video for the trailer.",
-      );
+  const dropFile = (file: File) => {
+    if (trailerLocked) return;
+    if (!file.type.toLowerCase().startsWith("video/")) {
+      setDropError("Drop a video for the trailer.");
+      return;
     }
+    setDropError(null);
+    trailerUploadRef.current?.open(file);
   };
 
   return (
-    <div>
-      <div
-        className={`relative aspect-video overflow-hidden rounded-[10px] border border-dashed bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] transition-[border-color,background-color] duration-180 ease-out ${
-          dragging
-            ? "border-(--accent) bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))]"
-            : "border-[color-mix(in_srgb,var(--text)_14%,transparent)]"
-        } ${
-          canUploadThumbnail
-            ? "cursor-pointer hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))]"
-            : ""
-        }`}
-        onClick={canUploadThumbnail ? triggerThumbnailUpload : undefined}
-        title={canUploadThumbnail ? "Click to upload thumbnail" : undefined}
-        role={canUploadThumbnail ? "button" : undefined}
-        tabIndex={canUploadThumbnail ? 0 : undefined}
-        onKeyDown={
-          canUploadThumbnail
-            ? (event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  triggerThumbnailUpload();
-                }
-              }
-            : undefined
-        }
-        onDragEnter={(event) => {
-          if (!acceptsDrop(event)) return;
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(event) => {
-          if (!acceptsDrop(event)) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-        }}
-        onDragLeave={(event) => {
-          if (
-            event.currentTarget.contains(event.relatedTarget as Node | null)
-          ) {
-            return;
+    <>
+      <div ref={rowRef} className="contents">
+        <PictureRow
+          name="Trailer"
+          detail={
+            hasTrailer
+              ? "Learners can play it before they join."
+              : "Drop a short video here, or choose a file. Learners can play it before they join."
           }
-          setDragging(false);
-        }}
-        onDrop={dropFile}
-      >
-        {playing && hasTrailer ? (
-          <>
-            <TrailerVideo
-              courseId={courseId}
-              localUrl={localTrailerUrl}
-              poster={thumbnail}
-            />
-            <button
-              type="button"
-              className={`${overlayButtonClasses} left-2`}
-              onClick={() => setPlaying(false)}
-              aria-label="Close trailer"
-              title="Close trailer"
-            >
-              <X size={15} weight="bold" />
-            </button>
-          </>
-        ) : (
-          <>
-            {thumbnail ? (
-              <img
-                src={thumbnail}
-                alt="Course Thumbnail"
-                className="block h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-[0.8rem] text-(--muted)">
-                <div className="flex items-center justify-center opacity-60">
-                  <ImageIcon size={32} weight="light" />
-                </div>
-                <span className="opacity-70">
-                  Click or drop an image for the thumbnail
-                </span>
-                <span className="mt-0.5 inline-block rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-2 py-0.5 text-[0.72rem] font-semibold text-(--accent)">
-                  Required · 1280x720 (16:9)
-                </span>
+          preview={
+            hasTrailer ? (
+              <div className="relative h-full w-full">
+                {thumbnail ? (
+                  <img
+                    src={thumbnail}
+                    alt=""
+                    className="block h-full w-full object-cover"
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  className="absolute inset-0 m-auto inline-flex size-10 cursor-pointer items-center justify-center rounded-full border-none bg-(--button-primary) text-(--on-button-primary) transition-colors duration-150 hover:bg-(--button-primary-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) motion-reduce:transition-none"
+                  onClick={() => setPlaying(true)}
+                  aria-label="Play trailer"
+                  title="Play trailer"
+                >
+                  <Play size={18} weight="fill" aria-hidden="true" />
+                </button>
               </div>
-            )}
-            {hasTrailer ? (
-              <button
-                type="button"
-                className="absolute top-1/2 left-1/2 z-10 inline-flex size-14 -translate-1/2 cursor-pointer items-center justify-center rounded-full border-none bg-black/45 text-white shadow-[0_8px_30px_rgb(0_0_0/0.3)] backdrop-blur-md transition-colors duration-150 hover:bg-black/65"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setPlaying(true);
-                }}
-                aria-label="Play trailer"
-                title="Play trailer"
-              >
-                <Play size={22} weight="fill" />
-              </button>
-            ) : null}
-          </>
-        )}
-
-        {dragging ? (
-          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/55 px-4 text-center text-[0.82rem] font-semibold text-white">
-            Drop an image for the thumbnail, or a video for the trailer
-          </div>
-        ) : null}
-
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            className={`${overlayButtonClasses} right-2`}
-            aria-label="Thumbnail and trailer"
-            title="Thumbnail and trailer"
-            disabled={disabled}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <DotsThreeVertical size={18} weight="bold" aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            aria-label="Thumbnail and trailer"
-            className="w-max min-w-0"
-          >
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                disabled={thumbnailLocked}
-                onClick={triggerThumbnailUpload}
-              >
-                <ImageIcon size={16} aria-hidden="true" />
-                {thumbnail ? "Change thumbnail" : "Upload thumbnail"}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={trailerLocked}
+            ) : null
+          }
+          empty={VideoCamera}
+          error={dropError}
+          onChooseAnother={() => {
+            setDropError(null);
+            trailerUploadRef.current?.open();
+          }}
+          disabled={trailerLocked}
+          onDropFile={dropFile}
+          dropLabel="Drop a video for the trailer"
+          actions={
+            <>
+              <PictureRowButton
+                label={hasTrailer ? "Replace" : "Add trailer"}
+                buttonRef={mainButtonRef}
                 onClick={() => trailerUploadRef.current?.open()}
-              >
-                <VideoCamera size={16} aria-hidden="true" />
-                {trailerMediaId ? "Change trailer" : "Add trailer"}
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            {trailerMediaId ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuItem
-                    disabled={trailerLocked}
-                    onClick={() => {
-                      void removeTrailer();
-                    }}
-                  >
-                    <Trash size={16} aria-hidden="true" />
-                    Remove trailer
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+                disabled={trailerLocked}
+              />
+              {trailerMediaId && hasTrailer ? (
+                <PictureRowMenu
+                  name="Trailer"
+                  disabled={trailerLocked}
+                  items={[
+                    {
+                      label: "Remove trailer",
+                      icon: Trash,
+                      onSelect: removeTrailer,
+                    },
+                  ]}
+                />
+              ) : null}
+            </>
+          }
+          below={
+            playing && hasTrailer ? (
+              <div className="relative mt-3 aspect-video overflow-hidden rounded-lg bg-black">
+                <TrailerVideo
+                  courseId={courseId}
+                  localUrl={localTrailerUrl}
+                  poster={thumbnail}
+                />
+                <button
+                  type="button"
+                  className="absolute top-2 left-2 z-20 inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-none bg-(--surface-strong) text-(--text) transition-colors duration-150 hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:size-11"
+                  onClick={() => setPlaying(false)}
+                  aria-label="Close trailer"
+                  title="Close trailer"
+                >
+                  <X size={15} weight="bold" aria-hidden="true" />
+                </button>
+              </div>
+            ) : null
+          }
+        />
       </div>
 
       {/* The trailer's uploader works in its own pop-up, opened from the
-          menu or by a dropped video; it has no button of its own here. */}
+          row or by a dropped video; it has no button of its own here. */}
       <Suspense fallback={null}>
         <LessonVideoUpload
           ref={trailerUploadRef}
@@ -317,13 +253,7 @@ export function CoursePreviewMedia({
           onProcessingComplete={onTrailerProcessed}
         />
       </Suspense>
-
-      {thumbnailUploadError || dropError ? (
-        <p className="m-0 mt-2 text-[0.75rem] text-red-400" role="alert">
-          {thumbnailUploadError ?? dropError}
-        </p>
-      ) : null}
-    </div>
+    </>
   );
 }
 

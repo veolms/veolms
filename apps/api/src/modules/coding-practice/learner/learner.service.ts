@@ -17,6 +17,7 @@ import { withLocalCommit, type DatabaseExecutor } from "@veolms/database";
 import { AppError } from "../../../lib/errors.ts";
 import { isOpenFreeCourse, scopeOpensSection } from "../../access/index.ts";
 import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
+import type { StreakThresholdPolicy } from "../../platform/index.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
   presentState,
@@ -617,7 +618,9 @@ export function createLearnerService(options: CodingServiceOptions) {
     const files = assertLearnerFiles(content, payload.files);
     const now = new Date();
     // A draft lost in a failover only costs the last edits, which the
-    // device still holds: it need not wait for the standby.
+    // device still holds: it need not wait for the standby. The threshold is
+    // read before the transaction opens so it holds no second connection.
+    const thresholdPolicy = await activityCredit.loadThresholdPolicy();
     await withLocalCommit(database, async (trx) => {
       await repo.upsertDraft(trx, {
         userId: actor.id,
@@ -631,6 +634,7 @@ export function createLearnerService(options: CodingServiceOptions) {
         activeSeconds: payload.activeSeconds ?? 0,
         completions: 0,
         now,
+        thresholdPolicy,
       });
     });
     return { savedAt: now.toISOString() };
@@ -649,6 +653,7 @@ export function createLearnerService(options: CodingServiceOptions) {
       activeSeconds: number;
       completions: number;
       now: Date;
+      thresholdPolicy: StreakThresholdPolicy;
     },
   ) {
     const seconds =
@@ -668,6 +673,7 @@ export function createLearnerService(options: CodingServiceOptions) {
         courseId,
         seconds,
         completions: input.completions,
+        thresholdPolicy: input.thresholdPolicy,
       });
   }
 
@@ -737,6 +743,9 @@ export function createLearnerService(options: CodingServiceOptions) {
 
     const submissionId = crypto.randomUUID();
     const now = new Date();
+    // Read before the transaction opens, so it never needs a second
+    // connection while it holds one.
+    const thresholdPolicy = await activityCredit.loadThresholdPolicy();
     const work = async (trx: DatabaseExecutor) => {
       const previous = await repo.findLearnerState(trx, actor.id, assignmentId);
       await repo.insertSubmission(trx, {
@@ -769,6 +778,7 @@ export function createLearnerService(options: CodingServiceOptions) {
         activeSeconds: payload.activeSeconds ?? 0,
         completions: firstPass ? 1 : 0,
         now,
+        thresholdPolicy,
       });
       if (payload.activeSeconds)
         state =

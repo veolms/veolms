@@ -24,6 +24,7 @@ export interface LearnerCalendar {
 export async function findLearnerCalendar(
   database: DatabaseExecutor,
   userId: string,
+  now: Date,
 ): Promise<LearnerCalendar> {
   const result = await sql<{
     today: string;
@@ -33,7 +34,7 @@ export async function findLearnerCalendar(
     select
       to_char(
         greatest(
-          (now() at time zone s.time_zone)::date,
+          (${now}::timestamptz at time zone s.time_zone)::date,
           coalesce(s.accrual_floor_date, '-infinity'::date)
         ),
         'YYYY-MM-DD'
@@ -52,7 +53,10 @@ export async function findLearnerCalendar(
     };
   }
   const utc = await sql<{ today: string }>`
-    select to_char((now() at time zone 'UTC')::date, 'YYYY-MM-DD') as today
+    select to_char(
+      (${now}::timestamptz at time zone 'UTC')::date,
+      'YYYY-MM-DD'
+    ) as today
   `.execute(database);
   return { today: utc.rows[0]!.today, dailyGoalMinutes: null, shared: false };
 }
@@ -60,19 +64,49 @@ export async function findLearnerCalendar(
 /** The days in a range that have something recorded, oldest first. */
 export async function listDailyActivity(
   database: DatabaseExecutor,
-  input: { userId: string; from: string; to: string },
+  input: {
+    userId: string;
+    from: string;
+    to: string;
+    /** The learner's goal now: the fallback for a day without a snapshot. */
+    defaultGoalMinutes: number;
+  },
 ) {
   const result = await sql<{
     activity_date: string;
     seconds: number;
     completions: number;
     goal_minutes: number | null;
+    qualified: boolean;
+    required_seconds: number | null;
+    threshold_percent: number | null;
+    qualified_at: string | null;
+    qualification_rule: string;
   }>`
     select
       to_char(activity_date, 'YYYY-MM-DD') as activity_date,
       seconds,
       completions,
-      goal_minutes
+      goal_minutes,
+      case
+        when qualification_rule = 'legacy_v1'
+          then (seconds >= 60 or completions >= 1)
+        else qualified
+      end as qualified,
+      case
+        when qualification_rule = 'legacy_v1' then null
+        else ceil(
+          coalesce(goal_minutes, ${input.defaultGoalMinutes}::int)
+          * 60 * coalesce(streak_threshold_percent, 100) / 100.0
+        )::int
+      end as required_seconds,
+      case
+        when qualification_rule = 'legacy_v1' then null
+        else streak_threshold_percent
+      end as threshold_percent,
+      to_char(qualified_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+        as qualified_at,
+      qualification_rule
     from learning_daily_activity
     where user_id = ${input.userId}::uuid
       and activity_date >= ${input.from}::date
@@ -137,12 +171,12 @@ export async function setProgressShared(
 }
 
 /**
- * The members who share their progress, each with their last seven days
- * (in their own calendar), the one who learned most first.
+ * The members who share their progress, each with their current week so far
+ * (Monday to Sunday, in their own calendar), the one who learned most first.
  */
 export async function listSharingLearners(
   database: DatabaseExecutor,
-  input: { defaultGoalMinutes: number; limit: number },
+  input: { defaultGoalMinutes: number; limit: number; now: Date },
 ) {
   const result = await sql<{
     user_id: string;
@@ -166,13 +200,19 @@ export async function listSharingLearners(
     from user_learning_settings s
     cross join lateral (
       select greatest(
-        (now() at time zone s.time_zone)::date,
+        (${input.now}::timestamptz at time zone s.time_zone)::date,
         coalesce(s.accrual_floor_date, '-infinity'::date)
       ) as today
     ) day
+    cross join lateral (
+      -- Monday of the learner's current week, so the list reads the same
+      -- week the Progress page draws.
+      select day.today - (extract(isodow from day.today)::int - 1)
+        as week_start
+    ) week
     left join learning_daily_activity a
       on a.user_id = s.user_id
-      and a.activity_date >= day.today - 6
+      and a.activity_date >= week.week_start
       and a.activity_date <= day.today
     where s.progress_shared
     group by s.user_id, s.daily_goal_minutes

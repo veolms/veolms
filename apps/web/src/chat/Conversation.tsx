@@ -158,7 +158,18 @@ export function Conversation({
   const assistant = useAssistantInfo(room.kind === "direct");
   const isAssistantRoom =
     Boolean(assistant.data?.roomId) && assistant.data?.roomId === room.id;
-  const assistantCards = useAssistantCards(isAssistantRoom ? room.id : null);
+  // Cards for every reply loaded, back to the oldest message here.
+  const oldestLoadedSeq = useMemo(() => {
+    let oldest: number | undefined;
+    for (const message of thread.data?.messages ?? []) {
+      if (oldest === undefined || message.seq < oldest) oldest = message.seq;
+    }
+    return oldest;
+  }, [thread.data]);
+  const assistantCards = useAssistantCards(
+    isAssistantRoom ? room.id : null,
+    oldestLoadedSeq,
+  );
   // A new message from the assistant may be a new reply: load the cards
   // again. Changes to a reply arrive live (assistant.card), not this way.
   const assistantUserId = assistant.data?.assistant?.userId ?? null;

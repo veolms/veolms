@@ -1,19 +1,43 @@
-import type { ReactNode } from "react";
-import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
-import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
+import { useId, type ReactNode } from "react";
+import type { Icon } from "@phosphor-icons/react";
+import { ChatCenteredDotsIcon as ChatCenteredDots } from "@phosphor-icons/react/ChatCenteredDots";
+import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
+import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
 import { QuestionIcon as Question } from "@phosphor-icons/react/Question";
-import { ThemedSelect } from "../../ThemedSelect";
+import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
+import { DescribedSelect } from "../../components/lesson-editor/DescribedSelect";
+import { IconTile } from "../../components/lesson-editor/IconTile";
+import { Notice } from "../../components/lesson-editor/Notice";
+import {
+  LESSON_EDITOR_HAIRLINE,
+  type TileColour,
+} from "../../components/lesson-editor/partIdentity";
 import { SettingsToggle } from "../../settings/SettingsControls";
 import {
+  CourseEditSection,
+  SWITCH_PHONE_TOUCH,
+} from "../course-edit/CourseEditSection";
+import {
+  accessEndDate,
+  DURATION_UNIT_OPTIONS,
+  dayCount,
+  fixedAccessDays,
+  formatLongDate,
+} from "../course-edit/accessLength";
+import {
   type AccessRulesControlKey,
-  AccessRulesControlStatusIndicator,
+  FieldSaveFailedMark,
 } from "./statusIndicators";
 import type {
-  AccessType,
   AccessDurationMode,
   DurationUnit,
   AccessRulesFormState,
 } from "./accessRulesState";
+
+/** What the course's price means for who opens its lessons. */
+export type CourseSaleNote = "free" | "linked-only" | null;
 
 export interface AccessRulesStepPanelProps {
   getAccessControlDisplayStatus: (
@@ -22,7 +46,8 @@ export interface AccessRulesStepPanelProps {
   isAccessRulesSaving: boolean;
   savingAccessControls: Set<string>;
   accessRules: AccessRulesFormState;
-  handleAccessTypeChange: (type: AccessType) => Promise<void>;
+  /** A blue note under "Everyone" when the course is free or linked-only. */
+  saleNote: CourseSaleNote;
   handleDurationModeChange: (mode: AccessDurationMode) => Promise<void>;
   handleFixedDurationValueChange: (val: number) => void;
   flushFixedDurationPersistence: () => Promise<void>;
@@ -32,14 +57,32 @@ export interface AccessRulesStepPanelProps {
   handleToggleNotes: () => Promise<void>;
   /** Sections plugins added to this step (PluginCourseEditorSections). */
   children?: ReactNode;
+  /** An access-length change waiting for "Save access" (published course). */
+  stagedBar?: ReactNode;
 }
 
+const SALE_NOTES = {
+  free: {
+    title: "This course is free",
+    body: "Every signed-in learner can open every lesson. Set a price in Pricing to change that.",
+  },
+  "linked-only": {
+    title: "This course is not for sale on its own",
+    body: "Learners get it only through a course that links it. That is set in Pricing.",
+  },
+} as const;
+
+/**
+ * The Access Rules part (spec §9): who can open the course (a fact),
+ * how long access lasts, and what learners can do inside a lesson. Plugin
+ * sections follow, bare, as they bring their own cards.
+ */
 export function AccessRulesStepPanel({
   getAccessControlDisplayStatus,
   isAccessRulesSaving,
   savingAccessControls,
   accessRules,
-  handleAccessTypeChange,
+  saleNote,
   handleDurationModeChange,
   handleFixedDurationValueChange,
   flushFixedDurationPersistence,
@@ -48,364 +91,326 @@ export function AccessRulesStepPanel({
   handleToggleComments,
   handleToggleNotes,
   children,
+  stagedBar,
 }: AccessRulesStepPanelProps) {
-  // prettier-ignore
+  const lengthBusy =
+    isAccessRulesSaving || savingAccessControls.has("durationMode");
+  const note = saleNote ? SALE_NOTES[saleNote] : null;
   return (
-    <div className="flex w-full flex-col gap-5">
-      {/* Top Grid: 1. Who can access & 2. Access duration */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 max-[768px]:gap-3.5 w-full min-w-0">
-        {/* Card 1: Who can access this course? */}
-        <div className="flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow)">
-          <div className="mb-4.5 flex items-center justify-between">
-            <div>
-              <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
-                1. Who can access this course?
-              </h3>
-              <p className="m-0 text-(--muted) text-[0.83rem]">
-                Choose who is allowed to access this course.
-              </p>
-            </div>
-            <AccessRulesControlStatusIndicator
-              status={getAccessControlDisplayStatus("accessType")}
-              testId="access-rules-status-accessType"
+    <div className="flex w-full min-w-0 flex-col gap-4">
+      <CourseEditSection
+        colour="amber"
+        icon={UsersThree}
+        title="Who can open the course"
+        purpose="Who is allowed to buy or join this course"
+      >
+        <div className="le-field flex items-center gap-3 rounded-xl px-3.5 py-3 hover:border-(--le-field-line)">
+          <span
+            aria-hidden="true"
+            className="inline-grid size-5 shrink-0 place-items-center rounded-md bg-(--status-live) text-(--part-glyph)"
+          >
+            <Check size={12} weight="bold" />
+          </span>
+          <div className="min-w-0">
+            <p className="m-0 text-[0.875rem] leading-snug font-semibold text-(--text)">
+              Everyone
+            </p>
+            <p className="m-0 mt-0.5 text-[0.8125rem] leading-normal text-(--le-text-2)">
+              Anyone on the academy can buy or join this course.
+            </p>
+          </div>
+        </div>
+        {note ? <Notice title={note.title}>{note.body}</Notice> : null}
+      </CourseEditSection>
+
+      <CourseEditSection
+        colour="sky"
+        icon={Clock}
+        title="How long access lasts"
+        purpose="Counted from the day a learner joins"
+        trailing={
+          <FieldSaveFailedMark
+            status={getAccessControlDisplayStatus("durationMode")}
+            testId="access-rules-status-durationMode"
+          />
+        }
+      >
+        {stagedBar}
+        <div
+          role="radiogroup"
+          aria-label="How long access lasts"
+          className="grid gap-3 sm:grid-cols-2"
+        >
+          <LengthChoice
+            name="course-access-length"
+            checked={accessRules.durationMode === "lifetime"}
+            disabled={lengthBusy}
+            title="Lifetime access"
+            line="Learners keep the course forever."
+            onChoose={() => void handleDurationModeChange("lifetime")}
+          />
+          <LengthChoice
+            name="course-access-length"
+            checked={accessRules.durationMode === "fixed"}
+            disabled={lengthBusy}
+            title="Fixed time"
+            line="Access ends a set time after the learner joins."
+            onChoose={() => void handleDurationModeChange("fixed")}
+          />
+        </div>
+        {accessRules.durationMode === "fixed" ? (
+          <FixedLength
+            accessRules={accessRules}
+            disabled={lengthBusy}
+            unitDisabled={
+              lengthBusy || savingAccessControls.has("fixedDuration")
+            }
+            status={
+              <FieldSaveFailedMark
+                status={getAccessControlDisplayStatus("fixedDuration")}
+                testId="access-rules-status-fixedDuration"
+              />
+            }
+            onValueChange={handleFixedDurationValueChange}
+            onValueBlur={() => void flushFixedDurationPersistence()}
+            onUnitChange={handleFixedDurationUnitChange}
+          />
+        ) : null}
+      </CourseEditSection>
+
+      <CourseEditSection
+        colour="violet"
+        icon={ChatsCircle}
+        title="What learners can do"
+        purpose="Ways to take part inside a lesson"
+        bodyClassName="flex flex-col px-4.5 py-1"
+      >
+        <TakingPartRow
+          icon={Question}
+          colour="violet"
+          name="Q&A"
+          line="Allow learners to ask questions about lessons."
+          status={
+            <FieldSaveFailedMark
+              status={getAccessControlDisplayStatus("enableQA")}
+              testId="access-rules-status-enableQA"
             />
-          </div>
-
-          <div className="flex flex-col gap-3">
-            {/* Radio option: Everyone */}
-            <label
-              className={`relative flex items-center gap-3.5 border rounded-xl p-3.5 px-4 transition-[border-color,background-color] duration-150 ease-out select-none ${
-                isAccessRulesSaving ||
-                savingAccessControls.has("accessType")
-                  ? "opacity-60 cursor-not-allowed"
-                  : "cursor-pointer hover:bg-[color-mix(in_srgb,var(--canvas)_70%,var(--surface))]"
-              } ${
-                accessRules.accessType === "everyone"
-                  ? "is-selected border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))]"
-                  : "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]"
-              }`}
-              onClick={() => {
-                if (
-                  !isAccessRulesSaving &&
-                  !savingAccessControls.has("accessType")
-                ) {
-                  handleAccessTypeChange("everyone");
-                }
-              }}
-            >
-              <div
-                className={`flex w-4.5 h-4.5 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-150 ${
-                  accessRules.accessType === "everyone"
-                    ? "border-(--accent)"
-                    : "border-(--muted)"
-                }`}
-              >
-                {accessRules.accessType === "everyone" && (
-                  <div className="w-2 h-2 rounded-full bg-(--accent)" />
-                )}
-              </div>
-              <div className="flex flex-1 flex-col gap-0.75">
-                <strong className="text-(--text) text-[0.9rem] font-[650] leading-4.5">
-                  Everyone
-                </strong>
-                <p className="m-0 text-(--muted) text-[0.8rem] leading-[1.4]">
-                  Anyone with access to the platform can access this
-                  course.
-                </p>
-              </div>
-            </label>
-
-            {/* Radio option: Restricted access (Coming soon - Disabled) */}
-            <div
-              className="relative flex items-center gap-3.5 border rounded-xl p-3.5 px-4 opacity-60 cursor-not-allowed select-none border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]"
-              aria-disabled="true"
-            >
-              <div className="flex w-[18px] h-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-(--muted)" />
-              <div className="flex flex-1 flex-col gap-0.75 min-w-0">
-                <div className="flex items-center gap-2">
-                  <strong className="text-(--text) text-[0.9rem] font-[650] leading-[18px]">
-                    Restricted access
-                  </strong>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[0.68rem] font-semibold tracking-wide bg-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--muted) border border-[color-mix(in_srgb,var(--text)_12%,transparent)]">
-                    Coming soon
-                  </span>
-                </div>
-                <p className="m-0 text-(--muted) text-[0.8rem] leading-[1.4]">
-                  Only users who meet the selected requirements can
-                  access this course.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 2: Access duration */}
-        <div className="flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow)">
-          <div className="mb-4.5 flex items-center justify-between">
-            <div>
-              <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
-                2. Access duration
-              </h3>
-              <p className="m-0 text-(--muted) text-[0.83rem]">
-                Set how long learners can access this course.
-              </p>
-            </div>
-            <AccessRulesControlStatusIndicator
-              status={getAccessControlDisplayStatus("durationMode")}
-              testId="access-rules-status-durationMode"
+          }
+        >
+          <SettingsToggle
+            checked={accessRules.enableQA}
+            disabled={
+              isAccessRulesSaving || savingAccessControls.has("enableQA")
+            }
+            onChange={handleToggleQA}
+            label="Toggle Q&A"
+            className={SWITCH_PHONE_TOUCH}
+          />
+        </TakingPartRow>
+        <TakingPartRow
+          icon={ChatCenteredDots}
+          colour="sky"
+          name="Comments"
+          line="Allow learners to comment on course content."
+          status={
+            <FieldSaveFailedMark
+              status={getAccessControlDisplayStatus("enableComments")}
+              testId="access-rules-status-enableComments"
             />
-          </div>
-
-          <div className="flex flex-col gap-3">
-            {/* Option 1: Lifetime access */}
-            <div
-              className={`relative flex items-center gap-3.5 border rounded-xl p-3.5 px-4 transition-[border-color,background-color] duration-150 ease-out select-none ${
-                isAccessRulesSaving ||
-                savingAccessControls.has("durationMode")
-                  ? "opacity-60 cursor-not-allowed"
-                  : "cursor-pointer hover:bg-[color-mix(in_srgb,var(--canvas)_70%,var(--surface))]"
-              } ${
-                accessRules.durationMode === "lifetime"
-                  ? "is-selected border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))]"
-                  : "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]"
-              }`}
-              onClick={() =>
-                !isAccessRulesSaving &&
-                !savingAccessControls.has("durationMode") &&
-                handleDurationModeChange("lifetime")
-              }
-            >
-              <div
-                className={`flex w-4.5 h-4.5 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-150 ${
-                  accessRules.durationMode === "lifetime"
-                    ? "border-(--accent)"
-                    : "border-(--muted)"
-                }`}
-              >
-                {accessRules.durationMode === "lifetime" && (
-                  <div className="w-2 h-2 rounded-full bg-(--accent)" />
-                )}
-              </div>
-              <div className="flex flex-1 flex-col gap-0.75">
-                <strong className="text-(--text) text-[0.9rem] font-[650] leading-4.5">
-                  Lifetime access
-                </strong>
-                <p className="m-0 text-(--muted) text-[0.8rem] leading-[1.4]">
-                  Learners can access this course forever.
-                </p>
-              </div>
-            </div>
-
-            {/* Option 2: Fixed duration */}
-            <div
-              className={`relative flex items-center gap-3.5 border rounded-xl p-3.5 px-4 transition-[border-color,background-color] duration-150 ease-out select-none ${
-                isAccessRulesSaving ||
-                savingAccessControls.has("durationMode")
-                  ? "opacity-60 cursor-not-allowed"
-                  : "cursor-pointer hover:bg-[color-mix(in_srgb,var(--canvas)_70%,var(--surface))]"
-              } ${
-                accessRules.durationMode === "fixed"
-                  ? "is-selected border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))]"
-                  : "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]"
-              }`}
-              onClick={() =>
-                !isAccessRulesSaving &&
-                !savingAccessControls.has("durationMode") &&
-                handleDurationModeChange("fixed")
-              }
-            >
-              <div
-                className={`flex w-4.5 h-4.5 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-150 ${
-                  accessRules.durationMode === "fixed"
-                    ? "border-(--accent)"
-                    : "border-(--muted)"
-                }`}
-              >
-                {accessRules.durationMode === "fixed" && (
-                  <div className="w-2 h-2 rounded-full bg-(--accent)" />
-                )}
-              </div>
-              <div className="flex flex-1 flex-col gap-0.75">
-                <strong className="text-(--text) text-[0.9rem] font-[650] leading-4.5">
-                  Fixed duration
-                </strong>
-                <p className="m-0 text-(--muted) text-[0.8rem] leading-[1.4]">
-                  Set a duration for how long learners can access
-                  this course.
-                </p>
-
-                {accessRules.durationMode === "fixed" && (
-                  <div
-                    className="flex items-center gap-2.5 mt-3 flex-wrap"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <input
-                      type="number"
-                      disabled={
-                        isAccessRulesSaving ||
-                        savingAccessControls.has("durationMode")
-                      }
-                      className="w-[80px] h-9 border border-[color-mix(in_srgb,var(--text)_12%,transparent)] rounded-lg px-3 py-0 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.84rem] font-semibold outline-none transition-[border-color] duration-150 hover:border-[color-mix(in_srgb,var(--text)_24%,transparent)] focus:border-(--accent) box-border text-center disabled:opacity-60 disabled:cursor-not-allowed"
-                      min={1}
-                      value={accessRules.fixedDurationValue}
-                      onChange={(e) =>
-                        handleFixedDurationValueChange(
-                          parseInt(e.target.value, 10),
-                        )
-                      }
-                      onBlur={() => {
-                        void flushFixedDurationPersistence();
-                      }}
-                    />
-                    <ThemedSelect
-                      disabled={
-                        isAccessRulesSaving ||
-                        savingAccessControls.has("durationMode") ||
-                        savingAccessControls.has("fixedDuration")
-                      }
-                      value={accessRules.fixedDurationUnit}
-                      onValueChange={(val) =>
-                        handleFixedDurationUnitChange(
-                          val as DurationUnit,
-                        )
-                      }
-                      options={[
-                        ["Days", "Days"],
-                        ["Weeks", "Weeks"],
-                        ["Months", "Months"],
-                        ["Years", "Years"],
-                      ]}
-                      ariaLabel="Select duration unit"
-                      triggerClassName="!w-[130px] !h-9 !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !rounded-lg !px-3.5 !py-0 !text-(--text) !bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] !text-[0.84rem] font-semibold hover:!border-[color-mix(in_srgb,var(--text)_24%,transparent)] transition-all flex items-center justify-between disabled:!opacity-60 disabled:!cursor-not-allowed"
-                    />
-                    <AccessRulesControlStatusIndicator
-                      status={getAccessControlDisplayStatus(
-                        "fixedDuration",
-                      )}
-                      testId="access-rules-status-fixedDuration"
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Card: 3. Learner interactions */}
-      <div className="flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow) w-full">
-        <div className="mb-4.5">
-          <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
-            3. Learner interactions
-          </h3>
-          <p className="m-0 text-(--muted) text-[0.83rem]">
-            Manage how learners can interact within this course.
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-3">
-          {/* Toggle 1: Q&A */}
-          <div className="flex items-center justify-between border border-[color-mix(in_srgb,var(--text)_10%,transparent)] rounded-xl px-4.5 py-3.5 bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]">
-            <div className="flex items-center gap-3.5 min-w-0 pr-3">
-              <div className="flex w-[38px] h-[38px] items-center justify-center rounded-[10px] text-(--accent) bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] shrink-0">
-                <Question size={20} weight="bold" />
-              </div>
-              <div className="min-w-0">
-                <strong className="block mb-0.5 text-(--text) text-[0.9rem] font-[650]">
-                  Q&A
-                </strong>
-                <p className="m-0 text-(--muted) text-[0.8rem]">
-                  Allow learners to ask questions about lessons.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2.5 shrink-0">
-              <AccessRulesControlStatusIndicator
-                status={getAccessControlDisplayStatus("enableQA")}
-                testId="access-rules-status-enableQA"
-              />
-              <SettingsToggle
-                checked={accessRules.enableQA}
-                disabled={
-                  isAccessRulesSaving ||
-                  savingAccessControls.has("enableQA")
-                }
-                onChange={handleToggleQA}
-                label="Toggle Q&A"
-              />
-            </div>
-          </div>
-
-          {/* Toggle 2: Comments */}
-          <div className="flex items-center justify-between border border-[color-mix(in_srgb,var(--text)_10%,transparent)] rounded-xl px-4.5 py-3.5 bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]">
-            <div className="flex items-center gap-3.5 min-w-0 pr-3">
-              <div className="flex w-[38px] h-[38px] items-center justify-center rounded-[10px] text-(--accent) bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] shrink-0">
-                <ChatCircleText size={20} weight="fill" />
-              </div>
-              <div className="min-w-0">
-                <strong className="block mb-0.5 text-(--text) text-[0.9rem] font-[650]">
-                  Comments
-                </strong>
-                <p className="m-0 text-(--muted) text-[0.8rem]">
-                  Allow learners to comment on course content.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2.5 shrink-0">
-              <AccessRulesControlStatusIndicator
-                status={getAccessControlDisplayStatus(
-                  "enableComments",
-                )}
-                testId="access-rules-status-enableComments"
-              />
-              <SettingsToggle
-                checked={accessRules.enableComments}
-                disabled={
-                  isAccessRulesSaving ||
-                  savingAccessControls.has("enableComments")
-                }
-                onChange={handleToggleComments}
-                label="Toggle Comments"
-              />
-            </div>
-          </div>
-
-          {/* Toggle 3: Notes */}
-          <div className="flex items-center justify-between border border-[color-mix(in_srgb,var(--text)_10%,transparent)] rounded-xl px-4.5 py-3.5 bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))]">
-            <div className="flex items-center gap-3.5 min-w-0 pr-3">
-              <div className="flex w-[38px] h-[38px] items-center justify-center rounded-[10px] text-(--accent) bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] shrink-0">
-                <NotePencil size={20} weight="bold" />
-              </div>
-              <div className="min-w-0">
-                <strong className="block mb-0.5 text-(--text) text-[0.9rem] font-[650]">
-                  Notes
-                </strong>
-                <p className="m-0 text-(--muted) text-[0.8rem]">
-                  Allow learners to take notes while learning.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2.5 shrink-0">
-              <AccessRulesControlStatusIndicator
-                status={getAccessControlDisplayStatus(
-                  "enableNotes",
-                )}
-                testId="access-rules-status-enableNotes"
-              />
-              <SettingsToggle
-                checked={accessRules.enableNotes}
-                disabled={
-                  isAccessRulesSaving ||
-                  savingAccessControls.has("enableNotes")
-                }
-                onChange={handleToggleNotes}
-                label="Toggle Notes"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
+          }
+        >
+          <SettingsToggle
+            checked={accessRules.enableComments}
+            disabled={
+              isAccessRulesSaving || savingAccessControls.has("enableComments")
+            }
+            onChange={handleToggleComments}
+            label="Toggle Comments"
+            className={SWITCH_PHONE_TOUCH}
+          />
+        </TakingPartRow>
+        <TakingPartRow
+          icon={Notepad}
+          colour="amber"
+          name="Notes"
+          line="Allow learners to take notes while learning."
+          status={
+            <FieldSaveFailedMark
+              status={getAccessControlDisplayStatus("enableNotes")}
+              testId="access-rules-status-enableNotes"
+            />
+          }
+        >
+          <SettingsToggle
+            checked={accessRules.enableNotes}
+            disabled={
+              isAccessRulesSaving || savingAccessControls.has("enableNotes")
+            }
+            onChange={handleToggleNotes}
+            label="Toggle Notes"
+            className={SWITCH_PHONE_TOUCH}
+          />
+        </TakingPartRow>
+      </CourseEditSection>
       {children}
+    </div>
+  );
+}
+
+/** One of the two access lengths: a radio with its name and line. */
+function LengthChoice({
+  name,
+  checked,
+  disabled,
+  title,
+  line,
+  onChoose,
+}: {
+  name: string;
+  checked: boolean;
+  disabled: boolean;
+  title: string;
+  line: string;
+  onChoose: () => void;
+}) {
+  return (
+    <label
+      className={`flex min-h-11 items-start gap-3 rounded-xl border px-3.5 py-3 transition-colors duration-150 motion-reduce:transition-none ${
+        checked
+          ? "border-(--accent) bg-(--selected)"
+          : "border-(--le-field-line) bg-(--le-field) hover:border-(--le-field-line-hover)"
+      } ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+    >
+      <input
+        type="radio"
+        name={name}
+        checked={checked}
+        disabled={disabled}
+        onChange={onChoose}
+        className="mt-0.5 size-4.5 shrink-0 cursor-pointer accent-(--accent) disabled:cursor-not-allowed"
+      />
+      <span className="min-w-0">
+        <span className="block text-[0.875rem] leading-snug font-semibold text-(--text)">
+          {title}
+        </span>
+        <span className="mt-0.5 block text-[0.8125rem] leading-normal text-(--le-text-2)">
+          {line}
+        </span>
+      </span>
+    </label>
+  );
+}
+
+/**
+ * "How long" and its unit, and under them the total in days with the day
+ * a learner who joins today loses access. The unit is a typing aid: days
+ * are what is saved, and a reload shows the length in days.
+ */
+function FixedLength({
+  accessRules,
+  disabled,
+  unitDisabled,
+  status,
+  onValueChange,
+  onValueBlur,
+  onUnitChange,
+}: {
+  accessRules: AccessRulesFormState;
+  disabled: boolean;
+  unitDisabled: boolean;
+  status: ReactNode;
+  onValueChange: (value: number) => void;
+  onValueBlur: () => void;
+  onUnitChange: (unit: DurationUnit) => void;
+}) {
+  const inputId = useId();
+  const totalId = useId();
+  const days = fixedAccessDays(accessRules);
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="flex items-center gap-2">
+        <label
+          htmlFor={inputId}
+          className="text-[0.84375rem] font-semibold text-(--text)"
+        >
+          How long
+        </label>
+        {status}
+      </span>
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          id={inputId}
+          type="number"
+          min={1}
+          disabled={disabled}
+          value={accessRules.fixedDurationValue}
+          aria-describedby={days ? totalId : undefined}
+          onChange={(event) => onValueChange(parseInt(event.target.value, 10))}
+          onBlur={onValueBlur}
+          className="le-field h-10 w-28 rounded-[10px] px-3.5 text-[0.875rem] font-semibold text-(--text) outline-none disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-11"
+        />
+        <div className="w-44 max-sm:flex-1">
+          <DescribedSelect<DurationUnit>
+            ariaLabel="Unit"
+            triggerRole="combobox"
+            value={accessRules.fixedDurationUnit}
+            onValueChange={onUnitChange}
+            options={DURATION_UNIT_OPTIONS}
+            disabled={unitDisabled}
+          />
+        </div>
+      </div>
+      {days ? (
+        <p
+          id={totalId}
+          className="m-0 text-[0.8125rem] leading-normal text-(--le-text-2)"
+        >
+          = {dayCount(days)}. A learner who joins today has access until{" "}
+          {formatLongDate(accessEndDate(days, new Date()))}.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * One way to take part: its icon, name and line, and its switch. The icon
+ * and colour are the ones the lesson's discussion gives that kind of post
+ * (CommentCard.tsx): Q&A a violet question mark, comments a sky speech
+ * bubble, notes an amber notepad.
+ */
+function TakingPartRow({
+  icon,
+  colour,
+  name,
+  line,
+  status,
+  children,
+}: {
+  icon: Icon;
+  colour: TileColour;
+  name: string;
+  line: string;
+  status: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`flex items-center gap-3 border-t py-3.5 first:border-t-0 ${LESSON_EDITOR_HAIRLINE}`}
+    >
+      <IconTile colour={colour} icon={icon} size="sm" />
+      <div className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="text-[0.875rem] leading-snug font-semibold text-(--text)">
+            {name}
+          </span>
+          {status}
+        </span>
+        <p className="m-0 mt-0.5 text-[0.8125rem] leading-normal text-(--le-text-2)">
+          {line}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center">{children}</div>
     </div>
   );
 }

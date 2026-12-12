@@ -1,0 +1,127 @@
+/* The card spotlight: a warm radial light under the content and a localized
+   rim that follow the pointer. Plain-CSS exception: the gradient is centred on
+   custom properties written by a pointer handler and the rim needs a
+   `mask-composite` cut-out, neither of which Tailwind expresses.
+   `--spotlight-accent` is an RGB triplet supplied by the card, so the streak
+   card can stay warm while each statistic card uses its icon's colour. The
+   light is decoration only and is off on touch pointers and for reduced
+   motion. */
+
+@property --mouse-x {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+
+@property --mouse-y {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+
+.card-spotlight,
+.card-spotlight-border {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 450ms ease;
+}
+
+.card-spotlight {
+  background: radial-gradient(
+    circle var(--spotlight-radius, 220px) at var(--mouse-x) var(--mouse-y),
+    rgb(var(--spotlight-accent, 255 166 55) / var(--spotlight-alpha, 0.13)),
+    transparent 75%
+  );
+}
+
+.card-spotlight-border {
+  padding: 1px;
+  background: radial-gradient(
+    circle var(--spotlight-border-radius, 170px) at var(--mouse-x)
+      var(--mouse-y),
+    rgb(
+      var(--spotlight-accent, 255 166 55) / var(--spotlight-border-alpha, 0.8)
+    ),
+    transparent 72%
+  );
+  /* Longhands, not the `mask` shorthand: the production CSS minifier moves
+     the composite declaration before the shorthand, which resets it to
+     `add` and turns the rim into a full-card glow. */
+  mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  mask-origin: content-box, border-box;
+  mask-clip: content-box, border-box;
+  mask-composite: exclude;
+  -webkit-mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  -webkit-mask-origin: content-box, border-box;
+  -webkit-mask-clip: content-box, border-box;
+  -webkit-mask-composite: xor;
+}
+
+/* The statistic cards answer the same pointer, a little less intensely. */
+.metric-card {
+  transition: background-color 450ms ease;
+}
+
+.metric-card .metric-icon {
+  transition:
+    filter 450ms ease,
+    box-shadow 450ms ease;
+}
+
+.spotlight-icon {
+  transform-origin: center;
+}
+
+@keyframes spotlight-icon-pop {
+  0% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  40% {
+    transform: translateY(-2px) scale(1.08) rotate(-2deg);
+  }
+  70% {
+    transform: translateY(-1px) scale(1.03) rotate(1.5deg);
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-card:hover .card-spotlight,
+  .spotlight-card:hover .card-spotlight-border {
+    opacity: 1;
+  }
+
+  .metric-card:hover {
+    background-color: color-mix(in srgb, var(--elevated-card) 97%, white);
+  }
+
+  .metric-card:hover .metric-icon {
+    filter: brightness(1.12);
+    box-shadow: 0 0 28px rgb(var(--spotlight-accent, 255 166 55) / 0.3);
+  }
+
+  .spotlight-card:hover .spotlight-icon {
+    animation: spotlight-icon-pop 650ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-spotlight,
+  .card-spotlight-border {
+    display: none;
+  }
+
+  .metric-card,
+  .metric-card .metric-icon {
+    transition: none;
+  }
+
+  .spotlight-card:hover .spotlight-icon {
+    animation: none;
+  }
+}

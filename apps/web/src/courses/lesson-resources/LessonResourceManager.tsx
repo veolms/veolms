@@ -390,7 +390,7 @@ export function LessonResourceManager({
             variant="quiet"
             disabled={!courseId || disabled || isUploading}
             onClick={chooseResource}
-            className="h-8! px-3! text-[0.8rem]!"
+            className="h-8! px-3! text-[0.8rem]! max-sm:h-11!"
           >
             Choose files
           </Button>
@@ -466,7 +466,10 @@ export function LessonResourceManager({
                   className="shrink-0"
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[0.8rem] font-semibold text-(--text)">
+                  <div
+                    className="truncate text-[0.8rem] font-semibold text-(--text)"
+                    title={resource.name}
+                  >
                     {resource.name}
                   </div>
                   <div className="mt-0.5 text-[0.72rem] text-(--muted)">
@@ -481,7 +484,7 @@ export function LessonResourceManager({
                     disabled || isUploading || Boolean(deletingResourceId)
                   }
                   onClick={() => void handleRemove(resource)}
-                  className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border-0 bg-transparent p-0 text-(--muted) transition-colors hover:bg-red-500/10 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-7 w-7 max-sm:h-11 max-sm:w-11 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border-0 bg-transparent p-0 text-(--muted) transition-colors hover:bg-red-500/10 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label={"Remove " + resource.name}
                   title={isDeleting ? "Removing resource" : "Remove resource"}
                 >

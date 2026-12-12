@@ -37,6 +37,19 @@ const OWNED_NAVIGATION_CODES = new Set([
   "End",
 ]);
 
+/**
+ * Marks a layer over the page that owns the keyboard while it is open (a
+ * full-screen picture viewer, say): a key pressed inside it never reaches a
+ * player behind it, though the player listens on the window first.
+ */
+const SHORTCUTS_OFF_SELECTOR = "[data-video-player-shortcuts-off]";
+
+export function isShortcutsOffTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element && Boolean(target.closest(SHORTCUTS_OFF_SELECTOR))
+  );
+}
+
 export function isEditingShortcutTarget(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
@@ -130,6 +143,7 @@ export function shouldIgnorePlayerShortcut(
   return (
     event.defaultPrevented ||
     event.isComposing ||
+    isShortcutsOffTarget(event.target) ||
     isEditingShortcutTarget(event.target) ||
     isNativeActivationShortcut(event) ||
     isOwnedNavigationShortcut(event)

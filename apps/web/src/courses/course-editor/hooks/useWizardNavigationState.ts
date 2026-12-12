@@ -25,10 +25,7 @@ import {
 } from "../../../keyboardShortcuts";
 import {
   type CourseWizardStepId,
-  type WizardStepDefinition,
   WIZARD_STEPS,
-  WIZARD_STEP_IDS,
-  COURSE_WIZARD_ARROW_KEY_OWNER_SELECTOR,
   getAdjacentWizardSteps,
   parseWizardTab,
 } from "../wizardSteps";
@@ -50,10 +47,10 @@ export interface UseWizardNavigationStateResult {
   activeStep: CourseWizardStepId;
   setActiveStep: Dispatch<SetStateAction<CourseWizardStepId>>;
   pendingWizardNavigationRef: RefObject<CourseWizardStepId | null>;
+  /** "<course>:<part>" last reached by the page's own move, else null. */
+  ownRouteArrivalRef: RefObject<string | null>;
   mountedTabs: Set<CourseWizardStepId>;
   setMountedTabs: Dispatch<SetStateAction<Set<CourseWizardStepId>>>;
-  tabRefs: RefObject<{ [key: string]: HTMLButtonElement | null }>;
-  stepsNavRef: RefObject<HTMLElement | null>;
   mountedLessonEditorIds: string[];
   editingLessonTarget: { sectionId: string; lessonId: string } | null;
   setEditingLessonTarget: Dispatch<
@@ -63,10 +60,6 @@ export interface UseWizardNavigationStateResult {
   navigateToStepRef: RefObject<
     (destination: CourseWizardStepId) => Promise<void>
   >;
-  handleNavMouseDown: (e: React.MouseEvent) => void;
-  handleNavMouseLeave: () => void;
-  handleNavMouseUp: () => void;
-  handleNavMouseMove: (e: React.MouseEvent) => void;
 }
 
 export function useWizardNavigationState({
@@ -107,17 +100,12 @@ export function useWizardNavigationState({
   const editorRouteIdentity = `${activeEditId || "create"}:${routeRequestedStep || "basics"}`;
   const [activeStep, setActiveStep] = useState<CourseWizardStepId>(initialStep);
   const pendingWizardNavigationRef = useRef<CourseWizardStepId | null>(null);
-  const [slideDirection, setSlideDirection] = useState<"right" | "left">(
-    "right",
-  );
   // Keep the active wizard panel and its immediate neighbors warm for smooth
   // tab navigation. Heavy lesson editors are mounted only when opened below.
   const [mountedTabs, setMountedTabs] = useState<Set<CourseWizardStepId>>(() =>
     getAdjacentWizardSteps(initialStep),
   );
 
-  const tabRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
-  const stepsNavRef = useRef<HTMLElement | null>(null);
   const [mountedLessonEditorIds, setMountedLessonEditorIds] = useState<
     string[]
   >([]);
@@ -145,6 +133,15 @@ export function useWizardNavigationState({
     setEditingLessonTargetNow(target);
   }, []);
   const previousEditorRouteIdentityRef = useRef(editorRouteIdentity);
+  // The address this page last moved to itself, to follow its active part.
+  // Arriving there is not a new route to reset to: another part may have
+  // been chosen while the address was catching up.
+  const ownRouteIdentityRef = useRef<string | null>(null);
+  // The route identity last reached by the page's own move: the URL-to-part
+  // sync in useCategoryState leaves it alone.
+  const ownRouteArrivalRef = useRef<string | null>(null);
+  // Bumped on arriving there, so the address catches up with the part.
+  const [ownRouteArrivals, setOwnRouteArrivals] = useState(0);
 
   // Automatically reset lesson editor if navigating away from curriculum step
   useEffect(() => {
@@ -189,96 +186,6 @@ export function useWizardNavigationState({
   const navigateToStepRef = useRef<
     (destination: CourseWizardStepId) => Promise<void>
   >((async () => {}) as any);
-  const [isNavMouseDown, setIsNavMouseDown] = useState(false);
-  const [navStartX, setNavStartX] = useState(0);
-  const [navScrollLeft, setNavScrollLeft] = useState(0);
-
-  const handleNavMouseDown = (e: React.MouseEvent) => {
-    if (!stepsNavRef.current) return;
-    setIsNavMouseDown(true);
-    setNavStartX(e.pageX - stepsNavRef.current.offsetLeft);
-    setNavScrollLeft(stepsNavRef.current.scrollLeft);
-  };
-
-  const handleNavMouseLeave = () => {
-    setIsNavMouseDown(false);
-  };
-
-  const handleNavMouseUp = () => {
-    setIsNavMouseDown(false);
-  };
-
-  const handleNavMouseMove = (e: React.MouseEvent) => {
-    if (!isNavMouseDown || !stepsNavRef.current) return;
-    e.preventDefault();
-    const x = e.pageX - stepsNavRef.current.offsetLeft;
-    const walk = (x - navStartX) * 1.5;
-    stepsNavRef.current.scrollLeft = navScrollLeft - walk;
-  };
-
-  useEffect(() => {
-    const updateIndicator = () => {
-      const activeEl = tabRefs.current[activeStep];
-      if (!activeEl) return;
-      const nav = stepsNavRef.current;
-      if (nav) {
-        const style = getComputedStyle(activeEl);
-        const indicatorToken = style
-          .getPropertyValue("--page-tab-active-indicator")
-          .trim();
-        const toneToken = style.getPropertyValue("--page-tab-tone").trim();
-        const color =
-          indicatorToken.includes("--page-tab-tone") ||
-          indicatorToken === "var(--page-tab-tone)"
-            ? toneToken
-            : indicatorToken || "var(--accent)";
-
-        nav.style.setProperty(
-          "--page-tab-indicator-left",
-          `${activeEl.offsetLeft}px`,
-        );
-        nav.style.setProperty(
-          "--page-tab-indicator-width",
-          `${activeEl.offsetWidth}px`,
-        );
-        nav.style.setProperty("--page-tab-indicator-color", color);
-
-        const navWidth = nav.offsetWidth;
-        const elLeft = activeEl.offsetLeft;
-        const elWidth = activeEl.offsetWidth;
-        if (
-          elLeft < nav.scrollLeft ||
-          elLeft + elWidth > nav.scrollLeft + navWidth
-        ) {
-          nav.scrollTo({
-            left: elLeft - navWidth / 2 + elWidth / 2,
-            behavior: "smooth",
-          });
-        }
-      }
-    };
-    updateIndicator();
-    const rafId = requestAnimationFrame(updateIndicator);
-    window.addEventListener("resize", updateIndicator);
-
-    const observer = new MutationObserver(updateIndicator);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: [
-        "data-page-tab-colors",
-        "data-theme",
-        "data-palette",
-        "data-sidebar-icon-style",
-      ],
-    });
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", updateIndicator);
-      observer.disconnect();
-    };
-  }, [activeStep]);
-
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.dataset.courseWizardActive = "true";
@@ -315,31 +222,14 @@ export function useWizardNavigationState({
   }, [activeStep]);
 
   useEffect(() => {
+    // Alt+1..6 jump to a part. Plain Left/Right arrows no longer change
+    // part: the list of parts is vertical (Up/Down inside it).
     const navigateWizardTab = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isEditingShortcutTarget(event.target))
         return;
-
-      let destination: WizardStepDefinition | undefined;
-      if (event.altKey) {
-        const index = getNumberShortcutIndex(event);
-        destination = index === null ? undefined : WIZARD_STEPS[index];
-      } else if (
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.shiftKey &&
-        (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
-        !(
-          event.target instanceof Element &&
-          event.target.closest(COURSE_WIZARD_ARROW_KEY_OWNER_SELECTOR)
-        )
-      ) {
-        const offset = event.key === "ArrowRight" ? 1 : -1;
-        const currentIndex = WIZARD_STEP_IDS.indexOf(activeStep);
-        const nextIndex =
-          (currentIndex + offset + WIZARD_STEPS.length) % WIZARD_STEPS.length;
-        destination = WIZARD_STEPS[nextIndex];
-      }
-
+      if (!event.altKey) return;
+      const index = getNumberShortcutIndex(event);
+      const destination = index === null ? undefined : WIZARD_STEPS[index];
       if (!destination) return;
       event.preventDefault();
       void navigateToStepRef.current(destination.id);
@@ -347,7 +237,7 @@ export function useWizardNavigationState({
 
     document.addEventListener("keydown", navigateWizardTab);
     return () => document.removeEventListener("keydown", navigateWizardTab);
-  }, [activeStep]);
+  }, []);
 
   // Keep the URL as the canonical source for the active editor step. Legacy
   // query-string URLs are replaced with the same route structure used by new
@@ -379,6 +269,7 @@ export function useWizardNavigationState({
       searchParams.has("step");
     const shouldReplace =
       location.pathname === "/courses/create" || hasLegacyQueryParams;
+    ownRouteIdentityRef.current = `${activeEditId || "create"}:${activeStep}`;
     void navigate(canonicalPath, {
       replace: shouldReplace,
       state: withKeepScroll(location.state),
@@ -394,6 +285,7 @@ export function useWizardNavigationState({
     requestedLessonId,
     requestedSectionId,
     searchParams,
+    ownRouteArrivals,
   ]);
 
   useEffect(() => {
@@ -401,6 +293,13 @@ export function useWizardNavigationState({
       return;
     }
     previousEditorRouteIdentityRef.current = editorRouteIdentity;
+    if (ownRouteIdentityRef.current === editorRouteIdentity) {
+      ownRouteIdentityRef.current = null;
+      ownRouteArrivalRef.current = editorRouteIdentity;
+      setOwnRouteArrivals((count) => count + 1);
+      return;
+    }
+    ownRouteArrivalRef.current = null;
     setActiveStep(initialStep);
     setEditingLessonTargetNow(null);
   }, [editorRouteIdentity, initialStep]);
@@ -415,18 +314,13 @@ export function useWizardNavigationState({
     activeStep,
     setActiveStep,
     pendingWizardNavigationRef,
+    ownRouteArrivalRef,
     mountedTabs,
     setMountedTabs,
-    tabRefs,
-    stepsNavRef,
     mountedLessonEditorIds,
     editingLessonTarget,
     setEditingLessonTarget,
     rememberLessonEditor,
     navigateToStepRef,
-    handleNavMouseDown,
-    handleNavMouseLeave,
-    handleNavMouseUp,
-    handleNavMouseMove,
   };
 }

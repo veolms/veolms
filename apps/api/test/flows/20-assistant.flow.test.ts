@@ -289,6 +289,12 @@ await test("status cards: posted once, updated after the edit window, Stop deliv
   }>(`/v1/assistant/cards?roomId=${adminRoom}`);
   assert.equal(cards.body.data!.cards[0]!.id, cardId);
   assert.equal(cards.body.data!.cards[0]!.state, "running");
+  // Back to an older message (a long chat scrolled back): its cards too.
+  const fromStart = await admin.get<{ cards: Array<{ id: string }> }>(
+    `/v1/assistant/cards?roomId=${adminRoom}&fromSeq=1`,
+  );
+  assert.equal(fromStart.status, 200);
+  assert.ok(fromStart.body.data!.cards.some((card) => card.id === cardId));
   // Someone else cannot see or stop the admin's requests.
   assert.equal(
     (await instructor.get(`/v1/assistant/cards?roomId=${adminRoom}`)).status,

@@ -203,6 +203,28 @@ export function createAssistantRepository() {
         .execute();
     },
 
+    /** Cards whose request is at or after a message (and unposted ones). */
+    async listCardsFrom(
+      db: Executor,
+      roomId: string,
+      fromSeq: number,
+      limit: number,
+    ) {
+      return db
+        .selectFrom("assistant_cards")
+        .selectAll()
+        .where("room_id", "=", roomId)
+        .where((eb) =>
+          eb.or([
+            eb("message_seq", ">=", String(fromSeq)),
+            eb("message_seq", "is", null),
+          ]),
+        )
+        .orderBy("created_at", "desc")
+        .limit(limit)
+        .execute();
+    },
+
     /** Marks a stop request once; later calls change nothing. */
     async requestStop(db: Executor, cardId: string) {
       return db

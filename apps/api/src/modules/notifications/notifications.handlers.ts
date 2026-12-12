@@ -17,6 +17,7 @@ import {
   moderationReportResolvedEventSchema,
   supportAssignedEventSchema,
   supportReplyPostedEventSchema,
+  supportTicketCreatedEventSchema,
   accessValidityExtendedEventSchema,
   moderationUserSuspendedEventSchema,
   moderationUserUnsuspendedEventSchema,
@@ -489,6 +490,27 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         deepLink: `/support/${event.ticketId}`,
       },
     ];
+  },
+  "support.ticket_created": async (payload) => {
+    const event = supportTicketCreatedEventSchema.parse(payload);
+    return event.recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "support.ticket_created",
+      category: "transactional",
+      templateKey: "support.ticket_created",
+      templateData: {
+        ticketNumber: String(event.ticketNumber),
+        ticketKind: event.ticketKind,
+        ticketTitle: event.ticketTitle,
+      },
+      channels: commonChannels,
+      // Every support team member should know when new work arrives.
+      mandatory: true,
+      deepLink:
+        event.ticketKind === "feedback"
+          ? "/support-inbox/feedback?ticket=" + event.ticketId
+          : "/support-inbox?ticket=" + event.ticketId,
+    }));
   },
   "access.validity_extended": async (payload) => {
     const event = accessValidityExtendedEventSchema.parse(payload);

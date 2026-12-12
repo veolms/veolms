@@ -1,14 +1,11 @@
-import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
-import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
-import { HeadphonesIcon as Headphones } from "@phosphor-icons/react/Headphones";
-import { ImageIcon as ImageGlyph } from "@phosphor-icons/react/Image";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { memo } from "react";
 import type { RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import type { LessonCardMenuItem } from "@veolms/web-core";
 import type { Lesson } from "./courseContent";
+import { lessonContentTypeGlyph } from "../courses/curriculum/LessonContentTypeIcon";
 import {
   LessonCardActionsMenu,
   type LessonCardMenuAction,
@@ -43,8 +40,8 @@ const NOW_PLAYING_BARS = [
 
 /**
  * The mark of the lesson that is open right now: an animated equalizer for
- * a video, since one is playing; an open book for a reading and the exam
- * sheet for a quiz, which play nothing.
+ * a video, since one is playing; for any other lesson, the icon every
+ * lesson list shows for its type (an unknown type shows as a document).
  */
 function NowPlayingGlyph({
   contentType,
@@ -53,30 +50,10 @@ function NowPlayingGlyph({
   contentType: string;
   className?: string;
 }) {
-  if (contentType === "audio" || contentType === "image") {
-    const Glyph = contentType === "audio" ? Headphones : ImageGlyph;
+  if (contentType !== "video") {
+    const { Icon } = lessonContentTypeGlyph(contentType);
     return (
-      <Glyph
-        size={15}
-        weight="fill"
-        className={`text-(--accent) ${className}`}
-        aria-hidden="true"
-      />
-    );
-  }
-  if (contentType === "document") {
-    return (
-      <BookOpen
-        size={15}
-        weight="fill"
-        className={`text-(--accent) ${className}`}
-        aria-hidden="true"
-      />
-    );
-  }
-  if (contentType === "quiz") {
-    return (
-      <Exam
+      <Icon
         size={15}
         weight="fill"
         className={`text-(--accent) ${className}`}
@@ -161,7 +138,8 @@ const UNLESS_LOCKED = "[[data-locked]_&]:hidden [[data-unavailable]_&]:hidden";
  * its buttons come down with its foot. Out of that list nothing changes.
  */
 const CARD_PADDING_NARROW_CLASS =
-  "@max-[330px]/lessons:px-2.5 @max-[330px]/lessons:pt-2 @max-[330px]/lessons:pb-1.5";
+  "@max-[330px]/lessons:px-2.5 @max-[330px]/lessons:pt-2";
+const CARD_FOOT_NARROW_CLASS = "@max-[330px]/lessons:pb-1.5";
 const CARD_TITLE_NARROW_CLASS = "@max-[330px]/lessons:text-[0.8125rem]/5";
 const CARD_FACTS_NARROW_CLASS =
   "@max-[330px]/lessons:mt-1 @max-[330px]/lessons:text-xs/4";
@@ -169,10 +147,16 @@ const CARD_FACTS_NARROW_CLASS =
 // foot, so the corner button sits square in the corner.
 const CARD_ACTIONS_NARROW_CLASS =
   "@max-[330px]/lessons:right-1.5 @max-[330px]/lessons:bottom-1.5";
-// Notes and quiz leave the card for the More menu in a narrow list; a More
-// button that would hold only them shows only then.
-const QUICK_ACTIONS_NARROW_CLASS = "@max-[330px]/lessons:hidden";
-const MORE_ONLY_WHEN_NARROW_CLASS = "@min-[330px]/lessons:hidden";
+// In a narrow list the open lesson's notes, quiz and More do not fit beside
+// its length and progress, so they take a row of their own below them, in
+// the corner where every card keeps its More. The foot leaves that row's
+// room: the card's narrow foot (pb-1.5), the 32px buttons and, above them,
+// the gap the narrow card has between its title and its length (mt-1).
+// Signed out, or on a lesson the learner cannot open, the card shows no
+// notes or quiz (a locked one only its lock, beside its length), so its foot
+// is the usual one.
+const FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS =
+  "@max-[330px]/lessons:pb-[calc(0.375rem+2rem+0.25rem)] @max-[330px]/lessons:[[data-unavailable]_&]:pb-1.5 @max-[330px]/lessons:[[data-locked]_&]:pb-1.5";
 
 /**
  * One lesson in the course content list. Watch progress is the percentage
@@ -275,18 +259,19 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
           component && !menuItem ? [{ id, component }] : [],
         )
       : [];
-  // Notes and quiz have buttons of their own; the rest is only in the menu.
   const quiz = hasQuizAction
     ? { active: quizActive, onOpen: () => onOpenQuiz?.(number) }
     : null;
-  const hasQuickActions = Boolean(notes) || hasQuizAction;
-  const hasMenuOnlyItems =
+  // Only the open lesson offers its notes and quiz, as buttons of their own
+  // whatever the list's width. Every other lesson offers neither, not even
+  // in its More menu: the learner opens the lesson to reach them.
+  const hasQuickActions = isActive && (Boolean(notes) || hasQuizAction);
+  const showMenu =
     hasPracticeAction ||
     hasResources ||
     Boolean(editLesson) ||
     pluginItems.length > 0 ||
     pluginButtons.length > 0;
-  const showMenu = hasQuickActions || hasMenuOnlyItems;
   // The whole corner is in the markup whenever there is a course to act on,
   // and put away by the card's attributes when nothing in it may show. It
   // is anchored to the card's right edge, so the More button that arrives
@@ -348,7 +333,9 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
         {/* The card's padding is on this, not on the button, so that a drag
             begun anywhere on the card starts in its text and selects it
             (one begun on the button's own box would not). */}
-        <span className={`block px-3 pt-3 pb-2.5 ${CARD_PADDING_NARROW_CLASS}`}>
+        <span
+          className={`block px-3 pt-3 pb-2.5 ${CARD_PADDING_NARROW_CLASS} ${hasQuickActions ? FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS : CARD_FOOT_NARROW_CLASS}`}
+        >
           {/* Whole-pixel line heights here and in the meta line below: the
             cards stack, so a line box a fraction of a pixel tall would put
             every card after it on a fractional position, where a later
@@ -435,31 +422,26 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
           >
             <LockSimple size={16} weight="fill" />
           </span>
-          {/* Notes and quiz have buttons of their own. In a narrow list
-              there is no room for them: they are put away and the More
-              menu lists them instead. */}
-          <LessonCardQuickActions
-            notes={notes}
-            quiz={quiz}
-            displayNumber={displayNumber}
-            lessonTitle={title}
-            className={`${QUICK_ACTIONS_NARROW_CLASS} ${UNLESS_LOCKED}`}
-          />
+          {/* The open lesson's notes and quiz have buttons of their own,
+              in every list, however narrow. */}
+          {hasQuickActions ? (
+            <LessonCardQuickActions
+              notes={notes}
+              quiz={quiz}
+              displayNumber={displayNumber}
+              lessonTitle={title}
+              className={UNLESS_LOCKED}
+            />
+          ) : null}
           {/* The More button holds the rest the lesson offers: practice,
               resources and all that plugins add (their own buttons
-              included, such as a download). It shows on every card the
-              learner can open, hovered or not; with nothing but notes and
-              quiz to hold, only while they are put away. */}
+              included, such as a download). Never notes or quiz. It shows
+              on every card the learner can open, hovered or not. */}
           {showMenu ? (
-            <span
-              className={`flex ${UNLESS_LOCKED} ${hasMenuOnlyItems ? "" : MORE_ONLY_WHEN_NARROW_CLASS}`}
-            >
+            <span className={`flex ${UNLESS_LOCKED}`}>
               <LessonCardActionsMenu
                 lessonTitle={title}
                 editLesson={editLesson}
-                notes={notes}
-                quiz={quiz}
-                notesAndQuizOutside
                 practice={
                   hasPracticeAction
                     ? {

@@ -53,18 +53,6 @@ export const WIZARD_STEP_IDS: readonly CourseWizardStepId[] = WIZARD_STEPS.map(
   ({ id }) => id,
 );
 
-export const COURSE_WIZARD_ARROW_KEY_OWNER_SELECTOR = [
-  '[role="dialog"]',
-  '[role="grid"]',
-  '[role="listbox"]',
-  '[role="menu"]',
-  '[role="radio"]',
-  '[role="slider"]',
-  '[role="spinbutton"]',
-  '[role="tab"]',
-  '[role="tree"]',
-].join(",");
-
 export function getAdjacentWizardSteps(
   activeStep: CourseWizardStepId,
 ): Set<CourseWizardStepId> {

@@ -150,11 +150,18 @@ export function renderReplyBody(card: {
     lines.push(`_${now}…_`);
   }
   if (card.links.length > 0) {
-    lines.push(
-      card.links
-        .map((link) => `[${escapeLinkLabel(link.label)}](${link.url})`)
-        .join(" · "),
-    );
+    // As many links as fit the room under the reply (each URL may be long):
+    // the message must never be too long to save. The card shows them all.
+    const shown: string[] = [];
+    for (const link of card.links) {
+      const next = [
+        ...shown,
+        `[${escapeLinkLabel(link.label)}](${link.url})`,
+      ].join(" · ");
+      if (Buffer.byteLength(next) > REPLY_TAIL_CHARS * 2) break;
+      shown.push(`[${escapeLinkLabel(link.label)}](${link.url})`);
+    }
+    if (shown.length > 0) lines.push(shown.join(" · "));
   }
   const tail = lines.join("\n\n");
   let text = card.text.trim();

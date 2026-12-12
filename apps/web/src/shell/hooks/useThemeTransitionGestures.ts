@@ -22,6 +22,8 @@ export interface UseThemeTransitionGesturesArgs {
   onNavigatePage: NavigateTo;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
   sidebarMode: SidebarMode;
+  /** On the course editor: opens or folds the menu for the visit, unsaved. */
+  toggleCourseEditorSidebar: (() => void) | null;
   edgeSidebarOpen: boolean;
   setEdgeSidebarOpen: Dispatch<SetStateAction<boolean>>;
   setActiveSection: Dispatch<SetStateAction<string>>;
@@ -56,6 +58,7 @@ export function useThemeTransitionGestures({
   onNavigatePage,
   setSidebarMode,
   sidebarMode,
+  toggleCourseEditorSidebar,
   edgeSidebarOpen,
   setEdgeSidebarOpen,
   setActiveSection,
@@ -503,9 +506,11 @@ export function useThemeTransitionGestures({
         event.key.toLowerCase() === "b"
       ) {
         event.preventDefault();
-        setSidebarMode((current) =>
-          current === "expanded" ? "collapsed" : "expanded",
-        );
+        if (toggleCourseEditorSidebar) toggleCourseEditorSidebar();
+        else
+          setSidebarMode((current) =>
+            current === "expanded" ? "collapsed" : "expanded",
+          );
         setPaletteMenu(false);
         setEdgeSidebarOpen(false);
       }
@@ -596,6 +601,7 @@ export function useThemeTransitionGestures({
     edgeSidebarOpen,
     onNavigatePage,
     sidebarMode,
+    toggleCourseEditorSidebar,
     acknowledgeLongPressRef,
     activateAppearanceOptionRef,
     dockLongPressConsumedUntilRef,
