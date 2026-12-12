@@ -1,0 +1,39 @@
+diff --git a/esm/vs/base/common/fuzzyScorer.js b/esm/vs/base/common/fuzzyScorer.js
+index 134da707394d3a9c9fd29359d323226e2b651292..bd58b5d79722c86a911f439ab48bd2b7e76c91e8 100644
+--- a/esm/vs/base/common/fuzzyScorer.js
++++ b/esm/vs/base/common/fuzzyScorer.js
+@@ -133,7 +133,7 @@ function normalizeQuery(original) {
+     // - whitespace: are used to separate queries
+     // - ellipsis: sometimes used to indicate any path segments
+     // - trailing hash: used by some language servers (e.g. rust-analyzer) as query modifiers
+-    const normalized = pathNormalized.replace(/[\*\u2026\s"]/g, '').replace(/(?<=.)#$/, '');
++    const normalized = pathNormalized.replace(/[\*\u2026\s"]/g, '').replace(/(.)#$/, '$1');
+     return {
+         pathNormalized,
+         normalized,
+diff --git a/esm/vs/editor/common/languages/defaultDocumentColorsComputer.js b/esm/vs/editor/common/languages/defaultDocumentColorsComputer.js
+index 4eddd48186ba7887485f8520561a40110d302677..6c31be92d948c6a888d84959785db75b89c1e7bd 100644
+--- a/esm/vs/editor/common/languages/defaultDocumentColorsComputer.js
++++ b/esm/vs/editor/common/languages/defaultDocumentColorsComputer.js
+@@ -86,7 +86,7 @@ function _findMatches(model, regex) {
+ function computeColors(model) {
+     const result = [];
+     // Early validation for RGB and HSL (including CSS Level 4 syntax with / separator)
+-    const initialValidationRegex = /\b(rgb|rgba|hsl|hsla)(\([0-9\s,.\%\/]*\))|^(#)([A-Fa-f0-9]{3})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{4})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{6})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{8})(?=[\s'";,)]|$)|(?<=['"\s])(#)([A-Fa-f0-9]{3})(?=[\s'";,)]|$)|(?<=['"\s])(#)([A-Fa-f0-9]{4})(?=[\s'";,)]|$)|(?<=['"\s])(#)([A-Fa-f0-9]{6})(?=[\s'";,)]|$)|(?<=['"\s])(#)([A-Fa-f0-9]{8})(?=[\s'";,)]|$)/gm;
++    const initialValidationRegex = /\b(rgb|rgba|hsl|hsla)(\([0-9\s,.\%\/]*\))|^(#)([A-Fa-f0-9]{3})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{4})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{6})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{8})(?=[\s'";,)]|$)/gm;
+     const initialValidationMatches = _findMatches(model, initialValidationRegex);
+     // Potential colors have been found, validate the parameters
+     if (initialValidationMatches.length > 0) {
+diff --git a/esm/vs/editor/contrib/linesOperations/browser/linesOperations.js b/esm/vs/editor/contrib/linesOperations/browser/linesOperations.js
+index 05ee2f24626e6955adf34557cc8817e7e4017ebd..4daefd090bbf1026084155c638db44625178968f 100644
+--- a/esm/vs/editor/contrib/linesOperations/browser/linesOperations.js
++++ b/esm/vs/editor/contrib/linesOperations/browser/linesOperations.js
+@@ -1083,7 +1083,7 @@ class CamelCaseAction extends AbstractCaseAction {
+ }
+ class PascalCaseAction extends AbstractCaseAction {
+     static { this.wordBoundary = new BackwardsCompatibleRegExp('[_ \\t-]', 'gm'); }
+-    static { this.wordBoundaryToMaintain = new BackwardsCompatibleRegExp('(?<=\\.)', 'gm'); }
++    static { this.wordBoundaryToMaintain = new BackwardsCompatibleRegExp('(\\.)', 'gm'); }
+     static { this.upperCaseWordMatcher = new BackwardsCompatibleRegExp('^\\p{Lu}+$', 'mu'); }
+     constructor() {
+         super({

@@ -969,6 +969,11 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
       // desktop rail and its sheets). These targets keep `min-width` and
       // `max-width`. See also the two fallback plugins above.
       cssTarget: ["chrome111", "edge111", "firefox114", "safari15", "ios15"],
+      // Monaco ships class static blocks, which Safari 15 and 16.3 reject
+      // (the editor route would lose the whole chunk). Lowering to the same
+      // browsers rewrites them; Monaco's regex lookbehind cannot be lowered
+      // and is removed by patches/monaco-editor@0.58.0.patch instead.
+      target: ["chrome111", "edge111", "firefox114", "safari15", "ios15"],
       rollupOptions: {
         output: {
           // pdf.js keeps the name "pdfjs-dist", so the old Safari syntax
@@ -1000,6 +1005,11 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
           },
         },
       },
+    },
+    // Monaco's JSON language service and editor run in module workers. The
+    // editor route is lazy, so these workers are fetched only with it.
+    worker: {
+      format: "es",
     },
     server: {
       port: config.WEB_PORT,

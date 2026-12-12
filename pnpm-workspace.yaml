@@ -23,6 +23,7 @@ catalog:
 #   lookbehinds in the e-mail regex; 2.0.0 has none.
 patchedDependencies:
   "@atomic-editor/editor@0.6.2": patches/@atomic-editor__editor@0.6.2.patch
+  monaco-editor@0.58.0: patches/monaco-editor@0.58.0.patch
 
 overrides:
   mdast-util-gfm-autolink-literal: 2.0.0

@@ -5,6 +5,10 @@ import {
   skipActiveThemeViewTransitions,
 } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
+import {
+  resumeCustomTheme,
+  suspendCustomTheme,
+} from "../../custom-themes/customThemeRuntime";
 import type { ThemeRevealOrigin } from "../themeViewTransition";
 import type { ThemePreference, AppearanceOption } from "../academyShellTypes";
 
@@ -74,6 +78,10 @@ export function usePalettePreview({
   changePalette,
 }: UsePalettePreviewArgs): UsePalettePreviewResult {
   const previewAcademyTheme = (themeId: string, origin?: ThemeRevealOrigin) => {
+    // A custom theme paints inline tokens that would hide the previewed
+    // built-in palette. Take it off the screen while previewing; the
+    // selection is kept and put back if the preview is cancelled.
+    suspendCustomTheme();
     const requestId = ++paletteStyleRequestRef.current;
     // No transition when the previewed theme already matches the displayed
     // one; keyboard previews carry the focused swatch's center and pointer
@@ -108,6 +116,9 @@ export function usePalettePreview({
     paletteStyleRequestRef.current += 1;
     if (!palettePreviewTheme || palettePreviewTheme === academyTheme) {
       setPalettePreviewTheme(null);
+      // The built-in palette was already on screen; a still-selected custom
+      // theme only needs painting again.
+      resumeCustomTheme();
       return;
     }
     const committedTheme = academyTheme;
@@ -116,6 +127,9 @@ export function usePalettePreview({
         flushSync(() => {
           setPalettePreviewTheme(null);
           commitPalette(committedTheme);
+          // Paint the still-selected custom theme again in the same commit
+          // the preview is reverted in.
+          resumeCustomTheme();
         }),
       "palette",
       origin,

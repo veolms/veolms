@@ -81,6 +81,7 @@ import { useMobileMenuActions } from "./shell/hooks/useMobileMenuActions";
 import { useSidebarPresentation } from "./shell/hooks/useSidebarPresentation";
 import { useAppearanceControls } from "./shell/hooks/useAppearanceControls";
 import { usePalettePreview } from "./shell/hooks/usePalettePreview";
+import { useCustomThemeControls } from "./custom-themes/useCustomThemeControls";
 import { useDockLongPress } from "./shell/hooks/useDockLongPress";
 import { useSidebarTooltip } from "./shell/hooks/useSidebarTooltip";
 import { useSidebarGestures } from "./shell/hooks/useSidebarGestures";
@@ -821,6 +822,16 @@ export function CoursesPage({
     appearanceSwipeConsumedRef,
     dockLongPressConsumedUntilRef,
     appearanceControlsHorizontal,
+  });
+  useCustomThemeControls({
+    accountId: activeUser?.id ?? null,
+    storedPreferencesReady,
+    themePreference: theme,
+    setResolvedTheme,
+    displayedAcademyTheme,
+    setAppliedAcademyTheme,
+    appliedPaletteRef,
+    setNotice,
   });
   // The bell in the sidebar's bottom row (and the phone menu's).
   const dockUnreadNotificationCount = isAuthenticated

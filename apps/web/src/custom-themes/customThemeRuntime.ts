@@ -1,0 +1,86 @@
+import type { ThemeRevealOrigin } from "../shell/themeViewTransition";
+import type { CustomThemeSnapshot } from "./customThemeStorage";
+import type { ThemeMode } from "./themeKit";
+import { forcedThemeMode } from "./themeKit";
+import { getActiveCustomThemeSnapshot } from "./customThemeStore";
+
+export interface CustomThemeApplyOptions {
+  /** Animate only a committed change, after the backend has accepted a save. */
+  animate?: boolean;
+  origin?: ThemeRevealOrigin;
+}
+
+interface CustomThemeActuator {
+  activate: (
+    snapshot: CustomThemeSnapshot,
+    options?: CustomThemeApplyOptions,
+  ) => void;
+  deactivate: (options?: CustomThemeApplyOptions) => void;
+  /** Take the painted theme off the screen but keep it selected. */
+  suspend: () => void;
+  /** Paint the still-selected theme again after a preview. */
+  resume: () => void;
+}
+
+let actuator: CustomThemeActuator | null = null;
+/**
+ * A palette preview takes the custom theme off the screen while keeping it
+ * selected. Suspended means selected but not painted, so a device light/dark
+ * change must not paint it over the preview, and the preview follows the
+ * account's own appearance rather than the theme's forced mode.
+ */
+let suspended = false;
+
+export function registerCustomThemeActuator(
+  next: CustomThemeActuator,
+): () => void {
+  actuator = next;
+  return () => {
+    if (actuator === next) actuator = null;
+  };
+}
+
+export function activateCustomTheme(
+  snapshot: CustomThemeSnapshot,
+  options?: CustomThemeApplyOptions,
+): void {
+  // Applying a theme ends any palette preview that was on screen.
+  suspended = false;
+  actuator?.activate(snapshot, options);
+}
+
+export function deactivateCustomTheme(options?: CustomThemeApplyOptions): void {
+  // Leaving the custom theme also ends a preview it was suspended for.
+  suspended = false;
+  actuator?.deactivate(options);
+}
+
+export function suspendCustomTheme(): void {
+  suspended = true;
+  actuator?.suspend();
+}
+
+export function resumeCustomTheme(): void {
+  suspended = false;
+  actuator?.resume();
+}
+
+/**
+ * Repaints a still-painted theme for a new resolved mode. A palette preview
+ * has taken the theme off the screen on purpose, so a device light/dark
+ * change must not paint it over the preview.
+ */
+export function repaintCustomTheme(): void {
+  if (suspended) return;
+  actuator?.resume();
+}
+
+/** The mode a one-variant active theme forces, for the shell's mode effect. */
+export function getForcedCustomThemeMode(): ThemeMode | null {
+  // While a palette preview is on screen, the account's own appearance
+  // applies: the previewed built-in palette must not inherit the suspended
+  // theme's forced mode.
+  if (suspended) return null;
+  const snapshot = getActiveCustomThemeSnapshot();
+  return snapshot ? forcedThemeMode(snapshot.document) : null;
+}

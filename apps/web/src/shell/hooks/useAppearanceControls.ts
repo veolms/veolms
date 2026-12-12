@@ -15,6 +15,7 @@ import {
   applyWithThemeViewTransition,
 } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
+import { deactivateCustomTheme } from "../../custom-themes/customThemeRuntime";
 import type { ThemeRevealOrigin } from "../themeViewTransition";
 import {
   canToggleDocumentFullscreen,
@@ -395,6 +396,10 @@ export function useAppearanceControls({
   };
 
   const changePalette = (nextTheme: string, origin?: ThemeRevealOrigin) => {
+    // Choosing a built-in palette is choosing to leave a custom theme. Clear
+    // it outside the transition, then let the palette change animate as it
+    // always has.
+    deactivateCustomTheme();
     const requestId = ++paletteStyleRequestRef.current;
     // Selecting what is already displayed runs no transition; plain state
     // updates keep the committed selection and preview in sync.
