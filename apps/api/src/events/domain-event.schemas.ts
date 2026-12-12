@@ -220,6 +220,15 @@ export const supportAssignedEventSchema = z.strictObject({
   assignedByName: z.string().min(1).max(255),
 });
 
+/** A new report or feedback item was sent to the support team. */
+export const supportTicketCreatedEventSchema = z.strictObject({
+  recipientUserIds: z.array(z.uuid()).min(1).max(200),
+  ticketId: z.uuid(),
+  ticketNumber: z.number().int(),
+  ticketKind: z.enum(["problem", "feedback"]),
+  ticketTitle: z.string().max(200),
+});
+
 export const quizAttemptPassedEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
   courseId: z.uuid(),

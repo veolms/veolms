@@ -25,6 +25,7 @@ export type NotificationTemplateKey =
   | "moderation.user_unsuspended"
   | "moderation.report_resolved"
   | "support.reply_posted"
+  | "support.ticket_created"
   | "access.validity_extended"
   | "support.assigned"
   | "chat.mentioned"
