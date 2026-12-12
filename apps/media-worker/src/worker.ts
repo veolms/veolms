@@ -21,11 +21,15 @@ import type { JobContext } from "./context.ts";
 import type { Logger } from "./logger.ts";
 import {
   abandonedScratchDirs,
+  chapterScratchReservationBytes,
   parseEncoders,
   parseFfmpegVersion,
+  scratchReservationBytes,
+  unreservedBytes,
   usableEncoders,
 } from "./plan.ts";
 import {
+  claimChapterThumbnailJob,
   claimImageJob,
   claimVideoJob,
   deleteWorker,
@@ -34,6 +38,7 @@ import {
   upsertWorker,
   type WorkerRow,
 } from "./repository.ts";
+import { runChapterThumbnailJob } from "./chapter-thumbnail-job.ts";
 import { runImageJob } from "./image-job.ts";
 import { runVideoJob, type JobOutcome } from "./video-job.ts";
 
@@ -77,7 +82,9 @@ export function workerIdFor(
 }
 
 interface Running {
-  kind: "video" | "image";
+  kind: "video" | "chapters" | "image";
+  /** Scratch space held for the job until it ends. */
+  reservedBytes: number;
   promise: Promise<JobOutcome>;
 }
 
@@ -170,6 +177,8 @@ export async function startMediaWorker(
   let draining = false;
   let filling = false;
   let refillRequested = false;
+  /** The latest `claimJobs` run; stop() waits for its claim to be tracked. */
+  let claiming = Promise.resolve();
 
   await upsertWorker(db, worker, 0);
   await removeAbandonedScratch(db, path.dirname(scratchRoot), id, logger);
@@ -194,9 +203,11 @@ export async function startMediaWorker(
     key: string,
     kind: Running["kind"],
     promise: Promise<JobOutcome>,
+    reservedBytes = 0,
   ) {
     const entry: Running = {
       kind,
+      reservedBytes,
       promise: promise
         .catch((error: unknown) => {
           logger.error("Job handler crashed", { err: error, key });
@@ -205,7 +216,7 @@ export async function startMediaWorker(
         .finally(() => {
           running.delete(key);
           upsertWorker(db, worker, running.size).catch(() => {});
-          void fill();
+          fill();
         }),
     };
     running.set(key, entry);
@@ -230,13 +241,18 @@ export async function startMediaWorker(
     }
   }
 
-  /** Claims jobs until every slot is busy or the queue is empty. */
-  async function fill(): Promise<void> {
+  /** Starts claiming, or has the claiming under way look once more. */
+  function fill(): void {
     if (draining) return;
     if (filling) {
       refillRequested = true;
       return;
     }
+    claiming = claimJobs();
+  }
+
+  /** Claims jobs until every slot is busy or the queue is empty. */
+  async function claimJobs(): Promise<void> {
     filling = true;
     try {
       do {
@@ -244,11 +260,16 @@ export async function startMediaWorker(
         while (!draining && running.size < config.concurrency) {
           const freeBytes = await getAvailableBytes(scratchRoot);
           if (freeBytes !== null) await warnSkippedForDisk(freeBytes);
-          if (freeBytes === null || freeBytes >= MIN_FREE_BYTES) {
+          // Read after the await: only jobs still running hold space.
+          const availableBytes = unreservedBytes(
+            freeBytes,
+            [...running.values()].map((r) => r.reservedBytes),
+          );
+          if (availableBytes === null || availableBytes >= MIN_FREE_BYTES) {
             const job = await claimVideoJob(db, {
               workerId: id,
               tags: config.tags,
-              freeBytes,
+              freeBytes: availableBytes,
             });
             if (job) {
               logger.info("Claimed a media job", {
@@ -263,10 +284,33 @@ export async function startMediaWorker(
                 `video:${job.id}:${job.started_at?.getTime()}`,
                 "video",
                 runVideoJob(context, job),
+                scratchReservationBytes(job.video_size),
+              );
+              continue;
+            }
+            if (draining) break;
+            // Chapter frames read the whole source too.
+            const chapters = await claimChapterThumbnailJob(db, {
+              workerId: id,
+              freeBytes: availableBytes,
+            });
+            if (chapters) {
+              logger.info("Claimed a chapter frames job", {
+                chapterJobId: chapters.id,
+                mediaId: chapters.media_id,
+                seconds: chapters.times,
+                attempt: chapters.attempts,
+              });
+              track(
+                `chapters:${chapters.id}:${chapters.started_at?.getTime()}`,
+                "chapters",
+                runChapterThumbnailJob(context, chapters),
+                chapterScratchReservationBytes(chapters.source_size),
               );
               continue;
             }
           }
+          if (draining) break;
           const image = await claimImageJob(db, id);
           if (image) {
             track(`image:${image.id}`, "image", runImageJob(context, image));
@@ -305,7 +349,7 @@ export async function startMediaWorker(
       logger.warn("LISTEN connection error; reconnecting", { err: error });
       retry();
     });
-    client.on("notification", () => void fill());
+    client.on("notification", () => fill());
     try {
       await client.connect();
       await client.query(`LISTEN ${MEDIA_JOBS_CHANNEL}`);
@@ -317,8 +361,8 @@ export async function startMediaWorker(
   }
   await listen();
 
-  const poll = setInterval(() => void fill(), config.pollSeconds * 1000);
-  void fill();
+  const poll = setInterval(() => fill(), config.pollSeconds * 1000);
+  fill();
 
   let stopping: Promise<void> | null = null;
   async function stop(reason: string): Promise<void> {
@@ -327,6 +371,9 @@ export async function startMediaWorker(
       clearInterval(poll);
       if (listenRetry) clearTimeout(listenRetry);
       await listener?.end().catch(() => {});
+      // A claim already under way still takes its job: it must be tracked
+      // here, to be drained or given back, before the pool closes.
+      await claiming;
       logger.info("Stopping: no new jobs", {
         reason,
         running: running.size,

@@ -1,5 +1,6 @@
 import type { Kysely } from "kysely";
 import type { Database } from "@veolms/database";
+import { chapterThumbnailKeyPrefix } from "../courses/chapters/chapters.service.ts";
 import * as mediaRepo from "./media.repository.ts";
 
 export interface MediaStorageObject {
@@ -77,6 +78,16 @@ export function createMediaRetentionService({
         mediaId: output.video_id,
         storageKey: isOwnFolder ? folder : output.master_playlist_path,
         deleteMode: isOwnFolder ? "prefix" : "object",
+      });
+    }
+
+    // Chapter frames (the MediaConvert capture or the built-in worker's).
+    for (const asset of media) {
+      if (asset.type !== "video") continue;
+      objects.push({
+        mediaId: asset.id,
+        storageKey: chapterThumbnailKeyPrefix(asset.id),
+        deleteMode: "prefix",
       });
     }
 

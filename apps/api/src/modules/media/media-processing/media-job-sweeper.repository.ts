@@ -423,3 +423,124 @@ export async function deleteVideoOutput(
     .where("id", "=", outputId)
     .execute();
 }
+
+export interface ExpiredChapterThumbnailJob {
+  id: string;
+  media_id: string;
+  attempts: number;
+  max_attempts: number;
+}
+
+/** Running chapter-frame jobs whose lease expired, locked for this run. */
+export async function lockExpiredChapterThumbnailJobs(
+  trx: Transaction<Database>,
+  now: Date,
+): Promise<ExpiredChapterThumbnailJob[]> {
+  return await trx
+    .selectFrom("chapter_thumbnail_jobs")
+    .select(["id", "media_id", "attempts", "max_attempts"])
+    .where("status", "=", "processing")
+    .where("lease_expires_at", "<", now)
+    .orderBy("lease_expires_at", "asc")
+    .limit(SWEEP_BATCH)
+    .forUpdate()
+    .skipLocked()
+    .execute();
+}
+
+export async function requeueChapterThumbnailJobs(
+  trx: Transaction<Database>,
+  jobIds: string[],
+): Promise<void> {
+  if (jobIds.length === 0) return;
+  await trx
+    .updateTable("chapter_thumbnail_jobs")
+    .set({
+      status: "queued",
+      worker_id: null,
+      lease_expires_at: null,
+      updated_at: new Date(),
+    })
+    .where("id", "in", jobIds)
+    .execute();
+}
+
+export async function failChapterThumbnailJobs(
+  trx: Transaction<Database>,
+  jobIds: string[],
+  errorCode: string,
+): Promise<void> {
+  if (jobIds.length === 0) return;
+  await trx
+    .updateTable("chapter_thumbnail_jobs")
+    .set({
+      status: "failed",
+      error_message: errorCode,
+      worker_id: null,
+      lease_expires_at: null,
+      updated_at: new Date(),
+    })
+    .where("id", "in", jobIds)
+    .execute();
+}
+
+/** At most this many videos' captured chapter frames are recorded per run. */
+const CAPTURED_FRAMES_BATCH = 50;
+
+export interface CapturedChapterFrames {
+  id: string;
+  media_id: string;
+  seconds: number[];
+}
+
+/**
+ * Chapter frames the worker wrote that are not recorded on the chapters
+ * yet, taken off the jobs in this transaction so another API server skips
+ * them. A recording that fails afterwards hands them back with
+ * `returnCapturedChapterFrames`.
+ */
+export async function takeCapturedChapterFrames(
+  trx: Transaction<Database>,
+): Promise<CapturedChapterFrames[]> {
+  const rows = await trx
+    .selectFrom("chapter_thumbnail_jobs")
+    .select(["id", "media_id", "captured_times"])
+    .where(sql<boolean>`cardinality(captured_times) > 0`)
+    .orderBy("updated_at", "asc")
+    .limit(CAPTURED_FRAMES_BATCH)
+    .forUpdate()
+    .skipLocked()
+    .execute();
+  if (rows.length === 0) return [];
+  await trx
+    .updateTable("chapter_thumbnail_jobs")
+    .set({ captured_times: sql<number[]>`'{}'::integer[]` })
+    .where(
+      "id",
+      "in",
+      rows.map((row) => row.id),
+    )
+    .execute();
+  return rows.map((row) => ({
+    id: row.id,
+    media_id: row.media_id,
+    seconds: row.captured_times,
+  }));
+}
+
+/** Puts frames whose recording failed back, for the next run. */
+export async function returnCapturedChapterFrames(
+  database: Kysely<Database>,
+  jobId: string,
+  seconds: readonly number[],
+): Promise<void> {
+  await database
+    .updateTable("chapter_thumbnail_jobs")
+    .set({
+      captured_times: sql<number[]>`array(
+        select distinct t from unnest(captured_times || ${[...seconds]}::integer[]) as t order by t
+      )`,
+    })
+    .where("id", "=", jobId)
+    .execute();
+}

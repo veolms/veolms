@@ -8,8 +8,8 @@
 -- The worker then connects with
 --   DATABASE_URL=postgres://veolms_media_worker:<password>@<host>/<db>
 --
--- The role can claim and update media jobs, write renditions, outputs and
--- its own heartbeat row, read the processing settings and profiles, and set
+-- The role can claim and update media jobs (video, image, chapter frames),
+-- write renditions, outputs and its own heartbeat row, read the processing settings and profiles, and set
 -- only a media asset's status, duration, size and metadata. It cannot read
 -- users, sessions, payments or anything else.
 
@@ -28,6 +28,9 @@ GRANT USAGE ON SCHEMA public TO veolms_media_worker;
 -- Jobs: claim (select ... for update skip locked, update), progress, results.
 GRANT SELECT, UPDATE ON TABLE video_jobs TO veolms_media_worker;
 GRANT SELECT, UPDATE ON TABLE image_jobs TO veolms_media_worker;
+-- Chapter frames: claim, lease, and hand the written seconds to the API
+-- (which records them on the lesson chapters; the worker never reads those).
+GRANT SELECT, UPDATE ON TABLE chapter_thumbnail_jobs TO veolms_media_worker;
 
 -- Per-quality status and the published master playlist.
 GRANT SELECT, INSERT, UPDATE ON TABLE video_renditions TO veolms_media_worker;

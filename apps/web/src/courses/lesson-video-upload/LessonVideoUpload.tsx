@@ -710,14 +710,21 @@ export const LessonVideoUpload = forwardRef<
       setTrackProgress(true);
       setProgressStreamAttempt((attempt) => attempt + 1);
     } catch (error) {
-      setPhase("failed");
+      // A playable video stays playable, and can be retried again.
+      setTranscodeStatus("failed");
+      setPhase(playbackReady ? "ready" : "failed");
       setTrackProgress(false);
       setStreamConnectionState("closed");
       setErrorMessage(
         error instanceof Error ? error.message : "Retry could not be started.",
       );
     }
-  }, [activeMediaId, resetReconnectBackoff, youtubeImportMediaId]);
+  }, [
+    activeMediaId,
+    playbackReady,
+    resetReconnectBackoff,
+    youtubeImportMediaId,
+  ]);
 
   const cancelTranscoding = useCallback(async () => {
     if (!activeMediaId) return;

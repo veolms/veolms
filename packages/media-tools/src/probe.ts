@@ -9,6 +9,7 @@ interface FfprobeStream {
   codec_type?: string;
   width?: number;
   height?: number;
+  sample_aspect_ratio?: string;
   avg_frame_rate?: string;
   r_frame_rate?: string;
   field_order?: string;
@@ -32,6 +33,16 @@ function parseRate(value: string | undefined): number {
   return numerator / denominator;
 }
 
+/**
+ * How much wider than tall one stored pixel is (HDV 1440x1080 is 4:3).
+ * Square (1) when ffprobe leaves it out or says it is unknown ("0:1", "N/A").
+ */
+function pixelAspectOf(stream: FfprobeStream): number {
+  const [num, den] = (stream.sample_aspect_ratio ?? "").split(":");
+  const ratio = Number(num) / Number(den);
+  return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+}
+
 function rotationOf(stream: FfprobeStream): number {
   const fromSide = stream.side_data_list?.find(
     (item) => item.rotation !== undefined,
@@ -43,8 +54,9 @@ function rotationOf(stream: FfprobeStream): number {
 
 /**
  * Turns `ffprobe -show_streams -show_format -of json` output into a
- * SourceProbe. Width/height are as displayed (a 90° rotated phone clip
- * reports its portrait size), as FFmpeg auto-rotates when encoding.
+ * SourceProbe. Width/height are as displayed, in square pixels: non-square
+ * pixels stretch the width, and a 90° rotated phone clip reports its portrait
+ * size, as FFmpeg auto-rotates when encoding.
  */
 export function parseFfprobeOutput(json: unknown): SourceProbe {
   const data = (json ?? {}) as FfprobeOutput;
@@ -74,7 +86,8 @@ export function parseFfprobeOutput(json: unknown): SourceProbe {
     };
   }
   const rotated = Math.abs(rotationOf(video)) % 180 === 90;
-  const width = video.width ?? 0;
+  // The aspect ratio belongs to the stored axes, so apply it before rotating.
+  const width = Math.round((video.width ?? 0) * pixelAspectOf(video));
   const height = video.height ?? 0;
   const avg = parseRate(video.avg_frame_rate);
   const fps = avg > 0 && avg <= 240 ? avg : parseRate(video.r_frame_rate);

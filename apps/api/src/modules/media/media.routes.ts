@@ -382,7 +382,7 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "retryVideoTranscode",
         tags: ["Media"],
-        summary: "Queue a failed video for transcoding again",
+        summary: "Queue a failed video, or failed qualities, again",
         params: z.object({ mediaId: z.uuid() }),
         response: {
           200: jsonResponse(

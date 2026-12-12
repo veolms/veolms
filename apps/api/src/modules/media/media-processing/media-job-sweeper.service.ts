@@ -127,6 +127,10 @@ export interface MediaJobSweepResult {
   videoFailed: number;
   imageRequeued: number;
   imageFailed: number;
+  chapterJobsRequeued: number;
+  chapterJobsFailed: number;
+  /** Videos whose captured chapter frames were recorded this tick. */
+  chapterFramesRecorded: number;
   workersRemoved: number;
   /** Jobs wait and no worker has been seen recently. */
   noWorker: boolean;
@@ -166,6 +170,7 @@ export async function handleEachJob<T extends { id: string }>(
 export function createMediaJobSweeper({
   database,
   afterPublish,
+  recordChapterFrames,
   storage,
   logger,
 }: {
@@ -181,8 +186,54 @@ export function createMediaJobSweeper({
    * cancelled. Omitted: these jobs are left alone.
    */
   afterPublish?: (job: repo.UnprocessedCompletedJob) => Promise<void>;
+  /**
+   * Records chapter frames the worker wrote (`<second>.webp` of a video)
+   * on the lesson chapters, as the MediaConvert webhook does. Omitted:
+   * they stay on the job for a sweeper that records them.
+   */
+  recordChapterFrames?: (
+    mediaId: string,
+    seconds: readonly number[],
+  ) => Promise<void>;
   logger?: Pick<FastifyBaseLogger, "warn">;
 }) {
+  /** Hands each video's captured frames to `record`; failures go back. */
+  async function recordCapturedFrames(
+    record: NonNullable<typeof recordChapterFrames>,
+  ): Promise<number> {
+    let recorded = 0;
+    try {
+      const captured = await database
+        .transaction()
+        .execute((trx) => repo.takeCapturedChapterFrames(trx));
+      for (const frames of captured) {
+        try {
+          await record(frames.media_id, frames.seconds);
+          recorded += 1;
+        } catch (err) {
+          logger?.warn(
+            { err, chapterJobId: frames.id, mediaId: frames.media_id },
+            "[media-job-sweeper] Recording chapter frames failed; trying again next run",
+          );
+          await repo
+            .returnCapturedChapterFrames(database, frames.id, frames.seconds)
+            .catch((returnErr: unknown) =>
+              logger?.warn(
+                { err: returnErr, chapterJobId: frames.id },
+                "[media-job-sweeper] Could not hand chapter frames back",
+              ),
+            );
+        }
+      }
+    } catch (err) {
+      logger?.warn(
+        { err },
+        "[media-job-sweeper] Taking captured chapter frames failed",
+      );
+    }
+    return recorded;
+  }
+
   /** Deletes what a finished job left outside its published output. */
   async function cleanFinishedJob(
     store: MediaCleanupStorage,
@@ -315,6 +366,28 @@ export function createMediaJobSweeper({
       return { requeued: requeue.length, failed: fail.length };
     });
 
+    const chapters = await database.transaction().execute(async (trx) => {
+      const expired = await repo.lockExpiredChapterThumbnailJobs(trx, now);
+      const { requeue, fail } = partitionExpiredJobs(expired);
+      await repo.requeueChapterThumbnailJobs(
+        trx,
+        requeue.map((job) => job.id),
+      );
+      await repo.failChapterThumbnailJobs(
+        trx,
+        fail.map((job) => job.id),
+        LEASE_LOST_ERROR_CODE,
+      );
+      return { requeued: requeue.length, failed: fail };
+    });
+    for (const job of chapters.failed) {
+      // Thumbnails are decorative; the chapters stay without a frame.
+      logger?.warn(
+        { chapterJobId: job.id, mediaId: job.media_id },
+        "[media-job-sweeper] Chapter frames failed: the media worker stopped renewing its lease",
+      );
+    }
+
     const workersRemoved = await repo.deleteStaleMediaWorkers(
       database,
       new Date(now.getTime() - STALE_WORKER_AFTER_MS),
@@ -336,6 +409,10 @@ export function createMediaJobSweeper({
       }
     }
 
+    const chapterFramesRecorded = recordChapterFrames
+      ? await recordCapturedFrames(recordChapterFrames)
+      : 0;
+
     const cleanup = storage
       ? await cleanStorage(storage, now)
       : { jobsCleaned: 0, outputsRemoved: 0 };
@@ -345,6 +422,9 @@ export function createMediaJobSweeper({
       videoFailed: video.failed,
       imageRequeued: image.requeued,
       imageFailed: image.failed,
+      chapterJobsRequeued: chapters.requeued,
+      chapterJobsFailed: chapters.failed.length,
+      chapterFramesRecorded,
       workersRemoved,
       noWorker: shouldWarnNoWorker(health, now),
       postProcessed,

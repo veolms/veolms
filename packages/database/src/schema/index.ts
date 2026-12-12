@@ -78,7 +78,10 @@ import type {
   CourseDeletionStorageItemTable,
 } from "./courses.schema.ts";
 import type { CourseLessonNoteTable } from "./course-lesson-notes.schema.ts";
-import type { LessonChapterTable } from "./chapters.schema.ts";
+import type {
+  ChapterThumbnailJobTable,
+  LessonChapterTable,
+} from "./chapters.schema.ts";
 import type { LessonSubtitleTable } from "./subtitles.schema.ts";
 import type {
   ImageJobTable,
@@ -450,6 +453,7 @@ export interface Database {
 
   // Derived from lesson descriptions
   lesson_chapters: LessonChapterTable;
+  chapter_thumbnail_jobs: ChapterThumbnailJobTable;
 
   // Subtitle tracks for lesson videos
   lesson_subtitles: LessonSubtitleTable;

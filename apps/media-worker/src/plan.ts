@@ -146,3 +146,42 @@ export function abandonedScratchDirs(
     )
     .map((entry) => entry.name);
 }
+
+/** A video job's scratch space: this many times its source, plus the extra. */
+export const SCRATCH_SOURCE_FACTOR = 3;
+export const SCRATCH_EXTRA_BYTES = 512 * 1024 ** 2;
+
+/** Scratch space a video job may fill (`claimVideoJob` uses the same sum). */
+export function scratchReservationBytes(sourceBytes: number | null): number {
+  return (sourceBytes ?? 0) * SCRATCH_SOURCE_FACTOR + SCRATCH_EXTRA_BYTES;
+}
+
+/**
+ * The free scratch space no running job has a claim on: they have yet to
+ * download and write. What they wrote already is counted twice (it is not
+ * free either), which only makes a further job wait. Null when the free
+ * space is unknown.
+ */
+export function unreservedBytes(
+  freeBytes: number | null,
+  reservations: Iterable<number>,
+): number | null {
+  if (freeBytes === null) return null;
+  let left = freeBytes;
+  for (const bytes of reservations) left -= bytes;
+  return Math.max(0, left);
+}
+
+/**
+ * Scratch space a chapter-frame job may fill: its source (it only writes a
+ * few small images), plus the extra (`claimChapterThumbnailJob` uses the
+ * same sum).
+ */
+export function chapterScratchReservationBytes(
+  sourceBytes: number | string | null,
+): number {
+  const bytes = Number(sourceBytes ?? 0);
+  return (
+    (Number.isFinite(bytes) && bytes > 0 ? bytes : 0) + SCRATCH_EXTRA_BYTES
+  );
+}

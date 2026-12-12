@@ -1382,7 +1382,19 @@ export function createMediaService({
     if (!media || media.type !== "video") {
       throw new AppError(404, "MEDIA_NOT_FOUND", "Video asset not found.");
     }
-    if (media.status !== "failed" && media.status !== "uploaded") {
+    const job = await mediaRepo.findVideoJobByVideoId(database, mediaId);
+    // A built-in worker job that stopped after the video became playable
+    // (`first_ready`): run it again while the video stays `ready`.
+    const retriesPlayable =
+      usesMediaWorker() &&
+      media.status === "ready" &&
+      Boolean(job?.profile_snapshot) &&
+      (job?.status === "failed" || job?.status === "cancelled");
+    if (
+      media.status !== "failed" &&
+      media.status !== "uploaded" &&
+      !retriesPlayable
+    ) {
       throw new AppError(
         409,
         "MEDIA_NOT_RETRYABLE",
@@ -1390,7 +1402,6 @@ export function createMediaService({
       );
     }
 
-    const job = await mediaRepo.findVideoJobByVideoId(database, mediaId);
     if (!job) return queueTranscodeJob(mediaId, ownerId, logger, userRoles);
     if (
       ["queued", "provisioning", "processing", "ready"].includes(job.status)
@@ -1421,7 +1432,16 @@ export function createMediaService({
                 required_tag: plan.requiredTag,
                 qualities: plan.qualities,
               }
-            : {},
+            : // As for a re-process: a playable video's output is replaced
+              // only once every quality is made.
+              retriesPlayable
+              ? {
+                  profile_snapshot: {
+                    ...(job.profile_snapshot as Record<string, unknown>),
+                    playableWhen: "all_ready",
+                  },
+                }
+              : {},
         );
       });
       job.qualities = plan?.qualities ?? job.qualities;
@@ -1433,7 +1453,9 @@ export function createMediaService({
         failed_at: null,
       });
     }
-    await mediaRepo.updateMediaAssetStatus(database, mediaId, "uploaded");
+    if (!retriesPlayable) {
+      await mediaRepo.updateMediaAssetStatus(database, mediaId, "uploaded");
+    }
 
     let retryVideoSize = Number(media.size_bytes) || job.video_size || 0;
     let width = media.width;
@@ -1506,7 +1528,9 @@ export function createMediaService({
         error_message: message,
         failed_at: new Date(),
       });
-      await mediaRepo.updateMediaAssetStatus(database, mediaId, "failed");
+      if (!retriesPlayable) {
+        await mediaRepo.updateMediaAssetStatus(database, mediaId, "failed");
+      }
       throw error;
     }
     logger?.info({ jobId: job.id, mediaId }, "Video transcoding retry queued");

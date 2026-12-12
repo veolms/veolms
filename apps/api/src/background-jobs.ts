@@ -472,6 +472,10 @@ function startMediaJobSweeper(
         chapterWarning: "[media-job-sweeper] Failed to sync lesson chapters",
       });
     },
+    // Chapter frames the worker wrote, recorded as the MediaConvert webhook
+    // records its capture.
+    recordChapterFrames: (mediaId, seconds) =>
+      chapterSyncService.completeThumbnailCapture(mediaId, seconds),
   });
   let stopped = false;
   let activeCycle: Promise<void> | null = null;
@@ -487,6 +491,9 @@ function startMediaJobSweeper(
             result.videoFailed +
             result.imageRequeued +
             result.imageFailed +
+            result.chapterJobsRequeued +
+            result.chapterJobsFailed +
+            result.chapterFramesRecorded +
             result.postProcessed +
             result.jobsCleaned +
             result.outputsRemoved >

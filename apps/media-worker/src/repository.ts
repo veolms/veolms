@@ -1,5 +1,6 @@
 import { sql, type Kysely, type Selectable } from "kysely";
 import type {
+  ChapterThumbnailJobTable,
   Database,
   ImageJobTable,
   Json,
@@ -23,6 +24,7 @@ import {
   shouldFailMedia,
   type JobFence,
 } from "./fencing.ts";
+import { SCRATCH_EXTRA_BYTES, SCRATCH_SOURCE_FACTOR } from "./plan.ts";
 
 /**
  * Every query the worker makes. Writes to a claimed job are fenced on
@@ -110,8 +112,8 @@ export async function loadProcessingSettings(
 
 // --- Video jobs ---------------------------------------------------------------
 
-/** Scratch space a video job needs: 3 × its source, plus 512 MiB. */
-const scratchBytesNeeded = sql`coalesce(video_size, 0) * 3 + 536870912`;
+/** Scratch space a video job needs (see `scratchReservationBytes`). */
+const scratchBytesNeeded = sql`coalesce(video_size, 0) * ${sql.lit(SCRATCH_SOURCE_FACTOR)} + ${sql.lit(SCRATCH_EXTRA_BYTES)}`;
 
 /** A queued job a worker with these tags may take now, disk space aside. */
 function claimableVideoJob(tags: readonly string[]) {
@@ -699,4 +701,183 @@ export async function renewImageLease(
     .where("status", "=", "processing")
     .executeTakeFirst();
   return fenceHeld(result.numUpdatedRows);
+}
+
+// --- Chapter thumbnail jobs ---------------------------------------------------
+
+export type ChapterThumbnailJobRow = Selectable<ChapterThumbnailJobTable>;
+
+/** Scratch space a chapter-frame job needs: its source, plus the extra. */
+const chapterScratchBytesNeeded = sql`coalesce(source_size, 0) + ${sql.lit(SCRATCH_EXTRA_BYTES)}`;
+
+/**
+ * Claims the oldest queued chapter-frame job whose source fits the free
+ * scratch space and whose retry delay is over (`lease_expires_at` of a
+ * queued job, as for video jobs).
+ */
+export async function claimChapterThumbnailJob(
+  db: Db,
+  input: { workerId: string; freeBytes: number | null },
+): Promise<ChapterThumbnailJobRow | null> {
+  const fitsDisk =
+    input.freeBytes === null
+      ? sql`true`
+      : sql`${chapterScratchBytesNeeded} <= ${input.freeBytes}`;
+  const result = await sql<ChapterThumbnailJobRow>`
+    with next as (
+      select id from chapter_thumbnail_jobs
+      where status = 'queued'
+        and (lease_expires_at is null or lease_expires_at <= now())
+        and cardinality(times) > 0
+        and ${fitsDisk}
+      order by created_at asc
+      limit 1
+      for update skip locked
+    )
+    update chapter_thumbnail_jobs as job set
+      status = 'processing',
+      worker_id = ${input.workerId},
+      attempts = job.attempts + 1,
+      lease_expires_at = now() + make_interval(secs => ${LEASE_SECONDS}),
+      started_at = date_trunc('milliseconds', now()),
+      error_message = null,
+      completed_at = null,
+      updated_at = now()
+    from next
+    where job.id = next.id
+    returning job.*
+  `.execute(db);
+  return result.rows[0] ?? null;
+}
+
+/** The chapter-frame job row is still the one this claim took. */
+function chapterJobOfClaim(fence: JobFence) {
+  return sql<boolean>`id = ${fence.id}::uuid
+    and worker_id = ${fence.workerId}
+    and attempts = ${fence.attempts}
+    and status = 'processing'
+    and ${fence.claimedAt ? sql`started_at = ${fence.claimedAt}` : sql`true`}`;
+}
+
+/** Renews the lease; false when the job is no longer this claim's. */
+export async function renewChapterThumbnailLease(
+  db: Db,
+  fence: JobFence,
+): Promise<boolean> {
+  const result = await sql`
+    update chapter_thumbnail_jobs set
+      lease_expires_at = now() + make_interval(secs => ${LEASE_SECONDS}),
+      updated_at = now()
+    where ${chapterJobOfClaim(fence)}
+  `.execute(db);
+  return fenceHeld(result.numAffectedRows);
+}
+
+/**
+ * Hands the written seconds to the API (`captured_times`, which it records
+ * on the chapters) and takes them off `times`. Done, unless a request came
+ * in while the job ran (`revision` moved on) and seconds are still open:
+ * then it goes back to the queue, with fresh attempts, for those.
+ * Returns the outcome, or null when the job is no longer this claim's.
+ */
+export async function completeChapterThumbnailJob(
+  db: Db,
+  fence: JobFence,
+  input: { revision: number; captured: readonly number[] },
+): Promise<"completed" | "queued" | null> {
+  const captured = sql`${[...input.captured]}::integer[]`;
+  const left = sql`array(select t from unnest(times) as t where t <> all(${captured}) order by t)`;
+  const result = await sql<{ status: "completed" | "queued" }>`
+    update chapter_thumbnail_jobs set
+      captured_times = array(
+        select distinct t from unnest(captured_times || ${captured}) as t order by t
+      ),
+      times = ${left},
+      status = case
+        when revision <> ${input.revision} and cardinality(${left}) > 0
+          then 'queued' else 'completed'
+      end,
+      attempts = case
+        when revision <> ${input.revision} and cardinality(${left}) > 0
+          then 0 else attempts
+      end,
+      worker_id = null,
+      lease_expires_at = null,
+      completed_at = case
+        when revision <> ${input.revision} and cardinality(${left}) > 0
+          then null else now()
+      end,
+      updated_at = now()
+    where ${chapterJobOfClaim(fence)}
+    returning status
+  `.execute(db);
+  return result.rows[0]?.status ?? null;
+}
+
+/**
+ * Records a failed attempt (fenced): back to the queue after the retry
+ * delay while attempts remain and retrying can help, else failed.
+ * Seconds written before the failure are still handed to the API.
+ */
+export async function failChapterThumbnailJob(
+  db: Db,
+  fence: JobFence,
+  input: { message: string; permanent: boolean; captured: readonly number[] },
+): Promise<"queued" | "failed" | null> {
+  const captured = sql`${[...input.captured]}::integer[]`;
+  const retry = sql`(not ${input.permanent}::boolean and attempts < max_attempts)`;
+  const result = await sql<{ status: "queued" | "failed" }>`
+    update chapter_thumbnail_jobs set
+      captured_times = array(
+        select distinct t from unnest(captured_times || ${captured}) as t order by t
+      ),
+      times = array(select t from unnest(times) as t where t <> all(${captured}) order by t),
+      status = case when ${retry} then 'queued' else 'failed' end,
+      worker_id = null,
+      lease_expires_at = case
+        when ${retry}
+          then now() + make_interval(secs => ${retryDelaySeconds(fence.attempts)})
+      end,
+      error_message = ${input.message.slice(0, 2000)},
+      updated_at = now()
+    where ${chapterJobOfClaim(fence)}
+    returning status
+  `.execute(db);
+  return result.rows[0]?.status ?? null;
+}
+
+/** Gives a job back on shutdown; the attempt does not count. */
+export async function releaseChapterThumbnailJob(
+  db: Db,
+  fence: JobFence,
+  captured: readonly number[],
+): Promise<boolean> {
+  const capturedSql = sql`${[...captured]}::integer[]`;
+  const result = await sql`
+    update chapter_thumbnail_jobs set
+      captured_times = array(
+        select distinct t from unnest(captured_times || ${capturedSql}) as t order by t
+      ),
+      times = array(select t from unnest(times) as t where t <> all(${capturedSql}) order by t),
+      status = 'queued',
+      worker_id = null,
+      attempts = ${releasedAttempts(fence.attempts)},
+      lease_expires_at = null,
+      updated_at = now()
+    where ${chapterJobOfClaim(fence)}
+  `.execute(db);
+  return fenceHeld(result.numAffectedRows);
+}
+
+/** Whether the job's row is still there (it goes with its media). */
+export async function chapterThumbnailJobExists(
+  db: Db,
+  jobId: string,
+): Promise<boolean> {
+  const row = await db
+    .selectFrom("chapter_thumbnail_jobs")
+    .select("id")
+    .where("id", "=", jobId)
+    .executeTakeFirst();
+  return row !== undefined;
 }

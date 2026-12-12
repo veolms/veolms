@@ -477,6 +477,52 @@ describe("parseFfprobeOutput", () => {
     assert.equal(probe.hasAudio, false);
   });
 
+  const sized = (stream: Record<string, unknown>) =>
+    parseFfprobeOutput({
+      streams: [{ codec_type: "video", avg_frame_rate: "25/1", ...stream }],
+      format: { duration: "1" },
+    });
+
+  it("widens non-square pixels to the displayed size", () => {
+    const probe = sized({
+      width: 1440,
+      height: 1080,
+      sample_aspect_ratio: "4:3",
+    });
+    assert.deepEqual([probe.width, probe.height], [1920, 1080]);
+    assert.match(
+      valueAfter(plan(snapshot(), probe).args, "-filter_complex")!,
+      /scale=1920:1080:flags=bicubic,setsar=1/,
+    );
+    const narrow = sized({
+      width: 720,
+      height: 480,
+      sample_aspect_ratio: "8:9",
+    });
+    assert.deepEqual([narrow.width, narrow.height], [640, 480]);
+  });
+
+  it("applies the pixel shape to the stored axes of a rotated clip", () => {
+    const probe = sized({
+      width: 1440,
+      height: 1080,
+      sample_aspect_ratio: "4:3",
+      side_data_list: [{ rotation: 90 }],
+    });
+    assert.deepEqual([probe.width, probe.height], [1080, 1920]);
+  });
+
+  it("treats a missing or unknown pixel shape as square", () => {
+    for (const sar of [undefined, "1:1", "0:1", "1:0", "N/A", ""]) {
+      const probe = sized({
+        width: 1440,
+        height: 1080,
+        sample_aspect_ratio: sar,
+      });
+      assert.deepEqual([probe.width, probe.height], [1440, 1080], String(sar));
+    }
+  });
+
   it("ignores cover art as video", () => {
     const probe = parseFfprobeOutput({
       streams: [

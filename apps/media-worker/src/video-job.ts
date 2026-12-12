@@ -22,7 +22,6 @@ import {
   listMasterPlaylistUris,
   mergeMasterPlaylists,
   probeSource,
-  toFfmpegPath,
   MASTER_PLAYLIST_NAME,
   RENDITION_PLAYLIST_NAME,
   type SourceProbe,
@@ -49,6 +48,7 @@ import {
   versionedManifestPath,
   videoPosterKey,
 } from "./keys.ts";
+import { frameCaptureArgs, POSTER_MAX_WIDTH } from "./frames.ts";
 import {
   effectiveHwaccel,
   encodeRuns,
@@ -732,7 +732,10 @@ async function makeStoryboard(
   }
 }
 
-/** One frame (10% in, at most 60 s) as the poster, WebP, max 1280 wide. */
+/**
+ * One frame (10% in, at most 60 s) as the poster, WebP, max 1280 wide, in
+ * square pixels (an anamorphic source is not squeezed).
+ */
 async function makePoster(
   context: JobContext,
   input: {
@@ -747,24 +750,12 @@ async function makePoster(
   const framePath = path.join(input.workDir, "poster.png");
   const result = await runFfmpeg(
     context,
-    [
-      "-hide_banner",
-      "-nostdin",
-      "-y",
-      "-loglevel",
-      "error",
-      "-ss",
-      at.toFixed(2),
-      "-protocol_whitelist",
-      "file,pipe",
-      "-i",
-      toFfmpegPath(input.sourcePath),
-      "-frames:v",
-      "1",
-      "-vf",
-      "scale='min(1280,iw)':-2",
-      toFfmpegPath(framePath),
-    ],
+    frameCaptureArgs({
+      atSeconds: at,
+      inputPath: input.sourcePath,
+      outputPath: framePath,
+      maxWidth: POSTER_MAX_WIDTH,
+    }),
     { timeoutMs: 2 * 60_000, signal: input.signal },
   );
   assertFfmpegSucceeded(result, "Making the poster");

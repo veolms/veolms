@@ -188,6 +188,7 @@ audio-128k/ audio-64k/   # audio only: one folder per distinct audio bitrate
 
 - Audio: attaching audio to an Audio lesson queues a `video_jobs` row with `kind=audio`. Output: audio-only HLS (fMP4, AAC by default or Opus at 48 kHz per `audio.codec`) at `audio.bitratesKbps` (default [64, 128]), loudness normalised (default on), channels mono/stereo. No profiles.
 - Images: today images are ready on upload and the CDN Worker makes sizes on demand; `image_jobs` exists but nothing processes it. With the media worker, upload-complete also queues an `image_jobs` row; the worker writes WebP variants at `images.variantWidths` and records them in `media_assets.metadata.variants`. The image stays `ready` at upload.
+- Chapter frames: when a ready video's lesson gets chapter timestamps (an edit, or the sweeper syncing chapters after a publish), the dispatcher queues one `chapter_thumbnail_jobs` row per video; a later request while it is queued or running adds its seconds (and bumps `revision`, so a running worker goes round again). The worker writes `public/chapter-thumbnails/<media>/<second>.webp`, 480 wide in square pixels, as the MediaConvert capture does, and moves the seconds to `captured_times`; the API sweeper records them on the chapters through `completeThumbnailCapture`. Leases, retries, release on shutdown and the scratch check work as for video jobs; the row goes with its media, and deleting a course's media removes the folder.
 
 ## Data model
 
@@ -197,6 +198,7 @@ audio-128k/ audio-64k/   # audio only: one folder per distinct audio bitrate
 | `video_jobs`                | add kind, profile_id, profile_snapshot jsonb, lease_expires_at, heartbeat_at, stage, error_code, required_tag                                                     |
 | `video_renditions`          | new: job_id, quality, status, playlist_path, bitrate_kbps, width, height, error_code, completed_at                                                                |
 | `image_jobs`                | add worker_id, lease_expires_at, max_attempts                                                                                                                     |
+| `chapter_thumbnail_jobs`    | new: media_id (unique), source_key, source_size, times, captured_times, revision, status, attempts, max_attempts, worker_id, lease_expires_at, started_at         |
 | `media_workers`             | new: id, name, version, ffmpeg_version, encoders, hwaccel, tags, concurrency, running_jobs, started_at, last_seen_at                                              |
 | `media_processing_settings` | new single row: settings jsonb (`mediaProcessingSettingsSchema`)                                                                                                  |
 

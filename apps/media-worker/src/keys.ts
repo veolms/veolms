@@ -7,6 +7,8 @@ import path from "node:path";
  * - `video_outputs.master_playlist_path` = `<key>?v=<jobId>-<revision>`, as
  *   the MediaConvert completion path stores it;
  * - the video poster at `public/thumbnails/<mediaId>/original.webp`;
+ * - chapter frames at `public/chapter-thumbnails/<mediaId>/<second>.webp`
+ *   (`chapterThumbnailKeyPrefix` in the API records these keys);
  * - image variants at `<visibility>/thumbnails/<mediaId>/<width>.webp` and
  *   `.../full.webp` (`getImageVariantStream`, the course thumbnail URL).
  */
@@ -75,6 +77,14 @@ export function versionedManifestPath(
 
 export function videoPosterKey(mediaId: string): string {
   return `public/thumbnails/${mediaId}/original.webp`;
+}
+
+export function chapterThumbnailPrefix(mediaId: string): string {
+  return `public/chapter-thumbnails/${mediaId}/`;
+}
+
+export function chapterThumbnailKey(mediaId: string, second: number): string {
+  return `${chapterThumbnailPrefix(mediaId)}${second}.webp`;
 }
 
 export function imageVariantPrefix(

@@ -31,6 +31,8 @@ import {
   parseEncoders,
   parseFfmpegVersion,
   runWeights,
+  scratchReservationBytes,
+  unreservedBytes,
   usableEncoders,
   validateVideoSource,
 } from "./plan.ts";
@@ -411,5 +413,25 @@ describe("abandoned scratch folders", () => {
       },
     );
     assert.deepEqual(dirs, ["dead-3"]);
+  });
+});
+
+describe("scratch space reservations", () => {
+  const GiB = 1024 ** 3;
+
+  it("holds three times the source plus 512 MiB", () => {
+    assert.equal(scratchReservationBytes(10 * GiB), 30.5 * GiB);
+    assert.equal(scratchReservationBytes(null), 0.5 * GiB);
+  });
+
+  it("does not offer a second job the space the first still needs", () => {
+    const first = scratchReservationBytes(10 * GiB);
+    // Nothing held: a single job that fits is taken.
+    assert.equal(unreservedBytes(40 * GiB, []), 40 * GiB);
+    const left = unreservedBytes(40 * GiB, [first])!;
+    assert.equal(left, 9.5 * GiB);
+    assert.ok(scratchReservationBytes(10 * GiB) > left);
+    assert.equal(unreservedBytes(GiB, [first]), 0);
+    assert.equal(unreservedBytes(null, [first]), null);
   });
 });
