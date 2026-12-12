@@ -5,8 +5,10 @@
  * as their role allows; jobs whose worker vanished are given back or failed;
  * a published job is announced once and plays; re-processing keeps the old
  * video playing; an audio lesson plays the worker's HLS once published,
- * only for who may open it; a picture stays ready and gets its sizes queued. The
- * worker itself is not run: its writes to the database are made here.
+ * only for who may open it; a picture stays ready and gets its sizes queued;
+ * chapter timestamps queue chapter frames, which the API records once the
+ * worker wrote them, also when chapters change meanwhile. The worker itself
+ * is not run: its writes to the database are made here.
  */
 import "./setup/worker-dispatch-env.ts";
 
@@ -1222,6 +1224,379 @@ await test("a worker's writes are fenced on its own claim, and a job too big for
     worker.setRenditionStatus(flow.database, stale, ["360p"], "ready"),
   );
   assert.equal((await renditionsOf(job.id))["360p"], "processing");
+});
+
+// --- Chapter frames ------------------------------------------------------------
+
+// As the API runs (app.ts): the worker dispatcher has the database, so a
+// chapter-frame request becomes a `chapter_thumbnail_jobs` row.
+{
+  const { createWorkerDispatcher } = await import("@veolms/services");
+  flow.services.videoDispatch = createWorkerDispatcher({
+    config: flow.services.config,
+    logger: flow.app.log,
+    database: flow.database,
+  });
+}
+const { createChapterSyncService } =
+  await import("../../src/modules/courses/chapters/chapters.service.ts");
+const chapterSync = createChapterSyncService({
+  database: flow.database,
+  services: flow.services,
+});
+/** The API's sweeper as background-jobs.ts runs it, for chapter frames. */
+const framesSweeper = createMediaJobSweeper({
+  database: flow.database,
+  recordChapterFrames: (mediaId, seconds) =>
+    chapterSync.completeThumbnailCapture(mediaId, seconds),
+});
+const chapterWorker = await import("../../../media-worker/src/repository.ts");
+
+const CHAPTERS = "0:00 Intro\n1:30 Setting up\n5:00 Wrapping up";
+
+const chapterJobOf = (mediaId: string) =>
+  flow.database
+    .selectFrom("chapter_thumbnail_jobs")
+    .selectAll()
+    .where("media_id", "=", mediaId)
+    .executeTakeFirst();
+
+const chapterKeys = async (lessonId: string) =>
+  Object.fromEntries(
+    (
+      await flow.database
+        .selectFrom("lesson_chapters")
+        .select(["start_seconds", "thumbnail_key"])
+        .where("lesson_id", "=", lessonId)
+        .execute()
+    ).map((row) => [row.start_seconds, row.thumbnail_key]),
+  );
+
+/** An instructor writes chapter timestamps in the lesson description. */
+async function writeChapters(course: FlowCourse, description: string) {
+  const saved = await admin.patch(
+    `/v1/courses/${course.id}/lessons/${course.lessons[0]!.id}`,
+    { description },
+  );
+  assert.ok(saved.status < 300, JSON.stringify(saved.body));
+}
+
+/** A worker claims the (only) queued chapter-frame job of this video. */
+async function claimChapters(mediaId: string, workerId = crypto.randomUUID()) {
+  // Other files' and tests' queued jobs are not this test's.
+  await flow.database
+    .updateTable("chapter_thumbnail_jobs")
+    .set({ lease_expires_at: new Date(Date.now() + 3_600_000) })
+    .where("status", "=", "queued")
+    .where("media_id", "!=", mediaId)
+    .execute();
+  const claimed = await chapterWorker.claimChapterThumbnailJob(flow.database, {
+    workerId,
+    freeBytes: null,
+  });
+  assert.equal(claimed?.media_id, mediaId);
+  return {
+    job: claimed!,
+    fence: {
+      id: claimed!.id,
+      workerId,
+      attempts: claimed!.attempts,
+      claimedAt: claimed!.started_at!,
+    },
+  };
+}
+
+const frameKey = (mediaId: string, second: number) =>
+  `public/chapter-thumbnails/${mediaId}/${second}.webp`;
+
+await test("chapter timestamps on a ready video queue its frames for the worker, and the frames it wrote show on the chapters", async () => {
+  const { course, mediaId } = await readyVideo();
+  await writeChapters(course, CHAPTERS);
+  const lessonId = course.lessons[0]!.id;
+  assert.deepEqual(await chapterKeys(lessonId), {
+    0: null,
+    90: null,
+    300: null,
+  });
+
+  const queued = await chapterJobOf(mediaId);
+  assert.ok(queued, "the frames are queued for the media worker");
+  assert.equal(queued.status, "queued");
+  assert.deepEqual(queued.times, [0, 90, 300]);
+  assert.equal(
+    queued.source_key,
+    `protected/media/${FLOW_ADMIN.id}/${mediaId}`,
+  );
+  assert.equal(Number(queued.source_size), 1_048_576);
+
+  // Saving the same chapters again asks for nothing new.
+  await writeChapters(course, CHAPTERS);
+  assert.deepEqual((await chapterJobOf(mediaId))!.times, [0, 90, 300]);
+
+  const { job, fence } = await claimChapters(mediaId);
+  assert.equal(job.status, "processing");
+  assert.equal(job.attempts, 1);
+  // The worker could not take a picture at 300 s; the rest are written.
+  assert.equal(
+    await chapterWorker.completeChapterThumbnailJob(flow.database, fence, {
+      revision: job.revision,
+      captured: [0, 90],
+    }),
+    "completed",
+  );
+  // Nothing shows before the API records the frames.
+  assert.deepEqual(await chapterKeys(lessonId), {
+    0: null,
+    90: null,
+    300: null,
+  });
+
+  const tick = await framesSweeper.sweep();
+  assert.ok(tick.chapterFramesRecorded >= 1);
+  assert.deepEqual(await chapterKeys(lessonId), {
+    0: frameKey(mediaId, 0),
+    90: frameKey(mediaId, 90),
+    300: null,
+  });
+  const done = (await chapterJobOf(mediaId))!;
+  assert.equal(done.status, "completed");
+  assert.deepEqual(done.captured_times, []);
+  assert.deepEqual(done.times, [300]);
+
+  // The next save asks again only for the frame still missing.
+  await writeChapters(course, `${CHAPTERS}\n7:00 Bonus`);
+  const again = (await chapterJobOf(mediaId))!;
+  assert.equal(again.status, "queued");
+  assert.equal(again.attempts, 0);
+  assert.deepEqual(again.times, [300, 420]);
+  assert.deepEqual((await chapterKeys(lessonId))[90], frameKey(mediaId, 90));
+});
+
+await test("chapters published with a video get their frames requested once the worker's job is done", async () => {
+  await setSiteProfile(CAMERA);
+  const { course, mediaId, job } = await attachedVideo(1080);
+  // Written while the video is still being processed: nothing to capture yet.
+  await writeChapters(course, CHAPTERS);
+  assert.equal(await chapterJobOf(mediaId), undefined);
+
+  const { runAfterVideoPublished, manifestKeyOf } =
+    await import("../../src/modules/media/media-processing/video-published.effects.ts");
+  const master = `protected/transcoded/${mediaId}/j-${job.id}/master.m3u8`;
+  await workerPublishes(mediaId, job.id, master);
+  const publishing = createMediaJobSweeper({
+    database: flow.database,
+    afterPublish: async (done) => {
+      if (done.video_id !== mediaId) return;
+      await runAfterVideoPublished({
+        database: flow.database,
+        services: flow.services,
+        chapterSyncService: chapterSync,
+        mediaId,
+        manifestKey: manifestKeyOf(master),
+        outputId: crypto.randomUUID(),
+        emitReady: false,
+        chapterWarning: "chapters failed",
+      });
+    },
+  });
+  await publishing.sweep();
+  const queued = await chapterJobOf(mediaId);
+  assert.equal(queued?.status, "queued");
+  assert.deepEqual(queued?.times, [0, 90, 300]);
+});
+
+await test("chapters changed while the worker captures are captured before the job is done, and a stale claim records nothing", async () => {
+  const { course, mediaId } = await readyVideo();
+  const lessonId = course.lessons[0]!.id;
+  await writeChapters(course, CHAPTERS);
+  const { job, fence } = await claimChapters(mediaId);
+
+  // The instructor adds a chapter while the worker is at it: the job stays
+  // the worker's, with the new second added.
+  await writeChapters(course, `${CHAPTERS}\n7:00 Bonus`);
+  const running = (await chapterJobOf(mediaId))!;
+  assert.equal(running.status, "processing");
+  assert.equal(running.worker_id, fence.workerId);
+  assert.equal(running.attempts, fence.attempts);
+  assert.deepEqual(running.times, [0, 90, 300, 420]);
+  assert.ok(running.revision > job.revision);
+
+  // An earlier claim of the same worker with the same attempt is refused.
+  const stale = {
+    ...fence,
+    claimedAt: new Date(fence.claimedAt.getTime() - 1000),
+  };
+  assert.equal(
+    await chapterWorker.completeChapterThumbnailJob(flow.database, stale, {
+      revision: job.revision,
+      captured: [0],
+    }),
+    null,
+  );
+  assert.equal(
+    await chapterWorker.renewChapterThumbnailLease(flow.database, stale),
+    false,
+  );
+
+  // The run that saw three chapters writes them; the job goes round again
+  // for the fourth, with fresh attempts.
+  assert.equal(
+    await chapterWorker.completeChapterThumbnailJob(flow.database, fence, {
+      revision: job.revision,
+      captured: [0, 90, 300],
+    }),
+    "queued",
+  );
+  const requeued = (await chapterJobOf(mediaId))!;
+  assert.equal(requeued.status, "queued");
+  assert.equal(requeued.worker_id, null);
+  assert.equal(requeued.attempts, 0);
+  assert.deepEqual(requeued.times, [420]);
+  assert.deepEqual(requeued.captured_times, [0, 90, 300]);
+
+  const second = await claimChapters(mediaId);
+  assert.deepEqual(second.job.times, [420]);
+  assert.equal(
+    await chapterWorker.completeChapterThumbnailJob(
+      flow.database,
+      second.fence,
+      {
+        revision: second.job.revision,
+        captured: [420],
+      },
+    ),
+    "completed",
+  );
+  await framesSweeper.sweep();
+  assert.deepEqual(await chapterKeys(lessonId), {
+    0: frameKey(mediaId, 0),
+    90: frameKey(mediaId, 90),
+    300: frameKey(mediaId, 300),
+    420: frameKey(mediaId, 420),
+  });
+});
+
+await test("a chapter-frame job whose worker vanished is retried, then failed; a failure or shutdown keeps the frames written", async () => {
+  const { course, mediaId } = await readyVideo();
+  await writeChapters(course, CHAPTERS);
+  const lessonId = course.lessons[0]!.id;
+
+  // A shutdown gives it back without counting the attempt.
+  const first = await claimChapters(mediaId);
+  assert.equal(
+    await chapterWorker.releaseChapterThumbnailJob(
+      flow.database,
+      first.fence,
+      [0],
+    ),
+    true,
+  );
+  let row = (await chapterJobOf(mediaId))!;
+  assert.equal(row.status, "queued");
+  assert.equal(row.attempts, 0);
+  assert.deepEqual(row.times, [90, 300]);
+
+  // A failure that may pass waits out its delay in the queue.
+  const second = await claimChapters(mediaId);
+  assert.equal(
+    await chapterWorker.failChapterThumbnailJob(flow.database, second.fence, {
+      message: "Uploading the frame at 300 s failed",
+      permanent: false,
+      captured: [90],
+    }),
+    "queued",
+  );
+  row = (await chapterJobOf(mediaId))!;
+  assert.equal(row.status, "queued");
+  assert.ok(row.lease_expires_at && row.lease_expires_at > new Date());
+  assert.deepEqual(row.times, [300]);
+  await framesSweeper.sweep();
+  assert.deepEqual(await chapterKeys(lessonId), {
+    0: frameKey(mediaId, 0),
+    90: frameKey(mediaId, 90),
+    300: null,
+  });
+
+  // The worker vanishes with attempts left: back to the queue.
+  await flow.database
+    .updateTable("chapter_thumbnail_jobs")
+    .set({ lease_expires_at: null })
+    .where("media_id", "=", mediaId)
+    .execute();
+  const third = await claimChapters(mediaId);
+  await flow.database
+    .updateTable("chapter_thumbnail_jobs")
+    .set({ lease_expires_at: new Date(Date.now() - 1000) })
+    .where("id", "=", third.job.id)
+    .execute();
+  const swept = await framesSweeper.sweep();
+  assert.ok(swept.chapterJobsRequeued >= 1);
+  row = (await chapterJobOf(mediaId))!;
+  assert.equal(row.status, "queued");
+  assert.equal(row.worker_id, null);
+  // The lost worker's late writes are refused.
+  assert.equal(
+    await chapterWorker.completeChapterThumbnailJob(
+      flow.database,
+      third.fence,
+      {
+        revision: third.job.revision,
+        captured: [300],
+      },
+    ),
+    null,
+  );
+
+  // With its attempts used up it fails.
+  const fourth = await claimChapters(mediaId);
+  assert.equal(fourth.job.attempts, 3);
+  await flow.database
+    .updateTable("chapter_thumbnail_jobs")
+    .set({ lease_expires_at: new Date(Date.now() - 1000) })
+    .where("id", "=", fourth.job.id)
+    .execute();
+  const failed = await framesSweeper.sweep();
+  assert.ok(failed.chapterJobsFailed >= 1);
+  row = (await chapterJobOf(mediaId))!;
+  assert.equal(row.status, "failed");
+  assert.equal(row.error_message, "lease_lost");
+
+  // The next save asks again, with fresh attempts.
+  await writeChapters(course, `${CHAPTERS}\n7:00 Bonus`);
+  row = (await chapterJobOf(mediaId))!;
+  assert.equal(row.status, "queued");
+  assert.equal(row.attempts, 0);
+  assert.deepEqual(row.times, [300, 420]);
+});
+
+await test("deleting a video removes its chapter frames and its chapter-frame job", async () => {
+  const { createMediaRetentionService } =
+    await import("../../src/modules/media/media-retention.service.ts");
+  const retention = createMediaRetentionService({ database: flow.database });
+  const { course, mediaId } = await readyVideo();
+  await writeChapters(course, CHAPTERS);
+  const job = (await chapterJobOf(mediaId))!;
+
+  const keys = (await retention.getStorageObjectsForMedia([mediaId])).map(
+    (object) => `${object.deleteMode}:${object.storageKey}`,
+  );
+  assert.ok(
+    keys.includes(`prefix:public/chapter-thumbnails/${mediaId}/`),
+    JSON.stringify(keys),
+  );
+
+  // A worker still capturing finds its job gone (and removes what it wrote).
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ content_media_id: null })
+    .where("content_media_id", "=", mediaId)
+    .execute();
+  await retention.deleteMediaAssets([mediaId]);
+  assert.equal(await chapterJobOf(mediaId), undefined);
+  assert.equal(
+    await chapterWorker.chapterThumbnailJobExists(flow.database, job.id),
+    false,
+  );
 });
 
 await flow.close();
