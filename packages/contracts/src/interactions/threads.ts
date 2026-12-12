@@ -48,8 +48,21 @@ export const questionFilterStatusSchema = z.enum([
   "mentioned",
   "solved",
   "open",
+  /** Someone on the team (any role but student) replied, or it is solved. */
+  "team_answered",
+  /** No reply from the team, and not solved. */
+  "unanswered",
 ]);
 export type QuestionFilterStatus = z.infer<typeof questionFilterStatusSchema>;
+
+/** Where one question stands (a card's badge); the filter has more choices. */
+export const questionStateSchema = z.enum([
+  "answered",
+  "mentioned",
+  "solved",
+  "open",
+]);
+export type QuestionState = z.infer<typeof questionStateSchema>;
 
 export const learningAuthorSchema = z.object({
   id: z.uuid(),
@@ -214,6 +227,23 @@ export const listLearningThreadsQuerySchema = z.object({
   kind: z.enum(["all", "comment", "question", "note", "qna"]).default("all"),
   tab: discussionTabSchema.optional(),
   courseId: z.uuid().optional(),
+  /**
+   * Several courses at once (the Discussions page's course filter), as
+   * comma-separated ids: only their discussions. Used in place of
+   * `courseId`; the workspace feed reads it.
+   */
+  courseIds: z
+    .preprocess(
+      (value) =>
+        typeof value === "string"
+          ? value
+              .split(",")
+              .map((id) => id.trim())
+              .filter(Boolean)
+          : value,
+      z.array(z.uuid()).min(1).max(50),
+    )
+    .optional(),
   lessonId: z.uuid().optional(),
   search: z.string().trim().max(200).optional(),
   status: questionFilterStatusSchema.default("all"),
@@ -305,7 +335,7 @@ export const workspaceDiscussionItemSchema = z.object({
   lessonNumber: z.number().int().positive().nullable().optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   author: workspaceDiscussionAuthorSchema,
-  status: questionFilterStatusSchema.optional(),
+  status: questionStateSchema.optional(),
   visibility: discussionVisibilitySchema.optional(),
   isLocked: z.boolean().optional(),
   repliesCount: z.number().int().nonnegative().default(0),

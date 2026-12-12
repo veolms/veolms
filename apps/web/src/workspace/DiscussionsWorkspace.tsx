@@ -92,13 +92,17 @@ import {
   adaptDiscussionWorkspaceItem,
   type DiscussionWorkspaceCard,
 } from "./discussions-workspace.adapter";
+import {
+  MultiSelectFilter,
+  type MultiSelectGroup,
+} from "../components/MultiSelectFilter";
 import { DiscussionWorkspaceActionMenu } from "./DiscussionWorkspaceActionMenu";
 import { DiscussionWorkspaceMobileActionSheet } from "./DiscussionWorkspaceMobileActionSheet";
 import { DiscussionWorkspaceSkeletonList } from "./DiscussionWorkspaceSkeleton";
 import {
-  DiscussionWorkspaceVirtualFeed,
+  DiscussionWorkspacePageFeed,
   getDiscussionWorkspaceItemKey,
-} from "./DiscussionWorkspaceVirtualFeed";
+} from "./DiscussionWorkspacePageFeed";
 import { DiscussionWorkspaceListRow } from "./DiscussionWorkspaceRow";
 import { isRightPanelShortcut } from "../keyboardShortcuts";
 import { DiscussionWorkspacePanel } from "./DiscussionWorkspacePanel";
@@ -157,7 +161,7 @@ const canRestoreDiscussionScroll = ({ top }: ApplicationScrollPosition) => {
   if (top <= (getDiscussionStickPoint() ?? 0)) return true;
 
   const feed = document.querySelector<HTMLElement>(
-    "[data-discussion-workspace-virtual-feed]",
+    "[data-discussion-workspace-page-feed]",
   );
   // Still loading: the position is followed while the list grows.
   if (!feed) return true;
@@ -1966,7 +1970,13 @@ export function DiscussionsWorkspace({
   );
   const activeTabIndex = discussionTabIds.indexOf(activeTab);
   const [searchParams] = useSearchParams();
-  const selectedCourseId = searchParams.get("course") ?? "all";
+  // The course filter: "all", one course id, or several joined by commas
+  // (?course=a,b). The raw value also names the list for scroll memory.
+  const selectedCourseId = searchParams.get("course") || "all";
+  const selectedCourseIds =
+    selectedCourseId === "all"
+      ? []
+      : [...new Set(selectedCourseId.split(",").filter(Boolean))];
   const tablistRef = useRef<HTMLElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const fetchingNextPageRef = useRef(false);
@@ -2046,7 +2056,11 @@ export function DiscussionsWorkspace({
   const workspaceFilters = (() => {
     const sharedQuery = {
       tab: activeTab,
-      ...(selectedCourseId !== "all" ? { courseId: selectedCourseId } : {}),
+      ...(selectedCourseIds.length === 1
+        ? { courseId: selectedCourseIds[0] }
+        : selectedCourseIds.length > 1
+          ? { courseIds: selectedCourseIds }
+          : {}),
       ...(debouncedQuery.trim() ? { search: debouncedQuery.trim() } : {}),
     };
 
@@ -2168,7 +2182,6 @@ export function DiscussionsWorkspace({
     getCurrentTab: () => activeTab,
     onNavigate: navigateTab,
   });
-  const workspaceDatasetKey = JSON.stringify(workspaceQuery);
   const workspaceQueryResult = useDiscussionsWorkspace(workspaceQuery, {
     enabled: !sessionPending,
   });
@@ -2333,16 +2346,26 @@ export function DiscussionsWorkspace({
       courses.set(courseOption.id, courseOption.title);
     });
   });
-  if (selectedCourseId !== "all" && !courses.has(selectedCourseId)) {
-    courses.set(selectedCourseId, "Selected course");
+  for (const id of selectedCourseIds) {
+    if (!courses.has(id)) courses.set(id, "Selected course");
   }
-  const courseOptions = [
-    ["all", "All courses"] as const,
-    ...Array.from(courses, ([id, title]) => [id, title] as const),
+  const courseFilterGroups: MultiSelectGroup[] = [
+    {
+      id: "courses",
+      options: Array.from(courses, ([id, title]) => ({ id, label: title })),
+    },
   ];
+  const courseFilterLabel =
+    selectedCourseIds.length === 0
+      ? "All courses"
+      : selectedCourseIds.length === 1
+        ? (courses.get(selectedCourseIds[0]!) ?? "1 course")
+        : `${selectedCourseIds.length} courses`;
 
-  const setCourse = (courseId: string) => {
-    const normalizedCourseId = normalizeDiscussionRestorationValue(courseId);
+  const setCourses = (courseIds: readonly string[]) => {
+    const normalizedCourseId = normalizeDiscussionRestorationValue(
+      courseIds.length > 0 ? courseIds.join(",") : "all",
+    );
     if (normalizedCourseId === selectedCourseId) return;
 
     const nextSearch = new URLSearchParams(searchParams);
@@ -2860,27 +2883,23 @@ export function DiscussionsWorkspace({
       <>
         {field(
           "Course",
+          // Several courses at once, every course listed (with a search),
+          // as on Orders.
           <div className="discussion-hub__select">
-            <ThemedSelect
-              onValueChange={setCourse}
-              ariaLabel="Filter discussions by course"
-              searchable
-              searchPlaceholder="Search courses..."
-              defaultLimit={8}
-              triggerClassName="discussion-hub__select-trigger"
-              contentClassName={selectContentClassName}
-              menuMaxWidth={inSheet ? Number.POSITIVE_INFINITY : undefined}
-              matchMenuToContainer={
-                isAllTab ||
-                isQnaTab ||
-                isCommentsTab ||
-                isNotesTab ||
-                isMentionsTab ||
-                isFollowingTab ||
-                isBookmarksTab
-              }
-              value={selectedCourseId}
-              options={courseOptions}
+            <MultiSelectFilter
+              name="Course"
+              noun="courses"
+              buttonLabel={courseFilterLabel}
+              groups={courseFilterGroups}
+              isLoading={isWorkspacePending && courses.size === 0}
+              emptyText="No courses yet."
+              value={{ selected: selectedCourseIds, mode: "include" }}
+              defaultValue={{ selected: [], mode: "include" }}
+              onChange={({ selected }) => setCourses(selected)}
+              searchPlaceholder="Find a course"
+              allowExclude={false}
+              triggerClassName="discussion-hub__select-trigger h-full! w-full justify-between border-0! bg-transparent! px-0! hover:bg-transparent!"
+              contentClassName="w-[24rem]"
             />
           </div>,
         )}
@@ -2903,11 +2922,12 @@ export function DiscussionsWorkspace({
                 matchMenuToContainer={isQnaTab}
                 options={
                   isQnaTab
-                    ? ([
+                    ? // Answered: the team replied (or it is solved);
+                      // Unanswered: no reply from the team yet.
+                      ([
                         ["all", "All"],
-                        ["open", "Open"],
-                        ["answered", "Answered"],
-                        ["solved", "Solved"],
+                        ["team_answered", "Answered"],
+                        ["unanswered", "Unanswered"],
                       ] as const)
                     : ([
                         ["all", "Status"],
@@ -3404,9 +3424,8 @@ export function DiscussionsWorkspace({
                               </button>
                             </div>
                           ) : cards.length > 0 ? (
-                            <DiscussionWorkspaceVirtualFeed
+                            <DiscussionWorkspacePageFeed
                               cards={cards}
-                              datasetKey={workspaceDatasetKey}
                               focusKey={
                                 steppedPanelKey === openPanelUrlKey
                                   ? steppedPanelKey

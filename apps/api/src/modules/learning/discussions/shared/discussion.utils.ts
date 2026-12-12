@@ -205,6 +205,22 @@ export function updatedAtIdDescSql(
   )`;
 }
 
+/**
+ * Whether someone on the team (any role but student: admin, instructor,
+ * TA, the team role) has an active reply on the thread.
+ */
+export function teamRepliedSql(threadIdColumn: string) {
+  return sql<boolean>`exists (
+    select 1
+    from learning_replies team_reply
+    inner join user_roles on user_roles.user_id = team_reply.user_id
+    inner join roles on roles.id = user_roles.role_id
+    where team_reply.thread_id = ${sql.raw(threadIdColumn)}
+      and team_reply.status = 'active'
+      and lower(roles.name) <> 'student'
+  )`;
+}
+
 export function authorRoleSql(userIdColumn: string) {
   return sql<string | null>`(
     select roles.name
