@@ -48,7 +48,10 @@ import {
   addWatchedSeconds,
   createWatchTimeTracker,
 } from "../learningWatchTime";
-import { createLearningLessonVideoSource } from "./lessonVideoSource";
+import {
+  createLearningLessonVideoSource,
+  isDashUrl,
+} from "./lessonVideoSource";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import { useAuthStore } from "../../store/auth.store";
 import { useLearningMiniPlayerGestures } from "./useLearningMiniPlayerGestures";
@@ -310,7 +313,9 @@ export function LearningMiniPlayer({
           selectedLesson: lessonNumber,
           source: {
             src: manifestUrl,
-            type: "application/x-mpegurl",
+            type: isDashUrl(manifestUrl)
+              ? "application/dash+xml"
+              : "application/x-mpegurl",
             startTime: 0,
           },
           mediaKey,

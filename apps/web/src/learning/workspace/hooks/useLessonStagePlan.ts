@@ -40,6 +40,7 @@ import type { OctopusKind } from "../../../components/OctopusIllustration";
 import { reportPlaybackIncident } from "../../player/playbackIncidents";
 import {
   cannotStreamLesson,
+  hasMediaSource,
   noMediaSourceIncidentCode,
   noMediaSourceNotice,
 } from "../../player/mediaSourceSupport";
@@ -653,11 +654,17 @@ function useLessonAudioLink(
         const hls = fileOnly ? undefined : link.hls;
         // HLS is read through the player's own requests, never analysed.
         const analysable = hls ? false : await canReadAcrossOrigins(link.url);
+        // The worker's MPD over the same files, where DASH can play.
+        const dashUrl = hasMediaSource() ? hls?.dashManifestUrl : undefined;
         if (!active) return;
         setSource({
           key: `${lessonId}:${attempt}${hls ? ":hls" : ""}`,
-          url: hls ? hls.manifestUrl : link.url,
-          mimeType: hls ? "application/x-mpegurl" : link.mimeType,
+          url: hls ? (dashUrl ?? hls.manifestUrl) : link.url,
+          mimeType: hls
+            ? dashUrl
+              ? "application/dash+xml"
+              : "application/x-mpegurl"
+            : link.mimeType,
           analysable,
           ...(hls
             ? {

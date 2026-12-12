@@ -11,6 +11,23 @@ import {
  * snapshot the worker encodes from. See `docs/media-worker-prd.md`.
  */
 
+// --- DASH --------------------------------------------------------------------
+
+/** The MPD the worker writes beside an fMP4 output's HLS master. */
+export const DASH_MANIFEST_NAME = "manifest.mpd";
+
+/**
+ * The key of the MPD beside a stored `video_outputs.master_playlist_path`, or
+ * null when that output has none. The worker says so with `dash=1` in the
+ * path's query (`.../master.m3u8?v=<job>-<n>&dash=1`): older outputs, TS
+ * profiles and other transcoders have no flag.
+ */
+export function dashManifestKeyFor(storedPath: string): string | null {
+  const [key = "", query = ""] = storedPath.split("?", 2);
+  if (new URLSearchParams(query).get("dash") !== "1") return null;
+  return key.replace(/^\/+|\/+$/g, "").replace(/[^/]*$/, DASH_MANIFEST_NAME);
+}
+
 // --- Profiles ---------------------------------------------------------------
 
 export const TRANSCODING_PROFILE_BASES = [

@@ -146,14 +146,15 @@ Same queue call for YouTube import, home hero video, manifest CLI, re-process.
 
 After publishing, the API sweeper syncs lesson chapters for every finished job that published an output (also a `first_ready` job that later failed or was cancelled). `media.video.ready` is emitted only for the video's first publication, not on re-process.
 
-## Output format: HLS with CMAF
+## Output format: HLS and DASH with CMAF
 
-With `segmentFormat: fmp4` (the default in every built-in profile) the worker writes **CMAF**: the Common Media Application Format, fragmented MP4 in which each track (one video quality, or one audio bitrate) is stored on its own, and HLS playlists point at those tracks.
+With `segmentFormat: fmp4` (the default in every built-in profile) the worker writes **CMAF**: the Common Media Application Format, fragmented MP4 in which each track (one video quality, or one audio bitrate) is stored on its own, and both the HLS playlists and a DASH manifest point at those tracks.
 
 **What the worker writes** for one attempt, under `<vis>/transcoded/<mediaId>/j-<jobId>/a<attempt><claim time in ms>/`:
 
 ```
-master.m3u8              # lists the qualities and the audio tracks
+master.m3u8              # HLS: lists the qualities and the audio tracks
+manifest.mpd             # DASH: the same init and segment files
 1080p/ 720p/ 360p/ ...   # video only: init_<i>.mp4 + segment_00000.m4s ...
 audio-128k/ audio-64k/   # audio only: one folder per distinct audio bitrate
 ```
@@ -176,9 +177,19 @@ audio-128k/ audio-64k/   # audio only: one folder per distinct audio bitrate
 - `segmentFormat: ts` is not CMAF: MPEG-TS segments keep the audio inside every quality, as before. HEVC and AV1 always use fMP4.
 - Audio lessons (`kind=audio`) are already audio-only fMP4 HLS, one rendition per bitrate.
 
+**DASH manifest.** After each upload of the master playlist the worker writes `manifest.mpd` beside it. It is made from the HLS output (segment lengths from each track's playlist; codec strings, timescale, size and channels from its init segment), so nothing is encoded or stored twice.
+
+- One static period with one video and one audio AdaptationSet; `SegmentTemplate` with a `SegmentTimeline`. Audio lessons have the audio set only. H.264, HEVC and AV1 video; AAC and Opus audio.
+- DASH cannot tie a quality to an audio bitrate as HLS audio groups do: the player's ABR may pair any quality with any listed bitrate.
+- `first_ready`: the second publish rewrites the MPD with every quality. Audio the second run encoded again with the same settings (`audio-<bitrate>k-r2/`) is left out; the first run's track is listed.
+- The stored manifest path stays the HLS master, marked `master.m3u8?v=<job>-<n>&dash=1` when its folder also holds an MPD. Cleanup, re-process, retry and course deletion work on the folder, so they cover the MPD. A failed upload of the MPD fails the attempt like a failed master upload. Output the builder cannot read is published as HLS only, with a warning.
+- `segmentFormat: ts` gets no MPD.
+
 **Playback.** The web player (Shaka Player) plays audio groups: it fetches the chosen quality's video track and its group's audio track and switches both together. The player's audio-track menu stays hidden because each quality has a single audio track. Native HLS players (Safari) support audio groups as well; only Shaka in Chrome was tested.
 
-**Why.** Audio is encoded and stored once per bitrate instead of once per quality (less CPU and storage; a few hundred KB for a short clip instead of one copy per quality), and the segments follow the format other packagers and players expect, so a DASH manifest could later point at the same files (not in v1).
+A browser with Media Source Extensions (`MediaSource` or `ManagedMediaSource`) asks the lesson's playback bootstrap with `dash=1` and gets the MPD as `manifestUrl` (and inlined); without it, or when the video has no MPD (older videos, TS profiles), it gets HLS. An audio lesson's media link carries `hls.dashManifestUrl` beside `hls.manifestUrl`. The MPD is in the master's folder, so the same CDN token covers it and its segments. The course trailer, the home page video and workshop recordings still play HLS.
+
+**Why.** Audio is encoded and stored once per bitrate instead of once per quality (less CPU and storage; a few hundred KB for a short clip instead of one copy per quality), and the segments follow the format other packagers and players expect, which is what lets HLS and DASH share them. DRM is not part of this.
 
 **Existing videos** keep the layout they were encoded with (audio inside each quality) until they are re-processed; both layouts play.
 

@@ -6,6 +6,7 @@ import {
   type AudioProfileSnapshot,
   type MediaJobStage,
   type VideoProfileSnapshot,
+  DASH_MANIFEST_NAME,
 } from "@veolms/contracts/media-processing";
 import type { VideoQualityLevel } from "@veolms/contracts/media";
 import {
@@ -24,6 +25,9 @@ import {
   probeSource,
   MASTER_PLAYLIST_NAME,
   RENDITION_PLAYLIST_NAME,
+  buildDashManifest,
+  readDashTrack,
+  type DashTrack,
   type SourceProbe,
 } from "@veolms/media-tools";
 import {
@@ -256,6 +260,7 @@ async function run(
       workDir,
       progress,
       signal,
+      logger,
     });
   }
 }
@@ -357,6 +362,74 @@ async function uploadMaster(
   }
 }
 
+/**
+ * The DASH tracks of one finished run, for every playlist its master lists;
+ * null when there can be no MPD: MPEG-TS output, or files the builder cannot
+ * read (the output is then HLS only, which still plays).
+ */
+async function readDashTracks(
+  runDir: string,
+  master: string,
+  logger: JobContext["logger"],
+  frameRates: ReadonlyMap<string, number> = new Map(),
+): Promise<DashTrack[] | null> {
+  try {
+    const tracks = await Promise.all(
+      listMasterPlaylistUris(master).map((uri) => {
+        const folder = path.posix.dirname(uri);
+        return readDashTrack({
+          root: runDir,
+          folder,
+          playlist: path.posix.basename(uri),
+          frameRate: frameRates.get(folder),
+        });
+      }),
+    );
+    return tracks.every((track) => track !== null) ? tracks : null;
+  } catch (error) {
+    logger.warn("Could not read the output for DASH; publishing HLS only", {
+      err: error,
+    });
+    return null;
+  }
+}
+
+/**
+ * Writes and uploads `<prefix>/manifest.mpd` over the files already there,
+ * and checks it arrived. False when no MPD can be made.
+ */
+async function publishDashManifest(
+  context: JobContext,
+  prefix: string,
+  workDir: string,
+  tracks: readonly DashTrack[] | null,
+  logger: JobContext["logger"],
+): Promise<boolean> {
+  if (!tracks) return false;
+  let manifest: string;
+  try {
+    manifest = buildDashManifest(tracks);
+  } catch (error) {
+    logger.warn("Could not build the MPD; publishing HLS only", { err: error });
+    return false;
+  }
+  const file = path.join(workDir, DASH_MANIFEST_NAME);
+  const key = `${prefix}/${DASH_MANIFEST_NAME}`;
+  await fsp.writeFile(file, manifest, "utf8");
+  try {
+    await context.storage.uploadFile(key, file, contentTypeFor(file));
+  } catch (error) {
+    throw new JobError(
+      "upload_failed",
+      `Uploading the DASH manifest failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!(await context.storage.headObject(key).catch(() => null))) {
+    throw new JobError("verify_failed", `${key} is missing from storage.`);
+  }
+  return true;
+}
+
 async function runVideo(
   context: JobContext,
   job: VideoJobRow,
@@ -418,6 +491,8 @@ async function runVideo(
   const runs = encodeRuns(pending, snapshot.playableWhen);
   const weights = runWeights(runs);
   const masters: string[] = [];
+  // Every run's tracks so far, for the MPD; null once one cannot go in it.
+  let dashTracks: DashTrack[] | null = [];
   let doneWeight = 0;
 
   progress.stage = "encoding";
@@ -509,6 +584,20 @@ async function runVideo(
     throwIfAborted(signal);
     const master = mergeMasterPlaylists(masters);
     await uploadMaster(context, prefix, input.workDir, master);
+    const runTracks = await readDashTracks(
+      runDir,
+      runMaster,
+      input.logger,
+      new Map(renditions.map((r) => [r.quality, r.fps])),
+    );
+    dashTracks = dashTracks && runTracks ? [...dashTracks, ...runTracks] : null;
+    const dash = await publishDashManifest(
+      context,
+      prefix,
+      input.workDir,
+      dashTracks,
+      input.logger,
+    );
 
     progress.stage = "verifying";
     progress.percent = Math.max(
@@ -562,7 +651,9 @@ async function runVideo(
     await publishOutput(context.db, fence, {
       videoId: job.video_id,
       kind: "video",
-      manifestPath: versionedManifestPath(masterKey, job.id, index + 1),
+      manifestPath: versionedManifestPath(masterKey, job.id, index + 1, {
+        dash,
+      }),
       outputId,
       final,
       durationSeconds: probe.durationSeconds,
@@ -583,7 +674,7 @@ async function runAudio(
   context: JobContext,
   job: VideoJobRow,
   fence: JobFence,
-  input: RunInput<AudioProfileSnapshot>,
+  input: RunInput<AudioProfileSnapshot> & { logger: JobContext["logger"] },
 ): Promise<void> {
   const { snapshot, probe, progress, signal } = input;
   validateAudioSource(probe);
@@ -639,6 +730,13 @@ async function runAudio(
   await uploadTree(context, { localRoot: outDir, prefix, files, signal });
   throwIfAborted(signal);
   await uploadMaster(context, prefix, input.workDir, master);
+  const dash = await publishDashManifest(
+    context,
+    prefix,
+    input.workDir,
+    await readDashTracks(outDir, master, input.logger),
+    input.logger,
+  );
 
   progress.stage = "verifying";
   progress.percent = overallPercent("verifying");
@@ -656,6 +754,7 @@ async function runAudio(
       `${prefix}/${MASTER_PLAYLIST_NAME}`,
       job.id,
       1,
+      { dash },
     ),
     final: true,
     durationSeconds: probe.durationSeconds,

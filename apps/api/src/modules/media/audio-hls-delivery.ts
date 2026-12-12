@@ -1,4 +1,8 @@
-import type { LessonAudioHls, VideoPlaybackToken } from "@veolms/contracts";
+import {
+  dashManifestKeyFor,
+  type LessonAudioHls,
+  type VideoPlaybackToken,
+} from "@veolms/contracts";
 
 /**
  * Where an audio lesson's HLS (written by the built-in media worker) is
@@ -33,11 +37,16 @@ export function resolveAudioHlsDelivery(
     // Protected delivery is not configured: the original file still plays.
     return null;
   }
+  const versioned = (url: string) =>
+    version !== null
+      ? `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(version)}`
+      : url;
+  // Beside the master, so the same token covers it.
+  const dashKey = dashManifestKeyFor(output.master_playlist_path);
+  const dashUrl = dashKey ? delivery.getCdnObjectUrl(dashKey) : null;
   return {
-    manifestUrl:
-      version !== null
-        ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}v=${encodeURIComponent(version)}`
-        : baseUrl,
+    manifestUrl: versioned(baseUrl),
+    ...(dashUrl ? { dashManifestUrl: versioned(dashUrl) } : {}),
     ...(token
       ? { segmentToken: token.token, segmentTokenExpiresAt: token.expiresAt }
       : {}),

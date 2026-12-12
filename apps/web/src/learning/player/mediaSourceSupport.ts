@@ -1,16 +1,7 @@
+import { hasMediaSource } from "./hasMediaSource";
 import { isStreamingUrl } from "./lessonVideoSource";
 
-/**
- * Whether this browser can stream a lesson video. The player (Shaka) feeds
- * the video in pieces through Media Source Extensions: `MediaSource`, or
- * `ManagedMediaSource` on iPhones from iOS 17.1. iPhones before 17.1 have
- * neither, and a lesson there failed with the player's generic error
- * (BrowserStack, 22 Nov 2026).
- */
-export function hasMediaSource(): boolean {
-  if (typeof window === "undefined") return true;
-  return "MediaSource" in window || "ManagedMediaSource" in window;
-}
+export { hasMediaSource };
 
 /**
  * The iOS (or iPadOS) version in the user agent, as "16.1.2", or null when

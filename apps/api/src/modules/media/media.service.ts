@@ -18,7 +18,7 @@ import type {
   VideoPlaybackToken,
   VideoQualityLevel,
 } from "@veolms/contracts";
-import { VIDEO_QUALITY_LEVELS } from "@veolms/contracts";
+import { VIDEO_QUALITY_LEVELS, dashManifestKeyFor } from "@veolms/contracts";
 import type { VideoJobPlan } from "./media-processing/media-processing.policy.ts";
 import { AppError } from "../../lib/errors.ts";
 import { resolveAudioHlsDelivery } from "./audio-hls-delivery.ts";
@@ -2196,6 +2196,8 @@ export function createMediaService({
     return {
       outputPrefix,
       manifestKey,
+      // The worker's MPD over the same files, when it made one.
+      dashManifestKey: dashManifestKeyFor(storedManifest),
       manifestVersion,
       outputId: latestOutput?.id ?? "",
       outputVersion: `${latestOutput?.id ?? ""}:${manifestVersion ?? ""}`,
@@ -2582,6 +2584,8 @@ export function createMediaService({
       resume?: boolean;
       /** Include the video's subtitle tracks. */
       subtitles?: boolean;
+      /** The browser can play DASH: give it the MPD when there is one. */
+      dash?: boolean;
       logger?: FastifyBaseLogger;
     } = {},
   ): Promise<VideoPlaybackBootstrap> {
@@ -2613,10 +2617,16 @@ export function createMediaService({
     // The transcode worker only marks a job completed after publishing its
     // output. Avoid an extra storage HEAD round-trip on every first play;
     // the CDN manifest request itself remains the authoritative final check.
-    const { manifestKey, manifestVersion, outputId, outputVersion } =
-      await getReadyPlaybackOutput(context.content_media_id!, context, {
-        verifyManifest: false,
-      });
+    const output = await getReadyPlaybackOutput(
+      context.content_media_id!,
+      context,
+      { verifyManifest: false },
+    );
+    const { manifestVersion, outputId, outputVersion } = output;
+    // The MPD sits in the HLS master's folder, so the token, the seek
+    // previews and the subtitles are the same for both.
+    const manifestKey =
+      (options.dash && output.dashManifestKey) || output.manifestKey;
     const baseManifestUrl = services.storage.getCdnObjectUrl(manifestKey);
     const manifestUrl =
       baseManifestUrl && manifestVersion !== null

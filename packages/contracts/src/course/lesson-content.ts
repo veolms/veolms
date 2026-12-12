@@ -141,6 +141,8 @@ export type LessonContentsResponse = z.infer<
  */
 export const lessonAudioHlsSchema = z.object({
   manifestUrl: z.url(),
+  /** The MPD over the same files, for a browser that can play DASH. */
+  dashManifestUrl: z.url().optional(),
   segmentToken: z.string().min(1).optional(),
   segmentTokenExpiresAt: z.number().int().positive().optional(),
 });

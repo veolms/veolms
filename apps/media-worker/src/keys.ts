@@ -66,13 +66,17 @@ export function storageKeyFor(
   return `${normalizePrefix(prefix)}/${relative.split(path.sep).join("/")}`;
 }
 
-/** The manifest path stored in `video_outputs` (versioned for caches). */
+/**
+ * The manifest path stored in `video_outputs` (versioned for caches). `dash`
+ * says an MPD lies beside the master (`dashManifestKeyFor` in the contracts).
+ */
 export function versionedManifestPath(
   masterKey: string,
   jobId: string,
   revision: number,
+  options: { dash?: boolean } = {},
 ): string {
-  return `${masterKey}?v=${jobId}-${revision}`;
+  return `${masterKey}?v=${jobId}-${revision}${options.dash ? "&dash=1" : ""}`;
 }
 
 export function videoPosterKey(mediaId: string): string {
@@ -118,6 +122,7 @@ export function variantWidthsFor(
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".m3u8": "application/vnd.apple.mpegurl",
+  ".mpd": "application/dash+xml",
   ".m4s": "video/iso.segment",
   ".mp4": "video/mp4",
   ".ts": "video/mp2t",
