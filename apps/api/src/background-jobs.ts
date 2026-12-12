@@ -48,6 +48,7 @@ import {
   manifestKeyOf,
   runAfterVideoPublished,
 } from "./modules/media/media-processing/video-published.effects.ts";
+import { isFirstPublication } from "./modules/media/media-processing/media-job-sweeper.repository.ts";
 import { createMediaJobSweeper } from "./modules/media/media-processing/media-job-sweeper.service.ts";
 import { startQuestionJobsWorker } from "./modules/question-ai/question-jobs.worker.ts";
 import { startWrittenGradingWorker } from "./modules/quizzes/grading/written-grading.worker.ts";
@@ -466,7 +467,8 @@ function startMediaJobSweeper(
         mediaId: job.video_id,
         manifestKey: manifestKeyOf(output.master_playlist_path),
         outputId: output.id,
-        emitReady: true,
+        // A re-process is not announced again, as with MediaConvert.
+        emitReady: await isFirstPublication(database, job),
         chapterWarning: "[media-job-sweeper] Failed to sync lesson chapters",
       });
     },

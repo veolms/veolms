@@ -2,8 +2,8 @@ import path from "node:path";
 
 /**
  * Storage key layout, matching what the API reads:
- * - HLS under `<video_jobs.output_prefix>/a<attempt>/` (the prefix is
- *   `<public|protected>/transcoded/<mediaId>`);
+ * - HLS under `<video_jobs.output_prefix>/a<attempt><claim time>/` (the
+ *   prefix is `<public|protected>/transcoded/<mediaId>/j-<jobId>`);
  * - `video_outputs.master_playlist_path` = `<key>?v=<jobId>-<revision>`, as
  *   the MediaConvert completion path stores it;
  * - the video poster at `public/thumbnails/<mediaId>/original.webp`;
@@ -21,10 +21,22 @@ export function visibilityOf(storageKey: string): "public" | "protected" {
     : "protected";
 }
 
-/** Where one attempt of a job writes its HLS output. */
+/**
+ * The folder name of one claim of a job. The attempt number alone repeats
+ * (a released attempt is not counted, and the API's retry starts again at
+ * 0), so the claim time is appended: an output already published from an
+ * earlier claim is never written over. It stays `a<digits>`, which is what
+ * the API's cleanup recognises.
+ */
+export function claimFolderName(attempt: number, claimedAt?: Date): string {
+  return `a${attempt}${claimedAt ? claimedAt.getTime() : ""}`;
+}
+
+/** Where one claim of a job writes its HLS output. */
 export function attemptOutputPrefix(
   outputPrefix: string,
   attempt: number,
+  claimedAt?: Date,
 ): string {
   const prefix = normalizePrefix(outputPrefix);
   if (!prefix.startsWith("public/") && !prefix.startsWith("protected/")) {
@@ -32,7 +44,7 @@ export function attemptOutputPrefix(
       `The job's output prefix must start with public/ or protected/: ${outputPrefix}`,
     );
   }
-  return `${prefix}/a${attempt}`;
+  return `${prefix}/${claimFolderName(attempt, claimedAt)}`;
 }
 
 /** Storage key of a file under a local output folder. */

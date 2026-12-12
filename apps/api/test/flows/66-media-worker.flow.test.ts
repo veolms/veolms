@@ -790,10 +790,12 @@ await test("re-processing a ready video queues a job with the current site profi
   const fresh = jobs.find((row) => row.id !== job.id)!;
   assert.equal(fresh.status, "queued");
   assert.equal(fresh.profile_id, SLIDES);
+  // The site says `first_ready`, but a re-process never publishes one
+  // quality over the full output learners are playing.
   assert.equal(
     (fresh.profile_snapshot as unknown as { playableWhen: string })
       .playableWhen,
-    "first_ready",
+    "all_ready",
   );
   assert.ok(
     fresh.output_prefix.endsWith(`j-${fresh.id}`),
@@ -1042,6 +1044,184 @@ await test("a picture is ready as soon as it is uploaded and its sizes are queue
     .executeTakeFirstOrThrow();
   assert.equal(failed.status, "failed");
   assert.equal(await mediaStatus(id), "ready");
+});
+
+/** A video that plays the worker's output of its first job. */
+async function readyVideo() {
+  await setSiteProfile(CAMERA);
+  const video = await attachedVideo(1080);
+  const master = `protected/transcoded/${video.mediaId}/j-${video.job.id}/master.m3u8`;
+  await workerPublishes(video.mediaId, video.job.id, master);
+  return video;
+}
+
+await test("attaching a ready video whose re-processing was cancelled or failed queues nothing", async () => {
+  for (const outcome of ["cancelled", "failed"] as const) {
+    const { mediaId, job } = await readyVideo();
+    const queued = await admin.post(`/v1/media/${mediaId}/transcode`);
+    assert.equal(queued.status, 200, JSON.stringify(queued.body));
+    await flow.database
+      .updateTable("video_jobs")
+      .set({ status: outcome })
+      .where("video_id", "=", mediaId)
+      .where("id", "!=", job.id)
+      .execute();
+
+    const attached = await attach(await emptyLessonCourse(), mediaId);
+    assert.equal(attached.status, 200, JSON.stringify(attached.body));
+    assert.equal((await jobsOf(mediaId)).length, 2, outcome);
+    assert.equal(await mediaStatus(mediaId), "ready");
+  }
+});
+
+await test("cancelling just as the worker publishes the first quality leaves the video ready", async () => {
+  await setSiteProfile(CAMERA, "first_ready");
+  const { mediaId, job } = await attachedVideo(1080);
+  const dispatcher = flow.services.videoDispatch;
+  const dispatch = dispatcher.dispatch.bind(dispatcher);
+  // The publish lands between the API's first read and its transaction.
+  dispatcher.dispatch = async (request) => {
+    const result = await dispatch(request);
+    await workerPublishes(
+      mediaId,
+      job.id,
+      `protected/transcoded/${mediaId}/j-${job.id}/master.m3u8`,
+    );
+    await flow.database
+      .updateTable("video_jobs")
+      .set({ status: "processing" })
+      .where("id", "=", job.id)
+      .execute();
+    return result;
+  };
+  try {
+    const cancelled = await admin.post(`/v1/media/${mediaId}/transcode/cancel`);
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  } finally {
+    dispatcher.dispatch = dispatch;
+    await setSiteProfile(CAMERA);
+  }
+  assert.equal(await mediaStatus(mediaId), "ready");
+});
+
+await test("a job that failed after publishing gets its after-publish work, and a re-process is not announced again", async () => {
+  const { isFirstPublication } =
+    await import("../../src/modules/media/media-processing/media-job-sweeper.repository.ts");
+  const handled: { id: string; first: boolean }[] = [];
+  const announcing = createMediaJobSweeper({
+    database: flow.database,
+    afterPublish: async (done) => {
+      handled.push({
+        id: done.id,
+        first: await isFirstPublication(flow.database, done),
+      });
+    },
+  });
+
+  const { mediaId, job } = await readyVideo();
+  // Its lowest quality played, then the other qualities failed for good.
+  await flow.database
+    .updateTable("video_jobs")
+    .set({ status: "failed" })
+    .where("id", "=", job.id)
+    .execute();
+  // A job that published nothing is left alone.
+  const unpublished = await attachedVideo(1080);
+  await flow.database
+    .updateTable("video_jobs")
+    .set({ status: "failed" })
+    .where("id", "=", unpublished.job.id)
+    .execute();
+  await announcing.sweep();
+  assert.deepEqual(
+    handled.filter((entry) => entry.id === job.id),
+    [{ id: job.id, first: true }],
+  );
+  assert.ok(!handled.some((entry) => entry.id === unpublished.job.id));
+
+  const queued = await admin.post(`/v1/media/${mediaId}/transcode`);
+  assert.equal(queued.status, 200, JSON.stringify(queued.body));
+  const second = (await jobsOf(mediaId)).find((row) => row.id !== job.id)!;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await workerPublishes(
+    mediaId,
+    second.id,
+    `protected/transcoded/${mediaId}/j-${second.id}/master.m3u8`,
+  );
+  await announcing.sweep();
+  assert.deepEqual(
+    handled.filter((entry) => entry.id === second.id),
+    [{ id: second.id, first: false }],
+  );
+});
+
+await test("deleting media removes audio output and every worker job folder, published or not", async () => {
+  const { createMediaRetentionService } =
+    await import("../../src/modules/media/media-retention.service.ts");
+  const retention = createMediaRetentionService({ database: flow.database });
+
+  const audio = await attachedAudio();
+  const output = `protected/transcoded/${audio.mediaId}/j-${audio.job.id}/a1/master.m3u8`;
+  await workerPublishes(audio.mediaId, audio.job.id, output);
+  // A video whose job never published.
+  const video = await attachedVideo(1080);
+
+  const keys = (
+    await retention.getStorageObjectsForMedia([audio.mediaId, video.mediaId])
+  ).map((object) => `${object.deleteMode}:${object.storageKey}`);
+  for (const expected of [
+    `prefix:${output.slice(0, output.lastIndexOf("/") + 1)}`,
+    `prefix:protected/transcoded/${audio.mediaId}/j-${audio.job.id}/`,
+    `prefix:protected/transcoded/${video.mediaId}/j-${video.job.id}/`,
+  ]) {
+    assert.ok(keys.includes(expected), expected);
+  }
+});
+
+await test("a worker's writes are fenced on its own claim, and a job too big for its disk is named", async () => {
+  const worker = await import("../../../media-worker/src/repository.ts");
+  await flow.database
+    .updateTable("video_jobs")
+    .set({ status: "cancelled" })
+    .where("status", "=", "queued")
+    .execute();
+  await setSiteProfile(CAMERA);
+  const { job } = await attachedVideo(1080);
+
+  const skipped = await worker.findVideoJobsSkippedForDisk(flow.database, {
+    tags: [],
+    freeBytes: 10,
+    minFreeBytes: 100,
+  });
+  assert.deepEqual(
+    skipped.map((entry) => entry.id),
+    [job.id],
+  );
+
+  const workerId = crypto.randomUUID();
+  const claimed = await worker.claimVideoJob(flow.database, {
+    workerId,
+    tags: [],
+    freeBytes: null,
+  });
+  assert.equal(claimed?.id, job.id);
+  const own = {
+    id: job.id,
+    workerId,
+    attempts: claimed!.attempts,
+    claimedAt: claimed!.started_at!,
+  };
+  await worker.setRenditionStatus(flow.database, own, ["360p"], "processing");
+  // An earlier claim by the same worker, with the same attempt number.
+  const stale = {
+    ...own,
+    claimedAt: new Date(own.claimedAt.getTime() - 1000),
+  };
+  await assert.rejects(worker.updateJob(flow.database, stale, {}));
+  await assert.rejects(
+    worker.setRenditionStatus(flow.database, stale, ["360p"], "ready"),
+  );
+  assert.equal((await renditionsOf(job.id))["360p"], "processing");
 });
 
 await flow.close();

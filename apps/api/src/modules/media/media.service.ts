@@ -1171,6 +1171,18 @@ export function createMediaService({
       }
     }
 
+    // Attaching a video that already plays never re-encodes it under the
+    // built-in worker, also after a re-process of it failed or was
+    // cancelled. `media.status` is the status before a failed one was reset
+    // above, so a failed video is still queued again.
+    if (
+      usesMediaWorker() &&
+      media.status === "ready" &&
+      (await mediaRepo.findLatestVideoOutput(database, media.id))
+    ) {
+      return { should202: false, jobId: existingJob?.id ?? null };
+    }
+
     const jobId = crypto.randomUUID();
     const now = new Date();
     // The built-in worker writes each job under its own folder, so a new
@@ -1572,8 +1584,12 @@ export function createMediaService({
         await mediaRepo.clearCancelledWorkerJobState(trx, job.id);
       }
       // Cancelling a built-in worker re-process leaves the ready video
-      // playing its current output.
-      if (!(usesMediaWorker() && media.status === "ready")) {
+      // playing its current output. Read the status again under the job
+      // lock: a `first_ready` job may have published since it was first read.
+      const [current] = usesMediaWorker()
+        ? await mediaRepo.findMediaAssetsByIds(trx, [mediaId], undefined, true)
+        : [];
+      if (current?.status !== "ready") {
         await mediaRepo.updateMediaAssetStatus(trx, mediaId, "failed");
       }
       return true;
@@ -1688,11 +1704,18 @@ export function createMediaService({
       );
     }
 
-    const plan = await mediaProcessing().planSiteVideoJob({
+    const sitePlan = await mediaProcessing().planSiteVideoJob({
       width: media.width,
       height: media.height,
       fps: probedFps(null, media.metadata),
     });
+    // Whatever the site's `playableWhen`: a `first_ready` job would publish
+    // one quality as the newest output, replacing the full one learners
+    // are playing.
+    const plan: VideoJobPlan = {
+      ...sitePlan,
+      snapshot: { ...sitePlan.snapshot, playableWhen: "all_ready" },
+    };
     const jobId = crypto.randomUUID();
     // Its own folder: the current output stays untouched until the new
     // one is complete.

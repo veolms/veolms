@@ -5,7 +5,7 @@
  * a worker and FFmpeg, which the browser tests do not run (they have no
  * file storage); the worker's own tests cover it.
  */
-import { expect, openLesson, test } from "./support/test";
+import { expect, openLesson, openSecondBrowser, test } from "./support/test";
 
 test("the administrator picks the Slides / PPT video site profile and Opus for audio, and finds them saved on reopening", async ({
   page,
@@ -182,4 +182,47 @@ test("a learner opens an audio lesson the media worker has finished and it plays
   expect(
     files.some((entry) => entry.file.endsWith(".m4s") && entry.status === 200),
   ).toBe(true);
+});
+
+test("an administrator's save keeps what another administrator changed while the page was open", async ({
+  page,
+  academy,
+  browser,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/platform/video");
+  const loudness = page.getByRole("switch", {
+    name: "Even out the loudness of audio lessons",
+  });
+  await expect(loudness).toBeVisible();
+  const wasOn = await loudness.isChecked();
+
+  // A second administrator changes when learners can play, and saves.
+  const other = await openSecondBrowser(browser, await academy.adminSession());
+  await other.page.goto("/platform/video");
+  const early = other.page.getByRole("radio", {
+    name: /^First quality ready/u,
+  });
+  await other.page.getByText("First quality ready", { exact: true }).click();
+  await expect(early).toBeChecked();
+  await other.page
+    .getByRole("button", { name: "Save video processing" })
+    .click();
+  await expect(
+    other.page.getByText("Video processing settings saved."),
+  ).toBeVisible();
+  await other.context.close();
+
+  // The first one, whose page was opened before that, changes something else.
+  await loudness.click();
+  await page.getByRole("button", { name: "Save video processing" }).click();
+  await expect(
+    page.getByText("Video processing settings saved."),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(loudness).toBeChecked({ checked: !wasOn });
+  await expect(
+    page.getByRole("radio", { name: /^First quality ready/u }),
+  ).toBeChecked();
 });

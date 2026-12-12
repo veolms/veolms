@@ -9,6 +9,10 @@ import {
 import {
   buildAudioEncodePlan,
   buildHwaccelTestArgs,
+  buildStoryboardArgs,
+  encodingHwaccel,
+  storyboardFrameSize,
+  usesTwoPass,
   buildVideoEncodeArgs,
   buildVideoEncodePlan,
   audioTracksFor,
@@ -535,5 +539,79 @@ describe("buildHwaccelTestArgs", () => {
     const nvenc = buildHwaccelTestArgs("nvenc");
     assert.equal(nvenc[nvenc.indexOf("-c:v") + 1], "h264_nvenc");
     assert.ok(!nvenc.includes("-init_hw_device"));
+  });
+});
+
+describe("rate control, two-pass and previews", () => {
+  it("gives SVT-AV1 a peak rate only with CRF", () => {
+    for (const rateControl of ["vbr", "cbr"] as const) {
+      const { args } = plan(
+        snapshot({ encoder: { videoCodec: "av1", rateControl } }),
+      );
+      assert.ok(args.includes("-b:v:0"), rateControl);
+      assert.ok(!args.includes("-maxrate:v:0"), rateControl);
+      assert.ok(!args.includes("-minrate:v:0"), rateControl);
+    }
+    const capped = plan(snapshot({ encoder: { videoCodec: "av1" } }));
+    assert.ok(capped.args.includes("-maxrate:v:0"));
+  });
+
+  it("runs two passes for VBR on the software encoders only", () => {
+    const vbr = snapshot({ encoder: { rateControl: "vbr", twoPass: true } });
+    assert.equal(usesTwoPass(vbr.encoder, "none"), true);
+    assert.equal(usesTwoPass(vbr.encoder, "nvenc"), false);
+    assert.equal(
+      usesTwoPass({ ...vbr.encoder, rateControl: "cbr" }, "none"),
+      false,
+    );
+
+    const argsOf = (number: 1 | 2) =>
+      buildVideoEncodeArgs({
+        snapshot: vbr,
+        probe: probe720,
+        inputPath: "/tmp/in/source.mp4",
+        outputDir: "/tmp/out",
+        renditions: plan(vbr).renditions.filter((r) => r.status === "pending"),
+        pass: { number, logFile: "/tmp/work/pass-0" },
+      });
+    const first = argsOf(1);
+    assert.equal(valueAfter(first, "-pass"), "1");
+    assert.equal(valueAfter(first, "-passlogfile"), "/tmp/work/pass-0");
+    // The first pass writes nothing and encodes no audio.
+    assert.deepEqual(first.slice(-3), ["-f", "null", "-"]);
+    assert.ok(!first.includes("-c:a"));
+    const second = argsOf(2);
+    assert.equal(valueAfter(second, "-pass"), "2");
+    assert.ok(second.includes("-var_stream_map"));
+    assert.ok(second.includes("-c:a"));
+  });
+
+  it("encodes 10-bit H.264 in software, whatever the hardware", () => {
+    const tenBit = snapshot({ encoder: { pixelFormat: "yuv420p10le" } });
+    assert.equal(encodingHwaccel(tenBit.encoder, "nvenc"), "none");
+    const { args } = plan(tenBit, probe720, { hwaccel: "nvenc" });
+    assert.equal(valueAfter(args, "-c:v"), "libx264");
+    const hevc = snapshot({
+      encoder: { videoCodec: "hevc", pixelFormat: "yuv420p10le" },
+    });
+    assert.equal(encodingHwaccel(hevc.encoder, "nvenc"), "nvenc");
+  });
+
+  it("tiles seek previews into sheets in the source's shape", () => {
+    assert.deepEqual(storyboardFrameSize(probe720), { width: 160, height: 90 });
+    assert.deepEqual(storyboardFrameSize({ width: 720, height: 1280 }), {
+      width: 160,
+      height: 284,
+    });
+    const args = buildStoryboardArgs({
+      probe: probe720,
+      inputPath: "/tmp/in/source.mp4",
+      outputDir: "/tmp/out",
+      intervalSeconds: 10,
+    });
+    assert.equal(
+      valueAfter(args, "-vf"),
+      "fps=1/10:round=up,scale=160:90,tile=10x10",
+    );
   });
 });

@@ -130,7 +130,7 @@ export interface MediaJobSweepResult {
   workersRemoved: number;
   /** Jobs wait and no worker has been seen recently. */
   noWorker: boolean;
-  /** Completed jobs whose after-publish side effects ran this tick. */
+  /** Finished jobs whose after-publish side effects ran this tick. */
   postProcessed: number;
   /** Finished jobs whose unplayed files were removed this tick. */
   jobsCleaned: number;
@@ -177,7 +177,8 @@ export function createMediaJobSweeper({
   storage?: MediaCleanupStorage;
   /**
    * Runs the after-publish side effects (analytics event, chapters) for a
-   * job the worker completed. Omitted: completed jobs are left alone.
+   * job the worker completed, or one that published before it failed or was
+   * cancelled. Omitted: these jobs are left alone.
    */
   afterPublish?: (job: repo.UnprocessedCompletedJob) => Promise<void>;
   logger?: Pick<FastifyBaseLogger, "warn">;

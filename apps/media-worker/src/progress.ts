@@ -4,6 +4,8 @@
  */
 
 export interface FfmpegProgress {
+  /** Video frames written so far (0 when FFmpeg reports none). */
+  frame: number;
   /** Seconds of output written so far. */
   outTimeSeconds: number;
   /** 0..1 of the source duration (null when the duration is unknown). */
@@ -69,6 +71,7 @@ export function createProgressParser(
             ? 1
             : null;
       onProgress({
+        frame: Number(fields.get("frame")) || 0,
         outTimeSeconds: lastTime,
         fraction,
         speed: speedMatch ? Number(speedMatch[1]) : null,

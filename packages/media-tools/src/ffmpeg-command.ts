@@ -43,6 +43,39 @@ export interface VideoEncodeInput {
    * of the same job (`first_ready`) never writes over an earlier run's audio.
    */
   audioNameSuffix?: string;
+  /**
+   * One pass of a two-pass encode (see `usesTwoPass`): pass 1 only writes the
+   * statistics to `logFile`, pass 2 reads them and writes the output.
+   */
+  pass?: { number: 1 | 2; logFile: string };
+}
+
+/**
+ * The hardware a video is really encoded with: the GPU H.264 encoders take
+ * 8-bit only, so 10-bit H.264 is encoded in software.
+ */
+export function encodingHwaccel(
+  encoder: Pick<TranscodingEncoderSettings, "videoCodec" | "pixelFormat">,
+  hwaccel: Hwaccel,
+): Hwaccel {
+  return encoder.videoCodec === "h264" && encoder.pixelFormat === "yuv420p10le"
+    ? "none"
+    : hwaccel;
+}
+
+/** Two-pass applies to VBR on the software encoders only. */
+export function usesTwoPass(
+  encoder: Pick<
+    TranscodingEncoderSettings,
+    "videoCodec" | "pixelFormat" | "rateControl" | "twoPass"
+  >,
+  hwaccel: Hwaccel,
+): boolean {
+  return (
+    encoder.twoPass &&
+    encoder.rateControl === "vbr" &&
+    encodingHwaccel(encoder, hwaccel) === "none"
+  );
 }
 
 /**
@@ -229,6 +262,11 @@ function rateControlArgs(
     encoder === "libx264" || encoder === "libx265" || encoder === "libsvtav1";
   const isNvenc = encoder.endsWith("_nvenc");
 
+  if (encoder === "libsvtav1" && settings.rateControl !== "capped_crf") {
+    // SVT-AV1 accepts -maxrate/-minrate only with CRF, so vbr and cbr get
+    // just the target bitrate.
+    return [`-b${v}`, bitrate];
+  }
   if (settings.rateControl === "cbr") {
     return [
       `-b${v}`,
@@ -447,7 +485,7 @@ export function buildVideoEncodeArgs(
   if (renditions.length === 0) {
     throw new Error("Nothing to encode: no rendition fits this source.");
   }
-  const hwaccel = input.hwaccel ?? settings.hwaccel;
+  const hwaccel = encodingHwaccel(settings, input.hwaccel ?? settings.hwaccel);
   const encoder = videoEncoderFor(settings.videoCodec, hwaccel);
   // HEVC and AV1 are only playable from fMP4 segments in HLS.
   const segmentFormat =
@@ -456,7 +494,9 @@ export function buildVideoEncodeArgs(
     settings.audioCodec === "opus" && segmentFormat === "fmp4"
       ? "libopus"
       : "aac";
-  const hasAudio = input.probe.hasAudio;
+  const pass = usesTwoPass(settings, hwaccel) ? input.pass : undefined;
+  // The first pass only measures the picture.
+  const hasAudio = input.probe.hasAudio && pass?.number !== 1;
   const count = renditions.length;
   // CMAF: one shared audio track per bitrate; TS: audio in every quality.
   const cmaf = segmentFormat === "fmp4";
@@ -566,6 +606,16 @@ export function buildVideoEncodeArgs(
     args.push(...input.snapshot.extraArgs);
   }
 
+  if (pass) {
+    args.push(
+      "-pass",
+      String(pass.number),
+      "-passlogfile",
+      toFfmpegPath(pass.logFile),
+    );
+    if (pass.number === 1) return [...args, "-f", "null", "-"];
+  }
+
   const groupOf = (bitrate: number) =>
     audioTracks.find((track) => track.bitrateKbps === Math.round(bitrate))
       ?.group;
@@ -644,4 +694,43 @@ export function buildAudioEncodePlan(input: AudioEncodeInput): {
     }),
   );
   return { args };
+}
+
+/** Seek-preview sheets: a grid of small pictures, `columns` x `rows` each. */
+export const STORYBOARD_GRID = { columns: 10, rows: 10, width: 160 } as const;
+export const STORYBOARD_SHEET_PATTERN = "sheet_%03d.jpg";
+
+/** The size of one preview picture: the source's shape, 160 wide. */
+export function storyboardFrameSize(
+  probe: Pick<SourceProbe, "width" | "height">,
+): { width: number; height: number } {
+  const width = STORYBOARD_GRID.width;
+  const height = Math.max(
+    2,
+    Math.round((width * probe.height) / probe.width / 2) * 2,
+  );
+  return { width, height };
+}
+
+/** One picture every `intervalSeconds`, tiled into sheets in `outputDir`. */
+export function buildStoryboardArgs(input: {
+  probe: SourceProbe;
+  inputPath: string;
+  outputDir: string;
+  intervalSeconds: number;
+  threads?: number;
+}): string[] {
+  const { width, height } = storyboardFrameSize(input.probe);
+  const { columns, rows } = STORYBOARD_GRID;
+  return [
+    ...commonPrefix(),
+    ...inputArgs(input.inputPath),
+    ...threadArgs(input.threads),
+    "-an",
+    "-vf",
+    `fps=1/${input.intervalSeconds}:round=up,scale=${width}:${height},tile=${columns}x${rows}`,
+    "-q:v",
+    "5",
+    toFfmpegPath(path.join(input.outputDir, STORYBOARD_SHEET_PATTERN)),
+  ];
 }

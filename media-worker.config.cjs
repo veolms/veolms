@@ -10,9 +10,22 @@
 const path = require("node:path");
 
 // MEDIA_WORKER_DRAIN_SECONDS (default 60): how long running jobs may finish
-// on SIGTERM before they are given back to the queue.
+// on SIGTERM before they are given back to the queue. pm2 does not load .env
+// itself, so read it from the same file the worker reads; the shell
+// environment still wins, as it does for node's --env-file.
+const envFile = path.join(__dirname, ".env");
+let fileEnv = {};
+try {
+  fileEnv = require("node:util").parseEnv(
+    require("node:fs").readFileSync(envFile, "utf8"),
+  );
+} catch {
+  // Missing or unreadable .env: fall back to the shell environment.
+}
 const drainSeconds = Number.parseInt(
-  process.env.MEDIA_WORKER_DRAIN_SECONDS ?? "",
+  process.env.MEDIA_WORKER_DRAIN_SECONDS ??
+    fileEnv.MEDIA_WORKER_DRAIN_SECONDS ??
+    "",
   10,
 );
 

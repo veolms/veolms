@@ -205,29 +205,52 @@ const POST_PROCESS_BATCH = 20;
 export interface UnprocessedCompletedJob {
   id: string;
   video_id: string;
+  output_prefix: string | null;
 }
 
+/** Whether `video_outputs.master_playlist_path` is under the job's folder. */
+const outputIsOfJob = sql<boolean>`starts_with(
+  ltrim(video_outputs.master_playlist_path, '/'),
+  ltrim(video_jobs.output_prefix, '/') || '/'
+)`;
+
 /**
- * Completed worker video jobs whose after-publish side effects have not
- * run, locked for this transaction and marked processed: another API
- * server skips them, and a failure afterwards is not retried forever.
+ * Finished worker video jobs whose after-publish side effects have not run,
+ * locked for this transaction and marked processed: another API server
+ * skips them, and a failure afterwards is not retried forever. A job counts
+ * when it completed, or when it failed or was cancelled after publishing an
+ * output of its own (`first_ready`), which learners play.
  */
 export async function claimUnprocessedCompletedJobs(
   trx: Transaction<Database>,
   now: Date,
 ): Promise<UnprocessedCompletedJob[]> {
-  const jobs = await trx
+  const unprocessed = trx
     .selectFrom("video_jobs")
-    .select(["id", "video_id"])
+    .select(["id", "video_id", "output_prefix"])
     .where("kind", "=", "video")
     .where("profile_snapshot", "is not", null)
-    .where("status", "=", "completed")
     .where("post_processed_at", "is", null)
     .orderBy("updated_at", "asc")
     .limit(POST_PROCESS_BATCH)
     .forUpdate()
-    .skipLocked()
+    .skipLocked();
+  // Two queries: the first keeps using the partial index on completed jobs.
+  const completed = await unprocessed
+    .where("status", "=", "completed")
     .execute();
+  const published = await unprocessed
+    .where("status", "in", ["failed", "cancelled"])
+    .where(({ exists, selectFrom }) =>
+      exists(
+        selectFrom("video_outputs")
+          .select(sql`1`.as("one"))
+          .whereRef("video_outputs.video_id", "=", "video_jobs.video_id")
+          .where(outputIsOfJob),
+      ),
+    )
+    .execute();
+  const jobs = [...completed, ...published];
   if (jobs.length === 0) return jobs;
   await trx
     .updateTable("video_jobs")
@@ -239,6 +262,43 @@ export async function claimUnprocessedCompletedJobs(
     )
     .execute();
   return jobs;
+}
+
+/**
+ * Whether this job published the video first: no other job of the video was
+ * post-processed before it was queued, and the video's oldest output is one
+ * of its own. A re-process (also of a MediaConvert output) is neither.
+ */
+export async function isFirstPublication(
+  database: Kysely<Database>,
+  job: UnprocessedCompletedJob,
+): Promise<boolean> {
+  const earlier = await database
+    .selectFrom("video_jobs")
+    .innerJoin(
+      "video_jobs as current",
+      "current.video_id",
+      "video_jobs.video_id",
+    )
+    .select("video_jobs.id")
+    .where("current.id", "=", job.id)
+    .whereRef("video_jobs.created_at", "<", "current.created_at")
+    .where("video_jobs.post_processed_at", "is not", null)
+    .limit(1)
+    .executeTakeFirst();
+  if (earlier) return false;
+  const oldest = await database
+    .selectFrom("video_outputs")
+    .select("master_playlist_path")
+    .where("video_id", "=", job.video_id)
+    .orderBy("created_at", "asc")
+    .limit(1)
+    .executeTakeFirst();
+  if (!oldest || !job.output_prefix) return false;
+  const trim = (path: string) => path.replace(/^\/+/u, "");
+  return trim(oldest.master_playlist_path).startsWith(
+    `${trim(job.output_prefix).replace(/\/+$/u, "")}/`,
+  );
 }
 
 /** At most this many finished jobs or old outputs are cleaned per run. */

@@ -4,6 +4,7 @@ import {
   type MediaProcessingSettings,
   type PlayableWhen,
   type TranscodingProfile,
+  type UpdateMediaProcessingSettingsRequest,
 } from "@veolms/contracts";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "../../components/Button";
@@ -83,6 +84,44 @@ const parseWidths = (text: string) =>
     .split(/[\s,]+/)
     .filter(Boolean)
     .map((part) => (/^\d+$/.test(part) ? Number(part) : Number.NaN));
+
+const SETTINGS_GROUPS = ["video", "audio", "images"] as const;
+
+const sameValue = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Only the fields that differ from the saved settings, so a save never puts
+ * back a value someone else has changed since the form was opened.
+ */
+function changedFields(
+  draft: MediaProcessingSettings,
+  saved: MediaProcessingSettings,
+): UpdateMediaProcessingSettingsRequest {
+  return Object.fromEntries(
+    SETTINGS_GROUPS.flatMap((group) => {
+      const before: Record<string, unknown> = saved[group];
+      const fields = Object.entries(draft[group]).filter(
+        ([key, value]) => !sameValue(value, before[key]),
+      );
+      return fields.length ? [[group, Object.fromEntries(fields)]] : [];
+    }),
+  );
+}
+
+/** Newly loaded settings, keeping the fields this person has edited. */
+function rebaseDraft(
+  draft: MediaProcessingSettings,
+  from: MediaProcessingSettings,
+  to: MediaProcessingSettings,
+): MediaProcessingSettings {
+  const edits = changedFields(draft, from);
+  return {
+    video: { ...to.video, ...edits.video },
+    audio: { ...to.audio, ...edits.audio },
+    images: { ...to.images, ...edits.images },
+  };
+}
 
 /**
  * Platform → Video processing: which processing method the API uses, the
@@ -188,7 +227,18 @@ function VideoProcessingForm({
     formatWidths(saved.images.variantWidths),
   );
 
-  const isDirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  // The settings the draft was made from: a refetch moves the untouched
+  // fields on to the new values.
+  const [base, setBase] = useState(saved);
+  if (base !== saved) {
+    setBase(saved);
+    setDraft(rebaseDraft(draft, base, saved));
+    if (sameValue(draft.images.variantWidths, base.images.variantWidths)) {
+      setWidthsText(formatWidths(saved.images.variantWidths));
+    }
+  }
+
+  const isDirty = !sameValue(draft, saved);
   const parsed = mediaProcessingSettingsSchema.safeParse(draft);
   const problems = parsed.success
     ? new Map<string, string>()
@@ -245,7 +295,7 @@ function VideoProcessingForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (readOnly || !parsed.success || !isDirty || update.isPending) return;
-    update.mutate(parsed.data, {
+    update.mutate(changedFields(parsed.data, saved), {
       onSuccess: (response) => {
         setDraft(response.settings);
         setWidthsText(formatWidths(response.settings.images.variantWidths));

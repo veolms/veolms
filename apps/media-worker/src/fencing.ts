@@ -10,6 +10,12 @@ export interface JobFence {
   id: string;
   workerId: string;
   attempts: number;
+  /**
+   * A video job's `started_at` for this claim. The API's retry resets
+   * `attempts`, so the same worker can claim a job twice with the same
+   * number; the claim time tells the two runs apart. Image jobs omit it.
+   */
+  claimedAt?: Date;
 }
 
 /** A failure with a stable `video_jobs.error_code`. */
@@ -86,12 +92,23 @@ export function releasedAttempts(attempts: number): number {
   return Math.max(0, attempts - 1);
 }
 
-/** Per FFmpeg run: 3 × the source duration, at least 10 minutes. */
+/** An FFmpeg run that moves no frame for this long is hung and killed. */
+export const ENCODE_STALL_MS = 15 * 60_000;
+
+/**
+ * The hard ceiling of one FFmpeg run, only a backstop for the stall timeout:
+ * one run encodes the whole ladder, niced and maybe with a very slow preset,
+ * so a healthy encode may take many times the source duration. 100 × the
+ * duration, at least 24 hours.
+ */
 export function encodeTimeoutMs(durationSeconds: number): number {
-  const minimum = 10 * 60_000;
-  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0)
-    return minimum * 6;
-  return Math.max(minimum, Math.ceil(durationSeconds * 3 * 1000));
+  const minimum = 24 * 60 * 60_000;
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return minimum;
+  // setTimeout fires at once above 2^31 - 1 ms.
+  return Math.min(
+    2 ** 31 - 1,
+    Math.max(minimum, Math.ceil(durationSeconds * 100 * 1000)),
+  );
 }
 
 /** Any thrown value as a code and a short message for the job row. */

@@ -827,6 +827,22 @@ export async function findVideoOutputsByVideoIds(
     .execute();
 }
 
+/** Where every transcode job of these videos writes its files. */
+export async function findVideoJobFoldersByVideoIds(
+  database: Kysely<Database>,
+  videoIds: string[],
+) {
+  if (videoIds.length === 0) {
+    return [];
+  }
+
+  return await database
+    .selectFrom("video_jobs")
+    .select(["id", "video_id", "output_prefix"])
+    .where("video_id", "in", videoIds)
+    .execute();
+}
+
 /** The master playlist of a video's most recent transcode, if it has one. */
 export async function findLatestVideoOutput(
   database: Kysely<Database>,

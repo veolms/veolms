@@ -14,6 +14,11 @@ import {
   audioTracksFor,
   buildVideoEncodeArgs,
   buildVideoEncodePlan,
+  buildStoryboardArgs,
+  encodingHwaccel,
+  storyboardFrameSize,
+  usesTwoPass,
+  STORYBOARD_GRID,
   listMasterPlaylistUris,
   mergeMasterPlaylists,
   probeSource,
@@ -31,6 +36,7 @@ import {
 } from "./context.ts";
 import {
   classifyError,
+  ENCODE_STALL_MS,
   encodeTimeoutMs,
   JobError,
   LeaseLostError,
@@ -38,6 +44,7 @@ import {
 } from "./fencing.ts";
 import {
   attemptOutputPrefix,
+  claimFolderName,
   contentTypeFor,
   versionedManifestPath,
   videoPosterKey,
@@ -87,6 +94,7 @@ export async function runVideoJob(
     id: job.id,
     workerId: context.workerId,
     attempts: job.attempts,
+    claimedAt: claimedAtOf(job),
   };
   const logger = context.logger.child({
     jobId: job.id,
@@ -94,7 +102,10 @@ export async function runVideoJob(
     attempt: job.attempts,
     kind: job.kind,
   });
-  const workDir = path.join(context.scratchRoot, `${job.id}-a${job.attempts}`);
+  const workDir = path.join(
+    context.scratchRoot,
+    `${job.id}-${claimFolderName(job.attempts, claimedAtOf(job))}`,
+  );
   const abort = new AbortController();
   const onShutdown = () => abort.abort(context.shutdown.reason);
   context.shutdown.addEventListener("abort", onShutdown, { once: true });
@@ -159,6 +170,11 @@ export async function runVideoJob(
     context.shutdown.removeEventListener("abort", onShutdown);
     await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** When this claim was made (`claimVideoJob` sets `started_at`). */
+function claimedAtOf(job: VideoJobRow): Date {
+  return job.started_at ?? new Date();
 }
 
 function throwIfAborted(signal: AbortSignal): void {
@@ -265,7 +281,18 @@ async function encode(
     toJobFraction: (fraction: number) => number;
   },
 ): Promise<void> {
+  // A hung FFmpeg still prints progress blocks, so only a frame count or an
+  // output time that moves counts as life.
+  const stall = new AbortController();
+  const stallTimer = setTimeout(() => stall.abort(), ENCODE_STALL_MS);
+  let lastFrame = 0;
+  let lastTime = 0;
   const parser = createProgressParser(input.probe.durationSeconds, (update) => {
+    if (update.frame > lastFrame || update.outTimeSeconds > lastTime) {
+      lastFrame = Math.max(lastFrame, update.frame);
+      lastTime = update.outTimeSeconds;
+      stallTimer.refresh();
+    }
     if (update.fraction === null) return;
     input.progress.percent = Math.max(
       input.progress.percent,
@@ -274,10 +301,16 @@ async function encode(
   });
   const result = await runFfmpeg(context, input.args, {
     timeoutMs: encodeTimeoutMs(input.probe.durationSeconds),
-    signal: input.signal,
+    signal: AbortSignal.any([input.signal, stall.signal]),
     onStdout: parser,
-  });
+  }).finally(() => clearTimeout(stallTimer));
   throwIfAborted(input.signal);
+  if (stall.signal.aborted) {
+    throw new JobError(
+      "timeout",
+      `${input.what} made no progress for ${ENCODE_STALL_MS / 60_000} minutes.`,
+    );
+  }
   assertFfmpegSucceeded(result, input.what);
 }
 
@@ -340,6 +373,11 @@ async function runVideo(
       { wanted: snapshot.encoder.hwaccel, worker: context.config.hwaccel },
     );
   }
+  if (encodingHwaccel(snapshot.encoder, hw.hwaccel) !== hw.hwaccel) {
+    input.logger.warn(
+      "The hardware H.264 encoder takes 8-bit only; encoding 10-bit in software",
+    );
+  }
   const allowExtraArgs =
     context.config.allowRawArgs && snapshot.extraArgs.length > 0;
   if (snapshot.extraArgs.length > 0) {
@@ -369,9 +407,13 @@ async function runVideo(
       "The profile has no quality to make.",
     );
   }
-  await upsertRenditions(context.db, job.id, plan.renditions);
+  await upsertRenditions(context.db, fence, plan.renditions);
 
-  const prefix = attemptOutputPrefix(job.output_prefix, job.attempts);
+  const prefix = attemptOutputPrefix(
+    job.output_prefix,
+    job.attempts,
+    claimedAtOf(job),
+  );
   const masterKey = `${prefix}/${MASTER_PLAYLIST_NAME}`;
   const runs = encodeRuns(pending, snapshot.playableWhen);
   const weights = runWeights(runs);
@@ -401,25 +443,46 @@ async function runVideo(
         fsp.mkdir(path.join(runDir, folder), { recursive: true }),
       ),
     );
-    const args = buildVideoEncodeArgs({
+    const runArgs = {
       ...common,
       outputDir: runDir,
       renditions,
       audioNameSuffix,
-    });
-    input.logger.info("Encoding", { qualities, args });
-    await setRenditionStatus(context.db, job.id, qualities, "processing");
+    };
+    await setRenditionStatus(context.db, fence, qualities, "processing");
     progress.stage = "encoding";
     const weight = weights[index] ?? 1;
     const before = doneWeight;
-    await encode(context, {
-      args,
-      probe,
-      progress,
-      signal,
-      what: `Encoding ${qualities.join(", ")}`,
-      toJobFraction: (fraction) => before + fraction * weight,
-    });
+    // Two-pass measures first (about 40% of the time), then encodes.
+    const passes = usesTwoPass(snapshot.encoder, hw.hwaccel)
+      ? ([
+          { number: 1, from: 0, share: 0.4 },
+          { number: 2, from: 0.4, share: 0.6 },
+        ] as const)
+      : ([{ number: undefined, from: 0, share: 1 }] as const);
+    for (const pass of passes) {
+      const args = buildVideoEncodeArgs({
+        ...runArgs,
+        ...(pass.number
+          ? {
+              pass: {
+                number: pass.number,
+                logFile: path.join(input.workDir, `pass-${index}`),
+              },
+            }
+          : {}),
+      });
+      input.logger.info("Encoding", { qualities, pass: pass.number, args });
+      await encode(context, {
+        args,
+        probe,
+        progress,
+        signal,
+        what: `Encoding ${qualities.join(", ")}`,
+        toJobFraction: (fraction) =>
+          before + (pass.from + fraction * pass.share) * weight,
+      });
+    }
     doneWeight += weight;
     const final = index === runs.length - 1;
 
@@ -472,7 +535,23 @@ async function runVideo(
       });
     }
 
-    await setRenditionStatus(context.db, job.id, qualities, "ready", {
+    const outputId = crypto.randomUUID();
+    if (final && snapshot.encoder.thumbnails) {
+      await makeStoryboard(context, {
+        prefix,
+        outputId,
+        intervalSeconds: snapshot.encoder.storyboardIntervalSeconds,
+        sourcePath: input.sourcePath,
+        probe,
+        workDir: input.workDir,
+        signal,
+      }).catch((error: unknown) => {
+        throwIfAborted(signal);
+        input.logger.warn("Could not make the seek previews", { err: error });
+      });
+    }
+
+    await setRenditionStatus(context.db, fence, qualities, "ready", {
       playlistPaths: Object.fromEntries(
         qualities.map((quality) => [
           quality,
@@ -484,6 +563,7 @@ async function runVideo(
       videoId: job.video_id,
       kind: "video",
       manifestPath: versionedManifestPath(masterKey, job.id, index + 1),
+      outputId,
       final,
       durationSeconds: probe.durationSeconds,
       width: probe.width,
@@ -539,7 +619,11 @@ async function runAudio(
     toJobFraction: (fraction) => fraction,
   });
 
-  const prefix = attemptOutputPrefix(job.output_prefix, job.attempts);
+  const prefix = attemptOutputPrefix(
+    job.output_prefix,
+    job.attempts,
+    claimedAtOf(job),
+  );
   progress.stage = "uploading";
   progress.percent = overallPercent("uploading");
   await updateJob(context.db, fence, {
@@ -578,6 +662,74 @@ async function runAudio(
     width: null,
     height: null,
   });
+}
+
+/**
+ * The seek-preview sheets and their `index.json`, under the manifest's
+ * folder (`<prefix>/storyboard/`), as the player and the API read them.
+ */
+async function makeStoryboard(
+  context: JobContext,
+  input: {
+    prefix: string;
+    outputId: string;
+    intervalSeconds: number;
+    sourcePath: string;
+    probe: SourceProbe;
+    workDir: string;
+    signal: AbortSignal;
+  },
+): Promise<void> {
+  const { probe, intervalSeconds } = input;
+  if (probe.durationSeconds <= 0) return;
+  const dir = path.join(input.workDir, "storyboard");
+  await fsp.mkdir(dir, { recursive: true });
+  const result = await runFfmpeg(
+    context,
+    buildStoryboardArgs({
+      probe,
+      inputPath: input.sourcePath,
+      outputDir: dir,
+      intervalSeconds,
+      threads: context.config.threads,
+    }),
+    {
+      timeoutMs: Math.max(30 * 60_000, probe.durationSeconds * 3000),
+      signal: input.signal,
+    },
+  );
+  assertFfmpegSucceeded(result, "Making the seek previews");
+  const sheets = (await listFiles(dir))
+    .map((file) => path.basename(file))
+    .sort();
+  if (sheets.length === 0) return;
+  const { columns, rows } = STORYBOARD_GRID;
+  const index = {
+    version: 1,
+    outputId: input.outputId,
+    duration: probe.durationSeconds,
+    coarse: {
+      interval: intervalSeconds,
+      ...storyboardFrameSize(probe),
+      columns,
+      rows,
+      frameCount: Math.min(
+        Math.ceil(probe.durationSeconds / intervalSeconds),
+        sheets.length * columns * rows,
+      ),
+      sheets,
+    },
+  };
+  await fsp.writeFile(path.join(dir, "index.json"), JSON.stringify(index));
+  // The index goes last: it is what says the sheets are there.
+  for (const names of [sheets, ["index.json"]]) {
+    await uploadTree(context, {
+      localRoot: input.workDir,
+      prefix: input.prefix,
+      files: names.map((name) => path.join(dir, name)),
+      signal: input.signal,
+    });
+  }
 }
 
 /** One frame (10% in, at most 60 s) as the poster, WebP, max 1280 wide. */

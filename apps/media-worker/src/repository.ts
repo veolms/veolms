@@ -26,7 +26,8 @@ import {
 
 /**
  * Every query the worker makes. Writes to a claimed job are fenced on
- * `id + worker_id + attempts` (and an active status): when the fence does
+ * `id + worker_id + attempts` (plus the claim time for video jobs, and an active
+ * status): when the fence does
  * not match, another attempt owns the job and LeaseLostError is thrown.
  */
 
@@ -109,6 +110,17 @@ export async function loadProcessingSettings(
 
 // --- Video jobs ---------------------------------------------------------------
 
+/** Scratch space a video job needs: 3 × its source, plus 512 MiB. */
+const scratchBytesNeeded = sql`coalesce(video_size, 0) * 3 + 536870912`;
+
+/** A queued job a worker with these tags may take now, disk space aside. */
+function claimableVideoJob(tags: readonly string[]) {
+  return sql`status = 'queued'
+        and (lease_expires_at is null or lease_expires_at <= now())
+        and profile_snapshot is not null
+        and (required_tag is null or required_tag = any(${[...tags]}::text[]))`;
+}
+
 /**
  * Claims the oldest queued job this worker may take: one with a snapshot
  * (jobs without one belong to other dispatch strategies), whose required
@@ -127,14 +139,11 @@ export async function claimVideoJob(
   const fitsDisk =
     input.freeBytes === null
       ? sql`true`
-      : sql`coalesce(video_size, 0) * 3 + 536870912 <= ${input.freeBytes}`;
+      : sql`${scratchBytesNeeded} <= ${input.freeBytes}`;
   const result = await sql<VideoJobRow>`
     with next as (
       select id from video_jobs
-      where status = 'queued'
-        and (lease_expires_at is null or lease_expires_at <= now())
-        and profile_snapshot is not null
-        and (required_tag is null or required_tag = any(${[...input.tags]}::text[]))
+      where ${claimableVideoJob(input.tags)}
         and ${fitsDisk}
       order by created_at asc
       limit 1
@@ -146,7 +155,8 @@ export async function claimVideoJob(
       attempts = job.attempts + 1,
       lease_expires_at = now() + make_interval(secs => ${LEASE_SECONDS}),
       heartbeat_at = now(),
-      started_at = now(),
+      -- Whole milliseconds, so the claim's fence can match it from a JS Date.
+      started_at = date_trunc('milliseconds', now()),
       stage = 'probing',
       progress_percent = 0,
       error_code = null,
@@ -159,6 +169,40 @@ export async function claimVideoJob(
     returning job.*
   `.execute(db);
   return result.rows[0] ?? null;
+}
+
+/**
+ * The oldest queued jobs this worker would take but for its free scratch
+ * space. They stay queued: a worker with more space may take them.
+ */
+export async function findVideoJobsSkippedForDisk(
+  db: Db,
+  input: {
+    tags: readonly string[];
+    freeBytes: number;
+    /** The worker takes no video job at all below this. */
+    minFreeBytes: number;
+  },
+): Promise<{ id: string; neededBytes: number }[]> {
+  const needed = sql`greatest(${scratchBytesNeeded}, ${input.minFreeBytes}::bigint)`;
+  const result = await sql<{ id: string; neededBytes: number }>`
+    select id, ${needed} as "neededBytes" from video_jobs
+    where ${claimableVideoJob(input.tags)}
+      and ${needed} > ${input.freeBytes}::bigint
+    order by created_at asc
+    limit 5
+  `.execute(db);
+  return result.rows.map((row) => ({
+    id: row.id,
+    neededBytes: Number(row.neededBytes),
+  }));
+}
+
+/** The `video_jobs` row is still the one this claim took (see `JobFence`). */
+function ofClaim(fence: JobFence) {
+  return fence.claimedAt
+    ? sql<boolean>`started_at = ${fence.claimedAt}`
+    : sql<boolean>`true`;
 }
 
 /** Applies a fenced update to the job; throws LeaseLostError when not ours. */
@@ -196,24 +240,45 @@ export async function updateJob(
     .where("id", "=", fence.id)
     .where("worker_id", "=", fence.workerId)
     .where("attempts", "=", fence.attempts)
+    .where(ofClaim(fence))
     .where("status", "in", [...ACTIVE_STATUSES])
     .executeTakeFirst();
   if (!fenceHeld(result.numUpdatedRows)) throw new LeaseLostError();
 }
 
+/**
+ * Locks the job's row for this transaction, so writes beside it are fenced
+ * too; throws LeaseLostError when the job is no longer ours.
+ */
+async function holdClaim(trx: Db, fence: JobFence): Promise<void> {
+  const locked = await trx
+    .selectFrom("video_jobs")
+    .select(["id"])
+    .where("id", "=", fence.id)
+    .where("worker_id", "=", fence.workerId)
+    .where("attempts", "=", fence.attempts)
+    .where(ofClaim(fence))
+    .where("status", "in", [...ACTIVE_STATUSES])
+    .forUpdate()
+    .executeTakeFirst();
+  if (!locked) throw new LeaseLostError();
+}
+
 /** Writes the planned renditions (pending / not_applicable) for the job. */
 export async function upsertRenditions(
   db: Db,
-  jobId: string,
+  fence: JobFence,
   renditions: readonly PlannedRendition[],
 ): Promise<void> {
-  for (const rendition of renditions) {
-    await sql`
+  await db.transaction().execute(async (trx) => {
+    await holdClaim(trx, fence);
+    for (const rendition of renditions) {
+      await sql`
       insert into video_renditions
         (id, job_id, quality, status, playlist_path, bitrate_kbps, width, height,
          error_code, completed_at, created_at, updated_at)
       values (
-        ${crypto.randomUUID()}::uuid, ${jobId}::uuid, ${rendition.quality},
+        ${crypto.randomUUID()}::uuid, ${fence.id}::uuid, ${rendition.quality},
         ${rendition.status}, null, ${rendition.videoBitrateKbps},
         ${rendition.width}, ${rendition.height}, null, null, now(), now()
       )
@@ -226,13 +291,14 @@ export async function upsertRenditions(
         error_code = null,
         completed_at = null,
         updated_at = now()
-    `.execute(db);
-  }
+    `.execute(trx);
+    }
+  });
 }
 
 export async function setRenditionStatus(
   db: Db,
-  jobId: string,
+  fence: JobFence,
   qualities: readonly VideoQualityLevel[],
   status: RenditionStatus,
   extra: {
@@ -240,22 +306,25 @@ export async function setRenditionStatus(
     errorCode?: MediaJobErrorCode;
   } = {},
 ): Promise<void> {
-  for (const quality of qualities) {
-    await db
-      .updateTable("video_renditions")
-      .set({
-        status,
-        ...(extra.playlistPaths?.[quality]
-          ? { playlist_path: extra.playlistPaths[quality] }
-          : {}),
-        ...(status === "ready" ? { completed_at: new Date() } : {}),
-        ...(extra.errorCode ? { error_code: extra.errorCode } : {}),
-        updated_at: new Date(),
-      })
-      .where("job_id", "=", jobId)
-      .where("quality", "=", quality)
-      .execute();
-  }
+  await db.transaction().execute(async (trx) => {
+    await holdClaim(trx, fence);
+    for (const quality of qualities) {
+      await trx
+        .updateTable("video_renditions")
+        .set({
+          status,
+          ...(extra.playlistPaths?.[quality]
+            ? { playlist_path: extra.playlistPaths[quality] }
+            : {}),
+          ...(status === "ready" ? { completed_at: new Date() } : {}),
+          ...(extra.errorCode ? { error_code: extra.errorCode } : {}),
+          updated_at: new Date(),
+        })
+        .where("job_id", "=", fence.id)
+        .where("quality", "=", quality)
+        .execute();
+    }
+  });
 }
 
 /** Marks every rendition of the job not yet ready as failed. */
@@ -290,22 +359,15 @@ export async function publishOutput(
     durationSeconds: number | null;
     width: number | null;
     height: number | null;
+    /** Chosen by the caller when a file has to name the output first. */
+    outputId?: string;
   },
 ): Promise<string> {
   return await db.transaction().execute(async (trx) => {
-    const locked = await trx
-      .selectFrom("video_jobs")
-      .select(["id"])
-      .where("id", "=", fence.id)
-      .where("worker_id", "=", fence.workerId)
-      .where("attempts", "=", fence.attempts)
-      .where("status", "in", [...ACTIVE_STATUSES])
-      .forUpdate()
-      .executeTakeFirst();
-    if (!locked) throw new LeaseLostError();
+    await holdClaim(trx, fence);
 
     // Always a new row: playback reads the newest output of the video.
-    const outputId = crypto.randomUUID();
+    const outputId = input.outputId ?? crypto.randomUUID();
     await trx
       .insertInto("video_outputs")
       .values({
@@ -376,6 +438,7 @@ export async function failJob(
       .where("id", "=", fence.id)
       .where("worker_id", "=", fence.workerId)
       .where("attempts", "=", fence.attempts)
+      .where(ofClaim(fence))
       .where("status", "in", [...ACTIVE_STATUSES])
       .forUpdate()
       .executeTakeFirst();
@@ -465,6 +528,7 @@ async function releaseJobRow(db: Db, fence: JobFence): Promise<boolean> {
     .where("id", "=", fence.id)
     .where("worker_id", "=", fence.workerId)
     .where("attempts", "=", fence.attempts)
+    .where(ofClaim(fence))
     // A first_ready job already playable is released too: the next attempt
     // writes a new folder and output, and the media stays ready meanwhile.
     .where("status", "in", [...ACTIVE_STATUSES])

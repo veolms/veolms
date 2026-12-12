@@ -65,12 +65,13 @@ Postgres is the only queue. The API writes a `video_jobs` row; any running worke
 
 ### Claim, lease, heartbeat
 
-1. Select the oldest `queued` job whose `required_tag` the worker has (or null), `FOR UPDATE SKIP LOCKED`; set `status=provisioning`, `worker_id`, `lease_expires_at = now() + 2 min`, `attempts = attempts + 1`, `started_at`.
+1. Select the oldest `queued` job whose `required_tag` the worker has (or null), `FOR UPDATE SKIP LOCKED`; set `status=provisioning`, `worker_id`, `lease_expires_at = now() + 2 min`, `attempts = attempts + 1`, `started_at` (whole milliseconds). A job needs free scratch space of 3 × its source + 512 MiB; one skipped only for that stays `queued` and the worker logs a warning naming it (at most every 5 minutes).
 2. While FFmpeg runs: renew the lease, write `progress_percent`, `stage`, `heartbeat_at` every 10 s.
 3. A sweeper (API background jobs) returns expired-lease jobs to `queued`, or `failed` once `attempts >= max_attempts`.
-4. Every status write is fenced on `worker_id` + `attempts` (the attempt that claimed), so a worker that lost its lease cannot overwrite a newer attempt.
-5. Output goes under `<output_prefix>/a<attempt>/`; ready only after master and every rendition playlist are verified in storage.
+4. Every status write is fenced on `worker_id` + `attempts` + `started_at` (the claim), so a worker that lost its lease cannot overwrite a newer attempt, also after Retry has reset `attempts`.
+5. Output goes under `<output_prefix>/a<attempt><claim time in ms>/`, a new folder for every claim (a released or retried job never writes over files already published); ready only after master and every rendition playlist are verified in storage.
 6. SIGTERM: stop claiming, let running jobs finish up to `MEDIA_WORKER_DRAIN_SECONDS`, then release them to `queued` (attempt not counted).
+7. Cancel: the media stays `ready` if it can already play (also when `first_ready` published during the cancel), else it becomes `failed`.
 
 ## Transcoding profiles
 
@@ -129,7 +130,7 @@ Ladder rules: at least one rung; never upscale (taller rungs are `not_applicable
 
 ## Where the profile is set
 
-Site only (Settings → Video processing). Changing it affects new uploads only. "Re-process" on a ready video re-encodes with the current site profile via safe replacement.
+Site only (Settings → Video processing). Changing it affects new uploads only. "Re-process" on a ready video re-encodes with the current site profile via safe replacement, always as `all_ready` whatever the site's `playableWhen`, so learners keep the full current output until the new one is complete. A failed or cancelled re-process leaves it playing, and attaching that video to a lesson later queues nothing.
 
 ## Lesson flow
 
@@ -143,11 +144,13 @@ Site only (Settings → Video processing). Changing it affects new uploads only.
 
 Same queue call for YouTube import, home hero video, manifest CLI, re-process.
 
+After publishing, the API sweeper syncs lesson chapters for every finished job that published an output (also a `first_ready` job that later failed or was cancelled). `media.video.ready` is emitted only for the video's first publication, not on re-process.
+
 ## Output format: HLS with CMAF
 
 With `segmentFormat: fmp4` (the default in every built-in profile) the worker writes **CMAF**: the Common Media Application Format, fragmented MP4 in which each track (one video quality, or one audio bitrate) is stored on its own, and HLS playlists point at those tracks.
 
-**What the worker writes** for one attempt, under `<vis>/transcoded/<mediaId>/j-<jobId>/a<n>/`:
+**What the worker writes** for one attempt, under `<vis>/transcoded/<mediaId>/j-<jobId>/a<attempt><claim time in ms>/`:
 
 ```
 master.m3u8              # lists the qualities and the audio tracks
@@ -215,7 +218,11 @@ audio-128k/ audio-64k/   # audio only: one folder per distinct audio bitrate
 - Extra FFmpeg args: admin-only, Advanced-only, ignored unless `MEDIA_WORKER_ALLOW_RAW_ARGS=true`; recorded in job log.
 - FFmpeg runs on local temp files with `-protocol_whitelist file,pipe`.
 - `scripts/media-worker-role.sql` creates `veolms_media_worker` with access only to the tables it needs.
-- Per-job timeout (3× duration, min 10 min), free-disk check, temp dir removed after each attempt; ffprobe validation (`no_video_stream`).
+- An FFmpeg run that writes no new frame for 15 minutes is killed (`timeout`); a hard ceiling of 100 × the source duration, at least 24 h, backs it up. Free-disk check, temp dir removed after each attempt; ffprobe validation (`no_video_stream`).
+- `twoPass` runs FFmpeg twice for VBR on the software encoders. 10-bit H.264 is always encoded in software (GPU H.264 encoders take 8-bit only).
+- With `thumbnails` on, the worker also writes seek previews under `<manifest folder>/storyboard/`: 10 x 10 JPEG sheets of 160 px pictures, one every `storyboardIntervalSeconds`, and an `index.json` naming the output. With `first_ready` they arrive with the last quality.
+- SVT-AV1 takes `maxrate` only with CRF, so AV1 with `vbr` or `cbr` is given the target bitrate alone.
+- Permanently deleting a course also deletes its media's published outputs (audio included) and every worker job folder, published or not.
 
 ## Tests
 

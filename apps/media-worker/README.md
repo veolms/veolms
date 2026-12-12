@@ -70,21 +70,21 @@ Needs outbound access to the database and storage only (no inbound ports).
 
 ## Configuration
 
-| Env                                                                                                                                      | Default    | Meaning                                                                                                                               |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                                                                                                           | required   | Same database as the API.                                                                                                             |
-| `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_FORCE_PATH_STYLE` | as the API | Same bucket as the API.                                                                                                               |
-| `MEDIA_WORKER_CONCURRENCY`                                                                                                               | 1          | Jobs at once.                                                                                                                         |
-| `MEDIA_WORKER_THREADS`                                                                                                                   | 0 (auto)   | FFmpeg `-threads` per job.                                                                                                            |
-| `MEDIA_WORKER_NICE`                                                                                                                      | 10         | OS priority of FFmpeg (`nice -n`, Linux).                                                                                             |
-| `MEDIA_WORKER_HWACCEL`                                                                                                                   | `none`     | `none`, `nvenc`, `qsv`, `vaapi`: the hardware this worker has. A profile asking for hardware the worker lacks is encoded in software. |
-| `MEDIA_WORKER_TAGS`                                                                                                                      | empty      | Comma list; a profile's `requiredTag` sends its jobs only to workers with that tag.                                                   |
-| `MEDIA_WORKER_TMP_DIR`                                                                                                                   | OS temp    | Scratch space. A video job is only taken when about 3× its size (+512 MB) is free.                                                    |
-| `MEDIA_WORKER_NAME`                                                                                                                      | hostname   | Shown in the staff worker list.                                                                                                       |
-| `MEDIA_WORKER_POLL_SECONDS`                                                                                                              | 5          | Poll interval besides LISTEN.                                                                                                         |
-| `MEDIA_WORKER_DRAIN_SECONDS`                                                                                                             | 60         | Grace on SIGTERM before running jobs are given back.                                                                                  |
-| `MEDIA_WORKER_ALLOW_RAW_ARGS`                                                                                                            | false      | Honour Advanced profiles' extra FFmpeg arguments.                                                                                     |
-| `MEDIA_WORKER_FFMPEG_PATH`                                                                                                               | auto       | A specific ffmpeg (ffprobe is looked for next to it).                                                                                 |
+| Env                                                                                                                                      | Default    | Meaning                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                                                                           | required   | Same database as the API.                                                                                                                |
+| `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_FORCE_PATH_STYLE` | as the API | Same bucket as the API.                                                                                                                  |
+| `MEDIA_WORKER_CONCURRENCY`                                                                                                               | 1          | Jobs at once.                                                                                                                            |
+| `MEDIA_WORKER_THREADS`                                                                                                                   | 0 (auto)   | FFmpeg `-threads` per job.                                                                                                               |
+| `MEDIA_WORKER_NICE`                                                                                                                      | 10         | OS priority of FFmpeg (`nice -n`, Linux).                                                                                                |
+| `MEDIA_WORKER_HWACCEL`                                                                                                                   | `none`     | `none`, `nvenc`, `qsv`, `vaapi`: the hardware this worker has. A profile asking for hardware the worker lacks is encoded in software.    |
+| `MEDIA_WORKER_TAGS`                                                                                                                      | empty      | Comma list; a profile's `requiredTag` sends its jobs only to workers with that tag.                                                      |
+| `MEDIA_WORKER_TMP_DIR`                                                                                                                   | OS temp    | Scratch space. A video job is only taken when about 3× its size (+512 MB) is free; the worker warns about queued jobs it skips for this. |
+| `MEDIA_WORKER_NAME`                                                                                                                      | hostname   | Shown in the staff worker list.                                                                                                          |
+| `MEDIA_WORKER_POLL_SECONDS`                                                                                                              | 5          | Poll interval besides LISTEN.                                                                                                            |
+| `MEDIA_WORKER_DRAIN_SECONDS`                                                                                                             | 60         | Grace on SIGTERM before running jobs are given back.                                                                                     |
+| `MEDIA_WORKER_ALLOW_RAW_ARGS`                                                                                                            | false      | Honour Advanced profiles' extra FFmpeg arguments.                                                                                        |
+| `MEDIA_WORKER_FFMPEG_PATH`                                                                                                               | auto       | A specific ffmpeg (ffprobe is looked for next to it).                                                                                    |
 
 ## What a job does
 
@@ -95,10 +95,13 @@ Needs outbound access to the database and storage only (no inbound ports).
    accept (`no_video_stream`, `source_too_long`, `source_too_large`).
 3. Encode every applicable quality of the job's profile snapshot in one
    FFmpeg run (or the lowest first when the site's `playableWhen` is
-   `first_ready`), upload to `<output_prefix>/a<attempt>/`, verify every
+   `first_ready`), upload to `<output_prefix>/a<attempt><claim time>/` (a
+   new folder for every claim), verify every
    playlist in storage, then add a `video_outputs` row and mark the media
    ready. A poster goes to `public/thumbnails/<mediaId>/original.webp`.
-4. On failure the job goes back to the queue while attempts remain, else it
+4. An FFmpeg run that moves no frame for 15 minutes is killed (`timeout`);
+   there is also a ceiling of 100 × the source duration, at least 24 hours.
+5. On failure the job goes back to the queue while attempts remain, else it
    fails with an `error_code` (a media already playable stays ready).
 
 Logs are JSON lines on stdout.

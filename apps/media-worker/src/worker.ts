@@ -29,6 +29,7 @@ import {
   claimImageJob,
   claimVideoJob,
   deleteWorker,
+  findVideoJobsSkippedForDisk,
   listLiveWorkerIds,
   upsertWorker,
   type WorkerRow,
@@ -41,6 +42,8 @@ export const MEDIA_JOBS_CHANNEL = "veolms_media_jobs";
 const HEARTBEAT_MS = 10_000;
 /** Below this much free scratch space no new video job is taken. */
 const MIN_FREE_BYTES = 1024 ** 3;
+/** How often queued jobs too big for the scratch space are warned about. */
+const DISK_WARNING_INTERVAL_MS = 5 * 60 * 1000;
 /**
  * A scratch folder of a worker with no heartbeat for this long (and not
  * modified for as long) belonged to a worker that died without cleaning up.
@@ -208,6 +211,25 @@ export async function startMediaWorker(
     running.set(key, entry);
   }
 
+  let nextDiskWarningAt = 0;
+  /** Names the queued jobs that wait only because scratch space is short. */
+  async function warnSkippedForDisk(freeBytes: number): Promise<void> {
+    if (Date.now() < nextDiskWarningAt) return;
+    const skipped = await findVideoJobsSkippedForDisk(db, {
+      tags: config.tags,
+      freeBytes,
+      minFreeBytes: MIN_FREE_BYTES,
+    });
+    if (skipped.length === 0) return;
+    nextDiskWarningAt = Date.now() + DISK_WARNING_INTERVAL_MS;
+    for (const job of skipped) {
+      logger.warn(
+        "Not enough free scratch space for a queued job; it stays queued",
+        { jobId: job.id, neededBytes: job.neededBytes, freeBytes },
+      );
+    }
+  }
+
   /** Claims jobs until every slot is busy or the queue is empty. */
   async function fill(): Promise<void> {
     if (draining) return;
@@ -221,6 +243,7 @@ export async function startMediaWorker(
         refillRequested = false;
         while (!draining && running.size < config.concurrency) {
           const freeBytes = await getAvailableBytes(scratchRoot);
+          if (freeBytes !== null) await warnSkippedForDisk(freeBytes);
           if (freeBytes === null || freeBytes >= MIN_FREE_BYTES) {
             const job = await claimVideoJob(db, {
               workerId: id,
@@ -234,13 +257,15 @@ export async function startMediaWorker(
                 kind: job.kind,
                 attempt: job.attempts,
               });
-              track(`video:${job.id}`, "video", runVideoJob(context, job));
+              // A retried job can be claimed again while its cancelled
+              // run is still stopping, so the key is per claim.
+              track(
+                `video:${job.id}:${job.started_at?.getTime()}`,
+                "video",
+                runVideoJob(context, job),
+              );
               continue;
             }
-          } else {
-            logger.warn("Not enough free scratch space to take a video job", {
-              freeBytes,
-            });
           }
           const image = await claimImageJob(db, id);
           if (image) {

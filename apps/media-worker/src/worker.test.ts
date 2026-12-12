@@ -211,9 +211,22 @@ describe("fencing decisions", () => {
     assert.equal(releasedAttempts(0), 0);
   });
 
-  it("times out at 3x duration, at least 10 minutes", () => {
-    assert.equal(encodeTimeoutMs(60), 10 * 60_000);
-    assert.equal(encodeTimeoutMs(3600), 3 * 3600_000);
+  it("leaves a slow but healthy encode alone: 100x duration, at least a day", () => {
+    const day = 24 * 3600_000;
+    assert.equal(encodeTimeoutMs(60), day);
+    assert.equal(encodeTimeoutMs(3600), 100 * 3600_000);
+    assert.equal(encodeTimeoutMs(Number.NaN), day);
+    // setTimeout fires at once above this.
+    assert.equal(encodeTimeoutMs(10_000_000), 2 ** 31 - 1);
+  });
+
+  it("writes every claim of a job to a folder of its own", () => {
+    // A released or retried job is claimed with the same attempt number.
+    const first = attemptOutputPrefix("public/t/m/j-1", 1, new Date(1000));
+    const again = attemptOutputPrefix("public/t/m/j-1", 1, new Date(2000));
+    assert.notEqual(first, again);
+    // The API's cleanup recognises `a<digits>`.
+    assert.match(first, /\/j-1\/a\d+$/u);
   });
 
   it("classifies errors", () => {
