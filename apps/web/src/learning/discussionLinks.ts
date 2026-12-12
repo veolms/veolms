@@ -8,14 +8,17 @@ export function discussionCommentPath({
   courseId,
   lessonId,
   threadId,
+  replyId,
 }: {
   courseId: string;
   lessonId?: string | null;
   threadId: string;
+  replyId?: string | null;
 }): string {
   const basePath = getCoursePlayerPath(courseId, 1, {
     threadId,
     threadFocus: "comment",
+    ...(replyId ? { threadReply: replyId } : {}),
   });
   if (!lessonId) return basePath;
   const [pathname, query = ""] = basePath.split("?", 2);
