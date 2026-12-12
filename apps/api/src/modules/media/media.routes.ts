@@ -382,7 +382,7 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "retryVideoTranscode",
         tags: ["Media"],
-        summary: "Queue a failed video for transcoding again",
+        summary: "Queue a failed video, or failed qualities, again",
         params: z.object({ mediaId: z.uuid() }),
         response: {
           200: jsonResponse(
@@ -395,6 +395,32 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.retryVideoJob,
+  );
+
+  app.post(
+    "/media/:mediaId/transcode",
+    {
+      preHandler: requireMediaAuthor,
+      schema: {
+        operationId: "reprocessVideoTranscode",
+        tags: ["Media"],
+        summary: "Re-process a ready video with the current site profile",
+        description:
+          "Built-in media worker only (VIDEO_DISPATCH_STRATEGY=worker). The video stays ready and keeps playing its current output until the new one is complete; a failed re-process leaves it as it was.",
+        params: z.object({ mediaId: z.uuid() }),
+        response: {
+          200: jsonResponse(
+            "Re-processing queued",
+            videoTranscodeRetryResponseSchema,
+          ),
+          404: errorResponse("Video not found"),
+          409: errorResponse(
+            "Video is not ready, is already processing, or re-processing is unavailable",
+          ),
+        },
+      },
+    },
+    controller.reprocessVideoJob,
   );
 
   app.post(

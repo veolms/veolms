@@ -100,6 +100,40 @@ export class Academy {
     return callTestServer("POST", "/learners", { label });
   }
 
+  /**
+   * A team member whose own role holds just `permissionKeys` (say an
+   * instructor who may manage lesson videos but no platform setting), who
+   * has signed in once so their session carries the role.
+   */
+  createTeamMember(
+    label: string,
+    permissionKeys: string[],
+  ): Promise<TestLearner> {
+    return callTestServer("POST", "/team-members", { label, permissionKeys });
+  }
+
+  /**
+   * Lesson N of `course` becomes an audio lesson whose audio the media
+   * worker has already turned into HLS (what a learner hears is that
+   * output). Returns the audio's media id, for `cdnFilesRequested`.
+   */
+  async makeAudioLesson(
+    course: TestCourse,
+    lessonNumber: number,
+  ): Promise<{ mediaId: string }> {
+    return callTestServer("POST", "/audio-lessons", {
+      lessonId: course.lessons[lessonNumber - 1]?.id,
+    });
+  }
+
+  /** The files of media `mediaId` the test CDN was asked for. */
+  cdnFilesRequested(mediaId: string) {
+    return callTestServer<{ file: string; status: number }[]>(
+      "GET",
+      `/cdn/requests?mediaId=${mediaId}`,
+    );
+  }
+
   /** This browser is now signed in as `learner`, as after typing their code. */
   async signInAs(learner: { session: TestLearner["session"] }) {
     await this.#context.addCookies([

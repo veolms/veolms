@@ -272,7 +272,11 @@ function startFromHead(config: {
             encodeURIComponent(courseSlug) +
             "/lessons/" +
             lessonNumber +
-            "/playback-bootstrap?inlineManifest=1&storyboard=1&resume=1&subtitles=1",
+            "/playback-bootstrap?inlineManifest=1&storyboard=1&resume=1&subtitles=1" +
+            // As `hasMediaSource()` asks; this function runs on its own.
+            ("MediaSource" in window || "ManagedMediaSource" in window
+              ? "&dash=1"
+              : ""),
           {
             credentials: "include",
             headers: learnerView

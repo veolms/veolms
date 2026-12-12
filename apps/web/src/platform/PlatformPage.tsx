@@ -10,7 +10,9 @@ import type { NavigateTo } from "../routing/navigation";
 import { usePlatformSettings } from "../services/platform";
 import {
   PLATFORM_TABS,
+  mediaSectionOfPath,
   normalizePlatformTab,
+  type MediaProcessingSection,
   readPlatformTab,
   rememberPlatformTab,
   type PlatformTab,
@@ -23,9 +25,11 @@ import { PlatformAppearanceTab } from "./PlatformAppearanceTab";
 import { PlatformInvoiceTab } from "./PlatformInvoiceTab";
 import { PlatformLearningTab } from "./PlatformLearningTab";
 import { PlatformLegalPagesTab } from "./legal-pages/PlatformLegalPagesTab";
+import { PlatformMediaProcessingTab } from "./video/PlatformMediaProcessingTab";
 import { PlatformSecurityTab } from "./PlatformSecurityTab";
 import { StaticSiteRebuildSection } from "./StaticSiteRebuildSection";
 import {
+  MEDIA_PROCESSING_SECTION_PERMISSIONS,
   PLATFORM_TAB_DEFINITIONS,
   PLATFORM_TAB_PERMISSIONS,
 } from "./platformTabs";
@@ -41,11 +45,18 @@ export interface PlatformPageProps {
   setNotice?: (message: string) => void;
 }
 
+interface MediaSectionState {
+  sections: readonly MediaProcessingSection[];
+  focusSection?: MediaProcessingSection;
+}
+
 const PlatformTabContent = memo(function PlatformTabContent({
   tab,
+  media,
   setNotice,
 }: {
   tab: PlatformTab;
+  media: MediaSectionState;
   setNotice?: (message: string) => void;
 }) {
   switch (tab) {
@@ -91,8 +102,20 @@ const PlatformTabContent = memo(function PlatformTabContent({
       return <PlatformLegalPagesTab setNotice={setNotice} />;
     case "ai":
       return <PlatformAiTab setNotice={setNotice} />;
+    case "media":
+      return <PlatformMediaProcessingTab {...media} setNotice={setNotice} />;
   }
 });
+
+/**
+ * Reads the settings as the page opens, so the Appearance and Security tabs
+ * are ready when opened. Left out for instructors, whose two media tabs need
+ * no settings and whose key would be refused.
+ */
+function PrefetchPlatformSettings() {
+  usePlatformSettings();
+  return null;
+}
 
 function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
   return (
@@ -145,7 +168,7 @@ function PlatformSettings({
   const visibleTabs = useMemo(() => {
     const held = new Set(capabilities?.permissions ?? []);
     const tabs = PLATFORM_TABS.filter((id) =>
-      held.has(PLATFORM_TAB_PERMISSIONS[id]),
+      [PLATFORM_TAB_PERMISSIONS[id]].flat().some((key) => held.has(key)),
     );
     // Someone here for one tab (a custom role) sees only it.
     return tabs.length ? tabs : PLATFORM_TABS;
@@ -155,10 +178,24 @@ function PlatformSettings({
     ? requestedTab
     : (visibleTabs[0] ?? requestedTab);
   const activeTabIndex = visibleTabs.indexOf(activeTab);
+  // Media processing's sections this person may see; a link to one they
+  // may not (an instructor following /platform/video) just opens the tab.
+  const mediaSections = useMemo(() => {
+    const held = new Set(capabilities?.permissions ?? []);
+    return (
+      Object.keys(
+        MEDIA_PROCESSING_SECTION_PERMISSIONS,
+      ) as MediaProcessingSection[]
+    ).filter((id) =>
+      MEDIA_PROCESSING_SECTION_PERMISSIONS[id].some((key) => held.has(key)),
+    );
+  }, [capabilities?.permissions]);
+  const requestedSection = mediaSectionOfPath(tab);
+  const focusSection =
+    requestedSection && mediaSections.includes(requestedSection)
+      ? requestedSection
+      : undefined;
   const tabListRef = useRef<HTMLElement>(null);
-  // Read as the page opens, so the Appearance and Security tabs are ready
-  // when they are opened.
-  usePlatformSettings();
   // Sections are drawn once they are open or about to be (hovered, focused,
   // or next to the open one during a swipe), and then kept.
   const [preparedTabs, setPreparedTabs] = useState<ReadonlySet<PlatformTab>>(
@@ -214,6 +251,11 @@ function PlatformSettings({
     prepareTab(activeTab);
   }, [activeTab, prepareTab]);
 
+  const media = useMemo<MediaSectionState>(
+    () => ({ sections: mediaSections, focusSection }),
+    [mediaSections, focusSection],
+  );
+
   useSettingsTabShortcuts({
     tabIds: visibleTabs,
     getCurrentTab: readPlatformTab,
@@ -222,6 +264,9 @@ function PlatformSettings({
 
   return (
     <div className="settings-page" aria-labelledby="platform-page-title">
+      {capabilities?.permissions.includes("platform.settings.read") ? (
+        <PrefetchPlatformSettings />
+      ) : null}
       {/* As in Settings, only the tabs stay pinned; the heading scrolls
           away, so the header takes no box of its own. */}
       <header className="settings-page__topbar contents!">
@@ -266,7 +311,11 @@ function PlatformSettings({
       >
         {(panelTab) =>
           panelTab === activeTab || preparedTabs.has(panelTab) ? (
-            <PlatformTabContent tab={panelTab} setNotice={setNotice} />
+            <PlatformTabContent
+              tab={panelTab}
+              media={media}
+              setNotice={setNotice}
+            />
           ) : null
         }
       </SwipeableTabPanel>

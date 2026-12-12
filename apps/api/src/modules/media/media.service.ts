@@ -18,7 +18,10 @@ import type {
   VideoPlaybackToken,
   VideoQualityLevel,
 } from "@veolms/contracts";
+import { VIDEO_QUALITY_LEVELS, dashManifestKeyFor } from "@veolms/contracts";
+import type { VideoJobPlan } from "./media-processing/media-processing.policy.ts";
 import { AppError } from "../../lib/errors.ts";
+import { resolveAudioHlsDelivery } from "./audio-hls-delivery.ts";
 import type { AppServices } from "../../services/index.ts";
 import { ADMIN_ROLE } from "../auth/index.ts";
 import {
@@ -35,6 +38,8 @@ import { createChapterSyncService } from "../courses/chapters/chapters.service.t
 import { listLessonSubtitlesForPlayback } from "../courses/subtitles/subtitles.playback.service.ts";
 import { findLessonResourceForDownload } from "../courses/curriculum/lesson-resource.download.service.ts";
 import * as mediaRepo from "./media.repository.ts";
+import { runAfterVideoPublished } from "./media-processing/video-published.effects.ts";
+import { createMediaProcessingService } from "./media-processing/media-processing.service.ts";
 import { findYoutubeImportProgress } from "./youtube-import/youtube-import.progress.ts";
 import { resolveYoutubeSource } from "./youtube-source.ts";
 import { probeVideoSource } from "../../lib/video-prober.ts";
@@ -408,6 +413,20 @@ const VIDEO_JOB_FAILED_MESSAGE = "Video processing failed. Please try again.";
 /** One answer for every webhook authentication failure. */
 const WEBHOOK_UNAUTHORIZED_MESSAGE = "Webhook authentication failed.";
 
+/** The source frame rate from a fresh probe, else the asset's stored probe. */
+function probedFps(
+  videoMetadata: Record<string, unknown> | null,
+  assetMetadata: unknown,
+): number | null {
+  const fromProbe = videoMetadata?.fps;
+  if (typeof fromProbe === "number" && fromProbe > 0) return fromProbe;
+  const stored =
+    typeof assetMetadata === "object" && assetMetadata !== null
+      ? (assetMetadata as { probed?: { fps?: unknown } }).probed?.fps
+      : undefined;
+  return typeof stored === "number" && stored > 0 ? stored : null;
+}
+
 /** A video asset as `getVideoAssetPlayback` needs it. */
 export interface VideoAssetForPlayback {
   id: string;
@@ -424,6 +443,25 @@ export function createMediaService({
   lessonPlayback,
 }: MediaServiceOptions) {
   const chapterSyncService = createChapterSyncService({ database, services });
+
+  /**
+   * VIDEO_DISPATCH_STRATEGY=worker: jobs are queued for the built-in media
+   * worker with the site profile (docs/media-worker-prd.md). Every other
+   * strategy keeps the fixed ladder and never reads the worker's tables.
+   */
+  function usesMediaWorker(): boolean {
+    return services.config?.VIDEO_DISPATCH_STRATEGY === "worker";
+  }
+  let mediaProcessingService: ReturnType<
+    typeof createMediaProcessingService
+  > | null = null;
+  function mediaProcessing() {
+    mediaProcessingService ??= createMediaProcessingService({
+      database,
+      dispatchStrategy: services.config?.VIDEO_DISPATCH_STRATEGY,
+    });
+    return mediaProcessingService;
+  }
 
   /**
    * Pre-signs an S3/storage upload URL for media asset creation.
@@ -1003,6 +1041,9 @@ export function createMediaService({
     // course with it as thumbnail could not be published.
     if (media.type === "image") {
       await mediaRepo.updateMediaAssetStatus(database, mediaId, "ready");
+      // With the built-in media worker, it also pre-makes the site's WebP
+      // widths. The picture stays ready whatever happens to that job.
+      if (usesMediaWorker()) await queueImageVariants(mediaId, logger);
       return { status: "ready" };
     }
 
@@ -1014,6 +1055,32 @@ export function createMediaService({
     }
 
     return { status: "uploaded" };
+  }
+
+  /** Queues an `image_jobs` row for the built-in worker's WebP variants. */
+  async function queueImageVariants(
+    mediaId: string,
+    logger?: FastifyBaseLogger,
+  ): Promise<void> {
+    try {
+      const widths = await mediaProcessing().getImageVariantWidths();
+      if (widths.length === 0) return;
+      const jobId = crypto.randomUUID();
+      await mediaRepo.enqueueImageJob(database, {
+        id: jobId,
+        media_id: mediaId,
+      });
+      await services.videoDispatch.dispatch({
+        action: "claim",
+        jobId,
+        videoId: mediaId,
+      });
+    } catch (error) {
+      logger?.warn(
+        { err: error, mediaId },
+        "Could not queue image variants for the media worker; the image stays ready",
+      );
+    }
   }
 
   /**
@@ -1104,9 +1171,25 @@ export function createMediaService({
       }
     }
 
+    // Attaching a video that already plays never re-encodes it under the
+    // built-in worker, also after a re-process of it failed or was
+    // cancelled. `media.status` is the status before a failed one was reset
+    // above, so a failed video is still queued again.
+    if (
+      usesMediaWorker() &&
+      media.status === "ready" &&
+      (await mediaRepo.findLatestVideoOutput(database, media.id))
+    ) {
+      return { should202: false, jobId: existingJob?.id ?? null };
+    }
+
     const jobId = crypto.randomUUID();
     const now = new Date();
-    const outputPrefix = `${resolveMediaVisibility(media.storage_key)}/transcoded/${media.id}`;
+    // The built-in worker writes each job under its own folder, so a new
+    // job can never overwrite the output a ready video plays from.
+    const outputPrefix = usesMediaWorker()
+      ? `${resolveMediaVisibility(media.storage_key)}/transcoded/${media.id}/j-${jobId}`
+      : `${resolveMediaVisibility(media.storage_key)}/transcoded/${media.id}`;
 
     let videoSize = Number(media.size_bytes) || 0;
     let width = media.width;
@@ -1188,18 +1271,42 @@ export function createMediaService({
       }
     }
 
+    // The built-in worker encodes from a snapshot of the site profile,
+    // fitted to the source when its height is known.
+    const workerPlan = usesMediaWorker()
+      ? await mediaProcessing().planSiteVideoJob({
+          width,
+          height,
+          fps: probedFps(videoMetadata, media.metadata),
+        })
+      : null;
+    const qualities = workerPlan?.qualities ?? VIDEO_QUALITIES;
+
     try {
-      await mediaRepo.insertVideoJob(database, {
-        id: jobId,
-        video_id: media.id,
-        video_key: media.storage_key,
-        output_prefix: outputPrefix,
-        video_size: videoSize,
-        video_metadata: videoMetadata,
-        qualities: VIDEO_QUALITIES,
-        status: "queued",
-        created_at: now,
-      });
+      if (workerPlan) {
+        await insertWorkerVideoJob({
+          jobId,
+          mediaId: media.id,
+          storageKey: media.storage_key,
+          outputPrefix,
+          videoSize,
+          videoMetadata,
+          plan: workerPlan,
+          createdAt: now,
+        });
+      } else {
+        await mediaRepo.insertVideoJob(database, {
+          id: jobId,
+          video_id: media.id,
+          video_key: media.storage_key,
+          output_prefix: outputPrefix,
+          video_size: videoSize,
+          video_metadata: videoMetadata,
+          qualities: VIDEO_QUALITIES,
+          status: "queued",
+          created_at: now,
+        });
+      }
     } catch (insertErr) {
       if (isUniqueViolation(insertErr)) {
         const raceWinner = await mediaRepo.findVideoJobStateByVideoId(
@@ -1225,7 +1332,7 @@ export function createMediaService({
         videoId: media.id,
         videoKey: media.storage_key,
         outputPrefix,
-        qualities: VIDEO_QUALITIES,
+        qualities,
         videoSize,
         videoMetadata: videoMetadata ?? undefined,
         thumbnailDestination: `public/thumbnails/${media.id}/original.webp`,
@@ -1275,7 +1382,19 @@ export function createMediaService({
     if (!media || media.type !== "video") {
       throw new AppError(404, "MEDIA_NOT_FOUND", "Video asset not found.");
     }
-    if (media.status !== "failed" && media.status !== "uploaded") {
+    const job = await mediaRepo.findVideoJobByVideoId(database, mediaId);
+    // A built-in worker job that stopped after the video became playable
+    // (`first_ready`): run it again while the video stays `ready`.
+    const retriesPlayable =
+      usesMediaWorker() &&
+      media.status === "ready" &&
+      Boolean(job?.profile_snapshot) &&
+      (job?.status === "failed" || job?.status === "cancelled");
+    if (
+      media.status !== "failed" &&
+      media.status !== "uploaded" &&
+      !retriesPlayable
+    ) {
       throw new AppError(
         409,
         "MEDIA_NOT_RETRYABLE",
@@ -1283,7 +1402,6 @@ export function createMediaService({
       );
     }
 
-    const job = await mediaRepo.findVideoJobByVideoId(database, mediaId);
     if (!job) return queueTranscodeJob(mediaId, ownerId, logger, userRoles);
     if (
       ["queued", "provisioning", "processing", "ready"].includes(job.status)
@@ -1291,13 +1409,53 @@ export function createMediaService({
       return { should202: true, jobId: job.id };
     }
 
-    await mediaRepo.updateVideoJobStatus(database, job.id, {
-      status: "queued",
-      progress_percent: 0,
-      error_message: null,
-      failed_at: null,
-    });
-    await mediaRepo.updateMediaAssetStatus(database, mediaId, "uploaded");
+    if (usesMediaWorker()) {
+      // A fresh set of attempts. A job queued under another strategy has
+      // no snapshot yet: it gets the current site profile's.
+      const plan = job.profile_snapshot
+        ? null
+        : await mediaProcessing().planSiteVideoJob({
+            width: media.width,
+            height: media.height,
+          });
+      await database.transaction().execute(async (trx) => {
+        if (plan) {
+          await mediaRepo.insertVideoRenditions(trx, job.id, plan.renditions);
+        }
+        await mediaRepo.requeueWorkerVideoJob(
+          trx,
+          job.id,
+          plan
+            ? {
+                profile_id: plan.profileId,
+                profile_snapshot: plan.snapshot,
+                required_tag: plan.requiredTag,
+                qualities: plan.qualities,
+              }
+            : // As for a re-process: a playable video's output is replaced
+              // only once every quality is made.
+              retriesPlayable
+              ? {
+                  profile_snapshot: {
+                    ...(job.profile_snapshot as Record<string, unknown>),
+                    playableWhen: "all_ready",
+                  },
+                }
+              : {},
+        );
+      });
+      job.qualities = plan?.qualities ?? job.qualities;
+    } else {
+      await mediaRepo.updateVideoJobStatus(database, job.id, {
+        status: "queued",
+        progress_percent: 0,
+        error_message: null,
+        failed_at: null,
+      });
+    }
+    if (!retriesPlayable) {
+      await mediaRepo.updateMediaAssetStatus(database, mediaId, "uploaded");
+    }
 
     let retryVideoSize = Number(media.size_bytes) || job.video_size || 0;
     let width = media.width;
@@ -1370,7 +1528,9 @@ export function createMediaService({
         error_message: message,
         failed_at: new Date(),
       });
-      await mediaRepo.updateMediaAssetStatus(database, mediaId, "failed");
+      if (!retriesPlayable) {
+        await mediaRepo.updateMediaAssetStatus(database, mediaId, "failed");
+      }
       throw error;
     }
     logger?.info({ jobId: job.id, mediaId }, "Video transcoding retry queued");
@@ -1444,7 +1604,18 @@ export function createMediaService({
       await mediaRepo.updateVideoJobStatus(trx, job.id, {
         status: "cancelled",
       });
-      await mediaRepo.updateMediaAssetStatus(trx, mediaId, "failed");
+      if (usesMediaWorker()) {
+        await mediaRepo.clearCancelledWorkerJobState(trx, job.id);
+      }
+      // Cancelling a built-in worker re-process leaves the ready video
+      // playing its current output. Read the status again under the job
+      // lock: a `first_ready` job may have published since it was first read.
+      const [current] = usesMediaWorker()
+        ? await mediaRepo.findMediaAssetsByIds(trx, [mediaId], undefined, true)
+        : [];
+      if (current?.status !== "ready") {
+        await mediaRepo.updateMediaAssetStatus(trx, mediaId, "failed");
+      }
       return true;
     });
 
@@ -1456,6 +1627,250 @@ export function createMediaService({
       );
 
     return { cancelled: true, jobId: job.id };
+  }
+
+  /**
+   * Inserts a built-in media worker video job and its rendition rows in one
+   * transaction, so a worker never claims a job without its renditions.
+   */
+  async function insertWorkerVideoJob(input: {
+    jobId: string;
+    mediaId: string;
+    storageKey: string;
+    outputPrefix: string;
+    videoSize: number;
+    videoMetadata: Record<string, unknown> | null;
+    plan: VideoJobPlan;
+    createdAt: Date;
+  }): Promise<void> {
+    await database.transaction().execute(async (trx) => {
+      await mediaRepo.insertVideoJob(trx, {
+        id: input.jobId,
+        video_id: input.mediaId,
+        video_key: input.storageKey,
+        output_prefix: input.outputPrefix,
+        video_size: input.videoSize,
+        video_metadata: input.videoMetadata,
+        qualities: input.plan.qualities,
+        status: "queued",
+        created_at: input.createdAt,
+        kind: "video",
+        profile_id: input.plan.profileId,
+        profile_snapshot: input.plan.snapshot,
+        required_tag: input.plan.requiredTag,
+      });
+      await mediaRepo.insertVideoRenditions(
+        trx,
+        input.jobId,
+        input.plan.renditions,
+      );
+    });
+  }
+
+  /**
+   * Re-encodes a ready video with the current site profile (built-in media
+   * worker only). Safe replacement: the video stays ready and keeps playing
+   * from its current output while the new job runs; the new job writes
+   * under its own output prefix, and the worker inserts the new
+   * `video_outputs` row only once every rendition is verified. A failed
+   * re-process leaves the current video as it was.
+   */
+  async function reprocessTranscodeJob(
+    mediaId: string,
+    ownerId: string,
+    logger?: FastifyBaseLogger,
+    userRoles?: readonly string[],
+  ): Promise<{ should202: boolean; jobId: string }> {
+    if (!usesMediaWorker()) {
+      throw new AppError(
+        409,
+        "REPROCESS_UNAVAILABLE",
+        "Re-processing needs the built-in media worker.",
+      );
+    }
+    const isAdmin = await reachesAllMedia(ownerId, userRoles, "manage");
+    const media = await mediaRepo.findMediaAssetById(
+      database,
+      mediaId,
+      isAdmin ? undefined : ownerId,
+    );
+    if (!media || media.type !== "video") {
+      throw new AppError(404, "MEDIA_NOT_FOUND", "Video asset not found.");
+    }
+    if (isYoutubeImportMedia(media.metadata)) {
+      throw new AppError(
+        409,
+        "MEDIA_NOT_REPROCESSABLE",
+        "A video imported from YouTube cannot be re-processed.",
+      );
+    }
+    if (media.status !== "ready") {
+      throw new AppError(
+        409,
+        "MEDIA_NOT_READY",
+        "Only a ready video can be re-processed. Retry a failed one instead.",
+      );
+    }
+    const existing = await mediaRepo.findVideoJobStateByVideoId(
+      database,
+      media.id,
+    );
+    if (
+      existing &&
+      ["queued", "provisioning", "processing", "ready"].includes(
+        existing.status,
+      )
+    ) {
+      throw new AppError(
+        409,
+        "MEDIA_JOB_ACTIVE",
+        "This video is already being processed.",
+      );
+    }
+
+    const sitePlan = await mediaProcessing().planSiteVideoJob({
+      width: media.width,
+      height: media.height,
+      fps: probedFps(null, media.metadata),
+    });
+    // Whatever the site's `playableWhen`: a `first_ready` job would publish
+    // one quality as the newest output, replacing the full one learners
+    // are playing.
+    const plan: VideoJobPlan = {
+      ...sitePlan,
+      snapshot: { ...sitePlan.snapshot, playableWhen: "all_ready" },
+    };
+    const jobId = crypto.randomUUID();
+    // Its own folder: the current output stays untouched until the new
+    // one is complete.
+    const outputPrefix = `${resolveMediaVisibility(media.storage_key)}/transcoded/${media.id}/j-${jobId}`;
+    const videoSize = Number(media.size_bytes) || 0;
+    try {
+      await insertWorkerVideoJob({
+        jobId,
+        mediaId: media.id,
+        storageKey: media.storage_key,
+        outputPrefix,
+        videoSize,
+        videoMetadata: null,
+        plan,
+        createdAt: new Date(),
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new AppError(
+          409,
+          "MEDIA_JOB_ACTIVE",
+          "This video is already being processed.",
+        );
+      }
+      throw error;
+    }
+
+    try {
+      await services.videoDispatch.dispatch({
+        action: "claim",
+        jobId,
+        videoId: media.id,
+        videoKey: media.storage_key,
+        outputPrefix,
+        qualities: plan.qualities,
+        videoSize,
+      });
+    } catch (error) {
+      // The row is queued; workers also poll.
+      logger?.warn(
+        { err: error, jobId, mediaId },
+        "Could not notify the media workers of a re-process job",
+      );
+    }
+    logger?.info({ jobId, mediaId }, "Video re-process queued");
+    return { should202: true, jobId };
+  }
+
+  /**
+   * Queues an audio lesson's file for the built-in media worker (audio-only
+   * HLS). Only with VIDEO_DISPATCH_STRATEGY=worker; otherwise, and whatever
+   * happens to the job, the original file stays what learners play: the
+   * asset's status is left as it is (never failed by this job).
+   */
+  async function queueAudioJob(
+    mediaId: string,
+    ownerId: string,
+    logger?: FastifyBaseLogger,
+    userRoles?: readonly string[],
+  ): Promise<{ jobId: string | null }> {
+    if (!usesMediaWorker()) return { jobId: null };
+    const isAdmin = await reachesAllMedia(ownerId, userRoles, "manage");
+    const media = await mediaRepo.findMediaAssetById(
+      database,
+      mediaId,
+      isAdmin ? undefined : ownerId,
+    );
+    if (
+      !media ||
+      media.type !== "audio" ||
+      (media.status !== "uploaded" && media.status !== "ready")
+    ) {
+      return { jobId: null };
+    }
+    const existing = await mediaRepo.findVideoJobStateByVideoId(
+      database,
+      media.id,
+    );
+    if (
+      existing &&
+      ["queued", "provisioning", "processing", "ready", "completed"].includes(
+        existing.status,
+      )
+    ) {
+      return { jobId: existing.id };
+    }
+
+    const jobId = crypto.randomUUID();
+    const outputPrefix = `${resolveMediaVisibility(media.storage_key)}/transcoded/${media.id}/j-${jobId}`;
+    try {
+      const snapshot = await mediaProcessing().buildAudioJobSnapshot();
+      await mediaRepo.insertVideoJob(database, {
+        id: jobId,
+        video_id: media.id,
+        video_key: media.storage_key,
+        output_prefix: outputPrefix,
+        video_size: Number(media.size_bytes) || 0,
+        qualities: [],
+        status: "queued",
+        kind: "audio",
+        profile_snapshot: snapshot,
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        const winner = await mediaRepo.findVideoJobStateByVideoId(
+          database,
+          media.id,
+        );
+        return { jobId: winner?.id ?? null };
+      }
+      logger?.warn(
+        { err: error, mediaId },
+        "Could not queue an audio lesson for the media worker; the original file stays playable",
+      );
+      return { jobId: null };
+    }
+    try {
+      await services.videoDispatch.dispatch({
+        action: "claim",
+        jobId,
+        videoId: media.id,
+        videoKey: media.storage_key,
+        outputPrefix,
+      });
+    } catch (error) {
+      logger?.warn(
+        { err: error, jobId, mediaId },
+        "Could not notify the media workers of an audio job",
+      );
+    }
+    return { jobId };
   }
 
   /**
@@ -1602,15 +2017,38 @@ export function createMediaService({
       await mediaRepo.updateMediaAssetStatus(database, videoId, "ready");
     } else if (
       status === "failed" &&
+      progress.media_type === "video" &&
       progress.media_status !== "failed" &&
       progress.media_status !== "ready"
     ) {
       await mediaRepo.updateMediaAssetStatus(database, videoId, "failed");
     }
 
+    // The built-in worker's per-quality status and stage; other strategies
+    // have neither, and their payload stays as it was.
+    const workerProgress = usesMediaWorker()
+      ? {
+          renditions: (
+            await mediaRepo.findVideoRenditionsByJobId(
+              database,
+              progress.job_id,
+            )
+          ).sort(
+            (left, right) =>
+              VIDEO_QUALITY_LEVELS.indexOf(left.quality) -
+              VIDEO_QUALITY_LEVELS.indexOf(right.quality),
+          ),
+          stage: progress.stage,
+        }
+      : null;
+
     return {
       status,
       playbackReady: progress.media_status === "ready",
+      ...(workerProgress && workerProgress.renditions.length > 0
+        ? { renditions: workerProgress.renditions }
+        : {}),
+      ...(workerProgress?.stage ? { stage: workerProgress.stage } : {}),
       // The worker reports live FFmpeg progress to worker_monitoring. The
       // video_jobs value is the durable fallback used before a worker is
       // assigned and after the worker is released.
@@ -1758,6 +2196,8 @@ export function createMediaService({
     return {
       outputPrefix,
       manifestKey,
+      // The worker's MPD over the same files, when it made one.
+      dashManifestKey: dashManifestKeyFor(storedManifest),
       manifestVersion,
       outputId: latestOutput?.id ?? "",
       outputVersion: `${latestOutput?.id ?? ""}:${manifestVersion ?? ""}`,
@@ -2144,6 +2584,8 @@ export function createMediaService({
       resume?: boolean;
       /** Include the video's subtitle tracks. */
       subtitles?: boolean;
+      /** The browser can play DASH: give it the MPD when there is one. */
+      dash?: boolean;
       logger?: FastifyBaseLogger;
     } = {},
   ): Promise<VideoPlaybackBootstrap> {
@@ -2175,10 +2617,16 @@ export function createMediaService({
     // The transcode worker only marks a job completed after publishing its
     // output. Avoid an extra storage HEAD round-trip on every first play;
     // the CDN manifest request itself remains the authoritative final check.
-    const { manifestKey, manifestVersion, outputId, outputVersion } =
-      await getReadyPlaybackOutput(context.content_media_id!, context, {
-        verifyManifest: false,
-      });
+    const output = await getReadyPlaybackOutput(
+      context.content_media_id!,
+      context,
+      { verifyManifest: false },
+    );
+    const { manifestVersion, outputId, outputVersion } = output;
+    // The MPD sits in the HLS master's folder, so the token, the seek
+    // previews and the subtitles are the same for both.
+    const manifestKey =
+      (options.dash && output.dashManifestKey) || output.manifestKey;
     const baseManifestUrl = services.storage.getCdnObjectUrl(manifestKey);
     const manifestUrl =
       baseManifestUrl && manifestVersion !== null
@@ -2735,43 +3183,17 @@ export function createMediaService({
       if (publication.outputId === null || (isReady && !publication.firstReady))
         return { success: true, status: publication.status, jobId: job.id };
       const outputId = publication.outputId;
-      if (publication.firstReady)
-        services.analyticsEvents?.emit("media.video.ready", {
-          mediaId: job.video_id,
-          manifestKey: normalizedMaster,
-          outputId,
-          at: new Date(),
-        });
-
-      // The duration is only reliable now, so chapters authored before the
-      // upload finished are derived (and their frames requested) here.
-      try {
-        const readyMedia = await mediaRepo.findMediaAssetSummaryById(
-          database,
-          job.video_id,
-        );
-        if (readyMedia) {
-          await chapterSyncService.syncChaptersForMedia(
-            {
-              id: readyMedia.id,
-              status: "ready",
-              durationSeconds:
-                readyMedia.duration_seconds === null ||
-                readyMedia.duration_seconds === undefined
-                  ? null
-                  : Number(readyMedia.duration_seconds),
-              storageKey: readyMedia.storage_key,
-              masterPlaylistKey: normalizedMaster,
-            },
-            logger,
-          );
-        }
-      } catch (err) {
-        logger?.warn(
-          { err, videoId: job.video_id },
-          "[mediaconvert-webhook] Failed to sync lesson chapters",
-        );
-      }
+      await runAfterVideoPublished({
+        database,
+        services,
+        chapterSyncService,
+        logger,
+        mediaId: job.video_id,
+        manifestKey: normalizedMaster,
+        outputId,
+        emitReady: publication.firstReady,
+        chapterWarning: "[mediaconvert-webhook] Failed to sync lesson chapters",
+      });
 
       logger?.info(
         {
@@ -2929,6 +3351,19 @@ export function createMediaService({
     return playbackToken;
   }
 
+  /**
+   * An audio asset's HLS from the built-in media worker (its newest
+   * output), delivered as a video's is, or null to play the original file.
+   * The caller has already decided who may open the lesson.
+   */
+  async function getAudioHlsDelivery(mediaId: string) {
+    const output = await mediaRepo.findLatestVideoOutput(database, mediaId);
+    return resolveAudioHlsDelivery(output, {
+      getCdnObjectUrl: (key) => services.storage.getCdnObjectUrl(key),
+      createSegmentToken: createPlaybackSegmentToken,
+    });
+  }
+
   return {
     reachesAllMedia,
     presignMediaUpload,
@@ -2940,6 +3375,8 @@ export function createMediaService({
     abortMultipartUpload,
     confirmUpload,
     queueTranscodeJob,
+    queueAudioJob,
+    reprocessTranscodeJob,
     retryTranscodeJob,
     cancelTranscodeJob,
     getMediaAsset,
@@ -2951,6 +3388,7 @@ export function createMediaService({
     getPlaybackToken,
     getVideoAssetPlayback,
     getVideoAssetPlaybackToken,
+    getAudioHlsDelivery,
     getLessonResourceDownload,
     getMediaDelivery,
     getHlsStream,

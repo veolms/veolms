@@ -128,6 +128,7 @@ export function createMediaController({ service }: { service: MediaService }) {
         storyboard?: "0" | "1";
         resume?: "0" | "1";
         subtitles?: "0" | "1";
+        dash?: "0" | "1";
       };
     }>,
   ) {
@@ -147,6 +148,7 @@ export function createMediaController({ service }: { service: MediaService }) {
         storyboard: request.query?.storyboard === "1",
         resume: request.query?.resume === "1",
         subtitles: request.query?.subtitles === "1",
+        dash: request.query?.dash === "1",
         logger: request.log,
       },
     );
@@ -217,6 +219,18 @@ export function createMediaController({ service }: { service: MediaService }) {
     request: FastifyRequest<{ Params: { mediaId: string } }>,
   ): Promise<VideoTranscodeRetryResponse> {
     const result = await service.retryTranscodeJob(
+      request.params.mediaId,
+      request.user!.id,
+      request.log,
+      request.user?.roles,
+    );
+    return { queued: result.should202 };
+  }
+
+  async function reprocessVideoJob(
+    request: FastifyRequest<{ Params: { mediaId: string } }>,
+  ): Promise<VideoTranscodeRetryResponse> {
+    const result = await service.reprocessTranscodeJob(
       request.params.mediaId,
       request.user!.id,
       request.log,
@@ -422,6 +436,7 @@ export function createMediaController({ service }: { service: MediaService }) {
     getLessonResourceDownload,
     getMediaDelivery,
     retryVideoJob,
+    reprocessVideoJob,
     cancelVideoJob,
     streamVideoJobProgress,
     getImageVariantManifest,

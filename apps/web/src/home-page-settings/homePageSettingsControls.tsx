@@ -15,11 +15,13 @@ export function Switch({
   checked,
   onChange,
   label,
+  disabled = false,
   className = "",
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
+  disabled?: boolean;
   /** Added to the switch (a larger touch area, say). */
   className?: string;
 }) {
@@ -29,8 +31,9 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${
+      className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-55 ${
         checked
           ? "bg-(--accent)"
           : "bg-[color-mix(in_srgb,var(--text)_22%,transparent)]"

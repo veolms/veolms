@@ -702,6 +702,22 @@ export function createCurriculumService({
         userRoles,
       );
     }
+    // An audio file newly attached is queued for the built-in media worker
+    // (VIDEO_DISPATCH_STRATEGY=worker only). Learners keep playing the
+    // original file, so the lesson's answer does not wait for it.
+    if (
+      effectiveMediaId &&
+      payload.contentMediaId !== undefined &&
+      mediaChanged &&
+      effectiveContentType === "audio"
+    ) {
+      await mediaService.queueAudioJob(
+        effectiveMediaId,
+        creatorId,
+        logger,
+        userRoles,
+      );
+    }
 
     return { accepted: Boolean(transcodeJobInfo?.should202), detailsVersion };
   }
@@ -907,6 +923,14 @@ export function createCurriculumService({
         userRoles,
       );
       accepted = Boolean(job?.should202);
+    }
+    if (kind === "audio" && result.mediaId && payload.mediaId) {
+      await mediaService.queueAudioJob(
+        result.mediaId,
+        creatorId,
+        logger,
+        userRoles,
+      );
     }
     if (kind === "video" && result.pointerChanges) {
       await syncLessonChapters(

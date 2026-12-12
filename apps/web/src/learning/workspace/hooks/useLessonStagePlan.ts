@@ -40,6 +40,7 @@ import type { OctopusKind } from "../../../components/OctopusIllustration";
 import { reportPlaybackIncident } from "../../player/playbackIncidents";
 import {
   cannotStreamLesson,
+  hasMediaSource,
   noMediaSourceIncidentCode,
   noMediaSourceNotice,
 } from "../../player/mediaSourceSupport";
@@ -554,6 +555,25 @@ export interface LessonAudioSource {
    * not, it is loaded as any file is and the waveform only moves.
    */
   analysable: boolean;
+  /**
+   * Set when `url` is the media worker's HLS master (played as a video's
+   * HLS is, in preference to the original file).
+   */
+  stream?: LessonAudioStream;
+}
+
+/** An audio lesson's HLS, as the player loads it. */
+export interface LessonAudioStream {
+  /** The playback token of a protected folder (none for a public one). */
+  segmentToken?: string;
+  segmentTokenExpiresAt?: number;
+  /** A fresh token, from a new media link; null when there is none. */
+  refreshSegmentToken: () => Promise<{
+    token: string;
+    expiresAt?: number;
+  } | null>;
+  /** The HLS could not be played: the original file is played instead. */
+  onFailed: () => void;
 }
 
 /** iPhone and iPad Safari stop audio sent through Web Audio when locked. */
@@ -619,22 +639,57 @@ function useLessonAudioLink(
   const [source, setSource] = useState<LessonAudioSource | null>(null);
   const [failure, setFailure] = useState<{ status: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // The lesson whose HLS would not play: its original file is played.
+  const [fileOnlyLesson, setFileOnlyLesson] = useState<string | null>(null);
 
   useEffect(() => {
     setSource(null);
     setFailure(null);
     if (!courseId || !lessonId) return undefined;
     let active = true;
+    const fileOnly = fileOnlyLesson === lessonId;
     coursesService
       .getLessonMediaLink(courseId, lessonId)
       .then(async (link) => {
-        const analysable = await canReadAcrossOrigins(link.url);
+        const hls = fileOnly ? undefined : link.hls;
+        // HLS is read through the player's own requests, never analysed.
+        const analysable = hls ? false : await canReadAcrossOrigins(link.url);
+        // The worker's MPD over the same files, where DASH can play.
+        const dashUrl = hasMediaSource() ? hls?.dashManifestUrl : undefined;
         if (!active) return;
         setSource({
-          key: `${lessonId}:${attempt}`,
-          url: link.url,
-          mimeType: link.mimeType,
+          key: `${lessonId}:${attempt}${hls ? ":hls" : ""}`,
+          url: hls ? (dashUrl ?? hls.manifestUrl) : link.url,
+          mimeType: hls
+            ? dashUrl
+              ? "application/dash+xml"
+              : "application/x-mpegurl"
+            : link.mimeType,
           analysable,
+          ...(hls
+            ? {
+                stream: {
+                  segmentToken: hls.segmentToken,
+                  segmentTokenExpiresAt: hls.segmentTokenExpiresAt,
+                  refreshSegmentToken: async () => {
+                    const fresh = await coursesService.getLessonMediaLink(
+                      courseId,
+                      lessonId,
+                    );
+                    return fresh.hls?.segmentToken
+                      ? {
+                          token: fresh.hls.segmentToken,
+                          expiresAt: fresh.hls.segmentTokenExpiresAt,
+                        }
+                      : null;
+                  },
+                  onFailed: () => {
+                    if (!active) return;
+                    setFileOnlyLesson(lessonId);
+                  },
+                },
+              }
+            : {}),
         });
       })
       .catch((error: unknown) => {
@@ -646,7 +701,7 @@ function useLessonAudioLink(
     return () => {
       active = false;
     };
-  }, [courseId, lessonId, attempt]);
+  }, [courseId, lessonId, attempt, fileOnlyLesson]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   return { source, failure, retry };

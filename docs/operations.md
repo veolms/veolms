@@ -107,6 +107,61 @@ claimed before its file is removed). In production the purge does not start
 without `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY`, and says so
 in the log, for the same reason the script refuses `--apply` without them.
 
+## Media worker
+
+With `VIDEO_DISPATCH_STRATEGY=worker` the API only queues `video_jobs`
+(and `image_jobs`) rows and sends `NOTIFY veolms_media_jobs`; the media
+worker (`apps/media-worker`) claims and processes them with FFmpeg. Nothing
+encodes until a worker runs. See `apps/media-worker/README.md` for setup.
+
+- **Same VPS (pm2):** its own pm2 file, `media-worker.config.cjs`, separate
+  from the API's `ecosystem.config.cjs`. Start it once with
+  `pm2 start media-worker.config.cjs && pm2 save`; after a deploy run
+  `pm2 restart media-worker.config.cjs --update-env` (reloading the API does
+  not touch it).
+- **Other machines:** the `veolms/media-worker` Docker image or
+  `pnpm media-worker:start`, with `DATABASE_URL` (the restricted
+  `veolms_media_worker` role from `scripts/media-worker-role.sql`) and the
+  `STORAGE_*` credentials.
+- On SIGTERM a worker stops claiming, lets running jobs finish for
+  `MEDIA_WORKER_DRAIN_SECONDS` (60), then gives them back to the queue
+  without counting the attempt. A crashed worker's jobs return to the queue
+  when their 2-minute lease expires.
+- Workers report every 10 s in `media_workers` (staff: Settings → Video
+  processing). Each job uses up to `MEDIA_WORKER_CONCURRENCY` FFmpeg
+  processes at `MEDIA_WORKER_NICE` priority; keep concurrency at 1 on a VPS
+  that also serves the API.
+- Database connections: a worker opens up to `2 × concurrency + 3` pool
+  connections plus one for LISTEN; count them in the database's limit.
+
+### Testing with RustFS/MinIO locally
+
+Any S3-compatible server works for the API and the worker. With RustFS
+(`rustfs/rustfs`; MinIO is the same apart from `MINIO_ROOT_USER` /
+`MINIO_ROOT_PASSWORD`):
+
+```bash
+docker run -d --name rustfs -p 127.0.0.1:9300:9000 \
+  -e RUSTFS_ACCESS_KEY=<key> -e RUSTFS_SECRET_KEY=<secret> \
+  --tmpfs /data:uid=10001,gid=10001 rustfs/rustfs:latest
+```
+
+- Create the bucket once (any S3 client, e.g. `CreateBucketCommand`).
+- API and worker: `STORAGE_ENDPOINT=http://127.0.0.1:9300`,
+  `STORAGE_FORCE_PATH_STYLE=true` (without it the SDK asks
+  `<bucket>.127.0.0.1` / `<bucket>.localhost`, which does not resolve),
+  `STORAGE_REGION=us-east-1`, the same bucket and keys. Browsers upload
+  straight to the endpoint with presigned URLs, so it must be reachable from
+  the browser.
+- `CDN_URL=http://127.0.0.1:9300/<bucket>` with a bucket policy allowing
+  anonymous `s3:GetObject` on `arn:aws:s3:::<bucket>/public/*` plays public
+  videos and shows public pictures. Protected files need the token-checking
+  CDN Worker: the bucket refuses the `?t=` / segment-token requests (403),
+  so a protected lesson does not play this way.
+- Not cleaned from storage (by design for now): a re-processed video's
+  previous `j-<jobId>/` folder, a cancelled job's output, and the partial
+  `a<n>/` of an attempt whose worker was killed.
+
 ## Two-factor lockout (break-glass reset)
 
 Someone who has lost their passkey or authenticator app signs in with one of

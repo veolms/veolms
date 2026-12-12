@@ -11,6 +11,8 @@
  *   POST /learning-notes           a learner posts a personal note (Markdown or a document)
  *   POST /learners                 signs a new learner up; returns their session
  *   POST /sessions                 signs an existing learner in again (another device)
+ *   POST /team-members             signs a team member up whose role holds just the given permissions
+ *   POST /audio-lessons            makes a lesson an audio lesson whose media worker output is ready
  *   POST /admin-session            signs the administrator in; returns the session
  *   POST /grants                   staff give a learner a course
  *   POST /revocations              staff take a course away from a learner
@@ -361,6 +363,95 @@ export function startControlServer(
       const { label } = await readJson(request);
       const { client, learner, userId } = await signedUpLearner(flow, label);
       return { ...learner, userId, session: sessionOf(client) };
+    },
+
+    // A team member whose own role holds just `permissionKeys` (an
+    // instructor who cannot touch the platform settings, say), signed in
+    // after the role was given so the session carries it.
+    "POST /team-members": async (_url, request) => {
+      const { label, permissionKeys } = (await readJson(request)) as {
+        label?: string;
+        permissionKeys: string[];
+      };
+      const { learner, userId } = await signedUpLearner(flow, label);
+      const roleId = crypto.randomUUID();
+      await flow.database
+        .insertInto("roles")
+        .values({ id: roleId, name: `${label ?? "member"}_${Date.now()}` })
+        .execute();
+      for (const key of permissionKeys) {
+        const permission = await flow.database
+          .selectFrom("permissions")
+          .select("id")
+          .where("permission_key", "=", key)
+          .executeTakeFirstOrThrow();
+        await flow.database
+          .insertInto("role_permissions")
+          .values({
+            role_id: roleId,
+            permission_id: permission.id,
+            effect: "allow",
+          })
+          .execute();
+      }
+      await flow.database
+        .insertInto("user_roles")
+        .values({ user_id: userId, role_id: roleId })
+        .execute();
+      const client = flow.visitor();
+      const response = await client.signIn(learner.email);
+      if (response.status !== 200) {
+        throw new Error(`Signing in answered ${response.status}`);
+      }
+      return { ...learner, userId, session: sessionOf(client) };
+    },
+
+    // Lesson `lessonId` becomes an audio lesson whose audio the media
+    // worker has finished: an audio file, and the HLS output the worker
+    // leaves, which the test CDN serves from the same canned playlist as a
+    // video (it has an audio track). Returns the audio's media id.
+    "POST /audio-lessons": async (_url, request) => {
+      const { lessonId } = (await readJson(request)) as { lessonId: string };
+      const mediaId = crypto.randomUUID();
+      const storageKey = `protected/media/${mediaId}.mp3`;
+      const bytes = Buffer.from("ID3");
+      await flow.database
+        .insertInto("media_assets")
+        .values({
+          id: mediaId,
+          owner_id: FLOW_ADMIN.id,
+          type: "audio",
+          storage_provider: "s3",
+          storage_key: storageKey,
+          original_filename: "talk.mp3",
+          mime_type: "audio/mpeg",
+          size_bytes: bytes.length,
+          width: null,
+          height: null,
+          duration_seconds: 12,
+          metadata: JSON.stringify({}),
+          status: "uploaded",
+          upload_id: null,
+          upload_part_size: null,
+        })
+        .execute();
+      flow.storage.put(storageKey, bytes, "audio/mpeg");
+      await flow.database
+        .insertInto("video_outputs")
+        .values({
+          id: crypto.randomUUID(),
+          video_id: mediaId,
+          master_playlist_path: `videos/${mediaId}/master.m3u8`,
+          created_at: new Date(),
+        })
+        .execute();
+      await flow.database
+        .updateTable("course_lessons")
+        .set({ content_type: "audio", content_media_id: mediaId })
+        .where("id", "=", lessonId)
+        .execute();
+      clearAllCaches();
+      return { mediaId };
     },
 
     // A course workshop with one live session (our own room, not a meeting
