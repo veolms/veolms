@@ -143,10 +143,47 @@ Site only (Settings → Video processing). Changing it affects new uploads only.
 
 Same queue call for YouTube import, home hero video, manifest CLI, re-process.
 
+## Output format: HLS with CMAF
+
+With `segmentFormat: fmp4` (the default in every built-in profile) the worker writes **CMAF**: the Common Media Application Format, fragmented MP4 in which each track (one video quality, or one audio bitrate) is stored on its own, and HLS playlists point at those tracks.
+
+**What the worker writes** for one attempt, under `<vis>/transcoded/<mediaId>/j-<jobId>/a<n>/`:
+
+```
+master.m3u8              # lists the qualities and the audio tracks
+1080p/ 720p/ 360p/ ...   # video only: init_<i>.mp4 + segment_00000.m4s ...
+audio-128k/ audio-64k/   # audio only: one folder per distinct audio bitrate
+```
+
+```
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_a128",NAME="audio_0",DEFAULT=YES,CHANNELS="2",URI="audio-128k/index.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_a64",NAME="audio_1",DEFAULT=YES,CHANNELS="2",URI="audio-64k/index.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=...,RESOLUTION=1920x1080,CODECS="avc1.640029,mp4a.40.2",AUDIO="group_a128"
+1080p/index.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=...,RESOLUTION=426x240,CODECS="avc1.640029,mp4a.40.2",AUDIO="group_a64"
+240p/index.m3u8
+```
+
+**Rules**
+
+- Segments are marked CMAF (`-hls_segment_options movflags=+cmaf`; brands `iso6 cmfc`).
+- Each quality is a video-only track. The audio is encoded **once per distinct audio bitrate** in the ladder, into its own track (`audio-<bitrate>k/`, group `a<bitrate>`), and every quality with that bitrate points at it. Camera, for example, makes two audio tracks (128k for 1080p–360p, 64k for 240p) instead of a copy in each of five qualities. Coding / screen makes one (64k mono).
+- One FFmpeg run still makes every quality: one decode, one filter graph, one audio encode per bitrate (`split` for video, `asplit` for audio).
+- `playableWhen: first_ready` runs FFmpeg twice. The second run names its audio apart (`audio-<bitrate>k-r2/`, group `a<bitrate>r2`), so audio that learners may already be playing is never written over. Merging the two masters keeps every `#EXT-X-MEDIA` line (before the variants that point at them), and publishing verifies every listed playlist, audio included, is in storage.
+- `segmentFormat: ts` is not CMAF: MPEG-TS segments keep the audio inside every quality, as before. HEVC and AV1 always use fMP4.
+- Audio lessons (`kind=audio`) are already audio-only fMP4 HLS, one rendition per bitrate.
+
+**Playback.** The web player (Shaka Player) plays audio groups: it fetches the chosen quality's video track and its group's audio track and switches both together. The player's audio-track menu stays hidden because each quality has a single audio track. Native HLS players (Safari) support audio groups as well; only Shaka in Chrome was tested.
+
+**Why.** Audio is encoded and stored once per bitrate instead of once per quality (less CPU and storage; a few hundred KB for a short clip instead of one copy per quality), and the segments follow the format other packagers and players expect, so a DASH manifest could later point at the same files (not in v1).
+
+**Existing videos** keep the layout they were encoded with (audio inside each quality) until they are re-processed; both layouts play.
+
+**FFmpeg.** Needs `-hls_segment_options` and the mp4 `cmaf` flag; tested with FFmpeg 8.1.
+
 ## Audio lessons and image variants
 
-- Video output with fMP4 is CMAF: each quality is a video-only track, and the audio is encoded and stored once per bitrate in its own track (`audio-<bitrate>k/`) that the qualities share (`#EXT-X-MEDIA` audio groups). With `first_ready`, the later run's audio is named apart (`audio-<bitrate>k-r2/`) so the published audio is never written over. TS output keeps the audio inside every quality.
-- Audio: attaching audio to an Audio lesson queues a `video_jobs` row with `kind=audio`. Output: audio-only HLS (fMP4 AAC) at `audio.bitratesKbps` (default [64, 128]), loudness normalised (default on), channels mono/stereo. No profiles.
+- Audio: attaching audio to an Audio lesson queues a `video_jobs` row with `kind=audio`. Output: audio-only HLS (fMP4, AAC by default or Opus at 48 kHz per `audio.codec`) at `audio.bitratesKbps` (default [64, 128]), loudness normalised (default on), channels mono/stereo. No profiles.
 - Images: today images are ready on upload and the CDN Worker makes sizes on demand; `image_jobs` exists but nothing processes it. With the media worker, upload-complete also queues an `image_jobs` row; the worker writes WebP variants at `images.variantWidths` and records them in `media_assets.metadata.variants`. The image stays `ready` at upload.
 
 ## Data model
@@ -182,6 +219,6 @@ Same queue call for YouTube import, home hero video, manifest CLI, re-process.
 
 ## Tests
 
-- Unit: contracts schemas; command builder (no upscaling, ladder rules, codecs); lease fencing.
+- Unit: contracts schemas; command builder (no upscaling, ladder rules, codecs, CMAF: audio once per bitrate, later-run audio named apart, TS keeps audio per quality); master merge keeps audio tracks; lease fencing.
 - Flow (Docker Postgres): two workers never claim one job; expired lease reclaimed; max_attempts → failed; snapshot unaffected by later edit; lesson attach queues with site profile.
 - No frontend unit tests (repo rule).
