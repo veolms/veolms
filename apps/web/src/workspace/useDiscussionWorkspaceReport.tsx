@@ -24,6 +24,7 @@ export function useDiscussionWorkspaceReport() {
             courseId: card.courseId,
             lessonId: card.lessonId,
             threadId,
+            ...(isReply ? { replyId: card.id } : {}),
           })
         : "/discussions";
       navigate(

@@ -321,7 +321,7 @@ export const MessageBubble = memo(function MessageBubble({
     id: `chat-message-${message.seq}`,
     className: cn(
       // No colour fade: selecting tints the row at once, as on WhatsApp.
-      "group/message relative flex px-[4%]",
+      "group/message relative flex px-2 sm:px-3",
       // Off-screen messages skip layout and paint (sizes are remembered),
       // so a chat with thousands of messages scrolls as lightly as a short one.
       // The row with the reaction bar paints outside itself (the bar
@@ -490,16 +490,14 @@ export const MessageBubble = memo(function MessageBubble({
       ) : null}
       <div
         className={cn(
-          "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-3.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
+          "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-2.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
           outgoing
-            ? // Yours: deep indigo from the accent; links, mentions, quotes,
-              // ticks and the time turn light on it.
-              "bg-[color-mix(in_srgb,var(--accent)_70%,#312e81)] text-white [--text:#fff] [--accent-ink:#fff] [--chat-read:#7dd3fc] [--muted:rgb(255_255_255/0.72)] [--text-secondary:rgb(255_255_255/0.85)]"
+            ? "bg-(--chat-out) text-(--text)"
             : "bg-(--chat-in) text-(--text)",
           // Leaf: soft corners all round but one, the same on every
           // message: tight at the top on the sender's side.
           outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]",
-          onlyMedia && "p-1",
+          hasMedia && "p-1",
           // A photo or video with a caption: the caption wraps at the
           // photo's width instead of widening the bubble (WhatsApp).
           hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
@@ -507,13 +505,18 @@ export const MessageBubble = memo(function MessageBubble({
           // Claude's reply: wide like the Claude app, but on the bubble's
           // own background so it never sits on the chat wallpaper.
           asReply &&
-            "w-full max-w-[min(100%,46rem)] px-3 pt-2 pb-1.5 max-[640px]:max-w-[94%]",
+            "w-full max-w-[min(100%,46rem)] px-2.5 pt-2 pb-1.5 max-[640px]:max-w-[94%]",
         )}
         data-bubble
         ref={swipe.bubbleRef}
       >
         {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
-          <div className="mb-0.5 flex items-baseline gap-1.5 px-0.5 text-[0.8rem] font-semibold">
+          <div
+            className={cn(
+              "mb-0.5 flex items-baseline gap-1.5 text-[0.8rem] font-semibold",
+              hasMedia && "px-1.5 pt-1 pb-0.5",
+            )}
+          >
             {ctx.onOpenPerson ? (
               <button
                 type="button"
@@ -542,7 +545,12 @@ export const MessageBubble = memo(function MessageBubble({
 
         {message.forwarded && !deleted ? (
           // WhatsApp: a small "Forwarded" over the message.
-          <div className="mb-0.5 flex items-center gap-1 px-0.5 text-[0.74rem] text-(--muted) italic">
+          <div
+            className={cn(
+              "mb-0.5 flex items-center gap-1 text-[0.74rem] text-(--muted) italic",
+              hasMedia && "px-1.5 pt-1",
+            )}
+          >
             <ShareFat size={12} aria-hidden="true" />
             Forwarded
           </div>
@@ -560,7 +568,10 @@ export const MessageBubble = memo(function MessageBubble({
                   )
                 : onJumpTo(message.replyTo!.seq, message.seq)
             }
-            className="mb-1 block w-full cursor-pointer overflow-hidden rounded-lg border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left"
+            className={cn(
+              "mb-1 block w-full cursor-pointer overflow-hidden rounded-lg border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left",
+              hasMedia && "mx-1 mt-0.5 w-[calc(100%-0.5rem)]",
+            )}
           >
             <ReplyQuoteBody
               title={quoteTitle(
@@ -595,7 +606,12 @@ export const MessageBubble = memo(function MessageBubble({
             {message.removedFiles?.length ? (
               // WhatsApp: the message stays; its file is gone for everyone
               // (the sender deleted it to free their storage).
-              <div className="px-0.5 text-[0.88rem] break-words text-(--muted) italic">
+              <div
+                className={cn(
+                  "text-[0.88rem] break-words text-(--muted) italic",
+                  hasMedia && "px-1.5 pt-1.5 pb-0.5",
+                )}
+              >
                 <Prohibit
                   size={15}
                   aria-hidden="true"
@@ -621,7 +637,7 @@ export const MessageBubble = memo(function MessageBubble({
               </div>
             ) : null}
             {card ? (
-              <div className="px-0.5">
+              <div>
                 <AssistantCard
                   card={card}
                   onError={ctx.onAssistantError ?? (() => {})}
@@ -657,7 +673,8 @@ export const MessageBubble = memo(function MessageBubble({
             ) : message.body ? (
               <div
                 className={cn(
-                  "px-0.5 whitespace-pre-wrap break-words",
+                  "whitespace-pre-wrap break-words",
+                  hasMedia && "px-1.5 pt-1.5 pb-0.5",
                   // WhatsApp: a message of only 1-3 emoji is shown large.
                   bigEmoji === 1 && "text-[2.6rem] leading-[1.15]",
                   bigEmoji > 1 && "text-[2rem] leading-[1.2]",

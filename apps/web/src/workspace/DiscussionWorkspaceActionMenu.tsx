@@ -1,7 +1,6 @@
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { BellSimpleIcon as BellSimple } from "@phosphor-icons/react/BellSimple";
 import { BookmarkSimpleIcon as BookmarkSimple } from "@phosphor-icons/react/BookmarkSimple";
-import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { CopySimpleIcon as CopySimple } from "@phosphor-icons/react/CopySimple";
 import { MarkdownLogoIcon as MarkdownLogo } from "@phosphor-icons/react/MarkdownLogo";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
@@ -14,12 +13,8 @@ import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSi
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { CourseActionMenu, MenuAction, MenuDivider } from "../courses";
-import { ProfileNavigationContext } from "../profiles/ProfileLink";
 import type { NavigateTo } from "../routing/navigation";
-import { useCurrentUser } from "../services/auth/auth.queries";
-import { getUserRoles, isStaffRole } from "../shell/workspaceRole";
 import type { DiscussionWorkspaceCard } from "./discussions-workspace.adapter";
 import { useDiscussionWorkspaceCardActions } from "./useDiscussionWorkspaceCardActions";
 import { DiscussionTextSizeMenuItem } from "./DiscussionTextSizeControl";
@@ -52,15 +47,6 @@ export function DiscussionWorkspaceActionMenu({
     destination,
     setNotice,
   });
-  const navContext = useContext(ProfileNavigationContext);
-  const { data: currentUser } = useCurrentUser();
-  const isStaff = isStaffRole(getUserRoles(currentUser));
-  const authorUsername = card.authorUsername.replace(/^@+/, "");
-  const canMessageAuthor = Boolean(!card.isOwn && authorUsername && isStaff);
-  const directChat = useStartDirectChat({
-    onNavigatePage: onNavigatePage ?? navContext,
-    onError: (message) => setNotice?.(message),
-  });
 
   const sourceLabel = actions.isNote ? "note" : "discussion";
   const canEdit = actions.canEdit && Boolean(onEdit);
@@ -85,13 +71,6 @@ export function DiscussionWorkspaceActionMenu({
           Icon={Play}
           label="Open in course"
           onClick={() => onNavigatePage(destination, { exact: true })}
-        />
-      )}
-      {canMessageAuthor && (
-        <MenuAction
-          Icon={ChatCircleText}
-          label="Direct message"
-          onClick={() => void directChat.openDirectByUsername(authorUsername)}
         />
       )}
       {canEdit && (
