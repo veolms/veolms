@@ -2189,6 +2189,8 @@ export async function shareDiscussionEntry(
   options?: {
     parentThreadId?: string | number;
     isNote?: boolean;
+    /** Target lesson path or URL when shared from outside the lesson page. */
+    url?: string;
   },
 ): Promise<boolean | undefined> {
   if (typeof window === "undefined") return undefined;
@@ -2219,8 +2221,12 @@ export async function shareDiscussionEntry(
     return await copyTextToClipboard(link);
   }
 
-  const url = new URL(window.location.href);
-  url.searchParams.set("thread", String(options.parentThreadId));
+  const url = options.url
+    ? new URL(options.url, window.location.origin)
+    : new URL(window.location.href);
+  if (!options.url) {
+    url.searchParams.set("thread", String(options.parentThreadId));
+  }
   url.hash = `discussion-entry-${entryId}`;
   const shareText = text.trim();
 
