@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import * as monaco from "monaco-editor/editor/editor.api";
 import { jsonDefaults } from "monaco-editor/languages/features/json/register";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
@@ -6,7 +6,8 @@ import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 
 import type { ThemeTokenSet } from "@veolms/contracts/theme";
 
-import { getSettingsJsonSchema, SETTINGS_SCHEMA_ID } from "../settingsDocument";
+import { readRootThemeTokens } from "../paletteTokens";
+import { getSettingsEditorJsonSchema } from "../settingsDocument";
 import { parseThemeColor, type ThemeMode } from "../themeKit";
 
 interface MonacoEnvironmentLike {
@@ -21,14 +22,14 @@ interface MonacoEnvironmentLike {
   },
 };
 
-const settingsSchema = getSettingsJsonSchema();
+const settingsSchema = getSettingsEditorJsonSchema();
 
 jsonDefaults.setDiagnosticsOptions({
   validate: true,
   allowComments: false,
   schemas: [
     {
-      uri: SETTINGS_SCHEMA_ID,
+      uri: "inmemory://veolms/settings-editor.schema.json",
       fileMatch: ["*"],
       schema: settingsSchema,
     },
@@ -73,7 +74,7 @@ const SYNTAX_COLOR_TOKENS = [
 
 /** The editor's own chrome and JSON syntax colors, taken from the draft. */
 function buildDraftTheme(
-  tokens: ThemeTokenSet | null,
+  tokens: ThemeTokenSet,
   mode: ThemeMode,
 ): monaco.editor.IStandaloneThemeData {
   const dark = mode === "dark";
@@ -103,7 +104,7 @@ function buildDraftTheme(
   const color = (
     key: (typeof SYNTAX_COLOR_TOKENS)[number],
     fallbackHex: string,
-  ) => monacoHex(tokens?.[key], fallbackHex);
+  ) => monacoHex(tokens[key], fallbackHex);
   const segment = (
     key: (typeof SYNTAX_COLOR_TOKENS)[number],
     fallbackHex: string,
@@ -206,8 +207,6 @@ function buildDraftTheme(
 export interface SettingsJsonMonacoEditorProps {
   value: string;
   mode: ThemeMode;
-  /** The valid draft's colors; null until the document is valid once. */
-  tokens: ThemeTokenSet | null;
   onChange: (value: string) => void;
   /** Focus can be used to put the caret in the document on open. */
   ariaLabel?: string;
@@ -216,12 +215,12 @@ export interface SettingsJsonMonacoEditorProps {
 /**
  * The settings.json editor. Loaded only by the Settings JSON route, so Monaco
  * never reaches another page or settings tab. Its chrome and JSON syntax
- * colors follow the theme method's draft.
+ * colors follow the theme actually painted on the page, so switching palette
+ * or light/dark restyles it too.
  */
 export default function SettingsJsonMonacoEditor({
   value,
   mode,
-  tokens,
   onChange,
   ariaLabel = "settings.json document",
 }: SettingsJsonMonacoEditorProps) {
@@ -229,30 +228,19 @@ export default function SettingsJsonMonacoEditor({
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  const tokensRef = useRef(tokens);
-  tokensRef.current = tokens;
-  const initialTokensRef = useRef(tokens);
   const initialValueRef = useRef(value);
   const initialModeRef = useRef(mode);
   const ariaLabelRef = useRef(ariaLabel);
-
-  // Redefining a theme is comparatively expensive, so only do it when one of
-  // the colors the editor actually uses (or the mode) changes, not on every
-  // keystroke that leaves the document valid.
-  const themeKey = useMemo(
-    () =>
-      tokens === null
-        ? `fallback:${mode}`
-        : `${mode}:${SYNTAX_COLOR_TOKENS.map((key) => tokens[key]).join("|")}`,
-    [mode, tokens],
-  );
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     monaco.editor.defineTheme(
       DRAFT_THEME,
-      buildDraftTheme(initialTokensRef.current, initialModeRef.current),
+      buildDraftTheme(
+        readRootThemeTokens(initialModeRef.current),
+        initialModeRef.current,
+      ),
     );
     const model = monaco.editor.createModel(
       initialValueRef.current,
@@ -261,11 +249,7 @@ export default function SettingsJsonMonacoEditor({
     );
     const editor = monaco.editor.create(container, {
       model,
-      theme: initialTokensRef.current
-        ? DRAFT_THEME
-        : initialModeRef.current === "dark"
-          ? "vs-dark"
-          : "vs",
+      theme: DRAFT_THEME,
       automaticLayout: true,
       minimap: { enabled: false },
       fontSize: 12.5,
@@ -300,14 +284,41 @@ export default function SettingsJsonMonacoEditor({
     if (model && model.getValue() !== value) model.setValue(value);
   }, [value]);
 
+  // The root's data attributes or inline custom properties change whenever a
+  // palette, light/dark choice, or custom theme does. Re-read the live colors
+  // and repaint Monaco, coalescing bursts (such as preview scrolling) to one
+  // frame.
   useEffect(() => {
     if (!editorRef.current) return;
-    const current = tokensRef.current;
-    monaco.editor.defineTheme(DRAFT_THEME, buildDraftTheme(current, mode));
-    monaco.editor.setTheme(
-      current ? DRAFT_THEME : mode === "dark" ? "vs-dark" : "vs",
-    );
-  }, [mode, themeKey]);
+    let frame = 0;
+    const applyTheme = () => {
+      frame = 0;
+      monaco.editor.defineTheme(
+        DRAFT_THEME,
+        buildDraftTheme(readRootThemeTokens(mode), mode),
+      );
+      monaco.editor.setTheme(DRAFT_THEME);
+    };
+    applyTheme();
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(applyTheme);
+    };
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: [
+        "data-theme",
+        "data-palette",
+        "data-custom-theme",
+        "style",
+      ],
+    });
+    return () => {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [mode]);
 
   return (
     <div

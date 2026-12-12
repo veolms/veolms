@@ -8,16 +8,13 @@ import {
   type SetStateAction,
 } from "react";
 
-import type { ToastMessage } from "../ToastNotification";
 import {
   applyWithThemeViewTransition,
   applyRootPalette,
 } from "../shell/themeViewTransition";
 import type { ThemePreference } from "../shell/academyShellTypes";
-import { useSettings } from "../services/settings";
 import type { CustomThemeSnapshot } from "./customThemeStorage";
 import {
-  ACTIVE_SETTINGS_SNAPSHOT_ID,
   clearActiveCustomThemeSnapshot,
   readActiveCustomThemeSnapshot,
   writeActiveCustomThemeSnapshot,
@@ -47,13 +44,13 @@ export interface UseCustomThemeControlsArgs {
   displayedAcademyTheme: string;
   setAppliedAcademyTheme: Dispatch<SetStateAction<string>>;
   appliedPaletteRef: RefObject<string | null>;
-  setNotice: Dispatch<SetStateAction<ToastMessage | null>>;
 }
 
 /**
  * Owns the custom theme painted on the root: restores the account's last
- * applied theme, verifies it against the API, paints mode changes, and gives
- * the editor and palette menu one place to apply or clear it.
+ * applied theme from local storage, paints mode changes, and gives the
+ * editor and palette menu one place to apply or clear it. The settings API is
+ * only read when the settings.json editor opens, never on ordinary page load.
  */
 export function useCustomThemeControls({
   accountId,
@@ -63,23 +60,19 @@ export function useCustomThemeControls({
   displayedAcademyTheme,
   setAppliedAcademyTheme,
   appliedPaletteRef,
-  setNotice,
 }: UseCustomThemeControlsArgs): void {
   const active = useActiveCustomTheme();
-  const settingsQuery = useSettings();
 
   // Latest values for the stable callbacks the editor and palette menu use.
   const accountIdRef = useRef(accountId);
   const themePreferenceRef = useRef(themePreference);
   const displayedPaletteRef = useRef(displayedAcademyTheme);
   const appliedPaletteLatestRef = appliedPaletteRef;
-  const setNoticeRef = useRef(setNotice);
   useLayoutEffect(() => {
     accountIdRef.current = accountId;
     themePreferenceRef.current = themePreference;
     displayedPaletteRef.current = displayedAcademyTheme;
-    setNoticeRef.current = setNotice;
-  }, [accountId, themePreference, displayedAcademyTheme, setNotice]);
+  }, [accountId, themePreference, displayedAcademyTheme]);
 
   const preferredMode = useCallback(
     (): ThemeMode => readPreferredThemeMode(themePreferenceRef.current),
@@ -218,49 +211,8 @@ export function useCustomThemeControls({
     setResolvedTheme(mode);
   }, [active, preferredMode, setResolvedTheme, themePreference]);
 
-  // The server is the source of truth. A newer revision replaces the
-  // snapshot; a document that no longer parses sends the account back to its
-  // built-in look.
-  const handledRevisionRef = useRef<number | null>(null);
-  useEffect(() => {
-    const record = settingsQuery.data?.settings;
-    if (!record) return;
-    const current = getActiveCustomThemeSnapshot();
-    if (!current) return;
-    const document = record.settings.methods.theme;
-    if (!isThemeDocumentShaped(document)) {
-      deactivate();
-      setNoticeRef.current(
-        "Your custom theme could not be read. Switched back to your built-in theme.",
-      );
-      return;
-    }
-    if (handledRevisionRef.current === record.revision) return;
-    handledRevisionRef.current = record.revision;
-    if (record.revision < current.revision) return;
-
-    const next: CustomThemeSnapshot = {
-      id: ACTIVE_SETTINGS_SNAPSHOT_ID,
-      revision: record.revision,
-      schemaVersion: document.schemaVersion,
-      document,
-    };
-    const mode = applyCustomThemeToRoot(next, preferredMode());
-    setResolvedTheme(mode);
-    setActiveCustomThemeSnapshot(next);
-    const account = accountIdRef.current;
-    if (account) writeActiveCustomThemeSnapshot(account, next);
-  }, [deactivate, preferredMode, setResolvedTheme, settingsQuery.data]);
-
-  // No saved settings means the local snapshot is stale, so the built-in
-  // look returns just as it does when a theme was deleted in the past.
-  useEffect(() => {
-    if (!settingsQuery.isSuccess) return;
-    if (settingsQuery.data.settings) return;
-    if (!getActiveCustomThemeSnapshot()) return;
-    deactivate();
-    setNoticeRef.current(
-      "Your saved settings were not found. Switched back to your built-in theme.",
-    );
-  }, [deactivate, settingsQuery.data, settingsQuery.isSuccess]);
+  // settings.json is read only when its editor opens. The shell deliberately
+  // does not poll the settings API on every page load: a learner who picks a
+  // built-in palette never touches their saved custom theme, and the local
+  // snapshot is enough to restore the last applied one before the first paint.
 }

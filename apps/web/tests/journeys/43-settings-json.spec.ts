@@ -16,13 +16,8 @@ function journeySettings() {
     THEME_TOKEN_KEYS.map((key) => [key, ACCENT]),
   );
   return {
-    settingsVersion: 1,
-    methods: {
-      theme: {
-        schemaVersion: 1,
-        name: "Journey theme",
-        tokens: { dark: tokens },
-      },
+    theme: {
+      dark: tokens,
     },
   };
 }
@@ -70,7 +65,6 @@ test("a learner edits settings.json, applies the theme, and finds it after signi
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
 
-  await expect(page.getByText("Journey theme", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Unsaved changes", { exact: true }),
   ).toBeVisible();
@@ -105,7 +99,7 @@ test("a learner edits settings.json, applies the theme, and finds it after signi
     "data-custom-theme",
     /.+/u,
   );
-  await expect(page.getByText("Journey theme", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Synced · revision 1/u)).toBeVisible();
 
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByText("Applied.", { exact: true })).toBeVisible();

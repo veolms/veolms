@@ -141,3 +141,32 @@ export async function extractPaletteTokens(
   await ensureAcademyPaletteStylesheets(paletteId);
   return extractFromDocument(paletteId);
 }
+
+/**
+ * The colors currently painted on the page, read through a probe so
+ * `color-mix()` and other computed values become real `rgb()`/`rgba()`.
+ * Used by UI that has to follow the active theme, such as the JSON editor's
+ * chrome, instead of guessing from a stored document.
+ */
+export function readRootThemeTokens(mode: ThemeMode): ThemeTokenSet {
+  const fallback = starterThemeTokens(mode);
+  if (typeof document === "undefined") return fallback;
+
+  const probe = document.createElement("span");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText =
+    "position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none;";
+  document.body.appendChild(probe);
+
+  const tokens = {} as ThemeTokenSet;
+  try {
+    for (const key of THEME_TOKEN_KEYS) {
+      probe.style.color = `var(${key})`;
+      const resolved = serializeThemeColor(getComputedStyle(probe).color);
+      tokens[key] = resolved ?? fallback[key];
+    }
+  } finally {
+    probe.remove();
+  }
+  return tokens;
+}

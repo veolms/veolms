@@ -31,17 +31,15 @@ import {
 } from "./customThemeStore";
 import { extractPaletteTokens } from "./paletteTokens";
 import {
-  createSettingsDocument,
   parseSettingsDraft,
-  serializeSettingsDocument,
-  type SettingsDocument,
+  serializeSettingsDraft,
+  themeToDraft,
 } from "./settingsDocument";
 import { snapshotFromRecord } from "./settingsJsonRouting";
 import {
   createThemeFromPalette,
   removeThemeMode,
   themeModes,
-  tokensForMode,
   type ThemeMode,
 } from "./themeKit";
 
@@ -119,7 +117,7 @@ export default function SettingsJsonEditor({
 
   const loadThemeDocument = useCallback(
     (document: ThemeDocument, key: string) => {
-      const next = serializeSettingsDocument(createSettingsDocument(document));
+      const next = serializeSettingsDraft(themeToDraft(document));
       setText(next);
       setSavedText(next);
       setLastValid(document);
@@ -194,29 +192,16 @@ export default function SettingsJsonEditor({
 
   useEffect(() => {
     if (parse?.status === "valid") {
-      setLastValid(parse.document.methods.theme);
+      setLastValid(parse.theme);
     }
   }, [parse]);
 
-  const draftTheme =
-    parse?.status === "valid" ? parse.document.methods.theme : lastValid;
+  const draftTheme = parse?.status === "valid" ? parse.theme : lastValid;
   const draftModes = draftTheme ? themeModes(draftTheme) : [];
-  const editorMode = draftModes.includes(currentMode)
-    ? currentMode
-    : (draftModes[0] ?? "dark");
-  const editorTokens =
-    draftTheme !== null ? tokensForMode(draftTheme, editorMode) : null;
 
   const dirty = loadedKey !== null && text !== savedText;
   const isValid = parse?.status === "valid";
   const isActive = Boolean(record && activeTheme);
-  const themeName =
-    (parse?.status === "valid"
-      ? parse.document.methods.theme.name
-      : undefined) ??
-    record?.settings.methods.theme.name ??
-    draftTheme?.name ??
-    "Theme";
   const isSaving = createSettings.isPending || updateSettings.isPending;
 
   const removeVariant = (mode: ThemeMode) => {
@@ -224,14 +209,10 @@ export default function SettingsJsonEditor({
       setActionError("Fix the JSON before removing a variant.");
       return;
     }
-    const theme = parse.document.methods.theme;
+    const theme = parse.theme;
     if (themeModes(theme).length <= 1) return;
     const nextTheme = removeThemeMode(theme, mode);
-    const nextDocument: SettingsDocument = {
-      ...parse.document,
-      methods: { ...parse.document.methods, theme: nextTheme },
-    };
-    setText(serializeSettingsDocument(nextDocument));
+    setText(serializeSettingsDraft(themeToDraft(nextTheme)));
     setLastValid(nextTheme);
     setModeNotice(
       `Removed the ${mode} variant. The other variant is unchanged; nothing was generated.`,
@@ -271,7 +252,7 @@ export default function SettingsJsonEditor({
     setActionError(null);
     setNotice(null);
     const document = parse.document;
-    const theme = document.methods.theme;
+    const theme = parse.theme;
 
     if (record && !dirty) {
       activateCustomTheme(snapshotFromRecord(record, theme), {
@@ -356,9 +337,6 @@ export default function SettingsJsonEditor({
           </button>
           <h2 className="truncate">settings.json</h2>
           <p className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-(--text-secondary)">
-              {themeName}
-            </span>
             {isActive ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-(--accent-soft) px-2 py-0.5 text-[0.64rem] font-bold text-(--accent-ink)">
                 <Check size={10} weight="bold" />
@@ -415,14 +393,10 @@ export default function SettingsJsonEditor({
 
       <section className="min-w-0">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="m-0 text-[0.88rem] font-bold text-(--text)">
-              settings.json
-            </h3>
-            <p className="m-0 mt-0.5 text-[0.7rem] text-(--muted)">
-              The theme method is applied now; future methods can join it here.
-            </p>
-          </div>
+          <p className="m-0 text-[0.7rem] text-(--muted)">
+            Edit only the palettes you want. The file is saved as your
+            settings.json.
+          </p>
           <div className="flex flex-wrap items-center gap-1.5">
             {draftModes.map((mode) => (
               <ModeChip
@@ -435,7 +409,7 @@ export default function SettingsJsonEditor({
             ))}
             {draftModes.length === 1 ? (
               <span className="text-[0.68rem] text-(--muted)">
-                One variant; the editor uses its {draftModes[0]} colours.
+                One palette only; the site uses its {draftModes[0]} colours.
               </span>
             ) : null}
           </div>
@@ -452,8 +426,7 @@ export default function SettingsJsonEditor({
         >
           <SettingsJsonMonacoEditor
             value={text}
-            mode={editorMode}
-            tokens={editorTokens}
+            mode={currentMode}
             onChange={setText}
           />
         </Suspense>

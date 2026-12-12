@@ -285,7 +285,10 @@ function parseFunctionalColor(name: string, body: string): Rgba | null {
     const slashParts = trimmed.split("/");
     if (slashParts.length > 2) return null;
     channels = slashParts[0]!.trim().split(/\s+/u).filter(Boolean);
-    if (channels.length !== 3) return null;
+    if (channels.length !== 3) {
+      const srgb = name === "color" && channels[0]?.toLowerCase() === "srgb";
+      if (!srgb || channels.length !== 4) return null;
+    }
     alpha = slashParts[1]?.trim();
   }
 

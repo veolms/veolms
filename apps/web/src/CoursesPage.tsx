@@ -831,7 +831,6 @@ export function CoursesPage({
     displayedAcademyTheme,
     setAppliedAcademyTheme,
     appliedPaletteRef,
-    setNotice,
   });
   // The bell in the sidebar's bottom row (and the phone menu's).
   const dockUnreadNotificationCount = isAuthenticated
