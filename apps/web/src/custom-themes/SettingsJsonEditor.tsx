@@ -13,17 +13,16 @@ import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
-import type { ThemeDocument, ThemeRecord } from "@veolms/contracts/theme";
+import type { SettingsRecord, ThemeDocument } from "@veolms/contracts";
 
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
 import type { NavigateTo } from "../routing/navigation";
 import {
-  useCreateTheme,
-  useTheme,
-  useThemes,
-  useUpdateTheme,
-} from "../services/themes";
+  useCreateSettings,
+  useSettings,
+  useUpdateSettings,
+} from "../services/settings";
 import { themeRevealOriginFromClick } from "../shell/themeViewTransition";
 import { activateCustomTheme } from "./customThemeRuntime";
 import {
@@ -86,14 +85,6 @@ function ModeChip({
   );
 }
 
-function latestThemeSummary(
-  themes: readonly { id: string; updatedAt: string }[],
-) {
-  return [...themes].sort(
-    (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
-  )[0];
-}
-
 /**
  * One settings.json per account. The `theme` method is the custom palette;
  * the envelope leaves room for other settings methods later. The database is
@@ -105,23 +96,12 @@ export default function SettingsJsonEditor({
   currentMode,
   onNavigatePage,
 }: SettingsJsonEditorProps) {
-  const themesQuery = useThemes();
+  const settingsQuery = useSettings();
   const activeTheme = useActiveCustomTheme();
-  const [missingRecordId, setMissingRecordId] = useState<string | null>(null);
-  const latestSummary = useMemo(
-    () => latestThemeSummary(themesQuery.data?.themes ?? []),
-    [themesQuery.data],
-  );
-  const effectiveSummary =
-    latestSummary && latestSummary.id !== missingRecordId
-      ? latestSummary
-      : null;
-  const themeQuery = useTheme(effectiveSummary?.id);
-  const record = themeQuery.data;
-  const refetchThemes = themesQuery.refetch;
+  const record = settingsQuery.data?.settings ?? null;
 
-  const createTheme = useCreateTheme();
-  const updateTheme = useUpdateTheme();
+  const createSettings = useCreateSettings();
+  const updateSettings = useUpdateSettings();
 
   const [text, setText] = useState("");
   const [savedText, setSavedText] = useState("");
@@ -134,8 +114,7 @@ export default function SettingsJsonEditor({
   const [baseError, setBaseError] = useState<string | null>(null);
   const [baseAttempt, setBaseAttempt] = useState(0);
 
-  const loadedRecordIdRef = useRef<string | null>(null);
-  const handledMissingIdRef = useRef<string | null>(null);
+  const loadedOnceRef = useRef(false);
   const baseRequestRef = useRef(0);
 
   const loadThemeDocument = useCallback(
@@ -153,44 +132,29 @@ export default function SettingsJsonEditor({
     [],
   );
 
-  // A saved document arrives after the list. Load it once per record id; a
-  // background revision change must not discard what is being typed.
+  // A saved document arrives after the first read. Load it once; a background
+  // revision change must not discard what is being typed.
   useEffect(() => {
     if (!record) return;
-    if (loadedRecordIdRef.current === record.id) return;
-    loadedRecordIdRef.current = record.id;
-    loadThemeDocument(record.document, record.id);
+    if (loadedOnceRef.current) return;
+    loadedOnceRef.current = true;
+    loadThemeDocument(
+      record.settings.methods.theme,
+      `settings:${record.revision}`,
+    );
   }, [loadThemeDocument, record]);
 
-  // A theme deleted in another tab leaves a stale list summary. Drop that id
-  // and let the fallback below start from the current palette.
-  useEffect(() => {
-    const id = effectiveSummary?.id;
-    const error = themeQuery.error;
-    if (!id || !error || error.status !== 404) return;
-    if (handledMissingIdRef.current === id) return;
-    handledMissingIdRef.current = id;
-    setMissingRecordId(id);
-    setNotice(
-      "Your saved settings were not found. Starting from your current built-in palette.",
-    );
-    void refetchThemes();
-  }, [effectiveSummary?.id, refetchThemes, themeQuery.error]);
-
-  // With no saved theme, start from the last applied local document when
+  // With no saved document, start from the last applied local copy when
   // there is one, otherwise copy the built-in palette that is on screen.
   useEffect(() => {
-    if (!themesQuery.isSuccess) return;
-    if (effectiveSummary) return;
+    if (!settingsQuery.isSuccess) return;
+    if (record) return;
     if (loadedKey !== null) return;
     if (baseLoading) return;
 
-    const snapshot = missingRecordId ? null : getActiveCustomThemeSnapshot();
+    const snapshot = getActiveCustomThemeSnapshot();
     if (snapshot) {
-      loadThemeDocument(
-        snapshot.document,
-        `snapshot:${snapshot.id}:${snapshot.revision}`,
-      );
+      loadThemeDocument(snapshot.document, `snapshot:${snapshot.revision}`);
       return;
     }
 
@@ -217,11 +181,10 @@ export default function SettingsJsonEditor({
     academyTheme,
     baseAttempt,
     baseLoading,
-    effectiveSummary,
     loadThemeDocument,
     loadedKey,
-    missingRecordId,
-    themesQuery.isSuccess,
+    record,
+    settingsQuery.isSuccess,
   ]);
 
   const parse = useMemo(
@@ -246,15 +209,15 @@ export default function SettingsJsonEditor({
 
   const dirty = loadedKey !== null && text !== savedText;
   const isValid = parse?.status === "valid";
-  const isActive = Boolean(record && activeTheme?.id === record.id);
+  const isActive = Boolean(record && activeTheme);
   const themeName =
     (parse?.status === "valid"
       ? parse.document.methods.theme.name
       : undefined) ??
-    record?.name ??
+    record?.settings.methods.theme.name ??
     draftTheme?.name ??
     "Theme";
-  const isSaving = createTheme.isPending || updateTheme.isPending;
+  const isSaving = createSettings.isPending || updateSettings.isPending;
 
   const removeVariant = (mode: ThemeMode) => {
     if (parse?.status !== "valid") {
@@ -280,15 +243,20 @@ export default function SettingsJsonEditor({
   const reloadLatest = async () => {
     setActionError(null);
     setNotice(null);
-    loadedRecordIdRef.current = null;
-    const result = await themeQuery.refetch();
-    if (result.data) {
-      loadThemeDocument(result.data.document, result.data.id);
+    loadedOnceRef.current = false;
+    const result = await settingsQuery.refetch();
+    const saved = result.data?.settings;
+    if (saved) {
+      loadedOnceRef.current = true;
+      loadThemeDocument(
+        saved.settings.methods.theme,
+        `settings:${saved.revision}`,
+      );
       return;
     }
+    loadedOnceRef.current = true;
     setLoadedKey(null);
     setBaseAttempt((attempt) => attempt + 1);
-    void themesQuery.refetch();
   };
 
   const retryBaseDocument = () => {
@@ -302,9 +270,11 @@ export default function SettingsJsonEditor({
     const origin = themeRevealOriginFromClick(event) ?? undefined;
     setActionError(null);
     setNotice(null);
+    const document = parse.document;
+    const theme = document.methods.theme;
 
     if (record && !dirty) {
-      activateCustomTheme(snapshotFromRecord(record), {
+      activateCustomTheme(snapshotFromRecord(record, theme), {
         animate: true,
         origin,
       });
@@ -312,10 +282,11 @@ export default function SettingsJsonEditor({
       return;
     }
 
-    const onSuccess = (saved: ThemeRecord) => {
-      loadedRecordIdRef.current = saved.id;
-      loadThemeDocument(saved.document, saved.id);
-      activateCustomTheme(snapshotFromRecord(saved), {
+    const onSuccess = (saved: SettingsRecord) => {
+      loadedOnceRef.current = true;
+      const savedTheme = saved.settings.methods.theme;
+      loadThemeDocument(savedTheme, `settings:${saved.revision}`);
+      activateCustomTheme(snapshotFromRecord(saved, savedTheme), {
         animate: true,
         origin,
       });
@@ -324,51 +295,31 @@ export default function SettingsJsonEditor({
     const onError = (error: { message: string }) => {
       setActionError(error.message);
     };
-    const document = parse.document.methods.theme;
 
     if (record) {
-      updateTheme.mutate(
+      updateSettings.mutate(
         {
-          themeId: record.id,
           revision: record.revision,
-          document,
+          settings: document,
         },
         { onSuccess, onError },
       );
       return;
     }
 
-    createTheme.mutate(document, { onSuccess, onError });
+    createSettings.mutate(document, { onSuccess, onError });
   };
 
-  if (themesQuery.isPending) {
+  if (settingsQuery.isPending) {
     return <LoadingState label="Loading your settings…" />;
   }
 
-  if (themesQuery.isError) {
+  if (settingsQuery.isError) {
     return (
       <ErrorState
         title="Could not load your settings"
-        message={themesQuery.error.message}
-        onRetry={() => void themesQuery.refetch()}
-      />
-    );
-  }
-
-  if (effectiveSummary && themeQuery.isPending) {
-    return <LoadingState label="Loading your settings…" />;
-  }
-
-  if (
-    effectiveSummary &&
-    themeQuery.isError &&
-    themeQuery.error.status !== 404
-  ) {
-    return (
-      <ErrorState
-        title="Could not load your settings"
-        message={themeQuery.error.message}
-        onRetry={() => void themeQuery.refetch()}
+        message={settingsQuery.error.message}
+        onRetry={() => void settingsQuery.refetch()}
       />
     );
   }

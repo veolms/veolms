@@ -14,9 +14,10 @@ import {
   applyRootPalette,
 } from "../shell/themeViewTransition";
 import type { ThemePreference } from "../shell/academyShellTypes";
-import { useTheme } from "../services/themes";
+import { useSettings } from "../services/settings";
 import type { CustomThemeSnapshot } from "./customThemeStorage";
 import {
+  ACTIVE_SETTINGS_SNAPSHOT_ID,
   clearActiveCustomThemeSnapshot,
   readActiveCustomThemeSnapshot,
   writeActiveCustomThemeSnapshot,
@@ -65,8 +66,7 @@ export function useCustomThemeControls({
   setNotice,
 }: UseCustomThemeControlsArgs): void {
   const active = useActiveCustomTheme();
-  const activeId = active?.id;
-  const themeQuery = useTheme(activeId);
+  const settingsQuery = useSettings();
 
   // Latest values for the stable callbacks the editor and palette menu use.
   const accountIdRef = useRef(accountId);
@@ -219,47 +219,48 @@ export function useCustomThemeControls({
   }, [active, preferredMode, setResolvedTheme, themePreference]);
 
   // The server is the source of truth. A newer revision replaces the
-  // snapshot; a theme that has disappeared or no longer makes a valid
-  // document sends the account back to its built-in look.
-  const handledRevisionRef = useRef<string | null>(null);
+  // snapshot; a document that no longer parses sends the account back to its
+  // built-in look.
+  const handledRevisionRef = useRef<number | null>(null);
   useEffect(() => {
-    const record = themeQuery.data;
+    const record = settingsQuery.data?.settings;
     if (!record) return;
     const current = getActiveCustomThemeSnapshot();
-    if (!current || current.id !== record.id) return;
-    if (!isThemeDocumentShaped(record.document)) {
+    if (!current) return;
+    const document = record.settings.methods.theme;
+    if (!isThemeDocumentShaped(document)) {
       deactivate();
       setNoticeRef.current(
         "Your custom theme could not be read. Switched back to your built-in theme.",
       );
       return;
     }
-    const key = `${record.id}:${record.revision}`;
-    if (handledRevisionRef.current === key) return;
-    handledRevisionRef.current = key;
+    if (handledRevisionRef.current === record.revision) return;
+    handledRevisionRef.current = record.revision;
     if (record.revision < current.revision) return;
 
     const next: CustomThemeSnapshot = {
-      id: record.id,
+      id: ACTIVE_SETTINGS_SNAPSHOT_ID,
       revision: record.revision,
-      schemaVersion: record.document.schemaVersion,
-      document: record.document,
+      schemaVersion: document.schemaVersion,
+      document,
     };
     const mode = applyCustomThemeToRoot(next, preferredMode());
     setResolvedTheme(mode);
     setActiveCustomThemeSnapshot(next);
     const account = accountIdRef.current;
     if (account) writeActiveCustomThemeSnapshot(account, next);
-  }, [deactivate, preferredMode, setResolvedTheme, themeQuery.data]);
+  }, [deactivate, preferredMode, setResolvedTheme, settingsQuery.data]);
 
+  // No saved settings means the local snapshot is stale, so the built-in
+  // look returns just as it does when a theme was deleted in the past.
   useEffect(() => {
-    const error = themeQuery.error;
-    if (!error || error.status !== 404) return;
-    const current = getActiveCustomThemeSnapshot();
-    if (!current || current.id !== activeId) return;
+    if (!settingsQuery.isSuccess) return;
+    if (settingsQuery.data.settings) return;
+    if (!getActiveCustomThemeSnapshot()) return;
     deactivate();
     setNoticeRef.current(
-      "Your custom theme is no longer available. Switched back to your built-in theme.",
+      "Your saved settings were not found. Switched back to your built-in theme.",
     );
-  }, [activeId, deactivate, themeQuery.error]);
+  }, [deactivate, settingsQuery.data, settingsQuery.isSuccess]);
 }

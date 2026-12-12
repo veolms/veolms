@@ -10,6 +10,15 @@ import { themeDocumentSchema } from "./theme.ts";
 export const SETTINGS_SCHEMA_ID = "https://veolms.com/schemas/settings/v1.json";
 export const SETTINGS_SCHEMA_VERSION = 1;
 
+/**
+ * The largest settings document the API accepts. It leaves room for the
+ * envelope around a full-size theme document, and for methods added later.
+ */
+export const SETTINGS_DOCUMENT_MAX_BYTES = 96 * 1024;
+
+/** The envelope, methods, theme, tokens and variant add depth to a theme. */
+export const SETTINGS_DOCUMENT_MAX_DEPTH = 12;
+
 export const settingsDocumentSchema = z.strictObject({
   $schema: z.literal(SETTINGS_SCHEMA_ID).optional(),
   settingsVersion: z.literal(SETTINGS_SCHEMA_VERSION),
@@ -19,6 +28,57 @@ export const settingsDocumentSchema = z.strictObject({
 });
 
 export type SettingsDocument = z.infer<typeof settingsDocumentSchema>;
+
+/** One account's saved settings.json, guarded by a revision on save. */
+export const settingsRecordSchema = z.strictObject({
+  revision: z.number().int().positive(),
+  settings: settingsDocumentSchema,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export type SettingsRecord = z.infer<typeof settingsRecordSchema>;
+
+/** `settings` is null until the account saves its file for the first time. */
+export const settingsResponseSchema = z.strictObject({
+  settings: settingsRecordSchema.nullable(),
+});
+
+export type SettingsResponse = z.infer<typeof settingsResponseSchema>;
+
+/**
+ * The document is carried as an opaque object at the transport boundary so
+ * the service can answer invalid documents with one stable code and the
+ * exact issues, rather than the generic request-validation error.
+ */
+export const createSettingsRequestSchema = z.strictObject({
+  settings: z.record(z.string(), z.unknown()).meta({
+    description:
+      "A settings.json document. Validated strictly by the API; see GET /v1/settings-schema/v1.",
+  }),
+});
+
+export type CreateSettingsRequest = z.infer<typeof createSettingsRequestSchema>;
+
+export const updateSettingsRequestSchema = z.strictObject({
+  revision: z.number().int().positive().meta({
+    description:
+      "The revision the client loaded. The save is refused with 409 if it moved.",
+  }),
+  settings: z.record(z.string(), z.unknown()).meta({
+    description: "A complete replacement settings.json document.",
+  }),
+});
+
+export type UpdateSettingsRequest = z.infer<typeof updateSettingsRequestSchema>;
+
+/** The JSON Schema is served as-is inside the usual success envelope. */
+export const settingsJsonSchemaResponseSchema = z.looseObject({}).meta({
+  description: "The JSON Schema for settings.json at this version.",
+});
+export type SettingsJsonSchemaResponse = z.infer<
+  typeof settingsJsonSchemaResponseSchema
+>;
 
 let cached: Record<string, unknown> | undefined;
 

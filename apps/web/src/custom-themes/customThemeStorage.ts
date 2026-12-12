@@ -9,6 +9,12 @@ const ACTIVE_ID_KEY = "custom-theme-active-id";
 const SNAPSHOT_KEY = "custom-theme-active-snapshot";
 
 /**
+ * Each account has exactly one settings.json, so its applied snapshot uses a
+ * stable id rather than the id of one theme in a list.
+ */
+export const ACTIVE_SETTINGS_SNAPSHOT_ID = "settings.json";
+
+/**
  * The last document applied on this account, kept so the shell can restore
  * the look immediately on the next visit, before the API answers. The server
  * stays the source of truth: a newer revision replaces it, and a missing

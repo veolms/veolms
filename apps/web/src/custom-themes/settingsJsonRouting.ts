@@ -1,6 +1,9 @@
-import type { ThemeRecord } from "@veolms/contracts/theme";
+import type { SettingsRecord, ThemeDocument } from "@veolms/contracts";
 
-import type { CustomThemeSnapshot } from "./customThemeStorage";
+import {
+  ACTIVE_SETTINGS_SNAPSHOT_ID,
+  type CustomThemeSnapshot,
+} from "./customThemeStorage";
 
 /** The Settings page's `settings.json` file. */
 export const SETTINGS_JSON_PATH = "/settings/settings.json";
@@ -11,11 +14,14 @@ export function isSettingsJsonPath(pathname: string): boolean {
 }
 
 /** The local snapshot shape the shell restores from storage. */
-export function snapshotFromRecord(record: ThemeRecord): CustomThemeSnapshot {
+export function snapshotFromRecord(
+  record: SettingsRecord,
+  document: ThemeDocument,
+): CustomThemeSnapshot {
   return {
-    id: record.id,
+    id: ACTIVE_SETTINGS_SNAPSHOT_ID,
     revision: record.revision,
-    schemaVersion: record.document.schemaVersion,
-    document: record.document,
+    schemaVersion: document.schemaVersion,
+    document,
   };
 }

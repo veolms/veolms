@@ -271,67 +271,6 @@ export const themeDocumentSchema = z
 
 export type ThemeDocument = z.infer<typeof themeDocumentSchema>;
 
-export const themeVisibilitySchema = z.enum(["private", "public"]);
-export type ThemeVisibility = z.infer<typeof themeVisibilitySchema>;
-
-/** What the owner's list shows; the full document comes from GET /:id. */
-export const themeSummarySchema = z.strictObject({
-  id: z.uuid(),
-  name: z.string(),
-  schemaVersion: z.number().int().positive(),
-  visibility: themeVisibilitySchema,
-  revision: z.number().int().positive(),
-  createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime(),
-});
-export type ThemeSummary = z.infer<typeof themeSummarySchema>;
-
-export const themeRecordSchema = themeSummarySchema.extend({
-  document: themeDocumentSchema,
-});
-export type ThemeRecord = z.infer<typeof themeRecordSchema>;
-
-export const themeListResponseSchema = z.strictObject({
-  themes: z.array(themeSummarySchema),
-});
-export type ThemeListResponse = z.infer<typeof themeListResponseSchema>;
-
-export const themeIdParamsSchema = z.strictObject({
-  themeId: z.uuid(),
-});
-export type ThemeIdParams = z.infer<typeof themeIdParamsSchema>;
-
-/**
- * The document is carried as an opaque object at the transport boundary so
- * the service can answer invalid documents with one stable code
- * (`THEME_DOCUMENT_INVALID`) and the exact issues, rather than the generic
- * request-validation error the route schema would produce.
- */
-export const createThemeRequestSchema = z.strictObject({
-  document: z.record(z.string(), z.unknown()).meta({
-    description:
-      "A theme document. Validated strictly by the API; see GET /v1/theme-schema/v1.",
-  }),
-});
-export type CreateThemeRequest = z.infer<typeof createThemeRequestSchema>;
-
-export const updateThemeRequestSchema = z.strictObject({
-  revision: z.number().int().positive().meta({
-    description:
-      "The revision the client loaded. The save is refused with 409 if it moved.",
-  }),
-  document: z.record(z.string(), z.unknown()).meta({
-    description:
-      "A complete replacement theme document. Visibility is not part of this request.",
-  }),
-});
-export type UpdateThemeRequest = z.infer<typeof updateThemeRequestSchema>;
-
-export const deleteThemeResponseSchema = z.strictObject({
-  deleted: z.literal(true),
-});
-export type DeleteThemeResponse = z.infer<typeof deleteThemeResponseSchema>;
-
 /** The JSON Schema is served as-is inside the usual success envelope. */
 export const themeJsonSchemaResponseSchema = z.looseObject({}).meta({
   description: "The JSON Schema for theme documents at this version.",

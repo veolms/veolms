@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  THEME_DOCUMENT_MAX_BYTES,
-  THEME_DOCUMENT_MAX_DEPTH,
   THEME_NAME_MAX_LENGTH,
   THEME_SCHEMA_ID,
   THEME_SCHEMA_VERSION,
@@ -12,9 +10,6 @@ import {
   isParseableThemeColor,
   themeDocumentSchema,
 } from "@veolms/contracts";
-
-import { AppError } from "../../lib/errors.ts";
-import { parseThemeDocument } from "./themes.service.ts";
 
 function tokens(): Record<string, string> {
   return Object.fromEntries(THEME_TOKEN_KEYS.map((key) => [key, "#123456"]));
@@ -46,22 +41,6 @@ function valid(input: unknown) {
     assert.fail(JSON.stringify(result.error.issues));
   }
   return result.data;
-}
-
-function assertAppError(
-  work: () => unknown,
-  statusCode: number,
-  code: string,
-): AppError {
-  try {
-    work();
-  } catch (error) {
-    assert.ok(error instanceof AppError, `expected AppError, got ${error}`);
-    assert.equal(error.statusCode, statusCode);
-    assert.equal(error.code, code);
-    return error;
-  }
-  assert.fail(`expected ${code}, nothing was thrown`);
 }
 
 await test("the token list is the complete 36-token palette", () => {
@@ -238,56 +217,6 @@ await test("schemaVersion is a literal and unknown versions are refused", () => 
       schemaVersion: THEME_SCHEMA_VERSION + 1,
     }).success,
     false,
-  );
-});
-
-await test("parseThemeDocument reports stable codes in a fixed order", () => {
-  assert.equal(parseThemeDocument(document()).name, "My theme");
-
-  assertAppError(() => parseThemeDocument(null), 400, "THEME_DOCUMENT_INVALID");
-  assertAppError(
-    () => parseThemeDocument({ ...document(), schemaVersion: 2 }),
-    400,
-    "THEME_SCHEMA_VERSION_UNSUPPORTED",
-  );
-
-  const invalid = assertAppError(
-    () =>
-      parseThemeDocument({
-        ...document(),
-        tokens: {
-          light: { ...tokens(), "--accent": "var(--accent)" },
-        },
-      }),
-    400,
-    "THEME_DOCUMENT_INVALID",
-  );
-  assert.ok(
-    invalid.issues?.some((issue) => issue.path === "/tokens/light/--accent"),
-    JSON.stringify(invalid.issues),
-  );
-
-  assertAppError(
-    () =>
-      parseThemeDocument({
-        ...document(),
-        padding: "x".repeat(THEME_DOCUMENT_MAX_BYTES),
-      }),
-    413,
-    "THEME_DOCUMENT_TOO_LARGE",
-  );
-
-  let deep: unknown[] = [];
-  const root = deep;
-  for (let level = 0; level < THEME_DOCUMENT_MAX_DEPTH; level += 1) {
-    const next: unknown[] = [];
-    deep.push(next);
-    deep = next;
-  }
-  assertAppError(
-    () => parseThemeDocument({ ...document(), deep: root }),
-    400,
-    "THEME_DOCUMENT_TOO_DEEP",
   );
 });
 

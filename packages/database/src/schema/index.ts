@@ -185,6 +185,7 @@ import type {
   TaAccountTable,
 } from "./ta-accounts.schema.ts";
 import type { UserThemeTable } from "./user-themes.schema.ts";
+import type { UserSettingsTable } from "./user-settings.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -404,6 +405,9 @@ export interface Database {
 
   // Learners' custom themes (per-owner, private)
   user_themes: UserThemeTable;
+
+  // One settings.json per learner (the theme method is stored inside it)
+  user_settings: UserSettingsTable;
 
   // Workshops
   workshops: WorkshopTable;
