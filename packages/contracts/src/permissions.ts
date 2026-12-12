@@ -140,6 +140,13 @@ export const permissions = [
   "website.read",
   "website.update",
   "website.publish",
+
+  // Affiliate program: see it, run it, and pay affiliates (payout details
+  // are a key of their own, so support staff can manage affiliates without
+  // seeing PAN and bank numbers).
+  "affiliate.read",
+  "affiliate.manage",
+  "affiliate.payout",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */

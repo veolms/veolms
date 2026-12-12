@@ -568,6 +568,25 @@ export const routeDescriptors = {
     description:
       "Report a problem or send feedback, and read the team's replies.",
   },
+  affiliate: {
+    kind: "shell",
+    page: "extension",
+    title: "Affiliate",
+    description: "Your affiliate link, earnings and payouts at {site}.",
+  },
+  "affiliate-join": {
+    kind: "shell",
+    page: "extension",
+    title: "Become an affiliate",
+    description: "Earn a commission by sharing {site} with your audience.",
+  },
+  "affiliate-program": {
+    kind: "shell",
+    page: "extension",
+    title: "Affiliates",
+    description:
+      "The {site} affiliate program: affiliates, commissions and payouts.",
+  },
   "support-new": {
     kind: "shell",
     page: "extension",
@@ -639,6 +658,9 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   "progress-learner": "/progress/:username",
   support: "/support",
   "support-inbox": "/support-inbox",
+  affiliate: "/affiliate",
+  "affiliate-join": "/affiliates/join",
+  "affiliate-program": "/affiliate-program",
   chat: "/chat",
   "public-profile": "/:username",
   reviews: "/reviews",
@@ -721,6 +743,9 @@ const canonicalPathsByRouteId = {
   "progress-learner": "/progress/:username",
   support: "/support",
   "support-new": "/support/new",
+  affiliate: "/affiliate",
+  "affiliate-join": "/affiliates/join",
+  "affiliate-program": "/affiliate-program",
   chat: "/chat",
   reviews: "/reviews",
   quizzes: "/quizzes",
@@ -814,6 +839,24 @@ export const getEffectiveRouteId = (
 
   if (routeId === "team") {
     return /^\/team(?:\/(?:members|roles|invitations))?$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "affiliate") {
+    // The affiliate's dashboard and its tabs (see affiliateDashboardTabs.ts).
+    return /^\/affiliate(?:\/(?:overview|commissions|payouts|settings))?$/.test(
+      normalizedPath,
+    )
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "affiliate-program") {
+    // The Affiliates page and its tabs (see affiliateProgramTabs.ts).
+    return /^\/affiliate-program(?:\/(?:overview|affiliates|commissions|payouts|settings))?$/.test(
+      normalizedPath,
+    )
       ? routeId
       : "home-fallback";
   }

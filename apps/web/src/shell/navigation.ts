@@ -2,6 +2,7 @@ import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
+import { HandshakeIcon as Handshake } from "@phosphor-icons/react/Handshake";
 import { HouseIcon as House } from "@phosphor-icons/react/House";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { BrowserIcon as Browser } from "@phosphor-icons/react/Browser";
@@ -60,6 +61,41 @@ const studentNavigation: readonly NavigationItem[] = [
   createNavigationItem("student-settings", "Settings", GearSix, "/settings"),
 ];
 
+/**
+ * A learner who is an affiliate (any status) also gets their affiliate
+ * dashboard in the menu, before Settings. Whether they are is known once
+ * the shell has asked (`setAffiliateNavigation`); everything that builds
+ * the menu reads the same flag, so the number shortcuts stay in step.
+ */
+const studentAffiliateNavigation: readonly NavigationItem[] = [
+  ...studentNavigation.slice(0, -1),
+  createNavigationItem(
+    "student-affiliate",
+    "Affiliate",
+    Handshake,
+    "/affiliate",
+  ),
+  ...studentNavigation.slice(-1),
+];
+
+let affiliateNavigation = false;
+const affiliateNavigationListeners = new Set<() => void>();
+
+export function setAffiliateNavigation(on: boolean) {
+  if (on === affiliateNavigation) return;
+  affiliateNavigation = on;
+  for (const listener of affiliateNavigationListeners) listener();
+}
+
+export function subscribeAffiliateNavigation(listener: () => void) {
+  affiliateNavigationListeners.add(listener);
+  return () => {
+    affiliateNavigationListeners.delete(listener);
+  };
+}
+
+export const getAffiliateNavigation = () => affiliateNavigation;
+
 const creatorNavigation: readonly NavigationItem[] = [
   createNavigationItem("creator-courses", "Courses", BookOpen, "/courses"),
   createNavigationItem(
@@ -106,6 +142,13 @@ const adminNavigation: readonly NavigationItem[] = [
     "/analytics",
   ),
   createNavigationItem("admin-coupons", "Coupons", Tag, "/coupons"),
+  // People who share the academy for a commission, and paying them.
+  createNavigationItem(
+    "admin-affiliates",
+    "Affiliates",
+    Handshake,
+    "/affiliate-program",
+  ),
   // The academy's quizzes: building them, who they are assigned to, and
   // their attempts and results.
   createNavigationItem("admin-quizzes", "Quizzes", Exam, "/quizzes"),
@@ -154,7 +197,9 @@ export function getRoleNavigationItems(
   isAdmin = false,
   team?: TeamNavigationAccess,
 ): readonly NavigationItem[] {
-  if (role === "student") return studentNavigation;
+  if (role === "student") {
+    return affiliateNavigation ? studentAffiliateNavigation : studentNavigation;
+  }
   if (isAdmin) return adminNavigation;
   if (!team) return creatorNavigation;
   // An instructor alone keeps their usual menu, less any page their
@@ -184,6 +229,8 @@ const navigationTones: Record<string, string> = {
   Dashboard: "#5da9ff",
   Courses: "#f472b6",
   Coupons: "#fbbf24",
+  Affiliates: "#34d399",
+  Affiliate: "#34d399",
   Platform: "#38bdf8",
   Team: "#818cf8",
   Support: "#fb7185",
