@@ -552,6 +552,17 @@ export function renderNotificationTemplate(
       };
       break;
     }
+    case "support.ticket_created": {
+      const label =
+        stringValue(data, "ticketKind") === "feedback"
+          ? "feedback"
+          : "support report";
+      inApp = {
+        title: "New " + label + " #" + stringValue(data, "ticketNumber"),
+        body: stringValue(data, "ticketTitle"),
+      };
+      break;
+    }
     case "support.reply_posted":
       inApp = {
         title: `Reply to your ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")}`,
