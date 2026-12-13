@@ -7,7 +7,7 @@ import type {
 import type { DatabaseExecutor } from "@veolms/database";
 import { sql } from "kysely";
 
-import type { CommissionRule } from "./affiliate-commission.ts";
+import { mulDivRound, type CommissionRule } from "./affiliate-commission.ts";
 
 /**
  * Database access for the commission ledger (`affiliate_commissions`) and
@@ -274,7 +274,9 @@ export async function listDueCommissions(
     ])
     .where("c.status", "=", "pending")
     .where("c.available_at", "<=", now)
-    .where(sql<boolean>`cardinality(c.flags) = 0`)
+    // A reversal is never held by a flag: it only takes money back. (Rows
+    // flagged before that rule are let through here.)
+    .where(sql<boolean>`(cardinality(c.flags) = 0 or c.kind = 'reversal')`)
     // A reversal follows its sale: it is approved once the sale is.
     .where((eb) =>
       eb.or([eb("c.kind", "<>", "reversal"), eb("p.status", "=", "approved")]),
@@ -300,12 +302,57 @@ export async function approveCommission(
     })
     .where("id", "=", id)
     .where("status", "=", "pending")
-    .where(sql<boolean>`cardinality(flags) = 0`)
+    .where(sql<boolean>`(cardinality(flags) = 0 or kind = 'reversal')`)
     .executeTakeFirst();
   return Number(updated.numUpdatedRows) > 0;
 }
 
-/** Adds a flag to pending rows (adding it twice changes nothing). */
+/**
+ * Approves a sale's pending reversals, in the transaction that approves the
+ * sale: the sale must never count towards a payout while the refund that
+ * cancels it still waits (it would be paid in full). Each reversal's rupee
+ * amount is its share of the sale's. Returns how many were approved.
+ */
+export async function approveReversalsOf(
+  executor: DatabaseExecutor,
+  sale: { id: string; amount: number; payoutAmount: number },
+  now: Date,
+): Promise<number> {
+  const reversals = await executor
+    .selectFrom("affiliate_commissions")
+    .select(["id", "amount", "payout_amount"])
+    .where("parent_id", "=", sale.id)
+    .where("kind", "=", "reversal")
+    .where("status", "=", "pending")
+    .forUpdate()
+    .execute();
+  let approved = 0;
+  for (const reversal of reversals) {
+    const payoutAmount =
+      reversal.payout_amount ??
+      (sale.amount
+        ? mulDivRound(sale.payoutAmount, reversal.amount, sale.amount)
+        : 0);
+    const updated = await executor
+      .updateTable("affiliate_commissions")
+      .set({
+        status: "approved",
+        approved_at: now,
+        payout_amount: payoutAmount,
+      })
+      .where("id", "=", reversal.id)
+      .where("status", "=", "pending")
+      .executeTakeFirst();
+    approved += Number(updated.numUpdatedRows);
+  }
+  return approved;
+}
+
+/**
+ * Adds a flag to pending sales (adding it twice changes nothing). Reversals
+ * are never flagged: holding one back would only let the sale it cancels be
+ * paid out alone.
+ */
 export async function addFlag(
   executor: DatabaseExecutor,
   where: { id?: string; affiliateId?: string },
@@ -315,6 +362,7 @@ export async function addFlag(
     .updateTable("affiliate_commissions")
     .set({ flags: sql`array_append(flags, ${flag})` })
     .where("status", "=", "pending")
+    .where("kind", "<>", "reversal")
     .where(sql<boolean>`not (${flag} = any(flags))`);
   if (where.id) query = query.where("id", "=", where.id);
   if (where.affiliateId) {

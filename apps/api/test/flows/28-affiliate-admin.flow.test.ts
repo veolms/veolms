@@ -15,6 +15,7 @@ import {
   approveDueCommissions,
   remindOverduePayouts,
 } from "../../src/modules/affiliates/affiliate-commissions.service.ts";
+import { addFlag } from "../../src/modules/affiliates/affiliate-commissions.repository.ts";
 import { createPlatformSettingsService } from "../../src/modules/platform/index.ts";
 import {
   newLearner,
@@ -501,6 +502,98 @@ await test("a flagged commission waits; the admin can approve it early or reject
     `/v1/affiliates/${person.affiliateId}`,
   );
   assert.equal(detail.body.data?.balances.available?.amountMinor, 100_000);
+});
+
+async function availableOf(affiliateId: string) {
+  const detail = await admin.get<Detail>(`/v1/affiliates/${affiliateId}`);
+  return detail.body.data?.balances.available?.amountMinor ?? 0;
+}
+
+await test("a refunded sale is approved with its reversal, early or on time: never owed alone", async () => {
+  const person = await approved("refunded");
+  // Approved early by the admin, after a refund that waits with the sale.
+  const early = await saleThrough(person.code);
+  const refund = await admin.post("/v1/refunds", { orderId: early.orderId });
+  assert.equal(refund.status, 200, JSON.stringify(refund.body));
+  let rows = await commissionsOf(person.affiliateId);
+  const sale = rows.find((row) => row.kind === "sale")!;
+  assert.equal(rows.find((row) => row.kind === "reversal")?.status, "pending");
+  const approvedEarly = await admin.post(
+    `/v1/affiliates/commissions/${sale.id}/approve`,
+  );
+  assert.equal(approvedEarly.status, 200, JSON.stringify(approvedEarly.body));
+  rows = await commissionsOf(person.affiliateId);
+  assert.deepEqual(
+    rows.map((row) => [row.kind, row.status]),
+    [
+      ["sale", "approved"],
+      ["reversal", "approved"],
+    ],
+  );
+  assert.equal(await availableOf(person.affiliateId), 0, "nothing owed");
+
+  // On time: one approval pass takes the sale and its reversal together.
+  const onTime = await saleThrough(person.code);
+  await admin.post("/v1/refunds", { orderId: onTime.orderId });
+  await approveDueCommissions(flow.database, {
+    now: new Date(Date.now() + 31 * DAY),
+  });
+  rows = await commissionsOf(person.affiliateId);
+  assert.ok(
+    rows.every((row) => row.status === "approved"),
+    JSON.stringify(rows.map((row) => [row.kind, row.status])),
+  );
+  assert.equal(await availableOf(person.affiliateId), 0, "still nothing owed");
+});
+
+await test("a flag holds sales, never reversals: approving a flagged refunded sale owes nothing", async () => {
+  const person = await approved("flaggedrefund");
+  const bought = await saleThrough(person.code);
+  await admin.post("/v1/refunds", { orderId: bought.orderId });
+  // What the high-refund-rate check does: flag everything pending.
+  await addFlag(
+    flow.database,
+    { affiliateId: person.affiliateId },
+    "high_refund_rate",
+  );
+  let rows = await commissionsOf(person.affiliateId);
+  assert.deepEqual(rows.find((row) => row.kind === "sale")?.flags, [
+    "high_refund_rate",
+  ]);
+  assert.deepEqual(rows.find((row) => row.kind === "reversal")?.flags, []);
+
+  const sale = rows.find((row) => row.kind === "sale")!;
+  const approvedSale = await admin.post(
+    `/v1/affiliates/commissions/${sale.id}/approve`,
+  );
+  assert.equal(approvedSale.status, 200, JSON.stringify(approvedSale.body));
+  assert.equal(await availableOf(person.affiliateId), 0);
+
+  // A reversal flagged before this rule is let through once its sale is.
+  const other = await approved("legacyflag");
+  const second = await saleThrough(other.code);
+  await admin.post("/v1/refunds", { orderId: second.orderId });
+  rows = await commissionsOf(other.affiliateId);
+  await flow.database
+    .updateTable("affiliate_commissions")
+    .set({ flags: ["high_refund_rate"] })
+    .where("affiliate_id", "=", other.affiliateId)
+    .execute();
+  await flow.database
+    .updateTable("affiliate_commissions")
+    .set({
+      status: "approved",
+      approved_at: new Date(),
+      payout_amount: 100_000,
+    })
+    .where("id", "=", rows.find((row) => row.kind === "sale")!.id)
+    .execute();
+  await approveDueCommissions(flow.database, {
+    now: new Date(Date.now() + 31 * DAY),
+  });
+  rows = await commissionsOf(other.affiliateId);
+  assert.equal(rows.find((row) => row.kind === "reversal")?.status, "approved");
+  assert.equal(await availableOf(other.affiliateId), 0);
 });
 
 await test("an adjustment is owed at once, plus or minus, and needs a note", async () => {

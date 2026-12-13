@@ -64,6 +64,7 @@ import {
   maskBuyer,
 } from "./affiliate-account.service.ts";
 import * as admin from "./affiliate-admin.repository.ts";
+import { approveReversalsOf } from "./affiliate-commissions.repository.ts";
 import { convertToPayoutCurrency } from "./affiliate-commission.ts";
 import { recordSaleCommissions } from "./affiliate-commissions.service.ts";
 import {
@@ -878,12 +879,22 @@ export function createAffiliateAdminService({
         );
       }
       await admin.approveCommissionEarly(trx, id, payoutAmount, now);
+      // The sale's refunds go with it: otherwise its next payout would take
+      // the sale in full while the reversals still wait.
+      const reversalsApproved =
+        row.kind === "sale"
+          ? await approveReversalsOf(
+              trx,
+              { id, amount: row.amount, payoutAmount },
+              now,
+            )
+          : 0;
       await admin.insertAudit(trx, {
         actorUserId,
         action: "commission.approved",
         subjectType: "commission",
         subjectId: id,
-        data: { flags: row.flags },
+        data: { flags: row.flags, reversalsApproved },
       });
     });
     return await commissionView(id);

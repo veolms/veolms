@@ -399,16 +399,27 @@ export async function approveDueCommissions(
           );
           return;
         }
-        if (
-          await repository.approveCommission(
-            database,
-            row.id,
-            payoutAmount,
+        const salePayout = payoutAmount;
+        // The sale and its pending reversals are approved together, so a
+        // payout never takes the sale while its refund still waits.
+        approved += await database.transaction().execute(async (trx) => {
+          if (
+            !(await repository.approveCommission(trx, row.id, salePayout, now))
+          ) {
+            return 0;
+          }
+          if (row.kind !== "sale") return 1;
+          const reversals = await repository.approveReversalsOf(
+            trx,
+            {
+              id: row.id,
+              amount: row.amount,
+              payoutAmount: row.payout_amount ?? salePayout,
+            },
             now,
-          )
-        ) {
-          approved += 1;
-        }
+          );
+          return 1 + reversals;
+        });
       },
     );
   }
