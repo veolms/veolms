@@ -609,7 +609,7 @@ export const MessageBubble = memo(function MessageBubble({
               <div
                 className={cn(
                   "text-[0.88rem] break-words text-(--muted) italic",
-                  hasMedia && "px-1.5 pt-1.5 pb-0.5",
+                  hasMedia && "px-1.5 pt-1.5 pb-1",
                 )}
               >
                 <Prohibit
@@ -626,6 +626,7 @@ export const MessageBubble = memo(function MessageBubble({
                 {!message.body && !card ? (
                   <Meta
                     spacer
+                    inset={hasMedia && !onlyMedia && !asReply}
                     overlay={false}
                     edited={message.editedAt !== null}
                     pinned={message.pinned}
@@ -674,7 +675,7 @@ export const MessageBubble = memo(function MessageBubble({
               <div
                 className={cn(
                   "whitespace-pre-wrap break-words",
-                  hasMedia && "px-1.5 pt-1.5 pb-0.5",
+                  hasMedia && "px-1.5 pt-1.5 pb-1",
                   // WhatsApp: a message of only 1-3 emoji is shown large.
                   bigEmoji === 1 && "text-[2.6rem] leading-[1.15]",
                   bigEmoji > 1 && "text-[2rem] leading-[1.2]",
@@ -715,6 +716,7 @@ export const MessageBubble = memo(function MessageBubble({
                     they are, so the last line never runs under them. */}
                 <Meta
                   spacer
+                  inset={hasMedia && !onlyMedia && !asReply}
                   overlay={false}
                   edited={message.editedAt !== null}
                   pinned={message.pinned}
@@ -729,6 +731,7 @@ export const MessageBubble = memo(function MessageBubble({
 
         <Meta
           overlay={onlyMedia}
+          inset={hasMedia && !onlyMedia && !asReply}
           // A status card changes as the work goes on: not an "edit".
           edited={!deleted && !card && message.editedAt !== null}
           pinned={message.pinned}
@@ -868,6 +871,7 @@ export const MessageBubble = memo(function MessageBubble({
 
 function Meta({
   overlay,
+  inset = false,
   edited,
   pinned,
   starred,
@@ -876,6 +880,8 @@ function Meta({
   spacer = false,
 }: {
   overlay: boolean;
+  /** Keep captioned media metadata clear of the bubble's rounded corner. */
+  inset?: boolean;
   edited: boolean;
   pinned: boolean;
   starred: boolean;
@@ -888,7 +894,10 @@ function Meta({
     return (
       <span
         aria-hidden="true"
-        className="invisible ml-2 inline-flex items-center gap-1 align-baseline text-[0.68rem] leading-none tabular-nums select-none"
+        className={cn(
+          "invisible ml-2 inline-flex items-center gap-1 align-baseline text-[0.68rem] leading-none tabular-nums select-none",
+          inset && "pr-0.5",
+        )}
       >
         {starred ? <Star size={11} /> : null}
         {pinned ? <PushPin size={11} /> : null}
@@ -900,11 +909,14 @@ function Meta({
   }
   return (
     <span
+      data-meta
       className={cn(
         "float-right -mt-3.5 ml-2 flex items-center gap-1 text-[0.68rem] leading-none tabular-nums",
         overlay
           ? "absolute right-2.5 bottom-2 mt-0 rounded-full bg-black/40 px-1.5 py-0.5 text-white"
-          : "relative top-1 text-(--muted)",
+          : inset
+            ? "relative -top-0.5 mr-2 text-(--muted)"
+            : "relative top-1 text-(--muted)",
       )}
     >
       {starred ? <Star size={11} weight="fill" aria-label="Starred" /> : null}

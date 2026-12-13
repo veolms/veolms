@@ -463,12 +463,15 @@ function Inline({
               event.stopPropagation();
               open(person, event.currentTarget);
             }}
-            className="inline cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink) hover:underline"
+            className="inline cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--chat-mention,var(--accent-ink)) hover:underline"
           >
             {found.label}
           </button>
         ) : (
-          <span key={key++} className="font-semibold text-(--accent-ink)">
+          <span
+            key={key++}
+            className="font-semibold text-(--chat-mention,var(--accent-ink))"
+          >
             {found.label}
           </span>
         ),
