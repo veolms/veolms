@@ -1,4 +1,4 @@
-import { runBackgroundPass } from "@veolms/api-core";
+import { runBackgroundPass, runBackgroundScopes } from "@veolms/api-core";
 import type { Database } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
@@ -117,28 +117,32 @@ export class AffiliateCommissionWorker {
     }
     this.lastDailyRun = today;
     await this.run(async () => {
-      const repaired = await runBackgroundPass(DAILY_PASS, () =>
-        reconcileCommissions(this.database, { logger: this.logger }),
+      const database = this.database;
+      const salesRepaired = await this.dailyStep("reconcile", async () => {
+        const repaired = await reconcileCommissions(database, {
+          logger: this.logger,
+        });
+        return repaired.salesRepaired + repaired.reversalsRepaired;
+      });
+      const flagged = await this.dailyStep("refund-rate", () =>
+        flagHighRefundRates(database),
       );
-      const flagged = await runBackgroundPass(DAILY_PASS, () =>
-        flagHighRefundRates(this.database),
+      const purged = await this.dailyStep("purge-clicks", () =>
+        purgeOldClicks(database),
       );
-      const purged = await runBackgroundPass(DAILY_PASS, () =>
-        purgeOldClicks(this.database),
+      const reminded = await this.dailyStep("overdue-payouts", () =>
+        remindOverduePayouts(database),
       );
-      const reminded = await runBackgroundPass(DAILY_PASS, () =>
-        remindOverduePayouts(this.database),
+      const closedAccounts = await this.dailyStep("closed-accounts", () =>
+        suspendClosedAccounts(database),
       );
-      const closedAccounts = await runBackgroundPass(DAILY_PASS, () =>
-        suspendClosedAccounts(this.database),
-      );
-      const detailsPurged = await runBackgroundPass(DAILY_PASS, () =>
-        purgeOldPayoutDetails(this.database),
+      const detailsPurged = await this.dailyStep("purge-payout-details", () =>
+        purgeOldPayoutDetails(database),
       );
       this.logger?.info(
         {
           job: DAILY_PASS,
-          ...repaired,
+          repaired: salesRepaired,
           flagged,
           purged,
           reminded,
@@ -148,6 +152,31 @@ export class AffiliateCommissionWorker {
         "Affiliate daily work done",
       );
     }, DAILY_PASS);
+  }
+
+  /**
+   * One step of the daily work, once inside each academy (each scope): the
+   * steps write rows (outbox events, audit rows, repairs), which only an
+   * academy's own pass can. A failing step is logged and the next still
+   * runs, so one bad row never stops suspensions or the purge of payout
+   * details. Returns the total over the academies, or null if it failed.
+   */
+  private async dailyStep(
+    step: string,
+    work: () => Promise<number>,
+  ): Promise<number | null> {
+    try {
+      const counts = await runBackgroundScopes(`${DAILY_PASS}:${step}`, () =>
+        work(),
+      );
+      return counts.reduce((sum, count) => sum + count, 0);
+    } catch (error) {
+      this.logger?.error(
+        { err: error, job: DAILY_PASS, step },
+        "Affiliate daily step failed",
+      );
+      return null;
+    }
   }
 
   private async run(work: () => Promise<void>, job: string): Promise<void> {
