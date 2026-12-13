@@ -1,3 +1,4 @@
+import type { VideoEngineEventMap } from "../../core/events";
 import {
   type DecodeRecoveryReport,
   VideoEngineError,
@@ -20,9 +21,23 @@ import {
 } from "../../core/playbackStall";
 import { MediaElementEngineBase } from "../base/MediaElementEngineBase";
 import {
+  AutoQualityPressureController,
+  nextLowerAutoHeight,
+} from "./autoQualityAdaptation";
+import {
+  canSeekToRecover,
+  PlaybackRecoveryStateManager,
+  StarvedNudgeTracker,
+} from "./playbackRecovery";
+import {
   AV1_CODEC_PREFIX,
+  H264_CODEC_PREFIX,
+  evaluateCodecSpeedCapability,
+  isHandheldDevice,
   noteAv1Failure,
   preferredVideoCodecs,
+  queryPlaybackCodecCapability,
+  videoCodecOverride,
 } from "./codec-choice";
 import {
   backgroundTestAllowed,
@@ -283,6 +298,8 @@ const WATCHDOG_BUFFERED_AHEAD_SECONDS = 2;
 const WATCHDOG_FROZEN_PLAYHEAD_MS = 8_000;
 const WATCHDOG_WAITING_FOR_KEY_MS = 8_000;
 const WATCHDOG_NO_FRAMES_MS = 6_000;
+/** Safe forward buffer kept when Auto quality steps down cleanly mid-playback. */
+const AUTO_ADAPT_SAFE_MARGIN_SECONDS = 1.5;
 /**
  * A playing video with nothing buffered in front of it whose streaming has
  * gone quiet: no segment asked for or received for this long (a request
@@ -1010,20 +1027,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #loadGeneration = 0;
   /** Set while the browser is offline and a stream waits for `online`. */
   #retryOnOnline = false;
-  /** When each self-recovery from a media failure began (see above). */
-  #mediaRecoveries: number[] = [];
-  #mediaRecoveryInFlight = false;
   /**
-   * Where the video last stood while it was playing well, whether play was
-   * asked for, and at what speed: a recovery starts from these, not from
-   * the element, which a failure (or Shaka's own mending of it) can leave
-   * at time 0, paused, at 1x.
+   * Where the video last stood while it was playing well, and unified recovery
+   * state across media/decode/interruption reloads (playing intent, speed,
+   * manual/capped quality, recovery position and history).
    */
   #lastGoodTime: number | null = null;
-  #lastPlayRequested = false;
-  #lastPlaybackRate = 1;
-  /** Where the last media recovery reloaded the video (see SAME_PLACE_SECONDS). */
-  #lastRecoveryPosition: number | null = null;
+  readonly #recoveryState = new PlaybackRecoveryStateManager();
   /** The reload past the place has been made (see SKIP_PAST_FALLBACK_SECONDS). */
   #skippedPast = false;
   /**
@@ -1034,8 +1044,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #networkTrouble: VideoEngineError | null = null;
   /** `MEDIA_STUCK` is on screen: later errors of this load would hide it. */
   #stuckShown = false;
-  /** Set once the decoder has failed twice on this source (see above). */
-  #mediaRecoveryMaxHeight: number | null = null;
   /**
    * The decode-error ladder (see `decodeLadder.ts`): when decode errors
    * happened lately; the highest quality allowed (a hard limit, applied
@@ -1110,8 +1118,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #waitingForKeySince = 0;
   /** Starved with nothing ahead since (see WATCHDOG_STARVED_MS); 0 if not. */
   #starvedSince = 0;
-  /** When the starved stream was nudged; 0 if it has not been. */
+  /** When the starved stream was nudged in the current episode; 0 if not. */
   #starvedNudgedAt = 0;
+  readonly #starvedNudgeTracker = new StarvedNudgeTracker();
+  readonly #pressureController = new AutoQualityPressureController();
+  #rvfcPending = false;
+  #lastMeasuredVideoLagSec: number | null = null;
+  #lastMeasuredVideoLagAt = 0;
+  readonly #streamCapabilityChecks = new Map<string, Promise<boolean>>();
   /** Seconds a chosen quality waited for data (see CHOSEN_QUALITY_WAIT_MS). */
   #chosenQualityWaits: number[] = [];
   #chosenQualityWaitSince = 0;
@@ -1231,6 +1245,25 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     };
   }
 
+  override setPlaybackRate(rate: number): void {
+    const previousRate = this.desiredPlaybackRate;
+    super.setPlaybackRate(rate);
+    this.#lastMeasuredVideoLagSec = null;
+    this.#lastMeasuredVideoLagAt = 0;
+    const clearCap = rate < previousRate && rate <= 1.25;
+    this.#pressureController.notePlaybackTransition(Date.now(), { clearCap });
+    const player = this.#player;
+    const runtime = this.#runtime;
+    const source = this.getSnapshot().source;
+    if (clearCap && this.#autoQuality && player && runtime && source) {
+      player.configure({ abr: this.abrConfiguration(source, runtime) });
+    }
+    if (player && rate > 1 && this.isAv1CurrentlyActive(player)) {
+      const active = player.getVariantTracks().find((track) => track.active);
+      if (active) this.warmStreamCodecCapability(active, rate);
+    }
+  }
+
   async load(
     source: VideoSource,
     options: VideoLoadOptions = {},
@@ -1238,9 +1271,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (this.#lastLoad?.src !== source.src) {
       // Another video: what the last one's decoder could not take says
       // nothing about this one.
-      this.#mediaRecoveries = [];
-      this.#mediaRecoveryMaxHeight = null;
-      this.#lastRecoveryPosition = null;
+      this.#recoveryState.resetForNewSource();
       this.#skippedPast = false;
       this.#networkTrouble = null;
       this.#decodeErrorTimes = [];
@@ -1260,9 +1291,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#decodeCapFrom = null;
       this.#decodeStayLower = lower !== null;
       this.#lastGoodTime = null;
-      this.#lastPlayRequested = false;
-      this.#lastPlaybackRate = 1;
       this.#timedOutLoadRetries = 0;
+      this.#starvedNudgeTracker.reset();
+      this.#pressureController.reset(Date.now());
+      this.#streamCapabilityChecks.clear();
     }
     this.#lastLoad = { src: source.src, options };
     this.#stuckShown = false;
@@ -1736,7 +1768,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     ) {
       return false;
     }
-    if (this.#mediaRecoveryInFlight) return true;
+    if (this.#recoveryState.inFlight) return true;
     const place = this.recoveryPlace(media);
     const stuck = this.stuckAtLastRecovery(place.time);
     // Nothing has come in since a download failed with no answer (or a
@@ -1762,7 +1794,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return this.recoverFromDecodeFailure(error, media, source, place);
     }
     let skipTo: number | null = null;
-    if (stuck && !this.#skippedPast) {
+    if (
+      stuck &&
+      !this.#skippedPast &&
+      canSeekToRecover(error.code, this.hasDecoderPressure())
+    ) {
       // Failed again at the same place: once, take it up just past it.
       this.#skippedPast = true;
       const player = this.#player;
@@ -1796,35 +1832,31 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return true;
     }
     const now = Date.now();
-    this.#mediaRecoveries = this.#mediaRecoveries.filter(
-      (at) => now - at < MEDIA_RECOVERY_WINDOW_MS,
-    );
     // A skip past a place the file cannot play is neither a loop (it moves
     // on, and fails for good the next time at the same place) nor the
     // device struggling with the picture: it is not counted against the
     // limit and does not lower the quality. Lecture 42 has 44 such pieces;
     // counted, a learner at 16x ran out of recoveries in minutes.
-    if (skipTo === null) {
-      if (this.#mediaRecoveries.length >= MEDIA_RECOVERY_LIMIT) {
-        if (!networkDown) return false;
-        this.showNetworkTrouble(error, place.time);
-        return true;
-      }
-      this.#mediaRecoveries.push(now);
-      if (this.#mediaRecoveries.length >= 2) {
-        this.#mediaRecoveryMaxHeight = MEDIA_RECOVERY_MAX_HEIGHT;
-      }
-    }
-    this.#mediaRecoveryInFlight = true;
     const startTime = skipTo ?? place.time;
-    this.#lastRecoveryPosition = startTime;
+    const recovery = this.#recoveryState.beginRecoveryAttempt(now, startTime, {
+      windowMs: MEDIA_RECOVERY_WINDOW_MS,
+      limit: MEDIA_RECOVERY_LIMIT,
+      countAttempt: skipTo === null,
+      stepDownAfterAttempts: 2,
+      stepDownMaxHeight: MEDIA_RECOVERY_MAX_HEIGHT,
+    });
+    if (!recovery.allowed) {
+      if (!networkDown) return false;
+      this.showNetworkTrouble(error, place.time);
+      return true;
+    }
     const wasPlaying = place.playing;
     const playbackRate = place.rate;
     markPlayback("media-recovery", {
-      attempt: this.#mediaRecoveries.length,
+      attempt: recovery.attempt,
       code: error.code,
       startTime,
-      maxHeight: this.#mediaRecoveryMaxHeight,
+      maxHeight: recovery.maxAutoHeight,
     });
     // Told to whoever listens, as a failure the player got over.
     this.emit("error", {
@@ -1841,13 +1873,23 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     void (async () => {
       // Let Shaka finish dispatching the failure first.
       await Promise.resolve();
+      const endPreserve = this.beginPreservingPlaybackRate();
       try {
         await this.load(source, { startTime });
-        if (playbackRate !== 1) this.setPlaybackRate(playbackRate);
-        if (
-          this.#mediaRecoveryMaxHeight !== null &&
-          this.#qualityChoice !== "manual"
-        ) {
+        const restore = this.#recoveryState.buildRestoreSnapshot({
+          startTime,
+          fallbackPlaying: wasPlaying,
+          currentDesiredRate: this.desiredPlaybackRate,
+          fallbackRate: playbackRate,
+        });
+        if (restore.rate !== this.desiredPlaybackRate) {
+          this.setPlaybackRate(restore.rate);
+        } else {
+          this.applyDesiredPlaybackRate();
+        }
+        if (restore.qualityMode === "manual" && restore.manualHeight !== null) {
+          this.reselectManualQuality(restore.manualHeight);
+        } else if (restore.maxAutoHeight !== null) {
           const runtime = this.#runtime;
           const player = this.#player;
           if (runtime && player) {
@@ -1857,11 +1899,12 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         // Asked for, not waited on: the play promise settles only once the
         // picture moves, and at a place the file cannot play it never did,
         // which kept the recovery "in flight" and the watchdog off for good.
-        if (wasPlaying) void this.play().catch(() => undefined);
+        if (restore.playing) void this.play().catch(() => undefined);
       } catch {
         // The load showed its own failure.
       } finally {
-        this.#mediaRecoveryInFlight = false;
+        endPreserve();
+        this.#recoveryState.finishRecoveryAttempt();
       }
     })();
     return true;
@@ -1883,9 +1926,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     place: { time: number; playing: boolean; rate: number },
   ): boolean {
     if (this.#stuckShown) return false;
-    const playing = this.#player
-      ?.getVariantTracks()
-      .find((track) => track.active);
+    const player = this.#player;
+    const playing = player?.getVariantTracks().find((track) => track.active);
     if (!playing?.videoCodec?.startsWith(AV1_CODEC_PREFIX)) return false;
     if (
       !noteAv1Failure(lessonKeyOf(source), {
@@ -1907,7 +1949,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     markPlayback("decode-recovery", { code: error.code, ...report });
     // The bad spots and limits so far were AV1's.
     this.#decodeSpots = [];
-    this.#mediaRecoveries = [];
+    this.#recoveryState.clearRecoveryHistory();
     this.emit("error", {
       error: new VideoEngineError({
         category: error.category,
@@ -1919,11 +1961,148 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         details: [{ decodeRecovery: report }, ...error.details],
       }),
     });
+    const media = this.mediaElement;
+    if (
+      player &&
+      media &&
+      !media.error &&
+      this.applySmoothH264Switch(player, source, error.code)
+    ) {
+      return true;
+    }
     const reload = {
       startTime: place.time,
       playing: place.playing,
       rate: place.rate,
     };
+    this.#decodeLastReload = reload;
+    this.reloadAfterDecodeFailure(source, reload);
+    return true;
+  }
+
+  private isAv1CurrentlyActive(player: ShakaPlayerLike | null): boolean {
+    const active = player?.getVariantTracks().find((track) => track.active);
+    return Boolean(active?.videoCodec?.startsWith(AV1_CODEC_PREFIX));
+  }
+
+  private hasH264Variant(player: ShakaPlayerLike | null): boolean {
+    if (!player) return false;
+    const manifest = player.getManifest?.();
+    if (manifest?.variants?.length) {
+      return manifest.variants.some((variant) =>
+        variant.video?.codecs?.startsWith(H264_CODEC_PREFIX),
+      );
+    }
+    return player
+      .getVariantTracks()
+      .some((track) => track.videoCodec?.startsWith(H264_CODEC_PREFIX));
+  }
+
+  private supportsSmoothCodecSwitch(): boolean {
+    return (
+      typeof SourceBuffer !== "undefined" &&
+      typeof SourceBuffer.prototype?.changeType === "function"
+    );
+  }
+
+  /**
+   * Attempts Shaka's smooth codec transition (`preferredVideo` -> `SourceBuffer.changeType`)
+   * without tearing down or reloading the media element, preserving playback rate and position.
+   */
+  private applySmoothH264Switch(
+    player: ShakaPlayerLike,
+    source: VideoSource,
+    reason: string,
+  ): boolean {
+    const media = this.mediaElement;
+    const runtime = this.#runtime;
+    if (!media || media.error || !this.hasH264Variant(player)) return false;
+    if (!this.supportsSmoothCodecSwitch()) return false;
+
+    const manualHeight =
+      this.#qualityChoice === "manual"
+        ? (player.getVariantTracks().find((track) => track.active)?.height ??
+          null)
+        : null;
+
+    const endPreserve = this.beginPreservingPlaybackRate();
+    try {
+      this.#decodeSpots = [];
+      this.#recoveryState.clearRecoveryHistory();
+      this.#pressureController.markCodecFallbackApplied(
+        Date.now(),
+        this.#qualityChoice !== "manual",
+      );
+      player.configure({
+        preferredVideo: [
+          {
+            label: "",
+            role: "",
+            language: "",
+            codec: H264_CODEC_PREFIX,
+            hdrLevel: "AUTO",
+            layout: "",
+          },
+        ],
+        ...(runtime ? { abr: this.abrConfiguration(source, runtime) } : {}),
+      });
+      const tracksAfter = player.getVariantTracks();
+      const switched =
+        tracksAfter.length > 0 &&
+        tracksAfter.every((track) =>
+          track.videoCodec?.startsWith(H264_CODEC_PREFIX),
+        );
+      if (!switched) return false;
+
+      if (manualHeight !== null) {
+        const matching = variantForHeight(
+          variantsForSelectedAudio(tracksAfter, player.getAudioTracks()),
+          manualHeight,
+        );
+        if (matching) player.selectVariantTrack(matching, true, 0);
+      }
+      this.refreshTracks(true);
+      this.applyDesiredPlaybackRate(media);
+      this.resetStrainDetector();
+      markPlayback("codec-switch-smooth", {
+        from: AV1_CODEC_PREFIX,
+        to: H264_CODEC_PREFIX,
+        reason,
+        manualHeight,
+      });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      endPreserve();
+    }
+  }
+
+  /**
+   * Switches a pressured AV1 stream to H.264, trying Shaka's smooth codec
+   * switching first and reloading only if smooth switching is unavailable or rejected.
+   */
+  private switchH264OnPressure(source: VideoSource, reason: string): boolean {
+    const player = this.#player;
+    const media = this.mediaElement;
+    if (!player || !media || !this.isAv1CurrentlyActive(player)) return false;
+    if (!this.hasH264Variant(player) || videoCodecOverride()) return false;
+    if (!noteAv1Failure(lessonKeyOf(source), { countForDevice: false })) {
+      return false;
+    }
+    if (!media.error && this.applySmoothH264Switch(player, source, reason)) {
+      return true;
+    }
+    const place = this.recoveryPlace(media);
+    const reload = {
+      startTime: place.time,
+      playing: place.playing,
+      rate: place.rate,
+    };
+    this.#pressureController.markCodecFallbackApplied(
+      Date.now(),
+      this.#qualityChoice !== "manual",
+    );
     this.#decodeLastReload = reload;
     this.reloadAfterDecodeFailure(source, reload);
     return true;
@@ -2153,22 +2332,35 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     source: VideoSource,
     reload: { startTime: number; playing: boolean; rate: number },
   ): void {
-    this.#mediaRecoveryInFlight = true;
-    this.#lastRecoveryPosition = reload.startTime;
+    this.#recoveryState.beginRecoveryAttempt(Date.now(), reload.startTime, {
+      countAttempt: false,
+    });
     const stops = this.#decodeStops;
     void (async () => {
       await Promise.resolve();
+      const endPreserve = this.beginPreservingPlaybackRate();
       try {
         // The error screen came up meanwhile: no load behind it.
         if (stops !== this.#decodeStops) return;
         await this.load(source, { startTime: reload.startTime });
-        if (reload.rate !== 1) this.setPlaybackRate(reload.rate);
-        this.reselectManualQuality();
-        if (reload.playing) void this.play().catch(() => undefined);
+        const restore = this.#recoveryState.buildRestoreSnapshot({
+          startTime: reload.startTime,
+          fallbackPlaying: reload.playing,
+          currentDesiredRate: this.desiredPlaybackRate,
+          fallbackRate: reload.rate,
+        });
+        if (restore.rate !== this.desiredPlaybackRate) {
+          this.setPlaybackRate(restore.rate);
+        } else {
+          this.applyDesiredPlaybackRate();
+        }
+        this.reselectManualQuality(restore.manualHeight ?? undefined);
+        if (restore.playing) void this.play().catch(() => undefined);
       } catch {
         // The load showed its own failure.
       } finally {
-        this.#mediaRecoveryInFlight = false;
+        endPreserve();
+        this.#recoveryState.finishRecoveryAttempt();
       }
     })();
   }
@@ -2184,8 +2376,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   /** The learner's own choice again, at most the ladder's cap. */
-  private reselectManualQuality(): void {
-    const wanted = this.#decodeManualHeight;
+  private reselectManualQuality(overrideHeight?: number): void {
+    const wanted =
+      overrideHeight ??
+      this.#decodeManualHeight ??
+      this.#recoveryState.manualHeight;
     if (wanted === null || !this.#player) return;
     const limit = Math.min(wanted, this.#decodeCap ?? Infinity);
     // The list as the cap now leaves it (lifted, the higher quality is back).
@@ -2213,7 +2408,12 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private tickDecodeLadder(media: HTMLMediaElement): void {
     const player = this.#player;
     const source = this.getSnapshot().source;
-    if (!player || !source || this.#mediaRecoveryInFlight || this.#stuckShown) {
+    if (
+      !player ||
+      !source ||
+      this.#recoveryState.inFlight ||
+      this.#stuckShown
+    ) {
       return;
     }
     const time = media.currentTime;
@@ -2651,21 +2851,38 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     );
   }
 
+  private hasDecoderPressure(): boolean {
+    const recentPressure =
+      this.#pressureController.lastPressuredAt > 0 &&
+      Date.now() - this.#pressureController.lastPressuredAt < 10_000;
+    return (
+      recentPressure ||
+      this.#playheadStillSince > 0 ||
+      this.#framesStillSince > 0 ||
+      this.#decodeErrorTimes.length > 0
+    );
+  }
+
   private recoveryPlace(media: HTMLMediaElement): {
     time: number;
     playing: boolean;
     rate: number;
   } {
     const reset = media.currentTime === 0 && (this.#lastGoodTime ?? 0) > 0;
+    const fallbackPlaying = reset
+      ? Boolean(this.#recoveryState.desiredPlaying)
+      : (!media.paused && !media.ended) ||
+        Boolean(this.#recoveryState.desiredPlaying);
+    const snapshot = this.#recoveryState.buildRestoreSnapshot({
+      startTime: reset ? (this.#lastGoodTime ?? 0) : media.currentTime,
+      fallbackPlaying,
+      currentDesiredRate: this.desiredPlaybackRate,
+      fallbackRate: media.playbackRate,
+    });
     return {
-      time: reset ? (this.#lastGoodTime ?? 0) : media.currentTime,
-      playing: reset
-        ? this.#lastPlayRequested
-        : (!media.paused && !media.ended) || this.#lastPlayRequested,
-      rate:
-        media.playbackRate > 0 && media.playbackRate !== 1
-          ? media.playbackRate
-          : this.#lastPlaybackRate,
+      time: snapshot.startTime,
+      playing: snapshot.playing,
+      rate: snapshot.rate,
     };
   }
 
@@ -2684,8 +2901,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
   /** Whether `position` is where the last recovery reloaded the video. */
   private stuckAtLastRecovery(position: number): boolean {
-    const last = this.#lastRecoveryPosition;
-    return last !== null && Math.abs(position - last) < SAME_PLACE_SECONDS;
+    return this.#recoveryState.isStuckNearLastRecovery(
+      position,
+      SAME_PLACE_SECONDS,
+    );
   }
 
   /**
@@ -2711,17 +2930,34 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#interruptionReloadInFlight = true;
     const startTime = media.currentTime;
     const wasPlaying = !media.paused && !media.ended;
+    const playbackRate = this.desiredPlaybackRate;
     markPlayback("interruption-reload", { code: error.code, startTime });
     void (async () => {
       await Promise.resolve();
+      const endPreserve = this.beginPreservingPlaybackRate();
       try {
         await this.rebuildPlayer();
         this.#nextLoadClean = true;
         await this.load(source, { startTime });
-        if (wasPlaying) await this.play();
+        const restore = this.#recoveryState.buildRestoreSnapshot({
+          startTime,
+          fallbackPlaying: wasPlaying,
+          currentDesiredRate: this.desiredPlaybackRate,
+          fallbackRate: playbackRate,
+        });
+        if (restore.rate !== this.desiredPlaybackRate) {
+          this.setPlaybackRate(restore.rate);
+        } else {
+          this.applyDesiredPlaybackRate();
+        }
+        if (restore.qualityMode === "manual" && restore.manualHeight !== null) {
+          this.reselectManualQuality(restore.manualHeight);
+        }
+        if (restore.playing) await this.play();
       } catch {
         // The load showed its own failure.
       } finally {
+        endPreserve();
         this.#interruptionReloadInFlight = false;
       }
     })();
@@ -3079,8 +3315,20 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
   }
 
+  override async play(): Promise<void> {
+    this.#recoveryState.setPlayIntent(true);
+    return super.play();
+  }
+
+  override async pause(): Promise<void> {
+    this.#recoveryState.setPlayIntent(false);
+    return super.pause();
+  }
+
   override selectQuality(id: string): void {
-    if (!this.#decodeSelecting) this.#decodeManualHeight = null;
+    if (!this.#decodeSelecting) {
+      this.#decodeManualHeight = null;
+    }
     if (id === "auto") {
       this.enableAutoQuality();
       return;
@@ -3094,6 +3342,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         code: "QUALITY_NOT_FOUND",
         message: `Quality '${id}' is not available.`,
       });
+    }
+
+    if (!this.#decodeSelecting) {
+      this.#recoveryState.setQualityChoice("manual", track.height ?? null);
     }
 
     try {
@@ -3116,6 +3368,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     player.configure({ abr: { enabled: false } });
     this.#qualityChoice = "manual";
     this.#heldHeight = null;
+    this.#lastMeasuredVideoLagSec = null;
+    this.#pressureController.notePlaybackTransition(Date.now(), {
+      clearCap: false,
+    });
     this.stopWatchingForHoldRelease();
     this.switchQualitySmoothly(player, track, { upAtOnce: true });
     this.#autoQuality = false;
@@ -3159,7 +3415,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const runtime = this.#runtime;
     const source = this.getSnapshot().source;
     this.#qualityChoice = "auto";
+    this.#recoveryState.setQualityChoice("auto", null);
     this.#heldHeight = null;
+    this.#lastMeasuredVideoLagSec = null;
+    if (!options.fallback) {
+      this.#pressureController.notePlaybackTransition(Date.now(), {
+        clearCap: true,
+      });
+    }
     this.stopWatchingForHoldRelease();
     player.configure({
       abr:
@@ -3750,8 +4013,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     restrictions?: Record<string, unknown>;
   } {
     const caps = [
-      this.#mediaRecoveryMaxHeight,
+      this.#recoveryState.maxAutoHeight,
       this.#startNeedMaxHeight,
+      this.#autoQuality ? this.#pressureController.adaptationCapHeight : null,
     ].filter((height): height is number => height !== null);
     if (!caps.length) return {};
     const cap = Math.min(...caps);
@@ -4161,6 +4425,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     );
     this.#watchdogMedia?.removeEventListener("seeking", this.handleDecodeSeek);
     this.#watchdogMedia = null;
+    this.#rvfcPending = false;
+    this.#lastMeasuredVideoLagSec = null;
+    this.#lastMeasuredVideoLagAt = 0;
   }
 
   /**
@@ -4170,6 +4437,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    */
   private readonly handleDecodeSeek = (): void => {
     const media = this.#watchdogMedia;
+    this.#lastMeasuredVideoLagSec = null;
+    this.#lastMeasuredVideoLagAt = 0;
+    this.#pressureController.notePlaybackTransition(Date.now(), {
+      clearCap: false,
+    });
     if (media && this.#decodeSpots.length > 0) this.tickDecodeLadder(media);
   };
 
@@ -4190,7 +4462,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (
       !media ||
       media !== this.#watchdogMedia ||
-      this.#mediaRecoveryInFlight ||
+      this.#recoveryState.inFlight ||
       this.getSnapshot().lifecycle !== "ready"
     ) {
       return;
@@ -4201,8 +4473,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     // the video stands somewhere: Shaka's own mending shows time 0, paused.
     if (!media.seeking && media.currentTime > 0) {
       this.#lastGoodTime = media.currentTime;
-      this.#lastPlayRequested = !media.paused && !media.ended;
-      if (media.playbackRate > 0) this.#lastPlaybackRate = media.playbackRate;
+      this.#recoveryState.setPlayIntent(!media.paused && !media.ended);
     }
     // Nothing in front of the playhead and the stream asking for nothing:
     // waiting would never end. Online only; offline is the network's. Shaka
@@ -4212,11 +4483,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const starvedMoved = starvedTime !== this.#starvedLastTime;
     this.#starvedLastTime = starvedTime;
     const starvedAhead = bufferedAheadSeconds(media);
+    const prevRecovery = this.#recoveryState.lastRecoveryPosition;
+    this.#recoveryState.markProgressedPast(
+      starvedTime,
+      SAME_PLACE_PLAYED_PAST_SECONDS,
+    );
     if (
-      this.#lastRecoveryPosition !== null &&
-      starvedTime > this.#lastRecoveryPosition + SAME_PLACE_PLAYED_PAST_SECONDS
+      prevRecovery !== null &&
+      this.#recoveryState.lastRecoveryPosition === null
     ) {
-      this.#lastRecoveryPosition = null;
       this.#skippedPast = false;
     }
     // A seek into such a place never ends (no sound to land on), so a
@@ -4263,6 +4538,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     ) {
       return;
     }
+    const decoderPressured = this.hasDecoderPressure();
+    this.#starvedNudgeTracker.recordProgress(
+      now,
+      playRequested &&
+        starvedMoved &&
+        starvedAhead >= WATCHDOG_STARVED_AHEAD_SECONDS &&
+        !decoderPressured,
+    );
     if (
       !playRequested ||
       starvedMoved ||
@@ -4286,13 +4569,34 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         again: true,
       });
       return;
-    } else if (
-      this.#starvedNudgedAt === 0 &&
-      now - this.#starvedSince >= WATCHDOG_STARVED_MS
-    ) {
-      this.#starvedNudgedAt = now;
-      this.nudgeStarvedStream(media, starvedAhead);
-      return;
+    } else if (this.#starvedNudgedAt === 0) {
+      const nudge = this.#starvedNudgeTracker.evaluate({
+        now,
+        starvedSince: this.#starvedSince,
+        aheadSeconds: starvedAhead,
+        readyState: media.readyState,
+        decoderPressured,
+      });
+      if (nudge.allowRetryStreaming || nudge.allowSeekNudge) {
+        this.#starvedNudgeTracker.recordAttempt(now);
+        this.#starvedNudgedAt = now;
+        this.nudgeStarvedStream(media, starvedAhead, nudge.allowSeekNudge);
+        return;
+      }
+      if (
+        (nudge.reason === "retry-limit-reached" ||
+          nudge.reason === "decoder-bound") &&
+        now - this.#starvedSince >=
+          WATCHDOG_STARVED_MS + WATCHDOG_STARVED_RELOAD_MS
+      ) {
+        this.#starvedSince = 0;
+        this.#starvedNudgedAt = 0;
+        this.recoverFromFreeze("STREAM_STARVED", {
+          ahead: starvedAhead,
+          readyState: media.readyState,
+        });
+        return;
+      }
     } else if (
       this.#starvedNudgedAt !== 0 &&
       now - this.#starvedNudgedAt >= WATCHDOG_STARVED_RELOAD_MS
@@ -4341,6 +4645,22 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#playheadStillSince = now;
     } else if (now - this.#playheadStillSince >= WATCHDOG_FROZEN_PLAYHEAD_MS) {
       this.#playheadStillSince = 0;
+      const source = this.getSnapshot().source;
+      const runtime = this.#runtime;
+      const player = this.#player;
+      if (
+        player &&
+        source &&
+        runtime &&
+        this.tryAdaptFromDecoderFreeze(
+          player,
+          source,
+          runtime,
+          "PLAYHEAD_FROZEN",
+        )
+      ) {
+        return;
+      }
       this.recoverFromFreeze("PLAYHEAD_FROZEN", {
         ahead,
         readyState: media.readyState,
@@ -4348,16 +4668,31 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return;
     }
 
-    // The sound goes on but no frame has been drawn for a while: a black
-    // picture. Only while the page is shown; a hidden tab draws nothing.
-    const quality =
+    const playbackQuality =
       typeof document !== "undefined" &&
       document.visibilityState === "visible" &&
+      typeof HTMLVideoElement !== "undefined" &&
       media instanceof HTMLVideoElement &&
       media.videoWidth > 0 &&
       typeof media.getVideoPlaybackQuality === "function"
         ? media.getVideoPlaybackQuality()
         : null;
+
+    if (
+      this.evaluateAutoPressureAndAdapt(
+        media,
+        playbackQuality,
+        playRequested,
+        ahead,
+        now,
+      )
+    ) {
+      return;
+    }
+
+    // The sound goes on but no frame has been drawn for a while: a black
+    // picture. Only while the page is shown; a hidden tab draws nothing.
+    const quality = playbackQuality;
     if (!quality || !moved) {
       this.#framesStillSince = 0;
       if (quality) this.#lastFrameCount = quality.totalVideoFrames;
@@ -4373,8 +4708,331 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#framesStillSince = now;
     } else if (now - this.#framesStillSince >= WATCHDOG_NO_FRAMES_MS) {
       this.#framesStillSince = 0;
+      const source = this.getSnapshot().source;
+      const runtime = this.#runtime;
+      const player = this.#player;
+      if (
+        player &&
+        source &&
+        runtime &&
+        this.tryAdaptFromDecoderFreeze(
+          player,
+          source,
+          runtime,
+          "NO_VIDEO_FRAMES",
+        )
+      ) {
+        return;
+      }
       this.recoverFromFreeze("NO_VIDEO_FRAMES", { frames });
     }
+  }
+
+  protected override shouldEmitPlaybackStrain(
+    _report: Omit<VideoEngineEventMap["playbackstrain"], "playbackRate">,
+  ): boolean {
+    const player = this.#player;
+    const source = this.getSnapshot().source;
+    const runtime = this.#runtime;
+    if (!player || !source || !runtime) return true;
+    const tracksForAudio = variantsForSelectedAudio(
+      player.getVariantTracks(),
+      player.getAudioTracks(),
+    );
+    const active =
+      player.getVariantTracks().find((track) => track.active) ?? null;
+    const availableHeights = tracksForAudio
+      .map((track) => track.height)
+      .filter(
+        (height): height is number => typeof height === "number" && height > 0,
+      );
+    const isAv1Active = Boolean(
+      active?.videoCodec?.startsWith(AV1_CODEC_PREFIX),
+    );
+    const canSwitchToH264 =
+      isAv1Active && !videoCodecOverride() && this.hasH264Variant(player);
+
+    const suppress = this.#pressureController.shouldSuppressStrainNotice({
+      now: Date.now(),
+      autoQuality: this.#autoQuality,
+      currentHeight: active?.height ?? null,
+      availableHeights,
+      isAv1Active,
+      canSwitchToH264,
+    });
+    if (!suppress) return true;
+
+    if (this.#autoQuality) {
+      const nextHeight = nextLowerAutoHeight(
+        availableHeights,
+        active?.height ?? null,
+        this.#pressureController.adaptationCapHeight,
+      );
+      if (nextHeight !== null) {
+        this.#pressureController.recordStepDownCap(nextHeight, Date.now());
+        this.stepDownAutoQuality(
+          player,
+          source,
+          runtime,
+          nextHeight,
+          "playback-strain",
+        );
+        this.resetStrainDetector();
+        return false;
+      }
+    }
+    if (isAv1Active && canSwitchToH264) {
+      this.switchH264OnPressure(source, "playback-strain");
+    }
+    this.resetStrainDetector();
+    return false;
+  }
+
+  private scheduleOneShotVideoLagCheck(media: HTMLMediaElement): void {
+    if (
+      this.#rvfcPending ||
+      typeof HTMLVideoElement === "undefined" ||
+      !(media instanceof HTMLVideoElement) ||
+      typeof media.requestVideoFrameCallback !== "function" ||
+      media.paused ||
+      media.seeking
+    ) {
+      return;
+    }
+    this.#rvfcPending = true;
+    const targetMedia = media;
+    targetMedia.requestVideoFrameCallback((_now, metadata) => {
+      this.#rvfcPending = false;
+      if (
+        this.mediaElement !== targetMedia ||
+        targetMedia.paused ||
+        targetMedia.seeking
+      ) {
+        return;
+      }
+      const lag = targetMedia.currentTime - metadata.mediaTime;
+      this.#lastMeasuredVideoLagSec = Number.isFinite(lag) ? lag : null;
+      this.#lastMeasuredVideoLagAt = Date.now();
+    });
+  }
+
+  private warmStreamCodecCapability(
+    track: ShakaVariantTrackLike,
+    playbackRate: number,
+  ): void {
+    const codec = track.videoCodec;
+    if (!codec || !codec.startsWith(AV1_CODEC_PREFIX)) return;
+    const width = track.width ?? 1920;
+    const height = track.height ?? 1080;
+    const frameRate = track.frameRate ?? 30;
+    const key = `${codec}:${width}x${height}@${frameRate}*${playbackRate}`;
+    if (this.#streamCapabilityChecks.has(key)) return;
+    const check = (async () => {
+      const [av1Info, h264Info] = await Promise.all([
+        queryPlaybackCodecCapability({
+          codec,
+          width,
+          height,
+          bitrate: track.bandwidth,
+          frameRate,
+          playbackRate,
+        }),
+        queryPlaybackCodecCapability({
+          codec: "avc1.64002a",
+          width,
+          height,
+          bitrate: track.bandwidth,
+          frameRate,
+          playbackRate,
+        }),
+      ]);
+      const verdict = evaluateCodecSpeedCapability(av1Info, h264Info, {
+        handheld: isHandheldDevice(),
+      });
+      markPlayback("codec-speed-capability", {
+        height,
+        frameRate,
+        playbackRate,
+        preferH264: verdict.shouldPreferH264,
+        reason: verdict.reason,
+      });
+      return verdict.shouldPreferH264;
+    })().catch(() => false);
+    this.#streamCapabilityChecks.set(key, check);
+  }
+
+  private stepDownAutoQuality(
+    player: ShakaPlayerLike,
+    source: VideoSource,
+    runtime: ShakaRuntimeLike,
+    toHeight: number,
+    reason: string,
+  ): void {
+    this.#heldHeight = null;
+    this.stopWatchingForHoldRelease();
+    this.#autoQuality = true;
+    this.#qualityChoice = "auto";
+    player.configure({ abr: this.abrConfiguration(source, runtime) });
+    const candidates = variantsForSelectedAudio(
+      player.getVariantTracks(),
+      player.getAudioTracks(),
+    );
+    const activeBefore = candidates.find((track) => track.active);
+    const targetTrack = variantForHeight(candidates, toHeight);
+    if (targetTrack && (activeBefore?.height ?? Infinity) > toHeight) {
+      player.selectVariantTrack(
+        targetTrack,
+        true,
+        AUTO_ADAPT_SAFE_MARGIN_SECONDS,
+      );
+    }
+    this.refreshTracks(false);
+    const active =
+      this.getQualities().find((quality) => quality.active) ?? null;
+    this.setTrackState({
+      autoQuality: true,
+      selectedQualityId: active?.id ?? null,
+    });
+    this.emit("qualitychange", { quality: active, auto: true });
+    this.#playheadStillSince = 0;
+    this.#framesStillSince = 0;
+    this.resetStrainDetector();
+    markPlayback("auto-quality-step-down", {
+      fromHeight: activeBefore?.height ?? null,
+      toHeight,
+      reason,
+    });
+  }
+
+  private tryAdaptFromDecoderFreeze(
+    player: ShakaPlayerLike,
+    source: VideoSource,
+    runtime: ShakaRuntimeLike,
+    code: string,
+  ): boolean {
+    const tracks = variantsForSelectedAudio(
+      player.getVariantTracks(),
+      player.getAudioTracks(),
+    );
+    const active = tracks.find((track) => track.active) ?? null;
+    const heights = tracks
+      .map((track) => track.height)
+      .filter(
+        (height): height is number => typeof height === "number" && height > 0,
+      );
+    if (this.#autoQuality) {
+      const nextHeight = nextLowerAutoHeight(
+        heights,
+        active?.height ?? null,
+        this.#pressureController.adaptationCapHeight,
+      );
+      if (nextHeight !== null) {
+        this.#pressureController.recordStepDownCap(nextHeight, Date.now());
+        this.stepDownAutoQuality(player, source, runtime, nextHeight, code);
+        return true;
+      }
+    }
+    if (
+      this.isAv1CurrentlyActive(player) &&
+      !videoCodecOverride() &&
+      this.hasH264Variant(player)
+    ) {
+      return this.switchH264OnPressure(source, code);
+    }
+    return false;
+  }
+
+  private evaluateAutoPressureAndAdapt(
+    media: HTMLMediaElement,
+    playbackQuality: {
+      totalVideoFrames: number;
+      droppedVideoFrames: number;
+    } | null,
+    playRequested: boolean,
+    ahead: number,
+    now: number,
+  ): boolean {
+    const player = this.#player;
+    const source = this.getSnapshot().source;
+    const runtime = this.#runtime;
+    if (!player || !source || !runtime) return false;
+
+    const tracksForAudio = variantsForSelectedAudio(
+      player.getVariantTracks(),
+      player.getAudioTracks(),
+    );
+    const active = tracksForAudio.find((track) => track.active) ?? null;
+    const rate =
+      Number.isFinite(media.playbackRate) && media.playbackRate > 0
+        ? media.playbackRate
+        : this.desiredPlaybackRate;
+    if (playRequested && !media.seeking) {
+      this.scheduleOneShotVideoLagCheck(media);
+      if (
+        active &&
+        rate > 1 &&
+        active.videoCodec?.startsWith(AV1_CODEC_PREFIX)
+      ) {
+        this.warmStreamCodecCapability(active, rate);
+      }
+    }
+
+    const availableHeights = tracksForAudio
+      .map((track) => track.height)
+      .filter(
+        (height): height is number => typeof height === "number" && height > 0,
+      );
+    const isAv1Active = Boolean(
+      active?.videoCodec?.startsWith(AV1_CODEC_PREFIX),
+    );
+    const canSwitchToH264 =
+      isAv1Active && !videoCodecOverride() && this.hasH264Variant(player);
+
+    const visible =
+      typeof document === "undefined" || document.visibilityState === "visible";
+    const videoLagSeconds =
+      this.#lastMeasuredVideoLagAt > 0 &&
+      now - this.#lastMeasuredVideoLagAt <= 2_500
+        ? this.#lastMeasuredVideoLagSec
+        : null;
+
+    const action = this.#pressureController.evaluateTick({
+      now,
+      playing: playRequested && !media.seeking,
+      visible,
+      currentTime: media.currentTime,
+      playbackRate: rate,
+      bufferedAhead: ahead,
+      readyState: media.readyState,
+      bufferingHold: this.getSnapshot().bufferingHold,
+      totalVideoFrames: playbackQuality?.totalVideoFrames ?? null,
+      droppedVideoFrames: playbackQuality?.droppedVideoFrames ?? null,
+      sourceFps: active?.frameRate ?? null,
+      videoLagSeconds,
+      currentHeight: active?.height ?? null,
+      availableHeights,
+      autoQuality: this.#autoQuality,
+      isAv1Active,
+      canSwitchToH264,
+    });
+
+    if (action.type === "step-down") {
+      this.stepDownAutoQuality(
+        player,
+        source,
+        runtime,
+        action.toHeight,
+        action.reason,
+      );
+      return true;
+    }
+    if (action.type === "switch-codec-h264") {
+      return this.switchH264OnPressure(source, action.reason);
+    }
+    if (action.type === "exhausted-strain") {
+      this.emitPlaybackStrain({ stops: 2, cause: action.cause });
+    }
+    return false;
   }
 
   /**
@@ -4449,17 +5107,24 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * may have stopped after a failure it did not report) and seek to where
    * the playhead stands, which makes it look again at what is missing.
    */
-  private nudgeStarvedStream(media: HTMLMediaElement, ahead: number): void {
+  private nudgeStarvedStream(
+    media: HTMLMediaElement,
+    ahead: number,
+    allowSeekNudge: boolean,
+  ): void {
     markPlayback("watchdog", {
       code: "STREAM_STARVED_NUDGE",
       ahead,
       readyState: media.readyState,
+      seek: allowSeekNudge,
+      attempt: this.#starvedNudgeTracker.attempts,
     });
     try {
       this.#player?.retryStreaming?.(0);
     } catch {
-      // Nothing to retry: the seek below still asks for the segments.
+      // Nothing to retry: check whether a seek nudge is permitted below.
     }
+    if (!allowSeekNudge) return;
     const time = media.currentTime;
     media.currentTime = time;
   }
@@ -4675,9 +5340,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
     standby.volume = previousMedia.volume;
     standby.muted = previousMedia.muted;
-    // The learner's speed, not the element's: during a stall Shaka holds
-    // the element at 0, and the new lesson would start frozen at it.
-    standby.playbackRate = this.getSnapshot().playbackRate;
+    // The learner's authoritative speed, not the element's: during a stall Shaka holds
+    // the element at 0, and reload/standby resets default to 1.
+    const desiredRate = this.desiredPlaybackRate;
+    standby.defaultPlaybackRate = desiredRate;
+    standby.playbackRate = desiredRate;
     previousMedia.pause();
     this.assignStandbyMedia(previousMedia);
     this.replaceMediaElement(standby, previousMedia);
