@@ -36,6 +36,7 @@ import {
 } from "./affiliate-payout-crypto.ts";
 import { dayBounds, pageCountOf, pageWindow } from "./affiliate-cursor.ts";
 import { dayString } from "./affiliate-tds.ts";
+import { couponPercentOff } from "./affiliate-tracking.ts";
 import { findProgramDefaultRule } from "./affiliates.repository.ts";
 
 /**
@@ -182,7 +183,7 @@ export function createAffiliateAccountService({
           applicationNote: note,
           now,
         });
-        await onApproved(trx, accepted, settings.buyerDiscountPercent, now);
+        await onApproved(trx, accepted, couponPercentOff(settings), now);
       });
       return await getMe(user);
     }
@@ -215,7 +216,7 @@ export function createAffiliateAccountService({
           now,
         });
         if (autoApprove) {
-          await onApproved(trx, created, settings.buyerDiscountPercent, now);
+          await onApproved(trx, created, couponPercentOff(settings), now);
         } else {
           await publishApplication(trx, created.id, user, finalCode, now);
         }

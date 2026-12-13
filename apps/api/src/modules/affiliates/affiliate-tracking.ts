@@ -142,3 +142,14 @@ export function decideAttribution(input: {
     couponId: candidate.couponId,
   };
 }
+
+/**
+ * The discount affiliates' personal codes give: the program's buyer
+ * discount while the program is on, none while it is off.
+ */
+export function couponPercentOff(settings: {
+  enabled: boolean;
+  buyerDiscountPercent: number;
+}): number {
+  return settings.enabled ? settings.buyerDiscountPercent : 0;
+}

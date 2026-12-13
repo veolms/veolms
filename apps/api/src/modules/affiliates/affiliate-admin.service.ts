@@ -67,6 +67,7 @@ import * as admin from "./affiliate-admin.repository.ts";
 import { approveReversalsOf } from "./affiliate-commissions.repository.ts";
 import { convertToPayoutCurrency } from "./affiliate-commission.ts";
 import { recordSaleCommissions } from "./affiliate-commissions.service.ts";
+import { couponPercentOff } from "./affiliate-tracking.ts";
 import {
   dayBounds,
   pageCountOf,
@@ -182,8 +183,9 @@ export function createAffiliateAdminService({
 
   /**
    * Changes the program. Switching it on for the first time adds the 20%
-   * default rule; changing the buyer discount changes every affiliate's
-   * coupon (makes them, changes them, or switches them off at zero).
+   * default rule; changing the buyer discount, or switching the program on
+   * or off, changes every affiliate's coupon (makes them, changes them, or
+   * switches them off at zero or while the program is off).
    */
   async function updateSettings(
     actorUserId: string,
@@ -208,8 +210,10 @@ export function createAffiliateAdminService({
           now,
         });
       }
-      if (after.buyerDiscountPercent !== before.buyerDiscountPercent) {
-        await syncCoupons(trx, after.buyerDiscountPercent, actorUserId);
+      // The codes give the discount only while the program is on: switching
+      // it off switches every code off, and switching it on brings them back.
+      if (couponPercentOff(after) !== couponPercentOff(before)) {
+        await syncCoupons(trx, couponPercentOff(after), actorUserId);
       }
       const changed: Record<string, unknown> = Object.fromEntries(
         Object.keys(changes)
@@ -602,14 +606,14 @@ export function createAffiliateAdminService({
       if (move.to === "approved") {
         if (action === "reinstate") {
           await admin.unflagPendingRows(trx, id, "affiliate_suspended");
-          if (moved.coupon_id && settings.buyerDiscountPercent > 0) {
+          if (moved.coupon_id && couponPercentOff(settings) > 0) {
             await updateAffiliateCoupon(trx, moved.coupon_id, { active: true });
           }
         }
         await accountService.onApproved(
           trx,
           moved,
-          settings.buyerDiscountPercent,
+          couponPercentOff(settings),
           now,
         );
       } else {

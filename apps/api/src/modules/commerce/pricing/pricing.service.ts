@@ -24,7 +24,10 @@ import * as courseConfigRepo from "../../courses/configuration/configuration.rep
 import * as bundleRepo from "../bundles/bundle.repository.ts";
 import { bundleCharge } from "../bundles/bundle-pricing.ts";
 import * as couponRepo from "../coupons/coupon.repository.ts";
-import { isOwnAffiliateCoupon } from "../../affiliates/index.ts";
+import {
+  isAffiliateCouponOff,
+  isOwnAffiliateCoupon,
+} from "../../affiliates/index.ts";
 import * as enrollmentRepo from "../enrollments/enrollment.repository.ts";
 import { raiseToMinimumCharge, resolveCourseCharge } from "./pricing.amount.ts";
 import { allocateCouponDiscount } from "./coupon-allocation.ts";
@@ -697,7 +700,11 @@ export function createPricingService({
       if (!coupon) {
         throw CommerceErrors.INVALID_COUPON(codeUpper);
       }
-      if (!coupon.is_active) {
+      // An affiliate's personal code works only while the program is on.
+      if (
+        !coupon.is_active ||
+        (await isAffiliateCouponOff(database, coupon.id))
+      ) {
         throw CommerceErrors.COUPON_INACTIVE(codeUpper);
       }
       // An affiliate's personal code works for everyone but its owner.

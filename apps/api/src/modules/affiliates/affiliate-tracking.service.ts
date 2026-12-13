@@ -5,7 +5,10 @@ import type {
 import type { Database, DatabaseExecutor } from "@veolms/database";
 import type { Kysely } from "kysely";
 
-import type { PlatformSettingsService } from "../platform/index.ts";
+import {
+  createPlatformSettingsService,
+  type PlatformSettingsService,
+} from "../platform/index.ts";
 import {
   CLICK_DEDUPE_MS,
   decideAttribution,
@@ -293,4 +296,22 @@ export async function isOwnAffiliateCoupon(
     couponId,
   );
   return affiliate?.user_id === userId;
+}
+
+/**
+ * Whether a coupon is an affiliate's personal code while the program is off.
+ * Switching the program off switches the codes off; this also holds for a
+ * code left on from before that was so.
+ */
+export async function isAffiliateCouponOff(
+  executor: DatabaseExecutor,
+  couponId: string,
+): Promise<boolean> {
+  if (!(await repository.findAffiliateByCouponId(executor, couponId))) {
+    return false;
+  }
+  const settings = await createPlatformSettingsService({
+    database: executor as Kysely<Database>,
+  }).getAffiliateProgramSettings();
+  return !settings.enabled;
 }

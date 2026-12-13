@@ -171,6 +171,66 @@ await test("an affiliate's code used from a second account where the affiliate s
   }
 });
 
+await test("switching the program off switches the affiliates' codes off; switching it on brings them back", async () => {
+  await settings.updateAffiliateProgramSettings(
+    { buyerDiscountPercent: 10 },
+    null,
+  );
+  const setEnabled = async (enabled: boolean) => {
+    const changed = await admin.request("PUT", "/v1/affiliates/settings", {
+      enabled,
+    });
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  };
+  try {
+    const person = await approvedAffiliate("programoff");
+    const { coupon_id: couponId } = await affiliateRow(person.affiliateId);
+    assert.ok(couponId, "the coupon exists");
+    const course = await createCourse(flow, { pricing: "paid", price: 5_000 });
+    const buyer = await signedUpLearner(flow, "buyer");
+    const checkout = () =>
+      buyer.client.post("/v1/checkout/orders", {
+        items: [{ itemType: "course", courseId: course.id }],
+        couponCode: person.code,
+      });
+    const couponActive = async () =>
+      (
+        await flow.database
+          .selectFrom("coupons")
+          .select("is_active")
+          .where("id", "=", couponId!)
+          .executeTakeFirstOrThrow()
+      ).is_active;
+
+    await setEnabled(false);
+    assert.equal(await couponActive(), false);
+    const refused = await checkout();
+    assert.equal(refused.status, 400, JSON.stringify(refused.body));
+    assert.equal(refused.body.error?.code, "COUPON_INACTIVE");
+
+    // A code left on from before is refused all the same.
+    await flow.database
+      .updateTable("coupons")
+      .set({ is_active: true })
+      .where("id", "=", couponId!)
+      .execute();
+    const stillRefused = await checkout();
+    assert.equal(stillRefused.status, 400, JSON.stringify(stillRefused.body));
+    assert.equal(stillRefused.body.error?.code, "COUPON_INACTIVE");
+
+    await setEnabled(true);
+    assert.equal(await couponActive(), true);
+    const accepted = await checkout();
+    assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  } finally {
+    await setEnabled(true);
+    await settings.updateAffiliateProgramSettings(
+      { buyerDiscountPercent: 0 },
+      null,
+    );
+  }
+});
+
 await test("deleting an affiliate's account suspends them, switches their coupon off and keeps their ledger", async () => {
   await settings.updateAffiliateProgramSettings(
     { buyerDiscountPercent: 10 },

@@ -5,6 +5,7 @@
 export { readAffiliateClickId } from "./affiliate-click-cookie.ts";
 export {
   createAffiliateTrackingService,
+  isAffiliateCouponOff,
   isOwnAffiliateCoupon,
   type AffiliateTrackingService,
 } from "./affiliate-tracking.service.ts";
