@@ -5,7 +5,8 @@
  *
  * Commission paid to one person attracts TDS once the year's total passes
  * ₹20,000 (Section 194H; Section 393(1) of the new Act from 1 April 2026):
- * 2% with a PAN, 20% without one.
+ * 2% with a PAN, 20% without one, on the year's whole total: the payout that
+ * crosses the threshold carries the TDS of the earlier ones too.
  */
 
 /** ₹20,000 in paise. */
@@ -18,13 +19,18 @@ export interface TdsSuggestion {
   /** Basis points used. */
   rate: number;
   suggested: number;
-  /** This payout takes the year's total over the threshold for the first time. */
+  /**
+   * This payout takes the year's total over the threshold for the first
+   * time; its suggestion includes the earlier payouts' TDS.
+   */
   crossesThreshold: boolean;
 }
 
 export function suggestTds(input: {
   /** Commission already paid to this affiliate in the financial year. */
   yearPaidMinor: number;
+  /** TDS already deducted from those payouts. */
+  yearTdsMinor?: number;
   grossMinor: number;
   panOnFile: boolean;
 }): TdsSuggestion {
@@ -33,11 +39,20 @@ export function suggestTds(input: {
   if (input.grossMinor <= 0 || total <= TDS_THRESHOLD_MINOR) {
     return { rate, suggested: 0, crossesThreshold: false };
   }
-  return {
-    rate,
-    suggested: Math.round((input.grossMinor * rate) / 10_000),
-    crossesThreshold: input.yearPaidMinor <= TDS_THRESHOLD_MINOR,
-  };
+  const crossesThreshold = input.yearPaidMinor <= TDS_THRESHOLD_MINOR;
+  // Once the year passes the threshold, TDS is due on the year's whole total,
+  // so the payout that crosses it also carries what the earlier ones did not
+  // (less what was deducted from them), up to its own gross.
+  const suggested = crossesThreshold
+    ? Math.min(
+        input.grossMinor,
+        Math.max(
+          0,
+          Math.round((total * rate) / 10_000) - (input.yearTdsMinor ?? 0),
+        ),
+      )
+    : Math.round((input.grossMinor * rate) / 10_000);
+  return { rate, suggested, crossesThreshold };
 }
 
 /**

@@ -799,7 +799,7 @@ await test("a rejected or failed payout gives its rows back, and the affiliate c
   assert.equal(me.body.data?.balances.available?.amountMinor, 100_000);
 });
 
-await test("with TDS on, an open payout suggests TDS from the year's total, and marking paid stores gross, TDS and net", async () => {
+await test("with TDS on, the payout that crosses ₹20,000 suggests TDS on the year's whole total, and marking paid stores gross, TDS and net", async () => {
   await settings.updateAffiliateProgramSettings({ tdsEnabled: true }, null);
   try {
     const person = await owedAffiliate();
@@ -841,7 +841,11 @@ await test("with TDS on, an open payout suggests TDS from the year's total, and 
       `/v1/affiliates/payouts?status=requested&affiliateId=${person.affiliateId}`,
     );
     const suggestion = listed.body.data?.items[0]?.tdsSuggestion;
-    assert.equal(suggestion?.suggested.amountMinor, 2_000, "2% of ₹1,000");
+    assert.equal(
+      suggestion?.suggested.amountMinor,
+      41_000,
+      "2% of the year's whole ₹20,500, as this payout crosses ₹20,000",
+    );
     assert.equal(suggestion?.crossesThreshold, true);
 
     const paid = await admin.post<{

@@ -748,13 +748,14 @@ export async function sumPaidGrossBetween(
   affiliateIds: readonly string[],
   from: string,
   to: string,
-): Promise<Map<string, number>> {
+): Promise<Map<string, { gross: number; tds: number }>> {
   if (affiliateIds.length === 0) return new Map();
   const rows = await executor
     .selectFrom("affiliate_payouts")
     .select([
       "affiliate_id",
       sql<string>`coalesce(sum(gross_amount), 0)`.as("gross"),
+      sql<string>`coalesce(sum(tds_amount), 0)`.as("tds"),
     ])
     .where("affiliate_id", "in", [...affiliateIds])
     .where("status", "=", "paid")
@@ -762,7 +763,12 @@ export async function sumPaidGrossBetween(
     .where("paid_on", "<=", to)
     .groupBy("affiliate_id")
     .execute();
-  return new Map(rows.map((row) => [row.affiliate_id, Number(row.gross)]));
+  return new Map(
+    rows.map((row) => [
+      row.affiliate_id,
+      { gross: Number(row.gross), tds: Number(row.tds) },
+    ]),
+  );
 }
 
 /** Payouts requested more than `days` ago and still open. */

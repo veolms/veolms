@@ -655,8 +655,9 @@ function PayoutDetailBody({ payout }: { payout: AdminPayout }) {
               </PanelRows>
               {suggestion.crossesThreshold && (
                 <p className="m-0 mt-2 text-xs text-amber-700 dark:text-amber-300">
-                  This payout takes the year past ₹20,000: earlier payouts this
-                  year may also need TDS. Check with your accountant.
+                  This payout takes the year past ₹20,000, so the suggestion
+                  includes TDS on this year's earlier payouts. Check with your
+                  accountant.
                 </p>
               )}
             </PanelSection>

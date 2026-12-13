@@ -90,13 +90,15 @@ export function createAffiliatePayoutsAdminService({
             year.from,
             year.to,
           )
-        : new Map<string, number>();
+        : new Map<string, { gross: number; tds: number }>();
     return rows.map((row) => {
-      const paidThisYear = yearPaid.get(row.affiliate_id) ?? 0;
+      const sums = yearPaid.get(row.affiliate_id);
+      const paidThisYear = sums?.gross ?? 0;
       const suggestion =
         settings.tdsEnabled && row.status === "requested"
           ? suggestTds({
               yearPaidMinor: paidThisYear,
+              yearTdsMinor: sums?.tds ?? 0,
               grossMinor: row.gross_amount,
               panOnFile: row.affiliate_pan_last4 !== null,
             })
@@ -327,8 +329,10 @@ export function createAffiliatePayoutsAdminService({
             year.from,
             year.to,
           );
+          const sums = paid.get(payout.affiliate_id);
           tds = suggestTds({
-            yearPaidMinor: paid.get(payout.affiliate_id) ?? 0,
+            yearPaidMinor: sums?.gross ?? 0,
+            yearTdsMinor: sums?.tds ?? 0,
             grossMinor: payout.gross_amount,
             panOnFile: payout.affiliate_pan_last4 !== null,
           }).suggested;

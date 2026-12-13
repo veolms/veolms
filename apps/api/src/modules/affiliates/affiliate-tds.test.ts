@@ -14,14 +14,35 @@ void test("TDS: nothing while the year's total stays at or under ₹20,000", () 
   );
 });
 
-void test("TDS: the PRD's example, ₹18,000 paid and ₹6,000 now, suggests ₹120", () => {
+void test("TDS: ₹18,000 paid and ₹6,000 now crosses ₹20,000, so 2% of the whole ₹24,000 (₹480) is suggested", () => {
   assert.deepEqual(
     suggestTds({
       yearPaidMinor: 1_800_000,
       grossMinor: 600_000,
       panOnFile: true,
     }),
-    { rate: 200, suggested: 12_000, crossesThreshold: true },
+    { rate: 200, suggested: 48_000, crossesThreshold: true },
+  );
+});
+
+void test("TDS: the crossing payout takes off what was already deducted, and never more than its gross", () => {
+  assert.equal(
+    suggestTds({
+      yearPaidMinor: 1_800_000,
+      yearTdsMinor: 10_000,
+      grossMinor: 600_000,
+      panOnFile: true,
+    }).suggested,
+    38_000,
+  );
+  // Without a PAN, 20% of ₹20,500 is ₹4,100: more than this ₹500 payout.
+  assert.equal(
+    suggestTds({
+      yearPaidMinor: 2_000_000,
+      grossMinor: 50_000,
+      panOnFile: false,
+    }).suggested,
+    50_000,
   );
 });
 
