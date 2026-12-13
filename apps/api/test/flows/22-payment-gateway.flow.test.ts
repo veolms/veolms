@@ -235,3 +235,15 @@ test("removing the account deletes the keys", async () => {
     404,
   );
 });
+
+await test("with no payment gateway set up, the automatic refunds pass finds nothing to send instead of failing", async () => {
+  const { listDueAutoRefunds } =
+    await import("../../src/modules/commerce/refunds/refund.repository.ts");
+  assert.deepEqual(
+    await listDueAutoRefunds(flow.database, {
+      now: new Date(),
+      gatewayProviders: [],
+    }),
+    [],
+  );
+});

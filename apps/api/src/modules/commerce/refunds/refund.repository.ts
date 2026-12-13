@@ -368,6 +368,8 @@ export async function listDueAutoRefunds(
   database: Executor,
   input: { now: Date; gatewayProviders: readonly string[]; limit?: number },
 ) {
+  // No gateway, nothing to send (and `in ()` is not valid SQL).
+  if (input.gatewayProviders.length === 0) return [];
   const minWaitSeconds = AUTO_REFUND_RETRY_MIN_MS / 1000;
   return await database
     .selectFrom("refunds as r")
