@@ -324,6 +324,11 @@ export const SHAKA_STREAMING_DEFAULTS = {
   rebufferingGoal: 1.5,
   bufferingGoal: 60,
   bufferBehind: 30,
+  /** Static VOD segment fetches must append complete CMAF segments atomically. */
+  lowLatencyMode: false,
+  /** Never seek +0.1s forward on decoder-bound freezes (`StallDetector`). */
+  stallEnabled: false,
+  stallSkip: 0,
 } as const;
 
 /**
@@ -852,12 +857,13 @@ export function createShakaConfiguration(
       streaming?.rebufferingGoal ?? SHAKA_STREAMING_DEFAULTS.rebufferingGoal,
     bufferBehind:
       streaming?.bufferBehind ?? SHAKA_STREAMING_DEFAULTS.bufferBehind,
+    lowLatencyMode:
+      streaming?.lowLatencyMode ?? SHAKA_STREAMING_DEFAULTS.lowLatencyMode,
+    stallEnabled: SHAKA_STREAMING_DEFAULTS.stallEnabled,
+    stallSkip: SHAKA_STREAMING_DEFAULTS.stallSkip,
     retryParameters: networking?.segmentRetry
       ? retryConfiguration(networking.segmentRetry)
       : { ...SHAKA_SEGMENT_RETRY_DEFAULTS },
-    ...(streaming?.lowLatencyMode !== undefined
-      ? { lowLatencyMode: streaming.lowLatencyMode }
-      : {}),
     ...(streaming?.preferNativeHls !== undefined
       ? { preferNativeHls: streaming.preferNativeHls }
       : {}),

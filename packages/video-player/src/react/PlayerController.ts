@@ -31,6 +31,8 @@ import {
 import {
   createInitialPlayerUiState,
   createInitialPlayerZoomState,
+  MAX_PLAYER_BRIGHTNESS,
+  MIN_PLAYER_BRIGHTNESS,
   type PlayerHudOptions,
   type PlayerSettingsView,
   type PlayerSnapshot,
@@ -1030,6 +1032,17 @@ export class PlayerController {
 
   setControlsLocked(controlsLocked: boolean): void {
     this.updateUi({ controlsLocked });
+  }
+
+  setBrightness(brightness: number): void {
+    if (!Number.isFinite(brightness)) return;
+    const clamped = Math.min(
+      MAX_PLAYER_BRIGHTNESS,
+      Math.max(MIN_PLAYER_BRIGHTNESS, Math.round(brightness * 100) / 100),
+    );
+    if (this.#snapshot.ui.brightness === clamped) return;
+    this.updateUi({ brightness: clamped });
+    this.emit({ type: "brightnesschange", detail: { brightness: clamped } });
   }
 
   setTemporarySpeedBoost(temporarySpeedBoost: boolean): void {

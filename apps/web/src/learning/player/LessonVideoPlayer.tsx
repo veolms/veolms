@@ -26,6 +26,7 @@ import type {
   VideoPlaybackToken,
 } from "@veolms/contracts";
 import type { CourseVideo } from "../courseContent";
+import { useNativeMediaScreenHandlers } from "../../native-bridge";
 import { readLearningPreferences } from "../../settings/settingsPreferences";
 import { LessonAmbientProjection } from "./LessonAmbientProjection";
 import { LessonAudioArtwork } from "./LessonAudioArtwork";
@@ -588,6 +589,7 @@ export function LessonVideoPlayer({
   refreshPlaybackToken,
   protectedPlayback = false,
 }: LessonVideoPlayerProps) {
+  const nativeScreenHandlers = useNativeMediaScreenHandlers();
   const playerRef = useRef<VideoPlayerHandle>(null);
   // Sharp drag frames from the kept segments, on a mouse or trackpad only.
   const latestPositionRef = useRef(0);
@@ -2235,6 +2237,8 @@ export function LessonVideoPlayer({
       }
       keyboardEnabled={presentation === "full" && !playbackPaused}
       zoomEnabled={presentation === "full"}
+      swipeAdjustments={presentation === "full" ? "fullscreen" : "off"}
+      {...nativeScreenHandlers}
       zoomOverflowBoundary={
         presentation === "full" && mobileLandscapeFullscreen
           ? "shell"

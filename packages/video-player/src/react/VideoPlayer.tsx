@@ -50,6 +50,8 @@ import {
   resolvePlayerTheme,
   type PlayerTheme,
 } from "../themes/playerThemes";
+import type { SwipeAdjustmentMode } from "../hooks/usePlayerSwipeAdjustments";
+import { PlayerBrightnessOverlay } from "./PlayerBrightnessOverlay";
 import { getPageFullscreenElement } from "./pageFullscreen";
 import type { PlayerInteractionMode } from "./PlayerInteractionMode";
 
@@ -136,6 +138,12 @@ export interface VideoPlayerProps extends Omit<
   zoomEnabled?: boolean;
   /** See `PlayerRootProps.fullscreenSwipe`. */
   fullscreenSwipe?: boolean;
+  /** See `PlayerRootProps.swipeAdjustments`. */
+  swipeAdjustments?: SwipeAdjustmentMode;
+  /** See `PlayerRootProps.wakeLockEnabled`. */
+  wakeLockEnabled?: boolean;
+  onWakeLockChange?: (active: boolean) => void;
+  onBrightnessChange?: (brightness: number) => void;
   /** Chooses whether zoom remains clipped to the player or may fill its shell. */
   zoomOverflowBoundary?: PlayerZoomOverflowBoundary;
   /** Overrides the width-based responsive interaction model when needed. */
@@ -217,6 +225,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
       theme = "youtube",
       zoomEnabled = true,
       fullscreenSwipe = true,
+      swipeAdjustments = "fullscreen",
+      wakeLockEnabled = true,
+      onWakeLockChange,
+      onBrightnessChange,
       zoomOverflowBoundary = "player",
       ...outerProps
     },
@@ -391,6 +403,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
           interactionMode={interactionMode}
           zoomEnabled={zoomEnabled}
           fullscreenSwipe={fullscreenSwipe}
+          swipeAdjustments={swipeAdjustments}
+          wakeLockEnabled={wakeLockEnabled}
+          onWakeLockChange={onWakeLockChange}
+          onBrightnessChange={onBrightnessChange}
           data-player-zoom-overflow-boundary={zoomOverflowBoundary}
           style={playerThemeStyle}
           role="region"
@@ -449,6 +465,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
               mediaClassName,
             )}
           />
+          <PlayerBrightnessOverlay />
           <PlayerGestureSurface
             emptyTapBehavior={emptyTapBehavior}
             seekIntervalSeconds={seekIntervalSeconds}

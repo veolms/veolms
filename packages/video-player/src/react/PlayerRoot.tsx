@@ -33,6 +33,11 @@ import type { VideoPlayerEventListener } from "./playerEvents";
 import type { PlayerSnapshot } from "./playerState";
 import { usePlayerZoomGestures } from "../hooks/usePlayerZoomGestures";
 import { usePlayerFullscreenSwipe } from "../hooks/usePlayerFullscreenSwipe";
+import { usePlaybackWakeLock } from "../hooks/usePlaybackWakeLock";
+import {
+  usePlayerSwipeAdjustments,
+  type SwipeAdjustmentMode,
+} from "../hooks/usePlayerSwipeAdjustments";
 import {
   PlayerInteractionModeProvider,
   useResolvedPlayerMobileInteraction,
@@ -102,6 +107,12 @@ export interface PlayerRootProps extends Omit<
   fullscreenSwipe?: boolean;
   /** Selects controls by windowed width and keeps that choice stable in fullscreen. */
   interactionMode?: PlayerInteractionMode;
+  /** Enables left-edge brightness & right-edge volume vertical swipes. Defaults to "fullscreen". */
+  swipeAdjustments?: SwipeAdjustmentMode;
+  /** Holds Screen Wake Lock while media plays. Defaults to true. */
+  wakeLockEnabled?: boolean;
+  onWakeLockChange?: (active: boolean) => void;
+  onBrightnessChange?: (brightness: number) => void;
 }
 
 function assignRef<Value>(
@@ -163,6 +174,10 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       theme = "youtube",
       zoomEnabled = true,
       fullscreenSwipe: fullscreenSwipeEnabled = true,
+      swipeAdjustments: swipeAdjustmentsMode = "fullscreen",
+      wakeLockEnabled = true,
+      onWakeLockChange,
+      onBrightnessChange,
       className,
       style,
       ...containerProps
@@ -196,9 +211,18 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       fullscreenSwipeEnabled &&
       // The phone layout, or any touch screen (a tablet or sideways phone).
       (mobileInteraction || touchScreen);
+    const swipeAdjustmentsActive =
+      swipeAdjustmentsMode !== "off" && (mobileInteraction || touchScreen);
+    usePlaybackWakeLock(controller, wakeLockEnabled, onWakeLockChange);
+    const swipeAdjust = usePlayerSwipeAdjustments(controller, {
+      enabled: swipeAdjustmentsActive,
+      mode: swipeAdjustmentsMode,
+      onBrightnessChange,
+    });
     const fullscreenSwipe = usePlayerFullscreenSwipe(
       controller,
       fullscreenSwipeActive,
+      { avoidEdgeAdjustZones: swipeAdjustmentsActive },
     );
     const zoomGestures = usePlayerZoomGestures(controller);
     const controlsHiddenAtPointerDownRef = useRef(false);
@@ -436,10 +460,11 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
                   return;
                 }
                 if (
-                  zoomEnabled &&
-                  !zoomResetRequested &&
-                  (fullscreenSwipe.suppressLegacyTouch() ||
-                    zoomGestures.suppressLegacyTouch())
+                  swipeAdjust.suppressLegacyTouch() ||
+                  (zoomEnabled &&
+                    !zoomResetRequested &&
+                    (fullscreenSwipe.suppressLegacyTouch() ||
+                      zoomGestures.suppressLegacyTouch()))
                 ) {
                   event.preventDefault();
                   event.stopPropagation();
@@ -450,11 +475,12 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
               onPointerCancelCapture={(event) => {
                 controlsHiddenAtPointerDownRef.current = false;
                 onPointerCancelCapture?.(event);
+                const adjustHandled = swipeAdjust.onPointerEnd(event);
                 const fullscreenSwipeHandled =
                   zoomEnabled && fullscreenSwipe.onPointerEnd(event);
                 const zoomHandled =
                   zoomEnabled && zoomGestures.onPointerEnd(event);
-                if (fullscreenSwipeHandled || zoomHandled) {
+                if (adjustHandled || fullscreenSwipeHandled || zoomHandled) {
                   event.stopPropagation();
                 }
               }}
@@ -462,114 +488,145 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
                 controlsHiddenAtPointerDownRef.current =
                   !controller.getSnapshot().ui.controlsVisible;
                 onPointerDownCapture?.(event);
+                const adjustHandled =
+                  !event.defaultPrevented && swipeAdjust.onPointerDown(event);
                 const fullscreenSwipeHandled =
                   zoomEnabled &&
+                  !adjustHandled &&
                   !event.defaultPrevented &&
                   fullscreenSwipe.onPointerDown(event);
                 if (
-                  zoomEnabled &&
-                  !event.defaultPrevented &&
-                  (fullscreenSwipeHandled || zoomGestures.onPointerDown(event))
+                  adjustHandled ||
+                  (zoomEnabled &&
+                    !event.defaultPrevented &&
+                    (fullscreenSwipeHandled ||
+                      zoomGestures.onPointerDown(event)))
                 ) {
                   event.stopPropagation();
                 }
               }}
               onPointerMoveCapture={(event) => {
                 onPointerMoveCapture?.(event);
+                const adjustHandled =
+                  !event.defaultPrevented && swipeAdjust.onPointerMove(event);
                 const fullscreenSwipeHandled =
                   zoomEnabled &&
+                  !adjustHandled &&
                   !event.defaultPrevented &&
                   fullscreenSwipe.onPointerMove(event);
                 const zoomHandled =
                   zoomEnabled &&
+                  !adjustHandled &&
                   !fullscreenSwipeHandled &&
                   !fullscreenSwipe.hasPendingGesture() &&
                   !event.defaultPrevented &&
                   zoomGestures.onPointerMove(event);
-                if (zoomEnabled && (fullscreenSwipeHandled || zoomHandled)) {
+                if (
+                  adjustHandled ||
+                  (zoomEnabled && (fullscreenSwipeHandled || zoomHandled))
+                ) {
                   event.stopPropagation();
                 }
               }}
               onPointerUpCapture={(event) => {
                 onPointerUpCapture?.(event);
+                const adjustHandled = swipeAdjust.onPointerEnd(event);
                 const fullscreenSwipeHandled =
                   zoomEnabled && fullscreenSwipe.onPointerEnd(event);
                 const zoomHandled =
                   zoomEnabled && zoomGestures.onPointerEnd(event);
-                if (fullscreenSwipeHandled || zoomHandled) {
+                if (adjustHandled || fullscreenSwipeHandled || zoomHandled) {
                   event.stopPropagation();
                 }
               }}
               onTouchCancelCapture={(event) => {
                 onTouchCancelCapture?.(event);
+                const adjustHandled = swipeAdjust.onTouchEnd(event);
                 const fullscreenSwipeHandled =
                   zoomEnabled && fullscreenSwipe.onTouchEnd(event);
                 const zoomHandled =
                   zoomEnabled && zoomGestures.onTouchEnd(event);
                 if (
-                  zoomEnabled &&
-                  (fullscreenSwipeHandled ||
-                    zoomHandled ||
-                    fullscreenSwipe.suppressLegacyTouch() ||
-                    zoomGestures.suppressLegacyTouch())
+                  adjustHandled ||
+                  swipeAdjust.suppressLegacyTouch() ||
+                  (zoomEnabled &&
+                    (fullscreenSwipeHandled ||
+                      zoomHandled ||
+                      fullscreenSwipe.suppressLegacyTouch() ||
+                      zoomGestures.suppressLegacyTouch()))
                 ) {
                   event.stopPropagation();
                 }
               }}
               onTouchEndCapture={(event) => {
                 onTouchEndCapture?.(event);
+                const adjustHandled = swipeAdjust.onTouchEnd(event);
                 const fullscreenSwipeHandled =
                   zoomEnabled && fullscreenSwipe.onTouchEnd(event);
                 const zoomHandled =
                   zoomEnabled && zoomGestures.onTouchEnd(event);
                 if (
-                  zoomEnabled &&
-                  (fullscreenSwipeHandled ||
-                    zoomHandled ||
-                    fullscreenSwipe.suppressLegacyTouch() ||
-                    zoomGestures.suppressLegacyTouch())
+                  adjustHandled ||
+                  swipeAdjust.suppressLegacyTouch() ||
+                  (zoomEnabled &&
+                    (fullscreenSwipeHandled ||
+                      zoomHandled ||
+                      fullscreenSwipe.suppressLegacyTouch() ||
+                      zoomGestures.suppressLegacyTouch()))
                 ) {
                   event.stopPropagation();
                 }
               }}
               onTouchMoveCapture={(event) => {
                 onTouchMoveCapture?.(event);
+                const adjustHandled =
+                  !event.defaultPrevented && swipeAdjust.onTouchMove(event);
                 const fullscreenSwipeHandled =
                   zoomEnabled &&
+                  !adjustHandled &&
                   !event.defaultPrevented &&
                   fullscreenSwipe.onTouchMove(event);
                 const zoomHandled =
                   zoomEnabled &&
+                  !adjustHandled &&
                   !fullscreenSwipeHandled &&
                   !fullscreenSwipe.hasPendingGesture() &&
                   !event.defaultPrevented &&
                   zoomGestures.onTouchMove(event);
                 if (
-                  zoomEnabled &&
-                  (fullscreenSwipeHandled ||
-                    zoomHandled ||
-                    fullscreenSwipe.suppressLegacyTouch() ||
-                    zoomGestures.suppressLegacyTouch())
+                  adjustHandled ||
+                  swipeAdjust.suppressLegacyTouch() ||
+                  (zoomEnabled &&
+                    (fullscreenSwipeHandled ||
+                      zoomHandled ||
+                      fullscreenSwipe.suppressLegacyTouch() ||
+                      zoomGestures.suppressLegacyTouch()))
                 ) {
                   event.stopPropagation();
                 }
               }}
               onTouchStartCapture={(event) => {
                 onTouchStartCapture?.(event);
+                const adjustHandled =
+                  !event.defaultPrevented && swipeAdjust.onTouchStart(event);
                 const fullscreenSwipeHandled =
                   zoomEnabled &&
+                  !adjustHandled &&
                   !event.defaultPrevented &&
                   fullscreenSwipe.onTouchStart(event);
                 const zoomHandled =
                   zoomEnabled &&
+                  !adjustHandled &&
                   !event.defaultPrevented &&
                   zoomGestures.onTouchStart(event);
                 if (
-                  zoomEnabled &&
-                  (fullscreenSwipeHandled ||
-                    zoomHandled ||
-                    fullscreenSwipe.suppressLegacyTouch() ||
-                    zoomGestures.suppressLegacyTouch())
+                  adjustHandled ||
+                  swipeAdjust.suppressLegacyTouch() ||
+                  (zoomEnabled &&
+                    (fullscreenSwipeHandled ||
+                      zoomHandled ||
+                      fullscreenSwipe.suppressLegacyTouch() ||
+                      zoomGestures.suppressLegacyTouch()))
                 ) {
                   event.stopPropagation();
                 }
