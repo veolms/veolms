@@ -4,10 +4,11 @@ import type {
   OauthRegisterRequest,
 } from "@veolms/contracts";
 import { createCorsMatcher } from "@veolms/api-core";
-import { googleSignIn } from "@veolms/config";
+import { googleSignIn, isPersonBlocked } from "@veolms/config";
 
 import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
+import { accountBlockedError } from "../session/session.service.ts";
 import { OAUTH_STATE_COOKIE } from "../shared/auth.constants.ts";
 import type { AuthLogger, SessionUser } from "../shared/auth.types.ts";
 import {
@@ -366,6 +367,9 @@ export function createOauthService({
     // for the account created below.
     const profile = normalizeOauthProfile(providerProfile);
     const provider: OauthProviderName = request.provider;
+    if (await isPersonBlocked({ email: profile.email })) {
+      throw accountBlockedError();
+    }
 
     if (
       await authService.oauthAccountExists(provider, profile.providerUserId)

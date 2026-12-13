@@ -25,6 +25,7 @@ import type { EmailService } from "@veolms/services/email";
 import type { Kysely } from "kysely";
 
 import { AppError } from "../../lib/errors.ts";
+import { assertUsageAllowed } from "../../lib/usage-limits.ts";
 import { renderMarketingEmail, siteUrl } from "./marketing-render.ts";
 import {
   automationTemplate,
@@ -342,13 +343,18 @@ export function createMarketingService({
           "Choose who gets this email.",
         );
       }
-      if ((await repository.countAudience(database, audience.data)) === 0) {
+      const recipients = await repository.countAudience(
+        database,
+        audience.data,
+      );
+      if (recipients === 0) {
         throw new AppError(
           400,
           "MARKETING_AUDIENCE_EMPTY",
           "Nobody in this audience can get the email yet. Choose another audience.",
         );
       }
+      await assertUsageAllowed("marketing_emails", recipients);
       const now = Date.now();
       const when = sendAt ? new Date(sendAt) : new Date(now);
       if (sendAt && when.getTime() < now - 60_000) {

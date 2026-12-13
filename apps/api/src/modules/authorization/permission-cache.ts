@@ -1,4 +1,5 @@
 import { cacheTags, createCache } from "@veolms/api-core";
+import { siteFeatureSwitch } from "@veolms/config";
 import type { DatabaseExecutor as Executor } from "@veolms/database";
 
 import { config } from "../../config.ts";
@@ -222,10 +223,17 @@ export async function listEffectivePermissions(
 }
 
 /** Whether a feature is on; one without a row is on. */
+/**
+ * Whether a feature is on: the site's own switch first (see
+ * `setFeatureSwitchProvider`), else the `features` table (a missing row is
+ * on).
+ */
 export async function isFeatureOn(
   database: Executor,
   featureKey: string,
 ): Promise<boolean> {
+  const own = await siteFeatureSwitch(featureKey);
+  if (own !== undefined) return own;
   const flags = isTransaction(database)
     ? null
     : await featureFlags.fetch(

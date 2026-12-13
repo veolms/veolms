@@ -7,7 +7,9 @@
  *   creator from its sign-up site to the academy's own address with a
  *   one-time token. Without a provider (a self-hosted install) the route
  *   does not exist; with one, a spent or unknown token signs no one in, an
- *   existing account is signed in, and a new one is made.
+ *   existing account is signed in, and a new one is made. A provider may
+ *   also name the exact account, end the session sooner and vouch for its
+ *   second factor.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -178,6 +180,52 @@ test("a person new to the site gets an account with the verified email", async (
     .executeTakeFirstOrThrow();
   assert.equal(row.display_name, "Neha Classes");
   assert.ok(row.email_verified_at);
+});
+
+test("a hand-over may name the account, end the session sooner and vouch for its second factor", async () => {
+  const named = await signedUpLearner(flow, "named");
+  const endsAt = new Date(Date.now() + 30 * 60_000);
+  tokens.set(TOKEN(3), {
+    // Ignored: the account is named, nothing is found by email or made.
+    email: "someone-else@example.com",
+    phoneNo: null,
+    displayName: "Ignored",
+    userId: named.userId,
+    sessionExpiresAt: endsAt,
+    secondFactorVerified: true,
+  });
+  const browser = flow.visitor();
+  const signedIn = ok<{ user: { id: string } }>(
+    await browser.post("/v1/auth/handoff", { token: TOKEN(3) }),
+  );
+  assert.equal(signedIn.user.id, named.userId);
+  const session = await flow.database
+    .selectFrom("sessions")
+    .select(["expires_at", "mfa_verified", "second_factor_vouched"])
+    .where("user_id", "=", named.userId)
+    .orderBy("created_at", "desc")
+    .executeTakeFirstOrThrow();
+  assert.equal(session.expires_at.getTime(), endsAt.getTime());
+  assert.equal(session.mfa_verified, true);
+  assert.equal(session.second_factor_vouched, true);
+  const nobody = await flow.database
+    .selectFrom("users")
+    .select("id")
+    .where("email", "=", "someone-else@example.com")
+    .executeTakeFirst();
+  assert.equal(nobody, undefined, "no account is made for a named hand-over");
+
+  // A named account that does not exist signs no one in.
+  tokens.set(TOKEN(4), {
+    email: null,
+    phoneNo: null,
+    displayName: "Nobody",
+    userId: "00000000-0000-4000-8000-0000000000ff",
+  });
+  const missing = await flow
+    .visitor()
+    .post("/v1/auth/handoff", { token: TOKEN(4) });
+  assert.equal(missing.status, 401);
 });
 
 test("with a provider set, the first moves offer the launch replay", async () => {

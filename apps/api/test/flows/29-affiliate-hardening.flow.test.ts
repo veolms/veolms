@@ -10,6 +10,8 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "node:test";
 
+import { sql } from "kysely";
+
 import {
   approveDueCommissions,
   purgeOldPayoutDetails,
@@ -183,6 +185,43 @@ await test("an affiliate whose account was closed is suspended by the daily work
   // Nothing more the second time.
   await suspendClosedAccounts(flow.database);
   assert.equal((await affiliateRow(person.affiliateId)).status, "suspended");
+});
+
+await test("a commission is never deleted, except while a whole site is being erased", async () => {
+  const first = await approvedAffiliate("erased");
+  const second = await approvedAffiliate("kept");
+  await buyThrough(first.code);
+  await buyThrough(second.code);
+  const ledger = (affiliateId: string) =>
+    flow.database
+      .selectFrom("affiliate_commissions")
+      .select("id")
+      .where("affiliate_id", "=", affiliateId)
+      .execute();
+  const remove = (affiliateId: string) =>
+    flow.database
+      .deleteFrom("affiliate_commissions")
+      .where("affiliate_id", "=", affiliateId)
+      .execute();
+
+  await assert.rejects(remove(first.affiliateId), /never deleted/u);
+  // The flag lasts only for its own transaction.
+  await flow.database.transaction().execute(async (trx) => {
+    await sql`select set_config('veolms.erasing_site', 'on', true)`.execute(
+      trx,
+    );
+    await trx
+      .deleteFrom("affiliate_commissions")
+      .where("affiliate_id", "=", first.affiliateId)
+      .execute();
+  });
+  assert.equal((await ledger(first.affiliateId)).length, 0);
+  await assert.rejects(
+    remove(second.affiliateId),
+    /never deleted/u,
+    "the next transaction is refused again",
+  );
+  assert.equal((await ledger(second.affiliateId)).length, 1);
 });
 
 // ------------------------------------------------------ retention

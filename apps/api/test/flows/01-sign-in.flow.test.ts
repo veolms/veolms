@@ -109,6 +109,76 @@ await test("a visitor who is not signed in is nobody, and is refused what needs 
   assert.equal((await visitor.get("/v1/enrollments/courses")).status, 401);
 });
 
+await test("a blocked account cannot sign in and its session stops working; unblocking lets it in again", async () => {
+  const { client, learner, userId } = await signedUpLearner(flow, "blocked");
+  assert.equal(await client.whoAmI(), userId);
+
+  await flow.database
+    .updateTable("users")
+    .set({ blocked_at: new Date(), blocked_reason: "Harassing other learners" })
+    .where("id", "=", userId)
+    .execute();
+  evictCachedUserSessions(userId);
+
+  assert.equal(await client.whoAmI(), null, "the open session stops working");
+  const refused = await flow.visitor().signIn(learner.email);
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.error?.code, "ACCOUNT_BLOCKED");
+
+  await flow.database
+    .updateTable("users")
+    .set({ blocked_at: null, blocked_reason: null })
+    .where("id", "=", userId)
+    .execute();
+  const laptop = flow.visitor();
+  const allowed = await laptop.signIn(learner.email);
+  assert.equal(allowed.status, 200);
+  assert.equal(await laptop.whoAmI(), userId);
+});
+
+await test("a person blocked everywhere by the deployment gets no code, no sign-in and no sign-up, with a blocked account's answer", async () => {
+  const { setPersonBlockProvider } = await import("@veolms/config");
+  const { learner } = await signedUpLearner(flow, "blockedall");
+  const stranger = newLearner();
+  const blocked = new Set([learner.email, stranger.email]);
+  // A code asked for just before the block cannot start a session after it.
+  const browser = flow.visitor();
+  const earlyCode = await browser.requestCode(learner.email);
+  setPersonBlockProvider(({ email }) => Boolean(email && blocked.has(email)));
+  try {
+    const signIn = await browser.post("/v1/auth/login", {
+      email: learner.email,
+      code: earlyCode,
+    });
+    assert.equal(signIn.status, 403);
+    assert.equal(
+      (signIn.body as { error?: { code?: string } }).error?.code,
+      "ACCOUNT_BLOCKED",
+    );
+    const noCode = await flow.visitor().post("/v1/auth/otp/send", {
+      email: learner.email,
+    });
+    assert.equal(noCode.status, 403, "no new code either");
+
+    const code = await flow.visitor().post("/v1/auth/otp/send", {
+      email: stranger.email,
+    });
+    assert.equal(code.status, 403, "no code is sent to sign up");
+    assert.equal(
+      (code.body as { error?: { code?: string } }).error?.code,
+      "ACCOUNT_BLOCKED",
+    );
+  } finally {
+    setPersonBlockProvider(null);
+  }
+  const allowed = await flow.visitor().signIn(learner.email);
+  assert.equal(
+    allowed.status,
+    200,
+    "with no provider nobody is blocked this way",
+  );
+});
+
 await test("a wrong code does not sign anyone in", async () => {
   const { learner } = await signedUpLearner(flow);
   const browser = flow.visitor();

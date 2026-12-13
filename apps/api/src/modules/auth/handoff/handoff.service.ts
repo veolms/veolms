@@ -14,6 +14,10 @@ import type { SessionLocation } from "../shared/request-location.ts";
  * A new account here is made the way setup makes the first one: if the site
  * has no account yet, it becomes the administrator (an academy's owner
  * arriving from its launch); otherwise it is an ordinary learner's.
+ *
+ * When the provider names the account (`userId`), that account is signed in
+ * and no other is found or made; the provider may also end the session
+ * sooner and start it as having passed its second factor.
  */
 export function createHandoffService({
   authService,
@@ -36,13 +40,33 @@ export function createHandoffService({
       throw new AppError(404, "NOT_FOUND", "Route not found.");
     }
     const person = await provider(token);
-    if (!person || (!person.email && !person.phoneNo)) {
-      throw new AppError(
+    const invalid = () =>
+      new AppError(
         401,
         "HANDOFF_INVALID",
         "This sign-in link has expired or was already used. Sign in instead.",
       );
+    if (!person) throw invalid();
+    const sessionOptions = {
+      ...(person.sessionExpiresAt
+        ? { expiresAt: person.sessionExpiresAt }
+        : {}),
+      ...(person.secondFactorVerified ? { secondFactorVerified: true } : {}),
+    };
+
+    if (person.userId) {
+      const named = await authService.findUserById(person.userId);
+      if (!named) throw invalid();
+      const session = await sessionService.establishSession(
+        named,
+        request,
+        undefined,
+        sessionOptions,
+      );
+      return { user: { ...named, roles: session.roles }, session };
     }
+
+    if (!person.email && !person.phoneNo) throw invalid();
 
     const identifierType = person.email ? "email" : "phone";
     const identifier = (person.email ?? person.phoneNo)!;
@@ -73,7 +97,12 @@ export function createHandoffService({
       }));
 
     const user = await authService.requireUser(userId);
-    const session = await sessionService.establishSession(user, request);
+    const session = await sessionService.establishSession(
+      user,
+      request,
+      undefined,
+      sessionOptions,
+    );
     return { user: { ...user, roles: session.roles }, session };
   }
 

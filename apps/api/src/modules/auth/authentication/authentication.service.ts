@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 
+import { isPersonBlocked } from "@veolms/config";
 import type { Database, DatabaseExecutor } from "@veolms/database";
 import type {
   AvatarUploadCompleteRequest,
@@ -19,6 +20,7 @@ import type { S3StorageService } from "@veolms/storage";
 import type { Kysely } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
+import { accountBlockedError } from "../session/session.service.ts";
 import {
   ADMIN_ROLE,
   DISPLAY_NAME_MAX_LENGTH,
@@ -1148,6 +1150,19 @@ export function createAuthService({
           : "phone_verification",
         input.code,
       );
+    }
+
+    if (
+      await isPersonBlocked({
+        email:
+          input.email ??
+          (input.identifierType === "email" ? input.identifier : null),
+        phone:
+          input.phoneNo ??
+          (input.identifierType === "phone" ? input.identifier : null),
+      })
+    ) {
+      throw accountBlockedError();
     }
 
     const existingUsers = hasBothChannels

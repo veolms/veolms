@@ -163,6 +163,19 @@ export function findPublicProfileByUsername(
     .executeTakeFirst();
 }
 
+/** When the account was blocked, or null; undefined for no such account. */
+export async function findUserBlockedAt(
+  database: Executor,
+  userId: string,
+): Promise<Date | null | undefined> {
+  const row = await database
+    .selectFrom("users")
+    .select("blocked_at")
+    .where("id", "=", userId)
+    .executeTakeFirst();
+  return row?.blocked_at;
+}
+
 /** Used only by durable notification delivery after an account is deactivated. */
 export function findUserByIdIncludingDeleted(
   database: Executor,

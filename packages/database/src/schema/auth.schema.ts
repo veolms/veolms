@@ -52,6 +52,13 @@ export interface UserTable {
   phone_no: string | null;
   phone_verified_at: Date | null;
   is_deleted: Generated<boolean>;
+  /**
+   * When the account was blocked: it cannot sign in and its sessions are
+   * refused. Null for an account that may sign in.
+   */
+  blocked_at: Date | null;
+  /** Why, in the words of whoever blocked it (never shown to the person). */
+  blocked_reason: string | null;
   username: string;
   display_name: string;
   avatar_data_url: string | null;
@@ -124,6 +131,12 @@ export interface SessionTable {
   location_region: string | null;
   location_country: string | null;
   mfa_verified: Generated<boolean>;
+  /**
+   * The sign-in hand-over that started the session vouched for the second
+   * factor (see `HandedOverPerson.secondFactorVerified`): it is not asked
+   * for one, nor to enrol one, for as long as it lasts.
+   */
+  second_factor_vouched: Generated<boolean>;
   active_sessions_verified_at: Date | null;
   revoked_at: Date | null;
   expires_at: Date;

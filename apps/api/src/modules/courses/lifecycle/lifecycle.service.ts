@@ -7,6 +7,7 @@ import type {
   CourseValidationResponse,
 } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
+import { assertUsageAllowed } from "../../../lib/usage-limits.ts";
 import type { AppServices } from "../../../services/index.ts";
 import * as courseRepo from "../course/course.repository.ts";
 import {
@@ -266,6 +267,9 @@ export function createLifecycleService({
       "course.publish",
     );
 
+    if (course.status !== "published") {
+      await assertUsageAllowed("published_courses", 1);
+    }
     const validation = await validateCourseObject(course, creatorId, userRoles);
     if (!validation.canPublish || validation.errors.length > 0) {
       throw new AppError(
