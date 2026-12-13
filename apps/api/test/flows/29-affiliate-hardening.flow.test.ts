@@ -302,6 +302,85 @@ await test("payout details are deleted after 24 months with no payout and no com
   );
 });
 
+function payoutCopy(payoutId: string) {
+  return flow.database
+    .selectFrom("affiliate_payouts")
+    .select(["payout_details_encrypted", "payout_details_hint"])
+    .where("id", "=", payoutId)
+    .executeTakeFirstOrThrow();
+}
+
+/** An approved affiliate with UPI details and one payout asked for. */
+async function withPayout(label: string) {
+  const person = await approvedAffiliate(label);
+  await buyThrough(person.code);
+  await approveDueCommissions(flow.database, {
+    now: new Date(Date.now() + 31 * DAY),
+  });
+  await withUpi(person.client);
+  const asked = await person.client.request<{ id: string }>(
+    "POST",
+    "/v1/affiliate/me/payouts",
+    undefined,
+    { "idempotency-key": crypto.randomUUID() },
+  );
+  assert.equal(asked.status, 201, JSON.stringify(asked.body));
+  return { ...person, payoutId: asked.body.data!.id };
+}
+
+await test("deleted payout details go from closed payouts too; an open payout keeps its copy to be paid", async () => {
+  const paid = await withPayout("paidout");
+  const markPaid = await admin.post(
+    `/v1/affiliates/payouts/${paid.payoutId}/mark-paid`,
+    { reference: "UTR 555000111", paidOn: "2026-12-12" },
+  );
+  assert.equal(markPaid.status, 200, JSON.stringify(markPaid.body));
+  assert.ok((await payoutCopy(paid.payoutId)).payout_details_encrypted);
+
+  const removed = await paid.client.delete("/v1/affiliate/me/payout-details");
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  const copy = await payoutCopy(paid.payoutId);
+  assert.equal(copy.payout_details_encrypted, null, "the paid payout's copy");
+  assert.ok(copy.payout_details_hint, "the masked hint stays for history");
+
+  // The payment file of paid payouts lists it with no details, and works.
+  const csv = await admin.request(
+    "GET",
+    "/v1/affiliates/payouts/export?status=paid",
+  );
+  assert.equal(csv.status, 200, JSON.stringify(csv.body));
+  const text =
+    typeof csv.body === "string" ? csv.body : JSON.stringify(csv.body);
+  assert.match(text, new RegExp(paid.payoutId, "u"));
+  assert.doesNotMatch(
+    text.split("\n").find((row) => row.includes(paid.payoutId)) ?? "",
+    /okhdfc/u,
+  );
+
+  // A copy left behind (details deleted some other way) goes in the daily
+  // purge; an open payout's never does.
+  const open = await withPayout("stillopen");
+  const leftBehind = await withPayout("leftbehind");
+  await admin.post(`/v1/affiliates/payouts/${leftBehind.payoutId}/mark-paid`, {
+    reference: "UTR 555000222",
+    paidOn: "2026-12-12",
+  });
+  await flow.database
+    .updateTable("affiliates")
+    .set({ payout_details_encrypted: null })
+    .where("id", "in", [leftBehind.affiliateId, open.affiliateId])
+    .execute();
+  await purgeOldPayoutDetails(flow.database);
+  assert.equal(
+    (await payoutCopy(leftBehind.payoutId)).payout_details_encrypted,
+    null,
+  );
+  assert.ok(
+    (await payoutCopy(open.payoutId)).payout_details_encrypted,
+    "an open payout is still to be paid",
+  );
+});
+
 // ------------------------------------------------------ permissions
 
 await test("managing affiliates without affiliate.payout: no full payout details, no payment file, no paying", async () => {

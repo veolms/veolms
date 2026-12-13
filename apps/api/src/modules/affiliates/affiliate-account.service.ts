@@ -29,6 +29,7 @@ import {
 import { listOrderLineLabels } from "../commerce/orders/order-commission-facts.ts";
 import type { PlatformSettingsService } from "../platform/index.ts";
 import * as account from "./affiliate-account.repository.ts";
+import { forgetClosedPayoutCopies } from "./affiliate-admin.repository.ts";
 import {
   affiliatePayoutEncryptionReady,
   encryptPayoutSecret,
@@ -445,12 +446,16 @@ export function createAffiliateAccountService({
         "Your payout details are in use by an open payout.",
       );
     }
-    await account.updateAffiliate(database, affiliate.id, {
-      payout_method: null,
-      payout_details_encrypted: null,
-      payout_details_hint: null,
-      pan_encrypted: null,
-      pan_last4: null,
+    await database.transaction().execute(async (trx) => {
+      await account.updateAffiliate(trx, affiliate.id, {
+        payout_method: null,
+        payout_details_encrypted: null,
+        payout_details_hint: null,
+        pan_encrypted: null,
+        pan_last4: null,
+      });
+      // And the copies their closed payouts kept (PRD section 15.4).
+      await forgetClosedPayoutCopies(trx, affiliate.id);
     });
     return await getMe(user);
   }

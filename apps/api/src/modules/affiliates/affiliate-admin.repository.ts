@@ -609,7 +609,7 @@ export interface AdminPayoutRow {
   tds_amount: number;
   net_amount: number;
   payout_method: "upi" | "bank";
-  payout_details_encrypted: string;
+  payout_details_encrypted: string | null;
   payout_details_hint: string | null;
   requested_by: "affiliate" | "admin";
   reference: string | null;
@@ -914,7 +914,34 @@ export async function clearPayoutDetails(
       ),
     )
     .executeTakeFirst();
-  return Number(updated.numUpdatedRows) > 0;
+  const cleared = Number(updated.numUpdatedRows) > 0;
+  if (cleared) await forgetClosedPayoutCopies(executor, affiliateId);
+  return cleared;
+}
+
+/**
+ * Each payout keeps a copy of the details it was asked to be paid to. A
+ * closed payout (paid, rejected or failed) keeps it only while the
+ * affiliate still has details of their own: once those are deleted (PRD
+ * section 15.4), so is every closed copy. Never an open payout's, which is
+ * still to be paid. Safe to repeat; with no affiliate, it sweeps them all.
+ */
+export async function forgetClosedPayoutCopies(
+  executor: DatabaseExecutor,
+  affiliateId?: string,
+): Promise<number> {
+  let query = executor
+    .updateTable("affiliate_payouts as p")
+    .set({ payout_details_encrypted: null })
+    .where("p.payout_details_encrypted", "is not", null)
+    .where("p.status", "<>", "requested")
+    .where(
+      sql<boolean>`exists (select 1 from affiliates a
+        where a.id = p.affiliate_id and a.payout_details_encrypted is null)`,
+    );
+  if (affiliateId) query = query.where("p.affiliate_id", "=", affiliateId);
+  const updated = await query.executeTakeFirst();
+  return Number(updated.numUpdatedRows);
 }
 
 /**

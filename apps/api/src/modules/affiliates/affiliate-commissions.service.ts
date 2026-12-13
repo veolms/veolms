@@ -44,6 +44,7 @@ import { CLICK_RETENTION_MONTHS, hashAddress } from "./affiliate-tracking.ts";
 import {
   listActiveAffiliateAccounts,
   listOverduePayouts,
+  forgetClosedPayoutCopies,
   purgeStalePayoutDetails,
   readHealth,
   suspendForClosedAccount,
@@ -660,7 +661,11 @@ export async function purgeOldPayoutDetails(
 ): Promise<number> {
   const before = new Date(options.now ?? new Date());
   before.setUTCMonth(before.getUTCMonth() - RETENTION_MONTHS);
-  return await purgeStalePayoutDetails(database, before);
+  const purged = await purgeStalePayoutDetails(database, before);
+  // Then every closed payout's copy whose affiliate has no details left:
+  // those just purged, and any a failure in another path left behind.
+  await forgetClosedPayoutCopies(database);
+  return purged;
 }
 
 /** Approvals behind by more than this are an alert (PRD section 16). */

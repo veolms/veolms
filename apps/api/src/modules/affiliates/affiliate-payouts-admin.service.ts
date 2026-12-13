@@ -492,8 +492,12 @@ export function createAffiliatePayoutsAdminService({
     ]);
     for (const [index, row] of rows.entries()) {
       const payout = payouts[index]!;
-      const secret = JSON.parse(
-        decryptPayoutSecret(row.payout_details_encrypted),
+      // A closed payout whose affiliate deleted their details keeps none
+      // (PRD section 15.4): its row is listed with those cells empty.
+      const secret = (
+        row.payout_details_encrypted
+          ? JSON.parse(decryptPayoutSecret(row.payout_details_encrypted))
+          : {}
       ) as Record<string, string | undefined>;
       const affiliate = await admin.findAffiliateById(
         database,

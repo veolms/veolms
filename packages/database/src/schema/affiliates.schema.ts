@@ -149,7 +149,8 @@ export interface AffiliatePayoutTable {
   tds_amount: Generated<number>;
   net_amount: number;
   payout_method: AffiliatePayoutMethod;
-  payout_details_encrypted: string;
+  /** Emptied once the payout is closed and the affiliate's own details are gone. */
+  payout_details_encrypted: string | null;
   payout_details_hint: string | null;
   requested_by: "affiliate" | "admin";
   /** The affiliate's Idempotency-Key: a repeat returns this payout. */
