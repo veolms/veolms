@@ -50,8 +50,14 @@ export interface SaleFraudInput {
   };
   /** The click that earned the credit, if a click did. */
   clickIpHash: string | null;
-  /** Keyed hashes of the addresses the affiliate signed in from around the click. */
+  /** Keyed hashes of the addresses the affiliate signed in from around the click or sale. */
   affiliateSignInHashes: readonly string[];
+  /**
+   * Keyed hashes of the addresses the buyer signed in from around the sale.
+   * A personal code carries no click, so this is what a code sale is
+   * matched on: the affiliate buying through a second account.
+   */
+  buyerSignInHashes?: readonly string[];
 }
 
 /** The flags a new sale commission is written with. */
@@ -73,10 +79,11 @@ export function saleFraudFlags(
   ) {
     flags.push("phone_match");
   }
-  if (
-    input.clickIpHash &&
-    input.affiliateSignInHashes.includes(input.clickIpHash)
-  ) {
+  const buyerHashes = [
+    ...(input.clickIpHash ? [input.clickIpHash] : []),
+    ...(input.buyerSignInHashes ?? []),
+  ];
+  if (buyerHashes.some((hash) => input.affiliateSignInHashes.includes(hash))) {
     flags.push("ip_match");
   }
   if (input.affiliate.suspended) flags.push("affiliate_suspended");

@@ -20,11 +20,12 @@ import {
 } from "../../src/modules/affiliates/affiliate-commissions.service.ts";
 import { createPlatformSettingsService } from "../../src/modules/platform/index.ts";
 import {
+  FlowClient,
+  newLearner,
   signedInAdmin,
   signedUpLearner,
   startFlowApp,
 } from "./setup/flow-app.ts";
-import type { FlowClient } from "./setup/flow-app.ts";
 import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
@@ -118,6 +119,57 @@ function affiliateRow(id: string) {
 }
 
 // ------------------------------------------------------ accounts
+
+await test("an affiliate's code used from a second account where the affiliate signs in is held; a stranger's use is not", async () => {
+  await settings.updateAffiliateProgramSettings(
+    { buyerDiscountPercent: 10 },
+    null,
+  );
+  try {
+    const person = await approvedAffiliate("coupon");
+    const course = await createCourse(flow, { pricing: "paid", price: 5_000 });
+
+    async function buyWithCode(client: FlowClient) {
+      const order = await client.post<{
+        order: { id: string };
+        gateway: { gatewayOrderId: string };
+      }>("/v1/checkout/orders", {
+        items: [{ itemType: "course", courseId: course.id }],
+        couponCode: person.code,
+      });
+      assert.equal(order.status, 200, JSON.stringify(order.body));
+      const { gatewayOrderId } = order.body.data!.gateway;
+      const verified = await client.post("/v1/payments/verify", {
+        orderId: order.body.data!.order.id,
+        gatewayOrderId,
+        ...flow.gateway.pay(gatewayOrderId),
+      });
+      assert.equal(verified.status, 200, JSON.stringify(verified.body));
+      const row = await flow.database
+        .selectFrom("affiliate_commissions")
+        .select(["affiliate_id", "flags"])
+        .where("order_id", "=", order.body.data!.order.id)
+        .where("kind", "=", "sale")
+        .executeTakeFirstOrThrow();
+      assert.equal(row.affiliate_id, person.affiliateId);
+      return row.flags;
+    }
+
+    // Another email and phone, but signed in from the affiliate's address.
+    const second = new FlowClient(flow.app, flow.email, person.client.address);
+    const signedUp = await second.signUp(newLearner("second"));
+    assert.equal(signedUp.status, 201, JSON.stringify(signedUp.body));
+    assert.deepEqual(await buyWithCode(second), ["ip_match"]);
+
+    const stranger = await signedUpLearner(flow, "stranger");
+    assert.deepEqual(await buyWithCode(stranger.client), []);
+  } finally {
+    await settings.updateAffiliateProgramSettings(
+      { buyerDiscountPercent: 0 },
+      null,
+    );
+  }
+});
 
 await test("deleting an affiliate's account suspends them, switches their coupon off and keeps their ledger", async () => {
   await settings.updateAffiliateProgramSettings(

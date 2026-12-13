@@ -106,20 +106,34 @@ export async function recordSaleCommissions(
   );
   let clickIpHash: string | null = null;
   let signInHashes: string[] = [];
-  if (attribution.click_id && attribution.affiliate_user_id) {
-    const click = await repository.findClickIpHash(
-      executor,
-      attribution.click_id,
-    );
-    if (click) {
-      clickIpHash = click.ip_hash;
-      const addresses = await listSignInAddressesSince(
+  let buyerSignInHashes: string[] = [];
+  const hashAll = (addresses: string[]) =>
+    addresses.map((address) => hashAddress(address, config.SESSION_SECRET));
+  if (attribution.affiliate_user_id) {
+    // Around the click when a click earned the credit; around the sale
+    // otherwise (a personal code carries no click).
+    const click = attribution.click_id
+      ? await repository.findClickIpHash(executor, attribution.click_id)
+      : undefined;
+    if (click) clickIpHash = click.ip_hash;
+    const anchor = click?.created_at ?? input.paidAt;
+    signInHashes = hashAll(
+      await listSignInAddressesSince(
         executor,
         attribution.affiliate_user_id,
-        new Date(click.created_at.getTime() - IP_MATCH_WINDOW_MS),
-      );
-      signInHashes = addresses.map((address) =>
-        hashAddress(address, config.SESSION_SECRET),
+        new Date(anchor.getTime() - IP_MATCH_WINDOW_MS),
+      ),
+    );
+    // The buyer's own sign-ins around the sale: an affiliate buying through
+    // a second account, with another email and phone, still signs in from
+    // where they do.
+    if (order.userId && order.userId !== attribution.affiliate_user_id) {
+      buyerSignInHashes = hashAll(
+        await listSignInAddressesSince(
+          executor,
+          order.userId,
+          new Date(input.paidAt.getTime() - IP_MATCH_WINDOW_MS),
+        ),
       );
     }
   }
@@ -132,6 +146,7 @@ export async function recordSaleCommissions(
     },
     clickIpHash,
     affiliateSignInHashes: signInHashes,
+    buyerSignInHashes,
   });
 
   const availableAt = commissionAvailableAt(input.paidAt, settings.holdDays);

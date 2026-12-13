@@ -55,6 +55,25 @@ await test("a click from an address the affiliate signed in from is flagged", ()
   );
 });
 
+await test("a code sale (no click) whose buyer signed in from where the affiliate did is flagged", () => {
+  assert.deepEqual(
+    saleFraudFlags({
+      ...clean,
+      clickIpHash: null,
+      buyerSignInHashes: ["c".repeat(64), "b".repeat(64)],
+    }),
+    ["ip_match"],
+  );
+  assert.deepEqual(
+    saleFraudFlags({
+      ...clean,
+      clickIpHash: null,
+      buyerSignInHashes: ["c".repeat(64)],
+    }),
+    [],
+  );
+});
+
 await test("an affiliate suspended after the order was made has the commission held", () => {
   assert.deepEqual(
     saleFraudFlags({
