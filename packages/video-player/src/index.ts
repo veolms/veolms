@@ -270,3 +270,24 @@ export {
   PlayerThemeSwatch,
   type PlayerThemeSwatchProps,
 } from "./themes/PlayerThemeSwatch";
+export {
+  PlaybackWakeLockManager,
+  usePlaybackWakeLock,
+  type PlaybackWakeLockEnvironment,
+  type PlaybackWakeLockSentinel,
+} from "./hooks/usePlaybackWakeLock";
+export {
+  usePlayerSwipeAdjustments,
+  resolveSwipeAdjustmentZone,
+  computeSwipeAdjustmentValue,
+  canAdjustElementVolume,
+  SWIPE_EDGE_ZONE_RATIO,
+  type SwipeAdjustmentMode,
+  type SwipeAdjustmentKind,
+  type SwipeAdjustmentHandlers,
+  type UsePlayerSwipeAdjustmentsOptions,
+} from "./hooks/usePlayerSwipeAdjustments";
+export {
+  MIN_PLAYER_BRIGHTNESS,
+  MAX_PLAYER_BRIGHTNESS,
+} from "./react/playerState";

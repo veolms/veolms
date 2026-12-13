@@ -171,6 +171,10 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   #snapshot = createInitialVideoEngineSnapshot();
   #operationGeneration = 0;
   #loadTimeout: ReturnType<typeof setTimeout> | null = null;
+  #desiredPlaybackRate = 1;
+  #hasDesiredPlaybackRate = false;
+  #suppressMediaRateSync = false;
+  #internalRatePreservation = 0;
 
   async attach(media: HTMLMediaElement): Promise<void> {
     this.assertNotDestroyed();
@@ -184,6 +188,14 @@ export abstract class MediaElementEngineBase implements VideoEngine {
 
     const generation = this.beginOperation();
     this.#media = media;
+    if (
+      !this.#hasDesiredPlaybackRate &&
+      isLearnerPlaybackRate(media.playbackRate) &&
+      media.playbackRate !== 1
+    ) {
+      this.#desiredPlaybackRate = media.playbackRate;
+    }
+    this.applyDesiredPlaybackRate(media);
     this.bindMediaEvents(media);
     this.syncMediaState();
     this.updateSnapshot({ lifecycle: "attached", error: null });
@@ -230,6 +242,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     } finally {
       this.unbindMediaEvents(media);
       this.#media = null;
+      this.#desiredPlaybackRate = 1;
+      this.#hasDesiredPlaybackRate = false;
       this.#snapshot = {
         ...createInitialVideoEngineSnapshot(),
         lifecycle: "idle",
@@ -260,6 +274,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         this.unbindMediaEvents(media);
       }
       this.#media = null;
+      this.#desiredPlaybackRate = 1;
+      this.#hasDesiredPlaybackRate = false;
       this.#snapshot = {
         ...createInitialVideoEngineSnapshot(),
         lifecycle: "destroyed",
@@ -351,13 +367,12 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         message: "Playback rate must be a positive finite number.",
       });
     }
-    media.playbackRate = rate;
-    // A reset of the element (a reload, or Shaka rebuilding its media
-    // source after a decode error) sets the speed back to the default one:
-    // at 1x for a moment, which the lesson page saved as the learner's
-    // chosen speed (lecture 42 at 16x, 20 Nov). The default is kept with it.
-    media.defaultPlaybackRate = rate;
-    this.syncPlaybackRate();
+    this.#desiredPlaybackRate = rate;
+    this.#hasDesiredPlaybackRate = true;
+    this.applyDesiredPlaybackRate(media, { force: true });
+    this.updateSnapshot({ playbackRate: rate });
+    this.#events.emit("ratechange", { playbackRate: rate });
+    this.#strain.reset(performance.now());
   }
 
   getCapabilities(): VideoEngineCapabilities {
@@ -465,6 +480,57 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     return this.#media;
   }
 
+  protected get desiredPlaybackRate(): number {
+    return this.#desiredPlaybackRate;
+  }
+
+  /**
+   * Marks an internal engine transition (reload, player rebuild, codec switch,
+   * standby swap) so transient browser resets of `media.playbackRate` are
+   * suppressed and overwritten with `desiredPlaybackRate` when finished.
+   */
+  protected beginPreservingPlaybackRate(): () => void {
+    this.#internalRatePreservation += 1;
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      this.#internalRatePreservation = Math.max(
+        0,
+        this.#internalRatePreservation - 1,
+      );
+      this.applyDesiredPlaybackRate(this.#media);
+    };
+  }
+
+  /**
+   * Applies the engine's authoritative playback rate to `media` without
+   * triggering external-rate-change handling, leaving an active buffering hold
+   * (`playbackRate === 0` while `bufferingHold` is true) undisturbed unless forced.
+   */
+  protected applyDesiredPlaybackRate(
+    media: HTMLMediaElement | null = this.#media,
+    options: { force?: boolean } = {},
+  ): void {
+    if (!media || !isLearnerPlaybackRate(this.#desiredPlaybackRate)) return;
+    const target = this.#desiredPlaybackRate;
+    const holdZero =
+      !options.force &&
+      this.#snapshot.bufferingHold &&
+      media.playbackRate === 0;
+    this.#suppressMediaRateSync = true;
+    try {
+      if (media.defaultPlaybackRate !== target) {
+        media.defaultPlaybackRate = target;
+      }
+      if (!holdZero && media.playbackRate !== target) {
+        media.playbackRate = target;
+      }
+    } finally {
+      this.#suppressMediaRateSync = false;
+    }
+  }
+
   /**
    * Moves the engine to another media element that is already playing-ready
    * (a prepared standby), keeping the lifecycle and the current operation:
@@ -478,6 +544,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     if (previous === media) return;
     if (previous) this.unbindMediaEvents(previous);
     this.#media = media;
+    this.applyDesiredPlaybackRate(media, { force: true });
     this.bindMediaEvents(media);
     this.syncMediaState();
     // Playing already: no `playing` comes to start the watch.
@@ -572,7 +639,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         aheadSeconds: bufferedAheadOf(media),
         hidden: typeof document !== "undefined" && document.hidden,
       });
-      if (report !== null) {
+      if (report !== null && this.shouldEmitPlaybackStrain(report)) {
         this.#events.emit("playbackstrain", {
           playbackRate: this.#snapshot.playbackRate,
           ...report,
@@ -592,6 +659,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     // A new load gets the whole time again.
     if (this.#loadTimeout !== null) clearTimeout(this.#loadTimeout);
     this.#loadTimeout = null;
+    this.applyDesiredPlaybackRate(this.#media);
     this.updateSnapshot({
       lifecycle: "loading",
       source,
@@ -614,6 +682,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   }
 
   protected finishLoading(source: VideoSource): void {
+    this.applyDesiredPlaybackRate(this.#media);
     this.syncMediaState();
     this.updateSnapshot({ lifecycle: "ready", source, error: null });
     this.#events.emit("loaded", {
@@ -622,15 +691,23 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     });
   }
 
+  protected startUnloading(): void {
+    this.stopWatchingStrain();
+    this.updateSnapshot({ lifecycle: "unloading" });
+  }
+
   protected finishUnloading(): void {
     const media = this.#media;
+    this.applyDesiredPlaybackRate(media);
     this.#snapshot = {
       ...createInitialVideoEngineSnapshot(),
       lifecycle: media ? "attached" : "idle",
       paused: media?.paused ?? true,
       volume: media?.volume ?? 1,
       muted: media?.muted ?? false,
-      playbackRate: learnerPlaybackRate(media, 1),
+      playbackRate: this.#hasDesiredPlaybackRate
+        ? this.#desiredPlaybackRate
+        : learnerPlaybackRate(media, this.#desiredPlaybackRate),
     };
     this.emitSnapshot();
     this.#events.emit("unloaded", undefined);
@@ -666,7 +743,11 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   /** See `VideoEngineSnapshot.bufferingHold`. */
   protected setBufferingHold(bufferingHold: boolean): void {
     if (this.#snapshot.bufferingHold === bufferingHold) return;
+    const wasHold = this.#snapshot.bufferingHold;
     this.updateSnapshot({ bufferingHold });
+    if (wasHold && !bufferingHold && this.#hasDesiredPlaybackRate) {
+      this.applyDesiredPlaybackRate(this.#media);
+    }
   }
 
   protected setTrackState(options: {
@@ -700,6 +781,32 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       qualities: this.#snapshot.qualities,
       audioTracks: this.#snapshot.audioTracks,
       textTracks,
+    });
+  }
+
+  /**
+   * Whether `playbackstrain` should be surfaced to UI controls. Subclasses
+   * with automatic quality/codec adaptation can suppress the notice until
+   * adaptation options are exhausted.
+   */
+  protected shouldEmitPlaybackStrain(
+    _report: Omit<VideoEngineEventMap["playbackstrain"], "playbackRate">,
+  ): boolean {
+    return true;
+  }
+
+  /** Clears `PlaybackStrainDetector` history after quality or codec adaptation. */
+  protected resetStrainDetector(): void {
+    this.#strain.reset(performance.now());
+  }
+
+  /** Emits a `playbackstrain` warning directly when adaptation options have exhausted. */
+  protected emitPlaybackStrain(
+    report: Omit<VideoEngineEventMap["playbackstrain"], "playbackRate">,
+  ): void {
+    this.#events.emit("playbackstrain", {
+      playbackRate: this.#snapshot.playbackRate,
+      ...report,
     });
   }
 
@@ -882,6 +989,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     listen("progress", () => this.syncRanges());
     listen("volumechange", () => this.syncVolume());
     listen("ratechange", () => {
+      if (this.#suppressMediaRateSync) return;
       const before = this.#snapshot.playbackRate;
       this.syncPlaybackRate();
       // A new speed starts the count over; Shaka holding a stalled video at
@@ -891,6 +999,9 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       }
     });
     listen("loadedmetadata", () => {
+      if (this.#hasDesiredPlaybackRate || this.#desiredPlaybackRate !== 1) {
+        this.applyDesiredPlaybackRate(media);
+      }
       this.syncMediaState();
       this.recoverFromMediaError();
       this.refreshNativeTextTracks();
@@ -936,7 +1047,10 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       duration: finiteOrZero(media.duration),
       volume: media.volume,
       muted: media.muted,
-      playbackRate: learnerPlaybackRate(media, this.#snapshot.playbackRate),
+      playbackRate:
+        this.#hasDesiredPlaybackRate || this.#snapshot.lifecycle !== "ready"
+          ? this.#desiredPlaybackRate
+          : learnerPlaybackRate(media, this.#snapshot.playbackRate),
       buffered: readTimeRanges(media.buffered),
       seekable: readTimeRanges(media.seekable),
     };
@@ -1007,6 +1121,24 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     }
     // A stall's 0 (see learnerPlaybackRate) is not a change of speed.
     if (!isLearnerPlaybackRate(media.playbackRate)) {
+      return;
+    }
+    if (
+      this.#snapshot.lifecycle !== "ready" ||
+      this.#internalRatePreservation > 0
+    ) {
+      if (
+        (this.#hasDesiredPlaybackRate || this.#desiredPlaybackRate !== 1) &&
+        media.playbackRate !== this.#desiredPlaybackRate
+      ) {
+        this.applyDesiredPlaybackRate(media);
+      }
+      return;
+    }
+    if (
+      this.#snapshot.playbackRate === media.playbackRate &&
+      this.#desiredPlaybackRate === media.playbackRate
+    ) {
       return;
     }
     this.updateSnapshot({ playbackRate: media.playbackRate });
