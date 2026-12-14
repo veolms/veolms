@@ -36,6 +36,14 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
     {
       // Sign-in requests may arrive as text/plain (no CORS preflight).
       preValidation: acceptTextJsonBody,
+      // Unauthenticated; each call stores a state. Capped per IP. Limits are
+      // per process, like the others here.
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: "1 minute",
+        },
+      },
       schema: {
         operationId: "getOauthUrl",
         tags: ["Auth"],
@@ -60,6 +68,14 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
     {
       // Sign-in requests may arrive as text/plain (no CORS preflight).
       preValidation: acceptTextJsonBody,
+      // Unauthenticated; each call hits Google. Capped per IP. Limits are
+      // per process.
+      config: {
+        rateLimit: {
+          max: 20,
+          timeWindow: "1 minute",
+        },
+      },
       schema: {
         operationId: "oauthLogin",
         tags: ["Auth"],
@@ -148,6 +164,14 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
     {
       // Sign-in requests may arrive as text/plain (no CORS preflight).
       preValidation: acceptTextJsonBody,
+      // Unauthenticated; each call hits Google. Capped per IP. Limits are
+      // per process.
+      config: {
+        rateLimit: {
+          max: 20,
+          timeWindow: "1 minute",
+        },
+      },
       schema: {
         operationId: "oauthRegister",
         tags: ["Auth"],

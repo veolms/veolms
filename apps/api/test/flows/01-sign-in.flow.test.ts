@@ -909,4 +909,18 @@ await test("a held Google link is refused after five wrong codes, and once it ha
   }
 });
 
+await test("starting Google sign-in is limited per address", async () => {
+  // A visitor has an address of their own, so this spends no one else's budget.
+  const browser = flow.visitor();
+  const start = () =>
+    browser.post("/v1/auth/oauth/url", {
+      provider: "google",
+      redirectUri: `${config.WEB_URL}/auth/callback`,
+    });
+  for (let call = 0; call < 30; call += 1) {
+    assert.notEqual((await start()).status, 429, `call ${call + 1} is allowed`);
+  }
+  assert.equal((await start()).status, 429);
+});
+
 await flow.close();
