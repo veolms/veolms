@@ -1,3 +1,4 @@
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { BracketsCurlyIcon as BracketsCurly } from "@phosphor-icons/react/BracketsCurly";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import {
@@ -34,6 +35,7 @@ import {
 import type { SettingsTab } from "./routing/tabSessionState";
 import { isEditingShortcutTarget } from "./keyboardShortcuts";
 import { SwipeableTabPanel } from "./navigation/SwipeableTabPanel";
+import { cn } from "./lib/utils";
 import { authStore, useAuthStore } from "./store/auth.store";
 import { useCapabilities } from "./services/authorization";
 import { getSettingsTabs } from "./settings/settingsTabs";
@@ -42,8 +44,10 @@ import { useSettingsTabShortcuts } from "./settings/useSettingsTabShortcuts";
 import { definePrerenderedBody } from "./routing/prerenderedBodies";
 import {
   isSettingsJsonPath,
+  preloadSettingsJsonEditor,
   SETTINGS_JSON_PATH,
 } from "./custom-themes/settingsJsonRouting";
+import { SettingsJsonEditorSkeleton } from "./custom-themes/SettingsJsonEditorSkeleton";
 import "./styles/features/settings/foundation.css";
 import "./styles/features/settings/preferences-responsive.css";
 export type { SettingsTab } from "./routing/tabSessionState";
@@ -281,11 +285,10 @@ export function SettingsPage({
   const renderSettingsTab = (panelTab: SettingsTab) => {
     if (panelTab === "appearance" && settingsJsonOpen) {
       return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<SettingsJsonEditorSkeleton />}>
           <SettingsJsonRoute
             academyTheme={academyTheme}
             currentMode={resolvedTheme}
-            onNavigatePage={onNavigatePage ?? (() => undefined)}
             canEdit={canEditAuthenticatedSettings}
           />
         </Suspense>
@@ -377,7 +380,10 @@ export function SettingsPage({
   });
 
   return (
-    <div className="settings-page" aria-labelledby="settings-page-title">
+    <div
+      className={cn("settings-page", settingsJsonOpen && "flex flex-col")}
+      aria-labelledby="settings-page-title"
+    >
       {/* Only the section tabs stay pinned while the page scrolls; the
           heading above them scrolls away. The header therefore takes no
           box of its own (`contents`), which lets the tabs stick against the
@@ -396,16 +402,38 @@ export function SettingsPage({
               decoration only, is hidden so the heading's text keeps its room. */}
           <div className="ml-auto flex shrink-0 items-center gap-3">
             {canEditAuthenticatedSettings ? (
-              <button
-                type="button"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2.5 text-[0.74rem] font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-                aria-current={settingsJsonOpen ? "page" : undefined}
-                title="Open settings.json"
-                onClick={() => onNavigatePage?.(SETTINGS_JSON_PATH)}
-              >
-                <BracketsCurly size={15} weight="bold" />
-                settings.json
-              </button>
+              settingsJsonOpen ? (
+                <button
+                  type="button"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2.5 text-[0.74rem] font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                  title="Back to appearance"
+                  onClick={() =>
+                    onNavigatePage?.(`/settings/${SETTINGS_DEFAULT_TAB}`)
+                  }
+                >
+                  <ArrowLeft size={14} weight="bold" />
+                  Appearance
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2.5 text-[0.74rem] font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                  title="Open settings.json"
+                  onPointerEnter={() =>
+                    void preloadSettingsJsonEditor().catch(() => undefined)
+                  }
+                  onPointerDown={() =>
+                    void preloadSettingsJsonEditor().catch(() => undefined)
+                  }
+                  onFocus={() =>
+                    void preloadSettingsJsonEditor().catch(() => undefined)
+                  }
+                  onClick={() => onNavigatePage?.(SETTINGS_JSON_PATH)}
+                >
+                  <BracketsCurly size={15} weight="bold" />
+                  settings.json
+                </button>
+              )
             ) : null}
             <div
               className="settings-page__icon max-md:hidden!"
@@ -436,7 +464,10 @@ export function SettingsPage({
       </header>
 
       {settingsJsonOpen ? (
-        <div id="settings-tab-panel" className="settings-tab-content pb-8">
+        <div
+          id="settings-tab-panel"
+          className="settings-tab-content flex min-h-0 flex-1 flex-col"
+        >
           {renderSettingsTab(activeTab)}
         </div>
       ) : (

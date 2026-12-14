@@ -25,3 +25,22 @@ export function snapshotFromRecord(
     document,
   };
 }
+
+let editorPreload: Promise<unknown> | null = null;
+
+/**
+ * Fetches the editor code before its address opens. The Settings page calls
+ * this on pointer/focus over the settings.json button, and the route calls it
+ * on mount, so the Monaco download overlaps the settings read instead of
+ * starting after it.
+ */
+export function preloadSettingsJsonEditor(): Promise<unknown> {
+  editorPreload ??= Promise.all([
+    import("./SettingsJsonRoute"),
+    import("./monaco/SettingsJsonMonacoEditor"),
+  ]).catch((error: unknown) => {
+    editorPreload = null;
+    throw error;
+  });
+  return editorPreload;
+}

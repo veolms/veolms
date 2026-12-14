@@ -4,6 +4,7 @@ import {
   THEME_TOKEN_KEYS,
   type ThemeTokenKey,
 } from "@veolms/contracts/theme-tokens";
+import { cssNamedColorToHex } from "@veolms/contracts/css-colors";
 import type { ThemeDocument, ThemeTokenSet } from "@veolms/contracts/theme";
 
 export type ThemeMode = "light" | "dark";
@@ -363,7 +364,10 @@ export function parseThemeColor(value: string): Rgba | null {
   if (trimmed === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
   if (trimmed.startsWith("#")) return parseHexColor(trimmed);
   const functional = /^([a-z]+)\((.*)\)$/iu.exec(trimmed);
-  if (!functional) return null;
+  if (!functional) {
+    const named = cssNamedColorToHex(trimmed);
+    return named ? parseHexColor(named) : null;
+  }
   return parseFunctionalColor(functional[1]!.toLowerCase(), functional[2]!);
 }
 

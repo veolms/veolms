@@ -1,23 +1,15 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect } from "react";
 
-import type { NavigateTo } from "../routing/navigation";
 import type { ThemeMode } from "./themeKit";
+import { preloadSettingsJsonEditor } from "./settingsJsonRouting";
+import { SettingsJsonEditorSkeleton } from "./SettingsJsonEditorSkeleton";
 
 const SettingsJsonEditor = lazy(() => import("./SettingsJsonEditor"));
 
 export interface SettingsJsonRouteProps {
   academyTheme: string;
   currentMode: ThemeMode;
-  onNavigatePage: NavigateTo;
   canEdit: boolean;
-}
-
-function Fallback() {
-  return (
-    <div className="settings-content">
-      <p className="text-(--muted) text-[0.84rem]">Loading settings.json…</p>
-    </div>
-  );
 }
 
 /**
@@ -27,9 +19,15 @@ function Fallback() {
 export function SettingsJsonRoute({
   academyTheme,
   currentMode,
-  onNavigatePage,
   canEdit,
 }: SettingsJsonRouteProps) {
+  // Start the Monaco download as soon as the address opens; the settings read
+  // runs alongside it instead of before it.
+  useEffect(() => {
+    if (!canEdit) return;
+    void preloadSettingsJsonEditor().catch(() => undefined);
+  }, [canEdit]);
+
   if (!canEdit) {
     return (
       <div className="settings-content">
@@ -44,11 +42,10 @@ export function SettingsJsonRoute({
   }
 
   return (
-    <Suspense fallback={<Fallback />}>
+    <Suspense fallback={<SettingsJsonEditorSkeleton />}>
       <SettingsJsonEditor
         academyTheme={academyTheme}
         currentMode={currentMode}
-        onNavigatePage={onNavigatePage}
       />
     </Suspense>
   );

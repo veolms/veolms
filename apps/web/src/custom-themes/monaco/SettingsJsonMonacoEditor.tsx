@@ -1,14 +1,45 @@
 import { useEffect, useRef } from "react";
 import * as monaco from "monaco-editor/editor/editor.api";
+// Only the editor features this file uses. monaco-editor's editor.api is the
+// standalone core; the contributions below register the commands, menu,
+// clipboard, suggestions, formatting, find and folding that a settings file
+// needs. Importing the JSON language helper (`languages/features/json`) adds
+// the language service and suggestions, and its worker helper is aliased to
+// monacoWorkerFactory.ts so it does not pull in every other feature.
+import "monaco-editor/editor/browser/coreCommands";
+import "monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching";
+import "monaco-editor/editor/contrib/clipboard/browser/clipboard";
+import "monaco-editor/editor/contrib/colorPicker/browser/colorPickerContribution";
+import "monaco-editor/editor/contrib/contextmenu/browser/contextmenu";
+import "monaco-editor/editor/contrib/find/browser/findController";
+import "monaco-editor/editor/contrib/folding/browser/folding";
+import "monaco-editor/editor/contrib/format/browser/formatActions";
+import "monaco-editor/editor/contrib/hover/browser/hoverContribution";
+import "monaco-editor/editor/contrib/indentation/browser/indentation";
+import "monaco-editor/editor/contrib/linesOperations/browser/linesOperations";
+import "monaco-editor/editor/contrib/longLinesHelper/browser/longLinesHelper";
+import "monaco-editor/editor/contrib/suggest/browser/suggestController";
+import "monaco-editor/editor/contrib/wordOperations/browser/wordOperations";
 import { jsonDefaults } from "monaco-editor/languages/features/json/register";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 
 import type { ThemeTokenSet } from "@veolms/contracts/theme";
 
+import "./settingsJsonMonacoEditor.css";
+
+import { warmEditorAssetCache } from "../../services/serviceWorker";
 import { readRootThemeTokens } from "../paletteTokens";
-import { getSettingsEditorJsonSchema } from "../settingsDocument";
+import {
+  getSettingsEditorJsonSchema,
+  type SettingsValidationIssue,
+} from "../settingsDocument";
 import { parseThemeColor, type ThemeMode } from "../themeKit";
+import { markersForIssues, SETTINGS_MARKER_OWNER } from "./settingsDiagnostics";
+import {
+  provideSettingsColorPresentations,
+  provideSettingsDocumentColors,
+} from "./settingsJsonColors";
 
 interface MonacoEnvironmentLike {
   getWorker: (moduleId: string, label: string) => Worker;
@@ -27,6 +58,10 @@ const settingsSchema = getSettingsEditorJsonSchema();
 jsonDefaults.setDiagnosticsOptions({
   validate: true,
   allowComments: false,
+  // Syntax errors stay with the JSON worker, which knows the exact character.
+  // Semantic checks come from the same Zod parse the Apply button uses, so
+  // they are reported once and cannot disagree with it.
+  schemaValidation: "ignore",
   schemas: [
     {
       uri: "inmemory://veolms/settings-editor.schema.json",
@@ -36,7 +71,26 @@ jsonDefaults.setDiagnosticsOptions({
   ],
 });
 
+// The settings file is small and only needs these language services. Others
+// (hover, symbols, colors, folding ranges, selection ranges) would register
+// providers that never run here.
+jsonDefaults.setModeConfiguration({
+  documentFormattingEdits: true,
+  documentRangeFormattingEdits: true,
+  completionItems: true,
+  hovers: false,
+  documentSymbols: false,
+  tokens: true,
+  colors: false,
+  foldingRanges: false,
+  diagnostics: true,
+  selectionRanges: false,
+});
+
 const DRAFT_THEME = "veolms-theme-draft";
+
+/** One warm-up per page, however many times the editor remounts. */
+let editorCacheWarmed = false;
 
 /**
  * Monaco only understands hex colors in a theme, so every token is written in
@@ -115,6 +169,11 @@ function buildDraftTheme(
 
   const background = color("--surface", fallback.background);
   const text = color("--text", fallback.text);
+  // Diagnostics are not part of a palette: a custom surface must not be able
+  // to hide a red squiggle or make the gutter unreadable.
+  const alert = dark
+    ? { error: "#ff7a70", warning: "#e2c08d", info: "#75beff" }
+    : { error: "#d13438", warning: "#bf8803", info: "#1a85ff" };
 
   return {
     base: dark ? "vs-dark" : "vs",
@@ -179,6 +238,16 @@ function buildDraftTheme(
         fallback.strong,
       ),
       "editorGutter.background": background,
+      "editorError.foreground": alert.error,
+      "editorError.border": alert.error,
+      "editorWarning.foreground": alert.warning,
+      "editorWarning.border": alert.warning,
+      "editorInfo.foreground": alert.info,
+      "editorInfo.border": alert.info,
+      "editorGutter.modifiedBackground": alert.info,
+      "editorOverviewRuler.errorForeground": alert.error,
+      "editorOverviewRuler.warningForeground": alert.warning,
+      "editorOverviewRuler.infoForeground": alert.info,
       "editorBracketMatch.background": color("--accent-soft", "#0064001a"),
       "editorBracketMatch.border": color("--accent", fallback.accent),
       "editorWidget.background": color("--surface-strong", background),
@@ -194,6 +263,21 @@ function buildDraftTheme(
       "editorSuggestWidget.selectedBackground": color("--selected", "#062f4a"),
       "editorHoverWidget.background": color("--surface-strong", background),
       "editorHoverWidget.border": color("--border", fallback.border),
+      // The context menu draws its background and border from menu.*, while
+      // hovering a row uses the list.* hover colors.
+      "menu.background": color("--surface-strong", background),
+      "menu.foreground": text,
+      "menu.border": color("--border-strong", fallback.strong),
+      "menu.selectionBackground": color("--accent-soft", "#264f78"),
+      "menu.selectionForeground": text,
+      "menu.selectionBorder": color("--accent-border", fallback.accent),
+      "menu.separatorBackground": color("--border-strong", fallback.strong),
+      "list.hoverBackground": color("--selected", "#2a2d2e"),
+      "list.hoverForeground": text,
+      "list.activeSelectionBackground": color("--accent-soft", "#04395e"),
+      "list.activeSelectionForeground": text,
+      "list.inactiveSelectionBackground": color("--selected", "#37373d"),
+      "list.inactiveSelectionForeground": text,
       "input.background": background,
       "input.border": color("--border", fallback.border),
       focusBorder: color("--accent", fallback.accent),
@@ -208,8 +292,25 @@ export interface SettingsJsonMonacoEditorProps {
   value: string;
   mode: ThemeMode;
   onChange: (value: string) => void;
+  /** Semantic problems from the same parse that gates Apply. */
+  issues?: readonly SettingsValidationIssue[];
+  /** Bump to move the caret to the first problem. */
+  revealRequest?: number;
   /** Focus can be used to put the caret in the document on open. */
   ariaLabel?: string;
+}
+
+function applyDiagnostics(
+  editor: monaco.editor.IStandaloneCodeEditor,
+  issues: readonly SettingsValidationIssue[],
+) {
+  const model = editor.getModel();
+  if (!model) return;
+  monaco.editor.setModelMarkers(
+    model,
+    SETTINGS_MARKER_OWNER,
+    markersForIssues(model, issues),
+  );
 }
 
 /**
@@ -222,6 +323,8 @@ export default function SettingsJsonMonacoEditor({
   value,
   mode,
   onChange,
+  issues = [],
+  revealRequest = 0,
   ariaLabel = "settings.json document",
 }: SettingsJsonMonacoEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -230,7 +333,25 @@ export default function SettingsJsonMonacoEditor({
   onChangeRef.current = onChange;
   const initialValueRef = useRef(value);
   const initialModeRef = useRef(mode);
+  // What the editor last sent upwards. A render can arrive with an older value
+  // while the user is still typing; writing that stale prop back would undo
+  // the keys typed since, so only genuinely external values replace the model.
+  const emittedRef = useRef(value);
+  const issuesRef = useRef(issues);
+  issuesRef.current = issues;
   const ariaLabelRef = useRef(ariaLabel);
+
+  // After the editor has settled, ask the service worker to keep this
+  // build's editor assets. The chunks, worker, stylesheet and font are in
+  // the browser's own HTTP cache by now, so the worker copies them instead
+  // of downloading a second time, and the next open loads from the device.
+  // Not fatal if there is no worker or manifest (the dev server).
+  useEffect(() => {
+    if (editorCacheWarmed) return;
+    editorCacheWarmed = true;
+    const handle = setTimeout(warmEditorAssetCache, 3000);
+    return () => clearTimeout(handle);
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -245,15 +366,27 @@ export default function SettingsJsonMonacoEditor({
     const model = monaco.editor.createModel(
       initialValueRef.current,
       "json",
-      monaco.Uri.parse(`inmemory://veolms/settings-${Date.now()}.json`),
+      monaco.Uri.parse(
+        `inmemory://veolms/settings-document-${Date.now()}.json`,
+      ),
     );
+    // Register before creating the editor: the color contribution decides once,
+    // when it starts, whether the language has any color provider. Registering
+    // afterwards leaves the first document without swatches until an edit.
+    // Monaco's own JSON provider only understands hex literals; this one uses
+    // the same parser as Apply, so `rgb()`, `hsl()` and color names get the
+    // inline swatch, the hover picker and a selection of replacement formats.
+    const colorProvider = monaco.languages.registerColorProvider("json", {
+      provideDocumentColors: provideSettingsDocumentColors,
+      provideColorPresentations: provideSettingsColorPresentations,
+    });
     const editor = monaco.editor.create(container, {
       model,
       theme: DRAFT_THEME,
       automaticLayout: true,
       minimap: { enabled: false },
-      fontSize: 12.5,
-      lineHeight: 20,
+      fontSize: 18,
+      lineHeight: 26,
       tabSize: 2,
       scrollBeyondLastLine: false,
       wordWrap: "on",
@@ -263,14 +396,31 @@ export default function SettingsJsonMonacoEditor({
       lineNumbersMinChars: 3,
       padding: { top: 10, bottom: 10 },
       fixedOverflowWidgets: true,
+      // The context menu is hosted in a shadow root by default, outside the
+      // element that carries the theme's CSS variables, so it painted
+      // transparent. Keeping widgets in the light DOM lets the theme colors
+      // reach the menu.
+      useShadowDOM: false,
+      // Auto-closing pairs add stray characters inside JSON strings, and in
+      // Monaco 0.58 the bracket-balance check can read token data that is
+      // still settling after a whole-document paste. This file is mostly
+      // pasted and edited in place, so no auto-closing is the safer default.
+      autoClosingBrackets: "never",
+      autoClosingQuotes: "never",
+      autoClosingOvertype: "never",
+      autoSurround: "never",
       ariaLabel: ariaLabelRef.current,
     });
     editorRef.current = editor;
+    applyDiagnostics(editor, issuesRef.current);
     const subscription = model.onDidChangeContent(() => {
-      onChangeRef.current(model.getValue());
+      const next = model.getValue();
+      emittedRef.current = next;
+      onChangeRef.current(next);
     });
     return () => {
       subscription.dispose();
+      colorProvider.dispose();
       editor.dispose();
       model.dispose();
       editorRef.current = null;
@@ -281,8 +431,37 @@ export default function SettingsJsonMonacoEditor({
     const editor = editorRef.current;
     if (!editor) return;
     const model = editor.getModel();
-    if (model && model.getValue() !== value) model.setValue(value);
+    if (!model || model.getValue() === value) return;
+    if (value === emittedRef.current) return;
+    model.setValue(value);
+    emittedRef.current = value;
   }, [value]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    applyDiagnostics(editor, issues);
+  }, [issues]);
+
+  // The header's problem count is a button. Bumping the request moves the
+  // caret to the first squiggle, which is also where the gutter marker is.
+  useEffect(() => {
+    if (!revealRequest) return;
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    if (!editor || !model) return;
+    const [first] = monaco.editor.getModelMarkers({
+      owner: SETTINGS_MARKER_OWNER,
+      resource: model.uri,
+    });
+    if (!first) return;
+    editor.setPosition({
+      lineNumber: first.startLineNumber,
+      column: first.startColumn,
+    });
+    editor.revealLineInCenter(first.startLineNumber);
+    editor.focus();
+  }, [revealRequest]);
 
   // The root's data attributes or inline custom properties change whenever a
   // palette, light/dark choice, or custom theme does. Re-read the live colors
@@ -323,7 +502,7 @@ export default function SettingsJsonMonacoEditor({
   return (
     <div
       ref={containerRef}
-      className="h-[min(60vh,34rem)] min-h-72 w-full overflow-hidden rounded-lg border border-(--border-strong) bg-(--surface)"
+      className="settings-json-editor min-h-0 w-full flex-1 overflow-hidden bg-(--surface)"
     />
   );
 }

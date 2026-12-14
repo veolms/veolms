@@ -8,13 +8,52 @@ import {
 import {
   THEME_SCHEMA_ID,
   THEME_SCHEMA_VERSION,
-  themeTokenSetSchema,
+  themeColorSchema,
   type ThemeDocument,
+  type ThemeTokenSet,
   type ThemeTokens,
 } from "@veolms/contracts/theme";
+import {
+  THEME_TOKEN_KEYS,
+  type ThemeTokenKey,
+} from "@veolms/contracts/theme-tokens";
 
 export { SETTINGS_SCHEMA_ID, SETTINGS_SCHEMA_VERSION };
 export type { SettingsDocument };
+
+/**
+ * The token names a learner sees. The CSS variables keep their `--` prefix in
+ * the stored document and on the page; the file drops it so keys read like
+ * ordinary JSON properties (`accent`, `surface`, …) and the editor's
+ * completion offers them by name instead of treating them as CSS.
+ */
+type DraftThemeTokenKey = ThemeTokenKey extends `--${infer Name}`
+  ? Name
+  : never;
+
+type DraftThemeTokenSet = Record<DraftThemeTokenKey, string>;
+
+const draftTokenShape = Object.fromEntries(
+  THEME_TOKEN_KEYS.map((key) => [key.slice(2), themeColorSchema]),
+) as Record<DraftThemeTokenKey, typeof themeColorSchema>;
+
+const draftTokenSetSchema = z.strictObject(draftTokenShape).meta({
+  description:
+    "The complete palette for one mode. All tokens are required; names are the CSS variable names without the leading `--`.",
+});
+
+const draftThemeSchema = z
+  .strictObject({
+    light: draftTokenSetSchema.optional(),
+    dark: draftTokenSetSchema.optional(),
+  })
+  .refine((theme) => theme.light !== undefined || theme.dark !== undefined, {
+    message: "A theme must have a light palette, a dark palette, or both.",
+  })
+  .meta({
+    description:
+      "The palettes this theme supplies. Each supplied mode is complete; a mode you leave out keeps using the academy's colours.",
+  });
 
 /**
  * The file the learner edits. It deliberately carries only what they can
@@ -26,24 +65,7 @@ export type { SettingsDocument };
  * this file later without changing the theme's shape.
  */
 export const settingsDraftSchema = z.strictObject({
-  theme: z
-    .union(
-      [
-        z.strictObject({
-          light: themeTokenSetSchema,
-          dark: themeTokenSetSchema,
-        }),
-        z.strictObject({ light: themeTokenSetSchema }),
-        z.strictObject({ dark: themeTokenSetSchema }),
-      ],
-      {
-        error: "A theme must have a light palette, a dark palette, or both.",
-      },
-    )
-    .meta({
-      description:
-        "The palettes this theme supplies. Each supplied mode is complete.",
-    }),
+  theme: draftThemeSchema,
 });
 
 export type SettingsDraft = z.infer<typeof settingsDraftSchema>;
@@ -78,12 +100,33 @@ function pointer(parts: readonly PropertyKey[]): string {
     .join("/")}`;
 }
 
-function themeTokens(theme: SettingsDraft["theme"]): ThemeTokens {
-  if ("light" in theme && "dark" in theme) {
-    return { light: theme.light, dark: theme.dark };
+function draftTokensToTheme(tokens: DraftThemeTokenSet): ThemeTokenSet {
+  const themeTokens = {} as ThemeTokenSet;
+  for (const key of THEME_TOKEN_KEYS) {
+    themeTokens[key] = tokens[key.slice(2) as DraftThemeTokenKey];
   }
-  if ("light" in theme) return { light: theme.light };
-  return { dark: theme.dark };
+  return themeTokens;
+}
+
+function themeTokensToDraft(tokens: ThemeTokenSet): DraftThemeTokenSet {
+  const draftTokens = {} as DraftThemeTokenSet;
+  for (const key of THEME_TOKEN_KEYS) {
+    draftTokens[key.slice(2) as DraftThemeTokenKey] = tokens[key];
+  }
+  return draftTokens;
+}
+
+function themeTokens(theme: SettingsDraft["theme"]): ThemeTokens {
+  if (theme.light && theme.dark) {
+    return {
+      light: draftTokensToTheme(theme.light),
+      dark: draftTokensToTheme(theme.dark),
+    };
+  }
+  if (theme.light) return { light: draftTokensToTheme(theme.light) };
+  // The schema requires at least one mode, so reaching here with neither is
+  // a programming error rather than input the editor can produce.
+  return { dark: draftTokensToTheme(theme.dark!) };
 }
 
 export function createSettingsDocument(theme: ThemeDocument): SettingsDocument {
@@ -97,12 +140,17 @@ export function createSettingsDocument(theme: ThemeDocument): SettingsDocument {
 /** The editable view of an API theme document. */
 export function themeToDraft(theme: ThemeDocument): SettingsDraft {
   if ("light" in theme.tokens && "dark" in theme.tokens) {
-    return { theme: { light: theme.tokens.light, dark: theme.tokens.dark } };
+    return {
+      theme: {
+        light: themeTokensToDraft(theme.tokens.light),
+        dark: themeTokensToDraft(theme.tokens.dark),
+      },
+    };
   }
   if ("light" in theme.tokens) {
-    return { theme: { light: theme.tokens.light } };
+    return { theme: { light: themeTokensToDraft(theme.tokens.light) } };
   }
-  return { theme: { dark: theme.tokens.dark } };
+  return { theme: { dark: themeTokensToDraft(theme.tokens.dark) } };
 }
 
 /** Adds the fields the API stores but the editor does not show. */
@@ -123,15 +171,28 @@ export function serializeSettingsDraft(draft: SettingsDraft): string {
 
 let cached: Record<string, unknown> | undefined;
 
-/** The editor-facing JSON Schema, generated from the same schema used to parse. */
+/**
+ * The editor-facing JSON Schema, generated from the same schema used to parse.
+ *
+ * Zod's JSON Schema conversion drops `.refine`, so the at-least-one-mode rule
+ * would disappear from the schema the editor uses for diagnostics. Encode it
+ * again as `anyOf` so the worker can place the same error the parser reports.
+ */
 export function getSettingsEditorJsonSchema(): Record<string, unknown> {
   if (cached) return cached;
-  cached = Object.freeze(
-    z.toJSONSchema(settingsDraftSchema, { io: "output" }) as Record<
-      string,
-      unknown
-    >,
-  );
+  const schema = z.toJSONSchema(settingsDraftSchema, {
+    io: "output",
+  }) as {
+    properties?: Record<string, unknown>;
+  };
+  const theme = schema.properties?.theme;
+  if (theme && typeof theme === "object") {
+    (theme as Record<string, unknown>).anyOf = [
+      { required: ["light"] },
+      { required: ["dark"] },
+    ];
+  }
+  cached = Object.freeze(schema as Record<string, unknown>);
   return cached;
 }
 

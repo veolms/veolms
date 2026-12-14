@@ -7,6 +7,7 @@ import {
 
 const ACTIVE_ID_KEY = "custom-theme-active-id";
 const SNAPSHOT_KEY = "custom-theme-active-snapshot";
+const SAVED_SETTINGS_KEY = "settings-document-saved";
 
 /**
  * Each account has exactly one settings.json, so its applied snapshot uses a
@@ -99,6 +100,50 @@ export function clearActiveCustomThemeSnapshot(accountId: string): void {
   try {
     storage.removeItem(accountScopedStorageKey(accountId, ACTIVE_ID_KEY));
     storage.removeItem(accountScopedStorageKey(accountId, SNAPSHOT_KEY));
+  } catch {
+    // Nothing to do: no storage, nothing stored.
+  }
+}
+
+/**
+ * Whether this account has a settings.json in the database. Kept separately
+ * from the applied snapshot: choosing a built-in palette clears the snapshot
+ * but the file still exists, and a later manual palette choice must update
+ * it. It is a hint only; the sync reads the server before writing.
+ */
+export function hasSavedSettingsDocument(accountId: string | null): boolean {
+  if (!accountId) return false;
+  const storage = getStorage();
+  if (!storage) return false;
+  try {
+    return (
+      readAccountScopedItem(storage, accountId, SAVED_SETTINGS_KEY) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function markSettingsDocumentSaved(accountId: string | null): void {
+  if (!accountId) return;
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(
+      accountScopedStorageKey(accountId, SAVED_SETTINGS_KEY),
+      "1",
+    );
+  } catch {
+    // A full or unavailable storage must not stop the file from saving.
+  }
+}
+
+export function forgetSavedSettingsDocument(accountId: string | null): void {
+  if (!accountId) return;
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(accountScopedStorageKey(accountId, SAVED_SETTINGS_KEY));
   } catch {
     // Nothing to do: no storage, nothing stored.
   }

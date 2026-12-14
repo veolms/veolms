@@ -158,6 +158,11 @@ await test("only readable color formats are accepted", () => {
     "#aabbccdd",
     "#AABBCC",
     "transparent",
+    "red",
+    "RED",
+    "green",
+    "yellow",
+    "rebeccapurple",
     "rgb(1, 2, 3)",
     "rgba(1, 2, 3, 0.5)",
     "rgb(100%, 0%, 50%)",
@@ -185,7 +190,8 @@ await test("only readable color formats are accepted", () => {
 
   const refused = [
     "",
-    "red",
+    "notacolor",
+    "red-ish",
     "#12",
     "#12345",
     "#1234567",

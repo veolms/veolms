@@ -2,25 +2,28 @@ import {
   Suspense,
   lazy,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import type { MouseEvent } from "react";
-import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import type { ChangeEvent, DragEvent, MouseEvent } from "react";
+import { BracketsCurlyIcon as BracketsCurly } from "@phosphor-icons/react/BracketsCurly";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
+import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import { XIcon as X } from "@phosphor-icons/react/X";
 
 import type { SettingsRecord, ThemeDocument } from "@veolms/contracts";
+import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
 
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
-import type { NavigateTo } from "../routing/navigation";
 import {
   useCreateSettings,
   useSettings,
+  useSettingsAccountId,
   useUpdateSettings,
 } from "../services/settings";
 import { themeRevealOriginFromClick } from "../shell/themeViewTransition";
@@ -29,58 +32,35 @@ import {
   getActiveCustomThemeSnapshot,
   useActiveCustomTheme,
 } from "./customThemeStore";
+import { markSettingsDocumentSaved } from "./customThemeStorage";
 import { extractPaletteTokens } from "./paletteTokens";
 import {
   parseSettingsDraft,
   serializeSettingsDraft,
   themeToDraft,
+  type SettingsValidationIssue,
 } from "./settingsDocument";
-import { snapshotFromRecord } from "./settingsJsonRouting";
 import {
-  createThemeFromPalette,
-  removeThemeMode,
-  themeModes,
-  type ThemeMode,
-} from "./themeKit";
+  SettingsJsonCodeSkeleton,
+  SettingsJsonEditorSkeleton,
+} from "./SettingsJsonEditorSkeleton";
+import { snapshotFromRecord } from "./settingsJsonRouting";
+import { createThemeFromPalette, type ThemeMode } from "./themeKit";
 
 const SettingsJsonMonacoEditor = lazy(
   () => import("./monaco/SettingsJsonMonacoEditor"),
 );
 
 const SETTINGS_THEME_NAME = "My theme";
-const APPEARANCE_PATH = "/settings/appearance";
+
+/** Stable identity keeps the editor's marker effect from running needlessly. */
+const NO_ISSUES: readonly SettingsValidationIssue[] = [];
 
 export interface SettingsJsonEditorProps {
   /** The built-in palette currently chosen, used for the first document. */
   academyTheme: string;
   /** The light/dark mode currently on screen, so the editor matches it. */
   currentMode: ThemeMode;
-  onNavigatePage: NavigateTo;
-}
-
-function ModeChip({
-  mode,
-  onRemove,
-}: {
-  mode: ThemeMode;
-  onRemove?: () => void;
-}) {
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-(--border) bg-(--surface-strong) py-0.5 pl-2.5 pr-1 text-[0.68rem] font-semibold text-(--text-secondary)">
-      {mode === "light" ? "Light" : "Dark"}
-      {onRemove ? (
-        <button
-          type="button"
-          className="grid h-5 w-5 place-items-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text)"
-          aria-label={`Remove the ${mode} variant`}
-          title={`Remove the ${mode} variant`}
-          onClick={onRemove}
-        >
-          <X size={10} weight="bold" />
-        </button>
-      ) : null}
-    </span>
-  );
 }
 
 /**
@@ -92,9 +72,9 @@ function ModeChip({
 export default function SettingsJsonEditor({
   academyTheme,
   currentMode,
-  onNavigatePage,
 }: SettingsJsonEditorProps) {
   const settingsQuery = useSettings();
+  const accountId = useSettingsAccountId();
   const activeTheme = useActiveCustomTheme();
   const record = settingsQuery.data?.settings ?? null;
 
@@ -104,25 +84,28 @@ export default function SettingsJsonEditor({
   const [text, setText] = useState("");
   const [savedText, setSavedText] = useState("");
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  const [lastValid, setLastValid] = useState<ThemeDocument | null>(null);
-  const [modeNotice, setModeNotice] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [baseLoading, setBaseLoading] = useState(false);
   const [baseError, setBaseError] = useState<string | null>(null);
   const [baseAttempt, setBaseAttempt] = useState(0);
+  const [revealRequest, setRevealRequest] = useState(0);
+  const [dragActive, setDragActive] = useState(false);
+
+  // Parsing is deferred so a burst of typing stays responsive; the editor's
+  // squiggles and the header status catch up in the next low-priority render.
+  const deferredText = useDeferredValue(text);
 
   const loadedOnceRef = useRef(false);
   const baseRequestRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadThemeDocument = useCallback(
     (document: ThemeDocument, key: string) => {
       const next = serializeSettingsDraft(themeToDraft(document));
       setText(next);
       setSavedText(next);
-      setLastValid(document);
       setLoadedKey(key);
-      setModeNotice(null);
       setNotice(null);
       setActionError(null);
       setBaseError(null);
@@ -141,6 +124,23 @@ export default function SettingsJsonEditor({
       `settings:${record.revision}`,
     );
   }, [loadThemeDocument, record]);
+
+  // A saved record proves the file exists, even when this browser has never
+  // opened it before (a different device, or cleared local storage).
+  useEffect(() => {
+    if (record) markSettingsDocumentSaved(accountId);
+  }, [accountId, record]);
+
+  // A manual palette choice updates the same file. When nothing is being
+  // typed, follow the new revision; a dirty draft is kept and the save
+  // guard reports the conflict instead of silently replacing it.
+  useEffect(() => {
+    if (!record || !loadedOnceRef.current) return;
+    const key = `settings:${record.revision}`;
+    if (loadedKey === key) return;
+    if (text !== savedText) return;
+    loadThemeDocument(record.settings.methods.theme, key);
+  }, [loadThemeDocument, loadedKey, record, savedText, text]);
 
   // With no saved document, start from the last applied local copy when
   // there is one, otherwise copy the built-in palette that is on screen.
@@ -186,40 +186,16 @@ export default function SettingsJsonEditor({
   ]);
 
   const parse = useMemo(
-    () => (loadedKey !== null ? parseSettingsDraft(text) : null),
-    [loadedKey, text],
+    () => (loadedKey !== null ? parseSettingsDraft(deferredText) : null),
+    [deferredText, loadedKey],
   );
-
-  useEffect(() => {
-    if (parse?.status === "valid") {
-      setLastValid(parse.theme);
-    }
-  }, [parse]);
-
-  const draftTheme = parse?.status === "valid" ? parse.theme : lastValid;
-  const draftModes = draftTheme ? themeModes(draftTheme) : [];
+  const issues = parse?.status === "invalid" ? parse.issues : NO_ISSUES;
 
   const dirty = loadedKey !== null && text !== savedText;
   const isValid = parse?.status === "valid";
   const isActive = Boolean(record && activeTheme);
   const isSaving = createSettings.isPending || updateSettings.isPending;
-
-  const removeVariant = (mode: ThemeMode) => {
-    if (parse?.status !== "valid") {
-      setActionError("Fix the JSON before removing a variant.");
-      return;
-    }
-    const theme = parse.theme;
-    if (themeModes(theme).length <= 1) return;
-    const nextTheme = removeThemeMode(theme, mode);
-    setText(serializeSettingsDraft(themeToDraft(nextTheme)));
-    setLastValid(nextTheme);
-    setModeNotice(
-      `Removed the ${mode} variant. The other variant is unchanged; nothing was generated.`,
-    );
-    setNotice(null);
-    setActionError(null);
-  };
+  const problemCount = parse?.status === "invalid" ? parse.issues.length : 0;
 
   const reloadLatest = async () => {
     setActionError(null);
@@ -247,12 +223,16 @@ export default function SettingsJsonEditor({
   };
 
   const apply = (event: MouseEvent<HTMLButtonElement>) => {
-    if (parse?.status !== "valid") return;
+    // Use the text that is on screen now, not the deferred parse, so a click
+    // that lands in the same frame as the last keystroke cannot save an older
+    // document.
+    const latest = loadedKey !== null ? parseSettingsDraft(text) : null;
+    if (latest?.status !== "valid") return;
     const origin = themeRevealOriginFromClick(event) ?? undefined;
     setActionError(null);
     setNotice(null);
-    const document = parse.document;
-    const theme = parse.theme;
+    const document = latest.document;
+    const theme = latest.theme;
 
     if (record && !dirty) {
       activateCustomTheme(snapshotFromRecord(record, theme), {
@@ -266,6 +246,7 @@ export default function SettingsJsonEditor({
     const onSuccess = (saved: SettingsRecord) => {
       loadedOnceRef.current = true;
       const savedTheme = saved.settings.methods.theme;
+      markSettingsDocumentSaved(accountId);
       loadThemeDocument(savedTheme, `settings:${saved.revision}`);
       activateCustomTheme(snapshotFromRecord(saved, savedTheme), {
         animate: true,
@@ -291,8 +272,104 @@ export default function SettingsJsonEditor({
     createSettings.mutate(document, { onSuccess, onError });
   };
 
+  // The file stays plain JSON, so a learner can keep it in a repository or
+  // open it on another machine. Import checks it with the same parser that
+  // gates Apply before it replaces the document on screen; the server checks
+  // it again when it is saved.
+  const exportSettings = () => {
+    const url = URL.createObjectURL(
+      new Blob([text], { type: "application/json" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "settings.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
+  // The Import button and a file dropped on the card take the same path:
+  // read, check it with the parser that gates Apply, and load it without
+  // saving. A valid file still needs Apply, as any other edit does.
+  const loadSettingsFile = async (file: File) => {
+    setActionError(null);
+    setNotice(null);
+    if (file.size > SETTINGS_DOCUMENT_MAX_BYTES) {
+      setActionError(
+        `settings.json must be ${Math.round(
+          SETTINGS_DOCUMENT_MAX_BYTES / 1024,
+        )} KB or smaller.`,
+      );
+      return;
+    }
+    let raw: string;
+    try {
+      raw = await file.text();
+    } catch {
+      setActionError("Could not read that file.");
+      return;
+    }
+    // Editors on Windows may write a byte-order mark; it is not JSON.
+    raw = raw.replace(/^\uFEFF/u, "");
+    const imported = parseSettingsDraft(raw);
+    if (imported.status !== "valid") {
+      const first = imported.issues[0];
+      setActionError(
+        first
+          ? `Could not import settings.json — ${first.path}: ${first.message}`
+          : "Could not import settings.json — it is not a valid theme document.",
+      );
+      return;
+    }
+    setText(serializeSettingsDraft(imported.draft));
+    setNotice("Loaded settings.json. Apply to save it.");
+  };
+
+  const importSettings = (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) void loadSettingsFile(file);
+  };
+
+  const dragCarriesFile = (event: DragEvent<HTMLElement>) =>
+    event.dataTransfer.types.includes("Files");
+
+  const onDragEnter = (event: DragEvent<HTMLElement>) => {
+    if (!dragCarriesFile(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDragActive(true);
+  };
+
+  const onDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!dragCarriesFile(event)) return;
+    // Without this the browser opens the file instead of dropping it.
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "copy";
+  };
+
+  const onDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      return;
+    }
+    setDragActive(false);
+  };
+
+  const onDrop = (event: DragEvent<HTMLElement>) => {
+    if (!dragCarriesFile(event)) return;
+    event.preventDefault();
+    // The file becomes the document; Monaco must not also insert its path.
+    event.stopPropagation();
+    setDragActive(false);
+    const [file] = Array.from(event.dataTransfer.files);
+    if (file) void loadSettingsFile(file);
+  };
+
   if (settingsQuery.isPending) {
-    return <LoadingState label="Loading your settings…" />;
+    return <SettingsJsonEditorSkeleton status="Loading your settings…" />;
   }
 
   if (settingsQuery.isError) {
@@ -306,7 +383,9 @@ export default function SettingsJsonEditor({
   }
 
   if (loadedKey === null && baseLoading) {
-    return <LoadingState label="Reading your current palette…" />;
+    return (
+      <SettingsJsonEditorSkeleton status="Reading your current palette…" />
+    );
   }
 
   if (loadedKey === null && baseError) {
@@ -320,169 +399,160 @@ export default function SettingsJsonEditor({
   }
 
   if (loadedKey === null) {
-    return <LoadingState label="Loading your settings…" />;
+    return <SettingsJsonEditorSkeleton status="Loading your settings…" />;
   }
 
   return (
-    <div className="settings-content">
-      <header className="settings-detail__header">
-        <div className="min-w-0">
-          <button
-            type="button"
-            className="mb-2 inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-[0.72rem] font-semibold text-(--muted) hover:text-(--text)"
-            onClick={() => onNavigatePage(APPEARANCE_PATH)}
-          >
-            <ArrowLeft size={13} weight="bold" />
-            Appearance
-          </button>
-          <h2 className="truncate">settings.json</h2>
-          <p className="flex flex-wrap items-center gap-2">
-            {isActive ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-(--accent-soft) px-2 py-0.5 text-[0.64rem] font-bold text-(--accent-ink)">
-                <Check size={10} weight="bold" />
-                Applied
+    <div className="settings-content flex min-h-0 flex-1 flex-col">
+      <section
+        aria-label="settings.json editor"
+        className="flex min-h-96 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-(--border-strong) bg-(--card-surface) shadow-(--card-shadow)"
+        onDragEnterCapture={onDragEnter}
+        onDragOverCapture={onDragOver}
+        onDragLeave={onDragLeave}
+        onDropCapture={onDrop}
+      >
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-(--border) bg-(--surface-strong) px-3 py-2.5 sm:px-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="m-0 flex items-center gap-2 text-[0.95rem] font-bold tracking-[-0.01em] text-(--text)">
+              <span
+                className="grid size-6 shrink-0 place-items-center rounded-md bg-(--accent-soft) text-(--accent-ink)"
+                aria-hidden="true"
+              >
+                <BracketsCurly size={14} weight="bold" />
               </span>
-            ) : null}
-            <span>
-              {dirty
-                ? "Unsaved changes"
-                : record
-                  ? `Synced · revision ${record.revision}`
-                  : "Not saved yet"}
-            </span>
-          </p>
-        </div>
-      </header>
-
-      {actionError ? (
-        <div
-          role="alert"
-          className="mb-3 flex items-start gap-2 rounded-lg border border-(--danger) bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] px-3 py-2 text-[0.8rem] font-semibold text-(--danger)"
-        >
-          <WarningCircle size={16} weight="fill" className="mt-0.5 shrink-0" />
-          <span className="flex-1">{actionError}</span>
-          <Button
-            variant="quiet"
-            className="h-7! px-2! text-[0.68rem]!"
-            onClick={() => void reloadLatest()}
-          >
-            Load latest
-          </Button>
-        </div>
-      ) : null}
-
-      {notice ? (
-        <p
-          role="status"
-          className="mb-3 flex items-center gap-1.5 rounded-lg border border-(--accent-border) bg-(--accent-soft) px-3 py-2 text-[0.78rem] font-semibold text-(--accent-ink)"
-        >
-          <Check size={14} weight="bold" />
-          {notice}
-        </p>
-      ) : null}
-
-      {modeNotice ? (
-        <p
-          role="status"
-          className="mb-3 flex items-start gap-1.5 rounded-lg border border-(--border-strong) bg-(--surface-strong) px-3 py-2 text-[0.78rem] font-semibold text-(--text-secondary)"
-        >
-          <WarningCircle size={14} weight="fill" className="mt-0.5 shrink-0" />
-          {modeNotice}
-        </p>
-      ) : null}
-
-      <section className="min-w-0">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="m-0 text-[0.7rem] text-(--muted)">
-            Edit only the palettes you want. The file is saved as your
-            settings.json.
-          </p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {draftModes.map((mode) => (
-              <ModeChip
-                key={mode}
-                mode={mode}
-                onRemove={
-                  draftModes.length > 1 ? () => removeVariant(mode) : undefined
-                }
-              />
-            ))}
-            {draftModes.length === 1 ? (
-              <span className="text-[0.68rem] text-(--muted)">
-                One palette only; the site uses its {draftModes[0]} colours.
+              <span className="truncate">settings.json</span>
+            </h2>
+            <p className="m-0 mt-1 flex flex-wrap items-center gap-2 text-[0.7rem] text-(--muted)">
+              <span>
+                {dirty
+                  ? "Unsaved changes"
+                  : record
+                    ? `Synced · revision ${record.revision}`
+                    : "Not saved yet"}
               </span>
-            ) : null}
+              {parse ? (
+                problemCount > 0 ? (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] px-2 py-0.5 text-[0.62rem] font-bold text-(--danger) transition-colors hover:bg-[color-mix(in_srgb,var(--danger)_20%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--danger)"
+                    title="Go to the first problem"
+                    onClick={() => setRevealRequest((request) => request + 1)}
+                  >
+                    <WarningCircle size={10} weight="fill" />
+                    {problemCount} {problemCount === 1 ? "problem" : "problems"}
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[0.62rem] font-bold text-(--accent)">
+                    <Check size={9} weight="bold" />
+                    Valid
+                  </span>
+                )
+              ) : null}
+              {isActive ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-(--accent-soft) px-2 py-0.5 text-[0.62rem] font-bold text-(--accent-ink)">
+                  <Check size={9} weight="bold" />
+                  Applied
+                </span>
+              ) : null}
+            </p>
           </div>
-        </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={importSettings}
+            />
+            <Button
+              variant="quiet"
+              className="h-8! gap-1.5! px-2.5! text-[0.7rem]!"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <UploadSimple size={13} weight="bold" aria-hidden="true" />
+              Import
+            </Button>
+            <Button
+              variant="quiet"
+              className="h-8! gap-1.5! px-2.5! text-[0.7rem]!"
+              onClick={exportSettings}
+            >
+              <DownloadSimple size={13} weight="bold" aria-hidden="true" />
+              Export
+            </Button>
+            <Button
+              variant="primary"
+              className="h-8! px-3! text-[0.72rem]!"
+              disabled={!isValid || isSaving}
+              onClick={apply}
+            >
+              {isSaving ? "Applying…" : "Apply"}
+            </Button>
+          </div>
+        </header>
 
-        <Suspense
-          fallback={
-            <div className="grid h-[min(60vh,34rem)] min-h-72 place-items-center rounded-lg border border-(--border-strong) bg-(--surface)">
-              <span className="text-[0.78rem] text-(--muted)">
-                Loading editor…
-              </span>
-            </div>
-          }
-        >
-          <SettingsJsonMonacoEditor
-            value={text}
-            mode={currentMode}
-            onChange={setText}
-          />
-        </Suspense>
-
-        {parse?.status === "invalid" ? (
+        {actionError ? (
           <div
             role="alert"
-            className="mt-3 rounded-lg border border-(--danger) bg-[color-mix(in_srgb,var(--danger)_10%,transparent)] px-3 py-2"
+            className="flex flex-wrap items-center gap-2 border-b border-(--danger) bg-[color-mix(in_srgb,var(--danger)_8%,transparent)] px-3 py-2 text-[0.74rem] font-semibold text-(--danger) sm:px-4"
           >
-            <p className="m-0 text-[0.76rem] font-bold text-(--danger)">
-              The document is not valid yet. The editor keeps the last valid
-              colours until it is.
-            </p>
-            <ul className="m-0 mt-1.5 max-h-40 list-none space-y-1 overflow-auto p-0">
-              {parse.issues.slice(0, 8).map((issue, index) => (
-                <li
-                  key={`${issue.path}-${index}`}
-                  className="text-[0.72rem] leading-snug text-(--text-secondary)"
-                >
-                  <code className="rounded bg-(--surface-strong) px-1 py-0.5 text-[0.68rem] text-(--danger)">
-                    {issue.path}
-                  </code>{" "}
-                  {issue.message}
-                </li>
-              ))}
-            </ul>
-            {parse.issues.length > 8 ? (
-              <p className="m-0 mt-1 text-[0.68rem] text-(--muted)">
-                And {parse.issues.length - 8} more.
-              </p>
-            ) : null}
+            <WarningCircle size={15} weight="fill" className="shrink-0" />
+            <span className="min-w-0 flex-1">{actionError}</span>
+            <Button
+              variant="quiet"
+              className="h-7! px-2! text-[0.66rem]!"
+              onClick={() => void reloadLatest()}
+            >
+              Load latest
+            </Button>
           </div>
         ) : null}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button
-            variant="primary"
-            disabled={!isValid || isSaving}
-            onClick={apply}
+        {notice ? (
+          <p
+            role="status"
+            className="m-0 flex items-center gap-1.5 border-b border-(--accent-border) bg-(--accent-soft) px-3 py-2 text-[0.74rem] font-semibold text-(--accent-ink) sm:px-4"
           >
-            {isSaving ? "Applying…" : "Apply"}
-          </Button>
-          <span className="text-[0.7rem] text-(--muted)">
-            Applying saves this file, then reveals the theme like the colour
-            theme section does.
-          </span>
+            <Check size={13} weight="bold" />
+            {notice}
+          </p>
+        ) : null}
+
+        {/* The problems live inside the editor as squiggles, gutter markers and
+            hovers, so this host always gets every pixel below the header. The
+            card takes the rest of the page's height: a problem cannot make the
+            editor shrink or push the page taller. */}
+        <div className="relative flex min-h-72 min-w-0 flex-1 flex-col bg-(--surface)">
+          <Suspense fallback={<SettingsJsonCodeSkeleton />}>
+            <SettingsJsonMonacoEditor
+              value={text}
+              mode={currentMode}
+              onChange={setText}
+              issues={issues}
+              revealRequest={revealRequest}
+            />
+          </Suspense>
+          {dragActive ? (
+            <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-[color-mix(in_srgb,var(--surface)_78%,transparent)] p-6">
+              <div className="flex max-w-sm flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-(--accent) bg-(--surface-strong) px-8 py-6 text-center shadow-(--card-shadow)">
+                <UploadSimple
+                  size={24}
+                  weight="bold"
+                  className="text-(--accent)"
+                  aria-hidden="true"
+                />
+                <p className="m-0 text-[0.9rem] font-bold text-(--text)">
+                  Drop settings.json here
+                </p>
+                <p className="m-0 text-[0.74rem] text-(--muted)">
+                  A valid file replaces the document on screen. Apply saves it.
+                </p>
+              </div>
+            </div>
+          ) : null}
         </div>
       </section>
-    </div>
-  );
-}
-
-function LoadingState({ label }: { label: string }) {
-  return (
-    <div className="settings-content">
-      <p className="text-(--muted) text-[0.84rem]">{label}</p>
     </div>
   );
 }

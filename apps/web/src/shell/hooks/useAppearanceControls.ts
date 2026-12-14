@@ -7,7 +7,9 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import type { MouseEvent as ReactMouseEvent } from "react";
+import type { SettingsResponse } from "@veolms/contracts";
 import type { ToastMessage } from "../../ToastNotification";
 import { useEmptyAreaDoubleTap } from "../../gestures/useEmptyAreaDoubleTap";
 import {
@@ -16,6 +18,9 @@ import {
 } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
 import { deactivateCustomTheme } from "../../custom-themes/customThemeRuntime";
+import { queueSettingsPaletteSync } from "../../custom-themes/settingsSync";
+import { authStore } from "../../store/auth.store";
+import { settingsKeys } from "../../services/settings";
 import type { ThemeRevealOrigin } from "../themeViewTransition";
 import {
   canToggleDocumentFullscreen,
@@ -138,6 +143,8 @@ export function useAppearanceControls({
   dockLongPressConsumedUntilRef,
   appearanceControlsHorizontal,
 }: UseAppearanceControlsArgs): UseAppearanceControlsResult {
+  const queryClient = useQueryClient();
+
   useLayoutEffect(() => {
     const group = appearanceControlsRef.current;
     if (!group) return;
@@ -395,6 +402,29 @@ export function useAppearanceControls({
     setAppliedAcademyTheme(nextTheme);
   };
 
+  // A manual palette choice is also a change to the one settings.json, when
+  // the account has one. The write happens after the page has committed, so
+  // it never delays the reveal; a failure is reported without undoing the
+  // theme the learner chose.
+  const syncSettingsFile = (paletteId: string) => {
+    const accountId = authStore.getState().user?.id ?? null;
+    if (!accountId) return;
+    void queueSettingsPaletteSync(accountId, paletteId).then((result) => {
+      if (result.status === "saved") {
+        queryClient.setQueryData<SettingsResponse>(
+          settingsKeys.account(accountId),
+          { settings: result.record },
+        );
+        return;
+      }
+      if (result.status === "failed") {
+        setNotice(
+          `Your theme changed, but settings.json could not be updated. ${result.message}`,
+        );
+      }
+    });
+  };
+
   const changePalette = (nextTheme: string, origin?: ThemeRevealOrigin) => {
     // Choosing a built-in palette is choosing to leave a custom theme. Clear
     // it outside the transition, then let the palette change animate as it
@@ -406,6 +436,7 @@ export function useAppearanceControls({
     if (nextTheme === displayedAcademyTheme) {
       setAcademyTheme(nextTheme);
       setPalettePreviewTheme(null);
+      syncSettingsFile(nextTheme);
       return;
     }
     void ensureAcademyPaletteStylesheets(nextTheme)
@@ -421,6 +452,7 @@ export function useAppearanceControls({
           "palette",
           origin,
         );
+        syncSettingsFile(nextTheme);
       })
       .catch(() => undefined);
   };

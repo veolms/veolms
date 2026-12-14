@@ -1,0 +1,465 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+// The editor cache is a classic script for the service worker's
+// importScripts; importing it here installs the same API on globalThis.
+await import("./editor-cache.js");
+
+const {
+  EVICTION_MS,
+  cacheNameFor,
+  expiredEntries,
+  isExpired,
+  quotaVictims,
+  createEditorCache,
+} = globalThis.VeoEditorCache;
+
+const SCOPE = "https://academy.test/";
+const MANIFEST = `${SCOPE}editor-assets.json`;
+const DAY = 24 * 60 * 60 * 1000;
+
+function responseFor(url, body = `// ${url}`) {
+  return new Response(body, {
+    status: 200,
+    headers: { "content-type": "text/javascript" },
+  });
+}
+
+class FakeCache {
+  constructor() {
+    this.entries = new Map();
+    this.failPuts = 0;
+    this.puts = 0;
+  }
+  key(input) {
+    return typeof input === "string" ? input : input.url;
+  }
+  async match(input) {
+    return this.entries.get(this.key(input));
+  }
+  async put(input, response) {
+    this.puts += 1;
+    if (this.failPuts > 0) {
+      this.failPuts -= 1;
+      const error = new Error("The quota has been exceeded.");
+      error.name = "QuotaExceededError";
+      throw error;
+    }
+    this.entries.set(this.key(input), response);
+  }
+  async delete(input) {
+    return this.entries.delete(this.key(input));
+  }
+}
+
+class FakeCacheStorage {
+  constructor() {
+    this.caches = new Map();
+  }
+  async open(name) {
+    if (!this.caches.has(name)) this.caches.set(name, new FakeCache());
+    return this.caches.get(name);
+  }
+  async delete(name) {
+    return this.caches.delete(name);
+  }
+  async keys() {
+    return [...this.caches.keys()];
+  }
+  cacheFor(name) {
+    return this.caches.get(name);
+  }
+}
+
+function memoryMetaStore() {
+  const rows = new Map();
+  return {
+    rows,
+    async all() {
+      return [...rows.values()].map((entry) => ({ ...entry }));
+    },
+    async get(key) {
+      return rows.get(key);
+    },
+    async put(entry) {
+      rows.set(entry.key, { ...entry });
+    },
+    async delete(key) {
+      rows.delete(key);
+    },
+    async deleteCache(cache) {
+      for (const [key, entry] of rows) {
+        if (entry.cache === cache) rows.delete(key);
+      }
+    },
+  };
+}
+
+function createHarness({
+  assets = ["/assets/editor.js", "/assets/json.worker.js", "/assets/app.css"],
+  version = "build-one",
+  now = 1_000_000_000,
+  clock,
+  metaStore = memoryMetaStore(),
+  caches = new FakeCacheStorage(),
+} = {}) {
+  const network = new Map();
+  let fetches = 0;
+  const manifest = { version, assets };
+  const fetchImpl = async (input, init) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (url === MANIFEST) {
+      if (init?.cache === "no-store") {
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }
+    }
+    fetches += 1;
+    if (!network.has(url)) network.set(url, responseFor(url));
+    const value = network.get(url);
+    if (value instanceof Error) throw value;
+    return value.clone();
+  };
+  const runtime = createEditorCache({
+    caches,
+    metaStore,
+    fetchImpl,
+    now: clock ?? (() => now),
+    scopeUrl: SCOPE,
+    manifestUrl: MANIFEST,
+  });
+  return {
+    runtime,
+    caches,
+    metaStore,
+    manifest,
+    fetchImpl,
+    network,
+    get fetches() {
+      return fetches;
+    },
+    set offline(value) {
+      for (const url of assets) {
+        network.set(
+          new URL(url, SCOPE).href,
+          value ? new Error("offline") : responseFor(url),
+        );
+      }
+    },
+  };
+}
+
+function fetchEvent(url) {
+  const waits = [];
+  return {
+    request: new Request(new URL(url, SCOPE).href),
+    response: undefined,
+    waits,
+    respondWith(value) {
+      this.response = value;
+    },
+    waitUntil(value) {
+      waits.push(value);
+    },
+  };
+}
+
+async function settle(event) {
+  if (event.response) await event.response;
+  await Promise.all(event.waits);
+}
+
+describe("expiry decisions", () => {
+  it("treats seven days as the line, and missing times as not expired", () => {
+    const now = 10 * DAY;
+    assert.equal(isExpired({ lastAccessedAt: now - EVICTION_MS }, now), true);
+    assert.equal(
+      isExpired({ lastAccessedAt: now - EVICTION_MS + 1 }, now),
+      false,
+    );
+    assert.equal(isExpired({ lastAccessedAt: undefined }, now), false);
+    assert.equal(isExpired(null, now), false);
+  });
+
+  it("leaves resources with an operation in progress alone", () => {
+    const now = 10 * DAY;
+    const entries = [
+      { url: "a", cache: "c", lastAccessedAt: now - 8 * DAY },
+      { url: "b", cache: "c", lastAccessedAt: now - 8 * DAY },
+    ];
+    const expired = expiredEntries(entries, now, new Set(["a"]));
+    assert.deepEqual(
+      expired.map((entry) => entry.url),
+      ["b"],
+    );
+  });
+
+  it("evicts the least recently used first when making room", () => {
+    const entries = [
+      { url: "new", lastAccessedAt: 30 },
+      { url: "old", lastAccessedAt: 10 },
+      { url: "middle", lastAccessedAt: 20 },
+    ];
+    assert.deepEqual(
+      quotaVictims(entries, new Set(), 2).map((entry) => entry.url),
+      ["old", "middle"],
+    );
+  });
+
+  it("keeps cache names one safe token", () => {
+    assert.equal(cacheNameFor("abc123"), "veolms-editor-abc123");
+    assert.equal(cacheNameFor("a/b c"), "veolms-editor-a-b-c");
+  });
+});
+
+describe("the editor cache", () => {
+  it("caches an asset on its first load and serves the next from cache", async () => {
+    const harness = createHarness();
+    await harness.runtime.init();
+    const first = fetchEvent("/assets/editor.js");
+    assert.equal(harness.runtime.handleFetch(first), true);
+    await settle(first);
+    assert.equal((await first.response).status, 200);
+    assert.equal(harness.fetches, 1);
+
+    const second = fetchEvent("/assets/editor.js");
+    assert.equal(harness.runtime.handleFetch(second), true);
+    await settle(second);
+    assert.equal(harness.fetches, 1, "the second load came from the cache");
+    assert.equal((await second.response).status, 200);
+
+    const cache = harness.caches.cacheFor("veolms-editor-build-one");
+    assert.ok(cache.entries.has(`${SCOPE}assets/editor.js`));
+    const rows = await harness.metaStore.all();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].url, `${SCOPE}assets/editor.js`);
+    assert.equal(rows[0].cache, "veolms-editor-build-one");
+    assert.equal(rows[0].version, "build-one");
+  });
+
+  it("does not touch API, navigation or other pages", async () => {
+    const harness = createHarness();
+    await harness.runtime.init();
+    assert.equal(
+      harness.runtime.matches(
+        new Request(`${SCOPE}v1/settings`, { method: "GET" }),
+      ),
+      false,
+    );
+    assert.equal(
+      harness.runtime.matches(new Request(SCOPE, { method: "GET" })),
+      false,
+    );
+    assert.equal(
+      harness.runtime.matches(new Request(`${SCOPE}assets/editor.js`)),
+      true,
+    );
+    assert.equal(
+      harness.runtime.matches(
+        new Request(`${SCOPE}assets/editor.js`, { method: "POST" }),
+      ),
+      false,
+    );
+  });
+
+  it("warms every asset once, even for overlapping requests", async () => {
+    const harness = createHarness();
+    await harness.runtime.init();
+    const [first, second] = await Promise.all([
+      harness.runtime.warm(),
+      harness.runtime.warm(),
+    ]);
+    assert.equal(first.cached, 3);
+    assert.equal(second.cached, 3);
+    assert.equal(harness.fetches, 3, "no asset was downloaded twice");
+  });
+
+  it("serves the editor with the network gone", async () => {
+    const harness = createHarness();
+    await harness.runtime.init();
+    await harness.runtime.warm();
+    harness.offline = true;
+
+    for (const url of harness.manifest.assets) {
+      const event = fetchEvent(url);
+      assert.equal(harness.runtime.handleFetch(event), true);
+      await settle(event);
+      assert.equal((await event.response).status, 200);
+    }
+  });
+
+  it("drops resources unused for seven days, and keeps the rest", async () => {
+    let now = 10 * DAY;
+    const harness = createHarness({ now });
+    await harness.runtime.init();
+    await harness.runtime.warm();
+    const cache = harness.caches.cacheFor("veolms-editor-build-one");
+    const urls = harness.manifest.assets.map((url) => new URL(url, SCOPE).href);
+
+    const rows = await harness.metaStore.all();
+    await harness.metaStore.put({
+      ...rows[0],
+      key: rows[0].key,
+      lastAccessedAt: now - 8 * DAY,
+    });
+
+    now += 1;
+    const result = await harness.runtime.cleanup();
+    assert.equal(result.expired, 1);
+    assert.equal(cache.entries.has(rows[0].url), false);
+    assert.equal(cache.entries.has(urls[1]), true);
+    const left = await harness.metaStore.all();
+    assert.equal(
+      left.some((entry) => entry.url === rows[0].url),
+      false,
+    );
+  });
+
+  it("counts a cache hit as fresh access", async () => {
+    let now = 10 * DAY;
+    const harness = createHarness({ clock: () => now });
+    await harness.runtime.init();
+    await harness.runtime.warm();
+    now += 6 * DAY;
+    const event = fetchEvent("/assets/editor.js");
+    harness.runtime.handleFetch(event);
+    await settle(event);
+
+    now += 2 * DAY;
+    const result = await harness.runtime.cleanup();
+    assert.equal(
+      result.expired,
+      2,
+      "the two untouched assets passed seven days",
+    );
+    const rows = await harness.metaStore.all();
+    assert.ok(
+      rows.some((entry) => entry.url === `${SCOPE}assets/editor.js`),
+      "the asset that was used stayed",
+    );
+  });
+
+  it("switches builds and removes the old cache only after warming", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+    assert.ok(caches.cacheFor("veolms-editor-one"));
+
+    const second = createHarness({
+      caches,
+      metaStore,
+      version: "two",
+      assets: ["/assets/editor-two.js"],
+    });
+    await second.runtime.init();
+    // Before the new build is warmed, the old one is still the offline copy.
+    await second.runtime.cleanup();
+    assert.ok(caches.cacheFor("veolms-editor-one"));
+
+    await second.runtime.warm();
+    assert.ok(caches.cacheFor("veolms-editor-two"));
+    assert.equal(caches.cacheFor("veolms-editor-one"), undefined);
+    const rows = await metaStore.all();
+    assert.deepEqual(
+      rows.map((entry) => entry.cache),
+      ["veolms-editor-two"],
+    );
+  });
+
+  it("works with no metadata store at all", async () => {
+    const harness = createHarness({ metaStore: null });
+    await harness.runtime.init();
+    await harness.runtime.warm();
+    const event = fetchEvent("/assets/editor.js");
+    harness.runtime.handleFetch(event);
+    await settle(event);
+    assert.equal((await event.response).status, 200);
+    assert.deepEqual(await harness.runtime.cleanup(), {
+      expired: 0,
+      oldCaches: 0,
+    });
+  });
+
+  it("serves a cached asset whose metadata row is missing", async () => {
+    const harness = createHarness();
+    await harness.runtime.init();
+    await harness.runtime.warm();
+    // A cache was written by an earlier worker, but the access log was
+    // cleared (for example, by the browser's storage eviction).
+    for (const entry of await harness.metaStore.all()) {
+      await harness.metaStore.delete(entry.key);
+    }
+    assert.deepEqual(await harness.runtime.cleanup(), {
+      expired: 0,
+      oldCaches: 0,
+    });
+    const event = fetchEvent("/assets/editor.js");
+    assert.equal(harness.runtime.handleFetch(event), true);
+    await settle(event);
+    assert.equal((await event.response).status, 200);
+    assert.equal(harness.fetches, 3, "the asset did not go to the network");
+    assert.ok(
+      (await harness.metaStore.all()).some(
+        (entry) => entry.url === `${SCOPE}assets/editor.js`,
+      ),
+      "the hit wrote the missing row back",
+    );
+  });
+
+  it("makes room once after a quota failure and still serves the asset", async () => {
+    const harness = createHarness();
+    await harness.runtime.init();
+    await harness.runtime.warm();
+    const cache = harness.caches.cacheFor("veolms-editor-build-one");
+    cache.entries.delete(`${SCOPE}assets/editor.js`);
+    for (const entry of await harness.metaStore.all()) {
+      if (entry.url === `${SCOPE}assets/editor.js`) {
+        await harness.metaStore.delete(entry.key);
+      }
+    }
+    cache.failPuts = 1;
+    const event = fetchEvent("/assets/editor.js");
+    harness.runtime.handleFetch(event);
+    await settle(event);
+    assert.equal((await event.response).status, 200);
+    assert.ok(cache.entries.has(`${SCOPE}assets/editor.js`));
+  });
+
+  it("keeps loading when storage stays full", async () => {
+    const harness = createHarness();
+    await harness.runtime.init();
+    await harness.runtime.warm();
+    const cache = harness.caches.cacheFor("veolms-editor-build-one");
+    cache.entries.clear();
+    cache.failPuts = 100;
+    const event = fetchEvent("/assets/editor.js");
+    harness.runtime.handleFetch(event);
+    await settle(event);
+    assert.equal((await event.response).status, 200);
+    const warm = await harness.runtime.warm();
+    assert.ok(warm.rejected > 0);
+    assert.equal(warm.version, "build-one");
+  });
+
+  it("serves nothing cached when the manifest is missing (dev)", async () => {
+    const missing = createEditorCache({
+      caches: new FakeCacheStorage(),
+      metaStore: memoryMetaStore(),
+      fetchImpl: async () => new Response("not found", { status: 404 }),
+      now: () => 0,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    assert.equal(await missing.init(), null);
+    assert.deepEqual(await missing.warm(), {
+      cached: 0,
+      rejected: 0,
+      version: null,
+    });
+    assert.equal(
+      missing.matches(new Request(`${SCOPE}assets/editor.js`)),
+      false,
+    );
+  });
+});

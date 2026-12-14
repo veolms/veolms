@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isCssNamedColor } from "./css-colors.ts";
 import {
   THEME_BASED_ON_MAX_LENGTH,
   THEME_COLOR_MAX_LENGTH,
@@ -56,13 +57,13 @@ const COLOR_KEYWORD_PATTERN = /^transparent$/iu;
 
 /**
  * A deliberately broad, safe pattern for the JSON Schema emitted to the
- * editor. It allows only hex colors, `transparent`, and the four supported
- * functional forms with safe characters. The full parser below is stricter
- * (channel ranges, percentages, conflicting syntaxes), so a value that
- * matches this pattern is not automatically valid.
+ * editor. It allows only hex colors, `transparent`, a CSS color name, and the
+ * four supported functional forms with safe characters. The full parser below
+ * is stricter (known names, channel ranges, percentages, conflicting
+ * syntaxes), so a value that matches this pattern is not automatically valid.
  */
 const THEME_COLOR_PATTERN =
-  /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|[tT][rR][aA][nN][sS][pP][aA][rR][eE][nN][tT]|(?:[rR][gG][bB]|[rR][gG][bB][aA]|[hH][sS][lL]|[hH][sS][lL][aA])\([0-9a-zA-Z%.,+\-\s/]+\))$/u;
+  /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|[a-zA-Z]{3,32}|[tT][rR][aA][nN][sS][pP][aA][rR][eE][nN][tT]|(?:[rR][gG][bB]|[rR][gG][bB][aA]|[hH][sS][lL]|[hH][sS][lL][aA])\([0-9a-zA-Z%.,+\-\s/]+\))$/u;
 
 const NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/u;
 const PERCENT_PATTERN = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))%$/u;
@@ -138,14 +139,16 @@ function splitArguments(
 /**
  * Whether a token value is one color the server can read without guessing:
  * `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`/`rgba()`, `hsl()`/`hsla()`
- * in comma or modern syntax, or `transparent`. No surrounding whitespace, no
- * named colors, no CSS-wide keywords, no nested functions.
+ * in comma or modern syntax, a CSS named color such as `red`, or
+ * `transparent`. No surrounding whitespace, no CSS-wide keywords, no nested
+ * functions.
  */
 export function isParseableThemeColor(value: string): boolean {
   if (value.length === 0 || value.length > THEME_COLOR_MAX_LENGTH) return false;
   if (value !== value.trim()) return false;
   if (COLOR_KEYWORD_PATTERN.test(value)) return true;
   if (HEX_COLOR_PATTERN.test(value)) return true;
+  if (isCssNamedColor(value)) return true;
 
   const functional = /^([a-z]+)\((.*)\)$/iu.exec(value);
   if (!functional) return false;
@@ -177,15 +180,15 @@ export const themeColorSchema = z
   .max(THEME_COLOR_MAX_LENGTH)
   .regex(THEME_COLOR_PATTERN, {
     message:
-      "Use a readable CSS color: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba(), hsl()/hsla(), or transparent.",
+      "Use a readable CSS color: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba(), hsl()/hsla(), a name like red, or transparent.",
   })
   .refine(isParseableThemeColor, {
     message:
-      "Use a readable CSS color: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba(), hsl()/hsla(), or transparent.",
+      "Use a readable CSS color: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba(), hsl()/hsla(), a name like red, or transparent.",
   })
   .meta({
     description:
-      "A literal CSS color. No var(), color-mix(), url(), nested functions or other declarations.",
+      "A literal CSS color: hex, rgb()/rgba(), hsl()/hsla(), a CSS color name, or transparent. No var(), color-mix(), url(), nested functions or other declarations.",
   });
 
 const themeTokenShape = Object.fromEntries(

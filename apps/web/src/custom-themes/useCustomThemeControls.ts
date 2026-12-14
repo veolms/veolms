@@ -16,6 +16,7 @@ import type { ThemePreference } from "../shell/academyShellTypes";
 import type { CustomThemeSnapshot } from "./customThemeStorage";
 import {
   clearActiveCustomThemeSnapshot,
+  markSettingsDocumentSaved,
   readActiveCustomThemeSnapshot,
   writeActiveCustomThemeSnapshot,
 } from "./customThemeStorage";
@@ -199,6 +200,10 @@ export function useCustomThemeControls({
     const mode = applyCustomThemeToRoot(normalized, preferredMode());
     setResolvedTheme(mode);
     setActiveCustomThemeSnapshot(normalized);
+    // A restored snapshot proves the account has a saved settings.json, even
+    // before the editor has been opened in this browser. That lets a later
+    // manual palette choice keep the file in step.
+    markSettingsDocumentSaved(accountId);
   }, [accountId, preferredMode, setResolvedTheme, storedPreferencesReady]);
 
   // A one-mode theme paints its mode whatever the preference; a two-mode

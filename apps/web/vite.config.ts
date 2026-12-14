@@ -680,6 +680,189 @@ function warmServerBuildPlugin(): Plugin {
   };
 }
 
+/**
+ * The theme editor's service-worker cache (packages/web-core/src/
+ * service-worker/editor-cache.js).
+ *
+ * The worker cannot know hashed file names, so this writes the two files it
+ * needs next to the build:
+ * - `sw-editor-cache.js`, the cache runtime, also served by the dev server
+ *   (public/sw.js imports it; it is not a second worker);
+ * - `editor-assets.json`, the exact URLs of this build's editor chunks,
+ *   workers, stylesheet and icon font. A resource is identified through the
+ *   build's own module graph, never by a hard-coded hash.
+ *
+ * The manifest is written on the client pass only: the server pass emits the
+ * same modules under different hashes, and the worker runs in the browser.
+ */
+function editorAssetCachePlugin(): Plugin {
+  const scriptName = "sw-editor-cache.js";
+  const manifestName = "editor-assets.json";
+  const cacheModuleFile = fileURLToPath(
+    new URL(
+      "../../packages/web-core/src/service-worker/editor-cache.js",
+      import.meta.url,
+    ),
+  );
+  let source = fs.readFileSync(cacheModuleFile, "utf8");
+  const reread = () => {
+    source = fs.readFileSync(cacheModuleFile, "utf8");
+  };
+
+  const isEditorChunk = (item: Rolldown.OutputChunk) => {
+    const facade = (item.facadeModuleId ?? "").replaceAll("\\", "/");
+    // The dynamic entries of the editor route: the route, the editor and
+    // Monaco. The rest of the editor's chunks are found by following their
+    // static imports (below), not by a name pattern.
+    return facade.includes("/src/custom-themes/");
+  };
+
+  return {
+    name: "veo-editor-asset-cache",
+    buildStart() {
+      this.addWatchFile(cacheModuleFile);
+      reread();
+    },
+    configureServer(server) {
+      server.watcher.add(cacheModuleFile);
+      server.watcher.on("change", (file) => {
+        if (path.resolve(file) === cacheModuleFile) reread();
+      });
+      server.middlewares.use((request, response, next) => {
+        const pathname = (request.url ?? "").split("?")[0];
+        if (pathname !== `/${scriptName}`) {
+          next();
+          return;
+        }
+        response.statusCode = 200;
+        response.setHeader("Content-Type", "text/javascript; charset=utf-8");
+        response.setHeader("Cache-Control", "no-store");
+        response.end(source);
+      });
+    },
+    writeBundle(outputOptions, bundle) {
+      if (this.environment?.config.build.ssr) return;
+      if (!outputOptions.dir) return;
+      const base = this.environment?.config.base || "/";
+      const chunks = new Map<string, Rolldown.OutputChunk>();
+      for (const item of Object.values(bundle)) {
+        if (item.type === "chunk") chunks.set(item.fileName, item);
+      }
+      /** Every chunk a browser must download before the roots can run. */
+      const staticClosure = (roots: Iterable<string>) => {
+        const seen = new Set<string>();
+        const queue = [...roots];
+        while (queue.length > 0) {
+          const fileName = queue.pop();
+          if (!fileName || seen.has(fileName)) continue;
+          const item = chunks.get(fileName);
+          if (!item) continue;
+          seen.add(fileName);
+          queue.push(...item.imports);
+        }
+        return seen;
+      };
+      // Entry chunks are what every page has already loaded (React, the app
+      // shell). The editor only needs the chunks that load with it, so its
+      // static-import closure has the entry closure removed.
+      const shell = staticClosure(
+        [...chunks.values()]
+          .filter((item) => item.isEntry)
+          .map((item) => item.fileName),
+      );
+      const editorRoots = [...chunks.values()]
+        .filter(isEditorChunk)
+        .map((item) => item.fileName);
+      if (editorRoots.length === 0) {
+        this.error(
+          "The settings editor's chunks were not found. See editorAssetCachePlugin in vite.config.ts.",
+        );
+        return;
+      }
+      const files = new Set(
+        [...staticClosure(editorRoots)].filter((file) => !shell.has(file)),
+      );
+      const cssFiles = new Set<string>();
+      const chunkCodes: string[] = [];
+      for (const fileName of files) {
+        const item = chunks.get(fileName);
+        if (!item) continue;
+        chunkCodes.push(item.code);
+        for (const css of item.viteMetadata?.importedCss ?? []) {
+          cssFiles.add(css);
+        }
+      }
+      const urls = new Set(files);
+      // Monaco's workers are separate builds, so they are not in this
+      // bundle: the editor chunk inlines each one's emitted URL in `new
+      // Worker("/assets/…")`. Take those exact URLs, and only if the file
+      // was really written.
+      const outDir = outputOptions.dir;
+      for (const code of chunkCodes) {
+        for (const match of code.matchAll(
+          /["'`](\/assets\/[^"'`\n]+\.worker-[^"'`\n]+\.js)["'`]/gu,
+        )) {
+          const reference = match[1];
+          if (!reference) continue;
+          if (!fs.existsSync(path.join(outDir, reference))) {
+            this.warn(
+              `The editor cache manifest refers to ${reference}, which this build did not write.`,
+            );
+            continue;
+          }
+          urls.add(reference);
+        }
+      }
+      for (const file of cssFiles) {
+        // Only the current-browser stylesheet: the legacy variant is for
+        // browsers that cannot run Monaco anyway.
+        if (file.includes(".legacy.")) continue;
+        urls.add(file);
+        const asset = bundle[file];
+        if (asset?.type === "asset" && typeof asset.source === "string") {
+          for (const match of asset.source.matchAll(
+            /url\((["']?)([^)"']+)\1\)/gu,
+          )) {
+            const reference = match[2];
+            if (
+              !reference ||
+              reference.startsWith("data:") ||
+              /^[a-z]+:/iu.test(reference)
+            ) {
+              continue;
+            }
+            urls.add(
+              reference.startsWith("/")
+                ? reference
+                : joinPublicPath(base, reference),
+            );
+          }
+        }
+      }
+      const assets = [...urls]
+        .map((file) =>
+          file.startsWith("/") ? file : joinPublicPath(base, file),
+        )
+        .sort();
+      if (assets.length === 0) {
+        this.error(
+          "The settings editor's assets were not found, so the editor cache manifest would be empty. See editorAssetCachePlugin in vite.config.ts.",
+        );
+        return;
+      }
+      const version = createHash("sha1")
+        .update(assets.join("\n"))
+        .digest("hex")
+        .slice(0, 16);
+      fs.writeFileSync(path.join(outDir, scriptName), source);
+      fs.writeFileSync(
+        path.join(outDir, manifestName),
+        `${JSON.stringify({ version, assets }, null, 2)}\n`,
+      );
+    },
+  };
+}
+
 const SECURITY_HEADERS_MARKER =
   "# Security headers for every page (src/routing/securityHeaders.ts).";
 
@@ -891,6 +1074,7 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
     plugins: [
       earlyHlsPreloadPlugin(),
       routeChunkPreloadPlugin(),
+      editorAssetCachePlugin(),
       devAssetImportInlinePlugin(),
       devSocketKeepalivePlugin(),
       bundleReportPlugin(),
@@ -929,6 +1113,19 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
       dedupe: ["react", "react-dom", "react-router", "@tanstack/react-query"],
       alias: [
         { find: "@", replacement: webSourceRoot },
+        // monaco-editor's JSON worker helper imports `internal/common/workers`,
+        // which side-effect-imports every editor feature. The settings editor
+        // registers the few features it needs itself, so point that helper at a
+        // small copy that only creates the worker. See monacoWorkerFactory.ts.
+        {
+          find: "../../../internal/common/workers.js",
+          replacement: fileURLToPath(
+            new URL(
+              "./src/custom-themes/monaco/monacoWorkerFactory.ts",
+              import.meta.url,
+            ),
+          ),
+        },
         // React 19 provides the hook directly; Base UI's CommonJS shim cannot
         // be imported as native ESM when dependency optimization is disabled.
         {
