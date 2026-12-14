@@ -38,6 +38,9 @@ import type {
   SessionTable,
   PendingDeviceSignInTable,
   OauthAccountTable,
+  OauthAccountArchivedTable,
+  OauthLinkChallengeTable,
+  AuthAuditEventTable,
   OtpCodeTable,
   PasskeyTable,
   UserTotpCredentialTable,
@@ -225,6 +228,9 @@ export interface Database {
   sessions: SessionTable;
   pending_device_sign_ins: PendingDeviceSignInTable;
   oauth_accounts: OauthAccountTable;
+  oauth_accounts_archived: OauthAccountArchivedTable;
+  oauth_link_challenges: OauthLinkChallengeTable;
+  auth_audit_events: AuthAuditEventTable;
   otp_codes: OtpCodeTable;
   contact_changes: ContactChangeTable;
   passkeys: PasskeyTable;

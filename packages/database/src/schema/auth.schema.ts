@@ -7,7 +7,9 @@ export type OtpPurpose =
   | "email_verification"
   | "phone_verification"
   /** Proving the email or number on the account now, to change it. */
-  | "contact_change";
+  | "contact_change"
+  /** Proving the email on an account a Google sign-in matched, to link it. */
+  | "oauth_link";
 
 /**
  * A learner changing their own email address or mobile number: the current
@@ -138,6 +140,8 @@ export interface SessionTable {
    */
   second_factor_vouched: Generated<boolean>;
   active_sessions_verified_at: Date | null;
+  /** How the session was started (for example "google"); null if unknown. */
+  auth_method: string | null;
   revoked_at: Date | null;
   expires_at: Date;
   last_used_at: Generated<Date>;
@@ -184,8 +188,54 @@ export interface OauthAccountTable {
   user_id: string;
   provider: string;
   provider_user_id: string;
+  /** The address Google reported when the account was linked. */
+  provider_email: string | null;
+  /** When this link last signed the person in. */
+  last_used_at: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+}
+
+/**
+ * Links set aside when "one Google account per user" was introduced: every
+ * link of a user and provider but the most recently used one.
+ */
+export interface OauthAccountArchivedTable {
+  id: string;
+  user_id: string;
+  provider: string;
+  provider_user_id: string;
+  created_at: Date;
+  updated_at: Date;
+  archived_at: Generated<Date>;
+}
+
+/**
+ * A Google sign-in that matched an existing account, held until its owner
+ * proves the email with a code. Open for 10 minutes; done once consumed.
+ */
+export interface OauthLinkChallengeTable {
+  id: string;
+  user_id: string;
+  provider: string;
+  provider_user_id: string;
+  provider_email: string;
+  expires_at: Date;
+  consumed_at: Date | null;
+  created_at: Generated<Date>;
+}
+
+/** What happened to sign-in methods and their settings, and who did it. */
+export interface AuthAuditEventTable {
+  id: Generated<string>;
+  actor_user_id: string | null;
+  subject_user_id: string | null;
+  event: string;
+  method: string | null;
+  reason: string | null;
+  /** Hash of the address; the address itself is never stored. */
+  ip_hash: string | null;
+  created_at: Generated<Date>;
 }
 
 export interface OtpCodeTable {
