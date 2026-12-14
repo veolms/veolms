@@ -104,6 +104,15 @@ interface SocialLoginActionsProps {
   returnTo?: string | null;
 }
 
+/**
+ * Whether any social sign-in is on offer here, so a page can leave out the
+ * "or" divider that would otherwise sit under nothing.
+ */
+export function useHasSocialLogin(): boolean {
+  const { data: authConfig } = useAuthConfig();
+  return googleSignInAvailable(authConfig) || SHOW_GITHUB_SIGN_IN;
+}
+
 export function SocialLoginActions({
   errorMessage,
   onError,
@@ -536,26 +545,27 @@ export function SocialLoginActions({
       </p>
 
       <div className="flex w-full flex-col gap-3">
-        {!showGoogle ? null : lastGoogleAccount ? (
-          <GoogleAccountButton
-            account={lastGoogleAccount}
-            busyLabel={googleBusyLabel}
-            describedBy={errorMessage ? SOCIAL_ERROR_ID : undefined}
-            disabled={actionsLocked}
-            lastUsed={googleLastUsed}
-            onChooseAccount={() =>
-              handleOauth("google", { chooseAccount: true })
-            }
-            onContinue={() => handleOauth("google")}
-          />
-        ) : (
-          <GoogleSignInButton
-            busyLabel={googleBusyLabel}
-            describedBy={errorMessage ? SOCIAL_ERROR_ID : undefined}
-            disabled={actionsLocked}
-            onClick={() => handleOauth("google")}
-          />
-        )}
+        {showGoogle &&
+          (lastGoogleAccount ? (
+            <GoogleAccountButton
+              account={lastGoogleAccount}
+              busyLabel={googleBusyLabel}
+              describedBy={errorMessage ? SOCIAL_ERROR_ID : undefined}
+              disabled={actionsLocked}
+              lastUsed={googleLastUsed}
+              onChooseAccount={() =>
+                handleOauth("google", { chooseAccount: true })
+              }
+              onContinue={() => handleOauth("google")}
+            />
+          ) : (
+            <GoogleSignInButton
+              busyLabel={googleBusyLabel}
+              describedBy={errorMessage ? SOCIAL_ERROR_ID : undefined}
+              disabled={actionsLocked}
+              onClick={() => handleOauth("google")}
+            />
+          ))}
 
         {/* Off for now (see SHOW_GITHUB_SIGN_IN); the sign-in itself still
             works and the API keeps its GitHub routes. */}

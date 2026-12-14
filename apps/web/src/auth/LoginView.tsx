@@ -19,7 +19,7 @@ import { AuthBrandMark } from "./AuthBrandPanel";
 import { IdentifierForm } from "./IdentifierForm";
 import { OtpForm } from "./OtpForm";
 import { AuthProgress } from "./AuthProgress";
-import { SocialLoginActions } from "./SocialLoginActions";
+import { SocialLoginActions, useHasSocialLogin } from "./SocialLoginActions";
 import { MfaStepUp } from "./MfaStepUp";
 import {
   AUTH_CARD_HEADING_ID,
@@ -99,6 +99,9 @@ export function LoginView({
   // A failed Google sign-in (the button or One Tap): shown by the Google
   // button, so the email field is never marked for it.
   const [googleError, setGoogleError] = useState<string | null>(null);
+  // No social buttons (and so no "or" under them) where none is on offer; a
+  // failure already showing stays visible.
+  const showSocial = useHasSocialLogin() || googleError !== null;
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpNotice, setOtpNotice] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
@@ -616,13 +619,17 @@ export function LoginView({
             subtitle={welcomeSubtitle}
           />
         </div>
-        <SocialLoginActions
-          errorMessage={googleError}
-          onError={setGoogleError}
-          oneTapPending={oneTapPending}
-          returnTo={requestedReturnTo}
-        />
-        <LoginDivider />
+        {showSocial ? (
+          <>
+            <SocialLoginActions
+              errorMessage={googleError}
+              onError={setGoogleError}
+              oneTapPending={oneTapPending}
+              returnTo={requestedReturnTo}
+            />
+            <LoginDivider />
+          </>
+        ) : null}
         <IdentifierForm
           disabled={oneTapPending}
           errorMessage={identifierError ?? undefined}
