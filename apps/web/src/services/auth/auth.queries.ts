@@ -108,13 +108,31 @@ export function updatePublicProfileCacheFromUser(
 
 // The sign-in settings are the deployment's own (today, which Google client
 // to use) and the same for every visitor, so a tab asks for them once.
-const AUTH_CONFIG_SESSION_KEY = "veolms-auth-config:v1";
+// v2: configs cached before `googleSignInAvailable` existed are not reused.
+const AUTH_CONFIG_SESSION_KEY = "veolms-auth-config:v2";
 const AUTH_CONFIG_SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 function isAuthConfig(value: unknown): value is AuthConfigResponse {
   if (!value || typeof value !== "object") return false;
-  const { googleClientId } = value as Record<string, unknown>;
-  return googleClientId === undefined || typeof googleClientId === "string";
+  const { googleClientId, googleSignInAvailable } = value as Record<
+    string,
+    unknown
+  >;
+  return (
+    (googleClientId === undefined || typeof googleClientId === "string") &&
+    (googleSignInAvailable === undefined ||
+      typeof googleSignInAvailable === "boolean")
+  );
+}
+
+/**
+ * Whether this academy can sign learners in with Google right now. A missing
+ * config (still loading, or failed) or a missing field counts as unavailable.
+ */
+export function googleSignInAvailable(
+  config: AuthConfigResponse | undefined,
+): boolean {
+  return config?.googleSignInAvailable === true;
 }
 
 async function loadAuthConfig(): Promise<AuthConfigResponse> {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { askOauthProviderSilently } from "./oauthPopup";
-import { useAuthConfig } from "../services/auth";
+import { googleSignInAvailable, useAuthConfig } from "../services/auth";
 
 // What the API's Google sign-in asks for (createAuthorizationUrl in
 // apps/api/src/modules/auth/oauth/oauth.service.ts). The question below has
@@ -59,7 +59,8 @@ export function useGoogleSilentSignInCheck(
   // Not asked where Google does not answer on this site's pages: the
   // sign-in window then always opens.
   const clientId =
-    authConfig?.googlePromptsOnPage === false
+    authConfig?.googlePromptsOnPage === false ||
+    !googleSignInAvailable(authConfig)
       ? undefined
       : authConfig?.googleClientId;
   const checkRef = useRef<GoogleSilentSignInCheck | null>(null);

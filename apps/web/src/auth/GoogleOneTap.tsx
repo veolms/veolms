@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import type { ApiError } from "../lib/api-client";
 import {
   authService,
+  googleSignInAvailable,
   useAuthConfig,
   useCurrentUser,
   useGoogleOneTapLogin,
@@ -167,7 +168,9 @@ export function GoogleOneTap({
   const login = useGoogleOneTapLogin();
   // None where Google does not answer prompts on this site's pages.
   const clientId =
-    data?.googlePromptsOnPage === false ? "" : data?.googleClientId || "";
+    data?.googlePromptsOnPage === false || !googleSignInAvailable(data)
+      ? ""
+      : data?.googleClientId || "";
   const onErrorRef = useRef(onError);
   const onPendingChangeRef = useRef(onPendingChange);
   const returnToRef = useRef(returnTo);
@@ -330,7 +333,8 @@ export function GlobalGoogleOneTap() {
 
   // None where Google does not answer prompts on this site's pages.
   const clientId =
-    authConfig?.googlePromptsOnPage === false
+    authConfig?.googlePromptsOnPage === false ||
+    !googleSignInAvailable(authConfig)
       ? ""
       : authConfig?.googleClientId || "";
   const normalizedPath = normalizeAppPath(location.pathname);

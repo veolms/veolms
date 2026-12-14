@@ -31,6 +31,7 @@ import { canOpenShareSheet } from "../lib/share";
 import { cn } from "../lib/utils";
 import {
   authService,
+  googleSignInAvailable,
   useAuthConfig,
   useCurrentUser,
   useLogin,
@@ -1056,7 +1057,8 @@ export function OnboardingStage({
     academy ? new Date(academy.createdAt) : new Date(),
     { weekday: "long", day: "numeric", month: "long", year: "numeric" },
   );
-  const googleEnabled = Boolean(authConfig?.googleClientId);
+  const googleEnabled =
+    googleSignInAvailable(authConfig) && Boolean(authConfig?.googleClientId);
 
   const screenBody = (() => {
     switch (screen) {

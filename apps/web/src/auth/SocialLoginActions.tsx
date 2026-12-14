@@ -28,6 +28,8 @@ import { resolvePostAuthPath } from "./postAuthNavigation";
 import {
   authKeys,
   authService,
+  googleSignInAvailable,
+  useAuthConfig,
   useGoogleOneTapLogin,
   useOauthLogin,
   useOauthUrl,
@@ -128,6 +130,9 @@ export function SocialLoginActions({
   const oauthLoginMutation = useOauthLogin();
   const oneTapLoginMutation = useGoogleOneTapLogin();
   const queryClient = useQueryClient();
+  // Google is offered only where this academy can use it.
+  const { data: authConfig } = useAuthConfig();
+  const showGoogle = googleSignInAvailable(authConfig);
   // The phone's own Google account picker, inside an app build that has it;
   // null in every browser, where Google's button works as it always has.
   const nativeGoogleSignIn = useNativeGoogleSignIn();
@@ -325,6 +330,7 @@ export function SocialLoginActions({
         queryKey: authKeys.config(),
         queryFn: () => authService.getAuthConfig(),
       });
+      if (!googleSignInAvailable(config)) return stop();
       clientId = config.googleClientId ?? "";
       if (!clientId || !(await native.isSupported(clientId))) {
         return inWindow();
@@ -530,7 +536,7 @@ export function SocialLoginActions({
       </p>
 
       <div className="flex w-full flex-col gap-3">
-        {lastGoogleAccount ? (
+        {!showGoogle ? null : lastGoogleAccount ? (
           <GoogleAccountButton
             account={lastGoogleAccount}
             busyLabel={googleBusyLabel}

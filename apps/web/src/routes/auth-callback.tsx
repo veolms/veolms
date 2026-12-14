@@ -26,6 +26,15 @@ export function meta() {
   );
 }
 
+// Reasons the API refuses Google sign-in. The learner sees generic copy; the
+// code only picks it.
+const GOOGLE_REFUSAL_CODES = new Set([
+  "GOOGLE_SIGN_IN_UNAVAILABLE",
+  "GOOGLE_ACCOUNT_MISMATCH",
+]);
+const GOOGLE_UNAVAILABLE_MESSAGE =
+  "Google sign-in isn't available right now. Use your email to continue.";
+
 export default function AuthCallbackRoute() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -34,6 +43,8 @@ export default function AuthCallbackRoute() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // In a sign-in window whose opener took the code over: it is closing.
   const [handedOff, setHandedOff] = useState(false);
+  // The failure is Google being refused: the way back says to use email.
+  const [emailInstead, setEmailInstead] = useState(false);
   const executedRef = useRef(false);
 
   useEffect(() => {
@@ -109,7 +120,12 @@ export default function AuthCallbackRoute() {
         })
         .catch((err: unknown) => {
           clearOauthHandoff();
-          const errorObj = err as { message?: string };
+          const errorObj = err as { message?: string; code?: string };
+          if (errorObj?.code && GOOGLE_REFUSAL_CODES.has(errorObj.code)) {
+            setErrorMessage(GOOGLE_UNAVAILABLE_MESSAGE);
+            setEmailInstead(true);
+            return;
+          }
           const message =
             errorObj?.message || "Authentication failed. Please try again.";
           setErrorMessage(message);
@@ -153,7 +169,9 @@ export default function AuthCallbackRoute() {
           onClick={() => navigate("/login", { replace: true })}
           type="button"
         >
-          <span className="auth-form__submit-label">Back to Login</span>
+          <span className="auth-form__submit-label">
+            {emailInstead ? "Use email instead" : "Back to Login"}
+          </span>
         </button>
       </div>
     </section>
