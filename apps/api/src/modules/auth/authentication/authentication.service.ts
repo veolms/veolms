@@ -310,14 +310,18 @@ export function createAuthService({
   /**
    * Links a provider account to a user unless either is linked already;
    * says which (see `linkOauthAccountIfAbsent`). Never throws on a race.
+   * `executor` is a transaction the link must stand or fall with.
    */
-  function linkOauthAccount(input: {
-    userId: string;
-    provider: string;
-    providerUserId: string;
-    providerEmail: string;
-  }): Promise<oauthRepository.OauthLinkOutcome> {
-    return oauthRepository.linkOauthAccountIfAbsent(database, input);
+  function linkOauthAccount(
+    input: {
+      userId: string;
+      provider: string;
+      providerUserId: string;
+      providerEmail: string;
+    },
+    executor: DatabaseExecutor = database,
+  ): Promise<oauthRepository.OauthLinkOutcome> {
+    return oauthRepository.linkOauthAccountIfAbsent(executor, input);
   }
 
   /** The provider account this user has linked, if any. */

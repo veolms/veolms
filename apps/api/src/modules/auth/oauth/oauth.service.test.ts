@@ -10,7 +10,8 @@ import {
   type DatabaseConnection,
   type QueryResult,
 } from "kysely";
-import type { Database } from "@veolms/database";
+import crypto from "node:crypto";
+import type { Database, DatabaseExecutor } from "@veolms/database";
 
 import { AppError } from "../../../lib/errors.ts";
 import {
@@ -64,13 +65,27 @@ function insertedRows(
 
 function createFakeNonceDatabase() {
   const nonces: NonceRow[] = [];
+  /** Queries that took effect: outside a transaction, or in a committed one. */
   const queries: RecordedQuery[] = [];
+  /** Transactions as they ended, in order. */
+  const transactions: ("commit" | "rollback")[] = [];
+  /** Tables whose next insert fails, as a database error would. */
+  const failInsertInto = new Set<string>();
 
   class FakeConnection implements DatabaseConnection {
+    /** The queries of an open transaction, kept until it ends. */
+    pending: RecordedQuery[] | null = null;
+
     async executeQuery<R>(
       compiledQuery: CompiledQuery,
     ): Promise<QueryResult<R>> {
-      queries.push({
+      for (const table of failInsertInto) {
+        if (compiledQuery.sql.startsWith(`insert into "${table}"`)) {
+          failInsertInto.delete(table);
+          throw new Error(`insert into ${table} failed`);
+        }
+      }
+      (this.pending ?? queries).push({
         sql: compiledQuery.sql,
         parameters: compiledQuery.parameters,
       });
@@ -148,6 +163,22 @@ function createFakeNonceDatabase() {
     override async acquireConnection(): Promise<DatabaseConnection> {
       return new FakeConnection();
     }
+
+    override async beginTransaction(connection: DatabaseConnection) {
+      (connection as FakeConnection).pending = [];
+    }
+
+    override async commitTransaction(connection: DatabaseConnection) {
+      const fake = connection as FakeConnection;
+      queries.push(...(fake.pending ?? []));
+      fake.pending = null;
+      transactions.push("commit");
+    }
+
+    override async rollbackTransaction(connection: DatabaseConnection) {
+      (connection as FakeConnection).pending = null;
+      transactions.push("rollback");
+    }
   }
 
   const database = new Kysely<Database>({
@@ -159,7 +190,7 @@ function createFakeNonceDatabase() {
     },
   });
 
-  return { database, nonces, queries };
+  return { database, nonces, queries, transactions, failInsertInto };
 }
 
 function makeUser(overrides: Partial<SessionUser> = {}): SessionUser {
@@ -197,6 +228,11 @@ interface AccountsState {
   /** The Google account `emailUser` is linked to already. */
   linkedSub?: string | null;
   linkResult?: "linked" | "already_same_user" | "conflict";
+  /**
+   * The first account made loses a race: it fails as Postgres's unique
+   * violation would, and from then on the accounts look like this.
+   */
+  createLosesRaceTo?: AccountsState;
 }
 
 interface Call {
@@ -204,13 +240,27 @@ interface Call {
   args: unknown[];
 }
 
-function createFakeAuthService(state: AccountsState) {
+function createFakeAuthService(
+  state: AccountsState,
+  database: Kysely<Database>,
+) {
   const calls: Call[] = [];
   const record = (name: string, args: unknown[]) => calls.push({ name, args });
   const known = () =>
     [state.linkedUser, state.emailUser].filter((user): user is SessionUser =>
       Boolean(user),
     );
+  /** A row written through `executor`, so a rollback takes it back. */
+  const writeLink = (executor: DatabaseExecutor, userId: string) =>
+    executor
+      .insertInto("oauth_accounts")
+      .values({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        provider: "google",
+        provider_user_id: "google_12345",
+      })
+      .execute();
   const service = {
     findUserByOauthAccountIncludingDeleted: async () => state.linkedUser,
     findVerifiedUserByEmail: async () =>
@@ -219,16 +269,39 @@ function createFakeAuthService(state: AccountsState) {
         : undefined,
     findUserByIdentifierIncludingDeleted: async () => state.emailUser,
     findOauthSubForUser: async () => state.linkedSub ?? null,
-    linkOauthAccount: async (...args: unknown[]) => {
-      record("linkOauthAccount", args);
-      return state.linkResult ?? "linked";
+    linkOauthAccount: async (
+      input: { userId: string },
+      executor: DatabaseExecutor = database,
+    ) => {
+      record("linkOauthAccount", [input, executor]);
+      const result = state.linkResult ?? "linked";
+      if (result === "linked") await writeLink(executor, input.userId);
+      return result;
     },
     recordOauthSignIn: async (...args: unknown[]) => {
       record("recordOauthSignIn", args);
     },
     generateUniqueUsername: async (base: string) => base,
-    createUser: async (...args: unknown[]) => {
-      record("createUser", args);
+    createUser: async (
+      input: unknown,
+      withinTransaction?: (
+        transaction: DatabaseExecutor,
+        userId: string,
+      ) => Promise<void>,
+    ) => {
+      record("createUser", [input]);
+      if (state.createLosesRaceTo) {
+        const winner = state.createLosesRaceTo;
+        delete state.createLosesRaceTo;
+        Object.assign(state, winner);
+        throw Object.assign(new Error("duplicate key value"), {
+          code: "23505",
+        });
+      }
+      await database.transaction().execute(async (transaction) => {
+        await writeLink(transaction, "usr_new");
+        await withinTransaction?.(transaction, "usr_new");
+      });
       return "usr_new";
     },
     syncProviderAvatar: async (...args: unknown[]) => {
@@ -247,6 +320,8 @@ function createTestContext(
     googleSignInEnabled?: () => Promise<boolean>;
     accounts?: AccountsState;
     failEmail?: boolean;
+    /** What sending the link code fails with. */
+    failOtp?: Error;
   } = {},
 ) {
   // The feature switch and the Google client are the site's: fixed here so
@@ -257,6 +332,7 @@ function createTestContext(
   }));
   const { authService, calls } = createFakeAuthService(
     options.accounts ?? { linkedUser: makeUser() },
+    fakeDb.database,
   );
 
   const sessions: { user: SessionUser; options: unknown }[] = [];
@@ -275,6 +351,7 @@ function createTestContext(
   const otpSends: { email: string; requester: unknown }[] = [];
   const otpService = {
     sendOauthLinkOtp: async (email: string, requester: unknown) => {
+      if (options.failOtp) throw options.failOtp;
       otpSends.push({ email, requester });
     },
   };
@@ -282,7 +359,12 @@ function createTestContext(
   const emails: { to: string; content: EmailContent }[] = [];
   const email = {
     send: async (to: string, content: EmailContent) => {
-      if (options.failEmail) throw new Error("mail server down");
+      // Transports often name the recipient in their error.
+      if (options.failEmail) {
+        throw Object.assign(new Error(`Could not deliver to ${to}`), {
+          code: "EENVELOPE",
+        });
+      }
       emails.push({ to, content });
       return { status: "logged" as const };
     },
@@ -302,6 +384,8 @@ function createTestContext(
     oauthService,
     nonces: fakeDb.nonces,
     queries: fakeDb.queries,
+    transactions: fakeDb.transactions,
+    failInsertInto: fakeDb.failInsertInto,
     calls,
     sessions,
     otpSends,
@@ -628,14 +712,17 @@ await test("Google links to an account whose email was proven, tells its owner, 
     ["linkOauthAccount", "syncProviderAvatar"],
     "nothing else is changed: the email stays as proven",
   );
-  assert.deepEqual(calls[0]?.args, [
-    {
-      userId: "usr_verified",
-      provider: "google",
-      providerUserId: "google_12345",
-      providerEmail: "student@example.com",
-    },
-  ]);
+  assert.deepEqual(calls[0]?.args[0], {
+    userId: "usr_verified",
+    provider: "google",
+    providerUserId: "google_12345",
+    providerEmail: "student@example.com",
+  });
+  assert.equal(
+    (calls[0]?.args[1] as DatabaseExecutor).isTransaction,
+    true,
+    "the link is made in the audit entry's transaction",
+  );
   assert.equal(sessions[0]?.user.email_verified_at, verifiedAt);
   assert.deepEqual(sessions[0]?.options, { authMethod: "google" });
 
@@ -897,4 +984,155 @@ await test("registering with Google keeps the chosen username and name for a new
   };
   assert.equal(created.username, "chosen");
   assert.equal(created.displayName, "Chosen Name");
+});
+
+await test("a link whose audit entry fails is taken back, and nobody is told or signed in", async () => {
+  const {
+    oauthService,
+    sessions,
+    emails,
+    queries,
+    transactions,
+    failInsertInto,
+  } = createTestContext(undefined, {
+    accounts: { emailUser: makeUser({ id: "usr_verified" }) },
+  });
+  failInsertInto.add("auth_audit_events");
+
+  await assert.rejects(
+    oauthService.login("google", googleProfile, signInRequest),
+    /insert into auth_audit_events failed/u,
+  );
+
+  assert.deepEqual(transactions, ["rollback"]);
+  assert.deepEqual(insertedRows(queries, "oauth_accounts"), [], "no link");
+  assert.equal(emails.length, 0);
+  assert.equal(sessions.length, 0);
+
+  // Tried again, the link is made and its owner told, as the first time.
+  const retried = await oauthService.login(
+    "google",
+    googleProfile,
+    signInRequest,
+  );
+  assert.ok("session" in retried);
+  assert.equal(insertedRows(queries, "oauth_accounts").length, 1);
+  assert.equal(emails.length, 1);
+  assert.deepEqual(
+    insertedRows(queries, "auth_audit_events").map((row) => row.event),
+    ["link.created"],
+  );
+});
+
+await test("a new account whose audit entry fails is not made", async () => {
+  const { oauthService, sessions, queries, transactions, failInsertInto } =
+    createTestContext(undefined, { accounts: {} });
+  failInsertInto.add("auth_audit_events");
+
+  await assert.rejects(
+    oauthService.login("google", googleProfile, signInRequest),
+    /insert into auth_audit_events failed/u,
+  );
+  assert.deepEqual(transactions, ["rollback"]);
+  assert.deepEqual(insertedRows(queries, "oauth_accounts"), []);
+  assert.equal(sessions.length, 0);
+});
+
+await test("a code that cannot be sent leaves no challenge behind", async () => {
+  const refused = new AppError(429, "OTP_RESEND_COOLDOWN", "Wait a moment.");
+  const { oauthService, queries, transactions } = createTestContext(undefined, {
+    accounts: {
+      emailUser: makeUser({ id: "usr_unverified", email_verified_at: null }),
+    },
+    failOtp: refused,
+  });
+  await assert.rejects(
+    oauthService.login("google", googleProfile, signInRequest),
+    (err: unknown) => err === refused,
+  );
+  assert.deepEqual(transactions, [], "nothing was started");
+  assert.deepEqual(insertedRows(queries, "oauth_link_challenges"), []);
+  assert.deepEqual(insertedRows(queries, "auth_audit_events"), []);
+});
+
+await test("a challenge whose audit entry fails is not stored", async () => {
+  const { oauthService, queries, transactions, failInsertInto, otpSends } =
+    createTestContext(undefined, {
+      accounts: {
+        emailUser: makeUser({ id: "usr_unverified", email_verified_at: null }),
+      },
+    });
+  failInsertInto.add("auth_audit_events");
+  await assert.rejects(
+    oauthService.login("google", googleProfile, signInRequest),
+    /insert into auth_audit_events failed/u,
+  );
+  assert.equal(otpSends.length, 1, "the code went out first");
+  assert.deepEqual(transactions, ["rollback"]);
+  assert.deepEqual(insertedRows(queries, "oauth_link_challenges"), []);
+});
+
+await test("two first sign-ins at once: the one that loses signs in to the account the other made", async () => {
+  const winner = makeUser({ id: "usr_winner" });
+  const { oauthService, calls, sessions, queries } = createTestContext(
+    undefined,
+    { accounts: { createLosesRaceTo: { linkedUser: winner } } },
+  );
+
+  const result = await oauthService.login(
+    "google",
+    googleProfile,
+    signInRequest,
+  );
+
+  assert.ok("session" in result);
+  assert.equal(result.user.id, "usr_winner");
+  assert.deepEqual(
+    calls.map((call) => call.name),
+    ["createUser", "recordOauthSignIn", "syncProviderAvatar"],
+  );
+  assert.equal(sessions.length, 1);
+  assert.deepEqual(insertedRows(queries, "auth_audit_events"), []);
+});
+
+await test("two first sign-ins at once: the loser gets the refusal the account now calls for", async () => {
+  const { oauthService, sessions } = createTestContext(undefined, {
+    accounts: {
+      createLosesRaceTo: {
+        emailUser: makeUser({ id: "usr_other" }),
+        linkedSub: "another_google_account",
+      },
+    },
+  });
+  await assert.rejects(
+    oauthService.login("google", googleProfile, signInRequest),
+    rejectsWith(409, "GOOGLE_ACCOUNT_MISMATCH"),
+  );
+  assert.equal(sessions.length, 0);
+});
+
+await test("a race lost twice is not retried again", async () => {
+  const { oauthService, calls } = createTestContext(undefined, {
+    accounts: { createLosesRaceTo: { createLosesRaceTo: {} } },
+  });
+  await assert.rejects(
+    oauthService.login("google", googleProfile, signInRequest),
+    (err: unknown) => (err as { code?: unknown }).code === "23505",
+  );
+  assert.equal(calls.filter((call) => call.name === "createUser").length, 2);
+});
+
+await test("a failed notice is logged by its name only, never its text", async () => {
+  const warnings: object[] = [];
+  const { oauthService } = createTestContext(undefined, {
+    accounts: { emailUser: makeUser({ id: "usr_verified" }) },
+    failEmail: true,
+  });
+  await oauthService.login("google", googleProfile, {
+    ...signInRequest,
+    logger: { warn: (details) => warnings.push(details) },
+  });
+  assert.equal(warnings.length, 1);
+  assert.doesNotMatch(JSON.stringify(warnings[0]), /student@example\.com/u);
+  assert.deepEqual(warnings[0], { err: "Error", code: "EENVELOPE" });
 });

@@ -70,6 +70,24 @@ export interface OauthSignInOptions {
   getAcademyBrand: () => Promise<AcademyBrandResponse>;
 }
 
+interface SignInOptions {
+  /** Kept on the session ("google", "google_one_tap"). */
+  authMethod: string;
+  /** Registration's choice of username and name, for a new account only. */
+  newAccount?: { username?: string; displayName?: string };
+  /** Registration refuses a provider account that is linked already. */
+  refuseKnownAccount?: boolean;
+}
+
+/** Postgres unique_violation (23505), as the pg driver raises it. */
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "23505"
+  );
+}
+
 /** The answer to a refused link; learners see one generic message. */
 function linkRejection(code: OauthLinkRejection): AppError {
   switch (code) {
@@ -109,16 +127,22 @@ export function createOauthSignIn({
    * behind. An account whose email was never proven here is not linked: a
    * code goes to that address instead and the answer is a `challenge`.
    */
-  async function signInWithProvider(
+  function signInWithProvider(
     provider: OauthProviderName,
     providerProfile: OauthProfile,
     request: OauthSignInRequest,
-    options: {
-      authMethod: string;
-      newAccount?: { username?: string; displayName?: string };
-      /** Registration refuses a provider account that is linked already. */
-      refuseKnownAccount?: boolean;
-    },
+    options: SignInOptions,
+  ): Promise<OauthSignInResult> {
+    return signInOnce(provider, providerProfile, request, options, false);
+  }
+
+  /** One decision and what it does; `retried` after losing a race once. */
+  async function signInOnce(
+    provider: OauthProviderName,
+    providerProfile: OauthProfile,
+    request: OauthSignInRequest,
+    options: SignInOptions,
+    retried: boolean,
   ): Promise<OauthSignInResult> {
     // Every lookup and the account created below use the stored form of the
     // address. The providers' own functions already return it that way; a
@@ -197,20 +221,25 @@ export function createOauthSignIn({
         // An account matched by email has one.
         const accountEmail = emailUser!.email!;
         const challengeId = crypto.randomUUID();
-        await insertOauthLinkChallenge(database, {
-          id: challengeId,
-          userId: decision.userId,
-          provider,
-          providerUserId: profile.providerUserId,
-          providerEmail: profile.email,
-          expiresAt: new Date(Date.now() + OAUTH_LINK_CHALLENGE_TTL_MS),
-        });
+        // The code goes first: a send refused (its limits) or failed leaves
+        // no challenge behind. A code whose challenge then fails to be
+        // stored confirms nothing, as a code is only checked with one.
         await otpService.sendOauthLinkOtp(accountEmail, { ip: request.ip });
-        await recordAuthEvent(database, {
-          event: "link.challenge_sent",
-          subjectUserId: decision.userId,
-          method: provider,
-          ip: request.ip,
+        await database.transaction().execute(async (transaction) => {
+          await insertOauthLinkChallenge(transaction, {
+            id: challengeId,
+            userId: decision.userId,
+            provider,
+            providerUserId: profile.providerUserId,
+            providerEmail: profile.email,
+            expiresAt: new Date(Date.now() + OAUTH_LINK_CHALLENGE_TTL_MS),
+          });
+          await recordAuthEvent(transaction, {
+            event: "link.challenge_sent",
+            subjectUserId: decision.userId,
+            method: provider,
+            ip: request.ip,
+          });
         });
         log("challenge");
         return {
@@ -235,28 +264,38 @@ export function createOauthSignIn({
         break;
 
       case "link_verified": {
-        const outcome = await authService.linkOauthAccount({
-          userId: decision.userId,
-          provider,
-          providerUserId: profile.providerUserId,
-          providerEmail: profile.email,
-        });
+        // The link and its audit entry stand or fall together; the owner
+        // is told only once both are committed.
+        const outcome = await database
+          .transaction()
+          .execute(async (transaction) => {
+            const linked = await authService.linkOauthAccount(
+              {
+                userId: decision.userId,
+                provider,
+                providerUserId: profile.providerUserId,
+                providerEmail: profile.email,
+              },
+              transaction,
+            );
+            if (linked === "linked") {
+              await recordAuthEvent(transaction, {
+                event: "link.created",
+                subjectUserId: decision.userId,
+                method: "auto_verified",
+                ip: request.ip,
+              });
+            }
+            return linked;
+          });
         if (outcome === "conflict") {
           return await reject("GOOGLE_ACCOUNT_MISMATCH", decision.userId);
         }
         user = emailUser!;
         // A link another request made a moment ago: that request told the
         // owner and recorded it.
-        if (outcome === "linked") {
-          await recordAuthEvent(database, {
-            event: "link.created",
-            subjectUserId: user.id,
-            method: "auto_verified",
-            ip: request.ip,
-          });
-          if (provider === "google" && user.email) {
-            await sendGoogleConnectedEmail(user.email, request.logger);
-          }
+        if (outcome === "linked" && provider === "google" && user.email) {
+          await sendGoogleConnectedEmail(user.email, request.logger);
         }
         break;
       }
@@ -266,28 +305,49 @@ export function createOauthSignIn({
         const username = await authService.generateUniqueUsername(
           options.newAccount?.username || profile.username || localPart,
         );
-        const userId = await authService.createUser({
-          email: profile.email,
-          phoneNo: null,
-          username,
-          displayName:
-            options.newAccount?.displayName || profile.name || localPart,
-          emailVerified: true,
-          phoneVerified: false,
-          oauth: {
-            provider,
-            providerUserId: profile.providerUserId,
-            providerEmail: profile.email,
-          },
-          avatarSourceUrl: profile.pictureUrl,
-          avatarSource: provider,
-        });
-        await recordAuthEvent(database, {
-          event: "link.created",
-          subjectUserId: userId,
-          method: "new_account",
-          ip: request.ip,
-        });
+        let userId: string;
+        try {
+          // The account, its link and the audit entry in one transaction.
+          userId = await authService.createUser(
+            {
+              email: profile.email,
+              phoneNo: null,
+              username,
+              displayName:
+                options.newAccount?.displayName || profile.name || localPart,
+              emailVerified: true,
+              phoneVerified: false,
+              oauth: {
+                provider,
+                providerUserId: profile.providerUserId,
+                providerEmail: profile.email,
+              },
+              avatarSourceUrl: profile.pictureUrl,
+              avatarSource: provider,
+            },
+            (transaction, newUserId) =>
+              recordAuthEvent(transaction, {
+                event: "link.created",
+                subjectUserId: newUserId,
+                method: "new_account",
+                ip: request.ip,
+              }),
+          );
+        } catch (error) {
+          // Another sign-in (a second tab, One Tap beside the redirect)
+          // made the account or the link first. Decided once more, this one
+          // signs in to that account, or is refused as that one now says.
+          if (!retried && isUniqueViolation(error)) {
+            return await signInOnce(
+              provider,
+              providerProfile,
+              request,
+              options,
+              true,
+            );
+          }
+          throw error;
+        }
         user = await authService.requireUser(userId);
         created = true;
         break;
@@ -335,8 +395,15 @@ export function createOauthSignIn({
         }),
       );
     } catch (error) {
+      // The name and code only: a transport's message may hold the address.
       logger?.warn(
-        { err: error instanceof Error ? error.message : "unknown" },
+        {
+          err: error instanceof Error ? error.name : "unknown",
+          code:
+            typeof (error as { code?: unknown } | null)?.code === "string"
+              ? (error as { code: string }).code
+              : null,
+        },
         "Could not send the Google connected email",
       );
     }
