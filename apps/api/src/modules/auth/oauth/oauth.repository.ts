@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+
 import { sql } from "kysely";
 import type { Executor } from "../shared/repository.types.ts";
 
@@ -37,6 +39,7 @@ export async function insertOauthAccount(
     userId: string;
     provider: string;
     providerUserId: string;
+    providerEmail?: string | null;
   },
 ): Promise<void> {
   await database
@@ -46,6 +49,129 @@ export async function insertOauthAccount(
       user_id: input.userId,
       provider: input.provider,
       provider_user_id: input.providerUserId,
+      provider_email: input.providerEmail ?? null,
+      last_used_at: input.providerEmail ? new Date() : null,
+    })
+    .execute();
+}
+
+/** The provider account (its `sub`) this user has linked, if any. */
+export async function findOauthSubForUser(
+  database: Executor,
+  userId: string,
+  provider: string,
+): Promise<string | null> {
+  const row = await database
+    .selectFrom("oauth_accounts")
+    .select("provider_user_id")
+    .where("user_id", "=", userId)
+    .where("provider", "=", provider)
+    .executeTakeFirst();
+  return row?.provider_user_id ?? null;
+}
+
+export type OauthLinkOutcome = "linked" | "already_same_user" | "conflict";
+
+/**
+ * Links a provider account to a user unless either already has a link.
+ * Two sign-ins racing to link both get an answer, never an error: the
+ * insert does nothing on any unique conflict (the provider account is
+ * someone's, or this user has one for the provider), and the rows that
+ * stood in its way are read back to tell which. The same link made by the
+ * other request is `already_same_user`; anything else is a `conflict`.
+ */
+export async function linkOauthAccountIfAbsent(
+  database: Executor,
+  input: {
+    userId: string;
+    provider: string;
+    providerUserId: string;
+    providerEmail: string;
+  },
+): Promise<OauthLinkOutcome> {
+  const inserted = await database
+    .insertInto("oauth_accounts")
+    .values({
+      id: crypto.randomUUID(),
+      user_id: input.userId,
+      provider: input.provider,
+      provider_user_id: input.providerUserId,
+      provider_email: input.providerEmail,
+      last_used_at: new Date(),
+    })
+    .onConflict((conflict) => conflict.doNothing())
+    .returning("id")
+    .executeTakeFirst();
+  if (inserted) return "linked";
+
+  // Whoever holds this provider account, and whatever this user holds.
+  const existing = await database
+    .selectFrom("oauth_accounts")
+    .select(["user_id", "provider_user_id"])
+    .where("provider", "=", input.provider)
+    .where((where) =>
+      where.or([
+        where("provider_user_id", "=", input.providerUserId),
+        where("user_id", "=", input.userId),
+      ]),
+    )
+    .execute();
+  return existing.some(
+    (row) =>
+      row.user_id === input.userId &&
+      row.provider_user_id === input.providerUserId,
+  )
+    ? "already_same_user"
+    : "conflict";
+}
+
+/**
+ * A sign-in with a linked provider account: remembers the address the
+ * provider reports now (it may have changed there) and when it was used.
+ * The account's own email is left as it is.
+ */
+export async function recordOauthSignIn(
+  database: Executor,
+  input: { provider: string; providerUserId: string; providerEmail: string },
+): Promise<void> {
+  const now = new Date();
+  await database
+    .updateTable("oauth_accounts")
+    .set({
+      provider_email: input.providerEmail,
+      last_used_at: now,
+      updated_at: now,
+    })
+    .where("provider", "=", input.provider)
+    .where("provider_user_id", "=", input.providerUserId)
+    .execute();
+}
+
+/** How long a held Google link waits for its email code. */
+export const OAUTH_LINK_CHALLENGE_TTL_MS = 10 * 60 * 1_000;
+
+/** Holds a provider link until the account's owner enters the code. */
+export async function insertOauthLinkChallenge(
+  database: Executor,
+  input: {
+    id: string;
+    userId: string;
+    provider: string;
+    providerUserId: string;
+    providerEmail: string;
+    expiresAt: Date;
+  },
+): Promise<void> {
+  await database
+    .insertInto("oauth_link_challenges")
+    .values({
+      id: input.id,
+      user_id: input.userId,
+      provider: input.provider,
+      provider_user_id: input.providerUserId,
+      provider_email: input.providerEmail,
+      expires_at: input.expiresAt,
+      consumed_at: null,
     })
     .execute();
 }

@@ -14,6 +14,31 @@ import {
 } from "../shared/auth.cookies.ts";
 import { presentLogin } from "../shared/auth.presenters.ts";
 import { requestLocation } from "../shared/request-location.ts";
+import type { OauthLoginResult } from "./oauth.service.ts";
+
+/** What a provider sign-in sends to the service about the request. */
+function signInRequest(request: FastifyRequest) {
+  return {
+    ip: request.ip,
+    userAgent: request.headers["user-agent"] ?? null,
+    location: requestLocation(request.headers),
+    existingSessionToken: request.cookies["veolms-session"] ?? null,
+    logger: request.log,
+  };
+}
+
+/**
+ * A signed-in person gets the session cookie and the login answer. A link
+ * held for an email code gets 202 and the challenge, and no cookie.
+ */
+function answerSignIn(result: OauthLoginResult, reply: FastifyReply) {
+  if ("challenge" in result) {
+    reply.code(202);
+    return result.challenge;
+  }
+  setSessionCookie(reply, result.session.token);
+  return presentLogin(result.user, result.session.mfa);
+}
 
 export function createOauthController(context: AuthContext) {
   const { oauthService } = context;
@@ -42,35 +67,23 @@ export function createOauthController(context: AuthContext) {
       request.log,
     );
 
-    const existingSessionToken = request.cookies["veolms-session"] ?? null;
-    const result = await oauthService.login(request.body.provider, callback, {
-      ip: request.ip,
-      userAgent: request.headers["user-agent"] ?? null,
-      location: requestLocation(request.headers),
-      existingSessionToken,
-    });
-
-    setSessionCookie(reply, result.session.token);
-    return presentLogin(result.user, result.session.mfa);
+    const result = await oauthService.login(
+      request.body.provider,
+      callback,
+      signInRequest(request),
+    );
+    return answerSignIn(result, reply);
   }
 
   async function loginWithGoogleOneTap(
     request: FastifyRequest<{ Body: GoogleOneTapLoginRequest }>,
     reply: FastifyReply,
   ) {
-    const existingSessionToken = request.cookies["veolms-session"] ?? null;
     const result = await oauthService.loginWithGoogleCredential(
       request.body.credential,
-      {
-        ip: request.ip,
-        userAgent: request.headers["user-agent"] ?? null,
-        location: requestLocation(request.headers),
-        existingSessionToken,
-      },
+      signInRequest(request),
     );
-
-    setSessionCookie(reply, result.session.token);
-    return presentLogin(result.user, result.session.mfa);
+    return answerSignIn(result, reply);
   }
 
   async function register(
@@ -84,17 +97,13 @@ export function createOauthController(context: AuthContext) {
       request.log,
     );
 
-    const existingSessionToken = request.cookies["veolms-session"] ?? null;
-    const result = await oauthService.register(request.body, callback, {
-      ip: request.ip,
-      userAgent: request.headers["user-agent"] ?? null,
-      location: requestLocation(request.headers),
-      existingSessionToken,
-    });
-
-    setSessionCookie(reply, result.session.token);
-    reply.code(result.statusCode);
-    return presentLogin(result.user, result.session.mfa);
+    const result = await oauthService.register(
+      request.body,
+      callback,
+      signInRequest(request),
+    );
+    if (!("challenge" in result)) reply.code(result.statusCode);
+    return answerSignIn(result, reply);
   }
 
   async function getGoogleOneTapNonce(

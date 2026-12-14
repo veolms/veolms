@@ -313,7 +313,12 @@ export function createSessionService({
      * A hand-over may end the session sooner than usual and start it as
      * having passed its second factor (see `HandedOverPerson`).
      */
-    options?: { expiresAt?: Date; secondFactorVerified?: boolean },
+    options?: {
+      expiresAt?: Date;
+      secondFactorVerified?: boolean;
+      /** How the person signed in ("google", "google_one_tap"); kept on the session. */
+      authMethod?: string;
+    },
   ): Promise<EstablishedSession> {
     if (user.is_deleted) {
       throw new AppError(
@@ -392,6 +397,7 @@ export function createSessionService({
           userAgent,
           mfaVerified,
           expiresAt,
+          authMethod: options?.authMethod ?? null,
         },
       );
 
@@ -410,6 +416,7 @@ export function createSessionService({
       location: request.location ?? null,
       mfaVerified,
       secondFactorVouched: vouched,
+      authMethod: options?.authMethod ?? null,
       expiresAt,
     };
 

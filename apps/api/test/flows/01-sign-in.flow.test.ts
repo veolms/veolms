@@ -568,4 +568,145 @@ await test("sign-in also works sent as text/plain (no CORS preflight) from the s
   assert.equal(report.status, 200);
 });
 
+/**
+ * Signs in with Google as the sign-in page does: asks for Google's address,
+ * then returns with a code. Google itself is played here: the code is
+ * exchanged for `person`, who has proven their email to Google.
+ */
+async function signInWithGoogle(
+  browser: ReturnType<typeof flow.visitor>,
+  person: { sub: string; email: string },
+) {
+  const { setGoogleSignInProvider } = await import("@veolms/config");
+  setGoogleSignInProvider(() => ({
+    clientId: "flow-client.apps.googleusercontent.com",
+    clientSecret: "flow-client-secret",
+  }));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url === "https://oauth2.googleapis.com/token") {
+      return Response.json({ access_token: "flow-access-token" });
+    }
+    if (url === "https://www.googleapis.com/oauth2/v3/userinfo") {
+      return Response.json({
+        sub: person.sub,
+        email: person.email,
+        email_verified: true,
+        name: "Flow Google Person",
+      });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    const redirectUri = `${config.WEB_URL}/auth/callback`;
+    const started = await browser.post<{ url: string }>("/v1/auth/oauth/url", {
+      provider: "google",
+      redirectUri,
+    });
+    assert.equal(started.status, 200);
+    const state = new URL(started.body.data!.url).searchParams.get("state");
+    return await browser.post<{ user: { id: string } }>(
+      "/v1/auth/oauth/login",
+      {
+        provider: "google",
+        code: "flow-google-code",
+        state,
+        redirectUri,
+      },
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+    setGoogleSignInProvider(null);
+  }
+}
+
+await test("Google links to a learner whose email was proven, signs them in and tells them", async () => {
+  const { learner, userId } = await signedUpLearner(flow, "googlelink");
+  const sub = `flow-sub-${userId}`;
+  const browser = flow.visitor();
+
+  const signIn = await signInWithGoogle(browser, { sub, email: learner.email });
+
+  assert.equal(signIn.status, 200);
+  assert.equal(signIn.body.data?.user.id, userId);
+  assert.equal(await browser.whoAmI(), userId);
+
+  const link = await flow.database
+    .selectFrom("oauth_accounts")
+    .select(["user_id", "provider_email", "last_used_at"])
+    .where("provider", "=", "google")
+    .where("provider_user_id", "=", sub)
+    .executeTakeFirstOrThrow();
+  assert.equal(link.user_id, userId);
+  assert.equal(link.provider_email, learner.email);
+  assert.ok(link.last_used_at);
+
+  const session = await flow.database
+    .selectFrom("sessions")
+    .select("auth_method")
+    .where("user_id", "=", userId)
+    .where("auth_method", "is not", null)
+    .executeTakeFirstOrThrow();
+  assert.equal(session.auth_method, "google");
+
+  const audit = await flow.database
+    .selectFrom("auth_audit_events")
+    .select(["event", "method"])
+    .where("subject_user_id", "=", userId)
+    .execute();
+  assert.deepEqual(audit, [{ event: "link.created", method: "auto_verified" }]);
+
+  const notices = flow.email.sent.filter(
+    (mail) =>
+      mail.to === learner.email &&
+      mail.subject.startsWith("Google was connected"),
+  );
+  assert.equal(notices.length, 1);
+  assert.match(notices[0]!.text, /\/settings\/security/u);
+
+  // Signing in again with the same Google account is a plain sign-in.
+  const again = await signInWithGoogle(flow.visitor(), {
+    sub,
+    email: learner.email,
+  });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.data?.user.id, userId);
+});
+
+await test("a person blocked everywhere cannot sign up or sign in with Google, and nothing is written", async () => {
+  const { setPersonBlockProvider } = await import("@veolms/config");
+  const stranger = newLearner("googleblocked");
+  const sub = `flow-sub-blocked-${stranger.username}`;
+  setPersonBlockProvider(({ email }) => email === stranger.email);
+  try {
+    const browser = flow.visitor();
+    const signIn = await signInWithGoogle(browser, {
+      sub,
+      email: stranger.email,
+    });
+    assert.equal(signIn.status, 403);
+    assert.equal(signIn.body.error?.code, "ACCOUNT_BLOCKED");
+    assert.equal(browser.signedIn, false);
+  } finally {
+    setPersonBlockProvider(null);
+  }
+
+  const account = await flow.database
+    .selectFrom("users")
+    .select("id")
+    .where("email", "=", stranger.email)
+    .executeTakeFirst();
+  assert.equal(account, undefined, "no account was made");
+  const link = await flow.database
+    .selectFrom("oauth_accounts")
+    .select("id")
+    .where("provider_user_id", "=", sub)
+    .executeTakeFirst();
+  assert.equal(link, undefined, "no link was made");
+});
+
 await flow.close();

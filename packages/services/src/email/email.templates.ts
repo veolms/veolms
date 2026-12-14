@@ -108,6 +108,50 @@ export function contactChangedEmail({
   };
 }
 
+export interface GoogleConnectedInput {
+  academyName: string;
+  /** The academy's logo (see `brandMark`); its name stands in without one. */
+  logoUrl?: string | null;
+  /** The account's Settings > Security page, where the link is removed. */
+  settingsUrl: string;
+}
+
+/**
+ * Sent once a Google account was linked to an account on its own, because
+ * both carried the same proven email address. The owner hears of it, and
+ * where to undo it, in case the Google account is not theirs.
+ */
+export function googleConnectedEmail({
+  academyName,
+  logoUrl = null,
+  settingsUrl,
+}: GoogleConnectedInput): EmailContent {
+  const title = `Google was connected to your ${academyName} account`;
+  const intro = `You can now sign in to ${academyName} with the Google account that uses this email address.`;
+  const removal =
+    "Didn't do this? Remove Google from Settings → Security, and your account can no longer be signed in to with it.";
+
+  return {
+    subject: title,
+    text: `${intro}\n\n${removal}\n\n${settingsUrl}\n\nIf this was you, no action is needed.`,
+    html: layout({
+      academyName,
+      logoUrl,
+      title,
+      preheader: intro,
+      bodyHtml: [
+        heading(title),
+        paragraph(escapeHtml(intro)),
+        paragraph(escapeHtml(removal), { last: true }),
+        button(settingsUrl, "Open Settings → Security"),
+        divider(),
+        smallPrint("If this was you, no action is needed."),
+      ].join(""),
+      footer: `Sent by ${escapeHtml(academyName)} because Google was connected to your account.`,
+    }),
+  };
+}
+
 export interface OtpVerificationInput {
   code: string;
   expiresInMinutes: number;

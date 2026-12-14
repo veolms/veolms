@@ -25,6 +25,8 @@ export async function insertSession(
     mfaVerified: boolean;
     /** A hand-over vouched for the second factor (see the column). */
     secondFactorVouched?: boolean;
+    /** How the person signed in ("google"); null where not recorded. */
+    authMethod?: string | null;
     expiresAt: Date;
   },
 ): Promise<void> {
@@ -42,6 +44,7 @@ export async function insertSession(
       mfa_verified: input.mfaVerified,
       second_factor_vouched: input.secondFactorVouched ?? false,
       active_sessions_verified_at: null,
+      auth_method: input.authMethod ?? null,
       expires_at: input.expiresAt,
     })
     .execute();
@@ -196,6 +199,8 @@ export async function rotateSession(
     location?: SessionLocation | null;
     mfaVerified: boolean;
     expiresAt: Date;
+    /** How this new sign-in was made; null where not recorded. */
+    authMethod?: string | null;
     now?: Date;
   },
 ): Promise<boolean> {
@@ -210,9 +215,11 @@ export async function rotateSession(
       location_region: input.location?.region ?? null,
       location_country: input.location?.country ?? null,
       mfa_verified: input.mfaVerified,
-      // A sign-in of its own: nothing is vouched for any more.
+      // A sign-in of its own: nothing is vouched for any more, and it is
+      // the method of this sign-in that the session now carries.
       second_factor_vouched: false,
       active_sessions_verified_at: null,
+      auth_method: input.authMethod ?? null,
       expires_at: input.expiresAt,
       last_used_at: now,
     })

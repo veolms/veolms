@@ -288,6 +288,8 @@ export interface PlatformSettingsService {
   maxDevicesPerStudent(): Promise<number | null>;
   /** How many devices a student may play video on at once; null for no limit. */
   maxSimultaneousStreams(): Promise<number | null>;
+  /** Whether the academy lets people sign in with Google (on by default). */
+  googleSignInEnabled(): Promise<boolean>;
 }
 
 export function createPlatformSettingsService({

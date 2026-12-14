@@ -4,15 +4,18 @@ import type {
   OauthRegisterRequest,
 } from "@veolms/contracts";
 import { createCorsMatcher } from "@veolms/api-core";
-import { googleSignIn, isPersonBlocked } from "@veolms/config";
+import { googleSignIn } from "@veolms/config";
 
 import { isFeatureOn } from "../../authorization/permission-cache.ts";
 
 import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
-import { accountBlockedError } from "../session/session.service.ts";
 import { OAUTH_STATE_COOKIE } from "../shared/auth.constants.ts";
-import type { AuthLogger, SessionUser } from "../shared/auth.types.ts";
+import type {
+  AuthLogger,
+  EstablishedSession,
+  SessionUser,
+} from "../shared/auth.types.ts";
 import {
   generatePkce,
   pkceChallenge,
@@ -21,7 +24,6 @@ import {
 } from "../shared/auth.utils.ts";
 import {
   fetchOauthProfile,
-  normalizeOauthProfile,
   verifyGoogleIdToken,
   verifyOauthState,
   type OauthProfile,
@@ -32,10 +34,12 @@ import {
   resolveGoogleSignInStatus,
 } from "./google-availability.ts";
 import { consumeOauthNonce, insertOauthNonce } from "./oauth.repository.ts";
-import type { AuthService } from "../authentication/authentication.service.ts";
-import type { SessionService } from "../session/session.service.ts";
-import { type SessionLocation } from "../shared/request-location.ts";
-import type { Executor } from "../shared/repository.types.ts";
+import {
+  createOauthSignIn,
+  type OauthLinkChallenge,
+  type OauthSignInOptions,
+  type OauthSignInRequest,
+} from "./oauth-sign-in.ts";
 
 const ALLOW_MOCK_OAUTH =
   config.NODE_ENV === "development" && config.OAUTH_ALLOW_MOCK_CODES;
@@ -83,30 +87,34 @@ function assertAllowedRedirectUri(
   }
 }
 
-function assertAccountActive(user: SessionUser | undefined): void {
-  if (user?.is_deleted) {
-    throw new AppError(
-      403,
-      "ACCOUNT_DEACTIVATED",
-      "This account has been deactivated.",
-    );
-  }
-}
+/** A signed-in person, or a link held for an email code (202). */
+export type OauthLoginResult =
+  | { user: SessionUser & { roles: string[] }; session: EstablishedSession }
+  | { challenge: OauthLinkChallenge };
 
-export interface OauthServiceOptions {
-  database: Executor;
-  authService: AuthService;
-  sessionService: SessionService;
+export type OauthRegisterResult =
+  | {
+      statusCode: 200 | 201;
+      user: SessionUser & { roles: string[] };
+      session: EstablishedSession;
+    }
+  | { challenge: OauthLinkChallenge };
+
+export interface OauthServiceOptions extends OauthSignInOptions {
   /** The academy's own setting (Platform > Security) for Google sign-in. */
   googleSignInEnabled: () => Promise<boolean>;
 }
 
 export function createOauthService({
   database,
-  authService,
-  sessionService,
   googleSignInEnabled,
+  ...signInDependencies
 }: OauthServiceOptions) {
+  const { signInWithProvider } = createOauthSignIn({
+    database,
+    ...signInDependencies,
+  });
+
   /** Whether Google sign-in may be used on this site right now. */
   async function googleStatus() {
     return await resolveGoogleSignInStatus({
@@ -277,12 +285,7 @@ export function createOauthService({
 
   async function loginWithGoogleCredential(
     credential: string,
-    request: {
-      ip: string;
-      userAgent: string | null;
-      existingSessionToken?: string | null;
-      location?: SessionLocation | null;
-    },
+    request: OauthSignInRequest,
     verify: (credential: string) => Promise<OauthProfile> = (value) =>
       verifyGoogleIdToken(value, googleSignIn(config).clientId),
   ) {
@@ -307,156 +310,47 @@ export function createOauthService({
       );
     }
 
-    return login("google", profile, request);
+    return login("google", profile, request, "google_one_tap");
   }
 
+  /** The code flow's sign-in; its session is marked with the provider. */
   async function login(
     provider: OauthProviderName,
-    providerProfile: OauthProfile,
-    request: {
-      ip: string;
-      userAgent: string | null;
-      existingSessionToken?: string | null;
-      location?: SessionLocation | null;
-    },
-  ) {
-    // Every lookup and the account created below use the stored form of the
-    // address. The providers' own functions already return it that way; a
-    // profile can also reach here from a caller's own verifier.
-    const profile = normalizeOauthProfile(providerProfile);
-    let user: SessionUser | undefined =
-      await authService.findUserByOauthAccountIncludingDeleted(
-        provider,
-        profile.providerUserId,
-      );
-    let shouldSyncProviderAvatar = Boolean(user);
-    assertAccountActive(user);
-
-    if (!user) {
-      const existingUser =
-        (await authService.findVerifiedUserByEmail(profile.email)) ||
-        (await authService.findUserByIdentifierIncludingDeleted(
-          profile.email,
-          "email",
-        ));
-      assertAccountActive(existingUser);
-
-      if (existingUser) {
-        await authService.linkOauthAccount({
-          userId: existingUser.id,
-          provider,
-          providerUserId: profile.providerUserId,
-        });
-        user = existingUser;
-        shouldSyncProviderAvatar = true;
-      } else {
-        const localPart = profile.email.split("@")[0] || "oauth_user";
-        const username = await authService.generateUniqueUsername(
-          profile.username || localPart,
-        );
-        const userId = await authService.createUser({
-          email: profile.email,
-          phoneNo: null,
-          username,
-          displayName: profile.name || localPart,
-          emailVerified: true,
-          phoneVerified: false,
-          oauth: { provider, providerUserId: profile.providerUserId },
-          avatarSourceUrl: profile.pictureUrl,
-          avatarSource: provider,
-        });
-        user = await authService.requireUser(userId);
-      }
-    }
-
-    if (shouldSyncProviderAvatar && user) {
-      await authService.syncProviderAvatar(
-        user.id,
-        provider,
-        profile.pictureUrl,
-      );
-      user = await authService.requireUser(user.id);
-    }
-
-    const session = await sessionService.establishSession(user, request);
-    return { user: { ...user, roles: session.roles }, session };
+    profile: OauthProfile,
+    request: OauthSignInRequest,
+    authMethod: string = provider,
+  ): Promise<OauthLoginResult> {
+    const result = await signInWithProvider(provider, profile, request, {
+      authMethod,
+    });
+    if ("challenge" in result) return result;
+    return { user: result.user, session: result.session };
   }
 
   async function register(
     request: OauthRegisterRequest,
-    providerProfile: OauthProfile,
-    requestMeta: {
-      ip: string;
-      userAgent: string | null;
-      existingSessionToken?: string | null;
-      location?: SessionLocation | null;
-    },
-  ) {
-    // As in `login`: the stored form of the address, for the lookups and
-    // for the account created below.
-    const profile = normalizeOauthProfile(providerProfile);
-    const provider: OauthProviderName = request.provider;
-    if (await isPersonBlocked({ email: profile.email })) {
-      throw accountBlockedError();
-    }
-
-    if (
-      await authService.oauthAccountExists(provider, profile.providerUserId)
-    ) {
-      throw new AppError(
-        400,
-        "LOGIN_REQUIRED",
-        `A ${provider} account is already registered. Please log in instead.`,
-      );
-    }
-
-    let user: SessionUser | undefined =
-      (await authService.findVerifiedUserByEmail(profile.email)) ||
-      (await authService.findUserByIdentifierIncludingDeleted(
-        profile.email,
-        "email",
-      ));
-    assertAccountActive(user);
-
-    let statusCode: 200 | 201 = 200;
-
-    if (user) {
-      await authService.linkOauthAccount({
-        userId: user.id,
-        provider,
-        providerUserId: profile.providerUserId,
-      });
-    } else {
-      statusCode = 201;
-      const localPart = profile.email.split("@")[0] || "oauth_user";
-      const username = await authService.generateUniqueUsername(
-        request.username || profile.username || localPart,
-      );
-      const userId = await authService.createUser({
-        email: profile.email,
-        phoneNo: null,
-        username,
-        displayName: request.displayName || profile.name || localPart,
-        emailVerified: true,
-        phoneVerified: false,
-        oauth: { provider, providerUserId: profile.providerUserId },
-        avatarSourceUrl: profile.pictureUrl,
-        avatarSource: provider,
-      });
-      user = await authService.requireUser(userId);
-    }
-
-    if (statusCode === 200 && user) {
-      await authService.syncProviderAvatar(
-        user.id,
-        provider,
-        profile.pictureUrl,
-      );
-      user = await authService.requireUser(user.id);
-    }
-
-    const session = await sessionService.establishSession(user, requestMeta);
-    return { statusCode, user: { ...user, roles: session.roles }, session };
+    profile: OauthProfile,
+    requestMeta: OauthSignInRequest,
+  ): Promise<OauthRegisterResult> {
+    const result = await signInWithProvider(
+      request.provider,
+      profile,
+      requestMeta,
+      {
+        authMethod: request.provider,
+        newAccount: {
+          ...(request.username ? { username: request.username } : {}),
+          ...(request.displayName ? { displayName: request.displayName } : {}),
+        },
+        refuseKnownAccount: true,
+      },
+    );
+    if ("challenge" in result) return result;
+    return {
+      statusCode: result.created ? 201 : 200,
+      user: result.user,
+      session: result.session,
+    };
   }
 
   return {

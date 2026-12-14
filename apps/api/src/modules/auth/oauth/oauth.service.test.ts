@@ -16,8 +16,11 @@ import { AppError } from "../../../lib/errors.ts";
 import {
   setFeatureSwitchProvider,
   setGoogleSignInProvider,
+  setPersonBlockProvider,
 } from "@veolms/config";
+import type { EmailContent } from "@veolms/services";
 import { hashToken } from "../shared/auth.utils.ts";
+import type { SessionUser } from "../shared/auth.types.ts";
 import { createOauthService } from "./oauth.service.ts";
 import type { AuthService } from "../authentication/authentication.service.ts";
 import type { SessionService } from "../session/session.service.ts";
@@ -32,15 +35,45 @@ interface NonceRow {
 after(() => {
   setFeatureSwitchProvider(null);
   setGoogleSignInProvider(null);
+  setPersonBlockProvider(null);
 });
+
+interface RecordedQuery {
+  sql: string;
+  parameters: readonly unknown[];
+}
+
+/** The rows a recorded `insert into "<table>"` wrote, column by column. */
+function insertedRows(
+  queries: readonly RecordedQuery[],
+  table: string,
+): Record<string, unknown>[] {
+  return queries
+    .filter((query) => query.sql.startsWith(`insert into "${table}"`))
+    .map((query) => {
+      const columns = [
+        ...(query.sql.match(/\(([^)]*)\) values/u)?.[1] ?? "").matchAll(
+          /"([^"]+)"/gu,
+        ),
+      ].map((match) => match[1]!);
+      return Object.fromEntries(
+        columns.map((column, index) => [column, query.parameters[index]]),
+      );
+    });
+}
 
 function createFakeNonceDatabase() {
   const nonces: NonceRow[] = [];
+  const queries: RecordedQuery[] = [];
 
   class FakeConnection implements DatabaseConnection {
     async executeQuery<R>(
       compiledQuery: CompiledQuery,
     ): Promise<QueryResult<R>> {
+      queries.push({
+        sql: compiledQuery.sql,
+        parameters: compiledQuery.parameters,
+      });
       const sqlLower = compiledQuery.sql.toLowerCase();
 
       // 1. Housekeeping: DELETE FROM oauth_nonces WHERE expires_at < now()
@@ -126,12 +159,95 @@ function createFakeNonceDatabase() {
     },
   });
 
-  return { database, nonces };
+  return { database, nonces, queries };
+}
+
+function makeUser(overrides: Partial<SessionUser> = {}): SessionUser {
+  return {
+    id: "usr_test_123",
+    email: "student@example.com",
+    username: "student",
+    display_name: "Test Student",
+    avatar_data_url: null,
+    bio: null,
+    email_public: false,
+    mobile_public: false,
+    linkedin_url: null,
+    linkedin_public: false,
+    github_url: null,
+    github_public: false,
+    website_url: null,
+    website_public: false,
+    email_verified_at: new Date("2026-01-01T00:00:00Z"),
+    phone_no: null,
+    phone_verified_at: null,
+    is_deleted: false,
+    blocked_at: null,
+    mfa_mandatory: false,
+    ...overrides,
+  };
+}
+
+/** What the accounts look like to the fake auth service. */
+interface AccountsState {
+  /** The account linked to the Google account signing in. */
+  linkedUser?: SessionUser | undefined;
+  /** The account with the Google account's email. */
+  emailUser?: SessionUser | undefined;
+  /** The Google account `emailUser` is linked to already. */
+  linkedSub?: string | null;
+  linkResult?: "linked" | "already_same_user" | "conflict";
+}
+
+interface Call {
+  name: string;
+  args: unknown[];
+}
+
+function createFakeAuthService(state: AccountsState) {
+  const calls: Call[] = [];
+  const record = (name: string, args: unknown[]) => calls.push({ name, args });
+  const known = () =>
+    [state.linkedUser, state.emailUser].filter((user): user is SessionUser =>
+      Boolean(user),
+    );
+  const service = {
+    findUserByOauthAccountIncludingDeleted: async () => state.linkedUser,
+    findVerifiedUserByEmail: async () =>
+      state.emailUser?.email_verified_at && !state.emailUser.is_deleted
+        ? state.emailUser
+        : undefined,
+    findUserByIdentifierIncludingDeleted: async () => state.emailUser,
+    findOauthSubForUser: async () => state.linkedSub ?? null,
+    linkOauthAccount: async (...args: unknown[]) => {
+      record("linkOauthAccount", args);
+      return state.linkResult ?? "linked";
+    },
+    recordOauthSignIn: async (...args: unknown[]) => {
+      record("recordOauthSignIn", args);
+    },
+    generateUniqueUsername: async (base: string) => base,
+    createUser: async (...args: unknown[]) => {
+      record("createUser", args);
+      return "usr_new";
+    },
+    syncProviderAvatar: async (...args: unknown[]) => {
+      record("syncProviderAvatar", args);
+    },
+    requireUser: async (id: string) =>
+      known().find((user) => user.id === id) ??
+      makeUser({ id, email: "new@example.com" }),
+  };
+  return { authService: service as unknown as AuthService, calls };
 }
 
 function createTestContext(
   fakeDb = createFakeNonceDatabase(),
-  options: { googleSignInEnabled?: () => Promise<boolean> } = {},
+  options: {
+    googleSignInEnabled?: () => Promise<boolean>;
+    accounts?: AccountsState;
+    failEmail?: boolean;
+  } = {},
 ) {
   // The feature switch and the Google client are the site's: fixed here so
   // the fake database is never asked for either.
@@ -139,48 +255,79 @@ function createTestContext(
   setGoogleSignInProvider(() => ({
     clientId: "client.apps.googleusercontent.com",
   }));
-  const authService = {
-    findUserByOauthAccountIncludingDeleted: async () => ({
-      id: "usr_test_123",
-      email: "student@example.com",
-      username: "student",
-      display_name: "Test Student",
-      is_deleted: false,
-      created_at: new Date(),
-      updated_at: new Date(),
-    }),
-    syncProviderAvatar: async () => {},
-    requireUser: async (id: string) => ({
-      id,
-      email: "student@example.com",
-      username: "student",
-      display_name: "Test Student",
-      is_deleted: false,
-      created_at: new Date(),
-      updated_at: new Date(),
-    }),
-  } as unknown as AuthService;
+  const { authService, calls } = createFakeAuthService(
+    options.accounts ?? { linkedUser: makeUser() },
+  );
 
+  const sessions: { user: SessionUser; options: unknown }[] = [];
   const sessionService = {
-    establishSession: async () => ({
-      token: "mock-session-token",
-      roles: ["student"],
-      mfa: false,
-    }),
+    establishSession: async (
+      user: SessionUser,
+      _request: unknown,
+      _prerequisites: unknown,
+      sessionOptions: unknown,
+    ) => {
+      sessions.push({ user, options: sessionOptions });
+      return { token: "mock-session-token", roles: ["student"], mfa: false };
+    },
   } as unknown as SessionService;
+
+  const otpSends: { email: string; requester: unknown }[] = [];
+  const otpService = {
+    sendOauthLinkOtp: async (email: string, requester: unknown) => {
+      otpSends.push({ email, requester });
+    },
+  };
+
+  const emails: { to: string; content: EmailContent }[] = [];
+  const email = {
+    send: async (to: string, content: EmailContent) => {
+      if (options.failEmail) throw new Error("mail server down");
+      emails.push({ to, content });
+      return { status: "logged" as const };
+    },
+  };
 
   const oauthService = createOauthService({
     database: fakeDb.database,
     authService,
     sessionService,
+    otpService,
+    email,
+    getAcademyBrand: async () => ({ name: "Test Academy", logoUrl: null }),
     googleSignInEnabled: options.googleSignInEnabled ?? (async () => true),
   });
 
-  return { oauthService, nonces: fakeDb.nonces };
+  return {
+    oauthService,
+    nonces: fakeDb.nonces,
+    queries: fakeDb.queries,
+    calls,
+    sessions,
+    otpSends,
+    emails,
+  };
+}
+
+const googleProfile: OauthProfile = {
+  email: "student@example.com",
+  name: "Test Student",
+  username: "student",
+  providerUserId: "google_12345",
+};
+const signInRequest = { ip: "203.0.113.7", userAgent: "test-browser" };
+
+function rejectsWith(statusCode: number, code: string) {
+  return (err: unknown) => {
+    assert.ok(err instanceof AppError);
+    assert.equal(err.statusCode, statusCode);
+    assert.equal(err.code, code);
+    return true;
+  };
 }
 
 await test("Test 1 (Happy path): Calling loginWithGoogleCredential with valid token containing valid, unused nonce succeeds and records used_at", async () => {
-  const { oauthService, nonces } = createTestContext();
+  const { oauthService, nonces, sessions } = createTestContext();
 
   const { nonce } = await oauthService.createGoogleOneTapNonce();
   assert.equal(typeof nonce, "string");
@@ -205,7 +352,10 @@ await test("Test 1 (Happy path): Calling loginWithGoogleCredential with valid to
     mockVerify,
   );
 
+  assert.ok("session" in result);
   assert.equal(result.session.token, "mock-session-token");
+  // The session says it was started with One Tap.
+  assert.deepEqual(sessions[0]?.options, { authMethod: "google_one_tap" });
   const consumedNonce = nonces.find((n) => n.token_hash === tokenHash);
   assert.ok(consumedNonce?.used_at, "used_at timestamp must be set");
 });
@@ -257,6 +407,7 @@ await test("Test 3 (Replayed nonce): Submitting the exact same credential twice 
     { ip: "127.0.0.1", userAgent: "legitimate-browser" },
     mockVerify,
   );
+  assert.ok("session" in firstResult);
   assert.equal(firstResult.session.token, "mock-session-token");
 
   // Second attempt (replay) must be rejected with 401 ONE_TAP_NONCE_INVALID
@@ -420,4 +571,330 @@ await test("Google enabled: the public config says it is available", async () =>
   const { oauthService } = createTestContext();
   const publicConfig = await oauthService.getPublicConfig();
   assert.equal(publicConfig.googleSignInAvailable, true);
+});
+
+await test("a blocked person's Google sign-in is refused before anything is written", async () => {
+  setPersonBlockProvider(({ email }) => email === "student@example.com");
+  try {
+    for (const accounts of [
+      {},
+      { emailUser: makeUser({ id: "usr_email" }) },
+      { linkedUser: makeUser() },
+    ] satisfies AccountsState[]) {
+      const { oauthService, calls, sessions, otpSends, emails, queries } =
+        createTestContext(undefined, { accounts });
+      await assert.rejects(
+        oauthService.login("google", googleProfile, signInRequest),
+        rejectsWith(403, "ACCOUNT_BLOCKED"),
+      );
+      assert.deepEqual(calls, [], "no account, link or sign-in is written");
+      assert.equal(sessions.length, 0);
+      assert.equal(otpSends.length, 0);
+      assert.equal(emails.length, 0);
+      assert.deepEqual(
+        insertedRows(queries, "auth_audit_events").map((row) => [
+          row.event,
+          row.reason,
+        ]),
+        [["link.rejected", "ACCOUNT_BLOCKED"]],
+      );
+    }
+  } finally {
+    setPersonBlockProvider(null);
+  }
+});
+
+await test("Google links to an account whose email was proven, tells its owner, and signs in", async () => {
+  const verifiedAt = new Date("2026-01-01T00:00:00Z");
+  const emailUser = makeUser({
+    id: "usr_verified",
+    email_verified_at: verifiedAt,
+  });
+  const { oauthService, calls, sessions, emails, queries } = createTestContext(
+    undefined,
+    { accounts: { emailUser } },
+  );
+
+  const result = await oauthService.login(
+    "google",
+    googleProfile,
+    signInRequest,
+  );
+
+  assert.ok("session" in result);
+  assert.equal(result.user.id, "usr_verified");
+  assert.deepEqual(
+    calls.map((call) => call.name),
+    ["linkOauthAccount", "syncProviderAvatar"],
+    "nothing else is changed: the email stays as proven",
+  );
+  assert.deepEqual(calls[0]?.args, [
+    {
+      userId: "usr_verified",
+      provider: "google",
+      providerUserId: "google_12345",
+      providerEmail: "student@example.com",
+    },
+  ]);
+  assert.equal(sessions[0]?.user.email_verified_at, verifiedAt);
+  assert.deepEqual(sessions[0]?.options, { authMethod: "google" });
+
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0]?.to, "student@example.com");
+  assert.equal(
+    emails[0]?.content.subject,
+    "Google was connected to your Test Academy account",
+  );
+  assert.match(emails[0]?.content.text ?? "", /\/settings\/security/u);
+
+  const audit = insertedRows(queries, "auth_audit_events");
+  assert.deepEqual(
+    audit.map((row) => [row.event, row.method, row.subject_user_id]),
+    [["link.created", "auto_verified", "usr_verified"]],
+  );
+});
+
+await test("an email that fails to send does not fail the sign-in", async () => {
+  const { oauthService, sessions } = createTestContext(undefined, {
+    accounts: { emailUser: makeUser({ id: "usr_verified" }) },
+    failEmail: true,
+  });
+  const result = await oauthService.login(
+    "google",
+    googleProfile,
+    signInRequest,
+  );
+  assert.ok("session" in result);
+  assert.equal(sessions.length, 1);
+});
+
+await test("an account whose email was never proven gets a code, not a session", async () => {
+  const emailUser = makeUser({
+    id: "usr_unverified",
+    email: "student@example.com",
+    email_verified_at: null,
+  });
+  const { oauthService, calls, sessions, otpSends, emails, queries } =
+    createTestContext(undefined, { accounts: { emailUser } });
+
+  const before = Date.now();
+  const result = await oauthService.login(
+    "google",
+    googleProfile,
+    signInRequest,
+  );
+
+  assert.ok("challenge" in result);
+  assert.match(
+    result.challenge.challengeId,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+  );
+  assert.equal(result.challenge.maskedEmail, "s***@example.com");
+  assert.equal(sessions.length, 0, "nobody is signed in");
+  assert.deepEqual(calls, [], "nothing is linked");
+  assert.equal(emails.length, 0);
+  assert.deepEqual(otpSends, [
+    { email: "student@example.com", requester: { ip: "203.0.113.7" } },
+  ]);
+
+  const [challenge] = insertedRows(queries, "oauth_link_challenges");
+  assert.ok(challenge);
+  assert.equal(challenge.id, result.challenge.challengeId);
+  assert.equal(challenge.user_id, "usr_unverified");
+  assert.equal(challenge.provider, "google");
+  assert.equal(challenge.provider_user_id, "google_12345");
+  assert.equal(challenge.provider_email, "student@example.com");
+  const expiresIn = new Date(challenge.expires_at as string).getTime() - before;
+  assert.ok(
+    expiresIn >= 10 * 60_000 - 1_000 && expiresIn <= 10 * 60_000 + 5_000,
+  );
+
+  assert.deepEqual(
+    insertedRows(queries, "auth_audit_events").map((row) => [
+      row.event,
+      row.subject_user_id,
+    ]),
+    [["link.challenge_sent", "usr_unverified"]],
+  );
+});
+
+await test("a link another request made first signs in as usual", async () => {
+  const { oauthService, sessions, emails, queries } = createTestContext(
+    undefined,
+    {
+      accounts: {
+        emailUser: makeUser({ id: "usr_verified" }),
+        linkResult: "already_same_user",
+      },
+    },
+  );
+  const result = await oauthService.login(
+    "google",
+    googleProfile,
+    signInRequest,
+  );
+  assert.ok("session" in result);
+  assert.equal(result.user.id, "usr_verified");
+  assert.equal(sessions.length, 1);
+  assert.equal(emails.length, 0, "the request that linked told the owner");
+  assert.deepEqual(insertedRows(queries, "auth_audit_events"), []);
+});
+
+await test("a link lost to another Google account is a mismatch", async () => {
+  const { oauthService, sessions, emails, queries } = createTestContext(
+    undefined,
+    {
+      accounts: {
+        emailUser: makeUser({ id: "usr_verified" }),
+        linkResult: "conflict",
+      },
+    },
+  );
+  await assert.rejects(
+    oauthService.login("google", googleProfile, signInRequest),
+    rejectsWith(409, "GOOGLE_ACCOUNT_MISMATCH"),
+  );
+  assert.equal(sessions.length, 0);
+  assert.equal(emails.length, 0);
+  assert.deepEqual(
+    insertedRows(queries, "auth_audit_events").map((row) => [
+      row.event,
+      row.reason,
+    ]),
+    [["link.rejected", "GOOGLE_ACCOUNT_MISMATCH"]],
+  );
+});
+
+await test("an account linked to a different Google account is a mismatch, with nothing written", async () => {
+  const { oauthService, calls, sessions } = createTestContext(undefined, {
+    accounts: {
+      emailUser: makeUser({ id: "usr_verified" }),
+      linkedSub: "other",
+    },
+  });
+  await assert.rejects(
+    oauthService.login("google", googleProfile, signInRequest),
+    rejectsWith(409, "GOOGLE_ACCOUNT_MISMATCH"),
+  );
+  assert.deepEqual(calls, []);
+  assert.equal(sessions.length, 0);
+});
+
+await test("signing in with a known Google account whose email changed keeps the account's email", async () => {
+  const linkedUser = makeUser({ id: "usr_linked", email: "old@example.com" });
+  const { oauthService, calls, sessions, emails } = createTestContext(
+    undefined,
+    { accounts: { linkedUser } },
+  );
+  const result = await oauthService.login(
+    "google",
+    { ...googleProfile, email: "New@Example.com" },
+    signInRequest,
+  );
+  assert.ok("session" in result);
+  assert.equal(result.user.email, "old@example.com");
+  assert.deepEqual(
+    calls.map((call) => call.name),
+    ["recordOauthSignIn", "syncProviderAvatar"],
+  );
+  assert.deepEqual(calls[0]?.args, [
+    {
+      provider: "google",
+      providerUserId: "google_12345",
+      providerEmail: "new@example.com",
+    },
+  ]);
+  assert.equal(sessions[0]?.user.email, "old@example.com");
+  assert.equal(emails.length, 0);
+});
+
+await test("a deactivated account is refused whether matched by Google account or email", async () => {
+  for (const accounts of [
+    { linkedUser: makeUser({ is_deleted: true }) },
+    { emailUser: makeUser({ is_deleted: true }) },
+  ] satisfies AccountsState[]) {
+    const { oauthService, calls } = createTestContext(undefined, { accounts });
+    await assert.rejects(
+      oauthService.login("google", googleProfile, signInRequest),
+      rejectsWith(403, "ACCOUNT_DEACTIVATED"),
+    );
+    assert.deepEqual(calls, []);
+  }
+});
+
+await test("a new Google account with a new email makes an account with the link", async () => {
+  const { oauthService, calls, queries } = createTestContext(undefined, {
+    accounts: {},
+  });
+  const result = await oauthService.login(
+    "google",
+    googleProfile,
+    signInRequest,
+  );
+  assert.ok("session" in result);
+  assert.deepEqual(
+    calls.map((call) => call.name),
+    ["createUser"],
+  );
+  const created = calls[0]?.args[0] as {
+    oauth: unknown;
+    emailVerified: boolean;
+  };
+  assert.equal(created.emailVerified, true);
+  assert.deepEqual(created.oauth, {
+    provider: "google",
+    providerUserId: "google_12345",
+    providerEmail: "student@example.com",
+  });
+  assert.deepEqual(
+    insertedRows(queries, "auth_audit_events").map((row) => [
+      row.event,
+      row.method,
+    ]),
+    [["link.created", "new_account"]],
+  );
+});
+
+await test("registering with Google uses the same rules: an unproven email gets a code", async () => {
+  const { oauthService, calls, sessions, otpSends } = createTestContext(
+    undefined,
+    {
+      accounts: {
+        emailUser: makeUser({ id: "usr_unverified", email_verified_at: null }),
+      },
+    },
+  );
+  const result = await oauthService.register(
+    { provider: "google", code: "x", username: "chosen" } as never,
+    googleProfile,
+    signInRequest,
+  );
+  assert.ok("challenge" in result);
+  assert.deepEqual(calls, []);
+  assert.equal(sessions.length, 0);
+  assert.equal(otpSends.length, 1);
+});
+
+await test("registering with Google keeps the chosen username and name for a new account", async () => {
+  const { oauthService, calls } = createTestContext(undefined, {
+    accounts: {},
+  });
+  const result = await oauthService.register(
+    {
+      provider: "google",
+      code: "x",
+      username: "chosen",
+      displayName: "Chosen Name",
+    } as never,
+    googleProfile,
+    signInRequest,
+  );
+  assert.ok("session" in result);
+  assert.equal(result.statusCode, 201);
+  const created = calls[0]?.args[0] as {
+    username: string;
+    displayName: string;
+  };
+  assert.equal(created.username, "chosen");
+  assert.equal(created.displayName, "Chosen Name");
 });

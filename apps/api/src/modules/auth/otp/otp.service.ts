@@ -555,6 +555,19 @@ export function createOtpService({
     await sendOtpWithPurpose(email, "email", "email_verification", requester);
   }
 
+  /**
+   * A code to the email of an account a Google sign-in matched but whose
+   * address was never proven here: Google is linked only once it is
+   * entered. Its own purpose, so it can neither sign anyone in nor confirm
+   * an address.
+   */
+  async function sendOauthLinkOtp(
+    email: string,
+    requester: OtpRequester = {},
+  ): Promise<void> {
+    await sendOtpWithPurpose(email, "email", "oauth_link", requester);
+  }
+
   async function sendActiveSessionsVerificationOtp(
     identifier: string,
     identifierType: IdentifierType,
@@ -620,7 +633,8 @@ export function createOtpService({
     return purpose === "phone_verification" ||
       purpose === "email_verification" ||
       purpose === "active_sessions_verification" ||
-      purpose === "contact_change"
+      purpose === "contact_change" ||
+      purpose === "oauth_link"
       ? 400
       : 401;
   }
@@ -789,6 +803,7 @@ export function createOtpService({
     sendOtp,
     sendPhoneVerificationOtp,
     sendEmailVerificationOtp,
+    sendOauthLinkOtp,
     sendActiveSessionsVerificationOtp,
     sendContactChangeOtp,
     recordRefusedSend,

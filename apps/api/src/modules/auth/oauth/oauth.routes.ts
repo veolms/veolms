@@ -2,6 +2,7 @@ import {
   googleOneTapLoginRequestSchema,
   googleOneTapNonceResponseSchema,
   loginResponseSchema,
+  oauthLinkChallengeResponseSchema,
   oauthCallbackRequestSchema,
   oauthRegisterRequestSchema,
   oauthUrlRequestSchema,
@@ -14,6 +15,17 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { acceptTextJsonBody } from "../../../lib/text-json-body.ts";
 import { createAuthContext } from "../shared/auth.context.ts";
 import { createOauthController } from "./oauth.controller.ts";
+
+/**
+ * A Google account matched an account whose email was never proven here:
+ * nobody is signed in, and a code went to that address (what the plan
+ * calls GOOGLE_LINK_CONFIRMATION_REQUIRED; the success envelope has no
+ * code field, so the 202 status says it). The body is the challenge.
+ */
+const linkChallengeResponse = jsonResponse(
+  "A code was emailed to the account; Google is linked once it is confirmed.",
+  oauthLinkChallengeResponseSchema,
+);
 
 const oauthRoutes: RoutePlugin = async (app, options) => {
   const controller = createOauthController(createAuthContext(options));
@@ -56,6 +68,10 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
         body: oauthCallbackRequestSchema,
         response: {
           200: jsonResponse("Login successful.", loginResponseSchema),
+          202: linkChallengeResponse,
+          409: errorResponse(
+            "The account is linked to a different Google account.",
+          ),
           400: errorResponse("Authentication failed."),
         },
       },
@@ -115,6 +131,10 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
         body: googleOneTapLoginRequestSchema,
         response: {
           200: jsonResponse("Login successful.", loginResponseSchema),
+          202: linkChallengeResponse,
+          409: errorResponse(
+            "The account is linked to a different Google account.",
+          ),
           400: errorResponse("Authentication failed."),
         },
       },
@@ -139,6 +159,10 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
             loginResponseSchema,
           ),
           201: jsonResponse("Registration successful.", loginResponseSchema),
+          202: linkChallengeResponse,
+          409: errorResponse(
+            "The account is linked to a different Google account.",
+          ),
           400: errorResponse(
             "Authentication failed, username taken, or account exists.",
           ),

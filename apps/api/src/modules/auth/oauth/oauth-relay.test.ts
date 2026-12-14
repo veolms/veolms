@@ -26,6 +26,9 @@ function service() {
     database: {} as Executor,
     authService: {} as AuthService,
     sessionService: {} as SessionService,
+    otpService: { sendOauthLinkOtp: async () => {} },
+    email: { send: async () => ({ status: "logged" as const }) },
+    getAcademyBrand: async () => ({ name: "Academy", logoUrl: null }),
     googleSignInEnabled: async () => true,
   });
 }

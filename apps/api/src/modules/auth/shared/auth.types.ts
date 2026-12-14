@@ -6,7 +6,9 @@ export type OtpPurpose =
   | "phone_verification"
   | "active_sessions_verification"
   /** Proving the account's current email or number, to change it. */
-  | "contact_change";
+  | "contact_change"
+  /** Proving the email of an account a Google sign-in matched, to link it. */
+  | "oauth_link";
 
 export interface SessionUser {
   id: string;
@@ -58,6 +60,8 @@ export type ChallengeType = "registration" | "authentication";
  */
 export interface AuthLogger {
   warn(details: object, message: string): void;
+  /** One structured line about an outcome (never personal details). */
+  info?(details: object, message: string): void;
 }
 
 /** A user's own profile, in the names the API responds with. */

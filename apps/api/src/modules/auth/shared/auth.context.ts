@@ -74,6 +74,9 @@ export function createAuthContext({
     database,
     authService,
     sessionService,
+    otpService,
+    email: services.email,
+    getAcademyBrand: academyBrandService.getBrand,
     googleSignInEnabled: platformSettings.googleSignInEnabled,
   });
   const mfaService = createMfaService({ database, sessionService });

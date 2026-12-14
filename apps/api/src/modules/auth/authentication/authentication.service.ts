@@ -307,15 +307,31 @@ export function createAuthService({
     );
   }
 
+  /**
+   * Links a provider account to a user unless either is linked already;
+   * says which (see `linkOauthAccountIfAbsent`). Never throws on a race.
+   */
   function linkOauthAccount(input: {
     userId: string;
     provider: string;
     providerUserId: string;
+    providerEmail: string;
+  }): Promise<oauthRepository.OauthLinkOutcome> {
+    return oauthRepository.linkOauthAccountIfAbsent(database, input);
+  }
+
+  /** The provider account this user has linked, if any. */
+  function findOauthSubForUser(userId: string, provider: string) {
+    return oauthRepository.findOauthSubForUser(database, userId, provider);
+  }
+
+  /** A sign-in with a linked provider account (see `recordOauthSignIn`). */
+  function recordOauthSignIn(input: {
+    provider: string;
+    providerUserId: string;
+    providerEmail: string;
   }): Promise<void> {
-    return oauthRepository.insertOauthAccount(database, {
-      id: crypto.randomUUID(),
-      ...input,
-    });
+    return oauthRepository.recordOauthSignIn(database, input);
   }
 
   async function countUsers(): Promise<number> {
@@ -1412,6 +1428,7 @@ export function createAuthService({
             userId,
             provider: input.oauth.provider,
             providerUserId: input.oauth.providerUserId,
+            providerEmail: input.oauth.providerEmail ?? null,
           });
         }
 
@@ -1831,6 +1848,8 @@ export function createAuthService({
     findUserByOauthAccountIncludingDeleted,
     oauthAccountExists,
     linkOauthAccount,
+    findOauthSubForUser,
+    recordOauthSignIn,
     countUsers,
     usernameExists,
     updateProfile,

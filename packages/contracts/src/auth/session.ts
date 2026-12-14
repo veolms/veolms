@@ -139,6 +139,19 @@ export const loginResponseSchema = z.object({
   passkeyEnabled: z.boolean(),
 });
 
+/**
+ * The answer (202) to a Google sign-in that matched an account whose email
+ * was never proven here: nobody is signed in yet. A code went to that
+ * address, and Google is linked once it is entered with this challenge.
+ */
+export const oauthLinkChallengeResponseSchema = z.object({
+  challengeId: z.uuid(),
+  maskedEmail: z.string().meta({
+    description: "Where the code went, partly hidden.",
+    example: "a***@example.com",
+  }),
+});
+
 export const sessionResponseSchema = z.object({
   id: z.uuid(),
   ipAddress: z.string().max(45).nullable(),
@@ -374,6 +387,9 @@ export type OauthUrlResponse = z.output<typeof oauthUrlResponseSchema>;
 export type OauthCallbackRequest = z.input<typeof oauthCallbackRequestSchema>;
 export type AuthConfigResponse = z.output<typeof authConfigResponseSchema>;
 export type LoginResponse = z.output<typeof loginResponseSchema>;
+export type OauthLinkChallengeResponse = z.output<
+  typeof oauthLinkChallengeResponseSchema
+>;
 export type AuthMessageResponse = z.output<typeof authMessageResponseSchema>;
 export type OtpSendResponse = z.output<typeof otpSendResponseSchema>;
 export type SessionParams = z.input<typeof sessionParamsSchema>;
