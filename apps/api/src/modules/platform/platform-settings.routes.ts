@@ -2,6 +2,7 @@ import {
   academyLogoCompleteRequestSchema,
   academyLogoPresignRequestSchema,
   academyLogoPresignResponseSchema,
+  googleSignInStatusResponseSchema,
   platformBrandAssetParamsSchema,
   platformSettingsResponseSchema,
   publicPlatformSettingsResponseSchema,
@@ -36,6 +37,7 @@ const platformSettingsRoutes: RoutePlugin = async (app, options) => {
     storage: options.services.storage,
   });
   const controller = createPlatformSettingsController({
+    database: options.database,
     service,
     invoiceLogo: createPlatformInvoiceLogoService({ settings: service, brand }),
     brandAssets: createPlatformBrandAssetsService({ settings: service, brand }),
@@ -81,6 +83,29 @@ const platformSettingsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.getSettings,
+  );
+
+  app.get(
+    "/platform/auth/google/status",
+    {
+      preHandler: requires("platform.settings.read"),
+      schema: {
+        operationId: "getGoogleSignInStatus",
+        tags: ["Platform"],
+        summary: "Get the state of Google sign-in for this academy",
+        description:
+          "The academy's setting, whether Google sign-in can be used now (and why not), and how many learners have connected Google.",
+        response: {
+          200: jsonResponse(
+            "The state of Google sign-in.",
+            googleSignInStatusResponseSchema,
+          ),
+          401: errorResponse("Unauthorized"),
+          403: errorResponse("Forbidden"),
+        },
+      },
+    },
+    controller.getGoogleStatus,
   );
 
   app.patch(

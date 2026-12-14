@@ -1,9 +1,11 @@
 import { DeviceMobileIcon as DeviceMobile } from "@phosphor-icons/react/DeviceMobile";
+import { GoogleLogoIcon as GoogleLogo } from "@phosphor-icons/react/GoogleLogo";
 import { FingerprintIcon as Fingerprint } from "@phosphor-icons/react/Fingerprint";
 import { DevicesIcon as Devices } from "@phosphor-icons/react/Devices";
 import { IdentificationCardIcon as IdentificationCard } from "@phosphor-icons/react/IdentificationCard";
 import { UserGearIcon as UserGear } from "@phosphor-icons/react/UserGear";
 import { VideoIcon as Video } from "@phosphor-icons/react/Video";
+import type { GoogleSignInStatusResponse } from "@veolms/contracts";
 import {
   MAX_MAX_DEVICES_PER_STUDENT,
   MIN_MAX_DEVICES_PER_STUDENT,
@@ -17,6 +19,7 @@ import {
 } from "../settings/SettingsControls";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
+import { useGoogleSignInStatus } from "../services/platform";
 import { usePlatformSettingsEditor } from "./usePlatformSettingsEditor";
 
 // The rows' controls drop under their text on a phone, as in Settings >
@@ -54,6 +57,23 @@ const STREAM_LIMIT_OPTIONS: readonly ThemedSelectOption[] = [
   [NO_STREAM_LIMIT, "No limit"],
 ];
 
+/** The line under the Google card: what the status endpoint says. */
+function googleStatusLine(
+  status: GoogleSignInStatusResponse | undefined,
+): string | null {
+  if (!status) return null;
+  if (status.available) return "Working";
+  switch (status.reason) {
+    case "disabled_by_platform":
+      return "Turned off by VeoLMS support";
+    case "not_configured":
+    case "relay_not_configured":
+      return "Not available on this site yet";
+    default:
+      return "Turned off";
+  }
+}
+
 /**
  * The academy's sign-in and enrolment rules for students. Admins and
  * instructors always sign in with a second step; that is not a setting.
@@ -64,6 +84,7 @@ export function PlatformSecurityTab({
   setNotice?: (message: string) => void;
 }) {
   const { query, settings, save } = usePlatformSettingsEditor(setNotice);
+  const googleStatus = useGoogleSignInStatus().data;
 
   if (!settings) {
     return (
@@ -78,7 +99,10 @@ export function PlatformSecurityTab({
     requireVerifiedPhoneForEnrollment,
     maxDevicesPerStudent,
     maxSimultaneousStreams,
+    googleSignInEnabled,
   } = settings.security;
+  const googleLine = googleStatusLine(googleStatus);
+  const linkedUsers = googleStatus?.linkedUsers ?? 0;
 
   return (
     <div className="settings-content">
@@ -112,6 +136,33 @@ export function PlatformSecurityTab({
             note="Always sign in with a second step, to protect courses, payments and student records."
           >
             <StatusNote>Always on</StatusNote>
+          </SettingRow>
+          <SettingRow
+            className={ROW_CLASS}
+            icon={GoogleLogo}
+            label="Google sign-in"
+            note={[
+              "Learners can sign in with their Google account. Email codes keep working.",
+              googleLine,
+              linkedUsers > 0
+                ? `${linkedUsers} ${linkedUsers === 1 ? "learner has" : "learners have"} connected Google`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            <SettingsToggle
+              checked={googleSignInEnabled}
+              label="Let learners sign in with Google"
+              onChange={(enabled) =>
+                save(
+                  { security: { googleSignInEnabled: enabled } },
+                  enabled
+                    ? "Learners can now sign in with Google."
+                    : "Learners can no longer sign in with Google.",
+                )
+              }
+            />
           </SettingRow>
         </div>
       </section>

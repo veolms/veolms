@@ -30,14 +30,25 @@ function fakeDatabase(stored?: unknown) {
       ? null
       : { settings: stored, updated_at: new Date("2026-10-01T00:00:00Z") };
   const writes: unknown[] = [];
+  const audits: Record<string, unknown>[] = [];
   const database = {
+    // The save and its audit entry run in one transaction; the stand-in has
+    // one connection, so the transaction is the database itself.
+    transaction: () => ({
+      execute: async (work: (trx: unknown) => Promise<unknown>) =>
+        await work(database),
+    }),
     selectFrom: () => ({
       select: () => ({
         where: () => ({ executeTakeFirst: async () => row ?? undefined }),
       }),
     }),
-    insertInto: () => ({
+    insertInto: (table: string) => ({
       values: (values: { settings: RawBuilder<unknown> }) => ({
+        execute: async () => {
+          assert.equal(table, "auth_audit_events");
+          audits.push(values as unknown as Record<string, unknown>);
+        },
         onConflict: () => ({
           returning: () => ({
             executeTakeFirstOrThrow: async () => {
@@ -54,7 +65,7 @@ function fakeDatabase(stored?: unknown) {
       }),
     }),
   } as unknown as Kysely<Database>;
-  return { database, writes };
+  return { database, writes, audits };
 }
 
 await test("before anything is saved, the defaults apply and the phone rule follows the server's configuration", async () => {
@@ -451,4 +462,53 @@ await test("saving affiliate settings keeps the other sections and the affiliate
       buyerDiscountPercent: 10,
     },
   });
+});
+
+await test("turning Google sign-in off writes one audit entry naming who did it", async () => {
+  const { database, audits } = fakeDatabase();
+  const service = createPlatformSettingsService({ database });
+
+  await service.updateSettings(
+    { security: { googleSignInEnabled: false } },
+    "user-1",
+  );
+
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0]!.event, "settings.google_sign_in.disabled");
+  assert.equal(audits[0]!.actor_user_id, "user-1");
+});
+
+await test("turning Google sign-in back on writes an enabled entry", async () => {
+  const { database, audits } = fakeDatabase({
+    security: { googleSignInEnabled: false },
+  });
+  const service = createPlatformSettingsService({ database });
+
+  await service.updateSettings(
+    { security: { googleSignInEnabled: true } },
+    "user-2",
+  );
+
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0]!.event, "settings.google_sign_in.enabled");
+});
+
+await test("saving the same Google value, or other settings, writes no audit entry", async () => {
+  const { database, audits } = fakeDatabase();
+  const service = createPlatformSettingsService({ database });
+
+  await service.updateSettings(
+    { security: { googleSignInEnabled: true } },
+    "user-1",
+  );
+  await service.updateSettings(
+    { security: { maxDevicesPerStudent: 5 } },
+    "user-1",
+  );
+  await service.updateSettings(
+    { appearance: { defaultDisplayMode: "light" } },
+    "user-1",
+  );
+
+  assert.deepEqual(audits, []);
 });

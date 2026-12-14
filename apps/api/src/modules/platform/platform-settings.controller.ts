@@ -6,8 +6,11 @@ import type {
   UpdatePlatformSettingsRequest,
 } from "@veolms/contracts";
 import type { CourseStaticPageRefreshService } from "@veolms/services/course-static-pages";
-import type { FastifyRequest } from "fastify";
+import type { Database } from "@veolms/database";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { Kysely } from "kysely";
 import type { PlatformBrandAssetsService } from "./platform-brand-assets.service.ts";
+import { getGoogleSignInStatus } from "./platform-google-status.ts";
 import type { PlatformInvoiceLogoService } from "./platform-invoice-logo.service.ts";
 import type { PlatformSettingsService } from "./platform-settings.service.ts";
 
@@ -19,11 +22,13 @@ const NOT_CONFIGURED: StaticSiteRebuildStatus = {
 };
 
 export function createPlatformSettingsController({
+  database,
   service,
   invoiceLogo,
   brandAssets,
   staticPages,
 }: {
+  database: Kysely<Database>;
   service: PlatformSettingsService;
   invoiceLogo: PlatformInvoiceLogoService;
   brandAssets: PlatformBrandAssetsService;
@@ -80,6 +85,17 @@ export function createPlatformSettingsController({
     return await service.getSettings();
   }
 
+  async function getGoogleStatus(
+    _request: FastifyRequest,
+    reply: FastifyReply,
+  ) {
+    reply.header("Cache-Control", "no-store");
+    return await getGoogleSignInStatus({
+      database,
+      academyEnabled: service.googleSignInEnabled,
+    });
+  }
+
   async function getPublicSettings() {
     return await service.getPublicSettings();
   }
@@ -101,6 +117,7 @@ export function createPlatformSettingsController({
   return {
     getSettings,
     getPublicSettings,
+    getGoogleStatus,
     updateSettings,
     presignInvoiceLogo,
     completeInvoiceLogo,

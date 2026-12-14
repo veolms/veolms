@@ -205,3 +205,29 @@ export type StaticSiteRebuildStatus = z.infer<
 z.globalRegistry.add(staticSiteRebuildStatusSchema, {
   id: "StaticSiteRebuildStatus",
 });
+
+/**
+ * Whether learners can use Google sign-in on this academy, and why not when
+ * they cannot. `enabled` is the academy's own setting; `available` also
+ * counts the platform switch and whether the site has a Google client.
+ */
+export const googleSignInStatusResponseSchema = z.strictObject({
+  enabled: z.boolean(),
+  available: z.boolean(),
+  reason: z
+    .enum([
+      "disabled_by_platform",
+      "disabled_by_academy",
+      "not_configured",
+      "relay_not_configured",
+    ])
+    .nullable(),
+  /** Learners who have connected a Google account. */
+  linkedUsers: z.number().int().min(0),
+});
+export type GoogleSignInStatusResponse = z.infer<
+  typeof googleSignInStatusResponseSchema
+>;
+z.globalRegistry.add(googleSignInStatusResponseSchema, {
+  id: "GoogleSignInStatusResponse",
+});

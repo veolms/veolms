@@ -29,6 +29,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { config } from "../../config.ts";
 import { httpError } from "../../lib/errors.ts";
+import { recordAuthEvent } from "../auth/shared/auth-audit.ts";
 import {
   findPlatformSettings,
   isMissingPlatformSettingsTable,
@@ -376,9 +377,24 @@ export function createPlatformSettingsService({
 
     let row: Awaited<ReturnType<typeof savePlatformSettings>>;
     try {
-      row = await savePlatformSettings(database, {
-        settings: document,
-        updatedBy,
+      // The audit entry for a Google sign-in change is written in the same
+      // transaction as the save, so one never exists without the other.
+      row = await database.transaction().execute(async (trx) => {
+        const written = await savePlatformSettings(trx, {
+          settings: document,
+          updatedBy,
+        });
+        const enabled = resolveSettings(readDocument(written.settings)).security
+          .googleSignInEnabled;
+        if (enabled !== current.settings.security.googleSignInEnabled) {
+          await recordAuthEvent(trx, {
+            event: enabled
+              ? "settings.google_sign_in.enabled"
+              : "settings.google_sign_in.disabled",
+            actorUserId: updatedBy,
+          });
+        }
+        return written;
       });
     } catch (error) {
       if (!isMissingPlatformSettingsTable(error)) throw error;

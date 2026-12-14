@@ -1,5 +1,6 @@
 import type {
   AcademyLogoContentType,
+  GoogleSignInStatusResponse,
   PlatformBrandAsset,
   AcademyLogoPresignResponse,
   PlatformSettingsResponse,
@@ -14,6 +15,10 @@ export const platformService = {
   /** The settings in force, saved or default (administrators only). */
   getSettings(): Promise<PlatformSettingsResponse> {
     return api.get<PlatformSettingsResponse>("/platform/settings");
+  },
+  /** Whether Google sign-in works for this academy, and how many learners use it. */
+  getGoogleSignInStatus(): Promise<GoogleSignInStatusResponse> {
+    return api.get<GoogleSignInStatusResponse>("/platform/auth/google/status");
   },
   /** The same settings, as every visitor's browser reads them. */
   getPublicSettings(): Promise<PublicPlatformSettingsResponse> {

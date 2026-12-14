@@ -73,6 +73,11 @@ export function useUpdatePlatformSettings() {
     onSuccess: (saved, changes) => {
       queryClient.setQueryData(platformKeys.settings(), saved);
       rememberPublicSettings(queryClient, saved);
+      if (changes.security?.googleSignInEnabled !== undefined) {
+        void queryClient.invalidateQueries({
+          queryKey: platformKeys.googleSignInStatus(),
+        });
+      }
       if (changes.security?.requireVerifiedPhoneForEnrollment !== undefined) {
         void queryClient.invalidateQueries({ queryKey: authKeys.config() });
       }

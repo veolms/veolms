@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type {
+  GoogleSignInStatusResponse,
   PlatformSettingsResponse,
   PublicPlatformSettingsResponse,
   StaticSiteRebuildStatus,
@@ -14,6 +15,15 @@ export function usePlatformSettings() {
     queryKey: platformKeys.settings(),
     queryFn: () => platformService.getSettings(),
     staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Whether Google sign-in works for this academy (Platform > Security). */
+export function useGoogleSignInStatus() {
+  return useQuery<GoogleSignInStatusResponse, ApiError>({
+    queryKey: platformKeys.googleSignInStatus(),
+    queryFn: () => platformService.getGoogleSignInStatus(),
     refetchOnWindowFocus: false,
   });
 }
