@@ -214,6 +214,11 @@ function resolveSettings(document: StoredDocument): PlatformSettings {
           : (platformSecuritySettingsSchema.shape.maxSimultaneousStreams.safeParse(
               security.maxSimultaneousStreams,
             ).data ?? DEFAULT_MAX_SIMULTANEOUS_STREAMS),
+      // On until an admin turns it off.
+      googleSignInEnabled:
+        typeof security.googleSignInEnabled === "boolean"
+          ? security.googleSignInEnabled
+          : true,
     },
     branding: resolveBrandingSettings(document.branding ?? {}),
     invoice: resolveInvoiceSettings(document.invoice ?? {}),
@@ -428,6 +433,8 @@ export function createPlatformSettingsService({
       (await readSettings()).settings.security.maxDevicesPerStudent,
     maxSimultaneousStreams: async () =>
       (await readSettings()).settings.security.maxSimultaneousStreams,
+    googleSignInEnabled: async () =>
+      (await readSettings()).settings.security.googleSignInEnabled,
     requiresVerifiedPhoneForEnrollment: async (userId?: string) => {
       const required = (await readSettings()).settings.security
         .requireVerifiedPhoneForEnrollment;

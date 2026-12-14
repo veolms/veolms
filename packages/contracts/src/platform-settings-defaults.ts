@@ -42,6 +42,12 @@ export interface PlatformSecuritySettings {
    * notice. Staff are never limited.
    */
   maxSimultaneousStreams: number | null;
+  /**
+   * Whether learners may sign in or register with Google on this academy.
+   * On until an admin turns it off; email and passkey sign-in never depend
+   * on it.
+   */
+  googleSignInEnabled: boolean;
 }
 
 /** What a student's device limit is until an admin changes it. */

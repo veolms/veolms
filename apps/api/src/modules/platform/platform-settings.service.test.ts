@@ -73,6 +73,7 @@ await test("before anything is saved, the defaults apply and the phone rule foll
           config.REQUIRE_VERIFIED_PHONE_FOR_ENROLLMENT,
         maxDevicesPerStudent: 3,
         maxSimultaneousStreams: 1,
+        googleSignInEnabled: true,
       },
       branding: DEFAULT_PLATFORM_BRANDING_SETTINGS,
       invoice: DEFAULT_PLATFORM_INVOICE_SETTINGS,
@@ -101,7 +102,38 @@ await test("a saved document fills in what it lacks, setting by setting", async 
       config.REQUIRE_VERIFIED_PHONE_FOR_ENROLLMENT,
     maxDevicesPerStudent: 3,
     maxSimultaneousStreams: 1,
+    googleSignInEnabled: true,
   });
+});
+
+await test("Google sign-in is on until an admin turns it off", async () => {
+  const { database } = fakeDatabase({ security: {} });
+  const service = createPlatformSettingsService({ database });
+
+  const { settings } = await service.getSettings();
+  assert.equal(settings.security.googleSignInEnabled, true);
+  assert.equal(await service.googleSignInEnabled(), true);
+});
+
+await test("a saved false turns Google sign-in off", async () => {
+  const { database } = fakeDatabase({
+    security: { googleSignInEnabled: false },
+  });
+  const service = createPlatformSettingsService({ database });
+
+  const { settings } = await service.getSettings();
+  assert.equal(settings.security.googleSignInEnabled, false);
+  assert.equal(await service.googleSignInEnabled(), false);
+});
+
+await test("a stored Google sign-in value that is not a boolean reads as on", async () => {
+  const { database } = fakeDatabase({
+    security: { googleSignInEnabled: "no" },
+  });
+  const service = createPlatformSettingsService({ database });
+
+  const { settings } = await service.getSettings();
+  assert.equal(settings.security.googleSignInEnabled, true);
 });
 
 await test("an appearance the contract no longer accepts falls back to the default look, not a broken page", async () => {

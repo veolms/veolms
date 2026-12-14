@@ -54,6 +54,7 @@ export const platformSecuritySettingsSchema = z.strictObject({
     .min(MIN_MAX_SIMULTANEOUS_STREAMS)
     .max(MAX_MAX_SIMULTANEOUS_STREAMS)
     .nullable(),
+  googleSignInEnabled: z.boolean(),
 }) satisfies z.ZodType<PlatformSecuritySettings>;
 
 /** A GSTIN: state code, PAN, entity number, "Z", check character. */
