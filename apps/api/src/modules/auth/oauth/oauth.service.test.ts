@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import {
   DummyDriver,
   Kysely,
@@ -13,6 +13,10 @@ import {
 import type { Database } from "@veolms/database";
 
 import { AppError } from "../../../lib/errors.ts";
+import {
+  setFeatureSwitchProvider,
+  setGoogleSignInProvider,
+} from "@veolms/config";
 import { hashToken } from "../shared/auth.utils.ts";
 import { createOauthService } from "./oauth.service.ts";
 import type { AuthService } from "../authentication/authentication.service.ts";
@@ -24,6 +28,11 @@ interface NonceRow {
   expires_at: Date;
   used_at: Date | null;
 }
+
+after(() => {
+  setFeatureSwitchProvider(null);
+  setGoogleSignInProvider(null);
+});
 
 function createFakeNonceDatabase() {
   const nonces: NonceRow[] = [];
@@ -120,7 +129,16 @@ function createFakeNonceDatabase() {
   return { database, nonces };
 }
 
-function createTestContext(fakeDb = createFakeNonceDatabase()) {
+function createTestContext(
+  fakeDb = createFakeNonceDatabase(),
+  options: { googleSignInEnabled?: () => Promise<boolean> } = {},
+) {
+  // The feature switch and the Google client are the site's: fixed here so
+  // the fake database is never asked for either.
+  setFeatureSwitchProvider(() => true);
+  setGoogleSignInProvider(() => ({
+    clientId: "client.apps.googleusercontent.com",
+  }));
   const authService = {
     findUserByOauthAccountIncludingDeleted: async () => ({
       id: "usr_test_123",
@@ -155,6 +173,7 @@ function createTestContext(fakeDb = createFakeNonceDatabase()) {
     database: fakeDb.database,
     authService,
     sessionService,
+    googleSignInEnabled: options.googleSignInEnabled ?? (async () => true),
   });
 
   return { oauthService, nonces: fakeDb.nonces };
@@ -328,4 +347,77 @@ await test("Test 5 (Cleanup): Nonce issuance cleans up nonces with expires_at < 
     true,
     "Active nonce must remain",
   );
+});
+
+await test("Google disabled: every Google entry point fails closed, GitHub is unaffected", async () => {
+  const { oauthService, nonces } = createTestContext(undefined, {
+    googleSignInEnabled: async () => false,
+  });
+  const unavailable = (err: unknown) => {
+    assert.ok(err instanceof AppError);
+    assert.equal(err.statusCode, 403);
+    assert.equal(err.code, "GOOGLE_SIGN_IN_UNAVAILABLE");
+    return true;
+  };
+  const page = "http://localhost:3000/auth/callback";
+
+  await assert.rejects(
+    async () => oauthService.createAuthorizationUrl("google", page),
+    unavailable,
+  );
+
+  // The refusal comes before the state is checked or the provider called.
+  const realFetch = globalThis.fetch;
+  let fetched = false;
+  globalThis.fetch = (async () => {
+    fetched = true;
+    throw new Error("must not be called");
+  }) as typeof fetch;
+  try {
+    await assert.rejects(
+      async () =>
+        oauthService.resolveCallbackProfile(
+          { provider: "google", code: "x", state: "s" } as never,
+          "not-a-valid-cookie",
+        ),
+      unavailable,
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(fetched, false);
+
+  await assert.rejects(
+    async () => oauthService.createGoogleOneTapNonce(),
+    unavailable,
+  );
+  assert.equal(nonces.length, 0);
+
+  let verified = false;
+  await assert.rejects(
+    async () =>
+      oauthService.loginWithGoogleCredential(
+        "cred",
+        { ip: "127.0.0.1", userAgent: null },
+        async () => {
+          verified = true;
+          throw new Error("must not be called");
+        },
+      ),
+    unavailable,
+  );
+  assert.equal(verified, false);
+
+  const github = await oauthService.createAuthorizationUrl("github", page);
+  assert.match(github.url, /^https:\/\/github\.com\//);
+
+  const publicConfig = await oauthService.getPublicConfig();
+  assert.equal(publicConfig.googleSignInAvailable, false);
+  assert.equal(publicConfig.googleClientId, "");
+});
+
+await test("Google enabled: the public config says it is available", async () => {
+  const { oauthService } = createTestContext();
+  const publicConfig = await oauthService.getPublicConfig();
+  assert.equal(publicConfig.googleSignInAvailable, true);
 });

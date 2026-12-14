@@ -45,6 +45,13 @@ export interface GoogleSignInRelay {
   ownsState?(state: string): boolean;
 }
 
+/** Why Google sign-in cannot be used on a site right now. */
+export type GoogleUnavailableReason =
+  | "disabled_by_platform"
+  | "disabled_by_academy"
+  | "not_configured"
+  | "relay_not_configured";
+
 export interface GoogleSignInSettings {
   clientId: string;
   clientSecret: string;
@@ -62,6 +69,11 @@ export interface GoogleSignInSettings {
    * addresses registered for the client.
    */
   promptsOnPage: boolean;
+  /**
+   * Set by the site's provider when the site needs a relay it does not
+   * have; Google sign-in is then unavailable there.
+   */
+  unavailableReason: "relay_not_configured" | null;
 }
 
 /** The configured values Google sign-in defaults to. */
@@ -90,5 +102,6 @@ export function googleSignIn(config: GoogleSignInSource): GoogleSignInSettings {
     relay: override.relay ?? null,
     returnOrigins: override.returnOrigins ?? [],
     promptsOnPage: override.promptsOnPage ?? true,
+    unavailableReason: override.unavailableReason ?? null,
   };
 }

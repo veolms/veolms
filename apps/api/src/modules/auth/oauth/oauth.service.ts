@@ -6,6 +6,8 @@ import type {
 import { createCorsMatcher } from "@veolms/api-core";
 import { googleSignIn, isPersonBlocked } from "@veolms/config";
 
+import { isFeatureOn } from "../../authorization/permission-cache.ts";
+
 import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
 import { accountBlockedError } from "../session/session.service.ts";
@@ -25,6 +27,10 @@ import {
   type OauthProfile,
   type OauthProviderName,
 } from "./oauth.provider.ts";
+import {
+  assertGoogleSignInAvailable,
+  resolveGoogleSignInStatus,
+} from "./google-availability.ts";
 import { consumeOauthNonce, insertOauthNonce } from "./oauth.repository.ts";
 import type { AuthService } from "../authentication/authentication.service.ts";
 import type { SessionService } from "../session/session.service.ts";
@@ -91,13 +97,25 @@ export interface OauthServiceOptions {
   database: Executor;
   authService: AuthService;
   sessionService: SessionService;
+  /** The academy's own setting (Platform > Security) for Google sign-in. */
+  googleSignInEnabled: () => Promise<boolean>;
 }
 
 export function createOauthService({
   database,
   authService,
   sessionService,
+  googleSignInEnabled,
 }: OauthServiceOptions) {
+  /** Whether Google sign-in may be used on this site right now. */
+  async function googleStatus() {
+    return await resolveGoogleSignInStatus({
+      featureOn: () => isFeatureOn(database, "google_sign_in"),
+      academyEnabled: googleSignInEnabled,
+      google: googleSignIn(config),
+    });
+  }
+
   /** The providers' clients for this request (Google's may vary by site). */
   function providerCredentials() {
     const google = googleSignIn(config);
@@ -109,19 +127,24 @@ export function createOauthService({
     };
   }
 
-  function getPublicConfig() {
+  async function getPublicConfig() {
     const google = googleSignIn(config);
+    const status = await googleStatus();
     return {
-      googleClientId: google.clientId,
+      // No client is handed out for a site where Google is off.
+      googleClientId: status.available ? google.clientId : "",
       googlePromptsOnPage: google.promptsOnPage,
+      googleSignInAvailable: status.available,
     };
   }
 
-  function createAuthorizationUrl(
+  async function createAuthorizationUrl(
     provider: OauthProvider,
     redirectUri: string,
     logger?: AuthLogger,
   ) {
+    if (provider === "google")
+      assertGoogleSignInAvailable(await googleStatus());
     const google = googleSignIn(config);
     assertAllowedRedirectUri(redirectUri, google.returnOrigins, logger);
 
@@ -183,6 +206,10 @@ export function createOauthService({
     onStateValidated?: () => void,
     logger?: AuthLogger,
   ): Promise<OauthProfile> {
+    // Before the state or the code is looked at.
+    if (request.provider === "google") {
+      assertGoogleSignInAvailable(await googleStatus());
+    }
     const oauthCode = request.code || request.token;
 
     if (!oauthCode) {
@@ -240,6 +267,7 @@ export function createOauthService({
   const ONE_TAP_NONCE_TTL_MS = 60 * 60 * 1_000;
 
   async function createGoogleOneTapNonce() {
+    assertGoogleSignInAvailable(await googleStatus());
     const nonce = generateRandomToken();
     const tokenHash = hashToken(nonce);
     const expiresAt = new Date(Date.now() + ONE_TAP_NONCE_TTL_MS);
@@ -258,6 +286,7 @@ export function createOauthService({
     verify: (credential: string) => Promise<OauthProfile> = (value) =>
       verifyGoogleIdToken(value, googleSignIn(config).clientId),
   ) {
+    assertGoogleSignInAvailable(await googleStatus());
     const profile = await verify(credential);
 
     // Reject tokens that were not initialised with a server-issued nonce.

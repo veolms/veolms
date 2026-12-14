@@ -22,7 +22,7 @@ export function createOauthController(context: AuthContext) {
     request: FastifyRequest<{ Body: OauthUrlRequest }>,
     reply: FastifyReply,
   ) {
-    const result = oauthService.createAuthorizationUrl(
+    const result = await oauthService.createAuthorizationUrl(
       request.body.provider,
       request.body.redirectUri,
       request.log,

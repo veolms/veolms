@@ -69,10 +69,12 @@ export function createAuthContext({
     sessionService,
     storage: services.storage,
   });
+  const platformSettings = createPlatformSettingsService({ database });
   const oauthService = createOauthService({
     database,
     authService,
     sessionService,
+    googleSignInEnabled: platformSettings.googleSignInEnabled,
   });
   const mfaService = createMfaService({ database, sessionService });
   const setupService = createSetupService({

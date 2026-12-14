@@ -98,6 +98,12 @@ export const authConfigResponseSchema = z.object({
    */
   googlePromptsOnPage: z.boolean().optional(),
   /**
+   * Whether Google sign-in may be used here right now: the platform feature
+   * and the academy's setting are on and Google is configured. When false,
+   * the page does not offer it.
+   */
+  googleSignInAvailable: z.boolean(),
+  /**
    * A verified mobile number is needed before buying or enrolling: the
    * course page asks for it first (REQUIRE_VERIFIED_PHONE_FOR_ENROLLMENT).
    */

@@ -7,7 +7,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
-import { setGoogleSignInProvider } from "@veolms/config";
+import {
+  setFeatureSwitchProvider,
+  setGoogleSignInProvider,
+} from "@veolms/config";
 import type { Executor } from "../shared/repository.types.ts";
 import type { AuthService } from "../authentication/authentication.service.ts";
 import type { SessionService } from "../session/session.service.ts";
@@ -17,10 +20,13 @@ const RELAY = "https://auth.example-platform.test/oauth/relay";
 const PAGE = "https://codelab.example-platform.test/auth/callback";
 
 function service() {
+  // The site's own switch answers, so the empty database is never asked.
+  setFeatureSwitchProvider(() => true);
   return createOauthService({
     database: {} as Executor,
     authService: {} as AuthService,
     sessionService: {} as SessionService,
+    googleSignInEnabled: async () => true,
   });
 }
 
@@ -43,12 +49,13 @@ function useRelay(options: { promptsOnPage?: boolean } = {}) {
 }
 
 after(() => {
+  setFeatureSwitchProvider(null);
   setGoogleSignInProvider(null);
 });
 
-await test("through a relay, Google is sent the relay's address and a sealed state; the cookie keeps the plain one", () => {
+await test("through a relay, Google is sent the relay's address and a sealed state; the cookie keeps the plain one", async () => {
   useRelay();
-  const result = service().createAuthorizationUrl("google", PAGE);
+  const result = await service().createAuthorizationUrl("google", PAGE);
   const url = new URL(result.url);
 
   assert.equal(url.searchParams.get("redirect_uri"), RELAY);
@@ -64,9 +71,9 @@ await test("through a relay, Google is sent the relay's address and a sealed sta
   assert.equal(url.searchParams.get("code_challenge_method"), "S256");
 });
 
-await test("a page may return only to the site's own origins", () => {
+await test("a page may return only to the site's own origins", async () => {
   useRelay();
-  assert.throws(
+  await assert.rejects(
     () =>
       service().createAuthorizationUrl(
         "google",
@@ -79,7 +86,7 @@ await test("a page may return only to the site's own origins", () => {
 await test("the code is exchanged with the relay's address and the site's client", async () => {
   useRelay();
   const oauth = service();
-  const started = oauth.createAuthorizationUrl("google", PAGE);
+  const started = await oauth.createAuthorizationUrl("google", PAGE);
 
   const realFetch = globalThis.fetch;
   let tokenRequest: URLSearchParams | null = null;
@@ -131,7 +138,7 @@ await test("the code is exchanged with the relay's address and the site's client
 await test("the state Google hands back sealed is not accepted as the page's own", async () => {
   useRelay();
   const oauth = service();
-  const started = oauth.createAuthorizationUrl("google", PAGE);
+  const started = await oauth.createAuthorizationUrl("google", PAGE);
   const sealedState =
     new URL(started.url).searchParams.get("state") ?? "missing";
   await assert.rejects(
@@ -148,20 +155,24 @@ await test("the state Google hands back sealed is not accepted as the page's own
   );
 });
 
-await test("the public sign-in settings say whether Google's prompts run on the page", () => {
+await test("the public sign-in settings say whether Google's prompts run on the page", async () => {
   useRelay({ promptsOnPage: false });
-  assert.deepEqual(service().getPublicConfig(), {
+  assert.deepEqual(await service().getPublicConfig(), {
     googleClientId: "shared-client.apps.googleusercontent.com",
     googlePromptsOnPage: false,
+    googleSignInAvailable: true,
   });
 });
 
-await test("without a provider, Google returns straight to the page with the plain state", () => {
-  setGoogleSignInProvider(null);
+await test("without a provider, Google returns straight to the page with the plain state", async () => {
+  // No relay: only a client of its own, as an install with Google set up.
+  setGoogleSignInProvider(() => ({
+    clientId: "own-client.apps.googleusercontent.com",
+  }));
   const page = "http://localhost:3000/auth/callback";
   let result;
   try {
-    result = service().createAuthorizationUrl("google", page);
+    result = await service().createAuthorizationUrl("google", page);
   } catch (error) {
     // An install whose CORS list leaves out localhost refuses the address,
     // as before: that is the configured behaviour, not the relay's.
@@ -171,5 +182,5 @@ await test("without a provider, Google returns straight to the page with the pla
   const url = new URL(result.url);
   assert.equal(url.searchParams.get("redirect_uri"), page);
   assert.equal(url.searchParams.get("state"), result.state);
-  assert.equal(service().getPublicConfig().googlePromptsOnPage, true);
+  assert.equal((await service().getPublicConfig()).googlePromptsOnPage, true);
 });
