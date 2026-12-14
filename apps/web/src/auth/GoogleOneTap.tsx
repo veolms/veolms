@@ -4,6 +4,7 @@ import type { ApiError } from "../lib/api-client";
 import {
   authService,
   googleSignInAvailable,
+  isOauthLinkChallenge,
   useAuthConfig,
   useCurrentUser,
   useGoogleOneTapLogin,
@@ -18,6 +19,7 @@ import {
   readLastGoogleAccount,
   rememberGoogleSignIn,
 } from "./lastGoogleAccount";
+import { OAUTH_CALLBACK_PATH, oauthLinkRouterState } from "./oauthFlow";
 
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 
@@ -216,6 +218,18 @@ export function GoogleOneTap({
             { credential: response.credential },
             {
               onSuccess: (result) => {
+                if (isOauthLinkChallenge(result)) {
+                  // Held for the code emailed to the account.
+                  navigateRef.current(OAUTH_CALLBACK_PATH, {
+                    replace: true,
+                    state: oauthLinkRouterState(
+                      "google",
+                      result,
+                      returnToRef.current ?? null,
+                    ),
+                  });
+                  return;
+                }
                 rememberGoogleSignIn(result.user);
                 navigateRef.current(
                   resolvePostAuthPath(result, returnToRef.current),
@@ -399,8 +413,20 @@ export function GlobalGoogleOneTap() {
             { credential: response.credential },
             {
               onSuccess: (result) => {
-                rememberGoogleSignIn(result.user);
                 setVerifyingDone(true);
+                if (isOauthLinkChallenge(result)) {
+                  // Held for the code emailed to the account.
+                  navigateRef.current(OAUTH_CALLBACK_PATH, {
+                    replace: true,
+                    state: oauthLinkRouterState(
+                      "google",
+                      result,
+                      returnToRef.current,
+                    ),
+                  });
+                  return;
+                }
+                rememberGoogleSignIn(result.user);
                 navigateRef.current(
                   resolvePostAuthPath(result, returnToRef.current),
                   { replace: true },

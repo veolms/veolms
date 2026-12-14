@@ -11,6 +11,8 @@ import { resolvePostAuthPath } from "../auth/postAuthNavigation";
 import {
   clearOauthHandoff,
   isReturningToOauthDialog,
+  OAUTH_CALLBACK_PATH,
+  oauthLinkRouterState,
   readOauthHandoff,
   readOauthLinkHandoff,
   type OauthLinkHandoff,
@@ -243,11 +245,17 @@ export default function AuthCallbackRoute() {
         .then((response) => {
           clearOauthHandoff();
           if (isOauthLinkChallenge(response)) {
-            setHeldLink({
-              provider: storedProvider,
-              challengeId: response.challengeId,
-              maskedEmail: response.maskedEmail,
+            // Kept in the page's own state too, so a reload still asks for
+            // the code (and the spent provider code leaves the address).
+            const { oauthLink } = oauthLinkRouterState(
+              storedProvider,
+              response,
               returnTo,
+            );
+            setHeldLink(oauthLink);
+            navigate(OAUTH_CALLBACK_PATH, {
+              replace: true,
+              state: { oauthLink },
             });
             return;
           }

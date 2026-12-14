@@ -172,6 +172,28 @@ export interface OauthLinkHandoff {
   returnTo: string | null;
 }
 
+/** The callback page, which also asks for a held link's code. */
+export const OAUTH_CALLBACK_PATH = "/auth/callback";
+
+/**
+ * The router state that hands a held link to the callback page (see
+ * `readOauthLinkHandoff`).
+ */
+export function oauthLinkRouterState(
+  provider: OauthProvider,
+  challenge: { challengeId: string; maskedEmail: string },
+  returnTo: string | null,
+): { oauthLink: OauthLinkHandoff } {
+  return {
+    oauthLink: {
+      provider,
+      challengeId: challenge.challengeId,
+      maskedEmail: challenge.maskedEmail,
+      returnTo,
+    },
+  };
+}
+
 /** The held link in a page's router state, if it carries one. */
 export function readOauthLinkHandoff(state: unknown): OauthLinkHandoff | null {
   const held = (state as { oauthLink?: Partial<OauthLinkHandoff> } | null)

@@ -451,7 +451,7 @@ export function useGoogleOneTapLogin() {
   const queryClient = useQueryClient();
 
   return useMutation<
-    LoginResponse,
+    LoginResponse | OauthLinkChallengeResponse,
     ApiError,
     GoogleOneTapLoginRequest,
     SignInAttempt
@@ -459,6 +459,8 @@ export function useGoogleOneTapLogin() {
     mutationFn: (payload) => authService.googleOneTapLogin(payload),
     onMutate: startSignInAttempt,
     onSuccess: (data) => {
+      // A link held for an email code signs nobody in yet.
+      if (isOauthLinkChallenge(data)) return;
       persistAuthenticatedSession(queryClient, data, "google");
     },
     onError: (error, _payload, attempt) => {

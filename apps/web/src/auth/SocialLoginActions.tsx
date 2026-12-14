@@ -16,7 +16,8 @@ import {
   peekOauthRedirectResult,
   rememberOauthDialogPage,
   rememberOauthHandoff,
-  type OauthLinkHandoff,
+  OAUTH_CALLBACK_PATH,
+  oauthLinkRouterState,
 } from "./oauthFlow";
 import { useGoogleSilentSignInCheck } from "./googleSilentSignIn";
 import { rememberLoginDialogSnapshot } from "./loginDialogSnapshot";
@@ -229,13 +230,10 @@ export function SocialLoginActions({
       if (isOauthLinkChallenge(response)) {
         // Held for the code emailed to the account: the callback page asks
         // for it, then finishes the sign-in as below.
-        const oauthLink: OauthLinkHandoff = {
-          provider,
-          challengeId: response.challengeId,
-          maskedEmail: response.maskedEmail,
-          returnTo: returnTo ?? null,
-        };
-        navigate("/auth/callback", { replace: true, state: { oauthLink } });
+        navigate(OAUTH_CALLBACK_PATH, {
+          replace: true,
+          state: oauthLinkRouterState(provider, response, returnTo ?? null),
+        });
         return;
       }
       if (provider === "google") rememberGoogleSignIn(response.user);
@@ -400,6 +398,14 @@ export function SocialLoginActions({
         // Not checked against the dialog: signing in can close it before this
         // runs, and the page must still go on (to the two-step step, say), as
         // after the pop-up and One Tap.
+        if (isOauthLinkChallenge(result)) {
+          // Held for the code emailed to the account.
+          navigate(OAUTH_CALLBACK_PATH, {
+            replace: true,
+            state: oauthLinkRouterState("google", result, returnTo ?? null),
+          });
+          return;
+        }
         rememberGoogleSignIn(result.user);
         navigate(resolvePostAuthPath(result, returnTo), { replace: true });
         return;

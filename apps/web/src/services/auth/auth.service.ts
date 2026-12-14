@@ -321,16 +321,21 @@ export const authService = {
     );
   },
 
+  /** Like `oauthLogin`, a held link answers with a challenge (202). */
   googleOneTapLogin: (
     payload: GoogleOneTapLoginRequest,
-  ): Promise<LoginResponse> => {
+  ): Promise<LoginResponse | OauthLinkChallengeResponse> => {
     clearGoogleOneTapNonce();
     // The client has no global timeout; without one a hung request leaves the
     // One Tap UI stuck on "Verifying…" with the login buttons locked.
-    return api.post<LoginResponse>("/auth/oauth/google/one-tap", payload, {
-      ...SIGN_IN,
-      timeout: 20_000,
-    });
+    return api.post<LoginResponse | OauthLinkChallengeResponse>(
+      "/auth/oauth/google/one-tap",
+      payload,
+      {
+        ...SIGN_IN,
+        timeout: 20_000,
+      },
+    );
   },
   getGoogleOneTapNonce: (): Promise<GoogleOneTapNonceResponse> => {
     const cached = readCachedNonce();
