@@ -12,7 +12,11 @@ import type { Kysely } from "kysely";
 
 import { AppError } from "../../lib/errors.ts";
 import { createAccessService } from "../access/index.ts";
-import { createAuthService, type AuthService } from "../auth/index.ts";
+import {
+  createAuthService,
+  removeConnectedAccount,
+  type AuthService,
+} from "../auth/index.ts";
 import { hasAcademyPermission } from "../authorization/index.ts";
 import * as studentsRepo from "./students.repository.ts";
 
@@ -649,10 +653,55 @@ export function createStudentsService({
     return authService.updateContactAsAdmin(user.id, input);
   }
 
+  /**
+   * An admin removes the Google account linked to a learner, for example
+   * when the learner lost the Google account. The learner stays signed in
+   * and can still use email or a passkey. Nothing happens, and nothing is
+   * audited, when no Google account is linked.
+   */
+  async function removeStudentGoogleAccount(
+    username: string,
+    actor: StudentsActor,
+    ip?: string | null,
+  ): Promise<void> {
+    if (
+      !(await hasAcademyPermission(
+        database,
+        actor.id,
+        "student.contact.update",
+      ))
+    ) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Only admins can remove a learner's sign-in methods.",
+      );
+    }
+    const user = await studentsRepo.findStudentByUsername(
+      database,
+      username,
+      undefined,
+    );
+    if (!user) {
+      throw new AppError(
+        404,
+        "STUDENT_NOT_FOUND",
+        `Student with username '${username}' was not found.`,
+      );
+    }
+    await removeConnectedAccount(database, {
+      userId: user.id,
+      actorUserId: actor.id,
+      method: "staff",
+      ip: ip ?? null,
+    });
+  }
+
   return {
     listStudents,
     getStudentByUsername,
     updateStudentContact,
+    removeStudentGoogleAccount,
     resolveStudentAvatars,
     getActiveLearnerCount,
     getStudentPopulationCounts,

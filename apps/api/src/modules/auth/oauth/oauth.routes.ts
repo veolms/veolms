@@ -1,4 +1,5 @@
 import {
+  connectedAccountsResponseSchema,
   googleOneTapLoginRequestSchema,
   googleOneTapNonceResponseSchema,
   loginResponseSchema,
@@ -29,7 +30,8 @@ const linkChallengeResponse = jsonResponse(
 );
 
 const oauthRoutes: RoutePlugin = async (app, options) => {
-  const controller = createOauthController(createAuthContext(options));
+  const context = createAuthContext(options);
+  const controller = createOauthController(context);
 
   app.post(
     "/auth/oauth/url",
@@ -230,6 +232,44 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.confirmLink,
+  );
+
+  app.get(
+    "/me/connected-accounts",
+    {
+      preHandler: context.authenticated,
+      schema: {
+        operationId: "listConnectedAccounts",
+        tags: ["Auth"],
+        summary: "List the sign-in accounts linked to the account",
+        response: {
+          200: jsonResponse(
+            "The linked accounts.",
+            connectedAccountsResponseSchema,
+          ),
+          401: errorResponse("Unauthorized."),
+        },
+      },
+    },
+    controller.listConnectedAccounts,
+  );
+
+  app.delete(
+    "/me/connected-accounts/google",
+    {
+      preHandler: context.authenticated,
+      schema: {
+        operationId: "removeConnectedGoogleAccount",
+        tags: ["Auth"],
+        summary: "Remove the linked Google account",
+        description:
+          "Unlinks Google from the account. Signs nobody out; answers 204 also when none was linked.",
+        response: {
+          401: errorResponse("Unauthorized."),
+        },
+      },
+    },
+    controller.removeGoogleAccount,
   );
 };
 

@@ -26,6 +26,17 @@ export function useCreateStudent() {
   });
 }
 
+/** An admin removes the Google account linked to a learner. */
+export function useRemoveStudentGoogleAccount(username: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation<void, ApiError, void>({
+    mutationFn: () => studentsService.removeStudentGoogleAccount(username),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: studentKeys.all }),
+  });
+}
+
 /**
  * An admin changes a learner's email or phone number. Settles once the
  * student screens are fresh, so the details page already shows the new

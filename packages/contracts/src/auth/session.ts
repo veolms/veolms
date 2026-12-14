@@ -437,3 +437,19 @@ export type TotpEnableRequest = z.input<typeof totpEnableRequestSchema>;
 export type GoogleOneTapNonceResponse = z.output<
   typeof googleOneTapNonceResponseSchema
 >;
+
+export const connectedAccountsResponseSchema = z.object({
+  accounts: z.array(
+    z.object({
+      provider: z.literal("google"),
+      email: z.string().nullable().meta({
+        description: "The address Google reported at the last sign-in.",
+      }),
+      linkedAt: z.string().meta({ description: "When it was linked (ISO)." }),
+    }),
+  ),
+});
+
+export type ConnectedAccountsResponse = z.infer<
+  typeof connectedAccountsResponseSchema
+>;

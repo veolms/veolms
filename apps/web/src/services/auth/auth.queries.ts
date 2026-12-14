@@ -6,6 +6,7 @@ import {
 import type {
   AuthUser,
   AuthConfigResponse,
+  ConnectedAccountsResponse,
   CurrentUserResponse,
   PublicProfileResponse,
   SessionResponse,
@@ -145,6 +146,16 @@ async function loadAuthConfig(): Promise<AuthConfigResponse> {
   const config = await authService.getAuthConfig();
   writeSessionCache(AUTH_CONFIG_SESSION_KEY, config);
   return config;
+}
+
+/** The sign-in accounts (Google) linked to the signed-in account. */
+export function useConnectedAccounts(enabled = true) {
+  return useQuery<ConnectedAccountsResponse, ApiError>({
+    queryKey: authKeys.connectedAccounts(),
+    queryFn: () => authService.getConnectedAccounts(),
+    enabled,
+    retry: false,
+  });
 }
 
 export function useAuthConfig() {

@@ -30,6 +30,13 @@ export const studentsService = {
     return api.post<StudentCreateResponse>("/students", input);
   },
 
+  /** Staff remove the Google account linked to a learner (answers 204). */
+  removeStudentGoogleAccount: async (username: string): Promise<void> => {
+    await api.delete<unknown>(
+      `/students/${encodeURIComponent(username)}/connected-accounts/google`,
+    );
+  },
+
   updateStudentContact: (
     username: string,
     input: StudentContactUpdateRequest,

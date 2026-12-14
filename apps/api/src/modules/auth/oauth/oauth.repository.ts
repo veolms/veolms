@@ -274,3 +274,13 @@ export async function consumeOauthNonce(
     .executeTakeFirst();
   return Boolean(result);
 }
+
+/** The provider accounts this user has linked, oldest first. */
+export function listOauthAccountsForUser(database: Executor, userId: string) {
+  return database
+    .selectFrom("oauth_accounts")
+    .select(["provider", "provider_email", "created_at"])
+    .where("user_id", "=", userId)
+    .orderBy("created_at", "asc")
+    .execute();
+}

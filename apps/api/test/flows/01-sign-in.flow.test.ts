@@ -677,6 +677,124 @@ await test("Google links to a learner whose email was proven, signs them in and 
   assert.equal(again.body.data?.user.id, userId);
 });
 
+/** The `link.removed` entries about a user, as who removed it and how. */
+async function removedLinks(userId: string) {
+  return await flow.database
+    .selectFrom("auth_audit_events")
+    .select(["actor_user_id", "method", "reason"])
+    .where("subject_user_id", "=", userId)
+    .where("event", "=", "link.removed")
+    .execute();
+}
+
+await test("a learner sees and removes their Google account, stays signed in, and Google links again on the next sign-in", async () => {
+  const { client, learner, userId } = await signedUpLearner(flow, "unlinkown");
+  const sub = `flow-sub-${userId}`;
+  const googleBrowser = flow.visitor();
+  await signInWithGoogle(googleBrowser, { sub, email: learner.email });
+
+  const listed = await googleBrowser.get<{
+    accounts: { provider: string; email: string | null; linkedAt: string }[];
+  }>("/v1/me/connected-accounts");
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.data?.accounts.length, 1);
+  assert.equal(listed.body.data?.accounts[0]?.provider, "google");
+  assert.equal(listed.body.data?.accounts[0]?.email, learner.email);
+  assert.ok(listed.body.data?.accounts[0]?.linkedAt);
+  assert.equal(
+    (await flow.visitor().get("/v1/me/connected-accounts")).status,
+    401,
+  );
+
+  const removed = await googleBrowser.delete(
+    "/v1/me/connected-accounts/google",
+  );
+  assert.equal(removed.status, 204);
+  // Unlinking does not sign anyone out.
+  assert.equal(await googleBrowser.whoAmI(), userId);
+  assert.equal(
+    (
+      await googleBrowser.get<{ accounts: unknown[] }>(
+        "/v1/me/connected-accounts",
+      )
+    ).body.data?.accounts.length,
+    0,
+  );
+  assert.deepEqual(await removedLinks(userId), [
+    { actor_user_id: userId, method: "self", reason: "google" },
+  ]);
+
+  // Removing what is not there is quiet.
+  assert.equal(
+    (await googleBrowser.delete("/v1/me/connected-accounts/google")).status,
+    204,
+  );
+  assert.equal((await removedLinks(userId)).length, 1);
+
+  // Google with a verified address links again, and the notice goes again.
+  const again = await signInWithGoogle(flow.visitor(), {
+    sub,
+    email: learner.email,
+  });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.data?.user.id, userId);
+  const notices = flow.email.sent.filter(
+    (mail) =>
+      mail.to === learner.email &&
+      mail.subject.startsWith("Google was connected"),
+  );
+  assert.equal(notices.length, 2);
+  void client;
+});
+
+await test("an admin removes a learner's Google account; other learners cannot", async () => {
+  const admin = await signedInAdmin(flow);
+  const { learner, userId } = await signedUpLearner(flow, "unlinkstaff");
+  const other = await signedUpLearner(flow, "unlinkother");
+  await signInWithGoogle(flow.visitor(), {
+    sub: `flow-sub-${userId}`,
+    email: learner.email,
+  });
+  const path = `/v1/students/${learner.username}/connected-accounts/google`;
+
+  assert.equal((await other.client.delete(path)).status, 403);
+  assert.equal((await flow.visitor().delete(path)).status, 401);
+  assert.equal(
+    (
+      await flow.database
+        .selectFrom("oauth_accounts")
+        .select("id")
+        .where("user_id", "=", userId)
+        .execute()
+    ).length,
+    1,
+  );
+
+  assert.equal((await admin.delete(path)).status, 204);
+  assert.equal(
+    (
+      await flow.database
+        .selectFrom("oauth_accounts")
+        .select("id")
+        .where("user_id", "=", userId)
+        .execute()
+    ).length,
+    0,
+  );
+  const adminId = await admin.whoAmI();
+  assert.deepEqual(await removedLinks(userId), [
+    { actor_user_id: adminId, method: "staff", reason: "google" },
+  ]);
+  assert.equal(
+    (
+      await admin.delete(
+        "/v1/students/no_such_learner_zz/connected-accounts/google",
+      )
+    ).status,
+    404,
+  );
+});
+
 await test("a person blocked everywhere cannot sign up or sign in with Google, and nothing is written", async () => {
   const { setPersonBlockProvider } = await import("@veolms/config");
   const stranger = newLearner("googleblocked");

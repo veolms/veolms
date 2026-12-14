@@ -165,6 +165,27 @@ const studentsRoutes: RoutePlugin = async (app, options) => {
     },
     controller.updateContact,
   );
+
+  app.delete(
+    "/students/:username/connected-accounts/google",
+    {
+      preHandler: canUpdateContact,
+      schema: {
+        operationId: "removeStudentGoogleAccount",
+        tags: ["Students"],
+        summary: "Remove the Google account linked to a student (admins only)",
+        description:
+          "The student stays signed in and can still use email or a passkey. Answers 204 also when none was linked.",
+        params: studentUsernameParamsSchema,
+        response: {
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Forbidden"),
+          404: errorResponse("Student not found"),
+        },
+      },
+    },
+    controller.removeGoogleAccount,
+  );
 };
 
 export default studentsRoutes;

@@ -36,6 +36,7 @@ import {
   useRegenerateBackupCodes,
 } from "../services/auth";
 import { ActiveSessionsSection } from "./ActiveSessionsSection";
+import { ConnectedAccountsSection } from "./ConnectedAccountsSection";
 import { SettingsModalOverlay } from "./SettingsModalOverlay";
 
 const subscribeToPasskeySupport = () => () => undefined;
@@ -863,6 +864,8 @@ export function SecuritySettings({
           )}
         </>
       )}
+
+      <ConnectedAccountsSection isAuthenticated={isAuthenticated} />
 
       <ActiveSessionsSection
         currentUser={currentUser}

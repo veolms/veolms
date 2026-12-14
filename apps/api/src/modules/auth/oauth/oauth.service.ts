@@ -35,6 +35,10 @@ import {
   resolveGoogleSignInStatus,
 } from "./google-availability.ts";
 import { consumeOauthNonce, insertOauthNonce } from "./oauth.repository.ts";
+import {
+  listConnectedAccounts,
+  removeConnectedAccount,
+} from "./connected-accounts.ts";
 import { createOauthLinkConfirm } from "./oauth-link-confirm.ts";
 import {
   createOauthSignIn,
@@ -384,6 +388,15 @@ export function createOauthService({
     login,
     register,
     confirmOauthLink,
+    listConnectedAccounts: (userId: string) =>
+      listConnectedAccounts(database, userId),
+    removeOwnConnectedAccount: (userId: string, ip?: string | null) =>
+      removeConnectedAccount(database, {
+        userId,
+        actorUserId: userId,
+        method: "self",
+        ip: ip ?? null,
+      }),
     oauthStateCookieName: OAUTH_STATE_COOKIE,
   };
 }

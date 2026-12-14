@@ -66,11 +66,24 @@ export function createStudentsController({
     );
   }
 
+  async function removeGoogleAccount(
+    request: FastifyRequest<{ Params: StudentUsernameParams }>,
+    reply: FastifyReply,
+  ) {
+    await service.removeStudentGoogleAccount(
+      request.params.username,
+      requireActor(request),
+      request.ip,
+    );
+    return reply.code(204).send();
+  }
+
   return {
     create,
     list,
     getByUsername,
     updateContact,
+    removeGoogleAccount,
   };
 }
 

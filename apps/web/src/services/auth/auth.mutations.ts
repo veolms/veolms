@@ -493,6 +493,17 @@ export function useDisableTotp() {
   });
 }
 
+/** The signed-in person removes their linked Google account. */
+export function useRemoveConnectedGoogleAccount() {
+  const queryClient = useQueryClient();
+
+  return useMutation<void, ApiError, void>({
+    mutationFn: () => authService.removeConnectedGoogleAccount(),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: authKeys.connectedAccounts() }),
+  });
+}
+
 export function useDeletePasskeys() {
   const queryClient = useQueryClient();
 

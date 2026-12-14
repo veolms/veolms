@@ -8,6 +8,7 @@ export const authKeys = {
     [...authKeys.all, "member-username", username] as const,
   config: () => [...authKeys.all, "config"] as const,
   avatars: () => [...authKeys.all, "avatars"] as const,
+  connectedAccounts: () => [...authKeys.all, "connected-accounts"] as const,
   sessions: (userId?: string) =>
     userId
       ? ([...authKeys.all, "sessions", userId] as const)

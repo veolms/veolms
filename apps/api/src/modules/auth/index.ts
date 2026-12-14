@@ -12,6 +12,7 @@ export {
   type SessionService,
   type SessionServiceOptions,
 } from "./session/session.service.ts";
+export { removeConnectedAccount } from "./oauth/connected-accounts.ts";
 export {
   clearSessionAuthCache,
   evictCachedUserSessions,

@@ -22,6 +22,7 @@ import {
 import type { EmailContent } from "@veolms/services";
 import { hashToken } from "../shared/auth.utils.ts";
 import type { SessionUser } from "../shared/auth.types.ts";
+import { removeConnectedAccount } from "./connected-accounts.ts";
 import { createOauthService } from "./oauth.service.ts";
 import type { AuthService } from "../authentication/authentication.service.ts";
 import type { SessionService } from "../session/session.service.ts";
@@ -71,6 +72,14 @@ function createFakeNonceDatabase() {
   const transactions: ("commit" | "rollback")[] = [];
   /** Tables whose next insert fails, as a database error would. */
   const failInsertInto = new Set<string>();
+  /** The linked provider accounts the fake answers reads and deletes for. */
+  const accounts: {
+    id: string;
+    user_id: string;
+    provider: string;
+    provider_email: string | null;
+    created_at: Date;
+  }[] = [];
 
   class FakeConnection implements DatabaseConnection {
     /** The queries of an open transaction, kept until it ends. */
@@ -151,6 +160,23 @@ function createFakeNonceDatabase() {
         return { rows: [{ token_hash: target.token_hash } as unknown as R] };
       }
 
+      // 4. The user's linked accounts, and removing the Google one.
+      if (sqlLower.startsWith('select "provider", "provider_email"')) {
+        const [userId] = compiledQuery.parameters as [string];
+        return {
+          rows: accounts.filter((a) => a.user_id === userId) as unknown as R[],
+        };
+      }
+      if (sqlLower.startsWith('delete from "oauth_accounts"')) {
+        const [userId, provider] = compiledQuery.parameters as [string, string];
+        const at = accounts.findIndex(
+          (a) => a.user_id === userId && a.provider === provider,
+        );
+        if (at < 0) return { rows: [] };
+        const [gone] = accounts.splice(at, 1);
+        return { rows: [{ id: gone!.id } as unknown as R] };
+      }
+
       return { rows: [] };
     }
 
@@ -190,7 +216,7 @@ function createFakeNonceDatabase() {
     },
   });
 
-  return { database, nonces, queries, transactions, failInsertInto };
+  return { database, nonces, queries, transactions, failInsertInto, accounts };
 }
 
 function makeUser(overrides: Partial<SessionUser> = {}): SessionUser {
@@ -389,6 +415,8 @@ function createTestContext(
     queries: fakeDb.queries,
     transactions: fakeDb.transactions,
     failInsertInto: fakeDb.failInsertInto,
+    accounts: fakeDb.accounts,
+    database: fakeDb.database,
     calls,
     sessions,
     otpSends,
@@ -1138,4 +1166,76 @@ await test("a failed notice is logged by its name only, never its text", async (
   assert.equal(warnings.length, 1);
   assert.doesNotMatch(JSON.stringify(warnings[0]), /student@example\.com/u);
   assert.deepEqual(warnings[0], { err: "Error", code: "EENVELOPE" });
+});
+
+function linkedGoogle(userId: string, email: string | null = "ada@gmail.com") {
+  return {
+    id: crypto.randomUUID(),
+    user_id: userId,
+    provider: "google",
+    provider_email: email,
+    created_at: new Date("2026-03-01T10:00:00Z"),
+  };
+}
+
+await test("Connected accounts: the list holds only the caller's Google link", async () => {
+  const { oauthService, accounts } = createTestContext();
+  accounts.push(linkedGoogle("usr_a"), linkedGoogle("usr_b", "bob@gmail.com"));
+
+  const list = await oauthService.listConnectedAccounts("usr_a");
+  assert.deepEqual(list, [
+    {
+      provider: "google",
+      email: "ada@gmail.com",
+      linkedAt: new Date("2026-03-01T10:00:00Z"),
+    },
+  ]);
+  assert.deepEqual(await oauthService.listConnectedAccounts("usr_nobody"), []);
+});
+
+await test("Connected accounts: removing your own link deletes it and audits it as self, in one transaction", async () => {
+  const { oauthService, accounts, queries, transactions } = createTestContext();
+  accounts.push(linkedGoogle("usr_a"), linkedGoogle("usr_b", "bob@gmail.com"));
+
+  await oauthService.removeOwnConnectedAccount("usr_a", "203.0.113.7");
+
+  assert.deepEqual(
+    accounts.map((a) => a.user_id),
+    ["usr_b"],
+  );
+  assert.deepEqual(transactions, ["commit"]);
+  const audit = insertedRows(queries, "auth_audit_events");
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0]!.event, "link.removed");
+  assert.equal(audit[0]!.actor_user_id, "usr_a");
+  assert.equal(audit[0]!.subject_user_id, "usr_a");
+  assert.equal(audit[0]!.method, "self");
+  assert.equal(audit[0]!.ip_hash, hashToken("203.0.113.7"));
+});
+
+await test("Connected accounts: staff removing a learner's link audits method staff with the actor", async () => {
+  const { database, accounts, queries } = createTestContext();
+  accounts.push(linkedGoogle("usr_learner"));
+
+  await removeConnectedAccount(database, {
+    userId: "usr_learner",
+    actorUserId: "usr_staff",
+    method: "staff",
+  });
+
+  assert.equal(accounts.length, 0);
+  const audit = insertedRows(queries, "auth_audit_events");
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0]!.event, "link.removed");
+  assert.equal(audit[0]!.actor_user_id, "usr_staff");
+  assert.equal(audit[0]!.subject_user_id, "usr_learner");
+  assert.equal(audit[0]!.method, "staff");
+});
+
+await test("Connected accounts: removing when none is linked is quiet and leaves no audit entry", async () => {
+  const { oauthService, queries } = createTestContext();
+
+  await oauthService.removeOwnConnectedAccount("usr_a");
+
+  assert.equal(insertedRows(queries, "auth_audit_events").length, 0);
 });

@@ -9,6 +9,7 @@ import type {
   SendActiveSessionsVerificationRequest,
   SendActiveSessionsVerificationResponse,
   BackupCodesResponse,
+  ConnectedAccountsResponse,
   CurrentUserResponse,
   EmailVerificationSendRequest,
   EmailVerificationVerifyRequest,
@@ -378,6 +379,15 @@ export const authService = {
 
   disableTotp: (): Promise<AuthMessageResponse> => {
     return api.delete<AuthMessageResponse>("/auth/totp");
+  },
+
+  getConnectedAccounts: (): Promise<ConnectedAccountsResponse> => {
+    return api.get<ConnectedAccountsResponse>("/me/connected-accounts");
+  },
+
+  /** Unlinks Google; answers 204, also when none was linked. */
+  removeConnectedGoogleAccount: async (): Promise<void> => {
+    await api.delete<unknown>("/me/connected-accounts/google");
   },
 
   deletePasskeys: (): Promise<AuthMessageResponse> => {

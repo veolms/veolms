@@ -11,6 +11,7 @@ import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/Gradua
 import { LinkedinLogoIcon as LinkedinLogo } from "@phosphor-icons/react/LinkedinLogo";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PhoneIcon as Phone } from "@phosphor-icons/react/Phone";
+import { LinkBreakIcon as LinkBreak } from "@phosphor-icons/react/LinkBreak";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrendUpIcon as TrendUp } from "@phosphor-icons/react/TrendUp";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
@@ -21,7 +22,11 @@ import { safeExternalUrl } from "../lib/external-url";
 import { OrderRefundModal } from "../orders/OrderRefundModal";
 import type { NavigateTo } from "../routing/navigation";
 import { useFetchOrder } from "../services/orders";
-import { useStudent } from "../services/students";
+import {
+  useRemoveStudentGoogleAccount,
+  useStudent,
+} from "../services/students";
+import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { useCapabilities } from "../services/authorization";
 import {
   StudentCourseAccessModal,
@@ -83,6 +88,8 @@ export function StudentDetailsPage({
   const canIssueRefunds = can("billing.manage");
   const canAssignRoles = can("role.assign");
   const [makingTeamMember, setMakingTeamMember] = useState(false);
+  const [removingGoogle, setRemovingGoogle] = useState(false);
+  const removeGoogle = useRemoveStudentGoogleAccount(username);
 
   // The refund dialog is the one the Orders screen uses, so it needs the
   // whole order; it is read when "Issue refund" is picked on a course.
@@ -338,6 +345,18 @@ export function StudentDetailsPage({
                       >
                         <PencilSimple size={14} className="shrink-0" />
                         <span>Edit contact</span>
+                      </button>
+                    ) : null}
+
+                    {canEditContact ? (
+                      <button
+                        type="button"
+                        onClick={() => setRemovingGoogle(true)}
+                        aria-haspopup="dialog"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent)"
+                      >
+                        <LinkBreak size={14} className="shrink-0" />
+                        <span>Remove Google sign-in</span>
                       </button>
                     ) : null}
 
@@ -625,6 +644,38 @@ export function StudentDetailsPage({
             setNotice={setNotice}
           />
         </Suspense>
+      ) : null}
+
+      {student ? (
+        <ConfirmActionModal
+          id="remove-student-google-modal"
+          isOpen={removingGoogle}
+          isPending={removeGoogle.isPending}
+          onClose={() => setRemovingGoogle(false)}
+          onConfirm={() =>
+            removeGoogle.mutate(undefined, {
+              onSuccess: () => {
+                setRemovingGoogle(false);
+                setNotice?.(
+                  `Google sign-in was removed for ${student.displayName || `@${student.username}`}. They can still sign in with their email.`,
+                );
+              },
+              onError: () => {
+                setRemovingGoogle(false);
+                setNotice?.(
+                  "Google sign-in could not be removed. Please try again.",
+                );
+              },
+            })
+          }
+          icon={LinkBreak}
+          tone="danger"
+          title="Remove Google sign-in?"
+          description={`${student.displayName || `@${student.username}`} will not be able to sign in with their Google account until they use it again. They stay signed in and can still use their email.`}
+          cancelLabel="Cancel"
+          confirmLabel="Remove"
+          pendingLabel="Removing…"
+        />
       ) : null}
 
       {extendingCourse && student ? (

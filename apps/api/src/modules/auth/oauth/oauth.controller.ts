@@ -129,7 +129,34 @@ export function createOauthController(context: AuthContext) {
     return { nonce: result.nonce, expiresAt: result.expiresAt.toISOString() };
   }
 
+  /** The signed-in person's linked sign-in methods. */
+  async function listConnectedAccounts(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) {
+    reply.header("Cache-Control", "no-store");
+    const accounts = await oauthService.listConnectedAccounts(request.user!.id);
+    return {
+      accounts: accounts.map((account) => ({
+        provider: account.provider,
+        email: account.email,
+        linkedAt: account.linkedAt.toISOString(),
+      })),
+    };
+  }
+
+  /** The signed-in person removes their own Google link. */
+  async function removeGoogleAccount(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) {
+    await oauthService.removeOwnConnectedAccount(request.user!.id, request.ip);
+    return reply.code(204).send();
+  }
+
   return {
+    listConnectedAccounts,
+    removeGoogleAccount,
     getUrl,
     login,
     loginWithGoogleOneTap,
