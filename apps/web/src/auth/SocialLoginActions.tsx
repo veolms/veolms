@@ -16,6 +16,7 @@ import {
   peekOauthRedirectResult,
   rememberOauthDialogPage,
   rememberOauthHandoff,
+  type OauthLinkHandoff,
 } from "./oauthFlow";
 import { useGoogleSilentSignInCheck } from "./googleSilentSignIn";
 import { rememberLoginDialogSnapshot } from "./loginDialogSnapshot";
@@ -29,6 +30,7 @@ import {
   authKeys,
   authService,
   googleSignInAvailable,
+  isOauthLinkChallenge,
   useAuthConfig,
   useGoogleOneTapLogin,
   useOauthLogin,
@@ -224,6 +226,18 @@ export function SocialLoginActions({
         redirectUri,
       });
       clearOauthHandoff();
+      if (isOauthLinkChallenge(response)) {
+        // Held for the code emailed to the account: the callback page asks
+        // for it, then finishes the sign-in as below.
+        const oauthLink: OauthLinkHandoff = {
+          provider,
+          challengeId: response.challengeId,
+          maskedEmail: response.maskedEmail,
+          returnTo: returnTo ?? null,
+        };
+        navigate("/auth/callback", { replace: true, state: { oauthLink } });
+        return;
+      }
       if (provider === "google") rememberGoogleSignIn(response.user);
       authStore.setUser(response.user);
       navigate(resolvePostAuthPath(response, returnTo), { replace: true });

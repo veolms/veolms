@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import type { LoginResponse } from "@veolms/contracts";
 import { AuthProgress } from "../auth/AuthProgress";
 import { AuthBrandMark } from "../auth/AuthBrandPanel";
 import { AUTH_CARD_HEADING_ID } from "../auth/authFlow";
+import { OtpCodeInput } from "../auth/OtpCodeInput";
 import { getAuthRouteMeta } from "../routing/routeDescriptors";
 import { getSiteName, useSiteName } from "../site/siteName";
 import { resolvePostAuthPath } from "../auth/postAuthNavigation";
@@ -10,9 +12,15 @@ import {
   clearOauthHandoff,
   isReturningToOauthDialog,
   readOauthHandoff,
+  readOauthLinkHandoff,
+  type OauthLinkHandoff,
 } from "../auth/oauthFlow";
 import { rememberGoogleSignIn } from "../auth/lastGoogleAccount";
-import { useOauthLogin } from "../services/auth";
+import {
+  isOauthLinkChallenge,
+  useConfirmOauthLink,
+  useOauthLogin,
+} from "../services/auth";
 import { authStore } from "../store/auth.store";
 
 export function meta() {
@@ -35,8 +43,119 @@ const GOOGLE_REFUSAL_CODES = new Set([
 const GOOGLE_UNAVAILABLE_MESSAGE =
   "Google sign-in isn't available right now. Use your email to continue.";
 
+const LINK_CODE_FIELD_ID = "oauth-link-code";
+const LINK_CODE_ERROR_ID = "oauth-link-code-error";
+
+/** What the code form says when the code is refused. */
+function linkCodeErrorMessage(error: { code?: string; message?: string }) {
+  if (error.code === "INVALID_CODE") {
+    return "That code isn't right, or it has expired. Check the email and try again.";
+  }
+  if (error.code === "LINK_CHALLENGE_EXPIRED") {
+    return "This code has expired. Sign in with Google again, or use your email.";
+  }
+  if (error.code && GOOGLE_REFUSAL_CODES.has(error.code)) {
+    return GOOGLE_UNAVAILABLE_MESSAGE;
+  }
+  return error.message || "We couldn't check the code. Please try again.";
+}
+
+/**
+ * A Google sign-in that matched an account whose email was never proven
+ * here: the code emailed to that account confirms it, and then signs in.
+ */
+function OauthLinkCodeForm({
+  held,
+  onSignedIn,
+}: {
+  held: OauthLinkHandoff;
+  onSignedIn: (response: LoginResponse) => void;
+}) {
+  const confirmLink = useConfirmOauthLink();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const verifying = confirmLink.isPending;
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (verifying) return;
+    if (!/^\d{6}$/u.test(code)) {
+      setError("Enter the 6-digit code from the email.");
+      return;
+    }
+    setError(null);
+    confirmLink
+      .mutateAsync({ challengeId: held.challengeId, code })
+      .then(onSignedIn)
+      .catch((err: unknown) => {
+        setError(linkCodeErrorMessage(err as { code?: string }));
+      });
+  };
+
+  return (
+    <section aria-labelledby={AUTH_CARD_HEADING_ID} className="auth-card">
+      <AuthBrandMark />
+      <h1 className="auth-card__heading" id={AUTH_CARD_HEADING_ID}>
+        Check your email
+      </h1>
+      <p className="auth-card__subheading">
+        Enter the code we sent to {held.maskedEmail}
+      </p>
+
+      <div className="auth-card__form-slot" style={{ marginTop: "1.5rem" }}>
+        <form className="auth-form" noValidate onSubmit={submit}>
+          <div className="auth-form__field">
+            <label className="auth-form__label" htmlFor={LINK_CODE_FIELD_ID}>
+              6-digit code
+            </label>
+            <OtpCodeInput
+              autoFocus
+              describedBy={error === null ? undefined : LINK_CODE_ERROR_ID}
+              disabled={verifying}
+              id={LINK_CODE_FIELD_ID}
+              invalid={error !== null}
+              label="6-digit code"
+              look="login"
+              onChange={(value) => {
+                setCode(value);
+                if (error !== null) setError(null);
+              }}
+              value={code}
+            />
+            {error === null ? null : (
+              <p
+                className="auth-form__error"
+                id={LINK_CODE_ERROR_ID}
+                role="alert"
+              >
+                {error}
+              </p>
+            )}
+          </div>
+
+          <button
+            aria-busy={verifying}
+            className="auth-form__submit"
+            disabled={verifying}
+            type="submit"
+          >
+            <span className="auth-form__submit-label">
+              {verifying ? "Verifying…" : "Verify"}
+            </span>
+          </button>
+        </form>
+
+        <Link className="auth-two-factor__alternate" replace to="/login">
+          Use email instead
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 export default function AuthCallbackRoute() {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const oauthLoginMutation = useOauthLogin();
   const siteName = useSiteName();
@@ -45,11 +164,20 @@ export default function AuthCallbackRoute() {
   const [handedOff, setHandedOff] = useState(false);
   // The failure is Google being refused: the way back says to use email.
   const [emailInstead, setEmailInstead] = useState(false);
+  // The sign-in was held for the code emailed to the account.
+  const [heldLink, setHeldLink] = useState<OauthLinkHandoff | null>(null);
   const executedRef = useRef(false);
 
   useEffect(() => {
     if (executedRef.current) return;
     executedRef.current = true;
+
+    // The login dialog's sign-in was held for a code: it is asked for here.
+    const handedLink = readOauthLinkHandoff(location.state);
+    if (handedLink) {
+      setHeldLink(handedLink);
+      return;
+    }
 
     // The head script is already replacing this document with the page
     // whose login pop-up exchanges the code.
@@ -114,6 +242,15 @@ export default function AuthCallbackRoute() {
         })
         .then((response) => {
           clearOauthHandoff();
+          if (isOauthLinkChallenge(response)) {
+            setHeldLink({
+              provider: storedProvider,
+              challengeId: response.challengeId,
+              maskedEmail: response.maskedEmail,
+              returnTo,
+            });
+            return;
+          }
           if (storedProvider === "google") rememberGoogleSignIn(response.user);
           authStore.setUser(response.user);
           navigate(resolvePostAuthPath(response, returnTo), { replace: true });
@@ -131,7 +268,25 @@ export default function AuthCallbackRoute() {
           setErrorMessage(message);
         });
     }
-  }, [searchParams, navigate, oauthLoginMutation]);
+  }, [searchParams, location.state, navigate, oauthLoginMutation]);
+
+  if (heldLink) {
+    return (
+      <OauthLinkCodeForm
+        held={heldLink}
+        onSignedIn={(response) => {
+          // As a Google sign-in that needed no code finishes.
+          if (heldLink.provider === "google") {
+            rememberGoogleSignIn(response.user);
+          }
+          authStore.setUser(response.user);
+          navigate(resolvePostAuthPath(response, heldLink.returnTo), {
+            replace: true,
+          });
+        }}
+      />
+    );
+  }
 
   if (handedOff) {
     return (

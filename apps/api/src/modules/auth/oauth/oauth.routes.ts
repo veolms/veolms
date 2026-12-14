@@ -3,6 +3,7 @@ import {
   googleOneTapNonceResponseSchema,
   loginResponseSchema,
   oauthLinkChallengeResponseSchema,
+  oauthLinkConfirmRequestSchema,
   oauthCallbackRequestSchema,
   oauthRegisterRequestSchema,
   oauthUrlRequestSchema,
@@ -170,6 +171,41 @@ const oauthRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.register,
+  );
+
+  app.post(
+    "/auth/oauth/link/confirm",
+    {
+      // Sign-in requests may arrive as text/plain (no CORS preflight).
+      preValidation: acceptTextJsonBody,
+      // Unauthenticated guesses at a six-digit code: few per address. The
+      // code's own attempt cap bounds the guesses at any one code.
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "1 minute",
+        },
+      },
+      schema: {
+        operationId: "confirmOauthLink",
+        tags: ["Auth"],
+        summary: "Confirm a held Google link",
+        description:
+          "Links the Google account a sign-in held for an email code, once that code is entered, and signs in. The challenge comes from the 202 answer of the sign-in.",
+        body: oauthLinkConfirmRequestSchema,
+        response: {
+          200: jsonResponse("Linked and signed in.", loginResponseSchema),
+          400: errorResponse(
+            "The code is wrong, or the challenge is unknown, used or expired.",
+          ),
+          403: errorResponse("The account cannot be signed in to."),
+          409: errorResponse(
+            "The account is linked to a different Google account.",
+          ),
+        },
+      },
+    },
+    controller.confirmLink,
   );
 };
 

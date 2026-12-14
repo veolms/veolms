@@ -10,6 +10,7 @@ import { isFeatureOn } from "../../authorization/permission-cache.ts";
 
 import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
+import type { OtpService } from "../otp/otp.service.ts";
 import { OAUTH_STATE_COOKIE } from "../shared/auth.constants.ts";
 import type {
   AuthLogger,
@@ -34,6 +35,7 @@ import {
   resolveGoogleSignInStatus,
 } from "./google-availability.ts";
 import { consumeOauthNonce, insertOauthNonce } from "./oauth.repository.ts";
+import { createOauthLinkConfirm } from "./oauth-link-confirm.ts";
 import {
   createOauthSignIn,
   type OauthLinkChallenge,
@@ -100,7 +102,15 @@ export type OauthRegisterResult =
     }
   | { challenge: OauthLinkChallenge };
 
-export interface OauthServiceOptions extends OauthSignInOptions {
+export interface OauthServiceOptions extends Omit<
+  OauthSignInOptions,
+  "otpService"
+> {
+  /** Sends the code that confirms a held link, and checks it. */
+  otpService: Pick<
+    OtpService,
+    "sendOauthLinkOtp" | "assertOtpMatches" | "consumeOtpWithin"
+  >;
   /** The academy's own setting (Platform > Security) for Google sign-in. */
   googleSignInEnabled: () => Promise<boolean>;
 }
@@ -113,6 +123,18 @@ export function createOauthService({
   const { signInWithProvider } = createOauthSignIn({
     database,
     ...signInDependencies,
+  });
+  const { confirmOauthLink } = createOauthLinkConfirm({
+    database,
+    authService: signInDependencies.authService,
+    sessionService: signInDependencies.sessionService,
+    otpService: signInDependencies.otpService,
+    // A link held while Google was on is not made once it is off.
+    assertProviderAvailable: async (provider) => {
+      if (provider === "google") {
+        assertGoogleSignInAvailable(await googleStatus());
+      }
+    },
   });
 
   /** Whether Google sign-in may be used on this site right now. */
@@ -361,6 +383,7 @@ export function createOauthService({
     loginWithGoogleCredential,
     login,
     register,
+    confirmOauthLink,
     oauthStateCookieName: OAUTH_STATE_COOKIE,
   };
 }

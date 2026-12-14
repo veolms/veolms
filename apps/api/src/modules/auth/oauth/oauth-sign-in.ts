@@ -89,7 +89,7 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /** The answer to a refused link; learners see one generic message. */
-function linkRejection(code: OauthLinkRejection): AppError {
+export function linkRejection(code: OauthLinkRejection): AppError {
   switch (code) {
     case "ACCOUNT_BLOCKED":
       return accountBlockedError();

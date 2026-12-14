@@ -20,6 +20,8 @@ import type {
   GoogleOneTapLoginRequest,
   LoginRequest,
   LoginResponse,
+  OauthLinkChallengeResponse,
+  OauthLinkConfirmRequest,
   OauthLoginRequest,
   OauthUrlRequest,
   OauthUrlResponse,
@@ -50,7 +52,11 @@ import { unregisterThisPushDevice } from "../notifications";
 import { loadWebPush, readSavedWebPush } from "../webPush";
 import { authKeys } from "./auth.keys";
 import { updatePublicProfileCacheFromUser } from "./auth.queries";
-import { authService, type TotpSetupResponse } from "./auth.service";
+import {
+  authService,
+  isOauthLinkChallenge,
+  type TotpSetupResponse,
+} from "./auth.service";
 import {
   recordSignInFailure,
   sendPendingSignInFailures,
@@ -400,18 +406,45 @@ export function useOauthUrl() {
 export function useOauthLogin() {
   const queryClient = useQueryClient();
 
-  return useMutation<LoginResponse, ApiError, OauthLoginRequest, SignInAttempt>(
-    {
-      mutationFn: (payload) => authService.oauthLogin(payload),
-      onMutate: startSignInAttempt,
-      onSuccess: (data) => {
-        persistAuthenticatedSession(queryClient, data, "oauth");
-      },
-      onError: (error, _payload, attempt) => {
-        recordSignInFailure("oauth-login", error, attempt);
-      },
+  return useMutation<
+    LoginResponse | OauthLinkChallengeResponse,
+    ApiError,
+    OauthLoginRequest,
+    SignInAttempt
+  >({
+    mutationFn: (payload) => authService.oauthLogin(payload),
+    onMutate: startSignInAttempt,
+    onSuccess: (data) => {
+      // A link held for an email code signs nobody in yet.
+      if (isOauthLinkChallenge(data)) return;
+      persistAuthenticatedSession(queryClient, data, "oauth");
     },
-  );
+    onError: (error, _payload, attempt) => {
+      recordSignInFailure("oauth-login", error, attempt);
+    },
+  });
+}
+
+/** Confirms a held Google link with its emailed code, and signs in. */
+export function useConfirmOauthLink() {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    LoginResponse,
+    ApiError,
+    OauthLinkConfirmRequest,
+    SignInAttempt
+  >({
+    mutationFn: (payload) => authService.confirmOauthLink(payload),
+    onMutate: startSignInAttempt,
+    onSuccess: (data) => {
+      persistAuthenticatedSession(queryClient, data, "oauth");
+    },
+    onError: (error, _payload, attempt) => {
+      // Reported as part of the Google sign-in it completes.
+      recordSignInFailure("oauth-login", error, attempt);
+    },
+  });
 }
 
 export function useGoogleOneTapLogin() {

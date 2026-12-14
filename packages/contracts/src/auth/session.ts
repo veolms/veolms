@@ -152,6 +152,19 @@ export const oauthLinkChallengeResponseSchema = z.object({
   }),
 });
 
+/**
+ * Confirms a held Google link: the challenge the sign-in answered with
+ * (202) and the six digits emailed for it.
+ */
+export const oauthLinkConfirmRequestSchema = z.object({
+  challengeId: z.uuid(),
+  code: z
+    .string()
+    .length(6, "Code must be exactly 6 digits")
+    .regex(/^\d+$/, "Code must contain only digits")
+    .meta({ example: "123456" }),
+});
+
 export const sessionResponseSchema = z.object({
   id: z.uuid(),
   ipAddress: z.string().max(45).nullable(),
@@ -389,6 +402,9 @@ export type AuthConfigResponse = z.output<typeof authConfigResponseSchema>;
 export type LoginResponse = z.output<typeof loginResponseSchema>;
 export type OauthLinkChallengeResponse = z.output<
   typeof oauthLinkChallengeResponseSchema
+>;
+export type OauthLinkConfirmRequest = z.input<
+  typeof oauthLinkConfirmRequestSchema
 >;
 export type AuthMessageResponse = z.output<typeof authMessageResponseSchema>;
 export type OtpSendResponse = z.output<typeof otpSendResponseSchema>;

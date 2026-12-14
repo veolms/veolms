@@ -709,4 +709,204 @@ await test("a person blocked everywhere cannot sign up or sign in with Google, a
   assert.equal(link, undefined, "no link was made");
 });
 
+/** A learner staff added by hand: their email has never been proven. */
+async function staffAddedLearner(label: string) {
+  const admin = await signedInAdmin(flow);
+  const learner = newLearner(label);
+  const created = await admin.post("/v1/students", {
+    displayName: learner.displayName,
+    email: learner.email,
+  });
+  assert.equal(created.status, 201);
+  const account = await flow.database
+    .selectFrom("users")
+    .select(["id", "email_verified_at"])
+    .where("email", "=", learner.email)
+    .executeTakeFirstOrThrow();
+  assert.equal(account.email_verified_at, null);
+  return { learner, userId: account.id };
+}
+
+/** A Google sign-in held for an email code, and the code that was sent. */
+async function heldGoogleSignIn(
+  browser: ReturnType<typeof flow.visitor>,
+  person: { sub: string; email: string },
+) {
+  const signIn = await signInWithGoogle(browser, person);
+  assert.equal(signIn.status, 202);
+  assert.equal(browser.signedIn, false);
+  const challenge = signIn.body.data as unknown as {
+    challengeId: string;
+    maskedEmail: string;
+  };
+  return { challenge, code: flow.email.lastCodeFor(person.email) };
+}
+
+/** Enters a held link's code, on a site where Google sign-in is set up. */
+async function confirmLink<T = unknown>(
+  browser: ReturnType<typeof flow.visitor>,
+  body: { challengeId: string; code: string },
+) {
+  const { setGoogleSignInProvider } = await import("@veolms/config");
+  setGoogleSignInProvider(() => ({
+    clientId: "flow-client.apps.googleusercontent.com",
+    clientSecret: "flow-client-secret",
+  }));
+  try {
+    return await browser.post<T>("/v1/auth/oauth/link/confirm", body);
+  } finally {
+    setGoogleSignInProvider(null);
+  }
+}
+
+function otherCode(code: string): string {
+  return code === "000000" ? "111111" : "000000";
+}
+
+await test("a learner staff added confirms Google with the emailed code and is signed in", async () => {
+  const { learner, userId } = await staffAddedLearner("googlechallenge");
+  const sub = `flow-sub-challenge-${userId}`;
+  const browser = flow.visitor();
+
+  const { challenge, code: linkCode } = await heldGoogleSignIn(browser, {
+    sub,
+    email: learner.email,
+  });
+  assert.equal(challenge.maskedEmail, `g***@flow.test`);
+
+  // A sign-in code for the same address does not confirm the link, and the
+  // link's code does not sign anyone in: each is good for its own purpose.
+  const sent = await browser.post("/v1/auth/otp/send", {
+    email: learner.email,
+  });
+  assert.equal(sent.status, 200);
+  const signInCode = flow.email.lastCodeFor(learner.email);
+  if (signInCode !== linkCode) {
+    const withSignInCode = await confirmLink(browser, {
+      challengeId: challenge.challengeId,
+      code: signInCode,
+    });
+    assert.equal(withSignInCode.status, 400);
+    assert.equal(withSignInCode.body.error?.code, "INVALID_CODE");
+    const loginWithLinkCode = await browser.post("/v1/auth/login", {
+      email: learner.email,
+      code: linkCode,
+    });
+    assert.equal(loginWithLinkCode.status, 401);
+    assert.equal(loginWithLinkCode.body.error?.code, "INVALID_CODE");
+    assert.equal(browser.signedIn, false);
+  }
+
+  const confirmed = await confirmLink<{ user: { id: string } }>(browser, {
+    challengeId: challenge.challengeId,
+    code: linkCode,
+  });
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.headers["cache-control"], "no-store");
+  assert.equal(confirmed.body.data?.user.id, userId);
+  const me = await browser.get<{ id: string; emailVerified: boolean }>(
+    "/v1/auth/me",
+  );
+  assert.equal(me.body.data?.id, userId);
+  assert.equal(me.body.data?.emailVerified, true);
+
+  const link = await flow.database
+    .selectFrom("oauth_accounts")
+    .select("user_id")
+    .where("provider", "=", "google")
+    .where("provider_user_id", "=", sub)
+    .executeTakeFirstOrThrow();
+  assert.equal(link.user_id, userId);
+  const session = await flow.database
+    .selectFrom("sessions")
+    .select("auth_method")
+    .where("user_id", "=", userId)
+    .where("auth_method", "is not", null)
+    .executeTakeFirstOrThrow();
+  assert.equal(session.auth_method, "google");
+  const audit = await flow.database
+    .selectFrom("auth_audit_events")
+    .select(["event", "method"])
+    .where("subject_user_id", "=", userId)
+    .orderBy("created_at")
+    .execute();
+  assert.deepEqual(
+    audit.map((entry) => `${entry.event}:${entry.method}`),
+    [
+      "link.challenge_sent:google",
+      ...(signInCode !== linkCode ? ["link.challenge_failed:google"] : []),
+      "link.created:challenge",
+    ],
+  );
+
+  // Used once; the same code cannot confirm it again.
+  const again = await confirmLink(flow.visitor(), {
+    challengeId: challenge.challengeId,
+    code: linkCode,
+  });
+  assert.equal(again.status, 400);
+  assert.equal(again.body.error?.code, "LINK_CHALLENGE_EXPIRED");
+
+  // From now on Google signs this learner straight in.
+  const later = await signInWithGoogle(flow.visitor(), {
+    sub,
+    email: learner.email,
+  });
+  assert.equal(later.status, 200);
+  assert.equal(later.body.data?.user.id, userId);
+});
+
+await test("a held Google link is refused after five wrong codes, and once it has expired", async () => {
+  const capped = await staffAddedLearner("googlecapped");
+  const browser = flow.visitor();
+  const { challenge, code } = await heldGoogleSignIn(browser, {
+    sub: `flow-sub-capped-${capped.userId}`,
+    email: capped.learner.email,
+  });
+  for (let guess = 0; guess < 5; guess += 1) {
+    const wrong = await confirmLink(browser, {
+      challengeId: challenge.challengeId,
+      code: otherCode(code),
+    });
+    assert.equal(wrong.status, 400);
+    assert.equal(wrong.body.error?.code, "INVALID_CODE");
+  }
+  const right = await confirmLink(browser, {
+    challengeId: challenge.challengeId,
+    code,
+  });
+  assert.equal(right.status, 400);
+  assert.equal(right.body.error?.code, "INVALID_CODE");
+  assert.equal(browser.signedIn, false);
+
+  const late = await staffAddedLearner("googlelate");
+  const lateBrowser = flow.visitor();
+  const held = await heldGoogleSignIn(lateBrowser, {
+    sub: `flow-sub-late-${late.userId}`,
+    email: late.learner.email,
+  });
+  // Ten minutes pass.
+  await flow.database
+    .updateTable("oauth_link_challenges")
+    .set({ expires_at: new Date(Date.now() - 1_000) })
+    .where("id", "=", held.challenge.challengeId)
+    .execute();
+  const expired = await confirmLink(lateBrowser, {
+    challengeId: held.challenge.challengeId,
+    code: held.code,
+  });
+  assert.equal(expired.status, 400);
+  assert.equal(expired.body.error?.code, "LINK_CHALLENGE_EXPIRED");
+  assert.equal(lateBrowser.signedIn, false);
+
+  for (const userId of [capped.userId, late.userId]) {
+    const links = await flow.database
+      .selectFrom("oauth_accounts")
+      .select("id")
+      .where("user_id", "=", userId)
+      .execute();
+    assert.deepEqual(links, [], "nothing was linked");
+  }
+});
+
 await flow.close();

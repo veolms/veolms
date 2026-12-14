@@ -17,6 +17,8 @@ import type {
   GoogleOneTapNonceResponse,
   LoginRequest,
   LoginResponse,
+  OauthLinkChallengeResponse,
+  OauthLinkConfirmRequest,
   OauthLoginRequest,
   OauthUrlRequest,
   OauthUrlResponse,
@@ -47,6 +49,23 @@ import {
   DICEBEAR_BASE_URL,
   isAvatarUploadContentType,
 } from "@veolms/contracts/auth/avatar-rules";
+
+/**
+ * Whether a provider sign-in's answer is a link held for an email code (the
+ * 202 answer) rather than a session. The client hands over only the body,
+ * whose shape says it: a challenge, and no user.
+ */
+export function isOauthLinkChallenge(
+  response: LoginResponse | OauthLinkChallengeResponse,
+): response is OauthLinkChallengeResponse {
+  return (
+    !("user" in response) &&
+    typeof (response as Partial<OauthLinkChallengeResponse>).challengeId ===
+      "string" &&
+    typeof (response as Partial<OauthLinkChallengeResponse>).maskedEmail ===
+      "string"
+  );
+}
 
 export interface TotpSetupResponse {
   secret: string;
@@ -262,8 +281,30 @@ export const authService = {
     return api.post<OauthUrlResponse>("/auth/oauth/url", payload, SIGN_IN);
   },
 
-  oauthLogin: (payload: OauthLoginRequest): Promise<LoginResponse> => {
-    return api.post<LoginResponse>("/auth/oauth/login", payload, SIGN_IN);
+  /**
+   * Signs in with the provider's code. A Google account that matched an
+   * account whose email was never proven answers 202 with a challenge
+   * instead (see `isOauthLinkChallenge`): nobody is signed in yet.
+   */
+  oauthLogin: (
+    payload: OauthLoginRequest,
+  ): Promise<LoginResponse | OauthLinkChallengeResponse> => {
+    return api.post<LoginResponse | OauthLinkChallengeResponse>(
+      "/auth/oauth/login",
+      payload,
+      SIGN_IN,
+    );
+  },
+
+  /** Confirms a held Google link with the code emailed for it; signs in. */
+  confirmOauthLink: (
+    payload: OauthLinkConfirmRequest,
+  ): Promise<LoginResponse> => {
+    return api.post<LoginResponse>(
+      "/auth/oauth/link/confirm",
+      payload,
+      SIGN_IN,
+    );
   },
 
   getAuthConfig: (): Promise<AuthConfigResponse> => {

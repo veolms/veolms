@@ -158,3 +158,36 @@ export function peekOauthRedirectResult(): {
 export function clearOauthRedirectResult(): void {
   window.sessionStorage.removeItem(OAUTH_REDIRECT_RESULT_STORAGE_KEY);
 }
+
+/**
+ * A provider sign-in held for an email code (the API's 202 answer): where
+ * the code went, the challenge it confirms, and where to go once signed in.
+ * The login dialog hands it to the callback page as router state, which
+ * asks for the code.
+ */
+export interface OauthLinkHandoff {
+  provider: OauthProvider;
+  challengeId: string;
+  maskedEmail: string;
+  returnTo: string | null;
+}
+
+/** The held link in a page's router state, if it carries one. */
+export function readOauthLinkHandoff(state: unknown): OauthLinkHandoff | null {
+  const held = (state as { oauthLink?: Partial<OauthLinkHandoff> } | null)
+    ?.oauthLink;
+  if (
+    !held ||
+    !isOauthProvider(held.provider ?? null) ||
+    typeof held.challengeId !== "string" ||
+    typeof held.maskedEmail !== "string"
+  ) {
+    return null;
+  }
+  return {
+    provider: held.provider!,
+    challengeId: held.challengeId,
+    maskedEmail: held.maskedEmail,
+    returnTo: typeof held.returnTo === "string" ? held.returnTo : null,
+  };
+}

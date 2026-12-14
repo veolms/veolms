@@ -1,6 +1,7 @@
 import type {
   GoogleOneTapLoginRequest,
   OauthCallbackRequest,
+  OauthLinkConfirmRequest,
   OauthRegisterRequest,
   OauthUrlRequest,
 } from "@veolms/contracts";
@@ -106,6 +107,20 @@ export function createOauthController(context: AuthContext) {
     return answerSignIn(result, reply);
   }
 
+  /** Confirms a held Google link with its emailed code, and signs in. */
+  async function confirmLink(
+    request: FastifyRequest<{ Body: OauthLinkConfirmRequest }>,
+    reply: FastifyReply,
+  ) {
+    // The answer carries a session; no cache may keep it.
+    reply.header("Cache-Control", "no-store");
+    const result = await oauthService.confirmOauthLink(
+      request.body,
+      signInRequest(request),
+    );
+    return answerSignIn(result, reply);
+  }
+
   async function getGoogleOneTapNonce(
     _request: FastifyRequest,
     _reply: FastifyReply,
@@ -119,6 +134,7 @@ export function createOauthController(context: AuthContext) {
     login,
     loginWithGoogleOneTap,
     register,
+    confirmLink,
     getGoogleOneTapNonce,
   };
 }

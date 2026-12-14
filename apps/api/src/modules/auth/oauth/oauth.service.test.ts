@@ -354,6 +354,9 @@ function createTestContext(
       if (options.failOtp) throw options.failOtp;
       otpSends.push({ email, requester });
     },
+    // Confirming a held link has its own tests (oauth-link-confirm.test.ts).
+    assertOtpMatches: async () => {},
+    consumeOtpWithin: async () => {},
   };
 
   const emails: { to: string; content: EmailContent }[] = [];

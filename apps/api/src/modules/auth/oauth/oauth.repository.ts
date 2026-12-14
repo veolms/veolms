@@ -177,6 +177,67 @@ export async function insertOauthLinkChallenge(
 }
 
 /**
+ * A held link that can still be confirmed: not used and not run out.
+ * `lock` holds the row until the transaction ends, so two confirmations of
+ * one challenge take turns and the second finds it used.
+ */
+export function findOpenOauthLinkChallenge(
+  database: Executor,
+  id: string,
+  now: Date,
+  options: { lock?: boolean } = {},
+) {
+  const query = database
+    .selectFrom("oauth_link_challenges")
+    .select(["id", "user_id", "provider", "provider_user_id", "provider_email"])
+    .where("id", "=", id)
+    .where("consumed_at", "is", null)
+    .where("expires_at", ">", now);
+  return (options.lock ? query.forUpdate() : query).executeTakeFirst();
+}
+
+/** Marks a held link confirmed, so its code cannot confirm it again. */
+export async function consumeOauthLinkChallenge(
+  database: Executor,
+  id: string,
+  now: Date,
+): Promise<void> {
+  await database
+    .updateTable("oauth_link_challenges")
+    .set({ consumed_at: now })
+    .where("id", "=", id)
+    .where("consumed_at", "is", null)
+    .execute();
+}
+
+/**
+ * The account a held link is for, as it stands now, its row held until the
+ * transaction ends: whether it can still be signed in to.
+ */
+export function lockOauthLinkAccount(database: Executor, userId: string) {
+  return database
+    .selectFrom("users")
+    .select(["email", "email_verified_at", "is_deleted", "blocked_at"])
+    .where("id", "=", userId)
+    .forUpdate()
+    .executeTakeFirst();
+}
+
+/** Records the account's email as proven, unless it was already. */
+export async function markEmailVerifiedIfUnset(
+  database: Executor,
+  userId: string,
+  verifiedAt: Date,
+): Promise<void> {
+  await database
+    .updateTable("users")
+    .set({ email_verified_at: verifiedAt, updated_at: verifiedAt })
+    .where("id", "=", userId)
+    .where("email_verified_at", "is", null)
+    .execute();
+}
+
+/**
  * Inserts a new One Tap nonce and atomically cleans up all expired nonces.
  * Opportunistic inline housekeeping keeps the table small without a cron job.
  */
