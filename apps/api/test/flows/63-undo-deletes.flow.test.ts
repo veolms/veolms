@@ -1550,4 +1550,48 @@ await test("a quiz put in your own note doesn't tell you its uses unless you may
   );
 });
 
+await test("undoing a lab delete keeps the links notes use, so a note still shows the lab", async () => {
+  // A lab on lecture 2, shown in that lecture's published notes by its
+  // assignment id, and a learner who has the course.
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Lab in a note");
+  const before = (await readLab(exerciseId)).assignments;
+  const assignmentId = before[0]!.id;
+  ok(
+    await saveNoteBlocks(course.lessons[1]!.id, course, [
+      para("Try the lab below."),
+      { type: "lab", assignmentId },
+    ]),
+  );
+  ok(await admin.post(`${notesPath(course, 1)}/publish`, {}));
+  const { client: learner } = await signedUpLearner(flow, "notelabundo");
+  assert.equal((await enrollForFree(learner, course)).status, 200);
+
+  // Deleted, then restored with what the page that deleted it sends back.
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  ok(await restoreLab(exerciseId, linksOf(before)));
+
+  // The ids the notes point to still resolve, for staff and the learner.
+  const after = (await readLab(exerciseId)).assignments;
+  assert.deepEqual(
+    after.map((assignment) => assignment.id),
+    [assignmentId],
+  );
+  const read = ok(await learner.get<LearnerLessonNote>(notesPath(course, 1)));
+  const labIds = read.doc.blocks
+    .filter((block) => block.type === "lab")
+    .map((block) => (block as { assignmentId: string }).assignmentId);
+  assert.deepEqual(labIds, [assignmentId]);
+  const opened = ok(
+    await learner.get<{ exercise: { id: string; title: string } }>(
+      `/v1/coding-assignments/${assignmentId}`,
+    ),
+  );
+  assert.equal(opened.exercise.id, exerciseId);
+  assert.equal(opened.exercise.title, "Lab in a note");
+});
+
 await flow.close();
