@@ -185,13 +185,16 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
    * Saves of a question put back that went out of its editor before Keep
    * (Done, another question opened, the part hidden), by question: Keep sends
    * them, Discard drops them. The newest of a question replaces its older.
+   * `value` is what the question showed, so opening it again shows it again.
    */
-  const deferred = useRef(new Map<string, () => void>());
+  const deferred = useRef(
+    new Map<string, { value: KeptQuestion; send: () => void }>(),
+  );
   const answer = drafts?.answer;
   useEffect(() => {
     if (answer === "kept") {
       for (const part of heldParts.current) toSave.current.add(part);
-      for (const send of deferred.current.values()) send();
+      for (const { send } of deferred.current.values()) send();
     }
     if (answer !== "open") {
       heldParts.current.clear();
@@ -378,15 +381,36 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
    */
   const saveQuestionOrWait = (questionId: string, send: () => void) => {
     if (questionKept.held && questionId === openQuestionId) {
-      deferred.current.set(questionId, send);
+      // This is the question's save: Keep must not also save whatever is
+      // open then, which may show the server's older text (see `deferred`).
+      heldParts.current.delete("question");
+      deferred.current.set(questionId, {
+        value: savers.current.question,
+        send,
+      });
       return;
     }
     deferred.current.delete(questionId);
     send();
   };
 
+  /** A question deleted: its waiting save must not go out on Keep. */
+  const forgetDeletedQuestion = (questionId: string) => {
+    deferred.current.delete(questionId);
+    forgetQuestion(questionId);
+  };
+
+  /**
+   * What a question put back showed when it was closed before Keep: opened
+   * again, it shows that, not the server's older text.
+   */
+  const deferredQuestion = (questionId: string): KeptQuestion | undefined =>
+    offerOpen.current ? deferred.current.get(questionId)?.value : undefined;
+
   return {
     forgetQuestion,
+    forgetDeletedQuestion,
+    deferredQuestion,
     saveQuestionOrWait,
     /** Put back and waiting for Keep: a save of it goes out after Keep. */
     detailsHeld: detailsKept.held,

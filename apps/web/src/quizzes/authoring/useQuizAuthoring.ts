@@ -1165,7 +1165,13 @@ export function useQuizAuthoring({
   };
 
   const editQuestion = useCallback(
-    (question: EditableQuestion) => {
+    (saved: EditableQuestion) => {
+      // A put-back question closed before Keep opens with the text it showed
+      // (its save still waits for Keep), not the server's older text.
+      const question = {
+        ...saved,
+        ...keptWorkRef.current?.deferredQuestion(saved.id),
+      };
       if (updateQuestion.error) {
         updateQuestion.reset();
       }
@@ -1837,7 +1843,10 @@ export function useQuizAuthoring({
       deleteQuestion.mutate(
         { quizId, questionId: question.id },
         // Its kept work is of a question that is gone now.
-        { onSuccess: () => keptWorkRef.current?.forgetQuestion(question.id) },
+        {
+          onSuccess: () =>
+            keptWorkRef.current?.forgetDeletedQuestion(question.id),
+        },
       );
     }
   };
