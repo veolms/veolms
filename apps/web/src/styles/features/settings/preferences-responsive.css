@@ -138,6 +138,19 @@
 :root[data-compact-layout="true"] .courses-main {
   min-height: calc(100dvh - 16px);
 }
+/* Edge to edge, and on a phone, the page itself takes the status bar's inset
+   (--application-page-inset-top): above it the frame keeps its own 8px. */
+:root[data-compact-layout="true"][data-content-layout="edge-to-edge"]
+  .courses-app {
+  --shell-frame-block-space: calc(8px + max(8px, var(--app-inset-bottom)));
+  padding-top: 8px;
+}
+@media (max-width: 640px) {
+  :root[data-compact-layout="true"] .courses-app {
+    --shell-frame-block-space: calc(8px + max(8px, var(--app-inset-bottom)));
+    padding-top: 8px;
+  }
+}
 :root[data-compact-layout="true"] .settings-page {
   padding-top: 20px;
   padding-bottom: 28px;
