@@ -35,3 +35,23 @@ export function embeddedPagePath(next: string | null): string | null {
   target.searchParams.set("embed", "editor");
   return `${target.pathname}${target.search}${target.hash}`;
 }
+
+/**
+ * The link the extension handles to open a lesson's notes or quiz in the
+ * editor: the website's own origin (never a fixed domain) and the ids of the
+ * lesson. It names no page: the extension finds the page from the course's
+ * outline.
+ */
+export function buildEditorOpenLink(
+  app: EditorApp,
+  siteOrigin: string,
+  lesson: { courseId: string; lessonId: string; kind: "notes" | "quiz" },
+): string {
+  const query = new URLSearchParams({
+    site: siteOrigin,
+    course: lesson.courseId,
+    lesson: lesson.lessonId,
+    kind: lesson.kind,
+  });
+  return `${app}://veolms.veolms/open?${query}`;
+}
