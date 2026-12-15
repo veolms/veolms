@@ -624,6 +624,9 @@ await test("an embedded page is still refused handoff, contact changes, two-fact
     ["POST", "/v1/auth/totp/setup", {}],
     ["GET", "/v1/auth/sessions", undefined],
     ["POST", "/v1/auth/sessions/revoke-all", {}],
+    ["POST", "/v1/auth/me/phone/otp/send", { phoneNo: "+919876543210" }],
+    ["POST", "/v1/auth/me/email/otp/send", {}],
+    ["POST", "/v1/auth/me/email/otp/verify", { code: "123456" }],
   ] as const) {
     const refused = await page.request(method, path, body);
     assert.equal(refused.status, 401, `${method} ${path}`);
