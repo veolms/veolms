@@ -73,16 +73,19 @@ export function moveLegacyLessonPageDraft(
     };
     const updatedAt = Date.parse(String(parsed.savedAt)) || Date.now();
     const fields = parsed.fields ?? {};
-    const records = FIELD_NAMES.filter((name) =>
-      isLegacyFieldValue(name, fields[name]),
-    ).map((name) => ({
-      key: keptKey(
+    const keyOf = (name: FieldName) =>
+      keptKey(
         userId,
         courseId,
         lessonId,
         LESSON_FIELD_KEPT[name].path,
         LEGACY_PAGE_TAB,
-      ),
+      );
+    const names = FIELD_NAMES.filter((name) =>
+      isLegacyFieldValue(name, fields[name]),
+    );
+    const records = names.map((name) => ({
+      key: keyOf(name),
       userId,
       courseId,
       lessonId,
@@ -93,7 +96,14 @@ export function moveLegacyLessonPageDraft(
       base: LEGACY_BASE,
       updatedAt,
     }));
-    return moveLegacyDrafts([{ storageKey, records }]);
+    return moveLegacyDrafts([
+      {
+        storageKey,
+        records,
+        fields: Object.fromEntries(names.map((name) => [keyOf(name), name])),
+        under: "fields",
+      },
+    ]);
   } catch {
     return [];
   }
