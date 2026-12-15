@@ -239,6 +239,11 @@ test("after a failed thumbnail upload, a removal, a refused file and Undo, Try a
   await expect(page.getByRole("button", { name: "Add banner" })).toBeVisible({
     timeout: 90_000,
   });
+  // The course card's own Try again (the top bar has one for every part).
+  const cardTryAgain = page
+    .getByRole("main")
+    .getByRole("complementary")
+    .getByRole("button", { name: "Try again" });
 
   // A saved thumbnail.
   const saved = thumbnailSaved(page, false);
@@ -262,7 +267,7 @@ test("after a failed thumbnail upload, a removal, a refused file and Undo, Try a
     mimeType: "image/png",
     buffer: BANNER,
   });
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({
+  await expect(cardTryAgain).toBeVisible({
     timeout: 60_000,
   });
   await page.unroute("http://127.0.0.1:9/**");
@@ -288,7 +293,7 @@ test("after a failed thumbnail upload, a removal, a refused file and Undo, Try a
   await expect(
     page.getByRole("button", { name: "Remove thumbnail" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Try again" })).toBeHidden();
+  await expect(cardTryAgain).toBeHidden();
 });
 
 test("a removed course highlight can be undone for a moment, then goes when the message ends", async ({
