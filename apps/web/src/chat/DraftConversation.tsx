@@ -1,9 +1,10 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import type { ChatRoomDetail } from "@veolms/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
+import { chatDrafts as drafts } from "../store/chatDrafts.store";
 import {
   useChatPersonCard,
   useSendFirstDirectMessage,
@@ -122,20 +123,36 @@ export function DraftConversation({
   /** The contact info, in the right-hand panel, as in a real chat. */
   onOpenInfo: () => void;
   /** The real chat is there (it existed, or the first message made it). */
-  onOpened: (roomId: string) => void;
+  onOpened: (roomId: string, userId: string) => void;
   onToast: (message: string) => void;
 }) {
   const card = useChatPersonCard(userId);
   const sendFirst = useSendFirstDirectMessage();
-  // One id for this draft's first message: a retry is the same message.
-  const [clientId] = useState(() => crypto.randomUUID());
+  // One id per first message: a retry of the same text is the same message
+  // (a send whose answer was lost is not doubled); changed text is a new one.
+  const firstRef = useRef<{ body: string; clientId: string } | null>(null);
   const [pending, setPending] = useState<OutgoingMessage | null>(null);
+
+  // The real chat opens: what is typed in the box goes with it.
+  const open = useCallback(
+    (roomId: string) => {
+      const draftId = `draft-${userId}`;
+      const typed = drafts.get(draftId);
+      if (typed) {
+        const there = drafts.get(roomId);
+        drafts.set(roomId, there ? `${there}\n${typed}` : typed);
+        drafts.delete(draftId);
+      }
+      onOpened(roomId, userId);
+    },
+    [userId, onOpened],
+  );
 
   // A chat with them turned out to exist: that one opens instead.
   const existingRoomId = card.data?.directRoomId ?? null;
   useEffect(() => {
-    if (existingRoomId) onOpened(existingRoomId);
-  }, [existingRoomId, onOpened]);
+    if (existingRoomId) open(existingRoomId);
+  }, [existingRoomId, open]);
 
   const room = useDraftRoom(userId, known)!;
   const name = room.title;
@@ -149,6 +166,10 @@ export function DraftConversation({
   const blocked = card.data?.messageBlocked ?? null;
 
   async function send(body: string): Promise<boolean> {
+    if (firstRef.current?.body !== body) {
+      firstRef.current = { body, clientId: crypto.randomUUID() };
+    }
+    const { clientId } = firstRef.current;
     setPending({
       clientId,
       account: viewerId,
@@ -167,7 +188,7 @@ export function DraftConversation({
         userId,
         message: { clientId, body },
       });
-      onOpened(result.room.id);
+      open(result.room.id);
       return true;
     } catch (error) {
       setPending(null);

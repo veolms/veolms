@@ -729,12 +729,20 @@ export const Composer = forwardRef<
     if (onSendFirst) {
       if (!body || sendingFirst) return;
       setSendingFirst(true);
-      setText("");
-      drafts.delete(room.id);
+      // The rest of a long Speak to text, in the box as after any send; the
+      // draft chat takes the box's draft to the real chat once it exists.
+      const leftover = speechLeftoverRef.current;
+      speechLeftoverRef.current = "";
+      setText(leftover);
+      drafts.set(room.id, leftover);
       void onSendFirst(body).then((sent) => {
         setSendingFirst(false);
-        // Not sent: the text is back in the box, nothing lost.
-        if (!sent) updateText(body);
+        if (sent) return;
+        // Not sent: the text is back in the box, unless something new was
+        // typed meanwhile (that stays; the error says this one failed).
+        if ((drafts.get(room.id) ?? "").trim() !== leftover.trim()) return;
+        speechLeftoverRef.current = leftover;
+        updateText(body);
       });
       return;
     }

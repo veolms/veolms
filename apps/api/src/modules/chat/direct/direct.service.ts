@@ -19,19 +19,21 @@ const SEARCH_LIMIT = 25;
 type FirstMessage = NonNullable<ChatStartDirectRequest["message"]>;
 
 /**
- * Sends the first message into a chat just opened. A chat this request
- * created is removed again when the send fails, so a refused message leaves
- * no empty chat (or request) behind; an existing chat is left as it was.
+ * Sends the first message into a chat just opened. When the send fails, a
+ * chat this request created is removed again if it is still empty, so a
+ * refused message leaves no empty chat (or request) behind, while a message
+ * another request sent into it meanwhile is kept; an existing chat is left
+ * as it was. `removeIfEmpty` must check emptiness itself, atomically.
  */
 export async function sendIntoOpenedRoom<T>(
   created: boolean,
   send: () => Promise<T>,
-  removeRoom: () => Promise<unknown>,
+  removeIfEmpty: () => Promise<unknown>,
 ): Promise<T> {
   try {
     return await send();
   } catch (error) {
-    if (created) await removeRoom().catch(() => {});
+    if (created) await removeIfEmpty().catch(() => {});
     throw error;
   }
 }
@@ -289,23 +291,32 @@ export function createDirectService(
           state: isRequest ? "pending" : "active",
         },
       ]);
-      const message = first
-        ? (
-            await sendIntoOpenedRoom(
-              created,
-              () => messages.send(userId, roomRow.id, first),
-              () => repository.deleteRoom(database, roomRow.id),
-            )
-          ).message
-        : undefined;
-      // After the first message: a refused one removes the chat unseen.
-      if (created) {
+      // Announced only once the first message is saved (a refused one
+      // removes the chat unseen), and before that message is published, so
+      // the other person's stream has joined the chat when it arrives.
+      let announced = !created;
+      const announce = async () => {
+        if (announced) return;
+        announced = true;
         await publish({
           type: "added",
           roomId: roomRow.id,
           userIds: [userId, peerId],
         });
-      }
+      };
+      const message = first
+        ? (
+            await sendIntoOpenedRoom(
+              created,
+              () =>
+                messages.send(userId, roomRow.id, first, {
+                  beforePublish: announce,
+                }),
+              () => repository.deleteRoomIfEmpty(database, roomRow.id),
+            )
+          ).message
+        : undefined;
+      await announce();
       const ctx = await views.assertCanRead(database, userId, roomRow.id);
       return {
         room: await views.detail(database, userId, ctx),

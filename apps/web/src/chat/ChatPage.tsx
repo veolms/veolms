@@ -375,13 +375,18 @@ export function ChatPage() {
     },
     [openDirectByUserId],
   );
-  // The draft's chat exists now: it takes the draft's place in history.
+  // The draft's chat exists now: it takes the draft's place in history,
+  // unless another chat was opened while its first message was on its way.
+  const draftUserIdRef = useRef(draftUserId);
+  draftUserIdRef.current = draftUserId;
   const openedFromDraft = useCallback(
-    (id: string) =>
+    (id: string, userId: string) => {
+      if (draftUserIdRef.current !== userId) return;
       navigate(`/chat/${id}`, {
         replace: true,
         state: { [OPENED_FROM_LIST]: openedFromList },
-      }),
+      });
+    },
     [navigate, openedFromList],
   );
 

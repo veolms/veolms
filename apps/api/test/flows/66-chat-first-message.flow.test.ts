@@ -2,7 +2,8 @@
  * Opening a private chat with its first message in one request
  * (POST /chat/direct with `message`): the chat is made once and the message
  * sent into it; a double click sends it once; an existing chat is reused;
- * a block refuses it and leaves no chat behind.
+ * a block refuses it and leaves no chat behind; the clean-up after a
+ * refused first message never removes a chat someone has written in.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -13,6 +14,7 @@ import {
   startFlowApp,
   type FlowClient,
 } from "./setup/flow-app.ts";
+import { createChatRepository } from "../../src/modules/chat/shared/chat.repository.ts";
 import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
@@ -151,6 +153,37 @@ await test("a blocked person's first message is refused and leaves no chat", asy
     "CHAT_BLOCKED",
   );
   assert.equal((await directRoomsBetween(a.userId, c.userId)).length, 0);
+});
+
+await test("the clean-up after a refused first message keeps a chat with messages", async () => {
+  const repository = createChatRepository();
+  // `dm` has messages (another request may have written in it meanwhile).
+  assert.equal(await repository.deleteRoomIfEmpty(flow.database, dm), false);
+  assert.equal((await directRoomsBetween(a.userId, b.userId)).length, 1);
+  assert.deepEqual(await bodies(a.client, dm), [
+    "Hi, could you share your notes?",
+    "Sure, here they are",
+  ]);
+
+  // A chat still empty is removed.
+  const { room } = await repository.insertRoom(flow.database, {
+    id: crypto.randomUUID(),
+    kind: "team",
+    created_by: a.userId,
+  });
+  assert.ok(room);
+  assert.equal(
+    await repository.deleteRoomIfEmpty(flow.database, room.id),
+    true,
+  );
+  assert.equal(
+    await flow.database
+      .selectFrom("chat_rooms")
+      .select("id")
+      .where("id", "=", room.id)
+      .executeTakeFirst(),
+    undefined,
+  );
 });
 
 await flow.close();

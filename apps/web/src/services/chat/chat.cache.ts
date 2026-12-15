@@ -344,8 +344,10 @@ export function applyStartedDirect(
     client.setQueryData<ChatThread>(chatKeys.messages(room.id), (thread) =>
       thread
         ? upsertMessages(thread, [message])
-        : // A chat that already existed has older messages: those load.
-          created
+        : // Only a first message (seq 1) is the whole thread. A chat that
+          // existed, or whose first message the other person sent at the
+          // same moment, has messages before it: those load.
+          created && message.seq === 1
           ? {
               messages: [message],
               hasMoreBefore: false,

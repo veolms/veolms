@@ -127,7 +127,8 @@ export function PersonCard({
   const [title, setTitle] = useState(person.title ?? null);
   const role =
     teamBadge(person.role, title) ?? (isAssistant ? "Assistant" : undefined);
-  const username = data?.person.username ?? person.username;
+  // The card's answer wins once in, even "none" (a deleted account).
+  const username = data ? data.person.username : person.username;
   const profilePath = getPublicProfilePath(username);
   const blockedReason = data?.messageBlocked ?? null;
 

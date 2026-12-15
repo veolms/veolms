@@ -381,9 +381,26 @@ export function createChatRepository() {
       return { room: inserted, created: Boolean(inserted) };
     },
 
-    /** Removes a room and (cascade) its members and messages. */
-    async deleteRoom(db: Executor, roomId: string) {
-      await db.deleteFrom("chat_rooms").where("id", "=", roomId).execute();
+    /**
+     * Removes a room (and, cascade, its members) only while it has no
+     * messages, in one statement: a message someone sent into it meanwhile
+     * is never deleted with it. True when the room was removed.
+     */
+    async deleteRoomIfEmpty(db: Executor, roomId: string) {
+      const result = await db
+        .deleteFrom("chat_rooms")
+        .where("id", "=", roomId)
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom("chat_messages")
+                .select(sql`1`.as("one"))
+                .where("room_id", "=", roomId),
+            ),
+          ),
+        )
+        .executeTakeFirst();
+      return result.numDeletedRows > 0n;
     },
 
     async updateRoom(
