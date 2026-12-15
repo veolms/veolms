@@ -17,6 +17,7 @@ import {
 } from "react";
 import { GoalEditorForm, GoalSaveButton } from "./GoalEditorForm";
 import { useLaptopWallpaper } from "./laptopWallpaper";
+import { goalTextFromMinutes } from "./goalInput";
 import { useGoalEditor } from "./useGoalEditor";
 import {
   describeGoalDay,
@@ -364,6 +365,12 @@ export function LearnerGoalScreen({
       ) : (
         <>
           <GoalHeading standing={standing} />
+          {currentGoalMinutes !== goalMinutes ? (
+            <p className="mt-2 text-lg text-white/70">
+              Your new goal, {goalTextFromMinutes(currentGoalMinutes)}, starts
+              tomorrow.
+            </p>
+          ) : null}
           {/* A goal in hours and minutes ("1h 10m / 1 hr 35 min") is set a
               size smaller, to keep within the sheet, with the room it gives
               up kept above it (the editor is as tall as the larger line). */}
