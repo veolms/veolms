@@ -562,6 +562,8 @@ function attach(next: EventSource) {
     if (!data || !client) return;
     void client.invalidateQueries({ queryKey: chatKeys.room(data.roomId) });
     void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    // A task was made or finished (by the other person too).
+    void client.invalidateQueries({ queryKey: chatKeys.tasks(data.roomId) });
   });
   next.addEventListener("chat.room_added", (event) => {
     const data = parse<{ roomId: string }>(event as MessageEvent<string>);

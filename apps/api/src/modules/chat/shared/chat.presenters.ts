@@ -165,6 +165,10 @@ export function presentMessage(row: MessageRow): ChatMessage {
             url: chatUploadUrl(attachment.id),
           })),
     pinned: !deleted && row.pinned_at !== null,
+    task:
+      !deleted && row.task_seq
+        ? { done: row.task_done_at !== null && row.task_done_at !== undefined }
+        : null,
     createdAt: row.created_at.toISOString(),
     editedAt: deleted ? null : (row.edited_at?.toISOString() ?? null),
     deleted: deleted

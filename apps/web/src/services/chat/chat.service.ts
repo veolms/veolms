@@ -12,6 +12,8 @@ import type {
   ChatPersonCardResponse,
   ChatStartDirectRequest,
   ChatStartDirectResponse,
+  ChatTaskListResponse,
+  ChatTaskStatus,
   ChatProfile,
   ChatReason,
   ChatReport,
@@ -397,6 +399,23 @@ export const chatService = {
     starred
       ? api.put<{ ok: true }>(`/chat/rooms/${roomId}/messages/${seq}/star`)
       : api.delete<{ ok: true }>(`/chat/rooms/${roomId}/messages/${seq}/star`),
+  makeTask: (roomId: string, seq: number) =>
+    api.put<{ message: ChatMessage }>(
+      `/chat/rooms/${roomId}/messages/${seq}/task`,
+    ),
+  removeTask: (roomId: string, seq: number) =>
+    api.delete<{ message: ChatMessage }>(
+      `/chat/rooms/${roomId}/messages/${seq}/task`,
+    ),
+  setTaskDone: (roomId: string, seq: number, done: boolean) =>
+    api.patch<{ message: ChatMessage }>(
+      `/chat/rooms/${roomId}/messages/${seq}/task`,
+      { done },
+    ),
+  listTasks: (roomId: string, status: ChatTaskStatus, cursor?: number) =>
+    api.get<ChatTaskListResponse>(`/chat/rooms/${roomId}/tasks`, {
+      params: cursor ? { status, cursor } : { status },
+    }),
   listStars: () =>
     api.get<{
       messages: Array<ChatMessage & { roomTitle: string; starredAt: string }>;

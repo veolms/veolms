@@ -45,7 +45,8 @@ export const OPTIONAL_NOTIFICATION_GROUPS = {
   // "chat.message": a new chat message, sent as a phone push only (the
   // chat itself is the in-app view). Turning it off for `push` silences
   // chat pushes everywhere; each chat can also be muted on its own.
-  chat: ["chat.mentioned", "chat.message"],
+  // "chat.task_reminder": the daily 10:00 note about open chat tasks.
+  chat: ["chat.mentioned", "chat.message", "chat.task_reminder"],
 } as const;
 
 export type OptionalNotificationGroup =

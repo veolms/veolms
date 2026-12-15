@@ -180,6 +180,14 @@ export const chatMentionedEventSchema = z.strictObject({
   deepLink: internalDeepLink,
 });
 
+/** The daily 10:00 note: this many open tasks in one chat. */
+export const chatTaskReminderEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  roomTitle: z.string().min(1).max(255),
+  openCount: z.number().int().min(1),
+  deepLink: internalDeepLink,
+});
+
 /** A learner was restricted across all chats by someone who is not a chat manager. */
 export const chatPlatformRestrictionEventSchema = z.strictObject({
   recipientUserId: z.uuid(),

@@ -10,6 +10,11 @@ export const chatKeys = {
   blocks: () => [...chatKeys.all, "blocks"] as const,
   person: (userId: string) => [...chatKeys.all, "person", userId] as const,
   stars: () => [...chatKeys.all, "stars"] as const,
+  /** One chat's tasks; with a status, that list only. */
+  tasks: (roomId: string, status?: "open" | "done") =>
+    status
+      ? ([...chatKeys.all, "tasks", roomId, status] as const)
+      : ([...chatKeys.all, "tasks", roomId] as const),
   profile: () => [...chatKeys.all, "profile"] as const,
   speech: () => [...chatKeys.all, "speech"] as const,
   platformSettings: () => [...chatKeys.all, "platform-settings"] as const,

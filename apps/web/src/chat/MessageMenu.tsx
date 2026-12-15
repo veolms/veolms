@@ -9,6 +9,7 @@ import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/Down
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
@@ -53,6 +54,10 @@ export type MessageAction =
   | "unpin"
   | "star"
   | "unstar"
+  | "task"
+  | "untask"
+  | "task-done"
+  | "task-open"
   | "report"
   | "delete"
   | "restore"
@@ -221,6 +226,14 @@ function getMessageMenuRows(
       icon: <Star size={18} aria-hidden="true" />,
       label: starred ? "Unstar" : "Star",
       onClick: () => onAction(starred ? "unstar" : "star"),
+    });
+  }
+  if (sent && ctx.tasksEnabled && !message.deleted) {
+    rows.push({
+      id: "task",
+      icon: <ListChecks size={18} aria-hidden="true" />,
+      label: message.task ? "Remove task" : "Make it a task",
+      onClick: () => onAction(message.task ? "untask" : "task"),
     });
   }
   if (canReplyPrivately) {

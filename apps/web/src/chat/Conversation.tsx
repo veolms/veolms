@@ -4,6 +4,7 @@ import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { FilePlusIcon as FilePlus } from "@phosphor-icons/react/FilePlus";
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useQueryClient } from "@tanstack/react-query";
 import type {
@@ -33,6 +34,7 @@ import {
   setChatOnScreen,
   useAnswerRequest,
   useBlockUser,
+  useChatTask,
   useChatThread,
   useDeleteMessage,
   useLeaveChat,
@@ -98,7 +100,7 @@ const myReactions = new Map<string, string>();
 
 /** Saves one sent file (its name kept). */
 /** The pinned bar's one line: the text, else what the file is. */
-function pinnedPreview(message: ChatMessage): string {
+export function pinnedPreview(message: ChatMessage): string {
   const text = message.body.replace(/\s+/g, " ").trim();
   if (text) return text;
   const first = message.attachments[0];
@@ -135,6 +137,7 @@ export function Conversation({
   onOpenInfo,
   onOpenMessageInfo,
   onOpenSearch,
+  onOpenTasks,
   jumpRequest,
   mediaRequest,
   onOpenChat,
@@ -148,6 +151,7 @@ export function Conversation({
   onOpenInfo: () => void;
   onOpenMessageInfo: (message: ChatMessage) => void;
   onOpenSearch: () => void;
+  onOpenTasks: () => void;
   jumpRequest: { seq: number; token: number } | null;
   /** A photo or video tapped in the chat's info: open the viewer at it. */
   mediaRequest?: { url: string; token: number } | null;
@@ -349,6 +353,7 @@ export function Conversation({
   const pinMessage = usePinMessage();
   const react = useReactToMessage();
   const star = useStarMessage();
+  const chatTask = useChatTask();
   const report = useReportMessage();
   const restrict = useRestrictMember();
   const startDirect = useStartDirect();
@@ -452,6 +457,7 @@ export function Conversation({
     canModerate: room.me.canModerate,
     isHelper: room.me.isHelper,
     starred: starredIds,
+    tasksEnabled: room.tasksEnabled === true,
     myReactions,
     onOpenPerson: (who, anchor) => setPerson({ person: who, anchor }),
     selected,
@@ -582,6 +588,25 @@ export function Conversation({
       case "star":
       case "unstar":
         star.mutate({ ...base, starred: action === "star" }, { onError: fail });
+        return;
+      case "task":
+      case "untask":
+      case "task-done":
+      case "task-open":
+        chatTask.mutate(
+          {
+            ...base,
+            change:
+              action === "task"
+                ? "make"
+                : action === "untask"
+                  ? "remove"
+                  : action === "task-done"
+                    ? "done"
+                    : "open",
+          },
+          { onError: fail },
+        );
         return;
       case "restore":
         restoreMessage.mutate(base, { onError: fail });
@@ -889,6 +914,9 @@ export function Conversation({
               <DropdownMenuItem onClick={onOpenSearch}>
                 Search messages
               </DropdownMenuItem>
+              {room.tasksEnabled ? (
+                <DropdownMenuItem onClick={onOpenTasks}>Tasks</DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
                 onClick={() =>
                   isRoomMuted(room.me)
@@ -1019,6 +1047,24 @@ export function Conversation({
         </button>
       ) : null}
       <VoiceMiniBar />
+
+      {room.tasksEnabled && (room.openTaskCount ?? 0) > 0 ? (
+        <button
+          type="button"
+          onClick={onOpenTasks}
+          className="z-10 flex h-10 w-full shrink-0 cursor-pointer items-center gap-2 border-0 border-b border-solid border-(--chat-line) bg-(--chat-panel) px-3 text-left text-(--text) hover:bg-(--chat-hover)"
+        >
+          <ListChecks
+            size={16}
+            className="shrink-0 text-(--accent-ink)"
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 truncate text-[0.84rem] leading-5 text-(--text-secondary)">
+            {room.openTaskCount} open{" "}
+            {room.openTaskCount === 1 ? "task" : "tasks"}
+          </span>
+        </button>
+      ) : null}
 
       <div
         ref={setMenuBoundary}
