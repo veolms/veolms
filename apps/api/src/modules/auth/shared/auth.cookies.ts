@@ -72,3 +72,23 @@ export function setSetupCookie(reply: FastifyReply, expiresAt: number): void {
 export function clearSetupCookie(reply: FastifyReply): void {
   reply.clearCookie(SETUP_COOKIE, { path: "/" });
 }
+
+/**
+ * The login of a page shown inside the VS Code editor. The editor's frame
+ * is another site, so the cookie must be allowed there (`SameSite=None`,
+ * `Secure`) and is kept apart per embedding site (`Partitioned`). Only the
+ * embed route sets it; normal sign-in cookies keep `SameSite=Lax`.
+ */
+export function setEmbeddedSessionCookie(
+  reply: FastifyReply,
+  token: string,
+): void {
+  reply.setCookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "none",
+    partitioned: true,
+    path: "/",
+    maxAge: SESSION_TTL_SECONDS,
+  });
+}

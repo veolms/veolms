@@ -18,6 +18,7 @@ import {
 } from "../shared/mfa-policy.ts";
 import type {
   AuthenticatedRequestContext,
+  AuthenticatedUserContext,
   EstablishedSession,
   MfaState,
   SessionUser,
@@ -46,6 +47,10 @@ import {
 } from "../shared/request-location.ts";
 import { createPlatformSettingsService } from "../../platform/platform-settings.service.ts";
 import type { OtpService } from "../otp/otp.service.ts";
+import {
+  createEditorTokenService,
+  databaseEditorTokenStore,
+} from "../editor-tokens/editor-token.service.ts";
 import type {
   LearningProgressPlayback,
   LearningProgressPlaying,
@@ -658,13 +663,44 @@ export function createSessionService({
       return null;
     }
 
-    // The session row carries the user id, so the user, role and factor
-    // reads need nothing from each other: one parallel round trip instead of
-    // a serial user read followed by a second batch.
+    const loaded = await loadRequestUser(session.user_id);
+    if (!loaded) {
+      return null;
+    }
+
+    const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
+    if (session.last_used_at < fifteenMinutesAgo) {
+      touchSessionInBackground(database, session.id);
+    }
+
+    const context: AuthenticatedRequestContext = {
+      user: loaded.user,
+      session: {
+        id: session.id,
+        user_id: session.user_id,
+        token_hash: session.token_hash,
+        mfa_verified: loaded.skipMfa ? true : session.mfa_verified,
+        revoked_at: session.revoked_at,
+        expires_at: session.expires_at,
+      },
+    };
+
+    return context;
+  }
+
+  /**
+   * The signed-in user a request carries, as the session cookie and the
+   * editor token both set it.
+   */
+  async function loadRequestUser(
+    userId: string,
+  ): Promise<{ user: AuthenticatedUserContext; skipMfa: boolean } | null> {
+    // The user, role and factor reads need nothing from each other: one
+    // parallel round trip instead of a serial user read followed by a batch.
     const [user, roles, { totpEnabled, passkeyCount }] = await Promise.all([
-      userRepository.findUserById(database, session.user_id),
-      userRepository.listUserRoleNames(database, session.user_id),
-      mfaRepository.findMfaFactorState(database, session.user_id),
+      userRepository.findUserById(database, userId),
+      userRepository.listUserRoleNames(database, userId),
+      mfaRepository.findMfaFactorState(database, userId),
     ]);
     if (!user) {
       return null;
@@ -677,12 +713,8 @@ export function createSessionService({
       skipsStaffMfa(config.SKIP_ADMIN_MFA, roles) || isTwoFactorOffFor(roles),
     );
 
-    const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
-    if (session.last_used_at < fifteenMinutesAgo) {
-      touchSessionInBackground(database, session.id);
-    }
-
-    const context: AuthenticatedRequestContext = {
+    return {
+      skipMfa,
       user: {
         ...toUserProfileFields(user),
         name: user.display_name,
@@ -693,17 +725,34 @@ export function createSessionService({
           ? false
           : isMfaMandatoryAccount(Boolean(user.mfa_mandatory), roles),
       },
-      session: {
-        id: session.id,
-        user_id: session.user_id,
-        token_hash: session.token_hash,
-        mfa_verified: skipMfa ? true : session.mfa_verified,
-        revoked_at: session.revoked_at,
-        expires_at: session.expires_at,
-      },
     };
+  }
 
-    return context;
+  const editorTokens = createEditorTokenService(
+    databaseEditorTokenStore(database),
+  );
+
+  /**
+   * The user behind a VS Code extension token (`Authorization: Bearer
+   * veo_ed_...`). It carries no session, so it never counts as a signed-in
+   * browser: routes that need one check `request.session`.
+   */
+  async function authenticateEditorBearer(
+    raw: string,
+  ): Promise<{ user: AuthenticatedUserContext } | null> {
+    const found = await editorTokens.authenticateEditorToken(raw);
+    if (!found) return null;
+    const loaded = await loadRequestUser(found.userId);
+    return loaded ? { user: loaded.user } : null;
+  }
+
+  /**
+   * Marks a login as having cleared its second step. Only for the login an
+   * embedded page gets: its link comes from an editor token, which only a
+   * login that cleared the step could have issued.
+   */
+  async function markMfaVerified(sessionId: string): Promise<void> {
+    await sessionRepository.markSessionMfaVerified(database, sessionId);
   }
 
   async function reportPlayback(
@@ -816,6 +865,8 @@ export function createSessionService({
     purgeOldSessions,
     authenticate,
     authenticateSessionById,
+    authenticateEditorBearer,
+    markMfaVerified,
     reportPlayback,
     /**
      * Of `sessionIds`, those signed out (logout, sign-out elsewhere,

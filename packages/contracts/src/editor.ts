@@ -21,3 +21,15 @@ export const editorEmbedCodeResponseSchema = z.object({ code: z.string() });
 export type EditorEmbedCodeResponse = z.infer<
   typeof editorEmbedCodeResponseSchema
 >;
+
+export const editorTokenParamsSchema = z.object({
+  id: z.uuid().describe("The editor token to sign out."),
+});
+
+/** The address the editor loads in its embedded page. */
+export const editorEmbedQuerySchema = z.object({
+  code: z.string().min(1).max(200),
+  next: z.string().max(2000),
+});
+export type EditorEmbedQuery = z.infer<typeof editorEmbedQuerySchema>;
+export type EditorTokenParams = z.infer<typeof editorTokenParamsSchema>;

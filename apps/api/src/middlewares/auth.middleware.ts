@@ -23,6 +23,15 @@ export interface AuthMiddleware {
     request: FastifyRequest,
     reply: FastifyReply,
   ) => Promise<void>;
+  /**
+   * Refuses a request that has no cookie session: a VS Code extension token
+   * signs a user in without one. For account settings (two-factor, contact
+   * changes, sessions) and anything that makes new sign-ins.
+   */
+  requireSession: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<void>;
   /** Allows anonymous requests, but blocks an authenticated session pending MFA. */
   /** Whether the request's session still owes its second step. */
   sessionHasPendingMfa: (request: FastifyRequest) => boolean;
@@ -127,6 +136,15 @@ export function createAuthMiddleware(
 
     const sessionCookie = request.cookies["veolms-session"];
     if (!sessionCookie) {
+      // The VS Code extension has no cookie: its token signs the user in,
+      // without a session.
+      const bearer = /^Bearer (veo_ed_\S+)$/u.exec(
+        request.headers.authorization ?? "",
+      )?.[1];
+      if (bearer) {
+        const editor = await sessionService.authenticateEditorBearer(bearer);
+        if (editor) request.user = editor.user;
+      }
       return;
     }
 
@@ -141,11 +159,28 @@ export function createAuthMiddleware(
     request: FastifyRequest,
     reply: FastifyReply,
   ): Promise<void> {
-    if (!request.user || !request.session) {
+    if (!request.user) {
       return reply
         .code(401)
         .send(
           httpError(401, "UNAUTHORIZED", "Authentication required").toJSON(),
+        );
+    }
+  }
+
+  async function requireSession(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<void> {
+    if (!request.session) {
+      return reply
+        .code(401)
+        .send(
+          httpError(
+            401,
+            "SESSION_REQUIRED",
+            "Sign in on the website to do this.",
+          ).toJSON(),
         );
     }
   }
@@ -158,7 +193,7 @@ export function createAuthMiddleware(
     request: FastifyRequest,
     reply: FastifyReply,
   ): Promise<void> {
-    if (!request.user || !request.session) {
+    if (!request.user) {
       return reply
         .code(401)
         .send(
@@ -237,6 +272,7 @@ export function createAuthMiddleware(
     authenticate: sessionGuard(authenticate),
     requireAuthenticated: sessionGuard(requireAuthenticated),
     requireMfaVerified: sessionGuard(requireMfaVerified),
+    requireSession: sessionGuard(requireSession),
     sessionHasPendingMfa,
     requireMfaVerifiedIfAuthenticated: sessionGuard(
       requireMfaVerifiedIfAuthenticated,

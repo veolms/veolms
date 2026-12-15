@@ -1,0 +1,90 @@
+import type {
+  EditorEmbedQuery,
+  EditorExchangeRequest,
+  EditorTokenParams,
+} from "@veolms/contracts";
+import type { FastifyReply, FastifyRequest } from "fastify";
+
+import { config } from "../../../config.ts";
+import { httpError } from "../../../lib/errors.ts";
+import { setEmbeddedSessionCookie } from "../shared/auth.cookies.ts";
+import type { AuthContext } from "../shared/auth.context.ts";
+import { requestLocation } from "../shared/request-location.ts";
+import type { EditorSignInService } from "./editor-sign-in.service.ts";
+
+/**
+ * A path on this website, or null. Only a single leading slash, no
+ * backslash and no control character (a browser drops tabs and line breaks
+ * inside an address, so "/\t/host" would mean "//host").
+ */
+export function sameSitePath(next: string): string | null {
+  // eslint-disable-next-line no-control-regex
+  if (!/^\/(?![/\\])[^\\\u0000-\u001f\u007f]*$/u.test(next)) return null;
+  const base = new URL(config.WEB_URL);
+  const target = new URL(next, base);
+  return target.origin === base.origin
+    ? `${target.pathname}${target.search}${target.hash}`
+    : null;
+}
+
+export function createEditorTokenController(
+  context: AuthContext,
+  service: EditorSignInService,
+) {
+  void context;
+
+  async function handoff(request: FastifyRequest) {
+    return { code: await service.issueCode(request.user!.id) };
+  }
+
+  async function exchange(
+    request: FastifyRequest<{ Body: EditorExchangeRequest }>,
+  ) {
+    return service.exchange(request.body.code);
+  }
+
+  async function embedCode(request: FastifyRequest) {
+    return { code: await service.issueCode(request.user!.id) };
+  }
+
+  async function revoke(
+    request: FastifyRequest<{ Params: EditorTokenParams }>,
+  ) {
+    await service.revokeToken(request.user!.id, request.params.id);
+    return { message: "Editor token signed out" };
+  }
+
+  async function embed(
+    request: FastifyRequest<{ Querystring: EditorEmbedQuery }>,
+    reply: FastifyReply,
+  ) {
+    const path = sameSitePath(request.query.next);
+    if (!path) {
+      return reply
+        .code(400)
+        .send(
+          httpError(
+            400,
+            "EDITOR_NEXT_INVALID",
+            "The page to open must be a path on this website.",
+          ).toJSON(),
+        );
+    }
+
+    const started = await service.startEmbedSession(request.query.code, {
+      ip: request.ip,
+      userAgent: request.headers["user-agent"] ?? null,
+      location: requestLocation(request.headers),
+    });
+    void reply.header("Cache-Control", "no-store");
+    if (!started) {
+      // Nobody is signed in: the website's sign-in page, not a blank frame.
+      return reply.redirect(`${config.WEB_URL}/login`, 302);
+    }
+
+    setEmbeddedSessionCookie(reply, started.token);
+    return reply.redirect(new URL(path, config.WEB_URL).toString(), 302);
+  }
+
+  return { handoff, exchange, embedCode, revoke, embed };
+}
