@@ -64,6 +64,7 @@ import { NotificationsPrompt } from "./NotificationsPrompt";
 import { useHideOnScrollDown } from "./useHideOnScrollDown";
 import { usePullToRefresh } from "./usePullToRefresh";
 import { ProfilePhotoPreview } from "./ProfilePhotoPreview";
+import type { DraftChatPerson } from "./useStartDirectChat";
 import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
   SearchShortcutHint,
@@ -172,7 +173,7 @@ export function ChatList({
   onPanel: (panel: ListPanel) => void;
   onSelect: (roomId: string) => void;
   onOpenInfo: (roomId: string) => void;
-  onStartDirect: (userId: string) => void;
+  onStartDirect: (person: DraftChatPerson) => void;
   onJumpToMessage: (roomId: string, seq: number) => void;
   onShowShortcuts: () => void;
   onToast: (message: string) => void;
@@ -447,7 +448,13 @@ export function ChatList({
                     <li key={person.id}>
                       <button
                         type="button"
-                        onClick={() => onStartDirect(person.id)}
+                        onClick={() =>
+                          onStartDirect({
+                            id: person.id,
+                            name: person.name,
+                            avatarUrl: person.avatarUrl,
+                          })
+                        }
                         title={formatPersonTooltip(
                           person.name,
                           person.username,
@@ -963,7 +970,7 @@ function NewChatPanel({
   onStartDirect,
 }: {
   onBack: () => void;
-  onStartDirect: (userId: string) => void;
+  onStartDirect: (person: DraftChatPerson) => void;
 }) {
   const [search, setSearch] = useState("");
   const assistant = useAssistantInfo();
@@ -985,7 +992,9 @@ function NewChatPanel({
       <li key={p.id}>
         <button
           type="button"
-          onClick={() => onStartDirect(p.id)}
+          onClick={() =>
+            onStartDirect({ id: p.id, name: p.name, avatarUrl: p.avatarUrl })
+          }
           title={formatPersonTooltip(p.name, p.username)}
           className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
         >
