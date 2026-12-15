@@ -308,7 +308,10 @@ export function EditorDraftsProvider({
     if (before !== NEW_COURSE || courseId === NEW_COURSE || !userId) return;
     for (const slot of owners.current.keys()) {
       const [slotLesson, ...rest] = slot.split("|");
-      remove(keptKey(userId, NEW_COURSE, slotLesson!, rest.join("|"), tabId));
+      remove(
+        keptKey(userId, NEW_COURSE, slotLesson!, rest.join("|"), tabId),
+        false,
+      );
     }
   }, [courseId, userId]);
 
@@ -390,7 +393,7 @@ export function EditorDraftsProvider({
       const taken: KeptRecord =
         outcome === "own" ? { ...record, base: stamp, trail: [] } : record;
       stage({ ...taken, key: own, tabId, updatedAt: Date.now() });
-      if (own !== record.key) remove(record.key);
+      if (own !== record.key) remove(record.key, false);
       bases.set(slot, taken.base);
       if (answerRef.current === "open") {
         changeRestored(new Set(restoredRef.current).add(slot));
@@ -487,7 +490,7 @@ export function EditorDraftsProvider({
       // the delete, and a failed write is queued again whole, so the old
       // copy stays until the new one is stored.
       stage(moved);
-      remove(record.key);
+      remove(record.key, false);
       const slot = slotOf(record.lessonId, to.path);
       // Other closed tabs' different text kept for the old slot goes with it.
       const others = retained.current.get(from);
