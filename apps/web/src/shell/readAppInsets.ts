@@ -10,9 +10,41 @@ const NO_INSETS: AppInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 let cached: AppInsets | null = null;
 let listening = false;
+const listeners = new Set<() => void>();
 
+// The insets may have changed: read them again next time, and tell whoever
+// follows them (`subscribeAppInsets`).
 function forget() {
   cached = null;
+  for (const listener of listeners) listener();
+}
+
+function listen() {
+  if (listening) return;
+  listening = true;
+  window.addEventListener("resize", forget);
+  window.visualViewport?.addEventListener("resize", forget);
+  // Android Chrome changes the bottom inset when full screen ends without
+  // any resize event (it reads 0 for ~0.5 s): forget now and once it settled.
+  document.addEventListener("fullscreenchange", () => {
+    forget();
+    window.setTimeout(forget, 700);
+  });
+  new MutationObserver(forget).observe(document.documentElement, {
+    attributeFilter: ["data-cutout-side"],
+  });
+}
+
+/**
+ * Calls `onChange` whenever the insets may have changed (the same moments
+ * `readAppInsets` reads them again). Returns the function that stops it.
+ */
+export function subscribeAppInsets(onChange: () => void): () => void {
+  listen();
+  listeners.add(onChange);
+  return () => {
+    listeners.delete(onChange);
+  };
 }
 
 /**
@@ -27,20 +59,7 @@ function forget() {
 export function readAppInsets(): AppInsets {
   if (typeof window === "undefined") return NO_INSETS;
   if (cached) return cached;
-  if (!listening) {
-    listening = true;
-    window.addEventListener("resize", forget);
-    window.visualViewport?.addEventListener("resize", forget);
-    // Android Chrome changes the bottom inset when full screen ends without
-    // any resize event (it reads 0 for ~0.5 s): forget now and once it settled.
-    document.addEventListener("fullscreenchange", () => {
-      forget();
-      window.setTimeout(forget, 700);
-    });
-    new MutationObserver(forget).observe(document.documentElement, {
-      attributeFilter: ["data-cutout-side"],
-    });
-  }
+  listen();
   const style = getComputedStyle(document.documentElement);
   const read = (name: string) =>
     Number.parseFloat(style.getPropertyValue(name)) || 0;
