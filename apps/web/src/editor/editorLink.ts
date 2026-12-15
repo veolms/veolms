@@ -23,6 +23,12 @@ export function extensionStoreLinks(id: string): {
 /** The editors that can take a sign-in: their address scheme. */
 export type EditorApp = "vscode" | "antigravity";
 
+/** The editors a lesson can be opened in, as the menus list them. */
+export const EDITORS: readonly { app: EditorApp; name: string }[] = [
+  { app: "vscode", name: "VS Code" },
+  { app: "antigravity", name: "Antigravity" },
+];
+
 /**
  * The link the extension handles to finish signing in: the website's own
  * origin (never a fixed domain), the one-time code and, when the extension

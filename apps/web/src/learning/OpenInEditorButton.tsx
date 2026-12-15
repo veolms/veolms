@@ -6,17 +6,16 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { useHydrated } from "../courses/viewerCourseState";
-import { buildEditorOpenLink, type EditorApp } from "../editor/editorLink";
+import {
+  buildEditorOpenLink,
+  EDITORS,
+  type EditorApp,
+} from "../editor/editorLink";
 import { useEmbedMode } from "../shell/embedMode";
 import { LESSON_CARD_ACTION_CLASS } from "./lessonCardAction";
 import { useLessonEditorTarget } from "./lessonEditorTarget";
 
 const BUTTON_CLASS = `${LESSON_CARD_ACTION_CLASS} bg-[color-mix(in_srgb,var(--text)_10%,var(--canvas))] text-(--text-secondary) hover:bg-[color-mix(in_srgb,var(--text)_16%,var(--canvas))] hover:text-(--text) data-popup-open:bg-[color-mix(in_srgb,var(--text)_20%,var(--canvas))] data-popup-open:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)`;
-
-const EDITORS: readonly { app: EditorApp; name: string }[] = [
-  { app: "vscode", name: "VS Code" },
-  { app: "antigravity", name: "Antigravity" },
-];
 
 /**
  * One row of the menu: a plain link the browser hands to the editor. Drawn

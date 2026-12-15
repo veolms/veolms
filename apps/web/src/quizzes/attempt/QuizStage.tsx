@@ -1,9 +1,20 @@
-import { createContext, useContext, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CornersInIcon as CornersIn } from "@phosphor-icons/react/CornersIn";
 import { CornersOutIcon as CornersOut } from "@phosphor-icons/react/CornersOut";
 import { useLessonReadingFullscreen } from "../../learning/player/LessonReadingControls";
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
+import {
+  DoItInEditorButton,
+  DoItInEditorInstallLine,
+  useDoItInEditorAvailable,
+} from "./DoItInEditorButton";
 
 /**
  * The lesson quiz, drawn straight onto the lesson card.
@@ -141,58 +152,64 @@ export function QuizStageBar({
   detail,
   children,
 }: QuizStageBarProps) {
-  if (!onBackToVideo && !context && !detail && !children) return null;
+  const editorAvailable = useDoItInEditorAvailable();
+  const [editorChosen, setEditorChosen] = useState(false);
+  if (!onBackToVideo && !context && !detail && !children && !editorAvailable) {
+    return null;
+  }
 
   return (
-    <header
-      className={`flex min-h-13 items-center gap-2 sm:gap-3 ${QUIZ_GUTTER}`}
-    >
-      {onBackToVideo ? (
-        <button
-          type="button"
-          onClick={onBackToVideo}
-          // Pulled left by its own padding so the arrow, not the hover
-          // area, lines up with the content below.
-          className="-ml-2 inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem]! font-semibold! text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) active:scale-[0.98]"
-        >
-          <ArrowLeft size={15} weight="bold" aria-hidden="true" />
-          <span>Back to video</span>
-        </button>
-      ) : null}
+    <>
+      <header
+        className={`flex min-h-13 items-center gap-2 sm:gap-3 ${QUIZ_GUTTER}`}
+      >
+        {onBackToVideo ? (
+          <button
+            type="button"
+            onClick={onBackToVideo}
+            // Pulled left by its own padding so the arrow, not the hover
+            // area, lines up with the content below.
+            className="-ml-2 inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem]! font-semibold! text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) active:scale-[0.98]"
+          >
+            <ArrowLeft size={15} weight="bold" aria-hidden="true" />
+            <span>Back to video</span>
+          </button>
+        ) : null}
 
-      {context || detail ? (
-        // Below 480px the bar has room for the way back and the live
-        // status only; both matter more mid-attempt than the lesson name.
-        <p className="hidden min-w-0 items-center gap-1.5 text-[0.8125rem] font-medium text-(--muted) min-[480px]:flex">
-          {onBackToVideo ? (
-            <span
+        {context || detail ? (
+          // Below 480px the bar has room for the way back and the live
+          // status only; both matter more mid-attempt than the lesson name.
+          <p className="hidden min-w-0 items-center gap-1.5 text-[0.8125rem] font-medium text-(--muted) min-[480px]:flex">
+            {onBackToVideo ? (
+              <span
+                aria-hidden="true"
+                className={`mr-1.5 h-4 border-l ${QUIZ_HAIRLINE}`}
+              />
+            ) : null}
+            <Exam
+              size={15}
+              weight="bold"
               aria-hidden="true"
-              className={`mr-1.5 h-4 border-l ${QUIZ_HAIRLINE}`}
+              className="shrink-0 text-(--accent-ink,var(--accent))"
             />
-          ) : null}
-          <Exam
-            size={15}
-            weight="bold"
-            aria-hidden="true"
-            className="shrink-0 text-(--accent-ink,var(--accent))"
-          />
-          {context ? (
-            <span className="truncate font-semibold text-(--text-secondary)">
-              {context}
-            </span>
-          ) : null}
-          {context && detail ? <span aria-hidden="true">·</span> : null}
-          {detail ? <span className="shrink-0">{detail}</span> : null}
-        </p>
-      ) : null}
+            {context ? (
+              <span className="truncate font-semibold text-(--text-secondary)">
+                {context}
+              </span>
+            ) : null}
+            {context && detail ? <span aria-hidden="true">·</span> : null}
+            {detail ? <span className="shrink-0">{detail}</span> : null}
+          </p>
+        ) : null}
 
-      {children || onBackToVideo ? (
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           {children}
+          <DoItInEditorButton onChosen={() => setEditorChosen(true)} />
           {onBackToVideo ? <QuizFullscreenButton /> : null}
         </div>
-      ) : null}
-    </header>
+      </header>
+      {editorChosen && editorAvailable ? <DoItInEditorInstallLine /> : null}
+    </>
   );
 }
 
