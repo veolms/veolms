@@ -95,6 +95,18 @@ export function useExerciseForm(exercise: CodingExercise) {
   const heldRef = useRef(kept.held);
   heldRef.current = kept.held;
 
+  // Saved by something other than this form (Publish): the baseline moves
+  // to it, or the next kept edit would start from the old version time and
+  // read as "someone saved" after a reload. A form with nothing unsaved
+  // shows the new version, as a reload would; typed text is never replaced.
+  useEffect(() => {
+    if (exercise.updatedAt <= latest.current.updatedAt) return;
+    if (dirty.current || inFlight.current) return;
+    latest.current = exercise;
+    setServerExercise(exercise);
+    setForm(formFrom(exercise));
+  }, [exercise]);
+
   const send = useCallback(async (): Promise<CodingExercise | null> => {
     if (inFlight.current) await inFlight.current;
     if (!dirty.current) return latest.current;
