@@ -318,6 +318,17 @@ export function useStartDirect() {
   });
 }
 
+export function useCreateTeamRoom() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: chatService.createTeamRoom,
+    onSuccess: ({ room }) => {
+      client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
 /**
  * The first message of a draft private chat: opens the chat and sends it
  * in one request, then fills the cache so the real chat shows at once.
