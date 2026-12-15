@@ -418,9 +418,9 @@ export function ChatPage() {
           // Phones: a fixed screen down to the bottom bar (58 px + the safe
           // area), so nothing scrolls behind it, as in WhatsApp.
           "max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:top-0 max-[640px]:bottom-[calc(58px+var(--app-viewport-safe-area-max-bottom,0px))]",
-          // It reaches the top of the screen, under the status bar where the
-          // app draws edge to edge; its content starts below the bar.
-          "max-[640px]:pt-(--app-inset-top)",
+          // It reaches the top and sides of the screen, under the status bar
+          // where the app draws edge to edge; its content starts inside them.
+          "max-[640px]:pt-(--app-inset-top) max-[640px]:pr-(--app-inset-right) max-[640px]:pl-(--app-inset-left)",
           // An open chat covers the bar too (the bar is z-140): this screen is
           // a stacking context of its own, so its full-screen chat and drawers
           // only rise above the bar when the screen does.
@@ -462,8 +462,9 @@ export function ChatPage() {
         <div
           className={cn(
             // Phones: the open chat's own panel colour runs under the status
-            // bar, the chat below it (while none is open, this is hidden).
-            "max-[640px]:bg-(--chat-panel) max-[640px]:pt-(--app-inset-top)",
+            // bar and to the sides, the chat inside them (while none is open,
+            // this is hidden).
+            "max-[640px]:bg-(--chat-panel) max-[640px]:pt-(--app-inset-top) max-[640px]:pr-(--app-inset-right) max-[640px]:pl-(--app-inset-left)",
             "min-w-0 flex-1",
             roomId ? "flex" : "hidden @[720px]/chat:flex",
             // Phones: the open chat covers the screen, as in WhatsApp's app.
@@ -520,9 +521,9 @@ export function ChatPage() {
               "absolute inset-y-0 right-0 z-30 flex w-full border-l border-solid border-(--chat-line) shadow-[-8px_0_24px_rgb(0_0_0/0.18)]",
               "min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:bg-(--chat-panel) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top)",
               "@[720px]/chat:w-95 @[1180px]/chat:static @[1180px]/chat:[:root[data-content-layout=edge-to-edge]_&]:pt-0 @[1180px]/chat:w-[clamp(340px,30%,440px)] @[1180px]/chat:shrink-0 @[1180px]/chat:shadow-none",
-              // Phones: full screen, its colour under the status bar and the
-              // home indicator, its content between them.
-              "max-[640px]:fixed max-[640px]:z-210 max-[640px]:bg-(--chat-panel) max-[640px]:pt-(--app-inset-top) max-[640px]:pb-(--app-inset-bottom)",
+              // Phones: full screen, its colour under the status bar, the home
+              // indicator and the sides, its content inside them.
+              "max-[640px]:fixed max-[640px]:z-210 max-[640px]:bg-(--chat-panel) max-[640px]:pt-(--app-inset-top) max-[640px]:pr-(--app-inset-right) max-[640px]:pb-(--app-inset-bottom) max-[640px]:pl-(--app-inset-left)",
             )}
           >
             {drawer.kind === "info" ? (
