@@ -134,6 +134,7 @@ async function uploadBanner(page: Page) {
     mimeType: "image/png",
     buffer: BANNER,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   expect((await saved).status()).toBe(200);
   await expect(saveState(page, "All saved")).toBeVisible();
 }
@@ -252,6 +253,7 @@ test("after a failed thumbnail upload, a removal, a refused file and Undo, Try a
     mimeType: "image/png",
     buffer: BANNER,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   expect((await saved).status()).toBe(200);
   await expect(saveState(page, "All saved")).toBeVisible();
 
@@ -267,6 +269,7 @@ test("after a failed thumbnail upload, a removal, a refused file and Undo, Try a
     mimeType: "image/png",
     buffer: BANNER,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   await expect(cardTryAgain).toBeVisible({
     timeout: 60_000,
   });
