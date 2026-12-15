@@ -35,8 +35,9 @@ a layer component instead of a hand-written `fixed inset-0` box.
 ### What the layer components still leave to you
 
 - **A card limited by the viewport's height** (`max-h-[calc(100dvh-2rem)]`)
-  also subtracts the insets, or it grows into them:
-  `max-h-[calc(100dvh-2rem-var(--app-inset-top)-var(--app-inset-bottom))]`
+  subtracts what the overlay keeps on each side, `max(1rem, inset)`, or it
+  grows into the insets:
+  `max-h-[calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom)))]`
   (`workshops/MeetingDialog.tsx`).
 - **A bottom sheet** (`ModalOverlay` with `flushBelow`) reaches the bottom edge,
   so the card pads its own content: `max-sm:pb-(--app-inset-bottom)`
