@@ -69,6 +69,8 @@ export interface LessonContentPartProps {
   onProcessingComplete?: () => void | Promise<void>;
   /** Where "Import from YouTube" imports to; null hides the option. */
   youtubeImport?: YoutubeImportTarget | null;
+  /** The video uploader holds a picked, uploading or unattached video. */
+  onVideoUploadActiveChange?: (active: boolean) => void;
   onUploadThumbnail?: (file: File) => void | Promise<void>;
   /** Removes the lesson's own picture (the video's frame shows again). */
   onRemoveThumbnail?: () => void | Promise<void>;
@@ -190,6 +192,7 @@ export function LessonContentPart({
   onMediaAttached,
   onProcessingComplete,
   youtubeImport = null,
+  onVideoUploadActiveChange,
   onUploadThumbnail,
   onRemoveThumbnail,
   customThumbnailUrl,
@@ -368,6 +371,7 @@ export function LessonContentPart({
                 onPreviewFile={setPreviewFile}
                 onMediaAttached={onMediaAttached}
                 youtubeImport={youtubeImport}
+                onActiveChange={onVideoUploadActiveChange}
                 onThumbnailAvailable={setProcessingThumbnailMediaId}
                 onProcessingComplete={() => {
                   setPlaybackRevision((revision) => revision + 1);

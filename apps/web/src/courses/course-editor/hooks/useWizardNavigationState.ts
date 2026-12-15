@@ -19,6 +19,7 @@ import {
   confirmLeavingLessonNotes,
   hasUnsavedLessonNotes,
 } from "../../../store/unsavedLessonNotes";
+import { hasActiveLessonVideoUpload } from "../../../store/lessonVideoUploads";
 import {
   getNumberShortcutIndex,
   isEditingShortcutTarget,
@@ -161,13 +162,14 @@ export function useWizardNavigationState({
         lessonId,
       ];
       // Only the last three opened stay mounted, but never one whose notes
-      // are not saved: closing it would lose them.
+      // are not saved or whose video is uploading: closing it would lose them.
       let extra = next.length - 3;
       return next.filter((mountedLessonId) => {
         if (
           extra <= 0 ||
           mountedLessonId === lessonId ||
-          hasUnsavedLessonNotes([mountedLessonId])
+          hasUnsavedLessonNotes([mountedLessonId]) ||
+          hasActiveLessonVideoUpload([mountedLessonId])
         ) {
           return true;
         }
