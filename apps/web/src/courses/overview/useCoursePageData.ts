@@ -140,7 +140,9 @@ export function useCoursePageData({
     if (accessUpdatedAt >= performance.timeOrigin) return;
     if (accessAskedThisLoad.has(courseSlug)) return;
     accessAskedThisLoad.add(courseSlug);
-    void refetchAccess();
+    // A request already running (the copy was old) is joined, not
+    // cancelled and sent again.
+    void refetchAccess({ cancelRefetch: false });
   }, [enabled, courseSlug, accessUpdatedAt, refetchAccess]);
   // Not while the page hydrates: it must draw what it was built with (no
   // viewer, no price). The page's body hydrates after the rest of the page,

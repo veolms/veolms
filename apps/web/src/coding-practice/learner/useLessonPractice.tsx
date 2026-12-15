@@ -14,6 +14,7 @@ import { practicePath, type PracticeReturn } from "../lab/practicePaths";
 import { preloadPracticeWorkspace } from "../lab/usePreloadPracticeWorkspace";
 import { CODE_TONES, FOCUS_RING } from "../shared/ui";
 import { PracticeCard, type PracticeItem } from "./PracticeCard";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 
 /** An older link to a question (`?practice=<id>` on a lecture). */
 function practiceInAddress(): string | null {
@@ -63,8 +64,10 @@ function PracticePicker({
   }, [onClose]);
   const done = items.filter((item) => item.status === "done").length;
   return createPortal(
-    <div
-      className={`fixed inset-0 z-[1200] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4 ${CODE_TONES}`}
+    <ModalOverlay
+      bottomBelow="sm"
+      flushBelow="sm"
+      className={`z-[1200] bg-black/50 ${CODE_TONES}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -101,7 +104,7 @@ function PracticePicker({
           ))}
         </ul>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

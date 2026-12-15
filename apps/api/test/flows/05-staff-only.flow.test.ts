@@ -214,4 +214,48 @@ await test("a learner sees their own orders and never another learner's", async 
   );
 });
 
+await test("a learner cannot read or change include options", async () => {
+  const made = await admin.post<{ id: string }>("/v1/course-include-options", {
+    text: "Weekly live Q&A",
+    detail: "Ask the instructor every Sunday",
+    icon: "chats-circle",
+    color: "#2dd4bf",
+  });
+  assert.equal(
+    made.status,
+    201,
+    `the admin's option answered ${made.status}: ${JSON.stringify(made.body.error)}`,
+  );
+  const optionId = made.body.data!.id;
+  const adminList = await admin.get<{ items: Array<{ id: string }> }>(
+    "/v1/course-include-options",
+  );
+  assert.equal(adminList.status, 200);
+  assert.ok(
+    adminList.body.data!.items.some((option) => option.id === optionId),
+    "the admin sees their own option",
+  );
+
+  const { client } = await signedUpLearner(flow);
+  const attempts = [
+    await client.get("/v1/course-include-options"),
+    await client.post("/v1/course-include-options", { text: "Free money" }),
+    await client.patch(`/v1/course-include-options/${optionId}`, {
+      text: "Changed by a learner",
+    }),
+    await client.delete(`/v1/course-include-options/${optionId}`),
+  ];
+  for (const response of attempts) {
+    assert.equal(response.status, 403, `answered ${response.status}`);
+  }
+  const after = await admin.get<{ items: Array<{ id: string; text: string }> }>(
+    "/v1/course-include-options",
+  );
+  assert.equal(
+    after.body.data!.items.find((option) => option.id === optionId)?.text,
+    "Weekly live Q&A",
+    "the option is unchanged",
+  );
+});
+
 await flow.close();

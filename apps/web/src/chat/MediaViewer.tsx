@@ -30,6 +30,7 @@ import { usePhoneLayout } from "./usePhoneLayout";
 import { usePhotoZoom } from "../components/photo-viewer/usePhotoZoom";
 import { useViewerSwipe } from "../components/photo-viewer/useViewerSwipe";
 import { VideoThumb } from "./VideoThumb";
+import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 
 /**
  * Full screen photos, videos and documents (WhatsApp's media viewer): the
@@ -161,16 +162,13 @@ export function MediaViewer({
 
   return createPortal(
     <ChatIconTheme>
-      <div
+      <FullScreenLayer
         ref={setRootRef}
         role="dialog"
         aria-modal="true"
         aria-label={item.name}
         tabIndex={-1}
-        className={cn(
-          "fixed inset-0 z-240 flex flex-col bg-black/92 outline-none",
-          CHAT_THEME,
-        )}
+        className={cn("z-240 bg-black/92 outline-none", CHAT_THEME)}
         onClick={onClose}
       >
         <div
@@ -315,7 +313,7 @@ export function MediaViewer({
             onNearStart={onNearStart}
           />
         ) : null}
-      </div>
+      </FullScreenLayer>
     </ChatIconTheme>,
     document.body,
   );

@@ -1044,6 +1044,7 @@ const serverConfigSchema = z.object({
       "worker-vm",
       "lambda",
       "fleet",
+      "usa",
     ])
     .default("mediaconvert"),
 

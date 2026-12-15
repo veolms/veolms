@@ -11,6 +11,7 @@ import {
   useIssueCertificate,
 } from "../services/certificates";
 import { certificateInputClass } from "./certificateUi";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 /** The most learners the search answers with at once. */
 const SHOWN = 30;
@@ -64,8 +65,10 @@ export function IssueCertificateDialog({
   const items = candidates.data?.items ?? [];
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out] max-[480px]:items-end max-[480px]:p-0"
+    <ModalOverlay
+      tone="editor"
+      bottomBelow="480"
+      flushBelow="480"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -229,7 +232,7 @@ export function IssueCertificateDialog({
           ) : null}
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

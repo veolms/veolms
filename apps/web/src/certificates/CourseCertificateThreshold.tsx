@@ -31,13 +31,16 @@ export function CourseCertificateThreshold({
   // it does not first show the academy-wide view. Without them (the
   // editor failed to load) it shows the 5% squares.
   const editor = useCourseEditor(courseId);
-  const lessonCount = editor.data
-    ? editor.data.sections.reduce(
-        (count, section) =>
-          count +
-          (section.lessons ?? []).filter((lesson) => lesson.isPublished).length,
-        0,
+  // Their titles, in course order, name the mosaic's squares.
+  const lessonTitles = editor.data
+    ? editor.data.sections.flatMap((section) =>
+        (section.lessons ?? [])
+          .filter((lesson) => lesson.isPublished)
+          .map((lesson) => lesson.title),
       )
+    : null;
+  const lessonCount = lessonTitles
+    ? lessonTitles.length
     : editor.error
       ? 0
       : null;
@@ -123,6 +126,7 @@ export function CourseCertificateThreshold({
           describedBy={noteId}
           disabled={disabled}
           lessonCount={lessonCount}
+          lessonTitles={lessonTitles ?? undefined}
         />
         {source === "course" ? (
           <Button
