@@ -70,6 +70,17 @@ export function useRestoreHold() {
   );
 }
 
+/** How many of the values a form showed are remembered by `useKeptForm`. */
+const SHOWN_VALUES = 30;
+
+/** A value as a save stores it: text trimmed. */
+const asSaved = (value: unknown): unknown =>
+  JSON.parse(
+    JSON.stringify(value, (_key, inner: unknown) =>
+      typeof inner === "string" ? inner.trim() : inner,
+    ),
+  );
+
 interface KeptFormOptions<T> {
   path: string;
   label: string;
@@ -98,14 +109,26 @@ function useKeptForm<T>({
     server,
     apply,
   });
+  // The values the form showed, newest last.
+  const shown = useRef<unknown[]>([]);
+  useEffect(() => {
+    shown.current = [...shown.current, asSaved(value)].slice(-SHOWN_VALUES);
+  }, [value]);
   // A save the page made moves the starting point, so typing that went on
-  // during it is not later taken for someone else's change.
+  // during it is not later taken for someone else's change. Only its own
+  // save does: the server's value turning into one the form showed. A
+  // refetch after someone else's save brings a value it never showed, and
+  // leaves the starting point, so a reload still finds the clash.
+  // shortcut: the save is told by its value, as the pages' own saves do not
+  // report here; wire each save's success to `confirmSaved` to make it exact.
   const lastServer = useRef(server);
   useEffect(() => {
     const before = lastServer.current;
     lastServer.current = server;
     if (before === undefined || server === undefined) return;
     if (sameValue(before, server)) return;
+    const saved = asSaved(server);
+    if (!shown.current.some((seen) => sameValue(seen, saved))) return;
     confirmSaved(server, server);
   }, [confirmSaved, server]);
 }
