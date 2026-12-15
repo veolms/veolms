@@ -156,8 +156,13 @@
 @media (max-width: 640px) {
   .courses-main {
     /* The main surface runs under the status bar; its content starts below
-       it. Heroes that pull up by this token (-mt) reach the screen top. */
-    --application-page-block-start: calc(20px + var(--app-inset-top));
+       it. Heroes that pull up by this token (-mt) reach the screen top.
+       --application-page-inset-top names the inset's part of it, for what
+       sits under such a hero and needs only the 20px. */
+    --application-page-inset-top: var(--app-inset-top);
+    --application-page-block-start: calc(
+      20px + var(--application-page-inset-top)
+    );
     --application-page-inline-gutter: 15px;
     --application-page-block-end: calc(
       104px + var(--app-viewport-safe-area-max-bottom)
