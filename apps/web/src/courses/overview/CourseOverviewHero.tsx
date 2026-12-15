@@ -244,10 +244,13 @@ export function CourseOverviewHero({
   // was written with, cut to two or three lines.
   const summary = shortDescription?.replace(/\s+/g, " ").trim();
   // Stacked, the text tucks up into the picture's fading lower edge. With no
-  // picture it starts below the buttons in the corners instead.
+  // picture it starts below the buttons in the corners instead (lower by the
+  // status bar's inset where those move below it: the edge hero on a phone).
   const stackedTop = thumbnail
     ? "-mt-[7cqi]"
-    : "pt-18 max-[640px]:pt-[calc(4.5rem+var(--app-inset-top))]";
+    : placement === "edge"
+      ? "pt-18 max-[640px]:pt-[calc(4.5rem+var(--app-inset-top))]"
+      : "pt-18";
   // The picture is 56.25cqi tall and the title starts 7cqi up into it; the
   // heart (2.75rem) sits a little above that line. With no picture it goes
   // back to the top corner.
