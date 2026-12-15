@@ -412,7 +412,8 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     detailsKept.held ||
     rulesKept.held ||
     questionKept.held ||
-    deferred.current.size > 0;
+    // The ref is emptied in an effect after the answer: read the answer now.
+    (offerOpen.current && deferred.current.size > 0);
 
   return {
     forgetQuestion,
