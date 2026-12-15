@@ -99,9 +99,9 @@ test("a 6-lesson course shows 6 lesson squares, and picking the last asks for al
   const dial = page.getByRole("slider", { name: "Completion required" });
   await expect(dial).toBeVisible();
   // One square per lesson that counts, each named by its lesson.
-  await expect(dial.getByTitle(/^Lesson \d+ of 6\b/)).toHaveCount(6);
+  await expect(dial.getByLabel(/^Lesson \d+ of 6\b/)).toHaveCount(6);
 
-  await dial.getByTitle(/^Lesson 6 of 6\b/).click();
+  await dial.getByLabel(/^Lesson 6 of 6\b/).click();
   await expect(dial).toHaveAttribute("aria-valuenow", "100");
   await expect(page.getByText("100%", { exact: true })).toBeVisible();
   await expect(page.getByText("6 of 6 lessons", { exact: true })).toBeVisible();

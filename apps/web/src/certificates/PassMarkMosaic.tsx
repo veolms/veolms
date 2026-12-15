@@ -448,6 +448,7 @@ export function PassMarkMosaic({
           key={`locked-${index}`}
           data-square={0}
           title={layout.lockedTitle(index)}
+          aria-label={layout.lockedTitle(index)}
           className={`shrink-0 transition-colors duration-120 motion-reduce:transition-none ${lockedClass(index)}`}
           style={squareStyle}
         />
@@ -458,6 +459,7 @@ export function PassMarkMosaic({
             key={square}
             data-square={square}
             title={layout.squareTitle(square)}
+            aria-label={layout.squareTitle(square)}
             className={`shrink-0 transition-colors duration-120 motion-reduce:transition-none ${squareClass(square)}`}
             style={squareStyle}
           />
