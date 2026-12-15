@@ -18,6 +18,10 @@ import {
   useLessonSave,
 } from "../../lesson-edit/useLessonSave";
 import { buildLessonChanges } from "../../lesson-edit/buildLessonChanges";
+import {
+  LESSON_FIELD_KEPT,
+  type LessonPageFields,
+} from "../../lesson-edit/useLessonEditDraft";
 import { clearVideoPlaybackBootstrapCache } from "../../../learning/videoPlaybackBootstrap";
 import {
   type CurriculumLessonItem,
@@ -737,6 +741,26 @@ export function useLessonHandlers({
     });
   };
 
+  /**
+   * The lesson as a save may send it: a field put back from kept work and
+   * not answered yet (Keep or Discard) stays as the server has it, so Save,
+   * step changes and the like send the rest of the lesson and leave that
+   * field on screen, still waiting for its answer.
+   */
+  const withoutHeldFields = (lesson: CurriculumLessonItem) => {
+    const held = (
+      Object.keys(LESSON_FIELD_KEPT) as (keyof LessonPageFields)[]
+    ).filter((name) => isRestoreHeld(lesson.id, LESSON_FIELD_KEPT[name].path));
+    if (held.length === 0) return lesson;
+    const saved = getLessonInitialState(lesson);
+    const sendable: CurriculumLessonItem = { ...lesson };
+    for (const name of held) Object.assign(sendable, { [name]: saved[name] });
+    // The kind's file goes with the kind.
+    if (held.includes("contentType"))
+      sendable.contentMediaId = saved.contentMediaId;
+    return sendable;
+  };
+
   const persistLesson = async (
     sectionId: string,
     lessonId: string,
@@ -753,8 +777,9 @@ export function useLessonHandlers({
       // 1. Find the freshest lesson draft
       const currentSections = sectionsRef.current || sections;
       const sec = currentSections.find((s) => s.id === sectionId);
-      const les = sec?.lessons.find((l) => l.id === lessonId);
-      if (!les || les.isPendingCreation) return false;
+      const found = sec?.lessons.find((l) => l.id === lessonId);
+      if (!found || found.isPendingCreation) return false;
+      const les = withoutHeldFields(found);
 
       // 2. Check whether it is dirty
       if (!isLessonDirty(les)) {
