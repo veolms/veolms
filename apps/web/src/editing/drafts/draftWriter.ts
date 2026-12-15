@@ -1,4 +1,4 @@
-import { deleteMany, putMany } from "./draftDb";
+import { deleteMany, putMany, storageUnavailable } from "./draftDb";
 import type { KeptRecord } from "./types";
 
 /** While values keep changing, at most one write this often. */
@@ -42,6 +42,8 @@ async function writeOnce(strict: boolean): Promise<boolean> {
     putMany(puts, strict),
     deleteMany(deletes, strict),
   ]);
+  // Without any storage nothing can be kept, so nothing waits for it.
+  if (storageUnavailable()) return true;
   // A failed write is tried again, never dropped: the key's newer change,
   // if one came meanwhile, is the one to keep.
   if (!putsDone) {

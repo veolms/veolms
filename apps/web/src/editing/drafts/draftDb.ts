@@ -7,8 +7,11 @@ const BY_PAGE = "byPage";
 
 let opening: Promise<IDBDatabase | null> | null = null;
 
-/** Where IndexedDB does not exist at all, nothing can ever be kept. */
-const unusable = () => typeof indexedDB === "undefined";
+/**
+ * Where IndexedDB does not exist at all, nothing can ever be kept: writes
+ * answer false, and trying them again is pointless.
+ */
+export const storageUnavailable = () => typeof indexedDB === "undefined";
 
 function tryOpen(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
@@ -52,7 +55,7 @@ function tryOpen(): Promise<IDBDatabase | null> {
 
 /** The database, or null where IndexedDB cannot be used (never throws). */
 function openDb(): Promise<IDBDatabase | null> {
-  if (unusable()) return Promise.resolve(null);
+  if (storageUnavailable()) return Promise.resolve(null);
   if (!opening) {
     const attempt: Promise<IDBDatabase | null> = tryOpen().then((db) => {
       // A failed open is not remembered: the next read or write tries again.
@@ -110,8 +113,8 @@ export async function listForPage(
 }
 
 /**
- * Writes the records in one transaction. False when it failed and trying
- * again may work; true when written, or when there is no storage to try.
+ * Writes the records in one transaction: true only once it has completed.
+ * False when it failed (or there is no storage: `storageUnavailable`).
  */
 export async function putMany(
   records: readonly KeptRecord[],
@@ -119,7 +122,7 @@ export async function putMany(
 ): Promise<boolean> {
   if (records.length === 0) return true;
   const db = await openDb();
-  if (!db) return unusable();
+  if (!db) return false;
   try {
     const transaction = writeTransaction(db, strict);
     const store = transaction.objectStore(STORE);
@@ -142,7 +145,7 @@ export async function deleteMany(
 ): Promise<boolean> {
   if (keys.length === 0) return true;
   const db = await openDb();
-  if (!db) return unusable();
+  if (!db) return false;
   try {
     const transaction = writeTransaction(db, strict);
     const store = transaction.objectStore(STORE);

@@ -67,7 +67,7 @@ export function decideRestore(
  * it that say the same thing (`older`): those are safe to delete. A record
  * with a different value is another tab's own unsaved text; it is in
  * neither list, so it stays stored and comes up once the newest is dealt
- * with.
+ * with. The same record read twice (one key) is not a copy to delete.
  */
 export function newestPerPath(records: readonly KeptRecord[]): {
   keep: KeptRecord[];
@@ -82,7 +82,11 @@ export function newestPerPath(records: readonly KeptRecord[]): {
   }
   const older = records.filter((record) => {
     const winner = newest.get(record.path);
-    return winner !== record && sameValue(record.value, winner?.value);
+    return (
+      winner !== record &&
+      winner?.key !== record.key &&
+      sameValue(record.value, winner?.value)
+    );
   });
   return { keep: [...newest.values()], older };
 }
