@@ -1,6 +1,12 @@
 {
   "name": "veolms",
   "private": true,
+  "license": "AGPL-3.0",
+  "homepage": "https://veolms.org/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/veolms/veolms.git"
+  },
   "type": "module",
   "packageManager": "pnpm@11.18.0",
   "engines": {
