@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import type { EditorExchangeResponse } from "@veolms/contracts";
 
 import { normaliseSite, type SiteList } from "./sites.ts";
@@ -17,19 +19,26 @@ export interface AuthDeps {
   showError(message: string): void;
   showInfo(message: string): void;
   now(): number;
+  /** A fresh unguessable value for one sign-in (default: 128 random bits, URL-safe). */
+  randomState?(): string;
 }
 
 /** Sign-in: open the site's connect page, then take the code the browser sends back. */
 export function createAuth(deps: AuthDeps) {
   // In memory on purpose: after a restart the learner is simply asked.
-  const pending = new Map<string, number>();
+  const pending = new Map<string, { at: number; state: string }>();
 
   async function startSignIn(origin: string): Promise<void> {
-    pending.set(origin, deps.now());
-    await deps.openExternal(`${origin}/editor/connect`);
+    const state = (
+      deps.randomState ?? (() => randomBytes(16).toString("base64url"))
+    )();
+    pending.set(origin, { at: deps.now(), state });
+    await deps.openExternal(
+      `${origin}/editor/connect?state=${encodeURIComponent(state)}`,
+    );
   }
 
-  /** `uri` is the address the editor was opened with: vscode://veolms.veolms/auth?site=…&code=… */
+  /** `uri` is the address the editor was opened with: vscode://veolms.veolms/auth?site=…&code=…&state=… */
   async function handleUri(uri: {
     path: string;
     query: string;
@@ -49,10 +58,17 @@ export function createAuth(deps: AuthDeps) {
       return;
     }
 
-    const startedAt = pending.get(origin);
-    pending.delete(origin);
+    // Taken without asking only for the sign-in this extension started: the
+    // same site, the state it made, within ten minutes. A link anyone can
+    // craft would otherwise sign the editor in as someone else.
+    const started = pending.get(origin);
     const expected =
-      startedAt !== undefined && deps.now() - startedAt <= PENDING_MS;
+      started !== undefined &&
+      deps.now() - started.at <= PENDING_MS &&
+      params.get("state") === started.state;
+    // Used up by its own link (or by running out), never by a forged one.
+    if (started && (expected || deps.now() - started.at > PENDING_MS))
+      pending.delete(origin);
     if (!expected && !(await deps.confirm(`Sign in to ${origin}?`))) return;
 
     try {

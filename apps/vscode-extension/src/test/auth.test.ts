@@ -60,20 +60,29 @@ function setup(
 }
 
 const uri = (query: string, path = "/auth") => ({ path, query });
-const q = (site: string, code = "c1") =>
-  `site=${encodeURIComponent(site)}&code=${code}`;
+const q = (site: string, code = "c1", state?: string) =>
+  `site=${encodeURIComponent(site)}&code=${code}${state ? `&state=${encodeURIComponent(state)}` : ""}`;
+/** The state on the connect page the extension opened last: a sign-in link carries it back. */
+const stateOf = (log: { opened: string[] }) =>
+  new URL(log.opened.at(-1)!).searchParams.get("state")!;
 
 describe("auth", () => {
   it("starts a sign-in by opening <site>/editor/connect", async () => {
     const { auth, log } = setup();
     await auth.startSignIn(SITE);
-    assert.deepEqual(log.opened, [`${SITE}/editor/connect`]);
+    // The page is the connect page; the query carries this sign-in's state.
+    assert.equal(log.opened.length, 1);
+    const opened = new URL(log.opened[0]!);
+    assert.equal(
+      `${opened.origin}${opened.pathname}`,
+      `${SITE}/editor/connect`,
+    );
   });
 
   it("exchanges a code for a sign-in this extension started, without asking", async () => {
     const { auth, tokens, sites, log } = setup();
     await auth.startSignIn(SITE);
-    await auth.handleUri(uri(q(SITE)));
+    await auth.handleUri(uri(q(SITE, "c1", stateOf(log))));
     assert.deepEqual(log.confirms, []);
     assert.deepEqual(log.exchanged, [`${SITE} c1`]);
     assert.deepEqual(await tokens.get(SITE), {
@@ -88,7 +97,9 @@ describe("auth", () => {
   it("matches the pending sign-in after the site is normalised", async () => {
     const { auth, log } = setup();
     await auth.startSignIn(SITE);
-    await auth.handleUri(uri(q("HTTPS://Learn.Example.com/")));
+    await auth.handleUri(
+      uri(q("HTTPS://Learn.Example.com/", "c1", stateOf(log))),
+    );
     assert.deepEqual(log.confirms, []);
     assert.equal(log.exchanged.length, 1);
   });
@@ -120,8 +131,8 @@ describe("auth", () => {
   it("a pending sign-in works once", async () => {
     const { auth, log } = setup({ confirm: false });
     await auth.startSignIn(SITE);
-    await auth.handleUri(uri(q(SITE)));
-    await auth.handleUri(uri(q(SITE, "c2")));
+    await auth.handleUri(uri(q(SITE, "c1", stateOf(log))));
+    await auth.handleUri(uri(q(SITE, "c2", stateOf(log))));
     assert.equal(log.exchanged.length, 1);
     assert.equal(log.confirms.length, 1);
   });
