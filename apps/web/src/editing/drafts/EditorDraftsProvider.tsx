@@ -126,6 +126,13 @@ export function EditorDraftsProvider({
   const [restored, setRestored] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  // Read in the same turn it is changed: a second slot settling before the
+  // next render must see the first one's restore (see settleAnswer).
+  const restoredRef = useRef(restored);
+  const changeRestored = useCallback((next: ReadonlySet<string>) => {
+    restoredRef.current = next;
+    setRestored(next);
+  }, []);
   const [clashes, setClashes] = useState<ReadonlyMap<string, KeptRecord>>(
     () => new Map(),
   );
@@ -148,6 +155,10 @@ export function EditorDraftsProvider({
     if (!userId) return undefined;
     let cancelled = false;
     setLoadedFor(null);
+    // The page changed (another course): what the last page restored or
+    // found clashing is not this page's, and "Use mine" must not carry it over.
+    if (restoredRef.current.size > 0) changeRestored(new Set());
+    setClashes((previous) => (previous.size > 0 ? new Map() : previous));
     void (async () => {
       void holdTabLock();
       const pageName = `${userId}:${courseId}:${lessonId ?? NO_LESSON}`;
@@ -217,7 +228,7 @@ export function EditorDraftsProvider({
     return () => {
       cancelled = true;
     };
-  }, [courseId, lessonId, mountedAt, page, userId]);
+  }, [changeRestored, courseId, lessonId, mountedAt, page, userId]);
 
   // The course page made its course: what was kept under "new" now lives
   // under the course's id (each editor writes it again there).
@@ -245,8 +256,6 @@ export function EditorDraftsProvider({
   const answerRef = useRef(answer);
   answerRef.current = answer;
 
-  const restoredRef = useRef(restored);
-  restoredRef.current = restored;
   const clashesRef = useRef(clashes);
   clashesRef.current = clashes;
 
@@ -289,11 +298,11 @@ export function EditorDraftsProvider({
       if (own !== record.key) remove(record.key);
       bases.set(slot, taken.base);
       if (answerRef.current === "open") {
-        setRestored((previous) => new Set(previous).add(slot));
+        changeRestored(new Set(restoredRef.current).add(slot));
       }
       return taken;
     },
-    [bases, settleAnswer, takePending],
+    [bases, changeRestored, settleAnswer, takePending],
   );
 
   const register = useCallback((slot: string, owner: KeptOwner) => {
@@ -305,8 +314,8 @@ export function EditorDraftsProvider({
 
   const keep = useCallback(() => {
     setAnswer("kept");
-    setRestored(new Set());
-  }, []);
+    changeRestored(new Set());
+  }, [changeRestored]);
 
   const discard = useCallback(() => {
     if (!userId) return;
@@ -323,9 +332,9 @@ export function EditorDraftsProvider({
     }
     pendingRef.current = new Map();
     setPending(pendingRef.current);
-    setRestored(new Set());
+    changeRestored(new Set());
     setAnswer("discarded");
-  }, [bases, courseId, userId]);
+  }, [bases, changeRestored, courseId, userId]);
 
   const useMine = useCallback(() => {
     for (const [slot, record] of clashesRef.current) {
