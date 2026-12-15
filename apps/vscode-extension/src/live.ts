@@ -1,0 +1,252 @@
+import {
+  EDITOR_LEARNING_CHANGED_EVENT,
+  editorLearningChangedEventSchema,
+} from "@veolms/contracts";
+
+import { ApiError } from "./api.ts";
+
+export type LiveState = "off" | "live" | "reconnecting" | "signed-out";
+
+export interface LiveStatus {
+  state: LiveState;
+  /** The site the stream is for; undefined when off. */
+  site: string | undefined;
+  /** When something last arrived on the stream (ms since 1970). */
+  lastSync: number | undefined;
+}
+
+export interface LiveDeps {
+  api: {
+    stream(
+      site: string,
+      path: string,
+      signal: AbortSignal,
+    ): Promise<ReadableStream<Uint8Array>>;
+  };
+  /** This learner's progress moved in that course: read its outline again. */
+  onLearningChanged(courseId: string): void;
+  /** The stream opened: read everything again, signals may have been lost. */
+  onReady(): void;
+  onStatus(status: LiveStatus): void;
+  timers: {
+    setTimeout(fn: () => void, ms: number): unknown;
+    clearTimeout(id: unknown): void;
+  };
+  random(): number;
+  now(): number;
+}
+
+const RECONNECT_MIN_MS = 1_000;
+const RECONNECT_MAX_MS = 5_000;
+/** The server pings every 25 s; this long with nothing at all and the connection is dead. */
+const SILENCE_MS = 60_000;
+const MAX_PENDING_CHARS = 1_000_000;
+
+export interface SseEvent {
+  event: string;
+  data: string;
+}
+
+/** Reads text/event-stream: give it text as it arrives. */
+export function createSseParser(
+  onEvent: (event: SseEvent) => void,
+  onRetry: (ms: number) => void,
+) {
+  let buffer = "";
+  let event = "";
+  let data: string[] = [];
+  return (chunk: string): void => {
+    buffer += chunk.replace(/\r\n?/g, "\n");
+    if (buffer.length > MAX_PENDING_CHARS)
+      throw new Error("The event stream sent a line that is too long.");
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line === "") {
+        if (data.length > 0)
+          onEvent({ event: event || "message", data: data.join("\n") });
+        event = "";
+        data = [];
+      } else if (!line.startsWith(":")) {
+        const colon = line.indexOf(":");
+        const field = colon < 0 ? line : line.slice(0, colon);
+        let value = colon < 0 ? "" : line.slice(colon + 1);
+        if (value.startsWith(" ")) value = value.slice(1);
+        if (field === "event") event = value;
+        else if (field === "data") data.push(value);
+        else if (field === "retry" && /^\d+$/.test(value))
+          onRetry(Number(value));
+      }
+    }
+  };
+}
+
+/**
+ * The live stream: `GET <site>/v1/notifications/stream` with the bearer. It
+ * keeps one stream for one site, reconnects after a drop, and tells the tree
+ * when the learner's progress moved.
+ */
+export function createLive(deps: LiveDeps) {
+  let current: { site: string; abort: AbortController } | undefined;
+  let lastSync: number | undefined;
+
+  const emit = (state: LiveState, site: string | undefined) =>
+    deps.onStatus({ state, site, lastSync });
+
+  function wait(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const id = deps.timers.setTimeout(resolve, ms);
+      signal.addEventListener(
+        "abort",
+        () => {
+          deps.timers.clearTimeout(id);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+  }
+
+  /** One connection, until it ends. Throws when it cannot open or breaks. */
+  async function connect(
+    site: string,
+    signal: AbortSignal,
+    onRetry: (ms: number) => void,
+  ): Promise<void> {
+    const connection = new AbortController();
+    const close = () => connection.abort();
+    signal.addEventListener("abort", close, { once: true });
+    let silence: unknown;
+    const watch = () => {
+      deps.timers.clearTimeout(silence);
+      silence = deps.timers.setTimeout(close, SILENCE_MS);
+    };
+    try {
+      watch(); // also covers a site that takes the connection and never answers
+      const body = await deps.api.stream(
+        site,
+        "/notifications/stream",
+        connection.signal,
+      );
+      emit("live", site);
+      watch();
+      const decoder = new TextDecoder();
+      const parse = createSseParser((event) => {
+        if (event.event === "ready") {
+          lastSync = deps.now();
+          emit("live", site);
+          deps.onReady();
+        } else if (event.event === EDITOR_LEARNING_CHANGED_EVENT) {
+          let payload: unknown;
+          try {
+            payload = JSON.parse(event.data);
+          } catch {
+            return;
+          }
+          const parsed = editorLearningChangedEventSchema.safeParse(payload);
+          if (!parsed.success) return;
+          lastSync = deps.now();
+          emit("live", site);
+          deps.onLearningChanged(parsed.data.courseId);
+        }
+      }, onRetry);
+      const reader = body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        watch();
+        parse(decoder.decode(value, { stream: true }));
+      }
+    } finally {
+      deps.timers.clearTimeout(silence);
+      signal.removeEventListener("abort", close);
+      connection.abort();
+    }
+  }
+
+  async function run(site: string, abort: AbortController): Promise<void> {
+    const { signal } = abort;
+    let serverRetry = 0;
+    emit("reconnecting", site);
+    while (!signal.aborted) {
+      try {
+        await connect(site, signal, (ms) => void (serverRetry = ms));
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error instanceof ApiError && error.status === 401) {
+          // The token is gone (api.ts already dropped it): nothing to retry with.
+          if (current?.abort === abort) current = undefined;
+          emit("signed-out", site);
+          return;
+        }
+      }
+      if (signal.aborted) return;
+      emit("reconnecting", site);
+      const jitter =
+        RECONNECT_MIN_MS +
+        deps.random() * (RECONNECT_MAX_MS - RECONNECT_MIN_MS);
+      await wait(Math.max(jitter, serverRetry), signal);
+    }
+  }
+
+  function end(): void {
+    current?.abort.abort();
+    current = undefined;
+  }
+
+  function stop(): void {
+    end();
+    emit("off", undefined);
+  }
+
+  return {
+    /** Keep a stream open for `site` (none: stop). A stream already open for it stays. */
+    start(site: string | undefined): void {
+      if (!site) return stop();
+      if (current?.site === site) return;
+      end();
+      lastSync = undefined;
+      const abort = new AbortController();
+      current = { site, abort };
+      void run(site, abort);
+    },
+    stop,
+    /** A call elsewhere found this site's token dead: close the stream, say signed out. */
+    signedOut(site: string): void {
+      if (current?.site !== site) return;
+      end();
+      emit("signed-out", site);
+    },
+  };
+}
+
+export type Live = ReturnType<typeof createLive>;
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString();
+
+/** What the status bar shows for a status; undefined means hide it. */
+export function describeStatus(
+  { state, site, lastSync }: LiveStatus,
+  formatTime: (ms: number) => string = clock,
+): { text: string; tooltip: string } | undefined {
+  if (state === "off") return undefined;
+  const synced =
+    lastSync === undefined ? "" : ` Last sync ${formatTime(lastSync)}.`;
+  switch (state) {
+    case "live":
+      return {
+        text: "● VeoLMS live",
+        tooltip: `Connected to ${site}.${synced} Click to open the VeoLMS view.`,
+      };
+    case "reconnecting":
+      return {
+        text: "● VeoLMS reconnecting…",
+        tooltip: `Connecting to ${site}…${synced} Click to open the VeoLMS view.`,
+      };
+    case "signed-out":
+      return {
+        text: "● VeoLMS signed out",
+        tooltip: `Signed out of ${site}. Click, then press Sign in.`,
+      };
+  }
+}

@@ -72,6 +72,17 @@
         "command": "veolms.lockedInfo",
         "title": "Show why a lesson is locked",
         "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.reload",
+        "title": "Reload page",
+        "category": "VeoLMS",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "veolms.showView",
+        "title": "Show courses",
+        "category": "VeoLMS"
       }
     ],
     "menus": {
@@ -100,6 +111,13 @@
           "command": "veolms.refresh",
           "when": "view == veolms.courses",
           "group": "navigation@3"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "veolms.reload",
+          "when": "activeWebviewPanelId == 'veolms.panel'",
+          "group": "navigation"
         }
       ]
     }

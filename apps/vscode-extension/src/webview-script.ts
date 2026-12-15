@@ -1,0 +1,68 @@
+/**
+ * The script that runs inside the panel's webview. It is plain JavaScript in
+ * a string (not a function turned into text) so what runs is exactly what the
+ * test runs. The page in the frame is the site, and everything from it is
+ * untrusted: this script only passes on messages of channel `veolms-editor`
+ * that come from the frame's own window with the site's origin, and it posts
+ * into the frame with the site's origin as target, never "*".
+ *
+ * Messages in the shape `{ channel, type, data? }`:
+ *  - to the page: `hello` (repeated until it answers `ready`), `message`;
+ *  - from the page: `ready`, `message` (one bridge protocol message, as text).
+ * Between this script and the extension: `{ kind: "page" | "toPage", data }`.
+ */
+export function relayScript(siteOrigin: string): string {
+  // JSON for a script: "<" is escaped so the text can never close the tag.
+  const site = JSON.stringify(siteOrigin).replace(/</g, "\\u003c");
+  return `(function () {
+  var SITE = ${site};
+  var CHANNEL = "veolms-editor";
+  var HELLO_EVERY_MS = 400;
+  var HELLO_FOR_MS = 10000;
+  var vscode = acquireVsCodeApi();
+  var frame = document.getElementById("page");
+  var timer = null;
+  var ready = false;
+
+  function toPage(message) {
+    var target = frame.contentWindow;
+    if (target) target.postMessage(message, SITE);
+  }
+  function stopHello() {
+    if (timer !== null) window.clearInterval(timer);
+    timer = null;
+  }
+  // The page may start after the frame loads, so hello is repeated until it answers.
+  function startHello() {
+    stopHello();
+    ready = false;
+    var started = Date.now();
+    function hello() {
+      if (ready || Date.now() - started > HELLO_FOR_MS) return stopHello();
+      toPage({ channel: CHANNEL, type: "hello" });
+    }
+    timer = window.setInterval(hello, HELLO_EVERY_MS);
+    hello();
+  }
+
+  frame.addEventListener("load", startHello);
+  window.addEventListener("message", function (event) {
+    var data = event.data;
+    if (!data || typeof data !== "object") return;
+    if (frame.contentWindow && event.source === frame.contentWindow) {
+      if (event.origin !== SITE || data.channel !== CHANNEL) return;
+      if (data.type === "ready") {
+        ready = true;
+        stopHello();
+      } else if (data.type === "message" && typeof data.data === "string") {
+        vscode.postMessage({ kind: "page", data: data.data });
+      }
+      return;
+    }
+    if (event.source === window.parent && data.kind === "toPage" && typeof data.data === "string") {
+      toPage({ channel: CHANNEL, type: "message", data: data.data });
+    }
+  });
+  startHello();
+})();`;
+}

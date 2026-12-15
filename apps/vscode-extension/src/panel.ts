@@ -1,0 +1,234 @@
+import {
+  editorEmbedCodeResponseSchema,
+  editorOutlineSchema,
+  type EditorOutline,
+} from "@veolms/contracts";
+import type { z } from "zod";
+
+import { ApiError } from "./api.ts";
+import { createBridgeHost, type PlatformInfo } from "./bridge-host.ts";
+import type { LessonFolder } from "./open-file.ts";
+import { renderMessageHtml, renderPanelHtml } from "./panel-html.ts";
+import { lockMessage, type OpenArgs } from "./tree-model.ts";
+
+/** The part of an editor webview panel the controller needs (the real one is in panel-view.ts). */
+export interface PanelView {
+  /** Show this page in the one VeoLMS panel, revealed beside the active editor. */
+  show(html: string, title: string): void;
+  /** Send to the webview script. */
+  post(message: unknown): void;
+  onMessage(listener: (message: unknown) => void): void;
+  onDidDispose(listener: () => void): void;
+}
+
+export interface PanelDeps {
+  api: {
+    get<S extends z.ZodType>(
+      site: string,
+      path: string,
+      schema: S,
+    ): Promise<z.infer<S>>;
+    post<S extends z.ZodType>(
+      site: string,
+      path: string,
+      schema: S,
+    ): Promise<z.infer<S>>;
+  };
+  createView(): PanelView;
+  nonce(): string;
+  platform(): PlatformInfo;
+  openFile(
+    folder: LessonFolder,
+    path: unknown,
+    content: unknown,
+  ): Promise<void>;
+  /** A plain notice (a toast), for a lesson that cannot be opened. */
+  showInfo(message: string): void;
+}
+
+/**
+ * The page of a lesson's notes or quiz on the website: the address the player
+ * itself uses (`/learn/<course>/lecture-<number>?view=notes|quiz`). Built only
+ * from the outline's slugs; the outline gives a lesson as its number.
+ */
+export function lessonPagePath(
+  courseSlug: string,
+  lessonSlug: string,
+  kind: "notes" | "quiz",
+): string {
+  const lecture = /^\d+$/.test(lessonSlug)
+    ? `lecture-${lessonSlug}`
+    : lessonSlug;
+  return `/learn/${encodeURIComponent(courseSlug)}/${encodeURIComponent(lecture)}?view=${kind}`;
+}
+
+/**
+ * What the panel's frame loads: the site signs the frame in with the one-time
+ * code, then sends it to `/editor/frame`, the one address that is allowed to
+ * be framed, which moves on to the page.
+ */
+export function embedAddress(
+  site: string,
+  code: string,
+  pagePath: string,
+): string {
+  const frame = `/editor/frame?embed=editor&next=${encodeURIComponent(pagePath)}`;
+  return `${site}/v1/auth/editor/embed?code=${encodeURIComponent(code)}&next=${encodeURIComponent(frame)}`;
+}
+
+type Resolved =
+  | {
+      ok: true;
+      folder: LessonFolder;
+      title: string;
+      pagePath: string;
+    }
+  | { ok: false; message: string };
+
+/** Find the lesson in the outline and decide whether it may be opened. */
+function resolveLesson(
+  site: string,
+  outline: EditorOutline,
+  args: OpenArgs,
+): Resolved {
+  if (args.kind !== "notes" && args.kind !== "quiz")
+    return {
+      ok: false,
+      message: "This page is not one the extension can open.",
+    };
+  const lesson = outline.sections
+    .flatMap((section) => section.lessons)
+    .find((candidate) => candidate.id === args.lessonId);
+  if (!lesson)
+    return { ok: false, message: "This lesson is no longer in the course." };
+  if (lesson.locked)
+    return { ok: false, message: lockMessage(lesson.lockReason) };
+  if (args.kind === "notes" && !lesson.hasNotes)
+    return { ok: false, message: "This lesson has no notes." };
+  if (args.kind === "quiz" && lesson.quizAssignmentId === null)
+    return { ok: false, message: "This lesson has no quiz." };
+  return {
+    ok: true,
+    folder: {
+      site,
+      courseSlug: outline.course.slug,
+      lessonSlug: lesson.slug,
+    },
+    title: `${lesson.title} · ${args.kind === "notes" ? "Notes" : "Quiz"}`,
+    pagePath: lessonPagePath(outline.course.slug, lesson.slug, args.kind),
+  };
+}
+
+/** The one reusable VeoLMS panel: opens a lesson's notes or quiz and answers its page. */
+export function createPanel(deps: PanelDeps) {
+  let view: PanelView | undefined;
+  let bridge: ReturnType<typeof createBridgeHost> | undefined;
+  let folder: LessonFolder | undefined;
+  let lastArgs: OpenArgs | undefined;
+  let latest = 0;
+
+  function ensureView(): PanelView {
+    if (view) return view;
+    const created = deps.createView();
+    created.onMessage((message) => void fromPage(message));
+    created.onDidDispose(() => {
+      view = undefined;
+      bridge = undefined;
+      folder = undefined;
+    });
+    view = created;
+    return created;
+  }
+
+  async function fromPage(message: unknown): Promise<void> {
+    if (
+      typeof message !== "object" ||
+      message === null ||
+      (message as { kind?: unknown }).kind !== "page" ||
+      typeof (message as { data?: unknown }).data !== "string"
+    )
+      return;
+    const host = bridge;
+    const reply = await host?.handle((message as { data: string }).data);
+    if (reply !== undefined && host === bridge)
+      view?.post({ kind: "toPage", data: reply });
+  }
+
+  function showMessage(message: string): void {
+    bridge = undefined;
+    folder = undefined;
+    ensureView().show(
+      renderMessageHtml({ nonce: deps.nonce(), message }),
+      "VeoLMS",
+    );
+  }
+
+  /** Open a lesson's notes or quiz. The page comes from the outline, never from `args`. */
+  async function open(args: OpenArgs): Promise<void> {
+    const mine = ++latest;
+    const request: OpenArgs = {
+      site: args.site,
+      courseId: args.courseId,
+      lessonId: args.lessonId,
+      kind: args.kind,
+    };
+    lastArgs = request;
+    try {
+      const outline = await deps.api.get(
+        request.site,
+        `/editor/courses/${encodeURIComponent(request.courseId)}/outline`,
+        editorOutlineSchema,
+      );
+      if (mine !== latest) return;
+      const lesson = resolveLesson(request.site, outline, request);
+      if (!lesson.ok) {
+        deps.showInfo(lesson.message);
+        return;
+      }
+      const { code } = await deps.api.post(
+        request.site,
+        "/auth/editor/embed-code",
+        editorEmbedCodeResponseSchema,
+      );
+      if (mine !== latest) return;
+      folder = lesson.folder;
+      bridge = createBridgeHost({
+        platform: deps.platform,
+        openFile: async (path, content) => {
+          if (!folder)
+            throw new Error("Open a lesson from the VeoLMS view first.");
+          await deps.openFile(folder, path, content);
+        },
+      });
+      ensureView().show(
+        renderPanelHtml({
+          nonce: deps.nonce(),
+          site: request.site,
+          address: embedAddress(request.site, code, lesson.pagePath),
+        }),
+        lesson.title,
+      );
+    } catch (error) {
+      if (mine !== latest) return;
+      showMessage(
+        error instanceof ApiError && error.status === 401
+          ? `Signed out of ${request.site}. Sign in again from the VeoLMS view.`
+          : "Could not open this page. Check your connection, then press Reload.",
+      );
+    }
+  }
+
+  return {
+    open,
+    /** Always through a fresh embed code and the frame address, never the frame's own reload. */
+    async reload(): Promise<void> {
+      if (!lastArgs) {
+        deps.showInfo("Open a lesson from the VeoLMS view first.");
+        return;
+      }
+      await open(lastArgs);
+    },
+  };
+}
+
+export type Panel = ReturnType<typeof createPanel>;

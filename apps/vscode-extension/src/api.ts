@@ -35,27 +35,41 @@ export function createApi({ fetch, tokens, notify }: ApiDeps) {
     site: string,
     path: string,
     init: RequestInit,
+    signal: AbortSignal = AbortSignal.timeout(TIMEOUT_MS),
   ): Promise<Response> {
     try {
+      // A redirect is never followed: the bearer and one-time codes go to this site only.
       return await fetch(`${site}/v1${path}`, {
         ...init,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        redirect: "error",
+        signal,
       });
     } catch {
       throw new ApiError(0, `Could not reach ${site}.`);
     }
   }
 
-  async function get<S extends z.ZodType>(
+  /** A call with the site's bearer. A 401 signs the site out here, once, and throws. */
+  async function authed(
     site: string,
     path: string,
-    schema: S,
-  ): Promise<z.infer<S>> {
+    init: RequestInit,
+    signal?: AbortSignal,
+  ): Promise<Response> {
     const stored = await tokens.get(site);
     if (!stored) throw new ApiError(401, `Not signed in to ${site}.`);
-    const response = await send(site, path, {
-      headers: { authorization: `Bearer ${stored.token}` },
-    });
+    const response = await send(
+      site,
+      path,
+      {
+        ...init,
+        headers: {
+          ...(init.headers as Record<string, string> | undefined),
+          authorization: `Bearer ${stored.token}`,
+        },
+      },
+      signal,
+    );
     if (response.status === 401) {
       // No retry: the token is dead. Only the call that removes it speaks.
       if (await tokens.dropIfSame(site, stored.token)) {
@@ -64,6 +78,14 @@ export function createApi({ fetch, tokens, notify }: ApiDeps) {
       }
       throw new ApiError(401, `Signed out of ${site}.`);
     }
+    return response;
+  }
+
+  async function read<S extends z.ZodType>(
+    site: string,
+    response: Response,
+    schema: S,
+  ): Promise<z.infer<S>> {
     if (!response.ok)
       throw new ApiError(
         response.status,
@@ -78,6 +100,42 @@ export function createApi({ fetch, tokens, notify }: ApiDeps) {
         `${site} sent an answer this extension does not understand.`,
       );
     return parsed.data;
+  }
+
+  async function get<S extends z.ZodType>(
+    site: string,
+    path: string,
+    schema: S,
+  ): Promise<z.infer<S>> {
+    return read(site, await authed(site, path, {}), schema);
+  }
+
+  async function post<S extends z.ZodType>(
+    site: string,
+    path: string,
+    schema: S,
+  ): Promise<z.infer<S>> {
+    return read(site, await authed(site, path, { method: "POST" }), schema);
+  }
+
+  /** A long-lived text/event-stream: ends only when `signal` aborts or the site closes it. */
+  async function stream(
+    site: string,
+    path: string,
+    signal: AbortSignal,
+  ): Promise<ReadableStream<Uint8Array>> {
+    const response = await authed(
+      site,
+      path,
+      { headers: { accept: "text/event-stream" } },
+      signal,
+    );
+    if (!response.ok || !response.body)
+      throw new ApiError(
+        response.status,
+        `${site} answered ${response.status}.`,
+      );
+    return response.body;
   }
 
   async function exchangeCode(
@@ -123,6 +181,8 @@ export function createApi({ fetch, tokens, notify }: ApiDeps) {
 
   return {
     get,
+    post,
+    stream,
     exchangeCode,
     signOut,
     onSignedOut(listener: SignedOutListener): () => void {

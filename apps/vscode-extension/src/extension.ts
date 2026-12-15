@@ -1,7 +1,17 @@
+import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
 import { createAuth } from "./auth.ts";
+import { platformOf } from "./bridge-host.ts";
+import { createDeepLink } from "./deeplink.ts";
+import { createLive, describeStatus, type LiveStatus } from "./live.ts";
+import { OpenFileError, createFileOpener } from "./open-file.ts";
+import { createPanel } from "./panel.ts";
+import { createWebviewView } from "./panel-view.ts";
 import { SiteList, normaliseSite } from "./sites.ts";
 import { createTokenStore } from "./tokens.ts";
 import { createTreeModel, type OpenArgs } from "./tree-model.ts";
@@ -17,19 +27,98 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   const model = createTreeModel({ sites, tokens, api });
   const provider = new CoursesTreeProvider(model);
+  const confirm = async (message: string) =>
+    (await vscode.window.showWarningMessage(
+      message,
+      { modal: true },
+      "Yes",
+    )) === "Yes";
+  const showError = (message: string) =>
+    void vscode.window.showErrorMessage(message);
+  const showInfo = (message: string) =>
+    void vscode.window.showInformationMessage(message);
   const auth = createAuth({
     api,
     tokens,
     sites,
     openExternal: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
-    confirm: async (message) =>
-      (await vscode.window.showWarningMessage(
-        message,
-        { modal: true },
-        "Yes",
-      )) === "Yes",
-    showError: (message) => void vscode.window.showErrorMessage(message),
-    showInfo: (message) => void vscode.window.showInformationMessage(message),
+    confirm,
+    showError,
+    showInfo,
+    now: Date.now,
+  });
+
+  // The status bar: the live stream's state, and where to look when it is not live.
+  const statusItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    0,
+  );
+  statusItem.command = "veolms.showView";
+  const showStatus = (status: LiveStatus) => {
+    const view = describeStatus(status);
+    if (!view) return statusItem.hide();
+    statusItem.text = view.text;
+    statusItem.tooltip = view.tooltip;
+    statusItem.show();
+  };
+  const live = createLive({
+    api,
+    onLearningChanged: (courseId) => model.refresh(courseId),
+    onReady: () => model.refresh(),
+    onStatus: showStatus,
+    timers: {
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (id) => clearTimeout(id as NodeJS.Timeout),
+    },
+    random: Math.random,
+    now: Date.now,
+  });
+  /** The stream follows the active site, and is open only while the learner is signed in to it. */
+  const syncLive = () => live.start(sites.active());
+
+  const saveFile = createFileOpener({
+    root: join(homedir(), "VeoLMS"),
+    confirmOverwrite: async (file) =>
+      (
+        await vscode.window.showWarningMessage(
+          `${file} already exists with different text. Replace it with the page's version?`,
+          { modal: true },
+          { title: "Overwrite" },
+          { title: "Keep mine", isCloseAffordance: true },
+        )
+      )?.title === "Overwrite",
+    open: (file) =>
+      vscode.window.showTextDocument(vscode.Uri.file(file), {
+        viewColumn: vscode.ViewColumn.Beside,
+        preview: false,
+      }),
+  });
+  const panel = createPanel({
+    api,
+    createView: createWebviewView,
+    nonce: () => randomBytes(16).toString("hex"),
+    platform: () => platformOf(vscode.env.appName, vscode.version),
+    openFile: async (folder, path, content) => {
+      try {
+        await saveFile(folder, path, content);
+      } catch (error) {
+        showError(
+          error instanceof OpenFileError
+            ? error.message
+            : "The file could not be saved.",
+        );
+        throw error;
+      }
+    },
+    showInfo,
+  });
+  const deepLink = createDeepLink({
+    sites,
+    tokens,
+    startSignIn: (origin) => auth.startSignIn(origin),
+    confirm,
+    showError,
+    open: (args) => panel.open(args),
     now: Date.now,
   });
 
@@ -58,6 +147,7 @@ export function activate(context: vscode.ExtensionContext): void {
     await sites.add(origin);
     await sites.setActive(origin);
     model.refresh();
+    syncLive();
     await auth.startSignIn(origin);
   };
 
@@ -71,26 +161,43 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!picked) return;
     await sites.setActive(picked);
     model.refresh();
+    syncLive();
   };
 
   const signOut = async () => {
     const site = sites.active();
     if (!site) return;
     await api.signOut(site);
+    live.signedOut(site);
     model.refresh();
     void vscode.window.showInformationMessage(`Signed out of ${site}`);
   };
 
+  syncLive();
   context.subscriptions.push(
     provider,
+    statusItem,
+    { dispose: () => live.stop() },
     vscode.window.registerTreeDataProvider("veolms.courses", provider),
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
-        await auth.handleUri({ path: uri.path, query: uri.query });
+        const parts = { path: uri.path, query: uri.query };
+        if (parts.path === "/open") {
+          await deepLink.handleUri(parts);
+        } else {
+          await auth.handleUri(parts);
+        }
         model.refresh();
+        syncLive();
+        if (parts.path !== "/open") await deepLink.resume();
       },
     }),
-    { dispose: api.onSignedOut(() => model.refresh()) },
+    {
+      dispose: api.onSignedOut(({ site }) => {
+        live.signedOut(site);
+        model.refresh();
+      }),
+    },
     vscode.commands.registerCommand("veolms.addSite", addSite),
     vscode.commands.registerCommand("veolms.signIn", signIn),
     vscode.commands.registerCommand("veolms.signOut", signOut),
@@ -100,13 +207,12 @@ export function activate(context: vscode.ExtensionContext): void {
       "veolms.lockedInfo",
       (text: string) => void vscode.window.showInformationMessage(text),
     ),
-    // Task 7 replaces this with the lesson panel.
-    vscode.commands.registerCommand(
-      "veolms.open",
-      (_args: OpenArgs) =>
-        void vscode.window.showInformationMessage(
-          "Opening lessons arrives in the next update",
-        ),
+    vscode.commands.registerCommand("veolms.open", (args: OpenArgs) =>
+      panel.open(args),
+    ),
+    vscode.commands.registerCommand("veolms.reload", () => panel.reload()),
+    vscode.commands.registerCommand("veolms.showView", () =>
+      vscode.commands.executeCommand("workbench.view.extension.veolms"),
     ),
   );
 }

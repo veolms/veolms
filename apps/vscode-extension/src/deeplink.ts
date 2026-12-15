@@ -1,0 +1,84 @@
+import { normaliseSite, type SiteList } from "./sites.ts";
+import type { StoredToken } from "./tokens.ts";
+import type { OpenArgs } from "./tree-model.ts";
+
+const PENDING_MS = 10 * 60_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface DeepLinkDeps {
+  sites: SiteList;
+  tokens: { get(site: string): Promise<StoredToken | undefined> };
+  startSignIn(origin: string): Promise<void>;
+  /** A modal yes/no. */
+  confirm(message: string): PromiseLike<boolean>;
+  showError(message: string): void;
+  /** Open the lesson in the panel (the panel looks it up in the outline). */
+  open(args: OpenArgs): Promise<void>;
+  now(): number;
+}
+
+/**
+ * `vscode://veolms.veolms/open?site=<origin>&course=<id>&lesson=<id>&kind=notes|quiz`
+ * (and the same with `antigravity://`). The link names a lesson; it never
+ * names a page: the panel builds that from the course's outline.
+ */
+export function createDeepLink(deps: DeepLinkDeps) {
+  // In memory on purpose: after a restart the learner presses the button again.
+  let pending: { args: OpenArgs; at: number } | undefined;
+
+  async function handleUri(uri: {
+    path: string;
+    query: string;
+  }): Promise<void> {
+    if (uri.path !== "/open") return;
+    const params = new URLSearchParams(uri.query);
+    let origin: string;
+    try {
+      origin = normaliseSite(params.get("site") ?? "");
+    } catch (error) {
+      deps.showError(`Could not open the link: ${(error as Error).message}`);
+      return;
+    }
+    const courseId = params.get("course") ?? "";
+    const lessonId = params.get("lesson") ?? "";
+    const kind = params.get("kind");
+    if (
+      !UUID.test(courseId) ||
+      !UUID.test(lessonId) ||
+      (kind !== "notes" && kind !== "quiz")
+    ) {
+      deps.showError("Could not open the link: it does not name a lesson.");
+      return;
+    }
+    const args: OpenArgs = { site: origin, courseId, lessonId, kind };
+
+    if (!deps.sites.list().includes(origin)) {
+      if (!(await deps.confirm(`Add ${origin} and sign in?`))) return;
+      await deps.sites.add(origin);
+    }
+    await deps.sites.setActive(origin);
+    if (!(await deps.tokens.get(origin))) {
+      pending = { args, at: deps.now() };
+      await deps.startSignIn(origin);
+      return;
+    }
+    await deps.open(args);
+  }
+
+  /** The sign-in link came back: open the lesson the learner clicked, once, if they are in now. */
+  async function resume(): Promise<void> {
+    const waiting = pending;
+    if (!waiting) return;
+    if (deps.now() - waiting.at > PENDING_MS) {
+      pending = undefined;
+      return;
+    }
+    if (!(await deps.tokens.get(waiting.args.site))) return;
+    pending = undefined;
+    await deps.open(waiting.args);
+  }
+
+  return { handleUri, resume };
+}
+
+export type DeepLink = ReturnType<typeof createDeepLink>;
