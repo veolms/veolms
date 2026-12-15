@@ -18,6 +18,7 @@ import {
   LearnerGoalCardSkeleton,
   goalCardClasses,
 } from "./LearnerGoalCardSkeleton";
+import { goalTextFromMinutes } from "./goalInput";
 import { useGoalEditor } from "./useGoalEditor";
 
 /**
@@ -152,6 +153,12 @@ export function LearnerGoalCard({
                 </span>
               </p>
             )}
+            {!editor.editing && currentGoalMinutes !== goalMinutes ? (
+              <p className="mt-2 text-xs text-(--muted)">
+                Your new goal, {goalTextFromMinutes(currentGoalMinutes)}, starts
+                tomorrow.
+              </p>
+            ) : null}
           </div>
           {/* The tick that saves the goal takes its place while the goal
               is edited. */}
