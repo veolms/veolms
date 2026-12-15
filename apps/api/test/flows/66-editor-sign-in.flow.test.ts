@@ -218,8 +218,11 @@ await test("an embed code cannot be swapped for a token, and a handoff code cann
     "/v1/auth/editor/handoff",
   );
   const page = flow.visitor();
-  const opened = await page.get(
+  const opened = await page.request(
+    "GET",
     embedUrl(handoff.body.data!.code, "/lessons/1"),
+    undefined,
+    IN_FRAME,
   );
   assert.equal(opened.status, 302);
   assert.equal(opened.headers.location, SIGNED_OUT);
@@ -286,7 +289,9 @@ await test("a token stops working 90 days after it was made", async () => {
     .where("id", "=", tokenId)
     .execute();
   assert.equal(await accepted(editor, token), false);
-  const expired = await flow.visitor().get(embedUrl("whatever", "/lessons/1"));
+  const expired = await flow
+    .visitor()
+    .request("GET", embedUrl("whatever", "/lessons/1"), undefined, IN_FRAME);
   assert.equal(expired.headers.location, SIGNED_OUT);
   void page;
 });
@@ -301,7 +306,12 @@ await test("an expired token cannot start an embedded page", async () => {
     .where("id", "=", tokenId)
     .execute();
   const page = flow.visitor();
-  const opened = await page.get(embedUrl(issued.body.data!.code, "/lessons/1"));
+  const opened = await page.request(
+    "GET",
+    embedUrl(issued.body.data!.code, "/lessons/1"),
+    undefined,
+    IN_FRAME,
+  );
   assert.equal(opened.headers.location, SIGNED_OUT);
   assert.equal(page.signedIn, false);
 });
@@ -361,7 +371,12 @@ await test("an embedded page is signed in by a one-time link, with a cookie made
   assert.equal(await page.whoAmI(), userId, "the page is signed in");
 
   const again = flow.visitor();
-  const reused = await again.get(embedUrl(code, "/"));
+  const reused = await again.request(
+    "GET",
+    embedUrl(code, "/"),
+    undefined,
+    IN_FRAME,
+  );
   assert.equal(reused.status, 302);
   assert.equal(reused.headers.location, SIGNED_OUT, "a used link");
   assert.equal(cookiesSet(reused), "", "a used link sets no cookie");
@@ -370,7 +385,12 @@ await test("an embedded page is signed in by a one-time link, with a cookie made
 
 await test("an embed link with a bad code sends the frame to the signed-out page and signs nobody in", async () => {
   const page = flow.visitor();
-  const refused = await page.get(embedUrl("nope", "/lessons/1"));
+  const refused = await page.request(
+    "GET",
+    embedUrl("nope", "/lessons/1"),
+    undefined,
+    IN_FRAME,
+  );
   assert.equal(refused.status, 302);
   assert.equal(refused.headers.location, SIGNED_OUT);
   assert.equal(page.signedIn, false);
@@ -388,7 +408,12 @@ await test("an embed link that ran out sends the frame to the signed-out page", 
     .where("used_at", "is", null)
     .execute();
   const page = flow.visitor();
-  const refused = await page.get(embedUrl(issued.body.data!.code, "/x"));
+  const refused = await page.request(
+    "GET",
+    embedUrl(issued.body.data!.code, "/x"),
+    undefined,
+    IN_FRAME,
+  );
   assert.equal(refused.status, 302);
   assert.equal(refused.headers.location, SIGNED_OUT);
   assert.equal(page.signedIn, false);
@@ -489,7 +514,12 @@ await test("a suspended TA's token and embedded page stop, and stay stopped when
       .execute();
     return made.body.data!.code;
   })();
-  const refused = await second.get(embedUrl(code, "/lessons/1"));
+  const refused = await second.request(
+    "GET",
+    embedUrl(code, "/lessons/1"),
+    undefined,
+    IN_FRAME,
+  );
   assert.equal(refused.headers.location, SIGNED_OUT);
   assert.equal(second.signedIn, false);
 
@@ -563,8 +593,11 @@ await test("a token made before two-factor was needed is signed out when it beco
   try {
     assert.equal(await accepted(editor, token), false, "bearer refused");
     const page = flow.visitor();
-    const opened = await page.get(
+    const opened = await page.request(
+      "GET",
       embedUrl(embed.body.data!.code, "/lessons/1"),
+      undefined,
+      IN_FRAME,
     );
     assert.equal(opened.headers.location, SIGNED_OUT, "no embedded login");
     assert.equal(page.signedIn, false);
