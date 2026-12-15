@@ -6,6 +6,7 @@ import { Link } from "react-router";
 
 import { Button } from "../components/Button";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 const PROFILE_SETTINGS_PATH = "/settings/profile";
 
@@ -69,8 +70,8 @@ export function CertificateNameDialog({
   const blocked = Boolean(problem) || unchanged;
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out]"
+    <ModalOverlay
+      tone="editor"
       onClick={pending ? undefined : onCancel}
       role="dialog"
       aria-modal="true"
@@ -163,7 +164,7 @@ export function CertificateNameDialog({
           </Button>
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

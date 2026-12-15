@@ -12,6 +12,7 @@ import { useCourseEditor } from "../../services/courses";
 import { useHydrated } from "../viewerCourseState";
 import { getCourseEditorPath } from "../courseEditorRouting";
 import { LessonEditWorkspace } from "./LessonEditWorkspace";
+import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
 
 function Message({
   children,
@@ -154,9 +155,9 @@ export function LessonEditPage() {
   return createPortal(
     <MotionConfig reducedMotion="user">
       <LessonEditorDepthContext.Provider value={true}>
-        <div className="lesson-editor-depth fixed inset-0 z-48 flex flex-col bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
+        <FullScreenLayer className="lesson-editor-depth z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
           {body}
-        </div>
+        </FullScreenLayer>
       </LessonEditorDepthContext.Provider>
     </MotionConfig>,
     document.body,

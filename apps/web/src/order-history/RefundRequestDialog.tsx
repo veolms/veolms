@@ -7,6 +7,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import type { OrderHistoryItem } from "./orderHistoryData";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 export interface RefundRequestDialogProps {
   order: OrderHistoryItem | null;
@@ -83,9 +84,9 @@ export function RefundRequestDialog({
   };
 
   return createPortal(
-    <div
+    <ModalOverlay
       ref={overlayRef}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+      className="z-50 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -187,7 +188,7 @@ export function RefundRequestDialog({
           </button>
         </div>
       </form>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

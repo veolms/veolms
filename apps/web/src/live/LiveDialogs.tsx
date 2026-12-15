@@ -8,6 +8,7 @@ import { fieldClass, selectTriggerClass } from "../workshops/workshopHelpers";
 import { deviceLabel, type LiveDeviceKind } from "./liveDevices";
 import type { LiveRoomController } from "./liveRoomController";
 import type { LiveLayout } from "./LiveStage";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 /**
  * A dialog over the class: the site's card, a dimmed call behind it.
@@ -43,8 +44,10 @@ export function LiveModal({
     };
   }, [onClose]);
   return createPortal(
-    <div
-      className="fixed inset-0 z-300 flex items-end justify-center bg-black/55 p-3 sm:items-center sm:p-6"
+    <ModalOverlay
+      padding="roomy"
+      bottomBelow="sm"
+      className="z-300 bg-black/55"
       onClick={onClose}
     >
       <div
@@ -79,7 +82,7 @@ export function LiveModal({
           </div>
         ) : null}
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

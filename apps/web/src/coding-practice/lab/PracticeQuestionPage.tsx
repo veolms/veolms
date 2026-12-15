@@ -24,6 +24,7 @@ import {
 } from "../../services/coding-practice";
 import { canStepBack, practicePath, returnPathOf } from "./practicePaths";
 import { QuestionDrawer } from "./QuestionDrawer";
+import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
 
 // The editor and runner are the heavy part: their own chunk, fetched ahead
 // by the lecture and list pages while they are idle.
@@ -154,11 +155,11 @@ export function PracticeQuestionPage() {
   }
 
   return createPortal(
-    <div
+    <FullScreenLayer
       role="dialog"
       aria-modal="true"
       aria-label={`Practice: ${practice.data?.exercise.title ?? "question"}`}
-      className="fixed inset-0 z-[1200] flex flex-col bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]"
+      className="z-[1200] bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]"
     >
       {body}
       {listOpen ? (
@@ -172,7 +173,7 @@ export function PracticeQuestionPage() {
           onClose={() => setListOpen(false)}
         />
       ) : null}
-    </div>,
+    </FullScreenLayer>,
     document.body,
   );
 }

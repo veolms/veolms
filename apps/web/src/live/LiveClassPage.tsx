@@ -64,6 +64,7 @@ import { useLiveRoom } from "./useLiveRoom";
 
 import { LIVE_WORKSHOPS_PATH as WORKSHOPS_PATH } from "./liveClassLink";
 import { forgetOnCall, recallOnCall, rememberOnCall } from "./liveRejoinMemory";
+import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 
 type Dialog =
   | { kind: "leave" }
@@ -685,7 +686,7 @@ export function LiveClassPage() {
 
   const live = controllerRef.current;
   return (
-    <div className="fixed inset-0 overflow-y-auto bg-(--canvas)">
+    <FullScreenLayer layout="scroll" className="bg-(--canvas)">
       {body}
       <ToastNotification message={notice} onDismiss={() => setNotice(null)} />
       {dialog?.kind === "leave" &&
@@ -820,7 +821,7 @@ export function LiveClassPage() {
       {dialog?.kind === "shortcuts" ? (
         <LiveShortcutsDialog onClose={closeDialog} />
       ) : null}
-    </div>
+    </FullScreenLayer>
   );
 }
 

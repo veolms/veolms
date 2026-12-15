@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { FileVideoPlayer } from "../components/video";
 import { getApiRequestUrl } from "../lib/api-client";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 
 /** Where the browser reads one of the learner's files. */
 export function storageFileUrl(
@@ -78,13 +79,13 @@ export function StorageFilePreview({
   const download = storageFileUrl(file, true);
 
   return createPortal(
-    <div
+    <FullScreenLayer
       ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label={file.name}
       tabIndex={-1}
-      className="fixed inset-0 z-1150 flex flex-col bg-black/92 text-white outline-none"
+      className="z-1150 bg-black/92 text-white outline-none"
       onClick={onClose}
     >
       <div
@@ -238,7 +239,7 @@ export function StorageFilePreview({
           </button>
         ) : null}
       </div>
-    </div>,
+    </FullScreenLayer>,
     document.body,
   );
 }
