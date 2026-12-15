@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { ApiError } from "../api.ts";
+import { createAuth } from "../auth.ts";
+import { SiteList } from "../sites.ts";
+import { createTokenStore } from "../tokens.ts";
+
+const SITE = "https://learn.example.com";
+
+function setup(
+  opts: { exchange?: () => Promise<unknown>; confirm?: boolean } = {},
+) {
+  const data = new Map<string, unknown>();
+  const sites = new SiteList({
+    get: <T>(k: string, d: T) => (data.has(k) ? (data.get(k) as T) : d),
+    update: async (k, v) => void data.set(k, v),
+  });
+  const secret = new Map<string, string>();
+  const tokens = createTokenStore({
+    get: async (k) => secret.get(k),
+    store: async (k, v) => void secret.set(k, v),
+    delete: async (k) => void secret.delete(k),
+  });
+  let time = 1_000_000;
+  const log = {
+    opened: [] as string[],
+    confirms: [] as string[],
+    errors: [] as string[],
+    infos: [] as string[],
+    exchanged: [] as string[],
+  };
+  const auth = createAuth({
+    api: {
+      exchangeCode: async (site: string, code: string) => {
+        log.exchanged.push(`${site} ${code}`);
+        if (opts.exchange) return (await opts.exchange()) as never;
+        return {
+          token: "tok",
+          tokenId: "tid",
+          user: { id: "u", name: "Asha" },
+        };
+      },
+    },
+    tokens,
+    sites,
+    openExternal: async (url) => void log.opened.push(url),
+    confirm: async (m) => (log.confirms.push(m), opts.confirm ?? true),
+    showError: (m) => void log.errors.push(m),
+    showInfo: (m) => void log.infos.push(m),
+    now: () => time,
+  });
+  return {
+    auth,
+    tokens,
+    sites,
+    log,
+    advance: (ms: number) => void (time += ms),
+  };
+}
+
+const uri = (query: string, path = "/auth") => ({ path, query });
+const q = (site: string, code = "c1") =>
+  `site=${encodeURIComponent(site)}&code=${code}`;
+
+describe("auth", () => {
+  it("starts a sign-in by opening <site>/editor/connect", async () => {
+    const { auth, log } = setup();
+    await auth.startSignIn(SITE);
+    assert.deepEqual(log.opened, [`${SITE}/editor/connect`]);
+  });
+
+  it("exchanges a code for a sign-in this extension started, without asking", async () => {
+    const { auth, tokens, sites, log } = setup();
+    await auth.startSignIn(SITE);
+    await auth.handleUri(uri(q(SITE)));
+    assert.deepEqual(log.confirms, []);
+    assert.deepEqual(log.exchanged, [`${SITE} c1`]);
+    assert.deepEqual(await tokens.get(SITE), {
+      token: "tok",
+      tokenId: "tid",
+      userName: "Asha",
+    });
+    assert.equal(sites.active(), SITE);
+    assert.deepEqual(log.errors, []);
+  });
+
+  it("matches the pending sign-in after the site is normalised", async () => {
+    const { auth, log } = setup();
+    await auth.startSignIn(SITE);
+    await auth.handleUri(uri(q("HTTPS://Learn.Example.com/")));
+    assert.deepEqual(log.confirms, []);
+    assert.equal(log.exchanged.length, 1);
+  });
+
+  it("asks first when nothing was started for that site", async () => {
+    const { auth, log } = setup({ confirm: false });
+    await auth.handleUri(uri(q(SITE)));
+    assert.deepEqual(log.confirms, [`Sign in to ${SITE}?`]);
+    assert.deepEqual(log.exchanged, []);
+  });
+
+  it("asks first when the pending sign-in is for another site", async () => {
+    const { auth, log } = setup({ confirm: false });
+    await auth.startSignIn("https://other.example.com");
+    await auth.handleUri(uri(q(SITE)));
+    assert.equal(log.confirms.length, 1);
+    assert.deepEqual(log.exchanged, []);
+  });
+
+  it("asks first when the pending sign-in is older than 10 minutes", async () => {
+    const { auth, log, advance } = setup({ confirm: false });
+    await auth.startSignIn(SITE);
+    advance(10 * 60_000 + 1);
+    await auth.handleUri(uri(q(SITE)));
+    assert.equal(log.confirms.length, 1);
+    assert.deepEqual(log.exchanged, []);
+  });
+
+  it("a pending sign-in works once", async () => {
+    const { auth, log } = setup({ confirm: false });
+    await auth.startSignIn(SITE);
+    await auth.handleUri(uri(q(SITE)));
+    await auth.handleUri(uri(q(SITE, "c2")));
+    assert.equal(log.exchanged.length, 1);
+    assert.equal(log.confirms.length, 1);
+  });
+
+  it("exchanges after a yes and adds the site", async () => {
+    const { auth, tokens, sites, log } = setup({ confirm: true });
+    await auth.handleUri(uri(q(SITE)));
+    assert.equal(log.exchanged.length, 1);
+    assert.equal((await tokens.get(SITE))?.userName, "Asha");
+    assert.deepEqual(sites.list(), [SITE]);
+  });
+
+  it("a refused exchange shows a plain message and stores nothing", async () => {
+    const { auth, tokens, sites, log } = setup({
+      exchange: async () => {
+        throw new ApiError(401, "refused");
+      },
+    });
+    await auth.startSignIn(SITE);
+    await auth.handleUri(uri(q(SITE)));
+    assert.equal(await tokens.get(SITE), undefined);
+    assert.deepEqual(sites.list(), []);
+    assert.equal(log.errors.length, 1);
+    assert.match(log.errors[0]!, /could not sign in/i);
+    assert.doesNotMatch(log.errors[0]!, /c1/);
+  });
+
+  it("ignores other paths, a missing code, and unusable sites", async () => {
+    const { auth, log } = setup();
+    await auth.startSignIn(SITE);
+    await auth.handleUri(uri(q(SITE), "/other"));
+    await auth.handleUri(uri(`site=${encodeURIComponent(SITE)}`));
+    await auth.handleUri(uri("code=c1"));
+    await auth.handleUri(uri(q("http://learn.example.com")));
+    await auth.handleUri(uri(q("garbage here")));
+    assert.deepEqual(log.exchanged, []);
+    assert.deepEqual(log.confirms, []);
+  });
+});

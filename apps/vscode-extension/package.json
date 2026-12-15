@@ -1,0 +1,97 @@
+{
+  "name": "veolms",
+  "displayName": "VeoLMS",
+  "description": "Open your VeoLMS courses, notes and quizzes inside the editor.",
+  "version": "0.0.1",
+  "private": true,
+  "publisher": "veolms",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": [
+    "Education"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "veolms",
+          "title": "VeoLMS",
+          "icon": "media/veolms.svg"
+        }
+      ]
+    },
+    "views": {
+      "veolms": [
+        {
+          "id": "veolms.courses",
+          "name": "Courses"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "veolms.addSite",
+        "title": "Add a site",
+        "category": "VeoLMS",
+        "icon": "$(add)"
+      },
+      {
+        "command": "veolms.signIn",
+        "title": "Sign in",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.signOut",
+        "title": "Sign out",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.switchSite",
+        "title": "Switch site",
+        "category": "VeoLMS",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "veolms.refresh",
+        "title": "Refresh",
+        "category": "VeoLMS",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "veolms.switchSite",
+          "when": "view == veolms.courses",
+          "group": "navigation@1"
+        },
+        {
+          "command": "veolms.addSite",
+          "when": "view == veolms.courses",
+          "group": "navigation@2"
+        },
+        {
+          "command": "veolms.refresh",
+          "when": "view == veolms.courses",
+          "group": "navigation@3"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.0",
+    "@types/vscode": "~1.93.0",
+    "@veolms/contracts": "workspace:*",
+    "esbuild": "^0.28.1",
+    "tsx": "^4.23.15",
+    "zod": "catalog:"
+  }
+}
