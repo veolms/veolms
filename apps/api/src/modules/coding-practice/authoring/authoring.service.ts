@@ -619,6 +619,27 @@ export function createAuthoringService(options: CodingServiceOptions) {
       }
     }
     const now = new Date();
+    try {
+      await restoreInTransaction(exerciseId, course.id, payload, now);
+    } catch (error) {
+      // Another restore took the same placement id a moment ago.
+      if (isPlacementClash(error))
+        throw new AppError(
+          409,
+          "CODING_RESTORE_CONFLICT",
+          "This lab was put back elsewhere at the same moment. Reload the page and try again.",
+        );
+      throw error;
+    }
+    return { success: true as const };
+  }
+
+  async function restoreInTransaction(
+    exerciseId: string,
+    courseId: string,
+    payload: RestoreCodingExerciseRequest,
+    now: Date,
+  ) {
     await database.transaction().execute(async (trx) => {
       // False when a restore sent a moment ago already did it.
       if (!(await repo.restoreExercise(trx, exerciseId))) return;
@@ -650,7 +671,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
           id,
           exercise_id: exerciseId,
           exercise_version_id: link.exerciseVersionId,
-          course_id: course.id,
+          course_id: courseId,
           lesson_id: link.lessonId,
           required: link.required,
           note_only: link.noteOnly,
@@ -663,7 +684,6 @@ export function createAuthoringService(options: CodingServiceOptions) {
       // Placed nowhere else, as the page showed it.
       for (const row of kept.values()) await repo.deleteAssignment(trx, row.id);
     });
-    return { success: true as const };
   }
 
   /**
@@ -737,3 +757,13 @@ export function createAuthoringService(options: CodingServiceOptions) {
 
 export type CodingAuthoringService = ReturnType<typeof createAuthoringService>;
 export type { VersionRow };
+
+/** Postgres unique_violation on a lab placement's id. */
+function isPlacementClash(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "23505" &&
+    (error as { constraint?: unknown }).constraint === "coding_assignments_pkey"
+  );
+}
