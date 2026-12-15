@@ -1,8 +1,13 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  flushKeptWork,
+  keepEarly,
   keptKey,
   LEGACY_BASE,
   LEGACY_TAB,
+  newSitting,
+  sameValue,
+  useEditorDrafts,
   useKeptValue,
   type KeptRecord,
 } from "../../editing/drafts";
@@ -199,6 +204,37 @@ export function useLessonEditDraft(
   };
   const keptRef = useRef(kept);
   keptRef.current = kept;
+
+  // A field changed before what was kept had been read cannot be staged by
+  // `useKeptValue` yet, and leaving ends the page without another render:
+  // such a change is kept as it goes, under a key of this page's own.
+  const drafts = useEditorDrafts();
+  const [sitting] = useState(newSitting);
+  const unread = useRef({ drafts, draft: state.draft, saved });
+  unread.current = { drafts, draft: state.draft, saved };
+  useEffect(() => {
+    const keepUnread = () => {
+      const { drafts: now, draft, saved: server } = unread.current;
+      if (!now || now.ready || !server) return;
+      const changed = FIELD_NAMES.filter(
+        (name) => name in draft && !sameValue(draft[name], server[name]),
+      );
+      for (const name of changed) {
+        keepEarly(now, sitting, {
+          path: LESSON_FIELD_KEPT[name].path,
+          label: LESSON_FIELD_KEPT[name].label,
+          value: draft[name],
+          base: server[name],
+        });
+      }
+      if (changed.length > 0) void flushKeptWork(true);
+    };
+    window.addEventListener("pagehide", keepUnread, true);
+    return () => {
+      window.removeEventListener("pagehide", keepUnread, true);
+      keepUnread();
+    };
+  }, [sitting]);
 
   /** A save answered with a newer version (part of it may have saved). */
   const rebase = useCallback(
