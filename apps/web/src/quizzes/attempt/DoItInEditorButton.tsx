@@ -87,8 +87,11 @@ function EditorLink({
   );
 }
 
-/** Shown under the bar once a choice was made: where to get the extension. */
-export function DoItInEditorInstallLine() {
+/**
+ * Under the bar: where to get the extension, once a choice was made. The live
+ * region stays mounted and empty until then, so the text is announced.
+ */
+export function DoItInEditorInstallLine({ shown }: { shown: boolean }) {
   const extension = editorExtensionFor(window.location.origin);
   const links = extensionStoreLinks(extension.id);
   const linkClass =
@@ -96,26 +99,30 @@ export function DoItInEditorInstallLine() {
   return (
     <p
       role="status"
-      className="px-3.5 pb-2 text-[0.8125rem] text-(--text-secondary) sm:px-6 lg:px-8"
+      className="px-3.5 pb-2 text-[0.8125rem] text-(--text-secondary) empty:hidden sm:px-6 lg:px-8"
     >
-      {`Nothing opened? Install the ${extension.name} extension: `}
-      <a
-        href={links.marketplace}
-        target="_blank"
-        rel="noreferrer"
-        className={linkClass}
-      >
-        VS Code Marketplace
-      </a>
-      {" Â· "}
-      <a
-        href={links.openVsx}
-        target="_blank"
-        rel="noreferrer"
-        className={linkClass}
-      >
-        Open VSX
-      </a>
+      {shown ? (
+        <>
+          {`Nothing opened? Install the ${extension.name} extension: `}
+          <a
+            href={links.marketplace}
+            target="_blank"
+            rel="noreferrer"
+            className={linkClass}
+          >
+            VS Code Marketplace
+          </a>
+          {" · "}
+          <a
+            href={links.openVsx}
+            target="_blank"
+            rel="noreferrer"
+            className={linkClass}
+          >
+            Open VSX
+          </a>
+        </>
+      ) : null}
     </p>
   );
 }

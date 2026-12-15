@@ -3,11 +3,22 @@ export interface EditorExtension {
   name: "ProCodrr" | "VeoLMS";
 }
 
-/** The procodrr.com deploy ships the ProCodrr extension; every other site uses VeoLMS. */
+const EXTENSIONS: Record<string, EditorExtension> = {
+  "procodrr.procodrr": { id: "procodrr.procodrr", name: "ProCodrr" },
+  "veolms.veolms": { id: "veolms.veolms", name: "VeoLMS" },
+};
+
+/**
+ * The procodrr.com deploy ships the ProCodrr extension; every other site uses
+ * VeoLMS. `VITE_EDITOR_EXTENSION` overrides this for every site (for testing a
+ * build against a local site); any other value is ignored.
+ */
 export function editorExtensionFor(siteOrigin: string): EditorExtension {
+  const override = EXTENSIONS[import.meta.env.VITE_EDITOR_EXTENSION ?? ""];
+  if (override) return override;
   return siteOrigin === "https://procodrr.com"
-    ? { id: "procodrr.procodrr", name: "ProCodrr" }
-    : { id: "veolms.veolms", name: "VeoLMS" };
+    ? EXTENSIONS["procodrr.procodrr"]!
+    : EXTENSIONS["veolms.veolms"]!;
 }
 
 export function extensionStoreLinks(id: string): {

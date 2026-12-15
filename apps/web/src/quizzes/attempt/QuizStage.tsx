@@ -208,7 +208,9 @@ export function QuizStageBar({
           {onBackToVideo ? <QuizFullscreenButton /> : null}
         </div>
       </header>
-      {editorChosen && editorAvailable ? <DoItInEditorInstallLine /> : null}
+      {editorAvailable ? (
+        <DoItInEditorInstallLine shown={editorChosen} />
+      ) : null}
     </>
   );
 }
