@@ -404,6 +404,27 @@ await test("an embed link only goes to a page on this website", async () => {
   }
 });
 
+await test("a dot-segment path that becomes //host is refused before the code is used", async () => {
+  const { client } = await signedUpLearner(flow);
+  const { editor, token } = await signInEditor(client);
+  const issued = await embedCodeAs(editor, token);
+  const code = issued.body.data!.code;
+
+  for (const next of ["/.//evil.example/x", "/a/..//evil.example/x"]) {
+    const page = flow.visitor();
+    const refused = await page.get(embedUrl(code, next));
+    assert.equal(refused.status, 400, `next=${JSON.stringify(next)}`);
+    assert.equal(page.signedIn, false, `no cookie for ${JSON.stringify(next)}`);
+    assert.equal(cookiesSet(refused), "");
+  }
+
+  // The refusals did not use the code up.
+  const page = flow.visitor();
+  const opened = await page.get(embedUrl(code, "/courses"));
+  assert.equal(opened.status, 302);
+  assert.equal(page.signedIn, true);
+});
+
 /** Makes the learner a TA of someone else, as an admin's "make TA" does. */
 async function makeTa(userId: string, mainUserId: string) {
   await flow.database

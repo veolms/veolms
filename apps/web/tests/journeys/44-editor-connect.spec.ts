@@ -113,15 +113,23 @@ test("the editor's frame address opens the page asked for, still marked as embed
   expect(address.searchParams.get("embed")).toBe("editor");
 });
 
-test("the editor's frame address never leaves the site for another one", async ({
-  page,
-  academy,
-}) => {
-  await academy.signedInLearner("notleaving");
-  await page.goto("/editor/frame?embed=editor&next=//evil.example/steal");
+for (const next of [
+  "//evil.example/steal",
+  "/.//evil.example/steal",
+  "/a/..//evil.example/steal",
+]) {
+  test(`the editor's frame address never leaves the site for ${next}`, async ({
+    page,
+    academy,
+  }) => {
+    await academy.signedInLearner("notleaving");
+    await page.goto(
+      `/editor/frame?embed=editor&next=${encodeURIComponent(next)}`,
+    );
 
-  await expect(
-    page.getByText("sign in again from the VeoLMS panel in VS Code"),
-  ).toBeVisible();
-  expect(new URL(page.url()).origin).toBe(WEB_URL);
-});
+    await expect(
+      page.getByText("sign in again from the VeoLMS panel in VS Code"),
+    ).toBeVisible();
+    expect(new URL(page.url()).origin).toBe(WEB_URL);
+  });
+}

@@ -27,7 +27,11 @@ export function embeddedPagePath(next: string | null): string | null {
   }
   const base = new URL("https://site.invalid");
   const target = new URL(next, base);
-  if (target.origin !== base.origin) return null;
+  // "/.//host" and "/a/..//host" lose their dot segments when parsed and
+  // become "//host", another website.
+  if (target.origin !== base.origin || target.pathname.startsWith("//")) {
+    return null;
+  }
   target.searchParams.set("embed", "editor");
   return `${target.pathname}${target.search}${target.hash}`;
 }

@@ -22,6 +22,9 @@ export function sameSitePath(next: string): string | null {
   if (!/^\/(?![/\\])[^\\\u0000-\u001f\u007f]*$/u.test(next)) return null;
   const base = new URL(config.WEB_URL);
   const target = new URL(next, base);
+  // "/.//host" and "/a/..//host" lose their dot segments when parsed and
+  // become "//host", which a redirect treats as another website.
+  if (target.pathname.startsWith("//")) return null;
   return target.origin === base.origin
     ? `${target.pathname}${target.search}${target.hash}`
     : null;
