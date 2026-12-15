@@ -22,6 +22,27 @@ let lastWriteAt = 0;
 let failing = false;
 let listening = false;
 let persistAsked = false;
+const failingListeners = new Set<(failing: boolean) => void>();
+
+function setFailing(next: boolean) {
+  if (failing === next) return;
+  failing = next;
+  for (const listener of failingListeners) listener(next);
+}
+
+/**
+ * Calls `listener` now and whenever writes start or stop failing (the disk
+ * is full, or the browser refuses them), until the returned function is
+ * called. A failed write is retried; this tells the page its changes are
+ * not on this computer yet.
+ */
+export function onWriteFailing(
+  listener: (failing: boolean) => void,
+): () => void {
+  failingListeners.add(listener);
+  listener(failing);
+  return () => void failingListeners.delete(listener);
+}
 
 /** Whether everything reached storage; what did not stays waiting. */
 async function writeOnce(strict: boolean): Promise<boolean> {
@@ -71,9 +92,7 @@ export function flush(strict: boolean): Promise<void> {
   }
   lastWriteAt = Date.now();
   const current = writeOnce(strict)
-    .then((ok) => {
-      failing = !ok;
-    })
+    .then((ok) => setFailing(!ok))
     .finally(() => {
       running = null;
       if (waiting.size > 0) schedule();

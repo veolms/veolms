@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useAuthStore } from "../../store/auth.store";
 import { listForPage, storageUnavailable } from "./draftDb";
-import { remove, stage } from "./draftWriter";
+import { onWriteFailing, remove, stage } from "./draftWriter";
 import { decideRestore, newestPerPath } from "./restoreDecision";
 import {
   claimPage,
@@ -53,8 +53,9 @@ export interface EditorDraftsContextValue {
   /** The kept records are loaded and sorted. */
   ready: boolean;
   /**
-   * What was kept could not be read (or this browser has no storage for it):
-   * editing goes on, but changes are not kept on this computer.
+   * What was kept could not be read, or writing it fails now (or this
+   * browser has no storage for it): editing goes on, but changes are not
+   * kept on this computer.
    */
   unavailable: boolean;
   answer: KeptAnswer;
@@ -151,7 +152,11 @@ export function EditorDraftsProvider({
   legacyRef.current = legacy;
   const userId = useAuthStore((state) => state.user?.id) ?? null;
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
+  // A write that fails is retried; until one succeeds nothing new is kept.
+  const [writeFailed, setWriteFailed] = useState(false);
+  useEffect(() => onWriteFailing(setWriteFailed), []);
+  const unavailable = readFailed || writeFailed;
   const pageKey = `${courseId}|${lessonId ?? NO_LESSON}`;
   // Ready only for the page now shown: the Edit course page keeps its
   // provider when its course changes.
@@ -202,7 +207,7 @@ export function EditorDraftsProvider({
     if (!userId) return undefined;
     let cancelled = false;
     setLoadedFor(null);
-    setUnavailable(false);
+    setReadFailed(false);
     // The page changed (another course): what the last page restored or
     // found clashing is not this page's, and "Use mine" must not carry it over.
     if (restoredRef.current.size > 0) changeRestored(new Set());
@@ -229,7 +234,7 @@ export function EditorDraftsProvider({
         records.map((record) => isTabAlive(record.tabId)),
       );
       if (cancelled) return;
-      setUnavailable(found === null);
+      setReadFailed(found === null);
       const moved = legacyRef.current?.(userId) ?? [];
       for (const record of moved) stage(record);
       const fromClosedTabs = [
