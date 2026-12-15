@@ -7,6 +7,7 @@ import {
 import type { z } from "zod";
 
 import { ApiError } from "./api.ts";
+import { id } from "./flavour.ts";
 import type { StoredToken } from "./tokens.ts";
 
 type Lesson = EditorOutline["sections"][number]["lessons"][number];
@@ -48,7 +49,7 @@ export interface NodeView {
   command?: { command: string; title: string; arguments?: unknown[] };
 }
 
-/** What `veolms.open` receives: Task 7 turns it into a panel. */
+/** What `open` receives: Task 7 turns it into a panel. */
 export interface OpenArgs {
   site: string;
   courseId: string;
@@ -80,12 +81,15 @@ function message(id: string, label: string, command?: string): TreeNode {
   return { kind: "message", id, label, command };
 }
 
-function failure(id: string, error: unknown, forbidden: string): TreeNode {
+function failure(nodeId: string, error: unknown, forbidden: string): TreeNode {
   const status = error instanceof ApiError ? error.status : 0;
   if (status === 401)
-    return message(id, "Signed out. Press Sign in.", "veolms.signIn");
-  if (status === 403) return message(id, forbidden);
-  return message(id, "Could not load. Check your connection, then refresh.");
+    return message(nodeId, "Signed out. Press Sign in.", id("signIn"));
+  if (status === 403) return message(nodeId, forbidden);
+  return message(
+    nodeId,
+    "Could not load. Check your connection, then refresh.",
+  );
 }
 
 /** The tree's data and shape, free of the editor so it can be tested. */
@@ -113,7 +117,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
   async function children(node: TreeNode | undefined): Promise<TreeNode[]> {
     if (!node) {
       const site = sites.active();
-      if (!site) return [message("add-site", "Add a site", "veolms.addSite")];
+      if (!site) return [message("add-site", "Add a site", id("addSite"))];
       return [
         {
           kind: "site",
@@ -126,7 +130,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
     switch (node.kind) {
       case "site": {
         if (!node.userName)
-          return [message(`${node.id}:sign-in`, "Sign in", "veolms.signIn")];
+          return [message(`${node.id}:sign-in`, "Sign in", id("signIn"))];
         try {
           let list = courses.get(node.site);
           if (!list) {
@@ -257,7 +261,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
           const text = lockMessage(lesson.lockReason);
           view.tooltip = text;
           view.command = {
-            command: "veolms.lockedInfo",
+            command: id("lockedInfo"),
             title: "Locked",
             arguments: [text],
           };
@@ -273,7 +277,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
             label,
             collapsible: "none",
             command: {
-              command: "veolms.lockedInfo",
+              command: id("lockedInfo"),
               title: "Locked",
               arguments: [lockMessage(lesson.lockReason)],
             },
@@ -291,7 +295,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
           id: node.id,
           label,
           collapsible: "none",
-          command: { command: "veolms.open", title: "Open", arguments: [args] },
+          command: { command: id("open"), title: "Open", arguments: [args] },
         };
       }
     }

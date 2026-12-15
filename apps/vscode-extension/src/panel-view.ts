@@ -1,12 +1,13 @@
 import * as vscode from "vscode";
 
+import { FLAVOUR, id } from "./flavour.ts";
 import type { PanelView } from "./panel.ts";
 
-/** The one VeoLMS panel: a webview beside the active editor, kept alive while hidden. */
+/** The one panel: a webview beside the active editor, kept alive while hidden. */
 export function createWebviewView(): PanelView {
   const panel = vscode.window.createWebviewPanel(
-    "veolms.panel",
-    "VeoLMS",
+    id("panel"),
+    FLAVOUR.displayName,
     { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
     {
       enableScripts: true,

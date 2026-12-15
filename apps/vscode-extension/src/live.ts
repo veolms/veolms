@@ -267,6 +267,7 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString();
 export function describeStatus(
   { state, site, lastSync }: LiveStatus,
   formatTime: (ms: number) => string = clock,
+  name = "VeoLMS",
 ): { text: string; tooltip: string } | undefined {
   if (state === "off") return undefined;
   const synced =
@@ -274,23 +275,23 @@ export function describeStatus(
   switch (state) {
     case "live":
       return {
-        text: "● VeoLMS live",
-        tooltip: `Connected to ${site}.${synced} Click to open the VeoLMS view.`,
+        text: `● ${name} live`,
+        tooltip: `Connected to ${site}.${synced} Click to open the ${name} view.`,
       };
     case "reconnecting":
       return {
-        text: "● VeoLMS reconnecting…",
-        tooltip: `Connecting to ${site}…${synced} Click to open the VeoLMS view.`,
+        text: `● ${name} reconnecting…`,
+        tooltip: `Connecting to ${site}…${synced} Click to open the ${name} view.`,
       };
     case "signed-out":
       return {
-        text: "● VeoLMS signed out",
+        text: `● ${name} signed out`,
         tooltip: `Signed out of ${site}. Click, then press Sign in.`,
       };
     case "unavailable":
       return {
-        text: "● VeoLMS live updates off",
-        tooltip: `${site} has live updates switched off.${synced} Press Refresh in the VeoLMS view to see new progress.`,
+        text: `● ${name} live updates off`,
+        tooltip: `${site} has live updates switched off.${synced} Press Refresh in the ${name} view to see new progress.`,
       };
   }
 }

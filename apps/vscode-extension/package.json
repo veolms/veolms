@@ -123,7 +123,9 @@
     }
   },
   "scripts": {
-    "build": "node esbuild.mjs",
+    "build": "pnpm build:procodrr && pnpm build:veolms",
+    "build:procodrr": "node --import tsx build.ts --flavour procodrr",
+    "build:veolms": "node --import tsx build.ts --flavour veolms",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\""
   },

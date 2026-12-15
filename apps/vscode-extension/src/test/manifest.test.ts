@@ -2,49 +2,113 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
+import procodrr from "../../flavours/procodrr.json" with { type: "json" };
+import veolms from "../../flavours/veolms.json" with { type: "json" };
+import { makeManifest } from "../manifest.ts";
+
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
-const manifest = JSON.parse(read("../../package.json"));
+const base = JSON.parse(read("../../package.json"));
+const pro = makeManifest(base, procodrr) as any;
+const veo = makeManifest(base, veolms) as any;
 
 const ids = (source: string, pattern: RegExp) =>
   [...source.matchAll(pattern)].map((m) => m[1]!);
 const registered = ids(
   read("../extension.ts"),
-  /registerCommand\(\s*"([^"]+)"/g,
+  /registerCommand\(\s*id\("([^"]+)"\)/g,
 );
+const commandsOf = (m: any): string[] =>
+  m.contributes.commands.map((c: { command: string }) => c.command);
 
-describe("package.json against the code", () => {
-  it("wakes the extension for a vscode:// link", () => {
-    assert.ok(manifest.activationEvents?.includes("onUri"));
+describe("per-build manifests", () => {
+  it("keeps each build's IDs under its own prefix", () => {
+    for (const [m, own, other] of [
+      [pro, "procodrr", "veolms"],
+      [veo, "veolms", "procodrr"],
+    ] as const) {
+      const text = JSON.stringify(m.contributes);
+      assert.ok(!text.includes(other), `${own} build mentions ${other}`);
+      for (const c of commandsOf(m)) assert.ok(c.startsWith(`${own}.`), c);
+      for (const v of Object.values(m.contributes.views) as any[][])
+        for (const view of v) assert.ok(view.id.startsWith(`${own}.`), view.id);
+      assert.equal(m.contributes.viewsContainers.activitybar[0].id, own);
+    }
   });
 
+  it("gives the ProCodrr build a fixed site and no site commands", () => {
+    const text = JSON.stringify(pro);
+    assert.ok(!text.includes("procodrr.addSite"));
+    assert.ok(!text.includes("procodrr.switchSite"));
+    assert.equal(pro.name, "procodrr");
+    assert.equal(pro.publisher, "procodrr");
+    assert.equal(pro.displayName, "ProCodrr");
+    assert.equal(pro.icon, "media/procodrr.png");
+    assert.equal(
+      pro.contributes.viewsContainers.activitybar[0].title,
+      "ProCodrr",
+    );
+    assert.ok(
+      pro.contributes.commands.every(
+        (c: { category: string }) => c.category === "ProCodrr",
+      ),
+    );
+  });
+
+  it("keeps every command in the VeoLMS build", () => {
+    assert.deepEqual(commandsOf(veo), commandsOf(base));
+    const title = veo.contributes.menus["view/title"].map(
+      (m: { command: string }) => m.command,
+    );
+    assert.ok(title.includes("veolms.addSite"));
+    assert.ok(title.includes("veolms.switchSite"));
+    assert.equal(veo.icon, undefined);
+  });
+
+  it("holds the fields both builds need", () => {
+    for (const m of [pro, veo]) {
+      assert.ok(m.activationEvents.includes("onUri"));
+      assert.equal(m.main, "./extension.js");
+      assert.equal(m.scripts, undefined);
+      assert.equal(m.devDependencies, undefined);
+      assert.equal(m.private, undefined);
+    }
+  });
+});
+
+describe("package.json against the code", () => {
   it("declares every command the code registers", () => {
     assert.ok(registered.length > 0);
-    const declared = manifest.contributes.commands.map(
-      (c: { command: string }) => c.command,
-    );
-    for (const id of registered)
+    const declared = commandsOf(veo);
+    for (const x of registered)
       assert.ok(
-        declared.includes(id),
-        `${id} is registered but not in contributes.commands`,
+        declared.includes(`veolms.${x}`),
+        `${x} is registered but not in contributes.commands`,
       );
   });
 
   it("registers every command the tree points a click at", () => {
-    const used = ids(read("../tree-model.ts"), /"(veolms\.[A-Za-z]+)"/g);
+    const used = ids(read("../tree-model.ts"), /id\("([A-Za-z]+)"\)/g);
     assert.ok(used.length > 0);
-    for (const id of used)
+    for (const x of used)
       assert.ok(
-        registered.includes(id),
-        `${id} is used by the tree but never registered`,
+        registered.includes(x),
+        `${x} is used by the tree but never registered`,
       );
   });
 
   it("keeps commands that only the tree calls out of the Command Palette", () => {
-    const hidden = manifest.contributes.menus.commandPalette
-      .filter((m: { when: string }) => m.when === "false")
-      .map((m: { command: string }) => m.command);
-    for (const id of ["veolms.open", "veolms.lockedInfo"])
-      assert.ok(hidden.includes(id), id);
+    for (const m of [pro, veo]) {
+      const hidden = m.contributes.menus.commandPalette
+        .filter((e: { when: string }) => e.when === "false")
+        .map((e: { command: string }) => e.command);
+      for (const x of ["open", "lockedInfo"])
+        assert.ok(hidden.includes(`${m.name}.${x}`), x);
+    }
+  });
+
+  it("leaves no bare veolms.* command string in the code", () => {
+    for (const f of ["../extension.ts", "../tree-model.ts", "../panel-view.ts"])
+      assert.ok(!/"veolms\./.test(read(f)), f);
   });
 });

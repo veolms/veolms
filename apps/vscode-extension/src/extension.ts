@@ -9,6 +9,7 @@ import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
 import { createDiscovery } from "./discovery.ts";
+import { FLAVOUR, id, siteFor } from "./flavour.ts";
 import { createLive, describeStatus, type LiveStatus } from "./live.ts";
 import { OpenFileError, createFileOpener } from "./open-file.ts";
 import { createPanel } from "./panel.ts";
@@ -19,7 +20,11 @@ import { createTreeModel, type OpenArgs } from "./tree-model.ts";
 import { CoursesTreeProvider } from "./tree.ts";
 
 export function activate(context: vscode.ExtensionContext): void {
-  const sites = new SiteList(context.globalState);
+  const fixedSite = siteFor(FLAVOUR, {
+    development: context.extensionMode === vscode.ExtensionMode.Development,
+    devSite: process.env.VEOLMS_DEV_SITE,
+  });
+  const sites = new SiteList(context.globalState, fixedSite);
   const tokens = createTokenStore(context.secrets);
   const discovery = createDiscovery({
     fetch: (url, init) => fetch(url, init),
@@ -59,9 +64,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.StatusBarAlignment.Left,
     0,
   );
-  statusItem.command = "veolms.showView";
+  statusItem.command = id("showView");
   const showStatus = (status: LiveStatus) => {
-    const view = describeStatus(status);
+    const view = describeStatus(status, undefined, FLAVOUR.displayName);
     if (!view) return statusItem.hide();
     statusItem.text = view.text;
     statusItem.tooltip = view.tooltip;
@@ -83,7 +88,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const syncLive = () => live.start(sites.active());
 
   const saveFile = createFileOpener({
-    root: join(homedir(), "VeoLMS"),
+    root: join(homedir(), FLAVOUR.displayName),
     confirmOverwrite: async (file) =>
       (
         await vscode.window.showWarningMessage(
@@ -128,6 +133,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   };
   const deepLink = createDeepLink({
+    fixedSite,
     sites: linkSites,
     tokens,
     startSignIn: (origin) => auth.startSignIn(origin),
@@ -204,7 +210,7 @@ export function activate(context: vscode.ExtensionContext): void {
     provider,
     statusItem,
     { dispose: () => live.stop() },
-    vscode.window.registerTreeDataProvider("veolms.courses", provider),
+    vscode.window.registerTreeDataProvider(id("courses"), provider),
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
         const parts = { path: uri.path, query: uri.query };
@@ -230,25 +236,33 @@ export function activate(context: vscode.ExtensionContext): void {
         model.refresh();
       }),
     },
-    vscode.commands.registerCommand("veolms.addSite", addSite),
-    vscode.commands.registerCommand("veolms.signIn", signIn),
-    vscode.commands.registerCommand("veolms.signOut", signOut),
-    vscode.commands.registerCommand("veolms.switchSite", switchSite),
-    vscode.commands.registerCommand("veolms.refresh", () => {
+
+    ...(fixedSite
+      ? []
+      : [
+          vscode.commands.registerCommand(id("addSite"), addSite),
+          vscode.commands.registerCommand(id("switchSite"), switchSite),
+        ]),
+    vscode.commands.registerCommand(id("signIn"), signIn),
+    vscode.commands.registerCommand(id("signOut"), signOut),
+
+    vscode.commands.registerCommand(id("refresh"), () => {
       model.refresh();
       // A site that had live updates off is asked again.
       syncLive();
     }),
     vscode.commands.registerCommand(
-      "veolms.lockedInfo",
+      id("lockedInfo"),
       (text: string) => void vscode.window.showInformationMessage(text),
     ),
-    vscode.commands.registerCommand("veolms.open", (args: OpenArgs) =>
+    vscode.commands.registerCommand(id("open"), (args: OpenArgs) =>
       panel.open(args),
     ),
-    vscode.commands.registerCommand("veolms.reload", () => panel.reload()),
-    vscode.commands.registerCommand("veolms.showView", () =>
-      vscode.commands.executeCommand("workbench.view.extension.veolms"),
+    vscode.commands.registerCommand(id("reload"), () => panel.reload()),
+    vscode.commands.registerCommand(id("showView"), () =>
+      vscode.commands.executeCommand(
+        `workbench.view.extension.${FLAVOUR.name}`,
+      ),
     ),
   );
 }
