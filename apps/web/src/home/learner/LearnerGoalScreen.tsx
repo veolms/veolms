@@ -408,22 +408,24 @@ export function LearnerGoalScreen({
         aria-valuemax={100}
         aria-valuenow={Math.min(100, percent)}
         aria-valuetext={`${today.done} of ${today.goal}`}
-        className="mt-8 flex h-10 gap-2 overflow-hidden rounded-full bg-white/16 @[50rem]/home:mt-6 @[50rem]/home:h-7 @[50rem]/home:gap-1.5"
+        className={`mt-8 flex h-10 overflow-hidden rounded-full @[50rem]/home:mt-6 @[50rem]/home:h-7 ${
+          beyond ? "" : "bg-white/16"
+        }`}
       >
         <span
           style={{ width: `${barShare}%` }}
-          // Past the goal the two parts are each rounded at both ends, with
-          // the track between them; the glow would fill that space.
-          className={`h-full shrink-0 rounded-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--goal-accent)_78%,white),var(--goal-accent))] transition-[width] duration-700 ease-out motion-reduce:transition-none ${
+          // Past the goal the two parts meet flush as one bar (no track is
+          // drawn, so no edge of it shows); a glow would spill over the join.
+          className={`h-full shrink-0 rounded-l-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--goal-accent)_78%,white),var(--goal-accent))] transition-[width] duration-700 ease-out motion-reduce:transition-none ${
             beyond
               ? ""
-              : "shadow-[0_0_18px_color-mix(in_srgb,var(--goal-accent)_55%,transparent)]"
+              : "rounded-r-full shadow-[0_0_18px_color-mix(in_srgb,var(--goal-accent)_55%,transparent)]"
           }`}
         />
         {beyond ? (
           <span
             data-goal-extra=""
-            className="h-full min-w-0 flex-1 rounded-full bg-[linear-gradient(90deg,#4ade80,#86efac)]"
+            className="h-full min-w-0 flex-1 rounded-r-full bg-[linear-gradient(90deg,#4ade80,#86efac)]"
           />
         ) : null}
       </div>
