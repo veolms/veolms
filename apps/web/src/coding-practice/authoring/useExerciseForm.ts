@@ -156,5 +156,5 @@ export function useExerciseForm(exercise: CodingExercise) {
     return saved ?? (dirty.current ? null : latest.current);
   }, [send]);
 
-  return { form, change, saveState, saveError, saveNow };
+  return { form, change, saveState, saveError, saveNow, held: kept.held };
 }
