@@ -10,6 +10,10 @@ import {
   playerRectOf,
   toPlayerPoint,
 } from "../react/pageFullscreen";
+import {
+  canAdjustElementVolume,
+  resolveSwipeAdjustmentZone,
+} from "./usePlayerSwipeAdjustments";
 import type { PlayerController } from "../react/PlayerController";
 import type { PlayerZoomState } from "../react/playerState";
 
@@ -186,7 +190,9 @@ export function evaluateFullscreenSwipeRelease({
 export function usePlayerFullscreenSwipe(
   controller: PlayerController,
   enabled: boolean,
+  options: { avoidEdgeAdjustZones?: boolean } = {},
 ): FullscreenSwipeHandlers {
+  const avoidEdgeAdjustZones = options.avoidEdgeAdjustZones ?? false;
   const swipeRef = useRef<FullscreenSwipeGesture | null>(null);
   const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPointerEventAtRef = useRef(Number.NEGATIVE_INFINITY);
@@ -240,6 +246,15 @@ export function usePlayerFullscreenSwipe(
       const bounds = playerRectOf(root);
       if (bounds.height <= 0) return;
       if (ui.fullscreen && startsInFullscreenTopZone(root, point.y)) return;
+      if (avoidEdgeAdjustZones && ui.fullscreen && bounds.width > 0) {
+        const edgeZone = resolveSwipeAdjustmentZone(point.x, bounds);
+        if (
+          edgeZone === "brightness" ||
+          (edgeZone === "volume" && canAdjustElementVolume())
+        ) {
+          return;
+        }
+      }
       swipeRef.current = {
         active: false,
         fullscreen: ui.fullscreen,
@@ -253,7 +268,7 @@ export function usePlayerFullscreenSwipe(
         startY: point.y,
       };
     },
-    [controller, enabled],
+    [avoidEdgeAdjustZones, controller, enabled],
   );
 
   const updateSwipe = useCallback(

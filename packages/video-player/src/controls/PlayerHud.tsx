@@ -139,6 +139,49 @@ export function PlayerHud() {
       </div>
     );
   }
+  if (hud.variant === "swipe-brightness" || hud.variant === "swipe-volume") {
+    const isBrightness = hud.variant === "swipe-brightness";
+    const level = Math.min(1, Math.max(0, hud.level ?? 0));
+    const volumeLevel = getVolumeLevel(level);
+
+    return (
+      <div
+        key={hud.id}
+        aria-atomic="true"
+        aria-label={`${isBrightness ? "Brightness" : "Volume"} ${hud.text}`}
+        aria-live="polite"
+        className="pointer-events-none absolute inset-0 z-30"
+        data-player-hud-variant={hud.variant}
+        role="status"
+      >
+        <div
+          className="absolute top-[14%] left-1/2 -translate-x-1/2"
+          aria-hidden="true"
+        >
+          <span className="flex items-center gap-2.5 rounded-full bg-black/60 px-3.5 py-2 text-sm leading-none font-semibold whitespace-nowrap tabular-nums text-white shadow-lg backdrop-blur-sm">
+            {isBrightness ? (
+              <BrightnessIcon level={level} />
+            ) : (
+              <VolumeLevelIcon
+                active
+                aria-hidden="true"
+                className="size-4.5 shrink-0"
+                level={volumeLevel}
+                size={18}
+              />
+            )}
+            <span className="h-1.5 w-18 overflow-hidden rounded-full bg-white/25">
+              <span
+                className="block h-full rounded-full bg-white transition-[width] duration-75 motion-reduce:transition-none"
+                style={{ width: `${Math.round(level * 100)}%` }}
+              />
+            </span>
+            <span className="min-w-[3ch] text-right">{hud.text}</span>
+          </span>
+        </div>
+      </div>
+    );
+  }
   if (hud.variant === "volume") {
     // On a phone the volume pill's own slider shows the level, and the
     // pill, open at the top of the player, would cover this one.
@@ -301,5 +344,24 @@ function SeekArrows({
         );
       })}
     </span>
+  );
+}
+
+function BrightnessIcon({ level }: { level: number }) {
+  const high = level >= 0.55;
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4.5 shrink-0"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+    >
+      <circle cx="12" cy="12" r={high ? 4 : 3.5} />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </svg>
   );
 }

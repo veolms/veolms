@@ -31,6 +31,8 @@ export interface VideoCodecDecision {
   choice: VideoCodecChoice;
   /** Why: "hardware", "software-computer", "not-supported", ... */
   reason: string;
+  /** Whether high-frame-rate/speed AV1 decoding (60fps) passed MediaCapabilities. */
+  highRateSmooth?: boolean;
   /** When it was decided (ms since 1970). */
   at: number;
 }
@@ -47,7 +49,7 @@ export const PREFERRED_AUDIO_CODECS: readonly string[] = [
   AAC_CODEC_PREFIX,
 ];
 
-/** What the device check asks for: the 1080p rendition of a lesson. */
+/** What the device check asks for: the 1080p rendition of a lesson at 30fps. */
 export const AV1_CHECK_CONFIGURATION = {
   type: "media-source",
   video: {
@@ -58,6 +60,159 @@ export const AV1_CHECK_CONFIGURATION = {
     framerate: 30,
   },
 } as const;
+
+/** High-speed / high-FPS probe (~2x at 30fps or 60fps @ 1x) for headroom context. */
+export const AV1_HIGH_SPEED_CHECK_CONFIGURATION = {
+  type: "media-source",
+  video: {
+    contentType: 'video/mp4; codecs="av01.0.08M.08"',
+    width: 1920,
+    height: 1080,
+    bitrate: 2_000_000,
+    framerate: 60,
+  },
+} as const;
+
+export interface MediaCapabilityInfoLike {
+  supported: boolean;
+  smooth: boolean;
+  powerEfficient: boolean;
+}
+
+export interface PlaybackCapabilityQuery {
+  codec: string;
+  width: number;
+  height: number;
+  bitrate?: number | null;
+  frameRate?: number | null;
+  playbackRate?: number | null;
+}
+
+export interface PlaybackCapabilityResult extends MediaCapabilityInfoLike {
+  effectiveFrameRate: number;
+}
+
+const MIN_CHECK_FPS = 1;
+const MAX_CHECK_FPS = 240;
+const DEFAULT_SOURCE_FPS = 30;
+const DEFAULT_CHECK_BITRATE = 1_000_000;
+
+/**
+ * Builds a MediaCapabilities configuration reflecting a stream's actual source
+ * FPS and current playback rate (with scaled decoded bitrate).
+ */
+export function buildPlaybackCapabilityConfig(query: PlaybackCapabilityQuery): {
+  type: "media-source";
+  video: {
+    contentType: string;
+    width: number;
+    height: number;
+    bitrate: number;
+    framerate: number;
+  };
+  effectiveFrameRate: number;
+} {
+  const sourceFps =
+    typeof query.frameRate === "number" &&
+    Number.isFinite(query.frameRate) &&
+    query.frameRate > 0
+      ? query.frameRate
+      : DEFAULT_SOURCE_FPS;
+  const speed =
+    typeof query.playbackRate === "number" &&
+    Number.isFinite(query.playbackRate) &&
+    query.playbackRate > 0
+      ? query.playbackRate
+      : 1;
+  const effectiveFrameRate = Math.min(
+    MAX_CHECK_FPS,
+    Math.max(MIN_CHECK_FPS, Math.round(sourceFps * speed * 100) / 100),
+  );
+  const baseBitrate =
+    typeof query.bitrate === "number" &&
+    Number.isFinite(query.bitrate) &&
+    query.bitrate > 0
+      ? query.bitrate
+      : DEFAULT_CHECK_BITRATE;
+  const width =
+    typeof query.width === "number" && query.width > 0
+      ? Math.round(query.width)
+      : 1920;
+  const height =
+    typeof query.height === "number" && query.height > 0
+      ? Math.round(query.height)
+      : 1080;
+
+  return {
+    type: "media-source",
+    video: {
+      contentType: `video/mp4; codecs="${query.codec}"`,
+      width,
+      height,
+      bitrate: Math.round(baseBitrate * Math.max(1, speed)),
+      framerate: effectiveFrameRate,
+    },
+    effectiveFrameRate,
+  };
+}
+
+/**
+ * Queries `MediaCapabilities.decodingInfo()` for the requested codec, resolution,
+ * actual source FPS, and playback speed. Returns null if unavailable or rejected.
+ */
+export async function queryPlaybackCodecCapability(
+  query: PlaybackCapabilityQuery,
+  mediaCapabilities: {
+    decodingInfo?: (
+      config: MediaDecodingConfiguration,
+    ) => Promise<MediaCapabilityInfoLike>;
+  } | null = globalThis.navigator?.mediaCapabilities ?? null,
+): Promise<PlaybackCapabilityResult | null> {
+  if (!mediaCapabilities?.decodingInfo) return null;
+  const built = buildPlaybackCapabilityConfig(query);
+  try {
+    const info = await mediaCapabilities.decodingInfo({
+      type: built.type,
+      video: built.video,
+    } as unknown as MediaDecodingConfiguration);
+    return {
+      supported: Boolean(info.supported),
+      smooth: Boolean(info.smooth),
+      powerEfficient: Boolean(info.powerEfficient),
+      effectiveFrameRate: built.effectiveFrameRate,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compares AV1 vs H.264 capability at an effective `sourceFps * playbackRate`
+ * to decide whether AV1 still fits or H.264 should take over when strained.
+ */
+export function evaluateCodecSpeedCapability(
+  av1Info: MediaCapabilityInfoLike | null,
+  h264Info: MediaCapabilityInfoLike | null,
+  device: { handheld: boolean },
+): { shouldPreferH264: boolean; reason: string } {
+  if (!av1Info) return { shouldPreferH264: false, reason: "cannot-ask" };
+  if (!av1Info.supported) {
+    return { shouldPreferH264: true, reason: "av1-unsupported-at-rate" };
+  }
+  const av1Ok = av1Info.powerEfficient || (!device.handheld && av1Info.smooth);
+  if (av1Ok) return { shouldPreferH264: false, reason: "av1-capable" };
+  if (
+    h264Info &&
+    h264Info.supported &&
+    (h264Info.powerEfficient || h264Info.smooth)
+  ) {
+    return { shouldPreferH264: true, reason: "h264-smoother-at-rate" };
+  }
+  return {
+    shouldPreferH264: false,
+    reason: av1Info.smooth ? "handheld-software-av1" : "both-not-smooth",
+  };
+}
 
 const DECISION_KEY = "veolms.videoCodec";
 const OVERRIDE_KEY = "veolms.videoCodecOverride";
@@ -136,22 +291,39 @@ export function isHandheldDevice(
 }
 
 /**
- * The rule, given what the browser answered (exported for tests).
+ * The rule, given what `MediaCapabilities.decodingInfo()` answered (exported
+ * for tests). Relies on browser decoding capabilities and form-factor rather than
+ * privacy-randomized `hardwareConcurrency` / `deviceMemory` values.
  * `info` is null when the browser cannot be asked.
  */
 export function decideVideoCodec(
-  info: { supported: boolean; smooth: boolean; powerEfficient: boolean } | null,
-  device: { handheld: boolean; cores?: number; memoryGB?: number },
+  info: MediaCapabilityInfoLike | null,
+  device: { handheld: boolean },
+  highRateInfo: MediaCapabilityInfoLike | null = null,
 ): Omit<VideoCodecDecision, "at"> {
+  const highRateSmooth = highRateInfo
+    ? Boolean(
+        highRateInfo.supported &&
+        (highRateInfo.powerEfficient ||
+          (!device.handheld && highRateInfo.smooth)),
+      )
+    : undefined;
   if (!info) return { choice: "h264", reason: "cannot-ask" };
   if (!info.supported) return { choice: "h264", reason: "not-supported" };
-  if (info.powerEfficient) return { choice: "av1", reason: "hardware" };
+  if (info.powerEfficient) {
+    return {
+      choice: "av1",
+      reason: "hardware",
+      ...(highRateSmooth !== undefined ? { highRateSmooth } : {}),
+    };
+  }
   if (device.handheld) return { choice: "h264", reason: "software-handheld" };
   if (!info.smooth) return { choice: "h264", reason: "software-not-smooth" };
-  if ((device.cores ?? 4) < 4 || (device.memoryGB ?? 4) < 4) {
-    return { choice: "h264", reason: "software-small-computer" };
-  }
-  return { choice: "av1", reason: "software-computer" };
+  return {
+    choice: "av1",
+    reason: "software-computer",
+    ...(highRateSmooth !== undefined ? { highRateSmooth } : {}),
+  };
 }
 
 /**
@@ -160,28 +332,29 @@ export function decideVideoCodec(
  */
 export function checkVideoCodecSupport(): Promise<VideoCodecDecision> {
   checking ??= (async () => {
-    const nav = globalThis.navigator as
-      (Navigator & { deviceMemory?: number }) | undefined;
-    let info: {
-      supported: boolean;
-      smooth: boolean;
-      powerEfficient: boolean;
-    } | null = null;
+    const nav = globalThis.navigator;
+    let info: MediaCapabilityInfoLike | null = null;
+    let highRateInfo: MediaCapabilityInfoLike | null = null;
     try {
-      info = nav?.mediaCapabilities?.decodingInfo
-        ? await nav.mediaCapabilities.decodingInfo(
+      const mc = nav?.mediaCapabilities;
+      if (mc?.decodingInfo) {
+        [info, highRateInfo] = await Promise.all([
+          mc.decodingInfo(
             AV1_CHECK_CONFIGURATION as unknown as MediaDecodingConfiguration,
-          )
-        : null;
+          ),
+          mc
+            .decodingInfo(
+              AV1_HIGH_SPEED_CHECK_CONFIGURATION as unknown as MediaDecodingConfiguration,
+            )
+            .catch(() => null),
+        ]);
+      }
     } catch {
       info = null;
+      highRateInfo = null;
     }
     const decided: VideoCodecDecision = {
-      ...decideVideoCodec(info, {
-        handheld: isHandheldDevice(),
-        cores: nav?.hardwareConcurrency,
-        memoryGB: nav?.deviceMemory,
-      }),
+      ...decideVideoCodec(info, { handheld: isHandheldDevice() }, highRateInfo),
       at: Date.now(),
     };
     decision = decided;

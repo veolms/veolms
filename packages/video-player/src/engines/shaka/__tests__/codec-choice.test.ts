@@ -10,10 +10,14 @@ import { beforeEach, describe, it } from "node:test";
 
 import type { VideoSource } from "../../../core/types";
 import {
+  buildPlaybackCapabilityConfig,
+  checkVideoCodecSupport,
   decideVideoCodec,
+  evaluateCodecSpeedCapability,
   isHandheldDevice,
   noteAv1Failure,
   preferredVideoCodecs,
+  queryPlaybackCodecCapability,
   resetVideoCodecChoiceForTests,
   setVideoCodecOverride,
 } from "../codec-choice";
@@ -46,8 +50,8 @@ beforeEach(() => {
   resetVideoCodecChoiceForTests();
 });
 
-const computer = { handheld: false, cores: 8, memoryGB: 8 };
-const phone = { handheld: true, cores: 8, memoryGB: 8 };
+const computer = { handheld: false };
+const phone = { handheld: true };
 
 describe("which video codec the device plays", () => {
   it("AV1 where the browser decodes it in hardware, phone or computer", () => {
@@ -56,19 +60,105 @@ describe("which video codec the device plays", () => {
     assert.equal(decideVideoCodec(hardware, computer).choice, "av1");
   });
 
-  it("AV1 in software only on a computer that plays it smoothly", () => {
+  it("AV1 in software only on a computer that plays it smoothly, ignoring randomized cores/memory", () => {
     const software = { supported: true, smooth: true, powerEfficient: false };
     assert.equal(decideVideoCodec(software, computer).choice, "av1");
     assert.equal(decideVideoCodec(software, phone).choice, "h264");
+    // Brave randomizes hardwareConcurrency & deviceMemory; MediaCapabilities drives the choice.
     assert.equal(
-      decideVideoCodec(software, { handheld: false, cores: 2, memoryGB: 8 })
-        .choice,
-      "h264",
+      decideVideoCodec(
+        { supported: true, smooth: true, powerEfficient: false },
+        { handheld: false },
+      ).choice,
+      "av1",
     );
     assert.equal(
       decideVideoCodec({ ...software, smooth: false }, computer).choice,
       "h264",
     );
+  });
+
+  it("checks MediaCapabilities with actual FPS and playbackRate headroom", async () => {
+    const calls: MediaDecodingConfiguration[] = [];
+    const built = buildPlaybackCapabilityConfig({
+      codec: "av01.0.08M.08",
+      width: 1920,
+      height: 1080,
+      bitrate: 1_200_000,
+      frameRate: 50,
+      playbackRate: 2,
+    });
+    assert.equal(built.effectiveFrameRate, 100);
+    assert.equal(built.video.framerate, 100);
+    assert.equal(built.video.bitrate, 2_400_000);
+
+    const res = await queryPlaybackCodecCapability(
+      {
+        codec: "av01.0.08M.08",
+        width: 1280,
+        height: 720,
+        bitrate: 800_000,
+        frameRate: 50,
+        playbackRate: 1.5,
+      },
+      {
+        decodingInfo: async (cfg) => {
+          calls.push(cfg);
+          return { supported: true, smooth: false, powerEfficient: false };
+        },
+      },
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.video?.framerate, 75);
+    assert.equal(res?.effectiveFrameRate, 75);
+    assert.equal(res?.smooth, false);
+
+    assert.deepEqual(
+      evaluateCodecSpeedCapability(
+        { supported: true, smooth: false, powerEfficient: false },
+        { supported: true, smooth: true, powerEfficient: true },
+        { handheld: false },
+      ),
+      { shouldPreferH264: true, reason: "h264-smoother-at-rate" },
+    );
+    assert.deepEqual(
+      evaluateCodecSpeedCapability(
+        { supported: true, smooth: true, powerEfficient: false },
+        { supported: true, smooth: true, powerEfficient: true },
+        { handheld: false },
+      ),
+      { shouldPreferH264: false, reason: "av1-capable" },
+    );
+  });
+
+  it("ignores navigator.hardwareConcurrency and deviceMemory in checkVideoCodecSupport", async () => {
+    const originalNav = globalThis.navigator;
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        maxTouchPoints: 0,
+        hardwareConcurrency: 2,
+        deviceMemory: 2,
+        mediaCapabilities: {
+          decodingInfo: async () => ({
+            supported: true,
+            smooth: true,
+            powerEfficient: false,
+          }),
+        },
+      },
+    });
+    try {
+      const decision = await checkVideoCodecSupport();
+      assert.equal(decision.choice, "av1");
+      assert.equal(decision.highRateSmooth, true);
+    } finally {
+      Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: originalNav,
+      });
+    }
   });
 
   it("H.264 where AV1 is not supported or the browser cannot be asked", () => {

@@ -111,6 +111,24 @@ const folderListSchema = (defaultValue: string) =>
         .filter(Boolean),
     );
 
+const optionalNonEmptyStringSchema = z
+  .string()
+  .optional()
+  .transform((value) => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : undefined;
+  });
+
+const keyPrefixListSchema = z
+  .string()
+  .optional()
+  .transform((value) =>
+    (value ?? "")
+      .split(",")
+      .map((part) => part.trim().replace(/^\/+/gu, ""))
+      .filter(Boolean),
+  );
+
 /**
  * Live servers for live classes (LiveKit), as JSON: [{ id, wsUrl, apiUrl,
  * apiKey, apiSecret, seats }]. wsUrl is what browsers connect to; apiUrl is
@@ -1006,6 +1024,10 @@ const serverConfigSchema = z.object({
   STORAGE_ACCESS_KEY_ID: z.string().optional(),
   STORAGE_SECRET_ACCESS_KEY: z.string().optional(),
   STORAGE_BUCKET: z.string().min(1).default("veolms"),
+  /** Optional secondary bucket for keys matching `CDN_V2_PREFIXES`. */
+  STORAGE_BUCKET_V2: optionalNonEmptyStringSchema,
+  /** Comma-separated key prefixes served from `STORAGE_BUCKET_V2`. */
+  CDN_V2_PREFIXES: keyPrefixListSchema,
   STORAGE_FORCE_PATH_STYLE: booleanEnvironmentValueSchema.default(false),
 
   // Fleet Manager & Video Processing Dispatch
