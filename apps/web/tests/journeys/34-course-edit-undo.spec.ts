@@ -207,6 +207,90 @@ test("a removed banner can be undone for a moment, then goes when the message en
   });
 });
 
+/** The thumbnail's save, with a picture or (null) without one. */
+function thumbnailSaved(page: Page, removed: boolean): Promise<Response> {
+  return page.waitForResponse((response) => {
+    const request = response.request();
+    if (request.method() !== "PATCH") return false;
+    if (!/\/courses\/[^/]+\/basics$/u.test(new URL(response.url()).pathname)) {
+      return false;
+    }
+    const body = request.postDataJSON() as { thumbnailMediaId?: string | null };
+    if (!("thumbnailMediaId" in body)) return false;
+    return removed
+      ? body.thumbnailMediaId === null
+      : body.thumbnailMediaId !== null;
+  });
+}
+
+test("after a failed thumbnail upload, a removal, a refused file and Undo, Try again cannot send the older file", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const course = await academy.createCourse({
+    title: "Thumbnail retry journey",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await expect(page.getByRole("button", { name: "Add banner" })).toBeVisible({
+    timeout: 90_000,
+  });
+
+  // A saved thumbnail.
+  const saved = thumbnailSaved(page, false);
+  await page.getByLabel("Upload thumbnail").setInputFiles({
+    name: "course-thumbnail.png",
+    mimeType: "image/png",
+    buffer: BANNER,
+  });
+  expect((await saved).status()).toBe(200);
+  await expect(saveState(page, "All saved")).toBeVisible();
+
+  // Its replacement fails at storage: the saved one comes back, and the
+  // failed file waits for Try again.
+  await page.route("http://127.0.0.1:9/**", (route) =>
+    route.request().method() === "PUT"
+      ? route.fulfill({ status: 500, headers: CORS })
+      : route.fallback(),
+  );
+  await page.getByLabel("Upload thumbnail").setInputFiles({
+    name: "replacement-thumbnail.png",
+    mimeType: "image/png",
+    buffer: BANNER,
+  });
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.unroute("http://127.0.0.1:9/**");
+
+  // The creator removes the thumbnail, then picks a file that is too big.
+  await page.getByRole("button", { name: "Remove thumbnail" }).click();
+  await expect(undoMessage(page, "Thumbnail removed")).toBeVisible();
+  await page.getByLabel("Upload thumbnail").setInputFiles({
+    name: "too-big.png",
+    mimeType: "image/png",
+    buffer: Buffer.alloc(11 * 1024 * 1024),
+  });
+  await expect(
+    page.getByText("Thumbnail images must be 10 MB or smaller."),
+  ).toBeVisible();
+
+  // Undo brings the saved thumbnail back, but not the older failed file:
+  // Try again would upload it in place of the refused one.
+  await undoMessage(page, "Thumbnail removed")
+    .getByRole("button", { name: "Undo" })
+    .click();
+  await expect(undoMessage(page, "Thumbnail removed")).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Remove thumbnail" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeHidden();
+});
+
 test("a removed course highlight can be undone for a moment, then goes when the message ends", async ({
   page,
   academy,
