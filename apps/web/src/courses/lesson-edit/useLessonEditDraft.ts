@@ -234,9 +234,14 @@ export function useLessonEditDraft(
       }
       if (changed.length > 0) void flushKeptWork(true);
     };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") keepUnread();
+    };
     window.addEventListener("pagehide", keepUnread, true);
+    document.addEventListener("visibilitychange", onVisibility, true);
     return () => {
       window.removeEventListener("pagehide", keepUnread, true);
+      document.removeEventListener("visibilitychange", onVisibility, true);
       keepUnread();
     };
   }, [sitting]);
