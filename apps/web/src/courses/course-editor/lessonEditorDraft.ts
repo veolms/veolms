@@ -4,6 +4,7 @@ import {
   LEGACY_TAB,
   type KeptRecord,
 } from "../../editing/drafts";
+import { putMany } from "../../editing/drafts/draftDb";
 
 const LESSON_EDITOR_DRAFT_STORAGE_PREFIX = "veolms:lesson-editor-draft:";
 
@@ -24,11 +25,48 @@ const CARD_FIELDS = [
   ["isPreview", "lesson.isPreview", "Free preview"],
 ] as const;
 
+/** One old localStorage draft, and the kept records read from it. */
+export interface LegacyDraft {
+  storageKey: string;
+  records: KeptRecord[];
+}
+
+function removeFromStorage(storageKey: string) {
+  try {
+    window.localStorage.removeItem(storageKey);
+  } catch {
+    // Storage that cannot be reached cannot be cleaned.
+  }
+}
+
+/**
+ * Returns the old drafts' records for the provider to offer, and removes
+ * each draft from localStorage only once its records are written to
+ * IndexedDB and the transaction has completed. A draft removed first is lost
+ * on the next reload when the write fails (no IndexedDB, a failed transaction).
+ * The provider stages the same records itself; this write is the one that
+ * says whether they reached the disk.
+ */
+export function moveLegacyDrafts(drafts: readonly LegacyDraft[]): KeptRecord[] {
+  // Nothing in it to keep: nothing to lose.
+  for (const draft of drafts) {
+    if (draft.records.length === 0) removeFromStorage(draft.storageKey);
+  }
+  const records = drafts.flatMap((draft) => draft.records);
+  if (records.length === 0) return [];
+  void putMany(records, true).then((stored) => {
+    // `putMany` also answers true where IndexedDB does not exist.
+    if (stored !== true || typeof indexedDB === "undefined") return;
+    for (const draft of drafts) removeFromStorage(draft.storageKey);
+  });
+  return records;
+}
+
 /**
  * The drafts the curriculum's lesson card kept in localStorage before
  * unsaved work was kept in IndexedDB: moved once into kept records
- * (offered, never applied silently) and removed there. One lesson's, or
- * every lesson's of the course.
+ * (offered, never applied silently) and removed there once stored (see
+ * `moveLegacyDrafts`). One lesson's, or every lesson's of the course.
  */
 export function moveLegacyCardDrafts(
   userId: string,
@@ -37,23 +75,26 @@ export function moveLegacyCardDrafts(
 ): KeptRecord[] {
   if (typeof window === "undefined") return [];
   const prefix = `${LESSON_EDITOR_DRAFT_STORAGE_PREFIX}${courseId}:`;
-  const records: KeptRecord[] = [];
+  const keys: string[] = [];
   try {
-    const keys: string[] = [];
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
       if (!key?.startsWith(prefix) || key.endsWith(":page")) continue;
       if (lessonId && key !== prefix + lessonId) continue;
       keys.push(key);
     }
-    for (const key of keys) {
+  } catch {
+    return [];
+  }
+  const drafts: LegacyDraft[] = [];
+  for (const key of keys) {
+    try {
       const raw = window.localStorage.getItem(key);
-      window.localStorage.removeItem(key);
-      if (!raw) continue;
+      const parsed = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
       const lesson = key.slice(prefix.length);
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
       const updatedAt =
         typeof parsed.savedAt === "number" ? parsed.savedAt : Date.now();
+      const records: KeptRecord[] = [];
       for (const [field, path, label] of CARD_FIELDS) {
         if (parsed[field] === undefined) continue;
         records.push({
@@ -69,9 +110,10 @@ export function moveLegacyCardDrafts(
           updatedAt,
         });
       }
+      drafts.push({ storageKey: key, records });
+    } catch {
+      // A broken old draft is left behind, never in the way.
     }
-  } catch {
-    // A broken old draft is left behind, never in the way.
   }
-  return records;
+  return moveLegacyDrafts(drafts);
 }

@@ -7,7 +7,10 @@ import {
   type KeptRecord,
 } from "../../editing/drafts";
 import type { StudioLessonContentType } from "../curriculum/LessonContentTypeSelector";
-import { getLessonEditorDraftStorageKey } from "../course-editor/lessonEditorDraft";
+import {
+  getLessonEditorDraftStorageKey,
+  moveLegacyDrafts,
+} from "../course-editor/lessonEditorDraft";
 
 /** The lesson fields the page saves together with Save lesson. */
 export interface LessonPageFields {
@@ -43,9 +46,15 @@ export const LESSON_FIELD_KEPT: Record<
 const FIELD_NAMES = Object.keys(LESSON_FIELD_KEPT) as FieldName[];
 
 /**
+ * Its own tab id, not the card's `LEGACY_TAB`: both old drafts can hold the
+ * same field, and a shared key would let one record's removal delete the other.
+ */
+const LEGACY_PAGE_TAB = `${LEGACY_TAB}-page`;
+
+/**
  * The draft this page kept in localStorage before it kept its work in
  * IndexedDB: moved once into kept records (offered, never applied
- * silently) and removed there.
+ * silently) and removed there once stored (see `moveLegacyDrafts`).
  */
 export function moveLegacyLessonPageDraft(
   userId: string,
@@ -57,33 +66,33 @@ export function moveLegacyLessonPageDraft(
   try {
     const raw = window.localStorage.getItem(storageKey);
     if (!raw) return [];
-    window.localStorage.removeItem(storageKey);
     const parsed = JSON.parse(raw) as {
       fields?: LessonPageDraft;
       savedAt?: string;
     };
     const updatedAt = Date.parse(String(parsed.savedAt)) || Date.now();
     const fields = parsed.fields ?? {};
-    return FIELD_NAMES.filter((name) => fields[name] !== undefined).map(
-      (name) => ({
-        key: keptKey(
-          userId,
-          courseId,
-          lessonId,
-          LESSON_FIELD_KEPT[name].path,
-          LEGACY_TAB,
-        ),
+    const records = FIELD_NAMES.filter(
+      (name) => fields[name] !== undefined,
+    ).map((name) => ({
+      key: keptKey(
         userId,
         courseId,
         lessonId,
-        path: LESSON_FIELD_KEPT[name].path,
-        tabId: LEGACY_TAB,
-        label: LESSON_FIELD_KEPT[name].label,
-        value: fields[name],
-        base: LEGACY_BASE,
-        updatedAt,
-      }),
-    );
+        LESSON_FIELD_KEPT[name].path,
+        LEGACY_PAGE_TAB,
+      ),
+      userId,
+      courseId,
+      lessonId,
+      path: LESSON_FIELD_KEPT[name].path,
+      tabId: LEGACY_PAGE_TAB,
+      label: LESSON_FIELD_KEPT[name].label,
+      value: fields[name],
+      base: LEGACY_BASE,
+      updatedAt,
+    }));
+    return moveLegacyDrafts([{ storageKey, records }]);
   } catch {
     return [];
   }
