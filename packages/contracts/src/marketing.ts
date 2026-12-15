@@ -852,3 +852,21 @@ export const marketingAudienceOptionsResponseSchema = z.object({
 export type MarketingAudienceOptionsResponse = z.infer<
   typeof marketingAudienceOptionsResponseSchema
 >;
+
+/** Why a checkout reminder was not sent; stored on the recipient row. */
+export const CHECKOUT_REMINDER_SKIP_REASONS = [
+  "purchased",
+  "payment_in_flight",
+  "enrolled",
+  "superseded",
+  "order_invalid",
+  "course_unavailable",
+  "opted_out",
+  "suppressed",
+  "frequency_cap",
+  "paused",
+  "step1_terminal",
+  "migrated",
+] as const;
+export type CheckoutReminderSkipReason =
+  (typeof CHECKOUT_REMINDER_SKIP_REASONS)[number];

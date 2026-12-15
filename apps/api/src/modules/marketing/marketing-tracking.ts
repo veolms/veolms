@@ -6,7 +6,7 @@ import { apiBaseUrl } from "../notifications/email-unsubscribe.ts";
 /**
  * Open and click tracking for marketing emails (creator-features/34 §3).
  *
- * A token names the email, the person and, for a click, the block whose
+ * A token names the recipient row (or, for older emails, the email and person) and, for a click, the block whose
  * link was clicked — never the address itself, so a token cannot be made
  * to send anyone elsewhere. It is signed so nobody can mark someone
  * else's email as opened, and needs no sign-in.
@@ -14,13 +14,21 @@ import { apiBaseUrl } from "../notifications/email-unsubscribe.ts";
 
 export type TrackingKind = "open" | "click";
 
-export interface TrackingClaims {
-  kind: TrackingKind;
-  emailId: string;
-  userId: string;
-  /** The block's place in the email (clicks only). */
-  blockIndex: number;
-}
+export type TrackingClaims =
+  | {
+      version: 1;
+      kind: TrackingKind;
+      emailId: string;
+      userId: string;
+      /** The block's place in the email (clicks only). */
+      blockIndex: number;
+    }
+  | {
+      version: 2;
+      kind: TrackingKind;
+      recipientId: string;
+      blockIndex: number;
+    };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
@@ -37,10 +45,20 @@ export function createTrackingToken(
   claims: TrackingClaims,
   secret: string = config.SESSION_SECRET,
 ): string {
-  const payload = Buffer.from(
-    `${claims.kind === "open" ? "o" : "c"}.${claims.emailId}.${claims.userId}.${claims.blockIndex}`,
-  ).toString("base64url");
+  const letter = claims.kind === "open" ? "o" : "c";
+  const text =
+    claims.version === 2
+      ? `2.${letter}.${claims.recipientId}.${claims.blockIndex}`
+      : `${letter}.${claims.emailId}.${claims.userId}.${claims.blockIndex}`;
+  const payload = Buffer.from(text).toString("base64url");
   return `${payload}.${signature(payload, secret)}`;
+}
+
+function validIndex(text: string): number | null {
+  const blockIndex = Number(text);
+  return Number.isInteger(blockIndex) && blockIndex >= 0 && blockIndex <= 1000
+    ? blockIndex
+    : null;
 }
 
 export function readTrackingToken(
@@ -57,6 +75,28 @@ export function readTrackingToken(
     return null;
   }
   const fields = Buffer.from(payload, "base64url").toString("utf8").split(".");
+  if (fields.length === 4 && fields[0] === "2") {
+    const [, kind, recipientId, indexText] = fields as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    const blockIndex = validIndex(indexText);
+    if (
+      (kind !== "o" && kind !== "c") ||
+      !UUID.test(recipientId) ||
+      blockIndex === null
+    ) {
+      return null;
+    }
+    return {
+      version: 2,
+      kind: kind === "o" ? "open" : "click",
+      recipientId,
+      blockIndex,
+    };
+  }
   if (fields.length !== 4) return null;
   const [kind, emailId, userId, indexText] = fields as [
     string,
@@ -64,30 +104,30 @@ export function readTrackingToken(
     string,
     string,
   ];
-  const blockIndex = Number(indexText);
+  const blockIndex = validIndex(indexText);
   if (
     (kind !== "o" && kind !== "c") ||
     !UUID.test(emailId) ||
     !UUID.test(userId) ||
-    !Number.isInteger(blockIndex) ||
-    blockIndex < 0 ||
-    blockIndex > 1000
+    blockIndex === null
   ) {
     return null;
   }
-  return { kind: kind === "o" ? "open" : "click", emailId, userId, blockIndex };
+  return {
+    version: 1,
+    kind: kind === "o" ? "open" : "click",
+    emailId,
+    userId,
+    blockIndex,
+  };
 }
 
-export function openPixelUrl(emailId: string, userId: string): string {
-  return `${apiBaseUrl()}/v1/email/o/${createTrackingToken({ kind: "open", emailId, userId, blockIndex: 0 })}`;
+export function openPixelUrl(recipientId: string): string {
+  return `${apiBaseUrl()}/v1/email/o/${createTrackingToken({ version: 2, kind: "open", recipientId, blockIndex: 0 })}`;
 }
 
-export function clickUrl(
-  emailId: string,
-  userId: string,
-  blockIndex: number,
-): string {
-  return `${apiBaseUrl()}/v1/email/c/${createTrackingToken({ kind: "click", emailId, userId, blockIndex })}`;
+export function clickUrl(recipientId: string, blockIndex: number): string {
+  return `${apiBaseUrl()}/v1/email/c/${createTrackingToken({ version: 2, kind: "click", recipientId, blockIndex })}`;
 }
 
 /** A transparent 1×1 GIF. */

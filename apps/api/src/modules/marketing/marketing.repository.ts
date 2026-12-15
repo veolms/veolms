@@ -1,5 +1,6 @@
 import { scopeRowCondition } from "@veolms/api-core";
 import type {
+  CheckoutReminderSkipReason,
   MarketingAudience,
   MarketingEmailStats,
   MarketingRecipientFilter,
@@ -386,6 +387,7 @@ export async function listRecipients(
   const [rows, total] = await Promise.all([
     query
       .select([
+        "r.id",
         "r.user_id",
         "u.display_name",
         "r.email",
@@ -398,6 +400,7 @@ export async function listRecipients(
       ])
       .orderBy("r.sent_at", (ob) => ob.desc().nullsLast())
       .orderBy("r.user_id")
+      .orderBy("r.id")
       .limit(pageSize)
       .offset((page - 1) * pageSize)
       .execute(),
@@ -479,11 +482,17 @@ export async function listActiveAutomations(
 }
 
 export interface ClaimedRecipient {
+  id: string;
   email_id: string;
   user_id: string;
   email: string;
   course_id: string | null;
+  order_id: string | null;
+  step: number;
+  created_at: Date;
+  coupon_id: string | null;
   attempt_count: number;
+  locked_until: Date;
 }
 
 /**
@@ -509,7 +518,7 @@ export async function claimDueRecipients(
     update marketing_email_recipients r
     set locked_until = ${leaseUntil}, attempt_count = r.attempt_count + 1
     from (
-      select q.email_id, q.user_id
+      select q.id
       from marketing_email_recipients q
       join marketing_emails m on m.id = q.email_id
       where q.status = 'pending'
@@ -522,42 +531,56 @@ export async function claimDueRecipients(
       limit ${limit}
       for update of q skip locked
     ) due
-    where r.email_id = due.email_id and r.user_id = due.user_id
-    returning r.email_id, r.user_id, r.email, r.course_id, r.attempt_count
+    where r.id = due.id
+    returning r.id, r.email_id, r.user_id, r.email, r.course_id, r.order_id,
+      r.step, r.created_at, r.coupon_id, r.attempt_count, r.locked_until
   `.execute(database);
   return result.rows;
 }
 
-type RecipientKey = { emailId: string; userId: string };
+/** The claim a sender holds on a row: its id and the lease it was given. */
+export type RecipientLease = { id: string; lease: Date };
 
+/**
+ * Records what became of a claimed copy. It only touches the row while the
+ * caller still holds the lease; false means the row was taken over (or is no
+ * longer pending) and nothing changed.
+ */
 export async function markRecipient(
   database: DatabaseExecutor,
-  { emailId, userId }: RecipientKey,
+  key: RecipientLease,
   change:
     | { status: "sent"; at: Date }
-    | { status: "skipped" | "failed"; error: string }
+    | {
+        status: "skipped";
+        error: string;
+        skipReason?: CheckoutReminderSkipReason;
+      }
+    | { status: "failed"; error: string }
     | {
         status: "pending";
         retryAt: Date;
         error: string;
         rewindAttempt?: boolean;
       },
-): Promise<void> {
+): Promise<boolean> {
   const query = database
     .updateTable("marketing_email_recipients")
-    .where("email_id", "=", emailId)
-    .where("user_id", "=", userId);
+    .where("id", "=", key.id)
+    .where("locked_until", "=", key.lease)
+    .where("status", "=", "pending");
+  let result;
   if (change.status === "sent") {
-    await query
+    result = await query
       .set({
         status: "sent",
         sent_at: change.at,
         locked_until: null,
         last_error: null,
       })
-      .execute();
+      .executeTakeFirst();
   } else if (change.status === "pending") {
-    await query
+    result = await query
       .set((eb) => ({
         due_at: change.retryAt,
         locked_until: null,
@@ -566,16 +589,20 @@ export async function markRecipient(
           ? { attempt_count: eb("attempt_count", "-", 1) }
           : {}),
       }))
-      .execute();
+      .executeTakeFirst();
   } else {
-    await query
+    result = await query
       .set({
         status: change.status,
         locked_until: null,
         last_error: change.error.slice(0, 500),
+        ...(change.status === "skipped" && change.skipReason
+          ? { skip_reason: change.skipReason }
+          : {}),
       })
-      .execute();
+      .executeTakeFirst();
   }
+  return Number(result.numUpdatedRows) > 0;
 }
 
 /** Copies that ran out of tries while their lease was lost count as failed. */
@@ -594,62 +621,90 @@ export async function failExhausted(
 
 // --- Tracking ---
 
+/**
+ * Which copy a link or pixel means: its own id, or (for links sent before
+ * recipients had ids) the email and person, which only ever name the
+ * person's one broadcast-style row.
+ */
+export type RecipientRef =
+  { recipientId: string } | { emailId: string; userId: string };
+
 export async function recordOpen(
   database: DatabaseExecutor,
-  key: RecipientKey,
+  ref: RecipientRef,
 ) {
-  await database
+  const query = database
     .updateTable("marketing_email_recipients")
     .set({ opened_at: new Date() })
-    .where("email_id", "=", key.emailId)
-    .where("user_id", "=", key.userId)
-    .where("opened_at", "is", null)
-    .execute();
+    .where("opened_at", "is", null);
+  await (
+    "recipientId" in ref
+      ? query.where("id", "=", ref.recipientId)
+      : query
+          .where("email_id", "=", ref.emailId)
+          .where("user_id", "=", ref.userId)
+          .where("order_id", "is", null)
+  ).execute();
 }
 
 export async function recordClick(
   database: DatabaseExecutor,
-  key: RecipientKey,
+  ref: RecipientRef,
 ) {
   const now = new Date();
-  await database
+  const query = database
     .updateTable("marketing_email_recipients")
     .set((eb) => ({
       clicked_at: eb.fn.coalesce("clicked_at", sql<Date>`${now}`),
       opened_at: eb.fn.coalesce("opened_at", sql<Date>`${now}`),
-    }))
-    .where("email_id", "=", key.emailId)
-    .where("user_id", "=", key.userId)
-    .execute();
+    }));
+  await (
+    "recipientId" in ref
+      ? query.where("id", "=", ref.recipientId)
+      : query
+          .where("email_id", "=", ref.emailId)
+          .where("user_id", "=", ref.userId)
+          .where("order_id", "is", null)
+  ).execute();
 }
 
+/** Only a row of this person's own can be marked unsubscribed. */
 export async function recordUnsubscribe(
   database: DatabaseExecutor,
-  key: RecipientKey,
+  ref: RecipientRef,
+  userId: string,
 ) {
-  await database
+  const query = database
     .updateTable("marketing_email_recipients")
     .set({ unsubscribed_at: new Date() })
-    .where("email_id", "=", key.emailId)
-    .where("user_id", "=", key.userId)
-    .where("unsubscribed_at", "is", null)
-    .execute();
+    .where("user_id", "=", userId)
+    .where("unsubscribed_at", "is", null);
+  await (
+    "recipientId" in ref
+      ? query.where("id", "=", ref.recipientId)
+      : query.where("email_id", "=", ref.emailId).where("order_id", "is", null)
+  ).execute();
 }
 
-/** What a click needs: the stored blocks and the person's course. */
+/** What a click needs: the stored blocks and the copy's course. */
 export async function findClickTarget(
   database: DatabaseExecutor,
-  key: RecipientKey,
+  ref: RecipientRef,
 ) {
+  const query = database
+    .selectFrom("marketing_email_recipients as r")
+    .innerJoin("marketing_emails as m", "m.id", "r.email_id")
+    .leftJoin("courses as c", "c.id", "r.course_id")
+    .select(["m.blocks", "c.slug as course_slug"]);
   return (
-    (await database
-      .selectFrom("marketing_email_recipients as r")
-      .innerJoin("marketing_emails as m", "m.id", "r.email_id")
-      .leftJoin("courses as c", "c.id", "r.course_id")
-      .select(["m.blocks", "c.slug as course_slug"])
-      .where("r.email_id", "=", key.emailId)
-      .where("r.user_id", "=", key.userId)
-      .executeTakeFirst()) ?? null
+    (await (
+      "recipientId" in ref
+        ? query.where("r.id", "=", ref.recipientId)
+        : query
+            .where("r.email_id", "=", ref.emailId)
+            .where("r.user_id", "=", ref.userId)
+            .where("r.order_id", "is", null)
+    ).executeTakeFirst()) ?? null
   );
 }
 

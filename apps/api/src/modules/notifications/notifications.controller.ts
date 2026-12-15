@@ -20,7 +20,12 @@ import {
 } from "./email-unsubscribe.ts";
 import type { NotificationService } from "./notifications.service.ts";
 import type { DatabaseExecutor } from "@veolms/database";
-import { recordUnsubscribe as recordMarketingUnsubscribeRow } from "../marketing/marketing.repository.ts";
+import {
+  recordUnsubscribe as recordMarketingUnsubscribeRow,
+  type RecipientRef,
+} from "../marketing/marketing.repository.ts";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 export function createNotificationController({
   service,
@@ -40,9 +45,10 @@ export function createNotificationController({
 
   async function recordMarketingUnsubscribe(
     executor: DatabaseExecutor | undefined,
-    key: { emailId: string; userId: string },
+    ref: RecipientRef,
+    userId: string,
   ) {
-    if (executor) await recordMarketingUnsubscribeRow(executor, key);
+    if (executor) await recordMarketingUnsubscribeRow(executor, ref, userId);
   }
 
   async function streamChanges(request: FastifyRequest, reply: FastifyReply) {
@@ -117,19 +123,24 @@ export function createNotificationController({
   async function unsubscribe(
     request: FastifyRequest<{
       Params: EmailUnsubscribeParams;
-      Querystring: { m?: string | undefined };
+      Querystring: { m?: string | undefined; r?: string | undefined };
     }>,
     reply: FastifyReply,
   ) {
     const result = await service.unsubscribeByToken(request.params.token);
     // From a marketing email: its report counts the unsubscribe.
     const claims = result ? readUnsubscribeToken(request.params.token) : null;
-    if (claims && result?.group === "marketing" && request.query.m) {
-      await recordMarketingUnsubscribe(database, {
-        emailId: request.query.m,
-        userId: claims.userId,
-      }).catch((error: unknown) =>
-        request.log.warn({ err: error }, "Marketing unsubscribe not counted"),
+    const { m, r } = request.query;
+    const ref: RecipientRef | null =
+      r && UUID.test(r)
+        ? { recipientId: r }
+        : m
+          ? { emailId: m, userId: claims?.userId ?? "" }
+          : null;
+    if (claims && result?.group === "marketing" && ref) {
+      await recordMarketingUnsubscribe(database, ref, claims.userId).catch(
+        (error: unknown) =>
+          request.log.warn({ err: error }, "Marketing unsubscribe not counted"),
       );
     }
     if ((request.headers.accept ?? "").includes("text/html")) {

@@ -32,8 +32,7 @@ export async function renderMarketingEmail(
     course: { title: string; slug: string } | null;
     /** A real send: links and the open are tracked, with an unsubscribe link. */
     tracking?: {
-      emailId: string;
-      userId: string;
+      recipientId: string;
       unsubscribeUrl: string;
     } | null;
   },
@@ -59,8 +58,8 @@ export async function renderMarketingEmail(
     ...(tracking
       ? {
           linkFor: (linkNumber: number) =>
-            clickUrl(tracking.emailId, tracking.userId, linkNumber),
-          openPixelUrl: openPixelUrl(tracking.emailId, tracking.userId),
+            clickUrl(tracking.recipientId, linkNumber),
+          openPixelUrl: openPixelUrl(tracking.recipientId),
           unsubscribeUrl: tracking.unsubscribeUrl,
         }
       : {}),

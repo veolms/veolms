@@ -513,3 +513,116 @@ test("every ready audience counts, and every automation's queries run", async ()
     [...MARKETING_AUTOMATION_KEYS],
   );
 });
+
+test("an old open, click and unsubscribe link from before recipient ids still counts", async () => {
+  const { createTrackingToken } =
+    await import("../../src/modules/marketing/marketing-tracking.ts");
+  const { unsubscribeUrlFor } =
+    await import("../../src/modules/notifications/email-unsubscribe.ts");
+  const old = await signedUpLearner(flow, "oldlinks");
+  await flow.database
+    .insertInto("marketing_email_recipients")
+    .values({
+      id: crypto.randomUUID(),
+      email_id: sentEmailId,
+      user_id: old.userId,
+      email: old.learner.email.toLowerCase(),
+      status: "sent",
+      sent_at: new Date(),
+    })
+    .execute();
+  const row = () =>
+    flow.database
+      .selectFrom("marketing_email_recipients")
+      .select(["opened_at", "clicked_at", "unsubscribed_at"])
+      .where("email_id", "=", sentEmailId)
+      .where("user_id", "=", old.userId)
+      .executeTakeFirstOrThrow();
+
+  const v1 = (kind: "open" | "click", blockIndex: number) =>
+    createTrackingToken({
+      version: 1,
+      kind,
+      emailId: sentEmailId,
+      userId: old.userId,
+      blockIndex,
+    });
+  assert.equal((await visitor.get(`/v1/email/o/${v1("open", 0)}`)).status, 200);
+  assert.equal(
+    (await visitor.get(`/v1/email/c/${v1("click", 2)}`)).status,
+    302,
+  );
+  const url = unsubscribeUrlFor(old.userId, "marketing.email")!;
+  const path = url.slice(url.indexOf("/v1/"));
+  assert.equal(
+    (await visitor.post(`${path}?m=${sentEmailId}`, {})).status,
+    200,
+  );
+
+  const after = await row();
+  assert.ok(after.opened_at, "the old pixel counted");
+  assert.ok(after.clicked_at, "the old link counted");
+  assert.ok(after.unsubscribed_at, "the old unsubscribe counted");
+});
+
+test("a mark from a sender whose lease ran out changes nothing", async () => {
+  const repository =
+    await import("../../src/modules/marketing/marketing.repository.ts");
+  const person = await signedUpLearner(flow, "leased");
+  const id = crypto.randomUUID();
+  await flow.database
+    .updateTable("marketing_emails")
+    .set({ status: "sending" })
+    .where("id", "=", sentEmailId)
+    .execute();
+  try {
+    await flow.database
+      .insertInto("marketing_email_recipients")
+      .values({
+        id,
+        email_id: sentEmailId,
+        user_id: person.userId,
+        email: person.learner.email.toLowerCase(),
+        status: "pending",
+        due_at: new Date(Date.now() - 1000),
+      })
+      .execute();
+    const now = new Date();
+    const claimed = await repository.claimDueRecipients(flow.database, {
+      limit: 100,
+      now,
+      leaseUntil: new Date(now.getTime() + 60_000),
+      maxAttempts: 5,
+    });
+    const mine = claimed.find((row) => row.id === id);
+    assert.ok(mine, "the row was claimed");
+    const oldLease = mine.locked_until;
+
+    // Another sender took it over.
+    await flow.database
+      .updateTable("marketing_email_recipients")
+      .set({ locked_until: new Date(oldLease.getTime() + 120_000) })
+      .where("id", "=", id)
+      .execute();
+    assert.equal(
+      await repository.markRecipient(
+        flow.database,
+        { id, lease: oldLease },
+        { status: "sent", at: new Date() },
+      ),
+      false,
+    );
+    const stale = await flow.database
+      .selectFrom("marketing_email_recipients")
+      .select("status")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    assert.equal(stale.status, "pending");
+  } finally {
+    await flow.database
+      .updateTable("marketing_emails")
+      .set({ status: "sent" })
+      .where("id", "=", sentEmailId)
+      .execute();
+  }
+});

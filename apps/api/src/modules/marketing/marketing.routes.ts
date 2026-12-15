@@ -559,7 +559,12 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
       const claims = readTrackingToken(request.params.token);
       if (claims?.kind === "open") {
         await repository
-          .recordOpen(options.database, claims)
+          .recordOpen(
+            options.database,
+            claims.version === 2
+              ? { recipientId: claims.recipientId }
+              : { emailId: claims.emailId, userId: claims.userId },
+          )
           .catch((error: unknown) =>
             request.log.warn({ err: error }, "Open not recorded"),
           );
@@ -586,7 +591,11 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
       const claims = readTrackingToken(request.params.token);
       const home = siteUrl();
       if (claims?.kind !== "click") return reply.redirect(home, 302);
-      const target = await repository.findClickTarget(options.database, claims);
+      const ref =
+        claims.version === 2
+          ? { recipientId: claims.recipientId }
+          : { emailId: claims.emailId, userId: claims.userId };
+      const target = await repository.findClickTarget(options.database, ref);
       const blocks = marketingBlocksSchema.safeParse(target?.blocks);
       // The number names a block's own link, or a link in a text block.
       const url = blocks.success
@@ -598,7 +607,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
         : null;
       if (!url) return reply.redirect(home, 302);
       await repository
-        .recordClick(options.database, claims)
+        .recordClick(options.database, ref)
         .catch((error: unknown) =>
           request.log.warn({ err: error }, "Click not recorded"),
         );

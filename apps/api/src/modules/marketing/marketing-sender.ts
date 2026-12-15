@@ -238,7 +238,7 @@ export function createMarketingSender({
     );
 
     for (const copy of claimed) {
-      const key = { emailId: copy.email_id, userId: copy.user_id };
+      const key = { id: copy.id, lease: copy.locked_until };
       if (isPaused()) {
         // Back to the queue for after the rest, no try used up.
         await repository.markRecipient(database, key, {
@@ -303,7 +303,7 @@ export function createMarketingSender({
             }
           }
 
-          const unsubscribeUrl = `${unsubscribeUrlFor(copy.user_id, "marketing.email")!}?m=${copy.email_id}`;
+          const unsubscribeUrl = `${unsubscribeUrlFor(copy.user_id, "marketing.email")!}?m=${copy.email_id}&r=${copy.id}`;
           try {
             const course = copy.course_id
               ? (courses.get(copy.course_id) ?? null)
@@ -316,8 +316,7 @@ export function createMarketingSender({
               person: { displayName: person.display_name },
               course,
               tracking: {
-                emailId: copy.email_id,
-                userId: copy.user_id,
+                recipientId: copy.id,
                 unsubscribeUrl,
               },
             });
@@ -325,14 +324,20 @@ export function createMarketingSender({
               headers: {
                 ...unsubscribeHeaders(unsubscribeUrl),
                 Precedence: "bulk",
-                "X-Entity-Ref-ID": `${copy.email_id}:${copy.user_id}`,
+                "X-Entity-Ref-ID": copy.id,
               },
             });
             if (sendResult.status === "failed") throw sendResult.error;
-            await repository.markRecipient(database, key, {
+            const marked = await repository.markRecipient(database, key, {
               status: "sent",
               at: new Date(),
             });
+            if (!marked) {
+              log.warn(
+                { event: "marketing.mark_lost", recipientId: copy.id },
+                "Marketing email sent but its row was taken over",
+              );
+            }
             result.sent += 1;
           } catch (error) {
             const text = errorMessage(error);

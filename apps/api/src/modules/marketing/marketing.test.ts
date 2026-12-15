@@ -22,10 +22,11 @@ const userId = "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d";
 
 await test("a tracking token names the email, the person and the block, and reads back", () => {
   const token = createTrackingToken(
-    { kind: "click", emailId, userId, blockIndex: 3 },
+    { version: 1, kind: "click", emailId, userId, blockIndex: 3 },
     secret,
   );
   assert.deepEqual(readTrackingToken(token, secret), {
+    version: 1,
     kind: "click",
     emailId,
     userId,
@@ -35,7 +36,7 @@ await test("a tracking token names the email, the person and the block, and read
 
 await test("a changed or foreign tracking token is refused", () => {
   const token = createTrackingToken(
-    { kind: "open", emailId, userId, blockIndex: 0 },
+    { version: 1, kind: "open", emailId, userId, blockIndex: 0 },
     secret,
   );
   assert.equal(
