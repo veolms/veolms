@@ -197,6 +197,9 @@ export function NotePictureViewer({
       aria-modal="true"
       aria-label={picture.name || "Picture"}
       tabIndex={-1}
+      // The top bar and the caption clear the status bar and the home
+      // indicator themselves (max of their own padding and the inset).
+      insets="sides"
       // A lesson player behind (a note posted in the lesson's discussion)
       // leaves the viewer's keys alone: ← / → move pictures, not the video.
       data-video-player-shortcuts-off=""
@@ -230,7 +233,7 @@ export function NotePictureViewer({
       }}
     >
       <div
-        className="flex shrink-0 items-center gap-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-2 pb-2 pl-4 sm:pr-3 sm:pl-5"
+        className="flex shrink-0 items-center gap-2 pt-[max(0.5rem,var(--app-inset-top))] pr-2 pb-2 pl-4 sm:pr-3 sm:pl-5"
         onClick={(event) => event.stopPropagation()}
       >
         <p
@@ -327,7 +330,7 @@ export function NotePictureViewer({
       {picture.caption ? (
         <p
           ref={captionRef}
-          className="m-0 max-h-24 shrink-0 touch-pan-y overflow-y-auto overscroll-contain px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[0.92rem] leading-snug break-words text-white/88"
+          className="m-0 max-h-24 shrink-0 touch-pan-y overflow-y-auto overscroll-contain px-4 pb-[max(0.75rem,var(--app-inset-bottom))] text-center text-[0.92rem] leading-snug break-words text-white/88"
           onClick={(event) => event.stopPropagation()}
         >
           {picture.caption}

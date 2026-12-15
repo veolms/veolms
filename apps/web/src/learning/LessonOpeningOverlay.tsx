@@ -30,7 +30,10 @@ export function LessonOpeningOverlay({
   if (!opening || suppressed) return null;
   return (
     <FullScreenLayer
-      className="z-130 hidden flex-col overflow-hidden bg-(--canvas) max-[640px]:flex"
+      // As on the lesson page it opens: the strip under the status bar is
+      // the video band's black, and the skeleton starts below it.
+      insets="none"
+      className="z-130 hidden flex-col overflow-hidden border-t-(length:--app-inset-top) border-t-black bg-(--canvas) max-[640px]:flex"
       role="status"
       aria-label="Opening lesson"
       data-lesson-opening=""
