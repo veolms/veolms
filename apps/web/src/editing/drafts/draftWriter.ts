@@ -20,10 +20,13 @@ let settleTimer: ReturnType<typeof setTimeout> | null = null;
 let lastWriteAt = 0;
 /** A strict write was asked for while one was running. */
 let strictAsked = false;
+/** The last write failed: its retries are spaced SETTLE_MS, not BATCH_MS. */
+let failing = false;
 let listening = false;
 let persistAsked = false;
 
-async function writeOnce(strict: boolean): Promise<void> {
+/** Whether everything reached storage; what did not stays waiting. */
+async function writeOnce(strict: boolean): Promise<boolean> {
   // One entry per key: the newest wins (a later delete over an older put).
   const batch = new Map(strict ? [...unsynced, ...waiting] : waiting);
   if (strict) unsynced.clear();
@@ -35,7 +38,21 @@ async function writeOnce(strict: boolean): Promise<void> {
     if (record) puts.push(record);
     else deletes.push(key);
   }
-  await Promise.all([putMany(puts, strict), deleteMany(deletes, strict)]);
+  const [putsDone, deletesDone] = await Promise.all([
+    putMany(puts, strict),
+    deleteMany(deletes, strict),
+  ]);
+  // A failed write is tried again, never dropped: the key's newer change,
+  // if one came meanwhile, is the one to keep.
+  if (!putsDone) {
+    for (const record of puts) {
+      if (!waiting.has(record.key)) waiting.set(record.key, record);
+    }
+  }
+  if (!deletesDone) {
+    for (const key of deletes) if (!waiting.has(key)) waiting.set(key, null);
+  }
+  return putsDone && deletesDone;
 }
 
 /**
@@ -58,10 +75,14 @@ export function flush(strict: boolean): Promise<void> {
   }
   strictAsked = false;
   lastWriteAt = Date.now();
-  const current = writeOnce(strict).finally(() => {
-    running = null;
-    if (waiting.size > 0) schedule();
-  });
+  const current = writeOnce(strict)
+    .then((ok) => {
+      failing = !ok;
+    })
+    .finally(() => {
+      running = null;
+      if (waiting.size > 0) schedule();
+    });
   running = current;
   return current;
 }
@@ -72,7 +93,7 @@ function schedule() {
   // began: a timer alone can fire too late, after a reload has begun, and
   // a write begun on pagehide does not always reach the disk.
   if (!batchTimer && !running) {
-    const wait = lastWriteAt + BATCH_MS - Date.now();
+    const wait = lastWriteAt + (failing ? SETTLE_MS : BATCH_MS) - Date.now();
     if (wait <= 0) {
       void flush(false);
     } else {

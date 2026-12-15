@@ -7,11 +7,16 @@ const BY_PAGE = "byPage";
 
 let opening: Promise<IDBDatabase | null> | null = null;
 
-/** The database, or null where IndexedDB cannot be used (never throws). */
-function openDb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === "undefined") return Promise.resolve(null);
-  if (opening) return opening;
-  opening = new Promise((resolve) => {
+/** Where IndexedDB does not exist at all, nothing can ever be kept. */
+const unusable = () => typeof indexedDB === "undefined";
+
+function tryOpen(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    let gaveUp = false;
+    const giveUp = () => {
+      gaveUp = true;
+      resolve(null);
+    };
     try {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
@@ -22,27 +27,49 @@ function openDb(): Promise<IDBDatabase | null> {
       };
       request.onsuccess = () => {
         const db = request.result;
-        // Another tab upgrading later must not wait on this one.
-        db.onversionchange = () => {
+        if (gaveUp) {
+          // Opened after a blocked try the callers no longer wait for.
+          db.close();
+          return;
+        }
+        // Another tab upgrading later must not wait on this one; a
+        // connection the browser closed is not used again.
+        const forget = () => {
           db.close();
           opening = null;
         };
+        db.onversionchange = forget;
+        db.onclose = forget;
         resolve(db);
       };
-      request.onerror = () => resolve(null);
-      request.onblocked = () => resolve(null);
+      request.onerror = giveUp;
+      request.onblocked = giveUp;
     } catch {
-      resolve(null);
+      giveUp();
     }
   });
+}
+
+/** The database, or null where IndexedDB cannot be used (never throws). */
+function openDb(): Promise<IDBDatabase | null> {
+  if (unusable()) return Promise.resolve(null);
+  if (!opening) {
+    const attempt: Promise<IDBDatabase | null> = tryOpen().then((db) => {
+      // A failed open is not remembered: the next read or write tries again.
+      if (!db && opening === attempt) opening = null;
+      return db;
+    });
+    opening = attempt;
+  }
   return opening;
 }
 
-function done(transaction: IDBTransaction): Promise<void> {
+/** Whether the transaction went through. */
+function done(transaction: IDBTransaction): Promise<boolean> {
   return new Promise((resolve) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => resolve();
-    transaction.onabort = () => resolve();
+    transaction.oncomplete = () => resolve(true);
+    transaction.onerror = () => resolve(false);
+    transaction.onabort = () => resolve(false);
   });
 }
 
@@ -82,42 +109,47 @@ export async function listForPage(
   }
 }
 
-/** Writes the records in one transaction. */
+/**
+ * Writes the records in one transaction. False when it failed and trying
+ * again may work; true when written, or when there is no storage to try.
+ */
 export async function putMany(
   records: readonly KeptRecord[],
   strict: boolean,
-): Promise<void> {
-  if (records.length === 0) return;
+): Promise<boolean> {
+  if (records.length === 0) return true;
   const db = await openDb();
-  if (!db) return;
+  if (!db) return unusable();
   try {
     const transaction = writeTransaction(db, strict);
     const store = transaction.objectStore(STORE);
     for (const record of records) store.put(record);
-    await done(transaction);
+    return await done(transaction);
   } catch {
     // Keeping work on the computer is best-effort: a full disk or a
     // private window must not break the editor.
+    return false;
   }
 }
 
 /**
- * Deletes the records with these keys in one transaction; `strict` as for
- * `putMany`.
+ * Deletes the records with these keys in one transaction; `strict` and the
+ * result as for `putMany`.
  */
 export async function deleteMany(
   keys: readonly string[],
   strict: boolean,
-): Promise<void> {
-  if (keys.length === 0) return;
+): Promise<boolean> {
+  if (keys.length === 0) return true;
   const db = await openDb();
-  if (!db) return;
+  if (!db) return unusable();
   try {
     const transaction = writeTransaction(db, strict);
     const store = transaction.objectStore(STORE);
     for (const key of keys) store.delete(key);
-    await done(transaction);
+    return await done(transaction);
   } catch {
     // See putMany.
+    return false;
   }
 }
