@@ -8,6 +8,7 @@ import { createApi } from "./api.ts";
 import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
+import { createDiscovery } from "./discovery.ts";
 import { createLive, describeStatus, type LiveStatus } from "./live.ts";
 import { OpenFileError, createFileOpener } from "./open-file.ts";
 import { createPanel } from "./panel.ts";
@@ -20,9 +21,14 @@ import { CoursesTreeProvider } from "./tree.ts";
 export function activate(context: vscode.ExtensionContext): void {
   const sites = new SiteList(context.globalState);
   const tokens = createTokenStore(context.secrets);
+  const discovery = createDiscovery({
+    fetch: (url, init) => fetch(url, init),
+    sites,
+  });
   const api = createApi({
     fetch: (url, init) => fetch(url, init),
     tokens,
+    apiBase: (site) => discovery.apiBaseOf(site),
     notify: (message) => void vscode.window.showInformationMessage(message),
   });
   const model = createTreeModel({ sites, tokens, api });
@@ -112,8 +118,17 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     showInfo,
   });
+  // A site a link names is added only once it has said where its API is.
+  const linkSites = {
+    list: () => sites.list(),
+    setActive: (origin: string) => sites.setActive(origin),
+    add: async (origin: string) => {
+      await discovery.discover(origin);
+      await sites.add(origin);
+    },
+  };
   const deepLink = createDeepLink({
-    sites,
+    sites: linkSites,
     tokens,
     startSignIn: (origin) => auth.startSignIn(origin),
     confirm,
@@ -125,6 +140,12 @@ export function activate(context: vscode.ExtensionContext): void {
   const signIn = async () => {
     const site = sites.active();
     if (!site) return addSite();
+    try {
+      // Asked again: a site can move its API.
+      await discovery.discover(site);
+    } catch (error) {
+      return showError((error as Error).message);
+    }
     await auth.startSignIn(site);
   };
 
@@ -144,6 +165,11 @@ export function activate(context: vscode.ExtensionContext): void {
     });
     if (!input) return;
     const origin = normaliseSite(input);
+    try {
+      await discovery.discover(origin);
+    } catch (error) {
+      return showError((error as Error).message);
+    }
     await sites.add(origin);
     await sites.setActive(origin);
     model.refresh();
@@ -182,10 +208,16 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
         const parts = { path: uri.path, query: uri.query };
-        if (parts.path === "/open") {
-          await deepLink.handleUri(parts);
-        } else {
-          await auth.handleUri(parts);
+        try {
+          if (parts.path === "/open") {
+            await deepLink.handleUri(parts);
+          } else {
+            await auth.handleUri(parts);
+          }
+        } catch (error) {
+          showError(
+            error instanceof Error ? error.message : "The link did not work.",
+          );
         }
         model.refresh();
         syncLive();

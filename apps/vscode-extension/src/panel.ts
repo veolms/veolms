@@ -23,6 +23,8 @@ export interface PanelView {
 
 export interface PanelDeps {
   api: {
+    /** Where the site's API is. */
+    apiBase(site: string): Promise<string>;
     get<S extends z.ZodType>(
       site: string,
       path: string,
@@ -63,17 +65,19 @@ export function lessonPagePath(
 }
 
 /**
- * What the panel's frame loads: the site signs the frame in with the one-time
- * code, then sends it to `/editor/frame`, the one address that is allowed to
- * be framed, which moves on to the page.
+ * What the panel's frame loads: the site's API signs the frame in with the
+ * one-time code, then sends it to the site's `/editor/frame`, the one address
+ * that is allowed to be framed, which moves on to the page. `apiBase` is where
+ * the site published its API; a site without one is taken to serve it at `/v1`.
  */
 export function embedAddress(
   site: string,
   code: string,
   pagePath: string,
+  apiBase: string = `${site}/v1`,
 ): string {
   const frame = `/editor/frame?embed=editor&next=${encodeURIComponent(pagePath)}`;
-  return `${site}/v1/auth/editor/embed?code=${encodeURIComponent(code)}&next=${encodeURIComponent(frame)}`;
+  return `${apiBase}/auth/editor/embed?code=${encodeURIComponent(code)}&next=${encodeURIComponent(frame)}`;
 }
 
 type Resolved =
@@ -190,6 +194,7 @@ export function createPanel(deps: PanelDeps) {
         "/auth/editor/embed-code",
         editorEmbedCodeResponseSchema,
       );
+      const apiBase = await deps.api.apiBase(request.site);
       if (mine !== latest) return;
       folder = lesson.folder;
       bridge = createBridgeHost({
@@ -204,7 +209,7 @@ export function createPanel(deps: PanelDeps) {
         renderPanelHtml({
           nonce: deps.nonce(),
           site: request.site,
-          address: embedAddress(request.site, code, lesson.pagePath),
+          address: embedAddress(request.site, code, lesson.pagePath, apiBase),
         }),
         lesson.title,
       );

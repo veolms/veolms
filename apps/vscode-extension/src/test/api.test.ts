@@ -41,6 +41,7 @@ async function setup(
       return respond(String(url), init ?? {});
     },
     tokens,
+    apiBase: async (site) => `${site}/v1`,
     notify: (m) => notices.push(m),
   });
   api.onSignedOut(({ site }) => signedOut.push(site));

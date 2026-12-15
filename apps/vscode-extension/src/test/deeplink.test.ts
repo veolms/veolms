@@ -243,6 +243,7 @@ describe("a link into the real panel", () => {
     const infos: string[] = [];
     const panel = createPanel({
       api: {
+        apiBase: async (site: string) => `${site}/v1`,
         get: async (_s: string, _p: string, schema: z.ZodType) =>
           schema.parse(outline),
         post: async (_s: string, _p: string, schema: z.ZodType) =>

@@ -32,6 +32,7 @@ async function setup(respond: (url: string, init: RequestInit) => Response) {
       return respond(String(url), init ?? {});
     },
     tokens,
+    apiBase: async (site) => `${site}/v1`,
     notify: (m) => notices.push(m),
   });
   api.onSignedOut(({ site }) => signedOut.push(site));
@@ -133,6 +134,7 @@ describe("api.stream", () => {
         throw new TypeError("fetch failed");
       },
       tokens,
+      apiBase: async (site) => `${site}/v1`,
       notify: () => {},
     });
     await assert.rejects(

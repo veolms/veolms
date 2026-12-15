@@ -6,7 +6,7 @@ const PENDING_MS = 10 * 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface DeepLinkDeps {
-  sites: SiteList;
+  sites: Pick<SiteList, "list" | "add" | "setActive">;
   tokens: { get(site: string): Promise<StoredToken | undefined> };
   startSignIn(origin: string): Promise<void>;
   /** A modal yes/no. */

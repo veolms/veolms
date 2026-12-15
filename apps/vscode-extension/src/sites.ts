@@ -29,6 +29,7 @@ export function normaliseSite(input: string): string {
 
 const SITES_KEY = "veolms.sites";
 const ACTIVE_KEY = "veolms.activeSite";
+const APIS_KEY = "veolms.siteApis";
 
 /** The sites the learner added, and the one the tree shows (globalState). */
 export class SiteList {
@@ -50,6 +51,18 @@ export class SiteList {
   async add(origin: string): Promise<void> {
     if (this.list().includes(origin)) return;
     await this.state.update(SITES_KEY, [...this.list(), origin]);
+  }
+
+  /** Where the site's API is (its `/editor/site.json`), once found. */
+  apiBase(origin: string): string | undefined {
+    return this.state.get<Record<string, string>>(APIS_KEY, {})[origin];
+  }
+
+  async setApiBase(origin: string, apiBase: string): Promise<void> {
+    await this.state.update(APIS_KEY, {
+      ...this.state.get<Record<string, string>>(APIS_KEY, {}),
+      [origin]: apiBase,
+    });
   }
 
   async setActive(origin: string): Promise<void> {

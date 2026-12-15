@@ -21,8 +21,10 @@ const head = (policy: string, nonce: string, css: string) =>
 
 /**
  * The panel around the site's page: one frame, allowed to show only the
- * site's own origin; the only script is the relay (by nonce), no remote code.
- * `address` is the embed address (see panel.ts), and `site` its origin.
+ * site's own origin and the origin of the address it starts from (the site's
+ * API, which signs the frame in and sends it on); the only script is the
+ * relay (by nonce), no remote code, and the relay talks to `site` alone.
+ * `address` is the embed address (see panel.ts), `site` the website's origin.
  */
 export function renderPanelHtml({
   nonce,
@@ -34,7 +36,9 @@ export function renderPanelHtml({
   address: string;
 }): string {
   if (new URL(site).origin !== site) throw new Error("Not a site origin.");
-  const policy = `default-src 'none'; frame-src ${site}; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`;
+  const start = new URL(address).origin;
+  const frames = start === site ? site : `${site} ${start}`;
+  const policy = `default-src 'none'; frame-src ${frames}; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`;
   return `${head(policy, nonce, "html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0}")}
 <body>
 <iframe id="page" title="VeoLMS" src="${escapeHtml(address)}"></iframe>

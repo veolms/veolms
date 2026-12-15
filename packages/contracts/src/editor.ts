@@ -1,5 +1,46 @@
 import { z } from "zod";
 
+/**
+ * `GET <site>/editor/site.json`: where the website's API is. A deployed site
+ * keeps its API on another origin, so the extension asks the site (and never
+ * a link) before it sends anything to it. Absolute, ending in `/v1`, https
+ * (http only for localhost and 127.0.0.1, as for a site), no credentials,
+ * query or fragment.
+ */
+export const editorSiteInfoSchema = z.object({
+  apiBaseUrl: z
+    .string()
+    .max(2000)
+    .refine((value) => {
+      let url: URL;
+      try {
+        url = new URL(value);
+      } catch {
+        return false;
+      }
+      const local =
+        url.hostname === "localhost" || url.hostname === "127.0.0.1";
+      return (
+        (url.protocol === "https:" || (url.protocol === "http:" && local)) &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash &&
+        url.pathname.endsWith("/v1") &&
+        value === `${url.origin}${url.pathname}`
+      );
+    }, "Not an API address."),
+});
+export type EditorSiteInfo = z.infer<typeof editorSiteInfoSchema>;
+
+/**
+ * The one-use value the extension puts on `/editor/connect?state=…` and gets
+ * back in the sign-in link, so only a sign-in it started is taken without asking.
+ */
+export const editorSignInStateSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{16,128}$/u);
+
 /** Editor (VS Code) sign-in: the website hands a short code to the editor. */
 export const editorHandoffResponseSchema = z.object({ code: z.string() });
 export type EditorHandoffResponse = z.infer<typeof editorHandoffResponseSchema>;
@@ -64,7 +105,7 @@ export const editorOutlineLessonSchema = z.object({
   locked: z.boolean(),
   /** Why, when locked: `not_in_access`, the lesson is outside what they hold. */
   lockReason: z.string().nullable(),
-  /** Watched to the end (or its quiz passed), as the course's progress counts it. */
+  /** Watched to the end, as the course's progress counts it. */
   done: z.boolean(),
   /** Has published notes. */
   hasNotes: z.boolean(),

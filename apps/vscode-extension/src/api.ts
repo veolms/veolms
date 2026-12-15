@@ -19,6 +19,11 @@ export class ApiError extends Error {
 export interface ApiDeps {
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
   tokens: TokenStore;
+  /**
+   * Where the site's API is, as the site itself published it (discovery.ts).
+   * Every call goes there, and the bearer goes nowhere else.
+   */
+  apiBase(site: string): Promise<string>;
   /** Tell the learner something (a notification). */
   notify: (message: string) => void;
 }
@@ -27,8 +32,8 @@ export type SignedOutListener = (event: { site: string }) => void;
 
 const TIMEOUT_MS = 15_000;
 
-/** The one way the extension talks to a site: <site>/v1 with that site's bearer. */
-export function createApi({ fetch, tokens, notify }: ApiDeps) {
+/** The one way the extension talks to a site: its API, with that site's bearer. */
+export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
   const listeners = new Set<SignedOutListener>();
 
   async function send(
@@ -37,9 +42,12 @@ export function createApi({ fetch, tokens, notify }: ApiDeps) {
     init: RequestInit,
     signal: AbortSignal = AbortSignal.timeout(TIMEOUT_MS),
   ): Promise<Response> {
+    const base = await apiBase(site).catch(() => {
+      throw new ApiError(0, `Could not reach ${site}.`);
+    });
     try {
-      // A redirect is never followed: the bearer and one-time codes go to this site only.
-      return await fetch(`${site}/v1${path}`, {
+      // A redirect is never followed: the bearer and one-time codes go to this site's API only.
+      return await fetch(`${base}${path}`, {
         ...init,
         redirect: "error",
         signal,
@@ -183,6 +191,7 @@ export function createApi({ fetch, tokens, notify }: ApiDeps) {
     get,
     post,
     stream,
+    apiBase,
     exchangeCode,
     signOut,
     onSignedOut(listener: SignedOutListener): () => void {

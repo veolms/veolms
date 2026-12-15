@@ -59,6 +59,7 @@ function setup(
   };
   const panel = createPanel({
     api: {
+      apiBase: async (site: string) => `${site}/v1`,
       get: async (_site: string, path: string, schema: z.ZodType) => {
         posted.push(`GET ${path}`);
         if (opts.outlineError) throw opts.outlineError;
