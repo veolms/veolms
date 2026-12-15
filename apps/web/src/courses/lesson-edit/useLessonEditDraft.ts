@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   flushKeptWork,
+  forgetKept,
   keepEarly,
   keptKey,
   LEGACY_BASE,
@@ -210,6 +211,8 @@ export function useLessonEditDraft(
   // such a change is kept as it goes, under a key of this page's own.
   const drafts = useEditorDrafts();
   const [sitting] = useState(newSitting);
+  /** The keys written before the drafts were read, in this sitting. */
+  const earlyKeys = useRef(new Set<string>());
   const unread = useRef({ drafts, draft: state.draft, saved });
   unread.current = { drafts, draft: state.draft, saved };
   useEffect(() => {
@@ -220,12 +223,14 @@ export function useLessonEditDraft(
         (name) => name in draft && !sameValue(draft[name], server[name]),
       );
       for (const name of changed) {
-        keepEarly(now, sitting, {
-          path: LESSON_FIELD_KEPT[name].path,
-          label: LESSON_FIELD_KEPT[name].label,
-          value: draft[name],
-          base: server[name],
-        });
+        earlyKeys.current.add(
+          keepEarly(now, sitting, {
+            path: LESSON_FIELD_KEPT[name].path,
+            label: LESSON_FIELD_KEPT[name].label,
+            value: draft[name],
+            base: server[name],
+          }),
+        );
       }
       if (changed.length > 0) void flushKeptWork(true);
     };
@@ -235,6 +240,17 @@ export function useLessonEditDraft(
       keepUnread();
     };
   }, [sitting]);
+
+  // Once the drafts are read, the usual records (staged by the hooks above in
+  // the same commit) stand in their place: the early ones would only be offered
+  // again after a save, as work someone else kept.
+  const ready = drafts?.ready ?? false;
+  useEffect(() => {
+    if (!ready || earlyKeys.current.size === 0) return;
+    const keys = [...earlyKeys.current];
+    earlyKeys.current.clear();
+    void flushKeptWork(true).then(() => keys.forEach((key) => forgetKept(key)));
+  }, [ready]);
 
   /** A save answered with a newer version (part of it may have saved). */
   const rebase = useCallback(
