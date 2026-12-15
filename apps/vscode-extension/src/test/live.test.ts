@@ -230,6 +230,33 @@ describe("the live stream", () => {
     assert.equal(t.lastTimer()!.ms, 8_000);
   });
 
+  it("spreads clients out on top of the server's own retry of 5000", async () => {
+    const waits: number[] = [];
+    for (const random of [0, 0.5, 0.999]) {
+      const t = setup();
+      t.setRandom(random);
+      t.live.start(A);
+      await settle();
+      t.connections[0]!.stream.write("retry: 5000\n\n");
+      t.connections[0]!.stream.end();
+      await settle();
+      waits.push(t.lastTimer()!.ms);
+    }
+    assert.deepEqual(waits.slice(0, 2), [5_000, 7_000]);
+    assert.ok(waits[2]! > 8_900 && waits[2]! <= 9_000, String(waits[2]));
+  });
+
+  it("caps a huge server retry at 60 seconds plus the jitter", async () => {
+    const t = setup();
+    t.setRandom(0.5);
+    t.live.start(A);
+    await settle();
+    t.connections[0]!.stream.write("retry: 99999999999\n\n");
+    t.connections[0]!.stream.end();
+    await settle();
+    assert.equal(t.lastTimer()!.ms, 62_000);
+  });
+
   it("keeps its own pace when the server's retry is shorter", async () => {
     const t = setup();
     t.setRandom(0.5);

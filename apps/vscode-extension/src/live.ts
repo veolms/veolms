@@ -37,7 +37,8 @@ export interface LiveDeps {
 }
 
 const RECONNECT_MIN_MS = 1_000;
-const RECONNECT_MAX_MS = 5_000;
+const RECONNECT_CAP_MS = 60_000;
+const RECONNECT_SPREAD_MS = 4_000;
 /** The server pings every 25 s; this long with nothing at all and the connection is dead. */
 const SILENCE_MS = 60_000;
 const MAX_PENDING_CHARS = 1_000_000;
@@ -182,10 +183,13 @@ export function createLive(deps: LiveDeps) {
       }
       if (signal.aborted) return;
       emit("reconnecting", site);
-      const jitter =
-        RECONNECT_MIN_MS +
-        deps.random() * (RECONNECT_MAX_MS - RECONNECT_MIN_MS);
-      await wait(Math.max(jitter, serverRetry), signal);
+      // The server's retry is the floor (clamped, it is untrusted); the jitter
+      // goes on top so clients do not all return at the same moment.
+      const floor = Math.min(
+        Math.max(serverRetry, RECONNECT_MIN_MS),
+        RECONNECT_CAP_MS,
+      );
+      await wait(floor + deps.random() * RECONNECT_SPREAD_MS, signal);
     }
   }
 
