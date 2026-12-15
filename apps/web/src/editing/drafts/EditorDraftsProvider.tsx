@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAuthStore } from "../../store/auth.store";
-import { listForPage } from "./draftDb";
+import { listForPage, storageUnavailable } from "./draftDb";
 import { remove, stage } from "./draftWriter";
 import { decideRestore, newestPerPath } from "./restoreDecision";
 import {
@@ -31,6 +31,9 @@ import {
 
 export type KeptAnswer = "open" | "kept" | "discarded";
 
+/** Waits before each new try at reading what is kept, after one that failed. */
+const READ_RETRY_MS = [300, 900, 2_000];
+
 /** A value an editor owns on this page, as `useKeptValue` registers it. */
 export interface KeptOwner {
   label: string;
@@ -49,6 +52,11 @@ export interface EditorDraftsContextValue {
   lessonId: string | null;
   /** The kept records are loaded and sorted. */
   ready: boolean;
+  /**
+   * What was kept could not be read (or this browser has no storage for it):
+   * editing goes on, but changes are not kept on this computer.
+   */
+  unavailable: boolean;
   answer: KeptAnswer;
   /** Another open tab has this page too. */
   otherTab: boolean;
@@ -143,6 +151,7 @@ export function EditorDraftsProvider({
   legacyRef.current = legacy;
   const userId = useAuthStore((state) => state.user?.id) ?? null;
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const pageKey = `${courseId}|${lessonId ?? NO_LESSON}`;
   // Ready only for the page now shown: the Edit course page keeps its
   // provider when its course changes.
@@ -193,6 +202,7 @@ export function EditorDraftsProvider({
     if (!userId) return undefined;
     let cancelled = false;
     setLoadedFor(null);
+    setUnavailable(false);
     // The page changed (another course): what the last page restored or
     // found clashing is not this page's, and "Use mine" must not carry it over.
     if (restoredRef.current.size > 0) changeRestored(new Set());
@@ -203,14 +213,23 @@ export function EditorDraftsProvider({
     const claim = claims ? claimPage(pageName) : Promise.resolve(true);
     void (async () => {
       void holdTabLock();
-      const [mine, records] = await Promise.all([
-        claim,
-        listForPage(userId, courseId, page === "lesson" ? lessonId : null),
-      ]);
+      const read = () =>
+        listForPage(userId, courseId, page === "lesson" ? lessonId : null);
+      const [mine, first] = await Promise.all([claim, read()]);
+      // A read that failed is not an empty page: tried again a few times,
+      // and only then is the page let open without what was kept.
+      let found = first;
+      for (const wait of READ_RETRY_MS) {
+        if (found || cancelled || storageUnavailable()) break;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (!cancelled) found = await read();
+      }
+      const records = found ?? [];
       const alive = await Promise.all(
         records.map((record) => isTabAlive(record.tabId)),
       );
       if (cancelled) return;
+      setUnavailable(found === null);
       const moved = legacyRef.current?.(userId) ?? [];
       for (const record of moved) stage(record);
       const fromClosedTabs = [
@@ -524,6 +543,7 @@ export function EditorDraftsProvider({
             courseId,
             lessonId,
             ready,
+            unavailable,
             answer,
             otherTab,
             pending,
@@ -568,6 +588,7 @@ export function EditorDraftsProvider({
       register,
       resolve,
       restored,
+      unavailable,
       useMine,
       userId,
     ],

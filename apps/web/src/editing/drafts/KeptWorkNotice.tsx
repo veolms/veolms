@@ -81,6 +81,19 @@ export function KeptWorkNotice({
 
   return (
     <>
+      {drafts.unavailable ? (
+        <div role="status" className={WARN}>
+          <Warning
+            size={18}
+            weight="bold"
+            className="shrink-0 text-amber-500"
+            aria-hidden="true"
+          />
+          <p className="m-0 min-w-0 flex-1">
+            {`This browser cannot keep unsaved changes to this ${thing}, so save them before you leave.`}
+          </p>
+        </div>
+      ) : null}
       {drafts.otherTab ? (
         <div role="status" className={CALM}>
           <p className="m-0 min-w-0 flex-1">

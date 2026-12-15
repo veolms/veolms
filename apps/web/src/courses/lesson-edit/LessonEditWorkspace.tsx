@@ -543,7 +543,9 @@ export function LessonEditWorkspace({
           confirmLeavingLessonNotes([lesson.id]) &&
           (!lessonFields.dirty ||
             window.confirm(
-              "The lesson's changes are not saved. They stay in this browser and come back when you open the lesson here again. Leave?",
+              drafts?.unavailable
+                ? "The lesson's changes are not saved, and this browser cannot keep them. Leave?"
+                : "The lesson's changes are not saved. They stay in this browser and come back when you open the lesson here again. Leave?",
             ))
         }
         title={fields.title}

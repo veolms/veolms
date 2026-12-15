@@ -86,15 +86,16 @@ function writeTransaction(db: IDBDatabase, strict: boolean): IDBTransaction {
 
 /**
  * Every record for a page: one lesson's (`lessonId`), or, with `null`, every
- * record of the course (its own and all its lessons').
+ * record of the course (its own and all its lessons'). `null` when the
+ * storage could not be read: that is not an empty page, and is tried again.
  */
 export async function listForPage(
   userId: string,
   courseId: string,
   lessonId: string | null,
-): Promise<KeptRecord[]> {
+): Promise<KeptRecord[] | null> {
   const db = await openDb();
-  if (!db) return [];
+  if (!db) return null;
   try {
     const transaction = db.transaction(STORE, "readonly");
     const index = transaction.objectStore(STORE).index(BY_PAGE);
@@ -105,10 +106,10 @@ export async function listForPage(
     const request = index.getAll(range);
     return await new Promise((resolve) => {
       request.onsuccess = () => resolve(request.result as KeptRecord[]);
-      request.onerror = () => resolve([]);
+      request.onerror = () => resolve(null);
     });
   } catch {
-    return [];
+    return null;
   }
 }
 
