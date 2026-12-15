@@ -6,15 +6,12 @@ import { flushSync } from "react-dom";
 import {
   flushKeptWork,
   forgetKept,
-  keepRecord,
-  keptKey,
-  NO_LESSON,
+  keepEarly,
+  newSitting,
   sameValue,
-  tabId,
   useEditorDrafts,
   useKeptValue,
 } from "../../editing/drafts";
-import { EARLIER_SUFFIX } from "../../editing/drafts/tabLock";
 import { INTERNAL_CHANGE } from "./useNotesSaving";
 
 /** The note is read from the editor at most this often while typing. */
@@ -58,6 +55,8 @@ export function useKeptNotes({
   const keepFinal = useRef<(note: unknown) => void>(() => {});
   /** The key of the note kept before the drafts were read (see `keepFinal`). */
   const keptEarly = useRef<string | null>(null);
+  /** This editor's own, so a later one on the page never overwrites its early note. */
+  const [sitting] = useState(newSitting);
 
   // A layout effect: its cleanup runs before the editor is destroyed.
   useLayoutEffect(() => {
@@ -159,7 +158,8 @@ export function useKeptNotes({
    * Keeps the note at once, as the page is left. While what is kept is still
    * being read, `keepNow` stages nothing (an older note under this tab's key
    * must be seen before it is written over), so the note goes under a key of
-   * its own: it overwrites no older note, and the next visit offers it.
+   * this editor's own: it overwrites no older note, not even one an earlier
+   * editor in this tab kept the same way, and the next visit offers it.
    */
   keepFinal.current = (note) => {
     const now = draftsNow.current;
@@ -168,22 +168,12 @@ export function useKeptNotes({
       kept.keepNow(note);
       return;
     }
-    const owner = `${tabId}${EARLIER_SUFFIX}`;
-    const key = keptKey(now.userId, now.courseId, now.lessonId, PATH, owner);
-    keepRecord({
-      key,
-      userId: now.userId,
-      courseId: now.courseId,
-      lessonId: now.lessonId ?? NO_LESSON,
+    keptEarly.current = keepEarly(now, sitting, {
       path: PATH,
-      tabId: owner,
       label: LABEL,
       value: note,
       base: saved?.updatedAt ?? server,
-      trail: [],
-      updatedAt: Date.now(),
     });
-    keptEarly.current = key;
   };
 
   // The note kept that way is not needed once the drafts are read and the

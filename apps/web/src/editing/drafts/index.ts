@@ -11,6 +11,7 @@ export {
 export { pendingPartsOf, useKeptRecords } from "./keptWork";
 export { KeptWorkNotice, type KeptLessonLink } from "./KeptWorkNotice";
 export { keptTime } from "./keptTime";
+export { keepEarly, newSitting } from "./earlyKept";
 export { sameValue } from "./restoreDecision";
 export {
   flush as flushKeptWork,
