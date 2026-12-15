@@ -147,11 +147,14 @@ export function onForgotten(listener: (key: string) => void): () => void {
   return () => void forgotten.delete(listener);
 }
 
-/** Forgets a record. */
-export function remove(key: string): void {
+/**
+ * Forgets a record. `answered` false (Use mine) keeps an older copy of the
+ * draft in localStorage: the text is only on screen until its new copy is stored.
+ */
+export function remove(key: string, answered = true): void {
   listen();
   waiting.set(key, null);
-  for (const listener of forgotten) listener(key);
+  if (answered) for (const listener of forgotten) listener(key);
   schedule();
 }
 

@@ -442,7 +442,7 @@ export function EditorDraftsProvider({
       if (!owner) continue;
       // Put in knowingly: it starts from the version now on the server.
       bases.set(slot, owner.stamp());
-      remove(record.key);
+      remove(record.key, false);
       owner.apply(record.value);
     }
     setClashes(new Map());
