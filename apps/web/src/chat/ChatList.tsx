@@ -1157,15 +1157,18 @@ function NewGroupPanel({
   const people: Array<GroupPerson & { note: string }> = [
     ...(term.length >= 2 ? (candidates.data?.results ?? []) : []),
     ...(candidates.data?.staff ?? []),
-  ].map((p) => ({
-    id: p.id,
-    name: p.name,
-    avatarUrl: p.avatarUrl,
-    note: formatPersonSubline(
-      p.username,
-      teamBadge(p.role, p.title) ?? "Learner",
-    ),
-  }));
+  ]
+    // A teacher can be in both lists; show each person once.
+    .filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      avatarUrl: p.avatarUrl,
+      note: formatPersonSubline(
+        p.username,
+        teamBadge(p.role, p.title) ?? "Learner",
+      ),
+    }));
   const toggle = (p: GroupPerson) =>
     setPicked((list) =>
       list.some((x) => x.id === p.id)
