@@ -177,7 +177,9 @@ export function useNotesSaving({
           }
           onNotice(message);
         }
-        if (revision.current === startedAt) setDirty(false);
+        // Changed since the save began (typed on, or put back by Discard):
+        // the editor no longer shows what was saved.
+        setDirty(revision.current !== startedAt);
         return result;
       } catch (error) {
         if (getApiError(error).code === "NOTES_CHANGED") setConflict(true);
@@ -233,6 +235,9 @@ export function useNotesSaving({
       .setMeta(INTERNAL_CHANGE, true)
       .setContent(saved ? fromDoc(saved.doc) : "")
       .run();
+    // A save still running began from the note just put away: its answer must
+    // not mark this one clean (see saveNow).
+    revision.current += 1;
     setDirty(false);
   }, [editor, saved]);
 
