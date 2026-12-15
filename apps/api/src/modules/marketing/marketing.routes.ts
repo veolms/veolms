@@ -15,6 +15,7 @@ import {
   type MarketingImageCompleteRequest,
   type MarketingImagePresignRequest,
   marketingPreviewRequestSchema,
+  openMarketingAutomationRequestSchema,
   marketingPreviewResponseSchema,
   marketingRecipientsQuerySchema,
   marketingRecipientsResponseSchema,
@@ -413,14 +414,20 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
         tags,
         summary: "An automation's email, made from its template the first time",
         params: automationParams,
+        body: openMarketingAutomationRequestSchema.optional(),
         response: {
           200: jsonResponse("The email.", marketingEmailSchema),
+          400: errorResponse("This automation has no such step"),
           ...denied,
         },
       },
     },
     async (request) =>
-      await service.openAutomation(request.params.key, userIdOf(request)),
+      await service.openAutomation(
+        request.params.key,
+        userIdOf(request),
+        request.body?.step ?? 1,
+      ),
   );
 
   app.post(

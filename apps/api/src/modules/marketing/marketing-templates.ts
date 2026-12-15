@@ -225,8 +225,23 @@ export function broadcastTemplate(
 export function automationTemplate(
   key: MarketingAutomationKey,
   siteUrl: string,
+  step: 1 | 2 = 1,
 ): StarterEmail {
   const courses = `${siteUrl.replace(/\/+$/u, "")}/courses`;
+  if (key === "checkout_reminder" && step === 2) {
+    return {
+      name: "Finish your checkout — second reminder",
+      subject: "Your spot in {course_title} is still open",
+      preheader: "Pick up where you left off.",
+      blocks: [
+        headingBlock("Still want to join {course_title}?"),
+        textBlock(
+          "Hi {first_name},\n\nYou were one step away from joining {course_title}. Your checkout is ready whenever you are.\n\nAlready completed your purchase? You can ignore this email.",
+        ),
+        buttonBlock("Finish joining", MARKETING_COURSE_LINK),
+      ],
+    };
+  }
   switch (key) {
     case "welcome":
       return {
@@ -301,7 +316,7 @@ export function automationTemplate(
         blocks: [
           headingBlock("Still thinking about it?"),
           textBlock(
-            "Hi {first_name},\n\nYou started joining {course_title} but didn't finish paying. If the payment failed, you can try again now.\n\nHave a question before you join? Just reply to this email.",
+            "Hi {first_name},\n\nYou started joining {course_title} but didn't finish paying. If the payment failed, you can try again now.\n\nHave a question before you join? Just reply to this email.\n\nAlready completed your purchase? You can ignore this email.",
           ),
           buttonBlock("Finish joining", MARKETING_COURSE_LINK),
         ],

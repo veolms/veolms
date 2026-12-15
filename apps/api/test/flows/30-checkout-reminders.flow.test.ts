@@ -103,3 +103,124 @@ test("the migration keeps every automation once per person and retires old pendi
   assert.equal(rows.rows[0]!.status, "skipped");
   assert.equal(rows.rows[0]!.skip_reason, "migrated");
 });
+
+interface StepRow {
+  id: string;
+  step: number;
+  subject: string;
+  status: string;
+}
+interface AutomationRow {
+  key: string;
+  email: StepRow | null;
+  steps: StepRow[];
+}
+
+test("opening Finish your checkout makes both steps, and they go on and off together", async () => {
+  const first = ok<{ id: string; step: number }>(
+    await admin.post("/v1/marketing/automations/checkout_reminder/email"),
+  );
+  assert.equal(first.step, 1);
+  // Opening again keeps the same step-1 email.
+  const again = ok<{ id: string }>(
+    await admin.post("/v1/marketing/automations/checkout_reminder/email"),
+  );
+  assert.equal(again.id, first.id);
+
+  const listed = ok<{ automations: AutomationRow[] }>(
+    await admin.get("/v1/marketing/automations"),
+  ).automations.find((row) => row.key === "checkout_reminder")!;
+  assert.equal(listed.steps.length, 2);
+  assert.equal(listed.email!.id, first.id);
+  assert.deepEqual(
+    listed.steps.map((row) => row.step),
+    [1, 2],
+  );
+  assert.equal(
+    listed.steps[1]!.subject,
+    "Your spot in {course_title} is still open",
+  );
+
+  // A second step is not offered for other automations.
+  const refused = await admin.post("/v1/marketing/automations/welcome/email", {
+    step: 2,
+  });
+  assert.equal(refused.status, 400);
+  assert.equal(
+    (refused.body.error as { code: string }).code,
+    "MARKETING_STEP_NOT_SUPPORTED",
+  );
+
+  // Step 2 takes its content from the email, not from settings.
+  const stepTwoPatch = await admin.patch(
+    `/v1/marketing/emails/${listed.steps[1]!.id}`,
+    { settings: { wait: 24, courseId: null } },
+  );
+  assert.equal(stepTwoPatch.status, 400);
+  assert.equal(
+    (stepTwoPatch.body.error as { code: string }).code,
+    "MARKETING_STEP_SETTINGS",
+  );
+
+  ok(
+    await admin.post("/v1/marketing/automations/checkout_reminder/active", {
+      active: true,
+    }),
+  );
+  const rows = await sql<{
+    step: number;
+    status: string;
+    enabled_at: Date | null;
+  }>`
+    select step, status, enabled_at
+    from marketing_emails
+    where automation_key = 'checkout_reminder' and deleted_at is null
+    order by step
+  `.execute(flow.database);
+  assert.equal(rows.rows.length, 2);
+  assert.ok(rows.rows.every((row) => row.status === "active"));
+  assert.ok(rows.rows[0]!.enabled_at);
+  assert.equal(
+    rows.rows[0]!.enabled_at!.getTime(),
+    rows.rows[1]!.enabled_at!.getTime(),
+  );
+
+  ok(
+    await admin.post("/v1/marketing/automations/checkout_reminder/active", {
+      active: false,
+    }),
+  );
+  const paused = await sql<{ status: string }>`
+    select status from marketing_emails
+    where automation_key = 'checkout_reminder' and deleted_at is null
+  `.execute(flow.database);
+  assert.ok(paused.rows.every((row) => row.status === "paused"));
+});
+
+test("a second step closer than two hours after the first is refused", async () => {
+  const email = ok<{ id: string }>(
+    await admin.post("/v1/marketing/automations/checkout_reminder/email"),
+  );
+  const refused = await admin.patch(`/v1/marketing/emails/${email.id}`, {
+    settings: {
+      wait: 23,
+      courseId: null,
+      secondStep: { enabled: true, wait: 24 },
+    },
+  });
+  assert.equal(refused.status, 400);
+  assert.equal(
+    (refused.body.error as { code: string }).code,
+    "MARKETING_SECOND_STEP_TOO_SOON",
+  );
+  // A turned-off second step has no gap to keep.
+  ok(
+    await admin.patch(`/v1/marketing/emails/${email.id}`, {
+      settings: {
+        wait: 23,
+        courseId: null,
+        secondStep: { enabled: false, wait: 24 },
+      },
+    }),
+  );
+});

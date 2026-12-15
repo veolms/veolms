@@ -589,6 +589,24 @@ export const marketingAutomationSettingsSchema = z.object({
   wait: z.number().int().min(0).max(720),
   /** Only this course; null for any course. */
   courseId: z.uuid().nullable().default(null),
+  /** Finish your checkout only: the follow-up email. Missing means on at 24 h. */
+  secondStep: z
+    .object({
+      enabled: z.boolean(),
+      wait: z.number().int().min(2).max(168),
+    })
+    .optional(),
+  /** Finish your checkout only: hold sends from 21:00 to 08:00. Missing means on. */
+  quietHours: z.boolean().optional(),
+  /** Finish your checkout only: a discount in the follow-up. */
+  coupon: z
+    .object({
+      enabled: z.boolean(),
+      percentOff: z.number().int().min(5).max(50),
+      expiresHours: z.number().int().min(24).max(168),
+    })
+    .nullable()
+    .optional(),
 });
 export type MarketingAutomationSettings = z.infer<
   typeof marketingAutomationSettingsSchema
@@ -624,6 +642,8 @@ export const marketingEmailSummarySchema = z.object({
   id: z.uuid(),
   kind: z.enum(["broadcast", "automation"]),
   automationKey: marketingAutomationKeySchema.nullable(),
+  /** The email's place in its automation's sequence; 1 for everything else. */
+  step: z.number().int(),
   name: z.string(),
   subject: z.string(),
   status: marketingEmailStatusSchema,
@@ -790,6 +810,8 @@ export const marketingAutomationSchema = z.object({
   key: marketingAutomationKeySchema,
   /** Null until the creator first opens it. */
   email: marketingEmailSummarySchema.nullable(),
+  /** Every email of the sequence, ordered by step; `email` is the first. */
+  steps: z.array(marketingEmailSummarySchema),
   settings: marketingAutomationSettingsSchema,
 });
 export type MarketingAutomation = z.infer<typeof marketingAutomationSchema>;
@@ -800,6 +822,10 @@ export const marketingAutomationListResponseSchema = z.object({
 export type MarketingAutomationListResponse = z.infer<
   typeof marketingAutomationListResponseSchema
 >;
+
+export const openMarketingAutomationRequestSchema = z.object({
+  step: z.union([z.literal(1), z.literal(2)]).optional(),
+});
 
 export const setMarketingAutomationActiveRequestSchema = z.object({
   active: z.boolean(),

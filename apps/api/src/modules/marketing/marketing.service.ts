@@ -26,6 +26,7 @@ import type { Kysely } from "kysely";
 
 import { AppError } from "../../lib/errors.ts";
 import { assertUsageAllowed } from "../../lib/usage-limits.ts";
+import { checkoutReminderPlan } from "./checkout-reminder-schedule.ts";
 import { renderMarketingEmail, siteUrl } from "./marketing-render.ts";
 import {
   automationTemplate,
@@ -73,6 +74,7 @@ function toSummary(
     id: row.id,
     kind: row.kind,
     automationKey: key.success ? key.data : null,
+    step: row.step,
     name: row.name,
     subject: row.subject,
     status: row.status,
@@ -121,9 +123,33 @@ function checkSettings(
       `Choose between ${meta.min} and ${meta.max} ${meta.unit}.`,
     );
   }
+  if (key !== "checkout_reminder") {
+    // The follow-up, quiet hours and coupon belong to Finish your checkout.
+    return {
+      wait: settings.wait,
+      courseId: meta.perCourse ? settings.courseId : null,
+    };
+  }
+  if (
+    settings.secondStep?.enabled &&
+    settings.secondStep.wait < settings.wait + 2
+  ) {
+    throw new AppError(
+      400,
+      "MARKETING_SECOND_STEP_TOO_SOON",
+      "Send the second email at least 2 hours after the first.",
+    );
+  }
   return {
     wait: settings.wait,
-    courseId: meta.perCourse ? settings.courseId : null,
+    courseId: settings.courseId,
+    ...(settings.secondStep !== undefined
+      ? { secondStep: settings.secondStep }
+      : {}),
+    ...(settings.quietHours !== undefined
+      ? { quietHours: settings.quietHours }
+      : {}),
+    ...(settings.coupon !== undefined ? { coupon: settings.coupon } : {}),
   };
 }
 
@@ -180,24 +206,48 @@ export function createMarketingService({
     }
   }
 
+  /** The email of one step, made from its template the first time. */
+  async function ensureStepEmail(
+    key: MarketingAutomationKey,
+    userId: string | null,
+    step: 1 | 2,
+  ): Promise<repository.MarketingEmailRow> {
+    const existing = await repository.findAutomationEmail(database, key, step);
+    if (existing) return existing;
+    const start = automationTemplate(key, siteUrl(), step);
+    return await repository.insertAutomationEmailOnce(database, {
+      kind: "automation",
+      automationKey: key,
+      step,
+      ...start,
+      audience: null,
+      // The follow-up is configured on the first email.
+      settings: step === 1 ? defaultSettings(key) : null,
+      status: "paused",
+      createdBy: userId,
+    });
+  }
+
   /** The automation's email, made from its template the first time. */
   async function openAutomation(
     key: MarketingAutomationKey,
     userId: string | null,
+    step: 1 | 2 = 1,
   ) {
-    const existing = await repository.findAutomationEmail(database, key);
-    if (existing) return await withStats(existing);
-    const start = automationTemplate(key, siteUrl());
-    const row = await repository.insertAutomationEmailOnce(database, {
-      kind: "automation",
-      automationKey: key,
-      ...start,
-      audience: null,
-      settings: defaultSettings(key),
-      status: "paused",
-      createdBy: userId,
-    });
-    return await withStats(row);
+    if (step === 2 && key !== "checkout_reminder") {
+      throw new AppError(
+        400,
+        "MARKETING_STEP_NOT_SUPPORTED",
+        "This automation has only one email.",
+      );
+    }
+    const first = await ensureStepEmail(key, userId, 1);
+    // Also covers academies that opened it before it had a second step.
+    const second =
+      key === "checkout_reminder"
+        ? await ensureStepEmail(key, userId, 2)
+        : null;
+    return await withStats(step === 2 && second ? second : first);
   }
 
   return {
@@ -233,6 +283,13 @@ export function createMarketingService({
       const key = marketingAutomationKeySchema.safeParse(
         current.automation_key,
       );
+      if (patch.settings !== undefined && current.step !== 1) {
+        throw new AppError(
+          400,
+          "MARKETING_STEP_SETTINGS",
+          "The timing is set on the first email.",
+        );
+      }
       // A broadcast can change until it starts sending; an automation's
       // email any time (it applies to the emails not yet sent).
       const statuses: MarketingEmailStatus[] =
@@ -561,10 +618,15 @@ export function createMarketingService({
         rows.map((row) => row.id),
       );
       return MARKETING_AUTOMATION_KEYS.map((key) => {
-        const row = rows.find((candidate) => candidate.automation_key === key);
+        const ofKey = rows
+          .filter((candidate) => candidate.automation_key === key)
+          .sort((a, b) => a.step - b.step);
+        // Later steps show only here, never as automations of their own.
+        const row = ofKey.find((candidate) => candidate.step === 1);
         return {
           key,
           email: row ? toSummary(row, stats.get(row.id)) : null,
+          steps: ofKey.map((step) => toSummary(step, stats.get(step.id))),
           settings: row
             ? readSettings(key, row.settings)
             : defaultSettings(key),
@@ -579,16 +641,24 @@ export function createMarketingService({
       active: boolean,
       userId: string | null,
     ) {
-      const row = await repository.findAutomationEmail(database, key);
-      const email =
-        row ??
-        (await repository.findEmail(
-          database,
-          (await openAutomation(key, userId)).id,
-        ));
+      // Opening makes every step's email, so they switch together.
+      const opened = await openAutomation(key, userId);
+      const email = await repository.findEmail(database, opened.id);
       if (!email) throw notFound();
+      const second =
+        key === "checkout_reminder"
+          ? await repository.findAutomationEmail(database, key, 2)
+          : null;
       if (active) {
         assertReady(email);
+        const plan =
+          key === "checkout_reminder"
+            ? checkoutReminderPlan(readSettings(key, email.settings))
+            : null;
+        const secondOn = second !== null && plan?.step2Hours !== null;
+        if (second && secondOn) assertReady(second);
+        // One time for every step, so they start counting together.
+        const enabledAt = new Date();
         const saved =
           email.status === "active"
             ? email
@@ -597,10 +667,17 @@ export function createMarketingService({
                 email.id,
                 ["paused"],
                 "active",
-                {
-                  enabled_at: new Date(),
-                },
+                { enabled_at: enabledAt },
               );
+        if (second && second.status !== "active") {
+          await repository.setStatus(
+            database,
+            second.id,
+            ["paused"],
+            "active",
+            { enabled_at: saved?.enabled_at ?? enabledAt },
+          );
+        }
         return await withStats(saved ?? email);
       }
       const saved = await repository.setStatus(
@@ -609,6 +686,9 @@ export function createMarketingService({
         ["active"],
         "paused",
       );
+      if (second) {
+        await repository.setStatus(database, second.id, ["active"], "paused");
+      }
       return await withStats(saved ?? email);
     },
   };
