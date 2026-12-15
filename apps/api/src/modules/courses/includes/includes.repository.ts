@@ -1,4 +1,4 @@
-import { type Kysely } from "kysely";
+import { type Kysely, sql } from "kysely";
 import type { Database } from "@veolms/database";
 
 const INCLUDE_COLUMNS = [
@@ -10,6 +10,19 @@ const INCLUDE_COLUMNS = [
   "kind",
   "position",
 ] as const;
+
+/**
+ * Holds a lock on this course's highlights until the transaction ends, so
+ * two adds to the same course count and insert one after the other.
+ */
+export async function lockCourseIncludes(
+  database: Kysely<Database>,
+  courseId: string,
+) {
+  await sql`select pg_advisory_xact_lock(hashtext(${`veolms:course-includes:${courseId}`}))`.execute(
+    database,
+  );
+}
 
 export async function findMaxIncludePosition(
   database: Kysely<Database>,

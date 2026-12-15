@@ -69,49 +69,52 @@ export function createIncludesService({ database }: IncludesServiceOptions) {
       "course.details.update",
     );
 
-    if (
-      (await includesRepo.countIncludes(database, courseId)) >=
-      MAX_COURSE_INCLUDES
-    ) {
-      throw new AppError(
-        400,
-        "TOO_MANY_INCLUDES",
-        `A course can list at most ${MAX_COURSE_INCLUDES} things it includes.`,
-      );
-    }
+    // Count and add under one lock per course, so two adds at once cannot
+    // go past the limit.
+    return await database.transaction().execute(async (trx) => {
+      await includesRepo.lockCourseIncludes(trx, courseId);
+      if (
+        (await includesRepo.countIncludes(trx, courseId)) >= MAX_COURSE_INCLUDES
+      ) {
+        throw new AppError(
+          400,
+          "TOO_MANY_INCLUDES",
+          `A course can list at most ${MAX_COURSE_INCLUDES} things it includes.`,
+        );
+      }
 
-    let position = payload.position;
-    if (position === undefined) {
-      const maxPos = await includesRepo.findMaxIncludePosition(
-        database,
-        courseId,
-      );
-      position = (maxPos?.max ?? -1) + 1;
-    }
+      let position = payload.position;
+      if (position === undefined) {
+        const maxPos = await includesRepo.findMaxIncludePosition(trx, courseId);
+        position = (maxPos?.max ?? -1) + 1;
+      }
 
-    const includeId = crypto.randomUUID();
-    const now = new Date();
-    const row = {
-      id: includeId,
-      text: payload.text,
-      detail: payload.detail?.trim() || null,
-      // Left out: the default. Sent as null (a line put back as it was):
-      // kept null.
-      icon: payload.icon === undefined ? "check-circle" : payload.icon,
-      color:
-        payload.color === undefined ? COURSE_INCLUDE_PALETTE[0] : payload.color,
-      kind: payload.kind ?? "custom",
-      position,
-    };
+      const includeId = crypto.randomUUID();
+      const now = new Date();
+      const row = {
+        id: includeId,
+        text: payload.text,
+        detail: payload.detail?.trim() || null,
+        // Left out: the default. Sent as null (a line put back as it was):
+        // kept null.
+        icon: payload.icon === undefined ? "check-circle" : payload.icon,
+        color:
+          payload.color === undefined
+            ? COURSE_INCLUDE_PALETTE[0]
+            : payload.color,
+        kind: payload.kind ?? "custom",
+        position,
+      };
 
-    await includesRepo.insertInclude(database, {
-      ...row,
-      course_id: courseId,
-      created_at: now,
-      updated_at: now,
+      await includesRepo.insertInclude(trx, {
+        ...row,
+        course_id: courseId,
+        created_at: now,
+        updated_at: now,
+      });
+
+      return formatInclude(row);
     });
-
-    return formatInclude(row);
   }
 
   async function listCourseIncludes(
