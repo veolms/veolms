@@ -485,7 +485,7 @@ export function LiveControlBar({
 
   if (phone) {
     return (
-      <div className="flex shrink-0 items-center justify-center gap-3 px-3 pt-2 pb-[max(14px,env(safe-area-inset-bottom))]">
+      <div className="flex shrink-0 items-center justify-center gap-3 px-3 pt-2 pb-[max(14px,var(--app-inset-bottom))]">
         {stopDialog}
         {onCall ? (
           <>

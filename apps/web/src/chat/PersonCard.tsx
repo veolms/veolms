@@ -25,6 +25,7 @@ import { CHAT_THEME } from "./chatTheme";
 import { PersonTitleEditor } from "./PersonTitleEditor";
 import { useSwipeDownToClose } from "./useSwipeDownToClose";
 import { DIRECT_BLOCKED_REASON } from "./useStartDirectChat";
+import { screenBox } from "../shell/readAppInsets";
 
 export interface CardPerson {
   id: string;
@@ -101,17 +102,13 @@ export function PersonCard({
     if (narrow || !anchor || !boxRef.current) return;
     const at = anchor.getBoundingClientRect();
     const height = boxRef.current.offsetHeight;
-    const edge = 8;
+    // 8 px from the window's edges and clear of the safe areas.
+    const box = screenBox(8);
     let left = at.right + 8;
-    if (left + CARD_WIDTH > window.innerWidth - edge)
-      left = at.left - CARD_WIDTH - 8;
-    if (left < edge)
-      left = Math.min(at.left, window.innerWidth - CARD_WIDTH - edge);
-    const top = Math.max(
-      edge,
-      Math.min(at.top - 12, window.innerHeight - height - edge),
-    );
-    setPlace({ left: Math.max(edge, left), top });
+    if (left + CARD_WIDTH > box.right) left = at.left - CARD_WIDTH - 8;
+    if (left < box.left) left = Math.min(at.left, box.right - CARD_WIDTH);
+    const top = Math.max(box.top, Math.min(at.top - 12, box.bottom - height));
+    setPlace({ left: Math.max(box.left, left), top });
   }, [anchor, card.data]);
 
   const data = card.data;
@@ -173,7 +170,7 @@ export function PersonCard({
           className={cn(
             "overflow-hidden bg-(--chat-panel) text-(--text) shadow-[0_18px_50px_rgb(0_0_0/0.45)]",
             sheet
-              ? "max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-2xl pb-[env(safe-area-inset-bottom)]"
+              ? "max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-2xl pb-(--app-inset-bottom)"
               : "fixed max-h-[80vh] overflow-y-auto rounded-2xl border border-solid border-(--chat-line)",
           )}
         >

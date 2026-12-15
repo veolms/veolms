@@ -1048,7 +1048,10 @@
   inset: 0;
   width: min(calc(100vw - 32px), 520px);
   max-width: none;
-  max-height: min(680px, calc(100dvh - 32px));
+  max-height: min(
+    680px,
+    calc(100dvh - 32px - var(--app-inset-top) - var(--app-inset-bottom))
+  );
   margin: auto;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
@@ -1738,7 +1741,10 @@ html:has(.settings-profile__verification-dialog-overlay) {
   inset: 0;
   width: min(calc(100vw - 32px), 470px);
   max-width: none;
-  max-height: min(720px, calc(100dvh - 32px));
+  max-height: min(
+    720px,
+    calc(100dvh - 32px - var(--app-inset-top) - var(--app-inset-bottom))
+  );
   margin: auto;
   overflow: auto;
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);

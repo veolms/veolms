@@ -1504,7 +1504,7 @@ export function CoursesPage({
                       themes={academyThemes}
                       selectedTheme={displayedAcademyTheme}
                       id="mobile-theme-menu"
-                      className="sidebar-palette-menu mobile-palette-menu absolute! right-auto bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-3 z-[190]! w-[min(216px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_env(safe-area-inset-top))] overflow-y-auto"
+                      className="sidebar-palette-menu mobile-palette-menu absolute! right-auto bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-3 z-[190]! w-[min(216px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_var(--app-inset-top))] overflow-y-auto"
                       mobile
                       onSelect={changePalette}
                       onPreview={previewAcademyTheme}
@@ -1518,7 +1518,7 @@ export function CoursesPage({
                     <Suspense fallback={null}>
                       <SettingsQuickMenu
                         id="mobile-settings-quick-menu"
-                        className="settings-quick-menu--mobile absolute! right-3 bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-auto z-[190]! w-[min(250px,calc(100vw_-_24px))]! min-w-[min(200px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_env(safe-area-inset-top))] overflow-y-auto"
+                        className="settings-quick-menu--mobile absolute! right-3 bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-auto z-[190]! w-[min(250px,calc(100vw_-_24px))]! min-w-[min(200px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_var(--app-inset-top))] overflow-y-auto"
                         isOpen={settingsQuickMenu === "mobile"}
                         activeTab={
                           page === "settings"

@@ -425,7 +425,7 @@ export function MediaSendScreen({
             className={cn(
               "mx-auto flex w-full items-end gap-2 px-3 pt-1",
               veryLow
-                ? "pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+                ? "pb-[max(0.375rem,var(--app-inset-bottom))]"
                 : "max-w-3xl pb-2",
             )}
           >
@@ -438,7 +438,7 @@ export function MediaSendScreen({
             {veryLow ? <div className="self-center">{sendButton}</div> : null}
           </div>
           {veryLow ? null : (
-            <div className="flex items-center gap-2 border-t border-solid border-(--chat-line) px-3 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+            <div className="flex items-center gap-2 border-t border-solid border-(--chat-line) px-3 pt-1.5 pb-[max(0.375rem,var(--app-inset-bottom))]">
               {strip}
               {sendButton}
             </div>

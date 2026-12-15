@@ -44,7 +44,7 @@ export function MyFilesSheet({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative flex h-full w-full flex-col bg-(--surface) text-(--text) shadow-2xl outline-none animate-in slide-in-from-right duration-200 sm:max-w-[560px] sm:border-l sm:border-(--border)"
+        className="relative flex h-full w-full flex-col bg-(--surface) pt-(--app-inset-top) pr-(--app-inset-right) pb-(--app-inset-bottom) text-(--text) shadow-2xl outline-none animate-in slide-in-from-right duration-200 sm:max-w-[560px] sm:border-l sm:border-(--border)"
       >
         <header className="flex h-16 shrink-0 items-center gap-2 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] px-3">
           <button

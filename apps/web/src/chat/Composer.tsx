@@ -1330,7 +1330,7 @@ export const Composer = forwardRef<
   return (
     <div
       data-chat-composer=""
-      className="relative z-30 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      className="relative z-30 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-3 pt-2 pb-[max(0.5rem,var(--app-inset-bottom))]"
     >
       {assistant && !staged && !editing ? (
         <AssistantOptionsBar onError={onError} />

@@ -282,7 +282,8 @@
   width: 100vw;
   min-height: 100vh;
   min-height: 100dvh;
-  padding: 24px 16px;
+  padding: max(24px, var(--app-inset-top)) max(16px, var(--app-inset-right))
+    max(24px, var(--app-inset-bottom)) max(16px, var(--app-inset-left));
   background: color-mix(in srgb, var(--canvas) 75%, transparent);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
