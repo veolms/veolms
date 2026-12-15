@@ -7,10 +7,12 @@ import {
   flushKeptWork,
   forgetKept,
   keepEarly,
+  moveEarlyTrail,
   newSitting,
   sameValue,
   useEditorDrafts,
   useKeptValue,
+  type EarlyTrail,
 } from "../../editing/drafts";
 import { INTERNAL_CHANGE } from "./useNotesSaving";
 
@@ -55,6 +57,8 @@ export function useKeptNotes({
   const keepFinal = useRef<(note: unknown) => void>(() => {});
   /** The key of the note kept before the drafts were read (see `keepFinal`). */
   const keptEarly = useRef<string | null>(null);
+  /** The notes read while the drafts were being read: the early note's `trail`. */
+  const earlier = useRef<EarlyTrail | undefined>(undefined);
   /** This editor's own, so a later one on the page never overwrites its early note. */
   const [sitting] = useState(newSitting);
 
@@ -173,12 +177,22 @@ export function useKeptNotes({
       label: LABEL,
       value: note,
       base: saved?.updatedAt ?? server,
+      // A save in flight sent one of the earlier notes: a reload that finds
+      // it saved reads it as this typing's own, not someone else's.
+      trail: moveEarlyTrail(earlier.current, note).trail,
     });
   };
 
   // The note kept that way is not needed once the drafts are read and the
   // usual record stands in its place (or the note was saved).
   const ready = drafts?.ready ?? false;
+  useEffect(() => {
+    // Only until the drafts are read: after that the usual record has its own.
+    earlier.current =
+      !ready && captured !== null
+        ? moveEarlyTrail(earlier.current, captured)
+        : undefined;
+  }, [captured, ready]);
   useEffect(() => {
     const key = keptEarly.current;
     if (key === null || !ready || (dirty && captured === null)) return;

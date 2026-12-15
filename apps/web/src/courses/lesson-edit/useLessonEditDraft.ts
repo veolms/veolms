@@ -6,10 +6,12 @@ import {
   keptKey,
   LEGACY_BASE,
   LEGACY_TAB,
+  moveEarlyTrail,
   newSitting,
   sameValue,
   useEditorDrafts,
   useKeptValue,
+  type EarlyTrail,
   type KeptRecord,
 } from "../../editing/drafts";
 import type { StudioLessonContentType } from "../curriculum/LessonContentTypeSelector";
@@ -215,6 +217,20 @@ export function useLessonEditDraft(
   const earlyKeys = useRef(new Map<FieldName, string>());
   const unread = useRef({ drafts, draft: state.draft, saved });
   unread.current = { drafts, draft: state.draft, saved };
+  // The values each changed field held, for an early record's `trail`: a save
+  // sent one of them, so a reload that finds it on the server knows it as this
+  // typing's own, not someone else's.
+  const valueTrails = useRef(new Map<FieldName, EarlyTrail>());
+  useEffect(() => {
+    for (const name of FIELD_NAMES) {
+      if (name in state.draft) {
+        valueTrails.current.set(
+          name,
+          moveEarlyTrail(valueTrails.current.get(name), state.draft[name]),
+        );
+      } else valueTrails.current.delete(name);
+    }
+  }, [state.draft]);
   useEffect(() => {
     const keepUnread = () => {
       const { drafts: now, draft, saved: server } = unread.current;
@@ -229,6 +245,8 @@ export function useLessonEditDraft(
               label: LESSON_FIELD_KEPT[name].label,
               value: draft[name],
               base: server[name],
+              trail: moveEarlyTrail(valueTrails.current.get(name), draft[name])
+                .trail,
             }),
           );
           written = true;
