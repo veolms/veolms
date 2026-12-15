@@ -9,7 +9,11 @@ import { buildLoginPath } from "../routing/routeAccess";
 import { useCurrentUser } from "../services/auth";
 import { useStartEditorSignIn } from "../services/editor";
 import { EditorCard } from "./EditorCard";
-import { buildEditorSignInLink, type EditorApp } from "./editorLink";
+import {
+  buildEditorSignInLink,
+  editorExtensionFor,
+  type EditorApp,
+} from "./editorLink";
 
 const EDITORS: { app: EditorApp; name: string }[] = [
   { app: "vscode", name: "VS Code" },
@@ -64,6 +68,8 @@ export function EditorConnectPage() {
     );
   }
 
+  const extensionName = editorExtensionFor(window.location.origin).name;
+
   const connect = (app: EditorApp, name: string) =>
     startSignIn.mutate(undefined, {
       onSuccess: ({ code }) => {
@@ -77,7 +83,7 @@ export function EditorConnectPage() {
   return (
     <EditorCard
       title={`Connect VS Code to ${productName}?`}
-      note={`The VeoLMS extension will be signed in as you and can open your courses in the editor. It is signed out by "Sign out all other devices" on the website and by Sign out inside the extension.`}
+      note={`The ${extensionName} extension will be signed in as you and can open your courses in the editor. It is signed out by "Sign out all other devices" on the website and by Sign out inside the extension.`}
     >
       <div className="flex flex-wrap justify-center gap-3">
         {EDITORS.map(({ app, name }) => (
@@ -98,8 +104,8 @@ export function EditorConnectPage() {
       ) : null}
       {opened ? (
         <p role="status" className="m-0 max-w-md text-sm text-(--muted)">
-          Opening {opened}. If nothing happens, check that the VeoLMS extension
-          is installed, then press the button again.
+          Opening {opened}. If nothing happens, check that the {extensionName}{" "}
+          extension is installed, then press the button again.
         </p>
       ) : null}
     </EditorCard>

@@ -1,4 +1,26 @@
-/** The editors that can take a sign-in: their address scheme (veolms.veolms is the extension). */
+export interface EditorExtension {
+  id: string;
+  name: "ProCodrr" | "VeoLMS";
+}
+
+/** The procodrr.com deploy ships the ProCodrr extension; every other site uses VeoLMS. */
+export function editorExtensionFor(siteOrigin: string): EditorExtension {
+  return siteOrigin === "https://procodrr.com"
+    ? { id: "procodrr.procodrr", name: "ProCodrr" }
+    : { id: "veolms.veolms", name: "VeoLMS" };
+}
+
+export function extensionStoreLinks(id: string): {
+  marketplace: string;
+  openVsx: string;
+} {
+  return {
+    marketplace: `https://marketplace.visualstudio.com/items?itemName=${id}`,
+    openVsx: `https://open-vsx.org/extension/${id.replace(".", "/")}`,
+  };
+}
+
+/** The editors that can take a sign-in: their address scheme. */
 export type EditorApp = "vscode" | "antigravity";
 
 /**
@@ -14,7 +36,7 @@ export function buildEditorSignInLink(
 ): string {
   const query = new URLSearchParams({ site: siteOrigin, code });
   if (state) query.set("state", state);
-  return `${app}://veolms.veolms/auth?${query}`;
+  return `${app}://${editorExtensionFor(siteOrigin).id}/auth?${query}`;
 }
 
 /**
@@ -56,5 +78,5 @@ export function buildEditorOpenLink(
     lesson: lesson.lessonId,
     kind: lesson.kind,
   });
-  return `${app}://veolms.veolms/open?${query}`;
+  return `${app}://${editorExtensionFor(siteOrigin).id}/open?${query}`;
 }
