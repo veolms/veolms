@@ -636,13 +636,20 @@ function variantsForSelectedAudio(
  * the whole lesson in the old height: on a decoder too slow for it, the
  * picture kept lagging the sound for minutes after the step-down (15 Dec
  * 2026). Shaka clears even when the variant is already the active one.
+ *
+ * The cut lies just past the first segment start at least the safe margin
+ * ahead, so the segment fetched first starts there. A cut inside a segment
+ * that began at or behind the playhead made Shaka append that whole segment
+ * over the audio being played, and the sound stayed up to 35 ms off until
+ * the next seek (16 Dec 2026).
  */
 export function selectStepDownVariant(
   player: Pick<
     ShakaPlayerLike,
-    "getVariantTracks" | "getAudioTracks" | "selectVariantTrack"
+    "getVariantTracks" | "getAudioTracks" | "selectVariantTrack" | "getManifest"
   >,
   toHeight: number,
+  now: number,
 ): void {
   const candidates = variantsForSelectedAudio(
     player.getVariantTracks(),
@@ -653,9 +660,19 @@ export function selectStepDownVariant(
     active && (active.height ?? Infinity) <= toHeight
       ? active
       : variantForHeight(candidates, toHeight);
-  if (target) {
-    player.selectVariantTrack(target, true, AUTO_ADAPT_SAFE_MARGIN_SECONDS);
-  }
+  if (!target) return;
+  const segmentStart = nextSegmentStart(
+    player,
+    active,
+    now + AUTO_ADAPT_SAFE_MARGIN_SECONDS,
+  );
+  player.selectVariantTrack(
+    target,
+    true,
+    segmentStart === null
+      ? AUTO_ADAPT_SAFE_MARGIN_SECONDS
+      : segmentStart - now + QUALITY_SWITCH_PAST_SEGMENT_START_SECONDS,
+  );
 }
 
 /**
@@ -712,7 +729,7 @@ function isLowerQuality(
  * can only begin at a segment start, where its keyframe is.
  */
 function nextSegmentStart(
-  player: ShakaPlayerLike,
+  player: Pick<ShakaPlayerLike, "getManifest">,
   active: ShakaVariantTrackLike | undefined,
   time: number,
 ): number | null {
@@ -4916,7 +4933,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     player.configure({ abr: this.abrConfiguration(source, runtime) });
     // Only above normal speed: at 1x the cap shapes downloads as before, so a
     // strained start does not leave the whole lesson at a low height.
-    if (this.desiredPlaybackRate > 1) selectStepDownVariant(player, toHeight);
+    if (this.desiredPlaybackRate > 1) {
+      selectStepDownVariant(
+        player,
+        toHeight,
+        this.mediaElement?.currentTime ?? 0,
+      );
+    }
     this.refreshTracks(false);
     const active =
       this.getQualities().find((quality) => quality.active) ?? null;

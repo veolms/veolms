@@ -28,6 +28,7 @@ overrides:
 
 patchedDependencies:
   '@atomic-editor/editor@0.6.2': d2dfedd9f59e7ef4be64d2b4b09eba1ae35320dacdded1cf8976dabc8bacbd99
+  shaka-player@5.2.7: c0bcf70532c1c2a764028417d8c3b514e2ebe2386ebb4701172a42d7e8ae0f42
 
 importers:
 
@@ -780,7 +781,7 @@ importers:
         version: 11.0.0(supports-color@10.2.2)
       shaka-player:
         specifier: 5.2.7
-        version: 5.2.7
+        version: 5.2.7(patch_hash=c0bcf70532c1c2a764028417d8c3b514e2ebe2386ebb4701172a42d7e8ae0f42)
       unified:
         specifier: 11.0.5
         version: 11.0.5
@@ -12182,7 +12183,7 @@ snapshots:
       - babel-plugin-macros
       - supports-color
 
-  shaka-player@5.2.7: {}
+  shaka-player@5.2.7(patch_hash=c0bcf70532c1c2a764028417d8c3b514e2ebe2386ebb4701172a42d7e8ae0f42): {}
 
   sharp@0.35.4(@types/node@24.19.0):
     dependencies:
