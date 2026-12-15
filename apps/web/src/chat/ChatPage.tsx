@@ -461,12 +461,13 @@ export function ChatPage() {
 
         <div
           className={cn(
+            // Phones: the open chat's own panel colour runs under the status
+            // bar, the chat below it (while none is open, this is hidden).
+            "max-[640px]:bg-(--chat-panel) max-[640px]:pt-(--app-inset-top)",
             "min-w-0 flex-1",
             roomId ? "flex" : "hidden @[720px]/chat:flex",
             // Phones: the open chat covers the screen, as in WhatsApp's app.
-            // Its own panel colour runs under the status bar, the chat below it.
-            roomId &&
-              "max-[640px]:fixed max-[640px]:inset-0 max-[640px]:z-200 max-[640px]:bg-(--chat-panel) max-[640px]:pt-(--app-inset-top)",
+            roomId && "max-[640px]:fixed max-[640px]:inset-0 max-[640px]:z-200",
           )}
         >
           {roomId && current ? (

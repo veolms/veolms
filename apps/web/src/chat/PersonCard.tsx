@@ -9,6 +9,7 @@ import { useNavigate } from "react-router";
 
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
+import { screenBox } from "../shell/readAppInsets";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
@@ -25,7 +26,6 @@ import { CHAT_THEME } from "./chatTheme";
 import { PersonTitleEditor } from "./PersonTitleEditor";
 import { useSwipeDownToClose } from "./useSwipeDownToClose";
 import { DIRECT_BLOCKED_REASON } from "./useStartDirectChat";
-import { screenBox } from "../shell/readAppInsets";
 
 export interface CardPerson {
   id: string;
