@@ -18,8 +18,6 @@ let batchTimer: ReturnType<typeof setTimeout> | null = null;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
 /** When the last write began (ms since 1970), for the BATCH_MS spacing. */
 let lastWriteAt = 0;
-/** A strict write was asked for while one was running. */
-let strictAsked = false;
 /** The last write failed: its retries are spaced SETTLE_MS, not BATCH_MS. */
 let failing = false;
 let listening = false;
@@ -66,16 +64,14 @@ export function flush(strict: boolean): Promise<void> {
     clearTimeout(batchTimer);
     batchTimer = null;
   }
-  if (running) {
-    if (strict) strictAsked = true;
-    return running.then(() =>
-      waiting.size > 0 || strictAsked ? flush(strictAsked) : undefined,
-    );
-  }
+  // When it ends, ask again for the same kind of write: what came meanwhile
+  // is owed, and a strict caller is owed a strict write over everything not
+  // yet on the disk, even when a quick one was started in between (by the
+  // `finally` below).
+  if (running) return running.then(() => flush(strict));
   if (waiting.size === 0 && (!strict || unsynced.size === 0)) {
     return Promise.resolve();
   }
-  strictAsked = false;
   lastWriteAt = Date.now();
   const current = writeOnce(strict)
     .then((ok) => {
