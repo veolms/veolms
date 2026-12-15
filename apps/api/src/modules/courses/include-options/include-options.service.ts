@@ -1,8 +1,7 @@
 import type { Kysely } from "kysely";
 import {
-  DEFAULT_COURSE_INCLUDES,
   MAX_COURSE_INCLUDE_OPTIONS,
-  SUGGESTED_COURSE_INCLUDES,
+  isReadyMadeIncludeTitle,
   type CourseIncludeOption,
   type CreateCourseIncludeOptionRequest,
   type UpdateCourseIncludeOptionRequest,
@@ -139,16 +138,7 @@ export function createIncludeOptionsService({
   return { listOptions, createOption, updateOption, deleteOption };
 }
 
-/** The ready-made options' titles, which an own option may not repeat. */
-const READY_MADE_TITLES = new Set(
-  [...DEFAULT_COURSE_INCLUDES, ...SUGGESTED_COURSE_INCLUDES].flatMap(
-    (preset) => (preset.kind === "custom" ? [preset.text.toLowerCase()] : []),
-  ),
-);
-
-function isReadyMadeTitle(text: string) {
-  return READY_MADE_TITLES.has(text.trim().toLowerCase());
-}
+const isReadyMadeTitle = isReadyMadeIncludeTitle;
 
 /** The unique title index caught a title saved at the same moment. */
 function sameTitleAsExists(error: unknown): never {

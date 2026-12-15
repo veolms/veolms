@@ -18,16 +18,14 @@ export async function findOptionsByOwner(
 }
 
 /**
- * Holds the creator's user row until the transaction ends, so two option
- * creations by the same creator run one after the other.
+ * Holds a lock on this creator's options until the transaction ends, so two
+ * option creations by the same creator run one after the other. A lock of
+ * its own (keyed by the creator), not a row of another module's table.
  */
 export async function lockOwner(database: Kysely<Database>, ownerId: string) {
-  await database
-    .selectFrom("users")
-    .select("id")
-    .where("id", "=", ownerId)
-    .forUpdate()
-    .executeTakeFirst();
+  await sql`select pg_advisory_xact_lock(hashtext(${`veolms:course-include-options:${ownerId}`}))`.execute(
+    database,
+  );
 }
 
 /** The creator's option with this title (any case), other than `exceptId`. */

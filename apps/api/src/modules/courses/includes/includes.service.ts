@@ -95,8 +95,11 @@ export function createIncludesService({ database }: IncludesServiceOptions) {
       id: includeId,
       text: payload.text,
       detail: payload.detail?.trim() || null,
-      icon: payload.icon ?? "check-circle",
-      color: payload.color ?? COURSE_INCLUDE_PALETTE[0],
+      // Left out: the default. Sent as null (a line put back as it was):
+      // kept null.
+      icon: payload.icon === undefined ? "check-circle" : payload.icon,
+      color:
+        payload.color === undefined ? COURSE_INCLUDE_PALETTE[0] : payload.color,
       kind: payload.kind ?? "custom",
       position,
     };

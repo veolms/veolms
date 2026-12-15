@@ -221,3 +221,18 @@ export const MAX_COURSE_INCLUDES = 10;
 /** The most characters in a line's title and in its detail. */
 export const COURSE_INCLUDE_TEXT_MAX = 60;
 export const COURSE_INCLUDE_DETAIL_MAX = 90;
+
+/**
+ * True when `text` is the title of a ready-made option (any kind, any
+ * case), or the name the picker shows for one ("Access period"). A
+ * creator's own option may not take one of these titles.
+ */
+export function isReadyMadeIncludeTitle(text: string): boolean {
+  const title = text.trim().toLowerCase();
+  return (
+    title === "access period" ||
+    [...DEFAULT_COURSE_INCLUDES, ...SUGGESTED_COURSE_INCLUDES].some(
+      (preset) => preset.text.toLowerCase() === title,
+    )
+  );
+}
