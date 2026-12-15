@@ -48,8 +48,16 @@ export function holdTabLock(): Promise<boolean> {
   return tabLockHeld;
 }
 
+/** A copy set aside from a tab's record has that tab's id plus this. */
+export const EARLIER_SUFFIX = ":earlier";
+
+/** The tab a record belongs to: a set-aside copy belongs to the tab that set it aside. */
+export const ownerTab = (id: string): string =>
+  id.endsWith(EARLIER_SUFFIX) ? id.slice(0, -EARLIER_SUFFIX.length) : id;
+
 /** Whether the tab with this id is still open. */
-export async function isTabAlive(id: string): Promise<boolean> {
+export async function isTabAlive(recordTab: string): Promise<boolean> {
+  const id = ownerTab(recordTab);
   if (id === tabId) return true;
   const manager = locks();
   // Without Web Locks no other tab can be told apart: treat them as gone,

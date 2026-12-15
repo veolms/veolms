@@ -35,6 +35,21 @@ export interface KeptRecord {
   updatedAt: number;
 }
 
+/**
+ * The tab part of the key of a copy set aside because the person typed over
+ * it: one per field and person, replaced by the next. The copy's `tabId`
+ * stays the tab that set it aside, plus `EARLIER_SUFFIX` (see `tabLock`).
+ */
+export const EARLIER_TAB = "earlier";
+
+/** The key of a field's set-aside copy. */
+export const earlierKey = (
+  userId: string,
+  courseId: string,
+  lessonId: string | null,
+  path: string,
+): string => keptKey(userId, courseId, lessonId, path, EARLIER_TAB);
+
 /** No lesson: the record is a value of the course itself. */
 export const NO_LESSON = "-";
 

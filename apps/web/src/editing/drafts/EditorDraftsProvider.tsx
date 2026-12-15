@@ -12,8 +12,21 @@ import { useAuthStore } from "../../store/auth.store";
 import { listForPage } from "./draftDb";
 import { remove, stage } from "./draftWriter";
 import { decideRestore, newestPerPath } from "./restoreDecision";
-import { claimPage, holdTabLock, isTabAlive, tabId } from "./tabLock";
-import { keptKey, NEW_COURSE, NO_LESSON, type KeptRecord } from "./types";
+import {
+  claimPage,
+  EARLIER_SUFFIX,
+  holdTabLock,
+  isTabAlive,
+  ownerTab,
+  tabId,
+} from "./tabLock";
+import {
+  earlierKey,
+  keptKey,
+  NEW_COURSE,
+  NO_LESSON,
+  type KeptRecord,
+} from "./types";
 
 export type KeptAnswer = "open" | "kept" | "discarded";
 
@@ -160,6 +173,12 @@ export function EditorDraftsProvider({
   );
   const [elsewhere, setElsewhere] = useState<readonly KeptRecord[]>([]);
   const owners = useRef(new Map<string, KeptOwner>());
+  /**
+   * Keys of other closed tabs' records of the same slot that this visit left
+   * stored because they say something else than the newest: Discard of
+   * the slot takes them with it.
+   */
+  const retained = useRef(new Map<string, string[]>());
   const bases = useRef(new Map<string, unknown>()).current;
 
   const keyOf = useCallback(
@@ -193,22 +212,30 @@ export function EditorDraftsProvider({
       for (const record of moved) stage(record);
       const fromClosedTabs = [
         ...records.filter((record, index) =>
-          record.tabId === tabId
+          ownerTab(record.tabId) === tabId
             ? // Left inside the app and come back: offered too.
               record.updatedAt < mountedAt
             : !alive[index],
         ),
         ...moved,
       ];
-      const { keep, older } = newestPerPath(
-        fromClosedTabs.map((record) => ({
-          ...record,
-          // Newest per slot: the same path in two lessons is two values.
-          path: slotOf(record.lessonId, record.path),
-        })),
-      );
+      const slottedRecords = fromClosedTabs.map((record) => ({
+        ...record,
+        // Newest per slot: the same path in two lessons is two values.
+        path: slotOf(record.lessonId, record.path),
+      }));
+      const { keep, older } = newestPerPath(slottedRecords);
       // Copies that say the same go; another tab's different text stays kept.
       for (const record of older) remove(record.key);
+      const settled = new Set([...keep, ...older].map((record) => record.key));
+      retained.current = new Map();
+      for (const record of slottedRecords) {
+        if (settled.has(record.key)) continue;
+        retained.current.set(record.path, [
+          ...(retained.current.get(record.path) ?? []),
+          record.key,
+        ]);
+      }
       const next = new Map<string, KeptRecord>();
       const away: KeptRecord[] = [];
       const words = new Map<string, string>();
@@ -318,19 +345,18 @@ export function EditorDraftsProvider({
         // Typed in while this loaded: the kept text is not put over the
         // typing. It stays stored and comes up when the page opens again.
         // This tab's own key is about to hold the typing, so a record kept
-        // under it moves aside first.
+        // under it moves aside first: one such copy per field, the next
+        // replaces it, and a save of the field drops it.
         if (record.key === own) {
-          const apart = `${tabId}:earlier`;
           stage({
             ...record,
-            key: keptKey(
+            key: earlierKey(
               record.userId,
               record.courseId,
               record.lessonId,
               record.path,
-              apart,
             ),
-            tabId: apart,
+            tabId: `${tabId}${EARLIER_SUFFIX}`,
           });
         }
         settleAnswer();
@@ -371,6 +397,11 @@ export function EditorDraftsProvider({
       owner?.apply(owner.server());
     }
     for (const record of pendingRef.current.values()) remove(record.key);
+    // Others' different text kept next to what was offered goes too.
+    for (const slot of [...restoredRef.current, ...pendingRef.current.keys()]) {
+      for (const key of retained.current.get(slot) ?? []) remove(key);
+      retained.current.delete(slot);
+    }
     for (const slot of restoredRef.current) {
       const [slotLesson, ...rest] = slot.split("|");
       remove(keptKey(userId, courseId, slotLesson!, rest.join("|"), tabId));

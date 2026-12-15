@@ -3,7 +3,7 @@ import { remove, stage } from "./draftWriter";
 import { slotOf, useEditorDrafts } from "./EditorDraftsProvider";
 import { extendTrail, sameValue } from "./restoreDecision";
 import { tabId } from "./tabLock";
-import { NO_LESSON } from "./types";
+import { earlierKey, NO_LESSON } from "./types";
 
 export interface KeptValueOptions<T> {
   /** Which value on the page: `lesson.description`, `quiz:<id>.rules`... */
@@ -187,7 +187,11 @@ export function useKeptValue<T>({
     const { slot: at, path: where } = current;
     const key = keyFor(current.slotLesson, where);
     if (!differs) {
-      if (hasRecord.current) remove(key);
+      if (hasRecord.current) {
+        remove(key);
+        // Saved: a copy set aside when this was typed over has had its say.
+        remove(earlierKey(owner, course, current.slotLesson, where));
+      }
       hasRecord.current = false;
       written.current = undefined;
       trail.current = [];
@@ -239,6 +243,8 @@ export function useKeptValue<T>({
       const key = keyOf(slotLesson, path);
       if (sameValue(latest.current.value, sent)) {
         remove(key);
+        if (userId && courseId)
+          remove(earlierKey(userId, courseId, slotLesson, path));
         hasRecord.current = false;
         written.current = undefined;
         trail.current = [];
