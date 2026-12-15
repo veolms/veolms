@@ -49,6 +49,8 @@ export interface RailItem<Id extends string> {
   fact?: string;
   /** The fact is a warning. */
   warn?: boolean;
+  /** On hover, what the fact means (the row's own title otherwise). */
+  hint?: string;
   /**
    * Opt-in, stacked rows only: the fact may wrap to a second line, so a
    * longer one (a lock reason) shows in full. Off, it truncates.
@@ -245,7 +247,7 @@ function PartList<Id extends string>({
                 aria-disabled={tabs && item.locked ? true : undefined}
                 tabIndex={item.id === tabStop ? 0 : -1}
                 aria-current={!tabs && selected ? "page" : undefined}
-                title={iconsOnly ? item.label : (item.locked ?? undefined)}
+                title={iconsOnly ? item.label : (item.locked ?? item.hint)}
                 onFocus={() => setFocused(item.id)}
                 onClick={() => {
                   if (tabs && item.locked) return;

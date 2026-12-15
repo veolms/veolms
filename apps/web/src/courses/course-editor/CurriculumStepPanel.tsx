@@ -25,6 +25,7 @@ import { DotsSixVerticalIcon as DotsSixVertical } from "@phosphor-icons/react/Do
 import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
+import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
@@ -35,6 +36,10 @@ import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { Button } from "../../components/Button";
 import { NumberTile } from "../../components/lesson-editor/NumberTile";
 import { AddSectionButton } from "../course-edit/AddSectionButton";
+import {
+  NO_ISSUE_MARKS,
+  type CurriculumIssueMarks,
+} from "../course-edit/curriculumIssues";
 import {
   DashedAddRow,
   SWITCH_PHONE_TOUCH,
@@ -186,7 +191,41 @@ function liftLessonFields(
   return updates;
 }
 
+/** The server's reasons a section or lesson is not ready, in amber. */
+function IssueMarkLines({
+  messages,
+  className = "",
+}: {
+  messages: readonly string[] | undefined;
+  className?: string;
+}) {
+  if (!messages || messages.length === 0) return null;
+  return (
+    <ul
+      className={`m-0 flex list-none flex-col gap-0.5 p-0 ${className}`}
+      data-curriculum-issue
+    >
+      {messages.map((message, index) => (
+        <li
+          key={`${index}-${message}`}
+          className="flex items-start gap-1.5 text-[0.8125rem] leading-snug font-medium text-(--status-changes)"
+        >
+          <WarningCircle
+            size={14}
+            weight="fill"
+            aria-hidden="true"
+            className="mt-0.5 shrink-0"
+          />
+          {message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export interface CurriculumStepPanelProps {
+  /** What the server's check found, by section and lesson. */
+  issueMarks?: CurriculumIssueMarks;
   editingLessonTarget: { sectionId: string; lessonId: string } | null;
   sections: CurriculumSectionItem[];
   editorData:
@@ -554,6 +593,7 @@ export function CurriculumStepPanel({
   handleDeleteSection,
   getCurriculumLessonKey,
   pinnedVirtualizedLessonIds,
+  issueMarks = NO_ISSUE_MARKS,
   draggedLessonState,
   lessonDropTarget,
   dragEnabledLessonId,
@@ -1117,6 +1157,23 @@ export function CurriculumStepPanel({
                         ? "lesson"
                         : "lessons"}
                     </span>
+                    <IssueMarkLines
+                      messages={[
+                        ...(issueMarks.bySection.get(sec.id) ?? []),
+                        ...(issueMarks.lessonCountBySection.get(sec.id)
+                          ? [
+                              `${issueMarks.lessonCountBySection.get(sec.id)} ${
+                                issueMarks.lessonCountBySection.get(
+                                  sec.id,
+                                ) === 1
+                                  ? "lesson needs"
+                                  : "lessons need"
+                              } fixing.`,
+                            ]
+                          : []),
+                      ]}
+                      className="mt-1"
+                    />
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1 max-[768px]:gap-0">
@@ -1755,6 +1812,13 @@ export function CurriculumStepPanel({
                                           </button>
                                         </div>
                                       </div>
+
+                                      <IssueMarkLines
+                                        messages={issueMarks.byLesson.get(
+                                          les.id,
+                                        )}
+                                        className="px-4 pb-3 max-[768px]:px-3"
+                                      />
 
                                       {(isExpanded ||
                                         shouldKeepEditorMounted) && (

@@ -14,6 +14,7 @@ import type { CourseEditorStepId } from "../../courseEditorRouting";
 import { CourseEditSection } from "../CourseEditSection";
 import { partFact, type CoursePartFactData } from "../CoursePartFacts";
 import { COURSE_PARTS } from "../courseParts";
+import { curriculumIssuesOf, issueTarget } from "../curriculumIssues";
 
 /** Each part the server's check covers, and its key in the answer. */
 const CHECKED_PARTS: readonly {
@@ -64,6 +65,7 @@ export function PublishChecklist({
   factData,
   onCheckAgain,
   onOpenPart,
+  onGoToIssue,
 }: {
   validation: CourseValidationResponse | undefined;
   /** When the check was last read (ms); 0 or absent before the first. */
@@ -77,6 +79,8 @@ export function PublishChecklist({
   factData: CoursePartFactData;
   onCheckAgain: () => void;
   onOpenPart: (part: CourseEditorStepId) => void;
+  /** Takes the author to the section or lesson a Curriculum problem names. */
+  onGoToIssue?: (target: { sectionId?: string; lessonId?: string }) => void;
 }) {
   const reduceMotion = useReducedMotion();
   const checked = Boolean(validation && checkedAt);
@@ -125,13 +129,24 @@ export function PublishChecklist({
           const part = COURSE_PARTS.find((each) => each.id === id)!;
           const section = validation?.sections[area];
           const problem = section && !section.valid;
-          const line = !section
-            ? isValidating
-              ? "Checking…"
-              : "Not checked yet"
+          const lines: { text: string; go?: () => void }[] = !section
+            ? [{ text: isValidating ? "Checking…" : "Not checked yet" }]
             : problem
-              ? (section.errors[0] ?? "Needs attention")
-              : partFact(id, factData).fact;
+              ? id === "curriculum" && onGoToIssue
+                ? curriculumIssuesOf(validation).map((issue) => {
+                    const target = issueTarget(issue);
+                    return {
+                      text: issue.message,
+                      go: target ? () => onGoToIssue(target) : undefined,
+                    };
+                  })
+                : (section.errors.length > 0
+                    ? section.errors
+                    : ["Needs attention"]
+                  ).map((text) => ({ text }))
+              : [{ text: partFact(id, factData).fact }];
+          // One plain line, unless there is more than one or one can be gone to.
+          const asList = lines.length > 1 || Boolean(lines[0]?.go);
           return (
             <li
               key={id}
@@ -159,8 +174,26 @@ export function PublishChecklist({
                       className="mt-0.5 shrink-0"
                     />
                   ) : null}
-                  {line}
+                  {asList ? null : lines[0]!.text}
                 </p>
+                {asList ? (
+                  <ul className="m-0 mt-1 flex max-h-60 list-disc flex-col gap-1 overflow-y-auto pl-9 text-[0.8125rem] leading-normal font-medium text-(--status-changes)">
+                    {lines.map((line, index) => (
+                      <li key={`${index}-${line.text}`}>
+                        {line.text}
+                        {line.go ? (
+                          <button
+                            type="button"
+                            onClick={line.go}
+                            className="ml-2 cursor-pointer rounded-md px-1 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11"
+                          >
+                            Show
+                          </button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
               {problem ? (
                 <button

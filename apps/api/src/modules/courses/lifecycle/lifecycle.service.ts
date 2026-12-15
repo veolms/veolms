@@ -82,9 +82,13 @@ export function createLifecycleService({
     const errors: CourseValidationIssue[] = [];
     // Records one problem under its wizard step and in the overall list, in
     // the order found (the editor shows the first as the headline).
-    const report = (areaErrors: string[], message: string) => {
+    const report = (
+      areaErrors: string[],
+      message: string,
+      target?: { sectionId?: string; lessonId?: string },
+    ) => {
       areaErrors.push(message);
-      errors.push({ message });
+      errors.push({ message, ...target });
     };
     const courseId = course.id;
 
@@ -123,7 +127,9 @@ export function createLifecycleService({
     for (const section of sections) {
       const sectionLessons = lessons.filter((l) => l.section_id === section.id);
       if (sectionLessons.length === 0) {
-        report(curriculumErrors, `Section "${section.title}" has no lessons.`);
+        report(curriculumErrors, `Section "${section.title}" has no lessons.`, {
+          sectionId: section.id,
+        });
       }
     }
 
@@ -166,7 +172,12 @@ export function createLifecycleService({
         courseCreatorId: course.creator_id,
         actorIsAdmin: Boolean(isAdmin),
       });
-      if (issue) report(curriculumErrors, issue);
+      if (issue) {
+        report(curriculumErrors, issue, {
+          sectionId: lesson.section_id,
+          lessonId: lesson.id,
+        });
+      }
     }
 
     // 4. Access Rules Validation
