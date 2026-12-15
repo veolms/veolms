@@ -22,8 +22,8 @@ function invalidCode() {
 
 /**
  * Signing in from the VS Code extension: swapping a website handoff code
- * for the editor's token, and turning an embed code into a real login for
- * the page the extension shows inside the editor.
+ * for the editor's token, and turning an embed code into a login for the
+ * page the extension shows inside the editor.
  */
 export function createEditorSignInService({
   database,
@@ -34,28 +34,46 @@ export function createEditorSignInService({
 }) {
   const tokens = createEditorTokenService(databaseEditorTokenStore(database));
 
-  async function findUser(userId: string) {
-    const user = await userRepository.findUserById(database, userId);
-    if (!user) throw invalidCode();
-    return user;
-  }
-
   return {
-    /** A one-time code for the signed-in user, 60 seconds, to hand over. */
-    issueCode: (userId: string) => tokens.createEmbedCode(userId),
+    /**
+     * A one-time code for the website's signed-in user to hand to the
+     * editor. `mfaVerified`: this login actually passed a second factor.
+     */
+    issueHandoffCode: (userId: string, mfaVerified: boolean) =>
+      tokens.createHandoffCode(userId, mfaVerified),
+
+    /** A one-time code from an editor token, for one embedded page. */
+    issueEmbedCode: (userId: string, tokenId: string) =>
+      tokens.createEmbedCode(userId, tokenId),
 
     async exchange(code: string) {
-      const userId = await tokens.consumeEmbedCode(code);
-      if (!userId) throw invalidCode();
-      const user = await findUser(userId);
-      const { token } = await tokens.createEditorToken(
-        userId,
+      const handoff = await tokens.consumeHandoffCode(code);
+      if (!handoff) throw invalidCode();
+      const user = await userRepository.findUserById(database, handoff.userId);
+      // The same sign-in rules as the editor's later requests.
+      if (
+        !user ||
+        !(await sessionService.editorUserFor(user.id, handoff.mfaVerified))
+      ) {
+        throw invalidCode();
+      }
+      const { token, id } = await tokens.createEditorToken(
+        user.id,
         EDITOR_TOKEN_LABEL,
+        { mfaVerified: handoff.mfaVerified },
       );
-      return { token, user: { id: user.id, name: user.display_name } };
+      return {
+        token,
+        tokenId: id,
+        user: { id: user.id, name: user.display_name },
+      };
     },
 
-    /** A login for the embedded page; null for a used, unknown or old code. */
+    /**
+     * A login for the embedded page; null for a used, unknown, expired or
+     * wrong-purpose code, or when the editor token behind it is no longer
+     * allowed to sign in.
+     */
     async startEmbedSession(
       code: string,
       request: {
@@ -64,13 +82,30 @@ export function createEditorSignInService({
         location: SessionLocation;
       },
     ): Promise<{ token: string } | null> {
-      const userId = await tokens.consumeEmbedCode(code);
-      if (!userId) return null;
-      const user = await findUser(userId);
-      const session = await sessionService.establishSession(user, request);
-      // The code came from an editor token, which only a login that had
-      // cleared its second step could issue.
-      await sessionService.markMfaVerified(session.sessionId);
+      const embed = await tokens.consumeEmbedCode(code);
+      if (!embed?.tokenId) return null;
+      const editorToken = await tokens.findLiveTokenById(embed.tokenId);
+      if (!editorToken || editorToken.userId !== embed.userId) return null;
+      if (
+        !(await sessionService.editorUserFor(
+          editorToken.userId,
+          editorToken.mfaVerified,
+        ))
+      ) {
+        return null;
+      }
+      const user = await userRepository.findUserById(database, embed.userId);
+      if (!user) return null;
+
+      const session = await sessionService.establishSession(user, {
+        ...request,
+        editor: { tokenId: editorToken.id, expiresAt: editorToken.expiresAt },
+      });
+      // Only for a token whose login had really passed the second factor
+      // the account needs now (editorUserFor refused the others above).
+      if (editorToken.mfaVerified) {
+        await sessionService.markMfaVerified(session.sessionId);
+      }
       return { token: session.token };
     },
 

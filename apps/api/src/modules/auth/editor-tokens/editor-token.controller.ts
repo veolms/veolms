@@ -34,7 +34,14 @@ export function createEditorTokenController(
   void context;
 
   async function handoff(request: FastifyRequest) {
-    return { code: await service.issueCode(request.user!.id) };
+    const user = request.user!;
+    // Passed a factor for real: one is enrolled and this login cleared it
+    // (a login with nothing to clear proves nothing if two-factor comes
+    // later).
+    const mfaVerified =
+      (user.totpEnabled || user.passkeyEnabled) &&
+      request.session!.mfa_verified;
+    return { code: await service.issueHandoffCode(user.id, mfaVerified) };
   }
 
   async function exchange(
@@ -44,7 +51,8 @@ export function createEditorTokenController(
   }
 
   async function embedCode(request: FastifyRequest) {
-    return { code: await service.issueCode(request.user!.id) };
+    const { user, tokenId } = request.editorBearer!;
+    return { code: await service.issueEmbedCode(user.id, tokenId) };
   }
 
   async function revoke(
@@ -78,8 +86,11 @@ export function createEditorTokenController(
     });
     void reply.header("Cache-Control", "no-store");
     if (!started) {
-      // Nobody is signed in: the website's sign-in page, not a blank frame.
-      return reply.redirect(`${config.WEB_URL}/login`, 302);
+      // Nobody is signed in: a page the editor's frame is allowed to show.
+      return reply.redirect(
+        `${config.WEB_URL}/editor/signed-out?embed=editor`,
+        302,
+      );
     }
 
     setEmbeddedSessionCookie(reply, started.token);

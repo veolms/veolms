@@ -1,14 +1,23 @@
 /**
  * Signing in from the VS Code extension: the website hands a one-time code
  * to the editor, the editor swaps it for its own token, and that token (not a
- * cookie) opens the learner's data. The same token later asks for a one-time
- * link that signs an embedded page in. The token must never reach the account
- * settings that only a signed-in browser may change.
+ * cookie) is accepted only by the few routes the extension calls. The same
+ * token later asks for a one-time link that signs an embedded page in. Neither
+ * the token nor an embedded page's login may reach account settings, and both
+ * stop when the person is suspended, signed out everywhere, or two-factor
+ * rules grow stricter than the login the token came from.
  */
+import "./setup/flow-env.ts";
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { clearAllCaches } from "@veolms/api-core";
+
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
+import { config } from "../../src/config.ts";
 import {
+  signedInAdmin,
   signedUpLearner,
   startFlowApp,
   type FlowClient,
@@ -23,6 +32,7 @@ const flow = await startFlowApp();
 
 interface Exchanged {
   token: string;
+  tokenId: string;
   user: { id: string; name: string };
 }
 
@@ -44,38 +54,93 @@ function bearer(token: string) {
   return { authorization: `Bearer ${token}` };
 }
 
-function asEditor(editor: FlowClient, token: string, path: string) {
-  return editor.request("GET", path, undefined, bearer(token));
+/** The one route a token may use today: ask for an embed link. */
+function embedCodeAs(editor: FlowClient, token: string) {
+  return editor.request<{ code: string }>(
+    "POST",
+    "/v1/auth/editor/embed-code",
+    {},
+    bearer(token),
+  );
+}
+
+/** Whether the token is accepted. */
+async function accepted(editor: FlowClient, token: string) {
+  const answer = await embedCodeAs(editor, token);
+  assert.ok([200, 401].includes(answer.status), String(answer.status));
+  return answer.status === 200;
 }
 
 function embedUrl(code: string, next: string) {
   return `/v1/auth/editor/embed?code=${encodeURIComponent(code)}&next=${encodeURIComponent(next)}`;
 }
 
-await test("a learner opens the editor from the website and the editor then sees their courses", async () => {
-  const { client, userId } = await signedUpLearner(flow);
-  const course = await createCourse(flow, { pricing: "free" });
-  assert.equal((await enrollForFree(client, course)).status, 200);
+const SIGNED_OUT = `${config.WEB_URL}/editor/signed-out?embed=editor`;
 
-  const { editor, token, user } = await signInEditor(client);
+/** Opens an embedded page the way the extension does, in a browser of its own. */
+async function openEmbed(
+  editor: FlowClient,
+  token: string,
+  next = "/lessons/1?embed=editor",
+) {
+  const issued = await embedCodeAs(editor, token);
+  assert.equal(issued.status, 200, JSON.stringify(issued.body));
+  const page = flow.visitor();
+  const response = await page.get(embedUrl(issued.body.data!.code, next));
+  return { page, response, code: issued.body.data!.code };
+}
+
+function cookiesSet(response: { headers: Record<string, unknown> }) {
+  return ([] as unknown[])
+    .concat(response.headers["set-cookie"] ?? [])
+    .join("\n");
+}
+
+await test("a learner opens the editor from the website; the token asks for embed links and nothing else", async () => {
+  const { client, userId } = await signedUpLearner(flow);
+  const { editor, token, tokenId, user } = await signInEditor(client);
   assert.equal(user.id, userId);
   assert.ok(token.startsWith("veo_ed_"));
-
-  const mine = await editor.request<{ courses: { courseId: string }[] }>(
-    "GET",
-    "/v1/enrollments/courses",
-    undefined,
-    bearer(token),
-  );
-  assert.equal(mine.status, 200);
-  assert.deepEqual(
-    mine.body.data!.courses.map((entry) => entry.courseId),
-    await myCourseIds(client),
-  );
-  assert.ok(
-    mine.body.data!.courses.some((entry) => entry.courseId === course.id),
-  );
+  assert.ok(tokenId);
   assert.equal(editor.signedIn, false, "no cookie was given to the editor");
+
+  assert.equal(await accepted(editor, token), true);
+  // A cookie has no business asking for an embed link either.
+  assert.equal(
+    (await client.post("/v1/auth/editor/embed-code", {})).status,
+    401,
+  );
+});
+
+await test("the editor's token is refused on staff, admin and commerce routes", async () => {
+  const admin = await signedInAdmin(flow);
+  const staff = await signInEditor(admin);
+  const learner = await signedUpLearner(flow);
+  const course = await createCourse(flow, { pricing: "free" });
+  assert.equal((await enrollForFree(learner.client, course)).status, 200);
+  const editorLearner = await signInEditor(learner.client);
+
+  for (const { editor, token } of [staff, editorLearner]) {
+    for (const [method, path] of [
+      ["GET", "/v1/team/roles"],
+      ["GET", "/v1/enrollments/courses"],
+      ["POST", "/v1/checkout/orders"],
+      ["GET", "/v1/auth/me"],
+    ] as const) {
+      const refused = await editor.request(
+        method,
+        path,
+        method === "POST" ? { items: [] } : undefined,
+        bearer(token),
+      );
+      if (path === "/v1/auth/me") {
+        assert.equal(refused.body.data ?? null, null, "no user for a token");
+      } else {
+        assert.equal(refused.status, 401, `${method} ${path}`);
+      }
+    }
+  }
+  assert.ok((await myCourseIds(learner.client)).includes(course.id));
 });
 
 await test("a handoff code works once: a second exchange, or a made-up code, is refused", async () => {
@@ -86,16 +151,18 @@ await test("a handoff code works once: a second exchange, or a made-up code, is 
   const code = handoff.body.data!.code;
   const editor = flow.visitor();
 
-  const first = await editor.post("/v1/auth/editor/exchange", { code });
-  assert.equal(first.status, 200);
+  assert.equal(
+    (await editor.post("/v1/auth/editor/exchange", { code })).status,
+    200,
+  );
   const second = await editor.post("/v1/auth/editor/exchange", { code });
   assert.equal(second.status, 401);
   assert.equal(second.body.data, undefined, "no token on a used code");
-
-  const unknown = await editor.post("/v1/auth/editor/exchange", {
-    code: "not-a-real-code",
-  });
-  assert.equal(unknown.status, 401);
+  assert.equal(
+    (await editor.post("/v1/auth/editor/exchange", { code: "not-a-real-code" }))
+      .status,
+    401,
+  );
 });
 
 await test("a handoff code that ran out is refused", async () => {
@@ -108,37 +175,60 @@ await test("a handoff code that ran out is refused", async () => {
     .set({ expires_at: new Date(Date.now() - 1_000) })
     .where("user_id", "=", userId)
     .execute();
-
   const exchanged = await flow
     .visitor()
     .post("/v1/auth/editor/exchange", { code: handoff.body.data!.code });
   assert.equal(exchanged.status, 401);
 });
 
-await test("a token the learner signs out is refused at once", async () => {
+await test("an embed code cannot be swapped for a token, and a handoff code cannot sign a page in", async () => {
   const { client } = await signedUpLearner(flow);
   const { editor, token } = await signInEditor(client);
-  const tokenId = (
-    await flow.database
-      .selectFrom("editor_tokens")
-      .select("id")
-      .orderBy("created_at", "desc")
-      .where("user_id", "=", (await client.whoAmI())!)
-      .executeTakeFirstOrThrow()
-  ).id;
 
+  const embed = await embedCodeAs(editor, token);
+  const tokensBefore = await flow.database
+    .selectFrom("editor_tokens")
+    .select("id")
+    .execute();
+  const exchanged = await flow
+    .visitor()
+    .post("/v1/auth/editor/exchange", { code: embed.body.data!.code });
+  assert.equal(exchanged.status, 401);
+  assert.equal(exchanged.body.data, undefined);
   assert.equal(
-    (await asEditor(editor, token, "/v1/enrollments/courses")).status,
-    200,
+    (await flow.database.selectFrom("editor_tokens").select("id").execute())
+      .length,
+    tokensBefore.length,
+    "no new token",
   );
+
+  const handoff = await client.post<{ code: string }>(
+    "/v1/auth/editor/handoff",
+  );
+  const page = flow.visitor();
+  const opened = await page.get(
+    embedUrl(handoff.body.data!.code, "/lessons/1"),
+  );
+  assert.equal(opened.status, 302);
+  assert.equal(opened.headers.location, SIGNED_OUT);
+  assert.equal(page.signedIn, false);
+  assert.equal(cookiesSet(opened), "");
+});
+
+await test("a token the learner signs out is refused at once, and so is its embedded page", async () => {
+  const { client } = await signedUpLearner(flow);
+  const { editor, token, tokenId } = await signInEditor(client);
+  const { page, response } = await openEmbed(editor, token);
+  assert.equal(response.status, 302);
+  assert.ok(await page.whoAmI(), "the embedded page is signed in");
+  assert.equal(await accepted(editor, token), true);
+
   assert.equal(
     (await client.delete(`/v1/auth/editor/tokens/${tokenId}`)).status,
     200,
   );
-  assert.equal(
-    (await asEditor(editor, token, "/v1/enrollments/courses")).status,
-    401,
-  );
+  assert.equal(await accepted(editor, token), false);
+  assert.equal(await page.whoAmI(), null, "its embedded page is signed out");
 });
 
 await test("a token can sign itself out, but cannot sign out another learner's token", async () => {
@@ -146,73 +236,98 @@ await test("a token can sign itself out, but cannot sign out another learner's t
   const other = await signedUpLearner(flow);
   const first = await signInEditor(mine.client);
   const second = await signInEditor(other.client);
-  const secondId = (
-    await flow.database
-      .selectFrom("editor_tokens")
-      .select("id")
-      .where("user_id", "=", other.userId)
-      .executeTakeFirstOrThrow()
-  ).id;
 
   await first.editor.request(
     "DELETE",
-    `/v1/auth/editor/tokens/${secondId}`,
+    `/v1/auth/editor/tokens/${second.tokenId}`,
     undefined,
     bearer(first.token),
   );
-  assert.equal(
-    (await asEditor(second.editor, second.token, "/v1/enrollments/courses"))
-      .status,
-    200,
-    "the other learner's token still works",
-  );
+  assert.equal(await accepted(second.editor, second.token), true);
 
-  const firstId = (
-    await flow.database
-      .selectFrom("editor_tokens")
-      .select("id")
-      .where("user_id", "=", mine.userId)
-      .executeTakeFirstOrThrow()
-  ).id;
   const own = await first.editor.request(
     "DELETE",
-    `/v1/auth/editor/tokens/${firstId}`,
+    `/v1/auth/editor/tokens/${first.tokenId}`,
     undefined,
     bearer(first.token),
   );
   assert.equal(own.status, 200);
-  assert.equal(
-    (await asEditor(first.editor, first.token, "/v1/enrollments/courses"))
-      .status,
-    401,
-  );
+  assert.equal(await accepted(first.editor, first.token), false);
+});
+
+await test("a token stops working 90 days after it was made", async () => {
+  const { client } = await signedUpLearner(flow);
+  const { editor, token, tokenId } = await signInEditor(client);
+  const row = await flow.database
+    .selectFrom("editor_tokens")
+    .select(["created_at", "expires_at"])
+    .where("id", "=", tokenId)
+    .executeTakeFirstOrThrow();
+  const days =
+    (row.expires_at.getTime() - row.created_at.getTime()) / 86_400_000;
+  assert.ok(Math.abs(days - 90) < 0.01, `lasts ${days} days`);
+
+  const { page } = await openEmbed(editor, token);
+  await flow.database
+    .updateTable("editor_tokens")
+    .set({ expires_at: new Date(Date.now() - 1_000) })
+    .where("id", "=", tokenId)
+    .execute();
+  assert.equal(await accepted(editor, token), false);
+  const expired = await flow.visitor().get(embedUrl("whatever", "/lessons/1"));
+  assert.equal(expired.headers.location, SIGNED_OUT);
+  void page;
+});
+
+await test("an expired token cannot start an embedded page", async () => {
+  const { client } = await signedUpLearner(flow);
+  const { editor, token, tokenId } = await signInEditor(client);
+  const issued = await embedCodeAs(editor, token);
+  await flow.database
+    .updateTable("editor_tokens")
+    .set({ expires_at: new Date(Date.now() - 1_000) })
+    .where("id", "=", tokenId)
+    .execute();
+  const page = flow.visitor();
+  const opened = await page.get(embedUrl(issued.body.data!.code, "/lessons/1"));
+  assert.equal(opened.headers.location, SIGNED_OUT);
+  assert.equal(page.signedIn, false);
 });
 
 await test("the editor's token cannot mint more tokens or reach sign-in settings", async () => {
   const { client } = await signedUpLearner(flow);
   const { editor, token } = await signInEditor(client);
 
-  const handoff = await editor.request(
-    "POST",
-    "/v1/auth/editor/handoff",
-    {},
-    bearer(token),
-  );
-  assert.ok([401, 403].includes(handoff.status), `handoff: ${handoff.status}`);
-  assert.equal(handoff.body.data, undefined);
-
-  for (const [method, path] of [
-    ["POST", "/v1/auth/totp/setup"],
-    ["POST", "/v1/auth/me/contact-changes"],
-    ["GET", "/v1/auth/sessions"],
+  for (const [method, path, body] of [
+    ["POST", "/v1/auth/editor/handoff", {}],
+    ["POST", "/v1/auth/totp/setup", {}],
+    ["POST", "/v1/auth/me/contact-changes", { channel: "email" }],
+    ["GET", "/v1/auth/sessions", undefined],
   ] as const) {
-    const refused = await editor.request(
-      method,
-      path,
-      method === "POST" ? { channel: "email" } : undefined,
-      bearer(token),
-    );
+    const refused = await editor.request(method, path, body, bearer(token));
     assert.equal(refused.status, 401, `${method} ${path}`);
+    assert.equal(refused.body.data, undefined);
+  }
+});
+
+await test("an embedded page's login cannot mint tokens or reach sign-in settings, but learner pages work", async () => {
+  const { client } = await signedUpLearner(flow);
+  const course = await createCourse(flow, { pricing: "free" });
+  await enrollForFree(client, course);
+  const { editor, token } = await signInEditor(client);
+  const { page, response } = await openEmbed(editor, token);
+  assert.equal(response.status, 302);
+
+  assert.equal((await page.get("/v1/enrollments/courses")).status, 200);
+  for (const [method, path, body] of [
+    ["POST", "/v1/auth/editor/handoff", {}],
+    ["POST", "/v1/auth/totp/setup", {}],
+    ["POST", "/v1/auth/me/contact-changes", { channel: "email" }],
+    ["GET", "/v1/auth/sessions", undefined],
+  ] as const) {
+    const refused = await page.request(method, path, body);
+    assert.equal(refused.status, 401, `${method} ${path}`);
+    assert.equal(refused.body.data, undefined);
   }
 });
 
@@ -220,48 +335,51 @@ await test("an embedded page is signed in by a one-time link, with a cookie made
   const { client, userId } = await signedUpLearner(flow);
   const { editor, token } = await signInEditor(client);
 
-  const issued = await editor.request<{ code: string }>(
-    "POST",
-    "/v1/auth/editor/embed-code",
-    {},
-    bearer(token),
+  const { page, response, code } = await openEmbed(editor, token);
+  assert.equal(response.status, 302);
+  assert.equal(
+    response.headers.location,
+    `${config.WEB_URL}/lessons/1?embed=editor`,
   );
-  assert.equal(issued.status, 200);
-  const code = issued.body.data!.code;
-
-  const page = flow.visitor();
-  const opened = await page.get(embedUrl(code, "/lessons/1?embed=editor"));
-  assert.equal(opened.status, 302);
-  const location = String(opened.headers.location);
-  assert.ok(location.endsWith("/lessons/1?embed=editor"), location);
-  const setCookie = String(
-    ([] as unknown[]).concat(opened.headers["set-cookie"]).join("\n"),
-  );
-  assert.match(setCookie, /veolms-session=/);
-  assert.match(setCookie, /SameSite=None/i);
-  assert.match(setCookie, /Secure/);
-  assert.match(setCookie, /Partitioned/i);
+  const cookies = cookiesSet(response);
+  assert.match(cookies, /veolms-session=/);
+  assert.match(cookies, /SameSite=None/i);
+  assert.match(cookies, /Secure/);
+  assert.match(cookies, /Partitioned/i);
   assert.equal(await page.whoAmI(), userId, "the page is signed in");
 
-  const again = await flow.visitor().get(embedUrl(code, "/"));
-  assert.notEqual(again.status, 400);
-  assert.equal(
-    String(again.headers["set-cookie"] ?? ""),
-    "",
-    "a used link sets no cookie",
-  );
+  const again = flow.visitor();
+  const reused = await again.get(embedUrl(code, "/"));
+  assert.equal(reused.status, 302);
+  assert.equal(reused.headers.location, SIGNED_OUT, "a used link");
+  assert.equal(cookiesSet(reused), "", "a used link sets no cookie");
+  assert.equal(again.signedIn, false);
 });
 
-await test("an embed link with a bad code signs nobody in and does not show a blank page", async () => {
+await test("an embed link with a bad code sends the frame to the signed-out page and signs nobody in", async () => {
   const page = flow.visitor();
   const refused = await page.get(embedUrl("nope", "/lessons/1"));
-  assert.ok([302, 401].includes(refused.status), String(refused.status));
+  assert.equal(refused.status, 302);
+  assert.equal(refused.headers.location, SIGNED_OUT);
   assert.equal(page.signedIn, false);
-  assert.equal(String(refused.headers["set-cookie"] ?? ""), "");
-  assert.ok(
-    refused.status === 302 || String(refused.body.raw ?? "").length > 0,
-    "it redirects or says something",
-  );
+  assert.equal(cookiesSet(refused), "");
+});
+
+await test("an embed link that ran out sends the frame to the signed-out page", async () => {
+  const { client } = await signedUpLearner(flow);
+  const { editor, token } = await signInEditor(client);
+  const issued = await embedCodeAs(editor, token);
+  await flow.database
+    .updateTable("editor_embed_codes")
+    .set({ expires_at: new Date(Date.now() - 1_000) })
+    .where("purpose", "=", "embed")
+    .where("used_at", "is", null)
+    .execute();
+  const page = flow.visitor();
+  const refused = await page.get(embedUrl(issued.body.data!.code, "/x"));
+  assert.equal(refused.status, 302);
+  assert.equal(refused.headers.location, SIGNED_OUT);
+  assert.equal(page.signedIn, false);
 });
 
 await test("an embed link only goes to a page on this website", async () => {
@@ -277,17 +395,144 @@ await test("an embed link only goes to a page on this website", async () => {
     "javascript:alert(1)",
     "",
   ]) {
-    const issued = await editor.request<{ code: string }>(
-      "POST",
-      "/v1/auth/editor/embed-code",
-      {},
-      bearer(token),
-    );
+    const issued = await embedCodeAs(editor, token);
     const page = flow.visitor();
     const refused = await page.get(embedUrl(issued.body.data!.code, next));
     assert.equal(refused.status, 400, `next=${JSON.stringify(next)}`);
     assert.equal(page.signedIn, false, `no cookie for ${JSON.stringify(next)}`);
-    assert.equal(String(refused.headers["set-cookie"] ?? ""), "");
+    assert.equal(cookiesSet(refused), "");
+  }
+});
+
+/** Makes the learner a TA of someone else, as an admin's "make TA" does. */
+async function makeTa(userId: string, mainUserId: string) {
+  await flow.database
+    .insertInto("ta_accounts")
+    .values({ user_id: userId, main_user_id: mainUserId, status: "active" })
+    .execute();
+}
+
+await test("a suspended TA's token and embedded page stop, and stay stopped when resumed", async () => {
+  const admin = await signedInAdmin(flow);
+  const main = await signedUpLearner(flow);
+  const ta = await signedUpLearner(flow);
+  await makeTa(ta.userId, main.userId);
+  const { editor, token } = await signInEditor(ta.client);
+  const { page } = await openEmbed(editor, token);
+  assert.equal(await page.whoAmI(), ta.userId);
+  assert.equal(await accepted(editor, token), true);
+
+  // The TA is suspended behind the API's back: only the sign-in rules stop it.
+  await flow.database
+    .updateTable("ta_accounts")
+    .set({ status: "suspended" })
+    .where("user_id", "=", ta.userId)
+    .execute();
+  assert.equal(await accepted(editor, token), false, "token refused");
+  const issued = await flow.database
+    .selectFrom("editor_tokens")
+    .select("id")
+    .where("user_id", "=", ta.userId)
+    .executeTakeFirstOrThrow();
+  assert.ok(issued.id);
+  const second = flow.visitor();
+  const code = await (async () => {
+    // an embed code made before the suspension
+    await flow.database
+      .updateTable("ta_accounts")
+      .set({ status: "active" })
+      .where("user_id", "=", ta.userId)
+      .execute();
+    const made = await embedCodeAs(editor, token);
+    await flow.database
+      .updateTable("ta_accounts")
+      .set({ status: "suspended" })
+      .where("user_id", "=", ta.userId)
+      .execute();
+    return made.body.data!.code;
+  })();
+  const refused = await second.get(embedUrl(code, "/lessons/1"));
+  assert.equal(refused.headers.location, SIGNED_OUT);
+  assert.equal(second.signedIn, false);
+
+  // Suspending through the admin signs the person out everywhere: the token
+  // does not come back when the TA is resumed.
+  await flow.database
+    .updateTable("ta_accounts")
+    .set({ status: "active" })
+    .where("user_id", "=", ta.userId)
+    .execute();
+  const fresh = await signInEditor(ta.client).catch(() => null);
+  void fresh;
+  const suspended = await admin.patch(`/v1/team/ta-accounts/${ta.userId}`, {
+    status: "suspended",
+  });
+  assert.equal(suspended.status, 200, JSON.stringify(suspended.body));
+  const resumed = await admin.patch(`/v1/team/ta-accounts/${ta.userId}`, {
+    status: "active",
+  });
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
+  assert.equal(await accepted(editor, token), false, "still signed out");
+});
+
+await test("signing out everywhere signs the editor out too", async () => {
+  const admin = await signedInAdmin(flow);
+  const main = await signedUpLearner(flow);
+  const ta = await signedUpLearner(flow);
+  await makeTa(ta.userId, main.userId);
+  const { editor, token } = await signInEditor(ta.client);
+  assert.equal(await accepted(editor, token), true);
+
+  assert.equal(
+    (
+      await admin.patch(`/v1/team/ta-accounts/${ta.userId}`, {
+        status: "suspended",
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await admin.patch(`/v1/team/ta-accounts/${ta.userId}`, {
+        status: "active",
+      })
+    ).status,
+    200,
+  );
+  assert.equal(await accepted(editor, token), false);
+  const row = await flow.database
+    .selectFrom("editor_tokens")
+    .select("revoked_at")
+    .where("user_id", "=", ta.userId)
+    .executeTakeFirstOrThrow();
+  assert.ok(row.revoked_at, "the token itself is revoked");
+});
+
+await test("a token made before two-factor was needed is signed out when it becomes needed", async () => {
+  const admin = await signedInAdmin(flow);
+  const learner = await signedUpLearner(flow);
+  const { editor, token } = await signInEditor(learner.client);
+  const embed = await embedCodeAs(editor, token);
+  assert.equal(embed.status, 200);
+
+  // The learner joins the team; staff two-factor is on, as in production.
+  const made = await admin.put(`/v1/team/members/${learner.userId}/roles`, {
+    roleIds: [SYSTEM_ROLES.instructor.id],
+  });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  Object.assign(config, { SKIP_ADMIN_MFA: false });
+  clearAllCaches();
+  try {
+    assert.equal(await accepted(editor, token), false, "bearer refused");
+    const page = flow.visitor();
+    const opened = await page.get(
+      embedUrl(embed.body.data!.code, "/lessons/1"),
+    );
+    assert.equal(opened.headers.location, SIGNED_OUT, "no embedded login");
+    assert.equal(page.signedIn, false);
+  } finally {
+    Object.assign(config, { SKIP_ADMIN_MFA: true });
+    clearAllCaches();
   }
 });
 

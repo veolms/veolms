@@ -24,6 +24,8 @@ export async function insertSession(
     location?: SessionLocation | null;
     mfaVerified: boolean;
     expiresAt: Date;
+    /** The editor token whose embedded page this login is for. */
+    editorTokenId?: string | null;
   },
 ): Promise<void> {
   await database
@@ -40,6 +42,7 @@ export async function insertSession(
       mfa_verified: input.mfaVerified,
       active_sessions_verified_at: null,
       expires_at: input.expiresAt,
+      editor_token_id: input.editorTokenId ?? null,
     })
     .execute();
 }
@@ -198,6 +201,7 @@ export function findActiveSession(
       "revoked_at",
       "expires_at",
       "last_used_at",
+      "editor_token_id",
     ])
     .where("token_hash", "=", tokenHash)
     .where("expires_at", ">", now)
@@ -342,6 +346,8 @@ export async function revokeLeastRecentlyUsedSessions(
         .selectFrom("sessions")
         .select("id")
         .where("user_id", "=", userId)
+        // An editor's embedded pages are not devices.
+        .where("editor_token_id", "is", null)
         .where("revoked_at", "is", null)
         .where("expires_at", ">", now)
         .orderBy("last_used_at", "desc")

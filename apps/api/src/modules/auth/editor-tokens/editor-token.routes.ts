@@ -28,9 +28,10 @@ const editorTokenRoutes: RoutePlugin = async (app, options) => {
   // A browser session or the extension's own token.
   const browserOrEditor = [
     middleware.authenticate,
-    middleware.requireAuthenticated,
-    middleware.requireMfaVerified,
+    middleware.requireUserOrEditor,
   ];
+  // The extension's own token only.
+  const editorOnly = [middleware.authenticate, middleware.requireEditorToken];
 
   app.post(
     "/auth/editor/handoff",
@@ -84,7 +85,7 @@ const editorTokenRoutes: RoutePlugin = async (app, options) => {
           401: errorResponse("Unauthorized."),
         },
       },
-      preHandler: browserOrEditor,
+      preHandler: editorOnly,
     },
     controller.embedCode,
   );

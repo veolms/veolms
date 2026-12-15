@@ -24,9 +24,24 @@ export interface AuthMiddleware {
     reply: FastifyReply,
   ) => Promise<void>;
   /**
-   * Refuses a request that has no cookie session: a VS Code extension token
-   * signs a user in without one. For account settings (two-factor, contact
-   * changes, sessions) and anything that makes new sign-ins.
+   * Accepts a browser session OR a VS Code extension token. Only for the
+   * routes the extension itself calls; every other guard here needs a
+   * session. Sets `request.user` for a token.
+   */
+  requireUserOrEditor: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<void>;
+  /** The request must carry a VS Code extension token (not a cookie). */
+  requireEditorToken: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<void>;
+  /**
+   * Refuses a request with no browser sign-in: no cookie session, or only
+   * the login of a page shown inside the VS Code editor. For account
+   * settings (two-factor, contact changes, sessions) and anything that
+   * makes new sign-ins.
    */
   requireSession: (
     request: FastifyRequest,
@@ -133,17 +148,18 @@ export function createAuthMiddleware(
   ): Promise<void> {
     request.user = null;
     request.session = null;
+    request.editorBearer = null;
 
     const sessionCookie = request.cookies["veolms-session"];
     if (!sessionCookie) {
-      // The VS Code extension has no cookie: its token signs the user in,
-      // without a session.
+      // The VS Code extension has no cookie. Its token is kept aside: it
+      // signs nobody in until a route opts in (requireUserOrEditor).
       const bearer = /^Bearer (veo_ed_\S+)$/u.exec(
         request.headers.authorization ?? "",
       )?.[1];
       if (bearer) {
-        const editor = await sessionService.authenticateEditorBearer(bearer);
-        if (editor) request.user = editor.user;
+        request.editorBearer =
+          await sessionService.authenticateEditorBearer(bearer);
       }
       return;
     }
@@ -159,7 +175,7 @@ export function createAuthMiddleware(
     request: FastifyRequest,
     reply: FastifyReply,
   ): Promise<void> {
-    if (!request.user) {
+    if (!request.user || !request.session) {
       return reply
         .code(401)
         .send(
@@ -168,11 +184,47 @@ export function createAuthMiddleware(
     }
   }
 
+  async function requireUserOrEditor(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<void> {
+    if (!request.user && request.editorBearer) {
+      request.user = request.editorBearer.user;
+    }
+    if (!request.user) {
+      return reply
+        .code(401)
+        .send(
+          httpError(401, "UNAUTHORIZED", "Authentication required").toJSON(),
+        );
+    }
+    if (sessionHasPendingMfa(request)) {
+      return sendMfaRequired(reply);
+    }
+  }
+
+  async function requireEditorToken(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<void> {
+    if (!request.editorBearer) {
+      return reply
+        .code(401)
+        .send(
+          httpError(
+            401,
+            "UNAUTHORIZED",
+            "An editor token is required",
+          ).toJSON(),
+        );
+    }
+  }
+
   async function requireSession(
     request: FastifyRequest,
     reply: FastifyReply,
   ): Promise<void> {
-    if (!request.session) {
+    if (!request.session || request.session.editor_token_id) {
       return reply
         .code(401)
         .send(
@@ -193,7 +245,7 @@ export function createAuthMiddleware(
     request: FastifyRequest,
     reply: FastifyReply,
   ): Promise<void> {
-    if (!request.user) {
+    if (!request.user || !request.session) {
       return reply
         .code(401)
         .send(
@@ -273,6 +325,8 @@ export function createAuthMiddleware(
     requireAuthenticated: sessionGuard(requireAuthenticated),
     requireMfaVerified: sessionGuard(requireMfaVerified),
     requireSession: sessionGuard(requireSession),
+    requireUserOrEditor: sessionGuard(requireUserOrEditor),
+    requireEditorToken: sessionGuard(requireEditorToken),
     sessionHasPendingMfa,
     requireMfaVerifiedIfAuthenticated: sessionGuard(
       requireMfaVerifiedIfAuthenticated,

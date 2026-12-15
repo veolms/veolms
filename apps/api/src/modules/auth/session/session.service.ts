@@ -51,6 +51,8 @@ import {
   createEditorTokenService,
   databaseEditorTokenStore,
 } from "../editor-tokens/editor-token.service.ts";
+import { revokeAllEditorTokensForUser } from "../editor-tokens/editor-token.repository.ts";
+import { createTaSignInService } from "../../ta-accounts/index.ts";
 import type {
   LearningProgressPlayback,
   LearningProgressPlaying,
@@ -277,6 +279,11 @@ export function createSessionService({
       userAgent: string | null;
       existingSessionToken?: string | null;
       location?: SessionLocation | null;
+      /**
+       * The login of a page shown inside the VS Code editor: tied to that
+       * editor token, over when the token is, and not a device.
+       */
+      editor?: { tokenId: string; expiresAt: Date };
     },
     /** Pass when already loaded for this user and request; read here otherwise. */
     prerequisites?: SessionPrerequisites,
@@ -314,12 +321,33 @@ export function createSessionService({
 
     const token = generateRandomToken();
     const tokenHash = hashToken(token);
-    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+    const expiresAt = new Date(
+      Math.min(
+        Date.now() + SESSION_TTL_MS,
+        request.editor?.expiresAt.getTime() ?? Infinity,
+      ),
+    );
     // Stored as done only for a session that owes no second step as staff.
     // A student has none and is never asked for one (loadAuthContext), but
     // stored as done, the session would have kept counting as verified after
     // its owner joined the team.
     const mfaVerified = !mfa.mfaRequired && isStaffAccount(roles);
+
+    if (request.editor) {
+      const sessionId = crypto.randomUUID();
+      await sessionRepository.insertSession(database, {
+        id: sessionId,
+        userId: user.id,
+        tokenHash,
+        ipAddress,
+        userAgent,
+        location: request.location ?? null,
+        mfaVerified,
+        expiresAt,
+        editorTokenId: request.editor.tokenId,
+      });
+      return { token, sessionId, mfa, roles };
+    }
 
     // Check if the client supplied an active, unexpired session belonging to this same user
     if (
@@ -607,6 +635,8 @@ export function createSessionService({
     executor: Executor = database,
   ): Promise<void> {
     await sessionRepository.deleteAllUserSessions(executor, userId);
+    // Signed out everywhere includes the editor.
+    await revokeAllEditorTokensForUser(executor, userId, new Date());
   }
 
   async function purgeOldSessions(cutoffDays = 30): Promise<number> {
@@ -682,6 +712,7 @@ export function createSessionService({
         mfa_verified: loaded.skipMfa ? true : session.mfa_verified,
         revoked_at: session.revoked_at,
         expires_at: session.expires_at,
+        editor_token_id: session.editor_token_id,
       },
     };
 
@@ -731,26 +762,54 @@ export function createSessionService({
   const editorTokens = createEditorTokenService(
     databaseEditorTokenStore(database),
   );
+  const taSignIn = createTaSignInService(database);
 
   /**
-   * The user behind a VS Code extension token (`Authorization: Bearer
-   * veo_ed_...`). It carries no session, so it never counts as a signed-in
-   * browser: routes that need one check `request.session`.
+   * The user an editor token may act as right now, or null. Held to the
+   * rules of a normal sign-in at the time of use, not of the time the
+   * token was made: a TA account an admin suspended or unlinked is out, and
+   * so is an account that needs a second factor the token's login never
+   * passed (made staff, or turned two-factor on, since).
    */
-  async function authenticateEditorBearer(
-    raw: string,
-  ): Promise<{ user: AuthenticatedUserContext } | null> {
-    const found = await editorTokens.authenticateEditorToken(raw);
-    if (!found) return null;
-    const loaded = await loadRequestUser(found.userId);
-    return loaded ? { user: loaded.user } : null;
+  async function editorUserFor(
+    userId: string,
+    tokenMfaVerified: boolean,
+  ): Promise<AuthenticatedUserContext | null> {
+    const loaded = await loadRequestUser(userId);
+    if (!loaded) return null;
+    if (
+      sessionNeedsMfaChallenge({
+        mfaMandatory: loaded.user.mfaMandatory,
+        totpEnabled: loaded.user.totpEnabled,
+        passkeyEnabled: loaded.user.passkeyEnabled,
+        mfaVerified: tokenMfaVerified,
+      })
+    ) {
+      return null;
+    }
+    try {
+      await taSignIn.assertMaySignIn(userId);
+    } catch {
+      return null;
+    }
+    return loaded.user;
   }
 
   /**
-   * Marks a login as having cleared its second step. Only for the login an
-   * embedded page gets: its link comes from an editor token, which only a
-   * login that cleared the step could have issued.
+   * The user behind a VS Code extension token (`Authorization: Bearer
+   * veo_ed_...`) and the token's id. It carries no session, so it is never
+   * a signed-in browser.
    */
+  async function authenticateEditorBearer(
+    raw: string,
+  ): Promise<{ user: AuthenticatedUserContext; tokenId: string } | null> {
+    const found = await editorTokens.authenticateEditorToken(raw);
+    if (!found) return null;
+    const user = await editorUserFor(found.userId, found.mfaVerified);
+    return user ? { user, tokenId: found.tokenId } : null;
+  }
+
+  /** Marks a login as having cleared its second step. */
   async function markMfaVerified(sessionId: string): Promise<void> {
     await sessionRepository.markSessionMfaVerified(database, sessionId);
   }
@@ -866,6 +925,7 @@ export function createSessionService({
     authenticate,
     authenticateSessionById,
     authenticateEditorBearer,
+    editorUserFor,
     markMfaVerified,
     reportPlayback,
     /**

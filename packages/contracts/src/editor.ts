@@ -11,6 +11,8 @@ export type EditorExchangeRequest = z.infer<typeof editorExchangeRequestSchema>;
 
 export const editorExchangeResponseSchema = z.object({
   token: z.string(),
+  /** The token's id, to sign it out later. */
+  tokenId: z.string(),
   user: z.object({ id: z.string(), name: z.string() }),
 });
 export type EditorExchangeResponse = z.infer<

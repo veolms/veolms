@@ -2,17 +2,23 @@ import crypto from "node:crypto";
 
 import type { Executor } from "../shared/repository.types.ts";
 import { hashToken } from "../shared/auth.utils.ts";
+import { evictCachedUserSessions } from "../shared/session-auth-cache.ts";
 import {
   consumeEmbedCodeRow,
   findLiveEditorToken,
+  findLiveEditorTokenById,
   insertEditorToken,
   insertEmbedCode,
   revokeEditorTokenRow,
   touchEditorToken,
+  type EditorCodePurpose,
+  type LiveEditorToken,
 } from "./editor-token.repository.ts";
 
 export const EDITOR_TOKEN_PREFIX = "veo_ed_";
 export const EDITOR_EMBED_CODE_TTL_MS = 60_000;
+/** An editor signs in again after 90 days. */
+export const EDITOR_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 const randomBase64Url = () => crypto.randomBytes(32).toString("base64url");
 
@@ -22,29 +28,46 @@ export interface EditorTokenStore {
     userId: string;
     tokenHash: string;
     label: string;
+    mfaVerified: boolean;
+    expiresAt: Date;
   }): Promise<{ id: string }>;
-  findLiveToken(
-    tokenHash: string,
-  ): Promise<{ id: string; userId: string } | null>;
+  findLiveToken(tokenHash: string, now: Date): Promise<LiveEditorToken | null>;
+  findLiveTokenById(id: string, now: Date): Promise<LiveEditorToken | null>;
   touchToken(id: string, at: Date): Promise<void>;
   revokeToken(userId: string, id: string, at: Date): Promise<void>;
   insertCode(input: {
     codeHash: string;
     userId: string;
+    purpose: EditorCodePurpose;
+    mfaVerified: boolean;
+    tokenId: string | null;
     expiresAt: Date;
   }): Promise<void>;
-  consumeCode(codeHash: string, now: Date): Promise<string | null>;
+  consumeCode(
+    codeHash: string,
+    purpose: EditorCodePurpose,
+    now: Date,
+  ): Promise<{
+    userId: string;
+    mfaVerified: boolean;
+    tokenId: string | null;
+  } | null>;
 }
 
 export function databaseEditorTokenStore(database: Executor): EditorTokenStore {
   return {
     insertToken: (input) => insertEditorToken(database, input),
-    findLiveToken: (hash) => findLiveEditorToken(database, hash),
+    findLiveToken: (hash, now) => findLiveEditorToken(database, hash, now),
+    findLiveTokenById: (id, now) => findLiveEditorTokenById(database, id, now),
     touchToken: (id, at) => touchEditorToken(database, id, at),
-    revokeToken: (userId, id, at) =>
-      revokeEditorTokenRow(database, userId, id, at),
+    revokeToken: async (userId, id, at) => {
+      await revokeEditorTokenRow(database, userId, id, at);
+      // The embedded pages' logins just ended; forget them at once.
+      evictCachedUserSessions(userId);
+    },
     insertCode: (input) => insertEmbedCode(database, input),
-    consumeCode: (hash, now) => consumeEmbedCodeRow(database, hash, now),
+    consumeCode: (hash, purpose, now) =>
+      consumeEmbedCodeRow(database, hash, purpose, now),
   };
 }
 
@@ -52,46 +75,96 @@ export function createEditorTokenService(
   store: EditorTokenStore,
   now: () => Date = () => new Date(),
 ) {
+  async function createCode(input: {
+    userId: string;
+    purpose: EditorCodePurpose;
+    mfaVerified: boolean;
+    tokenId: string | null;
+  }): Promise<string> {
+    const code = randomBase64Url();
+    await store.insertCode({
+      ...input,
+      codeHash: hashToken(code),
+      expiresAt: new Date(now().getTime() + EDITOR_EMBED_CODE_TTL_MS),
+    });
+    return code;
+  }
+
   return {
+    /**
+     * `mfaVerified`: the login the token is made from had actually passed a
+     * second factor (not merely had none to pass).
+     */
     async createEditorToken(
       userId: string,
       label: string,
+      options: { mfaVerified?: boolean } = {},
     ): Promise<{ token: string; id: string }> {
       const token = `${EDITOR_TOKEN_PREFIX}${randomBase64Url()}`;
       const { id } = await store.insertToken({
         userId,
         tokenHash: hashToken(token),
         label,
+        mfaVerified: options.mfaVerified ?? false,
+        expiresAt: new Date(now().getTime() + EDITOR_TOKEN_TTL_MS),
       });
       return { token, id };
     },
 
-    async authenticateEditorToken(
-      raw: string,
-    ): Promise<{ userId: string; tokenId: string } | null> {
+    /** The token's user, or null for an unknown, revoked or expired token. */
+    async authenticateEditorToken(raw: string): Promise<{
+      userId: string;
+      tokenId: string;
+      mfaVerified: boolean;
+      expiresAt: Date;
+    } | null> {
       if (!raw.startsWith(EDITOR_TOKEN_PREFIX)) return null;
-      const found = await store.findLiveToken(hashToken(raw));
+      const found = await store.findLiveToken(hashToken(raw), now());
       if (!found) return null;
       await store.touchToken(found.id, now());
-      return { userId: found.userId, tokenId: found.id };
+      return {
+        userId: found.userId,
+        tokenId: found.id,
+        mfaVerified: found.mfaVerified,
+        expiresAt: found.expiresAt,
+      };
+    },
+
+    /** A token that is still live, by id. */
+    findLiveTokenById(id: string) {
+      return store.findLiveTokenById(id, now());
     },
 
     async revokeEditorToken(userId: string, id: string): Promise<void> {
       await store.revokeToken(userId, id, now());
     },
 
-    async createEmbedCode(userId: string): Promise<string> {
-      const code = randomBase64Url();
-      await store.insertCode({
-        codeHash: hashToken(code),
+    /** The website's code for the editor, to be swapped for a token. */
+    createHandoffCode(userId: string, mfaVerified: boolean): Promise<string> {
+      return createCode({
         userId,
-        expiresAt: new Date(now().getTime() + EDITOR_EMBED_CODE_TTL_MS),
+        purpose: "handoff",
+        mfaVerified,
+        tokenId: null,
       });
-      return code;
     },
 
-    async consumeEmbedCode(raw: string): Promise<string | null> {
-      return store.consumeCode(hashToken(raw), now());
+    /** An editor token's code for signing in a page shown inside the editor. */
+    createEmbedCode(userId: string, tokenId: string): Promise<string> {
+      return createCode({
+        userId,
+        purpose: "embed",
+        mfaVerified: false,
+        tokenId,
+      });
+    },
+
+    consumeHandoffCode(raw: string) {
+      return store.consumeCode(hashToken(raw), "handoff", now());
+    },
+
+    consumeEmbedCode(raw: string) {
+      return store.consumeCode(hashToken(raw), "embed", now());
     },
   };
 }
