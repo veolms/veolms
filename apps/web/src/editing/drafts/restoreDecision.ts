@@ -62,23 +62,27 @@ export function decideRestore(
   return "clash";
 }
 
-/** The newest record per path; the rest are older copies from closed tabs. */
+/**
+ * The newest record per path (`keep`), and the other closed tabs' copies of
+ * it that say the same thing (`older`): those are safe to delete. A record
+ * with a different value is another tab's own unsaved text; it is in
+ * neither list, so it stays stored and comes up once the newest is dealt
+ * with.
+ */
 export function newestPerPath(records: readonly KeptRecord[]): {
   keep: KeptRecord[];
   older: KeptRecord[];
 } {
   const newest = new Map<string, KeptRecord>();
-  const older: KeptRecord[] = [];
   for (const record of records) {
     const current = newest.get(record.path);
-    if (!current) {
+    if (!current || record.updatedAt > current.updatedAt) {
       newest.set(record.path, record);
-    } else if (record.updatedAt > current.updatedAt) {
-      older.push(current);
-      newest.set(record.path, record);
-    } else {
-      older.push(record);
     }
   }
+  const older = records.filter((record) => {
+    const winner = newest.get(record.path);
+    return winner !== record && sameValue(record.value, winner?.value);
+  });
   return { keep: [...newest.values()], older };
 }

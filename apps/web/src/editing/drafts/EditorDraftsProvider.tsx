@@ -189,6 +189,7 @@ export function EditorDraftsProvider({
           path: slotOf(record.lessonId, record.path),
         })),
       );
+      // Copies that say the same go; another tab's different text stays kept.
       for (const record of older) remove(record.key);
       const next = new Map<string, KeptRecord>();
       const away: KeptRecord[] = [];
