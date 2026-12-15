@@ -348,8 +348,10 @@ export default function SettingsJsonMonacoEditor({
   // Not fatal if there is no worker or manifest (the dev server).
   useEffect(() => {
     if (editorCacheWarmed) return;
-    editorCacheWarmed = true;
-    const handle = setTimeout(warmEditorAssetCache, 3000);
+    const handle = setTimeout(() => {
+      editorCacheWarmed = true;
+      warmEditorAssetCache();
+    }, 3000);
     return () => clearTimeout(handle);
   }, []);
 

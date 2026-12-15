@@ -107,7 +107,7 @@ function isHue(value: string): boolean {
 
 function splitArguments(
   body: string,
-): { channels: string[]; alpha: string | null } | null {
+): { channels: string[]; alpha: string | null; legacy: boolean } | null {
   const trimmed = body.trim();
   if (trimmed.length === 0) return null;
   if (!/^[0-9a-z%.,+\-\s/]+$/iu.test(trimmed)) return null;
@@ -118,9 +118,11 @@ function splitArguments(
     if (trimmed.includes("/")) return null;
     const parts = trimmed.split(",").map((part) => part.trim());
     if (parts.some((part) => part.length === 0)) return null;
-    if (parts.length === 3) return { channels: parts, alpha: null };
+    if (parts.length === 3) {
+      return { channels: parts, alpha: null, legacy: true };
+    }
     if (parts.length === 4) {
-      return { channels: parts.slice(0, 3), alpha: parts[3]! };
+      return { channels: parts.slice(0, 3), alpha: parts[3]!, legacy: true };
     }
     return null;
   }
@@ -130,10 +132,12 @@ function splitArguments(
   if (slashParts.length > 2) return null;
   const channels = slashParts[0]!.trim().split(/\s+/u).filter(Boolean);
   if (channels.length !== 3) return null;
-  if (slashParts.length === 1) return { channels, alpha: null };
+  if (slashParts.length === 1) {
+    return { channels, alpha: null, legacy: false };
+  }
   const alpha = slashParts[1]!.trim();
   if (alpha.length === 0) return null;
-  return { channels, alpha };
+  return { channels, alpha, legacy: false };
 }
 
 /**
@@ -162,6 +166,14 @@ export function isParseableThemeColor(value: string): boolean {
   if (args.alpha !== null && !isAlpha(args.alpha)) return false;
 
   if (name === "rgb" || name === "rgba") {
+    // Legacy comma rgb() requires all channels in one unit; modern
+    // space-separated syntax lets numbers and percentages mix.
+    if (args.legacy) {
+      const percentages = args.channels.map(isPercentage);
+      if (percentages.some(Boolean) && !percentages.every(Boolean)) {
+        return false;
+      }
+    }
     return args.channels.every((channel) => isChannel(channel, 255));
   }
 

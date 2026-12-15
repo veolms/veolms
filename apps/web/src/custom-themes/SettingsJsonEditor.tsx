@@ -84,6 +84,7 @@ export default function SettingsJsonEditor({
   const [text, setText] = useState("");
   const [savedText, setSavedText] = useState("");
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [baseRevision, setBaseRevision] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [baseLoading, setBaseLoading] = useState(false);
@@ -98,17 +99,43 @@ export default function SettingsJsonEditor({
 
   const loadedOnceRef = useRef(false);
   const baseRequestRef = useRef(0);
+  const baseFailedForRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // The latest values, for async callbacks that must not compare against the
+  // render that started them (a save can finish after more typing).
+  const textRef = useRef(text);
+  textRef.current = text;
+  const savedTextRef = useRef(savedText);
+  savedTextRef.current = savedText;
 
   const loadThemeDocument = useCallback(
-    (document: ThemeDocument, key: string) => {
+    (document: ThemeDocument, key: string, revision: number | null) => {
       const next = serializeSettingsDraft(themeToDraft(document));
       setText(next);
       setSavedText(next);
       setLoadedKey(key);
+      setBaseRevision(revision);
       setNotice(null);
       setActionError(null);
       setBaseError(null);
+    },
+    [],
+  );
+
+  // A saved document can arrive after the learner has already typed a draft
+  // (for example, the record from a create that just finished). Move the
+  // saved baseline, but keep newer editor text when the two differ.
+  const hydrateSavedDocument = useCallback(
+    (document: ThemeDocument, revision: number) => {
+      const next = serializeSettingsDraft(themeToDraft(document));
+      const keepDraft = textRef.current !== savedTextRef.current;
+      setSavedText(next);
+      setLoadedKey(`settings:${revision}`);
+      setBaseRevision(revision);
+      setNotice(null);
+      setActionError(null);
+      setBaseError(null);
+      if (!keepDraft) setText(next);
     },
     [],
   );
@@ -119,11 +146,8 @@ export default function SettingsJsonEditor({
     if (!record) return;
     if (loadedOnceRef.current) return;
     loadedOnceRef.current = true;
-    loadThemeDocument(
-      record.settings.methods.theme,
-      `settings:${record.revision}`,
-    );
-  }, [loadThemeDocument, record]);
+    hydrateSavedDocument(record.settings.methods.theme, record.revision);
+  }, [hydrateSavedDocument, record]);
 
   // A saved record proves the file exists, even when this browser has never
   // opened it before (a different device, or cleared local storage).
@@ -139,7 +163,7 @@ export default function SettingsJsonEditor({
     const key = `settings:${record.revision}`;
     if (loadedKey === key) return;
     if (text !== savedText) return;
-    loadThemeDocument(record.settings.methods.theme, key);
+    loadThemeDocument(record.settings.methods.theme, key, record.revision);
   }, [loadThemeDocument, loadedKey, record, savedText, text]);
 
   // With no saved document, start from the last applied local copy when
@@ -149,10 +173,17 @@ export default function SettingsJsonEditor({
     if (record) return;
     if (loadedKey !== null) return;
     if (baseLoading) return;
+    // A failed read stays failed until the learner retries or picks another
+    // palette; toggling baseLoading must not trigger an endless retry loop.
+    if (baseFailedForRef.current === academyTheme) return;
 
     const snapshot = getActiveCustomThemeSnapshot();
     if (snapshot) {
-      loadThemeDocument(snapshot.document, `snapshot:${snapshot.revision}`);
+      loadThemeDocument(
+        snapshot.document,
+        `snapshot:${snapshot.revision}`,
+        null,
+      );
       return;
     }
 
@@ -165,10 +196,12 @@ export default function SettingsJsonEditor({
         loadThemeDocument(
           createThemeFromPalette(SETTINGS_THEME_NAME, academyTheme, tokens),
           `built-in:${academyTheme}`,
+          null,
         );
       })
       .catch((error: unknown) => {
         if (baseRequestRef.current !== requestId) return;
+        baseFailedForRef.current = academyTheme;
         setBaseError(getApiError(error).message);
       })
       .finally(() => {
@@ -208,16 +241,19 @@ export default function SettingsJsonEditor({
       loadThemeDocument(
         saved.settings.methods.theme,
         `settings:${saved.revision}`,
+        saved.revision,
       );
       return;
     }
     loadedOnceRef.current = true;
     setLoadedKey(null);
+    setBaseRevision(null);
     setBaseAttempt((attempt) => attempt + 1);
   };
 
   const retryBaseDocument = () => {
     if (baseLoading) return;
+    baseFailedForRef.current = null;
     setBaseError(null);
     setBaseAttempt((attempt) => attempt + 1);
   };
@@ -233,6 +269,7 @@ export default function SettingsJsonEditor({
     setNotice(null);
     const document = latest.document;
     const theme = latest.theme;
+    const submittedText = text;
 
     if (record && !dirty) {
       activateCustomTheme(snapshotFromRecord(record, theme), {
@@ -247,7 +284,17 @@ export default function SettingsJsonEditor({
       loadedOnceRef.current = true;
       const savedTheme = saved.settings.methods.theme;
       markSettingsDocumentSaved(accountId);
-      loadThemeDocument(savedTheme, `settings:${saved.revision}`);
+      const savedDraft = serializeSettingsDraft(themeToDraft(savedTheme));
+      // The learner may have kept typing while the save was in flight. Keep
+      // that newer text; only the saved baseline moves forward.
+      const keepNewerText = textRef.current !== submittedText;
+      setSavedText(savedDraft);
+      setLoadedKey(`settings:${saved.revision}`);
+      setBaseRevision(saved.revision);
+      setNotice(null);
+      setActionError(null);
+      setBaseError(null);
+      if (!keepNewerText) setText(savedDraft);
       activateCustomTheme(snapshotFromRecord(saved, savedTheme), {
         animate: true,
         origin,
@@ -261,7 +308,10 @@ export default function SettingsJsonEditor({
     if (record) {
       updateSettings.mutate(
         {
-          revision: record.revision,
+          // The revision the loaded draft was based on, not whatever a
+          // background read has since brought in: a newer server revision
+          // must answer 409 instead of being overwritten.
+          revision: baseRevision ?? record.revision,
           settings: document,
         },
         { onSuccess, onError },
@@ -277,8 +327,22 @@ export default function SettingsJsonEditor({
   // gates Apply before it replaces the document on screen; the server checks
   // it again when it is saved.
   const exportSettings = () => {
+    const latest = loadedKey !== null ? parseSettingsDraft(text) : null;
+    if (latest?.status !== "valid") {
+      const first = latest?.issues[0];
+      setNotice(null);
+      setActionError(
+        first
+          ? `Could not export settings.json — ${first.path}: ${first.message}`
+          : "Could not export settings.json — it is not a valid theme document.",
+      );
+      return;
+    }
+    setActionError(null);
     const url = URL.createObjectURL(
-      new Blob([text], { type: "application/json" }),
+      new Blob([serializeSettingsDraft(latest.draft)], {
+        type: "application/json",
+      }),
     );
     const link = document.createElement("a");
     link.href = url;

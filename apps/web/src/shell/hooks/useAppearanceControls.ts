@@ -410,6 +410,9 @@ export function useAppearanceControls({
     const accountId = authStore.getState().user?.id ?? null;
     if (!accountId) return;
     void queueSettingsPaletteSync(accountId, paletteId).then((result) => {
+      // The answer belongs to the account that asked. If another account is
+      // signed in now, do not publish its document into this cache.
+      if ((authStore.getState().user?.id ?? null) !== accountId) return;
       if (result.status === "saved") {
         queryClient.setQueryData<SettingsResponse>(
           settingsKeys.account(accountId),
@@ -426,14 +429,14 @@ export function useAppearanceControls({
   };
 
   const changePalette = (nextTheme: string, origin?: ThemeRevealOrigin) => {
-    // Choosing a built-in palette is choosing to leave a custom theme. Clear
-    // it outside the transition, then let the palette change animate as it
-    // always has.
-    deactivateCustomTheme();
+    // Choosing a built-in palette is choosing to leave a custom theme, but
+    // only once its stylesheet is actually ready: a failed or superseded load
+    // must leave the current custom theme in place.
     const requestId = ++paletteStyleRequestRef.current;
     // Selecting what is already displayed runs no transition; plain state
     // updates keep the committed selection and preview in sync.
     if (nextTheme === displayedAcademyTheme) {
+      deactivateCustomTheme();
       setAcademyTheme(nextTheme);
       setPalettePreviewTheme(null);
       syncSettingsFile(nextTheme);
@@ -442,6 +445,7 @@ export function useAppearanceControls({
     void ensureAcademyPaletteStylesheets(nextTheme)
       .then(() => {
         if (paletteStyleRequestRef.current !== requestId) return;
+        deactivateCustomTheme();
         applyWithThemeViewTransition(
           () =>
             flushSync(() => {

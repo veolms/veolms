@@ -13,14 +13,137 @@ function pointerSegments(path: string): string[] {
     .map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"));
 }
 
-function findKey(
+interface JsonStringToken {
+  value: string;
+  start: number;
+  end: number;
+}
+
+interface LocatedKey {
+  keyStart: number;
+  keyEnd: number;
+  anchor: string;
+}
+
+interface LocatedIssue {
+  keyStart?: number;
+  keyEnd?: number;
+  anchor?: string;
+  missing?: string;
+}
+
+function skipWhitespace(text: string, index: number): number {
+  let cursor = index;
+  while (cursor < text.length && /\s/u.test(text[cursor]!)) cursor += 1;
+  return cursor;
+}
+
+function readJsonString(text: string, index: number): JsonStringToken | null {
+  if (text[index] !== '"') return null;
+  let cursor = index + 1;
+  while (cursor < text.length) {
+    const character = text[cursor]!;
+    if (character === "\\") {
+      cursor += 2;
+      continue;
+    }
+    if (character === '"') {
+      const raw = text.slice(index, cursor + 1);
+      try {
+        const value = JSON.parse(raw) as unknown;
+        if (typeof value !== "string") return null;
+        return { value, start: index, end: cursor + 1 };
+      } catch {
+        return null;
+      }
+    }
+    cursor += 1;
+  }
+  return null;
+}
+
+function skipJsonValue(text: string, index: number): number {
+  const start = skipWhitespace(text, index);
+  const character = text[start];
+  if (character === '"') {
+    return readJsonString(text, start)?.end ?? start;
+  }
+  if (character === "{" || character === "[") {
+    let depth = 0;
+    let cursor = start;
+    while (cursor < text.length) {
+      const current = text[cursor]!;
+      if (current === '"') {
+        const string = readJsonString(text, cursor);
+        if (!string) return cursor;
+        cursor = string.end;
+        continue;
+      }
+      if (current === "{" || current === "[") depth += 1;
+      else if (current === "}" || current === "]") {
+        depth -= 1;
+        if (depth === 0) return cursor + 1;
+      }
+      cursor += 1;
+    }
+    return cursor;
+  }
+  let cursor = start;
+  while (cursor < text.length && !/[\s,}\]]/u.test(text[cursor]!)) {
+    cursor += 1;
+  }
+  return cursor;
+}
+
+/**
+ * Follows a JSON pointer through object properties. Matching decoded key
+ * names while walking the actual structure keeps a token name that also
+ * appears inside another value (or an escaped key) from moving the marker.
+ * If a segment is absent, the last matched property is the anchor.
+ */
+function locateInObject(
   text: string,
-  key: string,
-  fromIndex: number,
-): number | undefined {
-  const quoted = JSON.stringify(key);
-  const index = text.indexOf(quoted, fromIndex);
-  return index === -1 ? undefined : index;
+  valueIndex: number,
+  segments: readonly string[],
+  segmentIndex: number,
+  parent: LocatedIssue,
+): LocatedIssue {
+  const index = skipWhitespace(text, valueIndex);
+  if (segments.length <= segmentIndex || text[index] !== "{") {
+    return { ...parent, missing: segments[segmentIndex] };
+  }
+  let cursor = index + 1;
+  while (cursor < text.length) {
+    cursor = skipWhitespace(text, cursor);
+    const character = text[cursor];
+    if (character === "}") break;
+    if (character === ",") {
+      cursor += 1;
+      continue;
+    }
+    const key = readJsonString(text, cursor);
+    if (!key) break;
+    const colon = skipWhitespace(text, key.end);
+    if (text[colon] !== ":") break;
+    const valueStart = skipWhitespace(text, colon + 1);
+    if (key.value === segments[segmentIndex]) {
+      const found: LocatedKey = {
+        keyStart: key.start,
+        keyEnd: key.end,
+        anchor: key.value,
+      };
+      if (segmentIndex === segments.length - 1) return found;
+      return locateInObject(
+        text,
+        valueStart,
+        segments,
+        segmentIndex + 1,
+        found,
+      );
+    }
+    cursor = skipJsonValue(text, valueStart);
+  }
+  return { ...parent, missing: segments[segmentIndex] };
 }
 
 /**
@@ -43,20 +166,16 @@ export function markersForIssues(
     // Malformed JSON is reported by the JSON worker, which has the exact spot.
     if (segments.length === 0) continue;
 
-    let searchFrom = 0;
-    let keyIndex: number | undefined;
-    let anchor: string | undefined;
-    let missing: string | undefined;
-    for (const segment of segments) {
-      const found = findKey(text, segment, searchFrom);
-      if (found === undefined) {
-        missing = segment;
-        break;
-      }
-      searchFrom = found + 1;
-      keyIndex = found;
-      anchor = segment;
-    }
+    const located = locateInObject(
+      text,
+      skipWhitespace(text, 0),
+      segments,
+      0,
+      {},
+    );
+    const keyIndex = located.keyStart;
+    const anchor = located.anchor;
+    const missing = located.missing;
 
     // A missing property has no key to point at, so its parent key is the
     // most useful line (for example "dark" for an absent token). A wholly
@@ -84,7 +203,10 @@ export function markersForIssues(
       endColumn:
         keyIndex === undefined || anchor === undefined
           ? 1
-          : start.column + JSON.stringify(anchor).length,
+          : start.column +
+            (located.keyEnd === undefined
+              ? JSON.stringify(anchor).length
+              : located.keyEnd - keyIndex),
     });
   }
 

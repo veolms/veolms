@@ -227,14 +227,14 @@ function parseNumber(value: string): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-function parseAlpha(value: string | undefined): number {
+function parseAlpha(value: string | undefined): number | null {
   if (value === undefined) return 1;
   if (value.endsWith("%")) {
     const percentage = parseNumber(value.slice(0, -1));
-    return percentage === null ? 1 : clamp(percentage / 100, 0, 1);
+    return percentage === null ? null : clamp(percentage / 100, 0, 1);
   }
   const number = parseNumber(value);
-  return number === null ? 1 : clamp(number, 0, 1);
+  return number === null ? null : clamp(number, 0, 1);
 }
 
 function parseHexColor(value: string): Rgba | null {
@@ -275,8 +275,9 @@ function parseFunctionalColor(name: string, body: string): Rgba | null {
   if (!trimmed) return null;
   let channels: string[];
   let alpha: string | undefined;
+  const legacy = trimmed.includes(",");
 
-  if (trimmed.includes(",")) {
+  if (legacy) {
     if (trimmed.includes("/")) return null;
     const parts = trimmed.split(",").map((part) => part.trim());
     if (parts.length !== 3 && parts.length !== 4) return null;
@@ -294,9 +295,14 @@ function parseFunctionalColor(name: string, body: string): Rgba | null {
   }
 
   if (name === "rgb" || name === "rgba") {
+    if (legacy) {
+      const percentages = channels.map((channel) => channel.endsWith("%"));
+      if (percentages.some(Boolean) && !percentages.every(Boolean)) return null;
+    }
     const [r, g, b] = channels.map((channel) => channelValue(channel, 255));
-    if (r == null || g == null || b == null) return null;
-    return { r, g, b, a: parseAlpha(alpha) };
+    const opacity = parseAlpha(alpha);
+    if (r == null || g == null || b == null || opacity === null) return null;
+    return { r, g, b, a: opacity };
   }
 
   if (name === "hsl" || name === "hsla") {
@@ -307,10 +313,18 @@ function parseFunctionalColor(name: string, body: string): Rgba | null {
     );
     const saturation = channelValue(channels[1]!, 100);
     const lightness = channelValue(channels[2]!, 100);
-    if (hue === null || saturation === null || lightness === null) return null;
+    const opacity = parseAlpha(alpha);
+    if (
+      hue === null ||
+      saturation === null ||
+      lightness === null ||
+      opacity === null
+    ) {
+      return null;
+    }
     return {
       ...hslToRgb(hue, saturation / 100, lightness / 100),
-      a: parseAlpha(alpha),
+      a: opacity,
     };
   }
 
@@ -319,12 +333,13 @@ function parseFunctionalColor(name: string, body: string): Rgba | null {
     const [space, ...values] = channels;
     if (space?.toLowerCase() !== "srgb" || values.length !== 3) return null;
     const [r, g, b] = values.map((value) => parseNumber(value));
-    if (r == null || g == null || b == null) return null;
+    const opacity = parseAlpha(alpha);
+    if (r == null || g == null || b == null || opacity === null) return null;
     return {
       r: clamp(r, 0, 1) * 255,
       g: clamp(g, 0, 1) * 255,
       b: clamp(b, 0, 1) * 255,
-      a: parseAlpha(alpha),
+      a: opacity,
     };
   }
 
@@ -361,7 +376,8 @@ function hslToRgb(
 
 export function parseThemeColor(value: string): Rgba | null {
   const trimmed = value.trim();
-  if (trimmed === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
+  if (trimmed.toLowerCase() === "transparent")
+    return { r: 0, g: 0, b: 0, a: 0 };
   if (trimmed.startsWith("#")) return parseHexColor(trimmed);
   const functional = /^([a-z]+)\((.*)\)$/iu.exec(trimmed);
   if (!functional) {

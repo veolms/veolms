@@ -21,8 +21,32 @@ function isSettingsModel(model: monaco.editor.ITextModel): boolean {
   );
 }
 
-/** A JSON string literal, including both quotes. */
-const STRING_LITERAL = /"(?:[^"\\]|\\.)*"/gu;
+interface JsonStringLiteral {
+  start: number;
+  raw: string;
+}
+
+/** Finds the next complete JSON string literal, honouring escapes. */
+function nextStringLiteral(
+  text: string,
+  fromIndex: number,
+): JsonStringLiteral | null {
+  const start = text.indexOf('"', fromIndex);
+  if (start === -1) return null;
+  let cursor = start + 1;
+  while (cursor < text.length) {
+    const character = text[cursor]!;
+    if (character === "\\") {
+      cursor += 2;
+      continue;
+    }
+    if (character === '"') {
+      return { start, raw: text.slice(start, cursor + 1) };
+    }
+    cursor += 1;
+  }
+  return null;
+}
 
 function colorInfo(
   model: monaco.editor.ITextModel,
@@ -57,19 +81,21 @@ export function provideSettingsDocumentColors(
   if (!isSettingsModel(model)) return [];
   const text = model.getValue();
   const colors: monaco.languages.IColorInformation[] = [];
-  for (const match of text.matchAll(STRING_LITERAL)) {
-    const start = match.index;
-    if (start === undefined) continue;
+  let searchFrom = 0;
+  while (searchFrom < text.length) {
+    const literal = nextStringLiteral(text, searchFrom);
+    if (!literal) break;
+    searchFrom = literal.start + literal.raw.length;
     let value: unknown;
     try {
-      value = JSON.parse(match[0]);
+      value = JSON.parse(literal.raw);
     } catch {
       continue;
     }
     if (typeof value !== "string") continue;
     const parsed = parseThemeColor(value);
     if (!parsed) continue;
-    colors.push(colorInfo(model, start, match[0].length, parsed));
+    colors.push(colorInfo(model, literal.start, literal.raw.length, parsed));
   }
   return colors;
 }

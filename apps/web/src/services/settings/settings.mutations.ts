@@ -7,9 +7,13 @@ import type {
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
+import { authStore } from "../../store/auth.store";
 import { settingsKeys } from "./settings.keys";
-import { useSettingsAccountId } from "./settings.queries";
 import { settingsService } from "./settings.service";
+
+function activeAccountId(): string | null {
+  return authStore.getState().user?.id ?? null;
+}
 
 function storeRecord(
   queryClient: ReturnType<typeof useQueryClient>,
@@ -21,18 +25,27 @@ function storeRecord(
   });
 }
 
+interface SettingsMutationContext {
+  accountId: string | null;
+}
+
 /** Saves settings.json for the first time; a second create answers 409. */
 export function useCreateSettings() {
   const queryClient = useQueryClient();
-  const accountId = useSettingsAccountId();
   return useMutation<
     SettingsRecord,
     ApiError,
-    CreateSettingsRequest["settings"]
+    CreateSettingsRequest["settings"],
+    SettingsMutationContext
   >({
     mutationFn: (settings) => settingsService.create(settings),
-    onSuccess: (record) => {
-      storeRecord(queryClient, accountId, record);
+    // Bind the result to the account that started the request. The active
+    // account can change while it is in flight; its answer must not be
+    // published under the next account's cache key.
+    onMutate: () => ({ accountId: activeAccountId() }),
+    onSuccess: (record, _settings, context) => {
+      if (activeAccountId() !== context.accountId) return;
+      storeRecord(queryClient, context.accountId, record);
     },
   });
 }
@@ -40,19 +53,21 @@ export function useCreateSettings() {
 /** Replaces settings.json under the revision the editor loaded. */
 export function useUpdateSettings() {
   const queryClient = useQueryClient();
-  const accountId = useSettingsAccountId();
   return useMutation<
     SettingsRecord,
     ApiError,
     {
       revision: number;
       settings: UpdateSettingsRequest["settings"];
-    }
+    },
+    SettingsMutationContext
   >({
     mutationFn: ({ revision, settings }) =>
       settingsService.update(revision, settings),
-    onSuccess: (record) => {
-      storeRecord(queryClient, accountId, record);
+    onMutate: () => ({ accountId: activeAccountId() }),
+    onSuccess: (record, _variables, context) => {
+      if (activeAccountId() !== context.accountId) return;
+      storeRecord(queryClient, context.accountId, record);
     },
   });
 }

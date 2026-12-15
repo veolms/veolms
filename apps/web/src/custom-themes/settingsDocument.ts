@@ -52,7 +52,7 @@ const draftThemeSchema = z
   })
   .meta({
     description:
-      "The palettes this theme supplies. Each supplied mode is complete; a mode you leave out keeps using the academy's colours.",
+      "The palettes this theme supplies. Each supplied mode is complete; a light-only theme forces light mode and a dark-only theme forces dark mode.",
   });
 
 /**

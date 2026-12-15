@@ -32,6 +32,7 @@ import {
 } from "./customThemeRoot";
 import {
   registerCustomThemeActuator,
+  repaintCustomTheme,
   type CustomThemeApplyOptions,
 } from "./customThemeRuntime";
 import { isThemeDocumentShaped } from "./themeSnapshot";
@@ -82,11 +83,15 @@ export function useCustomThemeControls({
 
   const activate = useCallback(
     (snapshot: CustomThemeSnapshot, options: CustomThemeApplyOptions = {}) => {
+      // Bind an animated commit to the account that asked for it; if the
+      // account changes while the reveal runs, the new account's restore
+      // owns the screen and this commit must not overwrite it.
+      const account = accountIdRef.current;
       const commit = () => {
+        if (accountIdRef.current !== account) return;
         const mode = applyCustomThemeToRoot(snapshot, preferredMode());
         setResolvedTheme(mode);
         setActiveCustomThemeSnapshot(snapshot);
-        const account = accountIdRef.current;
         if (account) writeActiveCustomThemeSnapshot(account, snapshot);
       };
       if (options.animate) {
@@ -100,7 +105,9 @@ export function useCustomThemeControls({
 
   const deactivate = useCallback(
     (options: CustomThemeApplyOptions = {}) => {
+      const account = accountIdRef.current;
       const commit = () => {
+        if (accountIdRef.current !== account) return;
         clearCustomThemeFromRoot();
         const preference = themePreferenceRef.current;
         const mode = preferredMode();
@@ -117,7 +124,6 @@ export function useCustomThemeControls({
         applyRootPalette(palette);
         setAppliedAcademyTheme(palette);
         setActiveCustomThemeSnapshot(null);
-        const account = accountIdRef.current;
         if (account) clearActiveCustomThemeSnapshot(account);
       };
       if (options.animate) {
@@ -168,6 +174,17 @@ export function useCustomThemeControls({
     [activate, deactivate, resume, suspend],
   );
 
+  // Puts the account's own saved appearance back on the root after the
+  // custom theme has been taken off (sign-out or a discarded snapshot).
+  const restorePreferredAppearance = useCallback(() => {
+    const preference = themePreferenceRef.current;
+    const mode = preferredMode();
+    const root = document.documentElement;
+    root.dataset.theme = mode;
+    root.dataset.appearance = preference;
+    setResolvedTheme(mode);
+  }, [preferredMode, setResolvedTheme]);
+
   // Restore the account's last applied theme before the first paint after
   // stored preferences are known. A damaged snapshot is discarded and the
   // built-in look remains.
@@ -179,6 +196,7 @@ export function useCustomThemeControls({
 
     if (!accountId) {
       clearCustomThemeFromRoot();
+      restorePreferredAppearance();
       setActiveCustomThemeSnapshot(null);
       return;
     }
@@ -187,6 +205,7 @@ export function useCustomThemeControls({
     if (!snapshot || !isThemeDocumentShaped(snapshot.document)) {
       clearActiveCustomThemeSnapshot(accountId);
       clearCustomThemeFromRoot();
+      restorePreferredAppearance();
       setActiveCustomThemeSnapshot(null);
       return;
     }
@@ -204,16 +223,22 @@ export function useCustomThemeControls({
     // before the editor has been opened in this browser. That lets a later
     // manual palette choice keep the file in step.
     markSettingsDocumentSaved(accountId);
-  }, [accountId, preferredMode, setResolvedTheme, storedPreferencesReady]);
+  }, [
+    accountId,
+    preferredMode,
+    restorePreferredAppearance,
+    setResolvedTheme,
+    storedPreferencesReady,
+  ]);
 
   // A one-mode theme paints its mode whatever the preference; a two-mode
   // theme follows the account's light/dark answer. Re-paint when either the
-  // active theme or the answer changes.
+  // active theme or the answer changes. A built-in palette preview suspends
+  // the custom theme on purpose, so the repaint must respect that and leave
+  // the preview (and the account's own appearance) on screen.
   useEffect(() => {
-    const snapshot = getActiveCustomThemeSnapshot();
-    if (!snapshot) return;
-    const mode = applyCustomThemeToRoot(snapshot, preferredMode());
-    setResolvedTheme(mode);
+    if (!getActiveCustomThemeSnapshot()) return;
+    repaintCustomTheme();
   }, [active, preferredMode, setResolvedTheme, themePreference]);
 
   // settings.json is read only when its editor opens. The shell deliberately

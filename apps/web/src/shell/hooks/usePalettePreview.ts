@@ -79,20 +79,22 @@ export function usePalettePreview({
 }: UsePalettePreviewArgs): UsePalettePreviewResult {
   const previewAcademyTheme = (themeId: string, origin?: ThemeRevealOrigin) => {
     // A custom theme paints inline tokens that would hide the previewed
-    // built-in palette. Take it off the screen while previewing; the
-    // selection is kept and put back if the preview is cancelled.
-    suspendCustomTheme();
+    // built-in palette. Take it off the screen only once the preview can be
+    // shown: a failed or superseded load must keep the custom theme in place.
+    // The selection is kept and put back if the preview is cancelled.
     const requestId = ++paletteStyleRequestRef.current;
     // No transition when the previewed theme already matches the displayed
     // one; keyboard previews carry the focused swatch's center and pointer
     // previews carry the pointer position as the reveal origin.
     if (themeId === displayedAcademyTheme) {
+      suspendCustomTheme();
       setPalettePreviewTheme(themeId);
       return;
     }
     void ensureAcademyPaletteStylesheets(themeId)
       .then(() => {
         if (paletteStyleRequestRef.current !== requestId) return;
+        suspendCustomTheme();
         applyWithThemeViewTransition(
           () =>
             flushSync(() => {

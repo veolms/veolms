@@ -91,9 +91,27 @@ function readMode(
   root.dataset.theme = mode;
 
   const computed = getComputedStyle(root);
+  // A color property resolves `color-mix()` and other computed values into
+  // real rgb()/rgba() the contract accepts. A token the palette omits has an
+  // empty raw value and stays missing so the fallback chain still applies.
+  const probe = document.createElement("span");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText =
+    "position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none;";
+  (document.body ?? root).appendChild(probe);
   const read = new Map<ThemeTokenKey, string | null>();
-  for (const key of THEME_TOKEN_KEYS) {
-    read.set(key, serializeThemeColor(computed.getPropertyValue(key)));
+  try {
+    for (const key of THEME_TOKEN_KEYS) {
+      const raw = computed.getPropertyValue(key).trim();
+      if (!raw) {
+        read.set(key, null);
+        continue;
+      }
+      probe.style.color = `var(${key})`;
+      read.set(key, serializeThemeColor(getComputedStyle(probe).color));
+    }
+  } finally {
+    probe.remove();
   }
 
   const fallbackTokens = starterThemeTokens(mode);

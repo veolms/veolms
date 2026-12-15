@@ -35,6 +35,7 @@
   const EVICTION_MS = 7 * 24 * 60 * 60 * 1000;
   const MAX_PARALLEL_FETCHES = 4;
   const MANIFEST_FILE = "editor-assets.json";
+  const MANIFEST_META_KEY = "manifest";
 
   /** Session/last-access bookkeeping is per service worker lifetime. */
   function cacheNameFor(version) {
@@ -95,6 +96,16 @@
     return new URL(MANIFEST_FILE, scopeUrl).href;
   }
 
+  function manifestPaths(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(
+      (asset) =>
+        typeof asset === "string" &&
+        asset.startsWith("/") &&
+        !asset.includes("/v1/"),
+    );
+  }
+
   /**
    * The runtime. Every browser dependency is a parameter so the tests can
    * replace it:
@@ -124,9 +135,14 @@
     };
     /** URLs being fetched or written right now; never evicted. */
     const activeUrls = new Set();
+    /** Build caches whose warm is running; cleanup must not prune them. */
+    const warmingCaches = new Set();
     /** One fetch per URL even when warm and a page request overlap. */
     const inFlight = new Map();
     let manifestRequest = null;
+    let initRequest = null;
+    let initialized = false;
+    let warmQueue = Promise.resolve();
 
     function resetAssets(version, paths) {
       state.version = version;
@@ -143,10 +159,40 @@
       }
     }
 
-    async function loadManifest(force) {
-      if (state.version && !force) {
-        return { version: state.version, paths: [...state.paths] };
+    function applyManifest(manifest, warmed) {
+      resetAssets(manifest.version, manifest.paths);
+      state.warmed = warmed;
+    }
+
+    async function readSavedManifest() {
+      if (!metaStore) return null;
+      try {
+        const saved = await metaStore.get(MANIFEST_META_KEY);
+        if (!saved || typeof saved.version !== "string" || !saved.version) {
+          return null;
+        }
+        const paths = manifestPaths(saved.paths);
+        if (paths.length === 0) return null;
+        return { version: saved.version, paths };
+      } catch {
+        return null;
       }
+    }
+
+    async function saveManifest(manifest) {
+      if (!metaStore) return;
+      try {
+        await metaStore.put({
+          key: MANIFEST_META_KEY,
+          version: manifest.version,
+          paths: [...manifest.paths],
+        });
+      } catch {
+        // Losing the saved manifest only means a restart needs the network.
+      }
+    }
+
+    async function fetchManifest() {
       if (manifestRequest) return manifestRequest;
       manifestRequest = (async () => {
         try {
@@ -156,20 +202,12 @@
           });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const body = await response.json();
-          const paths = Array.isArray(body && body.assets)
-            ? body.assets.filter(
-                (asset) =>
-                  typeof asset === "string" &&
-                  asset.startsWith("/") &&
-                  !asset.includes("/v1/"),
-              )
-            : [];
+          const paths = manifestPaths(body && body.assets);
           if (paths.length === 0) throw new Error("no editor assets listed");
           const version =
             typeof body.version === "string" && body.version
               ? body.version
               : "unknown";
-          resetAssets(version, paths);
           return { version, paths };
         } catch (error) {
           log("editor cache: manifest unavailable", error);
@@ -179,6 +217,39 @@
         }
       })();
       return manifestRequest;
+    }
+
+    async function loadManifest() {
+      // The last fully warmed build is restored first, so a restarted
+      // offline worker can still route and serve its cached assets.
+      if (!state.version) {
+        const saved = await readSavedManifest();
+        if (saved) applyManifest(saved, true);
+      }
+      const manifest = await fetchManifest();
+      if (!manifest) {
+        return state.version
+          ? { version: state.version, paths: [...state.paths] }
+          : null;
+      }
+      if (!state.version) {
+        // Nothing has been warmed on this device yet. Adopt the manifest so
+        // the editor's first load can populate the cache as it goes; only a
+        // completed warm makes it the durable active build.
+        applyManifest(manifest, false);
+      } else if (manifest.version === state.version) {
+        resetAssets(state.version, manifest.paths);
+      }
+      return manifest;
+    }
+
+    function init() {
+      if (initRequest) return initRequest;
+      initRequest = loadManifest().finally(() => {
+        initRequest = null;
+        initialized = true;
+      });
+      return initRequest;
     }
 
     async function remember(entry) {
@@ -331,44 +402,75 @@
       }
     }
 
-    /** Pre-cache the whole manifest, at most four downloads at a time. */
-    async function warm() {
+    /**
+     * Pre-cache the whole manifest, at most four downloads at a time. Warm
+     * runs are serialized so overlapping builds cannot race to prune each
+     * other's still-incomplete cache.
+     */
+    async function warmOnce() {
       // Re-read the manifest on every warm: a deploy may have replaced the
       // hashed files while this worker kept running. A failed read keeps the
       // build that is already cached.
-      const manifest = await loadManifest(true);
+      const manifest = await fetchManifest();
       if (!manifest) {
         return { cached: 0, rejected: 0, version: null };
       }
-      // Until this build is fully cached, the previous one is still the
-      // offline copy and must not be pruned.
-      state.warmed = false;
       const cacheName = cacheNameFor(manifest.version);
-      const cache = await caches.open(cacheName);
-      // A new build's resources are fetched before the old cache is dropped,
-      // so a failed warm (offline, quota) leaves the previous build usable.
+      let cache;
+      try {
+        cache = await caches.open(cacheName);
+      } catch (error) {
+        log("editor cache: could not open cache", cacheName, error);
+        return {
+          cached: 0,
+          rejected: manifest.paths.length,
+          version: manifest.version,
+        };
+      }
+      // The new build's resources are all cached before its manifest becomes
+      // active and before any previous build is dropped, so a failed warm
+      // (offline, quota) leaves the previous build routed and usable.
+      warmingCaches.add(cacheName);
       const queue = manifest.paths.map((path) => new URL(path, scopeUrl).href);
       let cached = 0;
       let rejected = 0;
-      const workers = Array.from(
-        { length: Math.min(MAX_PARALLEL_FETCHES, queue.length) },
-        async () => {
-          while (queue.length) {
-            const url = queue.shift();
-            try {
-              if (await warmOne(cache, cacheName, url)) cached += 1;
-              else rejected += 1;
-            } catch (error) {
-              rejected += 1;
-              log("editor cache: warm failed", url, error);
+      try {
+        const workers = Array.from(
+          { length: Math.min(MAX_PARALLEL_FETCHES, queue.length) },
+          async () => {
+            while (queue.length) {
+              const url = queue.shift();
+              try {
+                if (await warmOne(cache, cacheName, url)) cached += 1;
+                else rejected += 1;
+              } catch (error) {
+                rejected += 1;
+                log("editor cache: warm failed", url, error);
+              }
             }
-          }
-        },
-      );
-      await Promise.all(workers);
-      state.warmed = rejected === 0;
-      await cleanup();
+          },
+        );
+        await Promise.all(workers);
+      } finally {
+        warmingCaches.delete(cacheName);
+      }
+      if (rejected === 0) {
+        applyManifest(manifest, true);
+        await saveManifest(manifest);
+        await cleanup();
+      } else {
+        await evictExpired();
+      }
       return { cached, rejected, version: manifest.version };
+    }
+
+    function warm() {
+      const run = warmQueue.then(warmOnce, warmOnce);
+      warmQueue = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
     }
 
     async function pruneOldCaches(cacheName) {
@@ -380,7 +482,13 @@
       }
       let removed = 0;
       for (const name of names) {
-        if (!name.startsWith(CACHE_PREFIX) || name === cacheName) continue;
+        if (
+          !name.startsWith(CACHE_PREFIX) ||
+          name === cacheName ||
+          warmingCaches.has(name)
+        ) {
+          continue;
+        }
         try {
           await caches.delete(name);
           removed += 1;
@@ -429,7 +537,13 @@
       const request = event.request;
       const cacheName = state.cacheName;
       if (!cacheName) return fetchImpl(request);
-      const cache = await caches.open(cacheName);
+      let cache;
+      try {
+        cache = await caches.open(cacheName);
+      } catch (error) {
+        log("editor cache: could not open cache", cacheName, error);
+        return fetchImpl(request);
+      }
       let hit;
       try {
         hit = await cache.match(request);
@@ -448,19 +562,49 @@
       return response;
     }
 
+    /** A same-origin GET that can wait for startup manifest restoration. */
+    function couldBeEditorAsset(request) {
+      if (!request || request.method !== "GET") return false;
+      if (request.mode === "navigate") return false;
+      let url;
+      try {
+        url = new URL(request.url);
+      } catch {
+        return false;
+      }
+      if (url.origin !== scopeOrigin) return false;
+      return !url.pathname.startsWith("/v1/");
+    }
+
+    /**
+     * On worker startup a fetch event can arrive while the saved manifest is
+     * still being restored from IndexedDB. Wait for that read before deciding,
+     * so a restarted offline worker can still serve the cached editor.
+     */
+    async function respondWhenReady(event) {
+      await init();
+      if (!matches(event.request)) return fetchImpl(event.request);
+      return respond(event);
+    }
+
     /**
      * The service worker's fetch entry. Returns true when this request was
      * answered here; callers use it to avoid a second `respondWith`.
      */
     function handleFetch(event) {
-      if (!matches(event.request)) return false;
-      event.respondWith(respond(event));
+      if (initialized) {
+        if (!matches(event.request)) return false;
+        event.respondWith(respond(event));
+        return true;
+      }
+      if (!couldBeEditorAsset(event.request)) return false;
+      event.respondWith(respondWhenReady(event));
       return true;
     }
 
     return {
       state,
-      init: loadManifest,
+      init,
       warm,
       cleanup,
       handleFetch,
@@ -524,9 +668,11 @@
           return;
         }
         let result;
-        request.onsuccess = () => {
+        // Use a listener rather than replacing `onsuccess`: callers such as
+        // deleteCache set their own `onsuccess` cursor handler on the request.
+        request.addEventListener("success", () => {
           result = request.result;
-        };
+        });
         transaction.oncomplete = () => resolve(result);
         transaction.onerror = () => resolve(undefined);
         transaction.onabort = () => resolve(undefined);
@@ -563,6 +709,7 @@
     META_STORE,
     EVICTION_MS,
     MANIFEST_FILE,
+    MANIFEST_META_KEY,
     cacheNameFor,
     isExpired,
     expiredEntries,

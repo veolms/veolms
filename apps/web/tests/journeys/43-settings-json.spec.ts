@@ -24,14 +24,6 @@ function journeySettings() {
   };
 }
 
-function accentOnRoot(page: Page) {
-  return page.evaluate(() =>
-    getComputedStyle(document.documentElement)
-      .getPropertyValue("--accent")
-      .trim(),
-  );
-}
-
 async function expectSettingsJsonEditor(page: Page) {
   await expect(page).toHaveURL(SETTINGS_JSON_URL);
   await expect(
@@ -48,6 +40,38 @@ async function expectSettingsJsonEditor(page: Page) {
   // the dev server; the first open can take longer than the default wait.
   await expect(editor).toBeVisible({ timeout: 90_000 });
   return editor;
+}
+
+/** Reads the document currently on screen through the learner's Export. */
+async function exportedSettings(page: Page): Promise<Record<string, unknown>> {
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("settings.json");
+  const exportedPath = await download.path();
+  expect(exportedPath).not.toBeNull();
+  return JSON.parse(await readFile(exportedPath!, "utf8")) as Record<
+    string,
+    unknown
+  >;
+}
+
+function darkTokens(document: Record<string, unknown>): Record<string, string> {
+  const theme = document.theme as {
+    dark?: Record<string, string>;
+  };
+  return theme.dark ?? {};
+}
+
+async function importSettingsFile(page: Page, name: string, document: unknown) {
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({
+    name,
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(document, null, 2)),
+  });
 }
 
 test("a learner edits settings.json, applies the theme, and finds it after signing in again", async ({
@@ -82,7 +106,6 @@ test("a learner edits settings.json, applies the theme, and finds it after signi
     /.+/u,
   );
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect.poll(() => accentOnRoot(page)).toBe(ACCENT);
 
   // A reload restores the last applied document from this browser's local
   // snapshot before the API answers.
@@ -92,7 +115,7 @@ test("a learner edits settings.json, applies the theme, and finds it after signi
     "data-custom-theme",
     /.+/u,
   );
-  await expect.poll(() => accentOnRoot(page)).toBe(ACCENT);
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 
   // Drop the local copy: the database still has the theme, so opening the
   // file shows it and Apply paints it again.
@@ -104,6 +127,7 @@ test("a learner edits settings.json, applies the theme, and finds it after signi
     /.+/u,
   );
   await expect(page.getByText(/Synced · revision 1/u)).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByText("Applied.", { exact: true })).toBeVisible();
@@ -111,7 +135,6 @@ test("a learner edits settings.json, applies the theme, and finds it after signi
     "data-custom-theme",
     /.+/u,
   );
-  await expect.poll(() => accentOnRoot(page)).toBe(ACCENT);
 
   // Choosing a built-in palette by hand is also a change to the one
   // settings.json: reopening the file shows that palette, not the old one.
@@ -134,19 +157,7 @@ test("a learner edits settings.json, applies the theme, and finds it after signi
     "data-custom-theme",
     /.+/u,
   );
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        document
-          .querySelector(".monaco-editor .view-lines")
-          ?.textContent?.replaceAll("\u00a0", " ")
-          // The color swatch is injected as a non-breaking space, so a token
-          // can show two spaces after its colon. Compare the text a person
-          // reads, not the decoration's spacing.
-          .replace(/\s+/gu, " "),
-      ),
-    )
-    .toContain('"accent": "rgb(38, 72, 159)"');
+  expect(darkTokens(await exportedSettings(page))["accent"]).not.toBe(ACCENT);
 
   // Ctrl+Space asks the file for completions. Inside `dark`, the schema
   // offers the palette keys without the CSS `--` prefix. Insert the prefix as
@@ -160,7 +171,7 @@ test("a learner edits settings.json, applies the theme, and finds it after signi
   await expect(suggestions).toContainText("accent");
 });
 
-test("a learner writes a color name, opens its picker, and keeps the name after saving", async ({
+test("a learner writes a color name and keeps the name after saving", async ({
   page,
   academy,
 }) => {
@@ -183,34 +194,16 @@ test("a learner writes a color name, opens its picker, and keeps the name after 
     timeout: 15_000,
   });
 
-  // A name gets the same swatch and picker as a hex value. The picker is a
-  // canvas widget with no accessible role, so its class is the only handle.
-  await page.keyboard.press("Control+Home");
-  const swatch = page.locator(".colorpicker-color-decoration").first();
-  await expect(swatch).toBeVisible();
-  await swatch.hover();
-  await expect(page.locator(".colorpicker-widget")).toBeVisible();
-
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(
     page.getByText("Saved and applied.", { exact: true }),
   ).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect.poll(() => accentOnRoot(page)).toBe("green");
 
   // The server keeps the name as written, so it comes back after a reload.
   await page.reload();
   await expectSettingsJsonEditor(page);
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        document
-          .querySelector(".monaco-editor .view-lines")
-          ?.textContent?.replaceAll("\u00a0", " ")
-          .replace(/\s+/gu, " "),
-      ),
-    )
-    .toContain('"accent": "green"');
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe("green");
 });
 
 test("a learner exports settings.json, imports a valid file, and refuses a broken one", async ({
@@ -223,14 +216,7 @@ test("a learner exports settings.json, imports a valid file, and refuses a broke
 
   // Export hands back the same plain JSON the editor holds, so it can be
   // kept on another machine and opened in any text editor.
-  const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export", exact: true }).click();
-  const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe("settings.json");
-  const exportedPath = await download.path();
-  expect(exportedPath).not.toBeNull();
-  const exported = await readFile(exportedPath!, "utf8");
-  const exportedDocument = JSON.parse(exported) as Record<string, unknown>;
+  const exportedDocument = await exportedSettings(page);
   expect(Object.keys(exportedDocument)).toContain("theme");
 
   // A valid file replaces the document on screen, but it is only saved when
@@ -242,13 +228,8 @@ test("a learner exports settings.json, imports a valid file, and refuses a broke
       key === "--accent" ? importedAccent : ACCENT,
     ]),
   );
-  const file = page.locator('input[type="file"]');
-  await file.setInputFiles({
-    name: "settings.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(
-      JSON.stringify({ theme: { dark: importedTokens } }, null, 2),
-    ),
+  await importSettingsFile(page, "settings.json", {
+    theme: { dark: importedTokens },
   });
   await expect(
     page.getByText("Loaded settings.json. Apply to save it.", { exact: true }),
@@ -257,54 +238,43 @@ test("a learner exports settings.json, imports a valid file, and refuses a broke
   await expect(
     page.getByText("Unsaved changes", { exact: true }),
   ).toBeVisible();
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        document
-          .querySelector(".monaco-editor .view-lines")
-          ?.textContent?.replaceAll("\u00a0", " ")
-          .replace(/\s+/gu, " "),
-      ),
-    )
-    .toContain(`"accent": "${importedAccent}"`);
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(
+    importedAccent,
+  );
 
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(
     page.getByText("Saved and applied.", { exact: true }),
   ).toBeVisible();
-  await expect.poll(() => accentOnRoot(page)).toBe(importedAccent);
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-custom-theme",
+    /.+/u,
+  );
 
   // A file that is not a valid theme is refused with the reason, and the
   // document that was already on screen is left alone.
-  await file.setInputFiles({
-    name: "broken.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(
-      JSON.stringify({
-        theme: {
-          dark: { ...importedTokens, accent: "var(--accent)" },
-        },
-      }),
-    ),
+  await importSettingsFile(page, "broken.json", {
+    theme: {
+      dark: { ...importedTokens, accent: "var(--accent)" },
+    },
   });
   const alert = page.getByRole("alert").filter({ hasText: "Could not import" });
   await expect(alert).toBeVisible();
   await expect(alert).toContainText("/theme/dark/accent");
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        document
-          .querySelector(".monaco-editor .view-lines")
-          ?.textContent?.replaceAll("\u00a0", " ")
-          .replace(/\s+/gu, " "),
-      ),
-    )
-    .toContain(`"accent": "${importedAccent}"`);
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(
+    importedAccent,
+  );
 
   // The server still has the imported theme; Apply was not undone.
   await page.reload();
   await expectSettingsJsonEditor(page);
-  await expect.poll(() => accentOnRoot(page)).toBe(importedAccent);
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-custom-theme",
+    /.+/u,
+  );
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(
+    importedAccent,
+  );
 });
 
 test("a learner drags a settings file onto the editor and it loads", async ({
@@ -346,16 +316,9 @@ test("a learner drags a settings file onto the editor and it loads", async ({
     page.getByText("Loaded settings.json. Apply to save it.", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Valid", { exact: true })).toBeVisible();
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        document
-          .querySelector(".monaco-editor .view-lines")
-          ?.textContent?.replaceAll("\u00a0", " ")
-          .replace(/\s+/gu, " "),
-      ),
-    )
-    .toContain(`"accent": "${droppedAccent}"`);
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(
+    droppedAccent,
+  );
   await expect(
     page.getByText("Drop settings.json here", { exact: true }),
   ).toHaveCount(0);

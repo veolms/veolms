@@ -156,6 +156,57 @@ await test("parseSettingsDocument reports stable codes and exact paths", () => {
   );
 });
 
+await test("text a database cannot store is refused before it is saved", () => {
+  const nul = assertAppError(
+    () =>
+      parseSettingsDocument({
+        ...settings(),
+        methods: { theme: theme({ name: "My\u0000theme" }) },
+      }),
+    400,
+    "SETTINGS_DOCUMENT_INVALID",
+  );
+  assert.match(nul.message, /cannot be stored/u);
+
+  const withKeyNul = { ...settings(), ["bad\u0000key"]: true };
+  assertAppError(
+    () => parseSettingsDocument(withKeyNul),
+    400,
+    "SETTINGS_DOCUMENT_INVALID",
+  );
+
+  assertAppError(
+    () =>
+      parseSettingsDocument({
+        ...settings(),
+        methods: { theme: theme({ name: "My \ud800 theme" }) },
+      }),
+    400,
+    "SETTINGS_DOCUMENT_INVALID",
+  );
+
+  // Valid Unicode, including paired surrogates such as emoji, is still kept.
+  assert.equal(
+    parseSettingsDocument({
+      ...settings(),
+      methods: { theme: theme({ name: "My 😀 theme" }) },
+    }).methods.theme.name,
+    "My 😀 theme",
+  );
+});
+
+await test("very deep input is refused as too deep without serializing it", () => {
+  let deep: unknown = null;
+  for (let level = 0; level < 5000; level += 1) {
+    deep = [deep];
+  }
+  assertAppError(
+    () => parseSettingsDocument({ ...settings(), deep }),
+    400,
+    "SETTINGS_DOCUMENT_TOO_DEEP",
+  );
+});
+
 await test("the settings JSON Schema is generated, frozen and covers the envelope", () => {
   const first = getSettingsJsonSchema();
   const second = getSettingsJsonSchema();

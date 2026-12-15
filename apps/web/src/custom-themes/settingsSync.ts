@@ -2,6 +2,7 @@ import type { SettingsDocument, SettingsRecord } from "@veolms/contracts";
 
 import { getApiError } from "../lib/api-error";
 import { settingsService } from "../services/settings";
+import { authStore } from "../store/auth.store";
 import {
   forgetSavedSettingsDocument,
   hasSavedSettingsDocument,
@@ -23,11 +24,18 @@ export type SettingsPaletteSyncResult =
  * the file still exists, in case another device deleted it. The document
  * keeps its version, name and any methods added later; only `theme` changes.
  */
+function isCurrentAccount(accountId: string): boolean {
+  return (authStore.getState().user?.id ?? null) === accountId;
+}
+
+/** Returns null when the account changed while the palette was being read. */
 async function writePalette(
   record: SettingsRecord,
   paletteId: string,
-): Promise<SettingsRecord> {
+  accountId: string,
+): Promise<SettingsRecord | null> {
   const tokens = await extractPaletteTokens(paletteId);
+  if (!isCurrentAccount(accountId)) return null;
   const settings: SettingsDocument = {
     ...record.settings,
     methods: {
@@ -52,14 +60,18 @@ export async function syncSettingsToPalette(
   if (!hasSavedSettingsDocument(accountId) || !accountId) {
     return { status: "skipped" };
   }
+  if (!isCurrentAccount(accountId)) return { status: "skipped" };
 
   try {
     const current = (await settingsService.get()).settings;
+    if (!isCurrentAccount(accountId)) return { status: "skipped" };
     if (!current) {
       forgetSavedSettingsDocument(accountId);
       return { status: "missing" };
     }
-    const record = await writePalette(current, paletteId);
+    const record = await writePalette(current, paletteId, accountId);
+    if (!record) return { status: "skipped" };
+    if (!isCurrentAccount(accountId)) return { status: "skipped" };
     return { status: "saved", record };
   } catch (error) {
     const apiError = getApiError(error);
@@ -68,13 +80,17 @@ export async function syncSettingsToPalette(
     }
     // Another device saved after our read. Read once more and write against
     // that revision; a second conflict is reported instead of retried.
+    if (!isCurrentAccount(accountId)) return { status: "skipped" };
     try {
       const latest = (await settingsService.get()).settings;
+      if (!isCurrentAccount(accountId)) return { status: "skipped" };
       if (!latest) {
         forgetSavedSettingsDocument(accountId);
         return { status: "missing" };
       }
-      const record = await writePalette(latest, paletteId);
+      const record = await writePalette(latest, paletteId, accountId);
+      if (!record) return { status: "skipped" };
+      if (!isCurrentAccount(accountId)) return { status: "skipped" };
       return { status: "saved", record };
     } catch (retryError) {
       return { status: "failed", message: getApiError(retryError).message };

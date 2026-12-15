@@ -101,6 +101,46 @@ function exceedsDepth(value: unknown, maxDepth: number): boolean {
   return false;
 }
 
+/**
+ * Whether a string holds U+0000 or an unpaired surrogate. PostgreSQL text
+ * cannot store NUL, and lone surrogates do not survive UTF-8 storage, so
+ * neither can be part of a saved document. Valid Unicode, including paired
+ * surrogates (emoji), is kept.
+ */
+function hasUnstorableText(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code === 0) return true;
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        index += 1;
+        continue;
+      }
+      return true;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) return true;
+  }
+  return false;
+}
+
+function hasUnstorableStrings(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (typeof current === "string") {
+      if (hasUnstorableText(current)) return true;
+      continue;
+    }
+    if (current === null || typeof current !== "object") continue;
+    for (const [key, child] of Object.entries(current)) {
+      if (hasUnstorableText(key)) return true;
+      stack.push(child);
+    }
+  }
+  return false;
+}
+
 function nestedThemeVersion(input: Record<string, unknown>): unknown {
   const methods = input.methods;
   if (methods === null || typeof methods !== "object") return undefined;
@@ -110,9 +150,9 @@ function nestedThemeVersion(input: Record<string, unknown>): unknown {
 }
 
 /**
- * Validates an opaque settings.json body in a fixed order: type, size,
- * envelope version, nested theme version, nesting, then the strict schema.
- * Size and nesting are cheap and bounded before the recursive schema runs.
+ * Validates an opaque settings.json body in a fixed order: type, nesting,
+ * storability, serialized size, envelope version, nested theme version, then
+ * the strict schema. The cheap bounded checks run before the recursive schema.
  */
 export function parseSettingsDocument(input: unknown): SettingsDocument {
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
@@ -120,6 +160,22 @@ export function parseSettingsDocument(input: unknown): SettingsDocument {
       400,
       "SETTINGS_DOCUMENT_INVALID",
       "settings.json must be a JSON object.",
+    );
+  }
+
+  if (exceedsDepth(input, SETTINGS_DOCUMENT_MAX_DEPTH)) {
+    throw new AppError(
+      400,
+      "SETTINGS_DOCUMENT_TOO_DEEP",
+      `settings.json nests at most ${SETTINGS_DOCUMENT_MAX_DEPTH} levels deep.`,
+    );
+  }
+
+  if (hasUnstorableStrings(input)) {
+    throw new AppError(
+      400,
+      "SETTINGS_DOCUMENT_INVALID",
+      "settings.json contains text that cannot be stored.",
     );
   }
 
@@ -160,14 +216,6 @@ export function parseSettingsDocument(input: unknown): SettingsDocument {
       400,
       "THEME_SCHEMA_VERSION_UNSUPPORTED",
       `Only theme schema version ${THEME_SCHEMA_VERSION} is supported.`,
-    );
-  }
-
-  if (exceedsDepth(input, SETTINGS_DOCUMENT_MAX_DEPTH)) {
-    throw new AppError(
-      400,
-      "SETTINGS_DOCUMENT_TOO_DEEP",
-      `settings.json nests at most ${SETTINGS_DOCUMENT_MAX_DEPTH} levels deep.`,
     );
   }
 
