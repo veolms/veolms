@@ -294,7 +294,14 @@
   gap: 16px;
   box-sizing: border-box;
   width: min(440px, 100%);
-  max-height: min(640px, calc(100dvh - 48px));
+  /* the screen less the overlay's padding above and below */
+  max-height: min(
+    640px,
+    calc(
+      100dvh - max(24px, var(--app-inset-top)) -
+        max(24px, var(--app-inset-bottom))
+    )
+  );
   margin: 0;
   overflow: auto;
   padding: 24px;

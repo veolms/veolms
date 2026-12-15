@@ -44,7 +44,7 @@ export function LessonOpeningOverlay({
           className="size-12 animate-spin rounded-full border-[3.5px] border-white/20 border-t-white border-r-white motion-reduce:animate-none"
         />
       </div>
-      <div className="grid content-start gap-4 px-4 pt-4">
+      <div className="grid content-start gap-4 pt-4 pr-[max(1rem,var(--app-inset-right))] pl-[max(1rem,var(--app-inset-left))]">
         <LessonContentPlaceholderBars />
       </div>
     </FullScreenLayer>

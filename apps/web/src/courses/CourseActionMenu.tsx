@@ -455,7 +455,7 @@ export function CourseActionMenu({
           <CourseMenuDismissContext.Provider value={dismissMenuThen}>
             <div
               ref={menuRef}
-              className={`fixed z-[1000000] w-59.5 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl border border-(--border-strong) bg-(--surface) p-1.5 shadow-[0_20px_48px_rgba(0,0,0,0.38)] ${menuClassName}`.trim()}
+              className={`fixed z-[1000000] w-59.5 max-w-[calc(100vw-1.5rem-var(--app-inset-left)-var(--app-inset-right))] overflow-y-auto overscroll-contain rounded-xl border border-(--border-strong) bg-(--surface) p-1.5 shadow-[0_20px_48px_rgba(0,0,0,0.38)] ${menuClassName}`.trim()}
               role="menu"
               aria-label={menuLabel}
               data-placement={`${menuVerticalPlacement}-${menuHorizontalPlacement}`}
