@@ -143,7 +143,3 @@ export async function writeBatch(
 /** Writes the records; `strict` and the result as for `writeBatch`. */
 export const putMany = (records: readonly KeptRecord[], strict: boolean) =>
   writeBatch(records, [], strict);
-
-/** Deletes the records with these keys; `strict` and the result as for `writeBatch`. */
-export const deleteMany = (keys: readonly string[], strict: boolean) =>
-  writeBatch([], keys, strict);

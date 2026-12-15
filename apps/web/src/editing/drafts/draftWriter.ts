@@ -36,7 +36,7 @@ async function writeOnce(strict: boolean): Promise<boolean> {
     if (record) puts.push(record);
     else deletes.push(key);
   }
-  // One transaction: a move (new key put, old key deleted) is whole or not at all.
+  // Puts go before deletes; a failed batch is queued again whole (below).
   const done = await writeBatch(puts, deletes, strict);
   // No storage at all: nothing was kept, and trying again is pointless (the
   // page says so: see the provider's `unavailable`).

@@ -129,7 +129,6 @@ export function moveLegacyDrafts(drafts: readonly LegacyDraft[]): KeptRecord[] {
   const records = drafts.flatMap((draft) => draft.records);
   if (records.length === 0) return [];
   void putMany(records, true).then((stored) => {
-    // `putMany` also answers true where IndexedDB does not exist.
     if (stored !== true || typeof indexedDB === "undefined") return;
     for (const draft of drafts) {
       stopWatching(draft.storageKey);

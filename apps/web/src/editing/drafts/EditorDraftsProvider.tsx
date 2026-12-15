@@ -483,8 +483,9 @@ export function EditorDraftsProvider({
           record.tabId,
         ),
       };
-      // The new key put and the old one deleted go in one transaction (see
-      // `writeBatch`), so a failed write leaves the old one.
+      // Staged and removed together: they go out in one batch, the put before
+      // the delete, and a failed write is queued again whole, so the old
+      // copy stays until the new one is stored.
       stage(moved);
       remove(record.key);
       const slot = slotOf(record.lessonId, to.path);
