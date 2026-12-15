@@ -162,6 +162,18 @@ export function LessonCardActionsMenu({
   portalContainer,
 }: LessonCardActionsMenuProps) {
   const [openedOnce, setOpenedOnce] = useState(false);
+  // Plugin buttons that drew no words and no icon: their rows are not drawn.
+  const [emptyButtons, setEmptyButtons] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const setButtonEmpty = (id: string, empty: boolean) =>
+    setEmptyButtons((current) => {
+      if (current.has(id) === empty) return current;
+      const next = new Set(current);
+      if (empty) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const { statuses, downloadingAll, download, downloadAll } =
     useLessonResourceDownloads({
       courseKey: resources?.courseKey ?? "",
@@ -173,9 +185,15 @@ export function LessonCardActionsMenu({
   );
 
   const hasResources = rows.length > 0;
-  const buttonRows = pluginButtons?.components ?? [];
+  const buttonRows = (pluginButtons?.components ?? []).filter(
+    ({ id }) => !emptyButtons.has(id),
+  );
+  // A row with no label and no icon says nothing: it is not drawn.
+  const shownItems = pluginItems.filter(
+    ({ item }) => item.label?.trim() || item.icon,
+  );
   const hasLearnerRows = Boolean(
-    practice || hasResources || pluginItems.length || buttonRows.length,
+    practice || hasResources || shownItems.length || buttonRows.length,
   );
   if (!editLesson && !hasLearnerRows) {
     return null;
@@ -226,7 +244,7 @@ export function LessonCardActionsMenu({
           aria-label={`More for ${lessonTitle}`}
           className="w-max min-w-44"
           portalContainer={portalContainer}
-          keepMounted={openedOnce && buttonRows.length > 0}
+          keepMounted={openedOnce && Boolean(pluginButtons?.components.length)}
         >
           {editLesson ? (
             <>
@@ -235,7 +253,7 @@ export function LessonCardActionsMenu({
               </OpenerItem>
               {practice ||
               hasResources ||
-              pluginItems.length ||
+              shownItems.length ||
               buttonRows.length ? (
                 <DropdownMenuSeparator />
               ) : null}
@@ -302,17 +320,18 @@ export function LessonCardActionsMenu({
               </DropdownMenuContent>
             </DropdownMenuSub>
           ) : null}
-          {pluginItems.map(({ id, item }) => (
+          {shownItems.map(({ id, item }) => (
             <OpenerItem key={id} onOpen={item.onSelect} Icon={item.icon}>
               {item.label}
             </OpenerItem>
           ))}
           {pluginButtons
-            ? buttonRows.map(({ id, component }) => (
+            ? pluginButtons.components.map(({ id, component }) => (
                 <LessonCardPluginButtonItem
                   key={id}
                   Action={component}
                   actionProps={pluginButtons.props}
+                  onEmptyChange={(empty) => setButtonEmpty(id, empty)}
                 />
               ))
             : null}
