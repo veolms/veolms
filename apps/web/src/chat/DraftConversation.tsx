@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
-import { chatDrafts as drafts } from "../store/chatDrafts.store";
+import {
+  CHAT_DRAFT_MAX_LENGTH,
+  chatDrafts as drafts,
+} from "../store/chatDrafts.store";
 import {
   useChatPersonCard,
   useSendFirstDirectMessage,
@@ -140,12 +143,17 @@ export function DraftConversation({
       const typed = drafts.get(draftId);
       if (typed) {
         const there = drafts.get(roomId);
-        drafts.set(roomId, there ? `${there}\n${typed}` : typed);
+        const joined = there ? `${there}\n${typed}` : typed;
+        // A draft holds a limited length: say so rather than cut silently.
+        if (joined.length > CHAT_DRAFT_MAX_LENGTH) {
+          onToast("Some of your unsent text was too long to keep.");
+        }
+        drafts.set(roomId, joined);
         drafts.delete(draftId);
       }
       onOpened(roomId, userId);
     },
-    [userId, onOpened],
+    [userId, onOpened, onToast],
   );
 
   // A chat with them turned out to exist: that one opens instead.

@@ -8,7 +8,8 @@ import { useSyncExternalStore } from "react";
  */
 const STORAGE_KEY = "veolms.chat.drafts";
 const MAX_DRAFTS = 50;
-const MAX_LENGTH = 4_000;
+export const CHAT_DRAFT_MAX_LENGTH = 4_000;
+const MAX_LENGTH = CHAT_DRAFT_MAX_LENGTH;
 const WRITE_DELAY_MS = 400;
 
 let drafts: Map<string, string> | null = null;
