@@ -82,6 +82,8 @@ export function useExerciseForm(exercise: CodingExercise) {
     value: form,
     server: serverForm,
     stamp: serverExercise.updatedAt,
+    // Code: an indent added at the start of a file is typing, not padding.
+    exact: true,
     // Put back (or the saved one again on Discard): sent once the restore
     // notice is answered.
     apply: (next) => {
