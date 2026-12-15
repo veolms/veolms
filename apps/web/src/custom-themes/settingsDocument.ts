@@ -75,6 +75,7 @@ const DEFAULT_THEME_NAME = "Custom theme";
 export interface SettingsValidationIssue {
   path: string;
   message: string;
+  kind: "syntax" | "semantic";
 }
 
 export type SettingsDraftParse =
@@ -210,6 +211,7 @@ export function parseSettingsDraft(text: string): SettingsDraftParse {
       issues: [
         {
           path: "/",
+          kind: "syntax",
           message:
             error instanceof Error
               ? error.message
@@ -228,6 +230,7 @@ export function parseSettingsDraft(text: string): SettingsDraftParse {
       theme: null,
       issues: parsed.error.issues.map((issue) => ({
         path: pointer(issue.path),
+        kind: "semantic",
         message: issue.message,
       })),
     };

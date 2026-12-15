@@ -12,6 +12,8 @@ import { expect, test } from "./support/test";
 
 const SETTINGS_JSON_URL = /\/settings\/settings\.json$/u;
 const ACCENT = "#123456";
+// Dark `--accent` from midnight.css, serialized by palette extraction.
+const MIDNIGHT_DARK_ACCENT = "rgb(65, 102, 212)";
 
 function journeySettings() {
   const tokens = Object.fromEntries(
@@ -74,7 +76,7 @@ async function importSettingsFile(page: Page, name: string, document: unknown) {
   });
 }
 
-test("a learner edits settings.json, applies the theme, and finds it after signing in again", async ({
+test("a learner edits settings.json, applies the theme, and finds it after the local copy is gone", async ({
   page,
   academy,
 }) => {
@@ -157,7 +159,9 @@ test("a learner edits settings.json, applies the theme, and finds it after signi
     "data-custom-theme",
     /.+/u,
   );
-  expect(darkTokens(await exportedSettings(page))["accent"]).not.toBe(ACCENT);
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(
+    MIDNIGHT_DARK_ACCENT,
+  );
 
   // Ctrl+Space asks the file for completions. Inside `dark`, the schema
   // offers the palette keys without the CSS `--` prefix. Insert the prefix as

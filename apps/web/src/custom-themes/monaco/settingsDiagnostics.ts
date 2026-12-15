@@ -151,8 +151,9 @@ function locateInObject(
  * pretty-printed with one key per line, so following each path segment to its
  * quoted key puts a squiggle and a hover on the line the learner can fix.
  *
- * Root-level issues (malformed JSON) are left to the JSON worker, which knows
- * the exact character where parsing stopped.
+ * Root-level syntax issues (malformed JSON) are left to the JSON worker,
+ * which knows the exact character where parsing stopped. A root-level
+ * semantic issue has no worker marker, so it is anchored at 1:1.
  */
 export function markersForIssues(
   model: monaco.editor.ITextModel,
@@ -163,8 +164,24 @@ export function markersForIssues(
 
   for (const issue of issues) {
     const segments = pointerSegments(issue.path);
-    // Malformed JSON is reported by the JSON worker, which has the exact spot.
-    if (segments.length === 0) continue;
+    if (segments.length === 0) {
+      // Malformed JSON is reported by the JSON worker, which has the exact
+      // spot. A root-level semantic issue has no worker marker, so anchor it
+      // at the start of the document with its original message.
+      if (issue.kind === "syntax") continue;
+      const identity = `1:1:${issue.message}`;
+      if (markers.has(identity)) continue;
+      markers.set(identity, {
+        severity: monaco.MarkerSeverity.Error,
+        message: issue.message,
+        source: "settings.json",
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: 1,
+        endColumn: Math.max(2, model.getLineMaxColumn(1)),
+      });
+      continue;
+    }
 
     const located = locateInObject(
       text,

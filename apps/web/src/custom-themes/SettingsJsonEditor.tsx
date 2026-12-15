@@ -4,30 +4,41 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import type { ChangeEvent, DragEvent, MouseEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { BracketsCurlyIcon as BracketsCurly } from "@phosphor-icons/react/BracketsCurly";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 
-import type { SettingsRecord, ThemeDocument } from "@veolms/contracts";
+import type {
+  SettingsRecord,
+  SettingsResponse,
+  ThemeDocument,
+} from "@veolms/contracts";
 import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
 
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
 import {
+  settingsKeys,
   useCreateSettings,
   useSettings,
   useSettingsAccountId,
   useUpdateSettings,
 } from "../services/settings";
 import { themeRevealOriginFromClick } from "../shell/themeViewTransition";
-import { activateCustomTheme } from "./customThemeRuntime";
+import { authStore } from "../store/auth.store";
+import {
+  activateCustomTheme,
+  getThemeActionGeneration,
+} from "./customThemeRuntime";
 import {
   getActiveCustomThemeSnapshot,
   useActiveCustomTheme,
@@ -56,6 +67,27 @@ const SETTINGS_THEME_NAME = "My theme";
 /** Stable identity keeps the editor's marker effect from running needlessly. */
 const NO_ISSUES: readonly SettingsValidationIssue[] = [];
 
+function activeAccountId(): string | null {
+  return authStore.getState().user?.id ?? null;
+}
+
+function accountScope(accountId: string | null): string {
+  return accountId ?? "anonymous";
+}
+
+function scopedLoadedKey(accountId: string | null, key: string): string {
+  return `${accountScope(accountId)}:${key}`;
+}
+
+function loadedKeyBelongsTo(
+  loadedKey: string | null,
+  accountId: string | null,
+): boolean {
+  return (
+    loadedKey !== null && loadedKey.startsWith(`${accountScope(accountId)}:`)
+  );
+}
+
 export interface SettingsJsonEditorProps {
   /** The built-in palette currently chosen, used for the first document. */
   academyTheme: string;
@@ -75,7 +107,9 @@ export default function SettingsJsonEditor({
 }: SettingsJsonEditorProps) {
   const settingsQuery = useSettings();
   const accountId = useSettingsAccountId();
+  const accountScopeToken = accountScope(accountId);
   const activeTheme = useActiveCustomTheme();
+  const queryClient = useQueryClient();
   const record = settingsQuery.data?.settings ?? null;
 
   const createSettings = useCreateSettings();
@@ -97,23 +131,46 @@ export default function SettingsJsonEditor({
   // squiggles and the header status catch up in the next low-priority render.
   const deferredText = useDeferredValue(text);
 
-  const loadedOnceRef = useRef(false);
+  // Which account the current draft came from; mutated only together with
+  // the draft/baseline so an in-flight response cannot leak into another
+  // account's editor.
+  const accountIdRef = useRef(accountId);
+  accountIdRef.current = accountId;
+  const accountScopeRef = useRef(accountScopeToken);
+  // Account scope whose saved record has already been loaded into this mount.
+  const loadedOnceRef = useRef<string | null>(null);
   const baseRequestRef = useRef(0);
   const baseFailedForRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Bumped by every draft change (typing, import, load) so an async file read
+  // that finishes later cannot replace a newer document.
+  const draftGenerationRef = useRef(0);
   // The latest values, for async callbacks that must not compare against the
   // render that started them (a save can finish after more typing).
   const textRef = useRef(text);
   textRef.current = text;
   const savedTextRef = useRef(savedText);
   savedTextRef.current = savedText;
+  const loadedKeyRef = useRef(loadedKey);
+  loadedKeyRef.current = loadedKey;
+
+  const isCurrentAccount = useCallback((forAccount: string | null) => {
+    return (
+      activeAccountId() === forAccount && accountIdRef.current === forAccount
+    );
+  }, []);
 
   const loadThemeDocument = useCallback(
     (document: ThemeDocument, key: string, revision: number | null) => {
       const next = serializeSettingsDraft(themeToDraft(document));
+      const nextKey = scopedLoadedKey(accountIdRef.current, key);
+      draftGenerationRef.current += 1;
+      textRef.current = next;
+      savedTextRef.current = next;
+      loadedKeyRef.current = nextKey;
       setText(next);
       setSavedText(next);
-      setLoadedKey(key);
+      setLoadedKey(nextKey);
       setBaseRevision(revision);
       setNotice(null);
       setActionError(null);
@@ -128,26 +185,67 @@ export default function SettingsJsonEditor({
   const hydrateSavedDocument = useCallback(
     (document: ThemeDocument, revision: number) => {
       const next = serializeSettingsDraft(themeToDraft(document));
-      const keepDraft = textRef.current !== savedTextRef.current;
+      const currentAccount = accountIdRef.current;
+      const sameAccountLoaded = loadedKeyBelongsTo(
+        loadedKeyRef.current,
+        currentAccount,
+      );
+      const keepDraft =
+        sameAccountLoaded && textRef.current !== savedTextRef.current;
+      const nextKey = scopedLoadedKey(currentAccount, `settings:${revision}`);
+      savedTextRef.current = next;
+      loadedKeyRef.current = nextKey;
       setSavedText(next);
-      setLoadedKey(`settings:${revision}`);
+      setLoadedKey(nextKey);
       setBaseRevision(revision);
       setNotice(null);
       setActionError(null);
       setBaseError(null);
-      if (!keepDraft) setText(next);
+      if (!keepDraft) {
+        draftGenerationRef.current += 1;
+        textRef.current = next;
+        setText(next);
+      }
     },
     [],
   );
 
-  // A saved document arrives after the first read. Load it once; a background
-  // revision change must not discard what is being typed.
+  // Reset the draft, loaded revision and pending work when the signed-in
+  // account changes. A background refresh for the same account never enters
+  // this branch and keeps a dirty draft.
+  useLayoutEffect(() => {
+    if (accountScopeRef.current === accountScopeToken) return;
+    accountScopeRef.current = accountScopeToken;
+    draftGenerationRef.current += 1;
+    baseRequestRef.current += 1;
+    loadedOnceRef.current = null;
+    baseFailedForRef.current = null;
+    textRef.current = "";
+    savedTextRef.current = "";
+    loadedKeyRef.current = null;
+    setText("");
+    setSavedText("");
+    setLoadedKey(null);
+    setBaseRevision(null);
+    setNotice(null);
+    setActionError(null);
+    setBaseLoading(false);
+    setBaseError(null);
+    setBaseAttempt(0);
+    setRevealRequest(0);
+    setDragActive(false);
+    createSettings.reset();
+    updateSettings.reset();
+  }, [accountScopeToken, createSettings, updateSettings]);
+
+  // A saved document arrives after the first read. Load it once per account;
+  // a background revision change must not discard what is being typed.
   useEffect(() => {
     if (!record) return;
-    if (loadedOnceRef.current) return;
-    loadedOnceRef.current = true;
+    if (loadedOnceRef.current === accountScopeToken) return;
+    loadedOnceRef.current = accountScopeToken;
     hydrateSavedDocument(record.settings.methods.theme, record.revision);
-  }, [hydrateSavedDocument, record]);
+  }, [accountScopeToken, hydrateSavedDocument, record]);
 
   // A saved record proves the file exists, even when this browser has never
   // opened it before (a different device, or cleared local storage).
@@ -159,19 +257,35 @@ export default function SettingsJsonEditor({
   // typed, follow the new revision; a dirty draft is kept and the save
   // guard reports the conflict instead of silently replacing it.
   useEffect(() => {
-    if (!record || !loadedOnceRef.current) return;
-    const key = `settings:${record.revision}`;
-    if (loadedKey === key) return;
-    if (text !== savedText) return;
-    loadThemeDocument(record.settings.methods.theme, key, record.revision);
-  }, [loadThemeDocument, loadedKey, record, savedText, text]);
+    if (!record || loadedOnceRef.current !== accountScopeToken) return;
+    const key = scopedLoadedKey(accountId, `settings:${record.revision}`);
+    if (loadedKeyRef.current === key) return;
+    const sameAccountLoaded = loadedKeyBelongsTo(
+      loadedKeyRef.current,
+      accountId,
+    );
+    if (sameAccountLoaded && textRef.current !== savedTextRef.current) return;
+    loadThemeDocument(
+      record.settings.methods.theme,
+      `settings:${record.revision}`,
+      record.revision,
+    );
+  }, [
+    accountId,
+    accountScopeToken,
+    loadThemeDocument,
+    loadedKey,
+    record,
+    savedText,
+    text,
+  ]);
 
   // With no saved document, start from the last applied local copy when
   // there is one, otherwise copy the built-in palette that is on screen.
   useEffect(() => {
     if (!settingsQuery.isSuccess) return;
     if (record) return;
-    if (loadedKey !== null) return;
+    if (loadedKeyBelongsTo(loadedKeyRef.current, accountId)) return;
     if (baseLoading) return;
     // A failed read stays failed until the learner retries or picks another
     // palette; toggling baseLoading must not trigger an endless retry loop.
@@ -187,12 +301,14 @@ export default function SettingsJsonEditor({
       return;
     }
 
+    const requestAccount = accountIdRef.current;
     const requestId = ++baseRequestRef.current;
     setBaseLoading(true);
     setBaseError(null);
     void extractPaletteTokens(academyTheme)
       .then((tokens) => {
         if (baseRequestRef.current !== requestId) return;
+        if (!isCurrentAccount(requestAccount)) return;
         loadThemeDocument(
           createThemeFromPalette(SETTINGS_THEME_NAME, academyTheme, tokens),
           `built-in:${academyTheme}`,
@@ -201,43 +317,50 @@ export default function SettingsJsonEditor({
       })
       .catch((error: unknown) => {
         if (baseRequestRef.current !== requestId) return;
+        if (!isCurrentAccount(requestAccount)) return;
         baseFailedForRef.current = academyTheme;
         setBaseError(getApiError(error).message);
       })
       .finally(() => {
         if (baseRequestRef.current !== requestId) return;
+        if (!isCurrentAccount(requestAccount)) return;
         setBaseLoading(false);
       });
   }, [
     academyTheme,
+    accountId,
     baseAttempt,
     baseLoading,
+    isCurrentAccount,
     loadThemeDocument,
-    loadedKey,
     record,
     settingsQuery.isSuccess,
   ]);
 
+  const loadedForAccount = loadedKeyBelongsTo(loadedKey, accountId);
   const parse = useMemo(
-    () => (loadedKey !== null ? parseSettingsDraft(deferredText) : null),
-    [deferredText, loadedKey],
+    () => (loadedForAccount ? parseSettingsDraft(deferredText) : null),
+    [deferredText, loadedForAccount],
   );
   const issues = parse?.status === "invalid" ? parse.issues : NO_ISSUES;
 
-  const dirty = loadedKey !== null && text !== savedText;
+  const dirty = loadedForAccount && text !== savedText;
   const isValid = parse?.status === "valid";
   const isActive = Boolean(record && activeTheme);
   const isSaving = createSettings.isPending || updateSettings.isPending;
   const problemCount = parse?.status === "invalid" ? parse.issues.length : 0;
 
   const reloadLatest = async () => {
+    const requestAccount = accountIdRef.current;
+    const requestScope = accountScope(requestAccount);
     setActionError(null);
     setNotice(null);
-    loadedOnceRef.current = false;
+    loadedOnceRef.current = null;
     const result = await settingsQuery.refetch();
+    if (!isCurrentAccount(requestAccount)) return;
     const saved = result.data?.settings;
+    loadedOnceRef.current = requestScope;
     if (saved) {
-      loadedOnceRef.current = true;
       loadThemeDocument(
         saved.settings.methods.theme,
         `settings:${saved.revision}`,
@@ -245,7 +368,8 @@ export default function SettingsJsonEditor({
       );
       return;
     }
-    loadedOnceRef.current = true;
+    draftGenerationRef.current += 1;
+    loadedKeyRef.current = null;
     setLoadedKey(null);
     setBaseRevision(null);
     setBaseAttempt((attempt) => attempt + 1);
@@ -262,8 +386,11 @@ export default function SettingsJsonEditor({
     // Use the text that is on screen now, not the deferred parse, so a click
     // that lands in the same frame as the last keystroke cannot save an older
     // document.
-    const latest = loadedKey !== null ? parseSettingsDraft(text) : null;
+    const latest = loadedForAccount ? parseSettingsDraft(text) : null;
     if (latest?.status !== "valid") return;
+    const initiatingAccount = accountIdRef.current;
+    if (!isCurrentAccount(initiatingAccount)) return;
+    const applyThemeGeneration = getThemeActionGeneration();
     const origin = themeRevealOriginFromClick(event) ?? undefined;
     setActionError(null);
     setNotice(null);
@@ -281,33 +408,58 @@ export default function SettingsJsonEditor({
     }
 
     const onSuccess = (saved: SettingsRecord) => {
-      loadedOnceRef.current = true;
+      if (!isCurrentAccount(initiatingAccount)) return;
+      const latestCached =
+        queryClient.getQueryData<SettingsResponse>(
+          settingsKeys.account(initiatingAccount),
+        )?.settings ?? null;
+      // A newer revision was published by another flow (for example a
+      // palette sync) while this save was in flight. Do not replace it with
+      // the stale response.
+      if (latestCached && latestCached.revision > saved.revision) return;
+      loadedOnceRef.current = accountScope(initiatingAccount);
       const savedTheme = saved.settings.methods.theme;
-      markSettingsDocumentSaved(accountId);
+      markSettingsDocumentSaved(initiatingAccount);
       const savedDraft = serializeSettingsDraft(themeToDraft(savedTheme));
       // The learner may have kept typing while the save was in flight. Keep
       // that newer text; only the saved baseline moves forward.
       const keepNewerText = textRef.current !== submittedText;
+      savedTextRef.current = savedDraft;
+      const nextLoadedKey = scopedLoadedKey(
+        initiatingAccount,
+        `settings:${saved.revision}`,
+      );
+      loadedKeyRef.current = nextLoadedKey;
       setSavedText(savedDraft);
-      setLoadedKey(`settings:${saved.revision}`);
+      setLoadedKey(nextLoadedKey);
       setBaseRevision(saved.revision);
       setNotice(null);
       setActionError(null);
       setBaseError(null);
-      if (!keepNewerText) setText(savedDraft);
-      activateCustomTheme(snapshotFromRecord(saved, savedTheme), {
-        animate: true,
-        origin,
-      });
-      setNotice("Saved and applied.");
+      if (!keepNewerText) {
+        draftGenerationRef.current += 1;
+        textRef.current = savedDraft;
+        setText(savedDraft);
+      }
+      const applied = activateCustomTheme(
+        snapshotFromRecord(saved, savedTheme),
+        {
+          animate: true,
+          origin,
+          expectedGeneration: applyThemeGeneration,
+        },
+      );
+      setNotice(applied ? "Saved and applied." : "Saved.");
     };
     const onError = (error: { message: string }) => {
+      if (!isCurrentAccount(initiatingAccount)) return;
       setActionError(error.message);
     };
 
     if (record) {
       updateSettings.mutate(
         {
+          accountId: initiatingAccount,
           // The revision the loaded draft was based on, not whatever a
           // background read has since brought in: a newer server revision
           // must answer 409 instead of being overwritten.
@@ -319,7 +471,10 @@ export default function SettingsJsonEditor({
       return;
     }
 
-    createSettings.mutate(document, { onSuccess, onError });
+    createSettings.mutate(
+      { accountId: initiatingAccount, settings: document },
+      { onSuccess, onError },
+    );
   };
 
   // The file stays plain JSON, so a learner can keep it in a repository or
@@ -327,7 +482,7 @@ export default function SettingsJsonEditor({
   // gates Apply before it replaces the document on screen; the server checks
   // it again when it is saved.
   const exportSettings = () => {
-    const latest = loadedKey !== null ? parseSettingsDraft(text) : null;
+    const latest = loadedForAccount ? parseSettingsDraft(text) : null;
     if (latest?.status !== "valid") {
       const first = latest?.issues[0];
       setNotice(null);
@@ -357,6 +512,8 @@ export default function SettingsJsonEditor({
   // read, check it with the parser that gates Apply, and load it without
   // saving. A valid file still needs Apply, as any other edit does.
   const loadSettingsFile = async (file: File) => {
+    const requestAccount = accountIdRef.current;
+    const generation = (draftGenerationRef.current += 1);
     setActionError(null);
     setNotice(null);
     if (file.size > SETTINGS_DOCUMENT_MAX_BYTES) {
@@ -371,7 +528,20 @@ export default function SettingsJsonEditor({
     try {
       raw = await file.text();
     } catch {
+      if (
+        draftGenerationRef.current !== generation ||
+        !isCurrentAccount(requestAccount)
+      ) {
+        return;
+      }
       setActionError("Could not read that file.");
+      return;
+    }
+    // A newer edit, import or document load supersedes this file read.
+    if (
+      draftGenerationRef.current !== generation ||
+      !isCurrentAccount(requestAccount)
+    ) {
       return;
     }
     // Editors on Windows may write a byte-order mark; it is not JSON.
@@ -386,9 +556,17 @@ export default function SettingsJsonEditor({
       );
       return;
     }
-    setText(serializeSettingsDraft(imported.draft));
+    const next = serializeSettingsDraft(imported.draft);
+    textRef.current = next;
+    setText(next);
     setNotice("Loaded settings.json. Apply to save it.");
   };
+
+  const handleEditorChange = useCallback((next: string) => {
+    draftGenerationRef.current += 1;
+    textRef.current = next;
+    setText(next);
+  }, []);
 
   const importSettings = (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
@@ -446,13 +624,13 @@ export default function SettingsJsonEditor({
     );
   }
 
-  if (loadedKey === null && baseLoading) {
+  if (!loadedForAccount && baseLoading) {
     return (
       <SettingsJsonEditorSkeleton status="Reading your current palette…" />
     );
   }
 
-  if (loadedKey === null && baseError) {
+  if (!loadedForAccount && baseError) {
     return (
       <ErrorState
         title="Could not read your current palette"
@@ -462,7 +640,7 @@ export default function SettingsJsonEditor({
     );
   }
 
-  if (loadedKey === null) {
+  if (!loadedForAccount) {
     return <SettingsJsonEditorSkeleton status="Loading your settings…" />;
   }
 
@@ -592,7 +770,7 @@ export default function SettingsJsonEditor({
             <SettingsJsonMonacoEditor
               value={text}
               mode={currentMode}
-              onChange={setText}
+              onChange={handleEditorChange}
               issues={issues}
               revealRequest={revealRequest}
             />

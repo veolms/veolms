@@ -29,6 +29,8 @@ class FakeCache {
   constructor() {
     this.entries = new Map();
     this.failPuts = 0;
+    this.failPutCounts = new Map();
+    this.failDeletes = 0;
     this.puts = 0;
   }
   key(input) {
@@ -39,15 +41,36 @@ class FakeCache {
   }
   async put(input, response) {
     this.puts += 1;
+    const url = this.key(input);
+    // Cache Storage consumes the response body before a write can fail.
+    const body = await response.arrayBuffer();
+    const remaining = this.failPutCounts.get(url) || 0;
+    if (remaining > 0) {
+      this.failPutCounts.set(url, remaining - 1);
+      const error = new Error("The quota has been exceeded.");
+      error.name = "QuotaExceededError";
+      throw error;
+    }
     if (this.failPuts > 0) {
       this.failPuts -= 1;
       const error = new Error("The quota has been exceeded.");
       error.name = "QuotaExceededError";
       throw error;
     }
-    this.entries.set(this.key(input), response);
+    this.entries.set(
+      url,
+      new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      }),
+    );
   }
   async delete(input) {
+    if (this.failDeletes > 0) {
+      this.failDeletes -= 1;
+      throw new Error("cache delete failed");
+    }
     return this.entries.delete(this.key(input));
   }
 }
@@ -254,6 +277,14 @@ describe("the editor cache", () => {
       true,
     );
     assert.equal(
+      harness.runtime.matches({
+        method: "GET",
+        mode: "navigate",
+        url: `${SCOPE}assets/editor.js`,
+      }),
+      false,
+    );
+    assert.equal(
       harness.runtime.matches(
         new Request(`${SCOPE}assets/editor.js`, { method: "POST" }),
       ),
@@ -365,6 +396,11 @@ describe("the editor cache", () => {
       rows.map((entry) => entry.cache),
       ["veolms-editor-two"],
     );
+    assert.deepEqual(
+      [...new Set(rows.map((entry) => entry.version))],
+      ["two"],
+      "warmed resources record the build they belong to",
+    );
   });
 
   it("keeps the previous build routed and cached when a replacement warm fails", async () => {
@@ -465,6 +501,302 @@ describe("the editor cache", () => {
     await settle(event);
     assert.equal((await event.response).status, 200);
     await starting;
+  });
+
+  it("waits only for saved route restoration while the live manifest is still loading", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+
+    let releaseManifest;
+    const manifestGate = new Promise((resolve) => {
+      releaseManifest = resolve;
+    });
+    const restarted = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          await manifestGate;
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === `${SCOPE}assets/shell.js`) {
+          return responseFor(url, "shell chunk");
+        }
+        throw new Error("offline");
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    const starting = restarted.init();
+
+    const cachedEvent = fetchEvent("/assets/editor.js");
+    assert.equal(restarted.handleFetch(cachedEvent), true);
+    await settle(cachedEvent);
+    assert.equal((await cachedEvent.response).status, 200);
+
+    const shellEvent = fetchEvent("/assets/shell.js");
+    assert.equal(restarted.handleFetch(shellEvent), true);
+    await settle(shellEvent);
+    const shellResponse = await shellEvent.response;
+    assert.equal(shellResponse.status, 200);
+    assert.equal(await shellResponse.text(), "shell chunk");
+
+    releaseManifest();
+    await starting;
+    assert.equal(
+      restarted.matches(new Request(`${SCOPE}assets/editor.js`)),
+      true,
+    );
+  });
+
+  it("retains the saved build cache when saving the new manifest fails", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+
+    const originalPut = metaStore.put.bind(metaStore);
+    let rejectManifest = false;
+    metaStore.put = async (entry) => {
+      if (rejectManifest && entry.key === "manifest") {
+        throw new Error("indexeddb blocked");
+      }
+      return originalPut(entry);
+    };
+    const second = createHarness({
+      caches,
+      metaStore,
+      version: "two",
+      assets: ["/assets/editor-two.js"],
+    });
+    await second.runtime.init();
+    rejectManifest = true;
+    const result = await second.runtime.warm();
+    assert.equal(result.rejected, 0);
+    assert.equal((await metaStore.get("manifest")).version, "one");
+    assert.ok(caches.cacheFor("veolms-editor-one"));
+    assert.ok(caches.cacheFor("veolms-editor-two"));
+
+    const cleaned = await second.runtime.cleanup();
+    assert.equal(cleaned.oldCaches, 0);
+    assert.ok(caches.cacheFor("veolms-editor-one"));
+    assert.ok(
+      (await metaStore.all()).some(
+        (entry) => entry.cache === "veolms-editor-one" && entry.url,
+      ),
+    );
+  });
+
+  it("keeps expired metadata when deleting the cached resource fails", async () => {
+    let now = 10 * DAY;
+    const harness = createHarness({ now });
+    await harness.runtime.init();
+    await harness.runtime.warm();
+    const cache = harness.caches.cacheFor("veolms-editor-build-one");
+    const rows = await harness.metaStore.all();
+    const row = rows.find((entry) => entry.url);
+    assert.ok(row);
+    await harness.metaStore.put({
+      ...row,
+      lastAccessedAt: now - 8 * DAY,
+    });
+    cache.failDeletes = 1;
+    now += 1;
+    await harness.runtime.cleanup();
+    assert.ok(cache.entries.has(row.url));
+    assert.ok(
+      (await harness.metaStore.all()).some((entry) => entry.url === row.url),
+      "the metadata row is kept for retry",
+    );
+
+    await harness.runtime.cleanup();
+    assert.equal(cache.entries.has(row.url), false);
+    assert.equal(
+      (await harness.metaStore.all()).some((entry) => entry.url === row.url),
+      false,
+    );
+  });
+
+  it("keeps old-build metadata when cache deletion rejects", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+
+    const originalDelete = caches.delete.bind(caches);
+    let rejectOldDelete = true;
+    caches.delete = async (name) => {
+      if (name === "veolms-editor-one" && rejectOldDelete) {
+        rejectOldDelete = false;
+        throw new Error("cache busy");
+      }
+      return originalDelete(name);
+    };
+    const second = createHarness({
+      caches,
+      metaStore,
+      version: "two",
+      assets: ["/assets/editor-two.js"],
+    });
+    await second.runtime.init();
+    await second.runtime.warm();
+    assert.ok(caches.cacheFor("veolms-editor-one"));
+    assert.ok(
+      (await metaStore.all()).some(
+        (entry) => entry.cache === "veolms-editor-one",
+      ),
+    );
+
+    await second.runtime.cleanup();
+    assert.equal(caches.cacheFor("veolms-editor-one"), undefined);
+    assert.equal(
+      (await metaStore.all()).some(
+        (entry) => entry.cache === "veolms-editor-one",
+      ),
+      false,
+    );
+  });
+
+  it("does not prune a cache for a build whose warm starts during cleanup", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    let manifestVersion = "current";
+    let assets = ["/assets/current.js"];
+    let releaseAsset;
+    const assetGate = new Promise((resolve) => {
+      releaseAsset = resolve;
+    });
+    let markAssetStarted;
+    const assetStarted = new Promise((resolve) => {
+      markAssetStarted = resolve;
+    });
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({ version: manifestVersion, assets }),
+            {
+              status: 200,
+            },
+          );
+        }
+        if (url === `${SCOPE}assets/next.js`) {
+          markAssetStarted();
+          await assetGate;
+        }
+        return responseFor(url);
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+    await runtime.warm();
+    await caches.open("veolms-editor-old-a");
+    await caches.open("veolms-editor-old-b");
+
+    const originalDelete = caches.delete.bind(caches);
+    let releaseOldA;
+    const oldAGate = new Promise((resolve) => {
+      releaseOldA = resolve;
+    });
+    let markOldADelete;
+    const oldADeleteStarted = new Promise((resolve) => {
+      markOldADelete = resolve;
+    });
+    caches.delete = async (name) => {
+      if (name === "veolms-editor-old-a") {
+        markOldADelete();
+        await oldAGate;
+      }
+      return originalDelete(name);
+    };
+
+    const cleaning = runtime.cleanup();
+    await oldADeleteStarted;
+    manifestVersion = "old-b";
+    assets = ["/assets/next.js"];
+    const warming = runtime.warm();
+    await assetStarted;
+    releaseOldA();
+    const result = await cleaning;
+    assert.equal(result.oldCaches, 1);
+    assert.ok(caches.cacheFor("veolms-editor-old-b"));
+    assert.equal(caches.cacheFor("veolms-editor-old-a"), undefined);
+    releaseAsset();
+    await warming;
+  });
+
+  it("does not promote a build when quota recovery would evict a warmed asset", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+
+    const firstUrl = `${SCOPE}assets/first.js`;
+    const secondUrl = `${SCOPE}assets/second.js`;
+    let markFirstStored;
+    const firstStored = new Promise((resolve) => {
+      markFirstStored = resolve;
+    });
+    const originalPut = metaStore.put.bind(metaStore);
+    metaStore.put = async (entry) => {
+      const result = await originalPut(entry);
+      if (entry.url === firstUrl) markFirstStored();
+      return result;
+    };
+    const secondCache = await caches.open("veolms-editor-two");
+    secondCache.failPutCounts.set(secondUrl, 1);
+
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "two",
+              assets: ["/assets/first.js", "/assets/second.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === secondUrl) {
+          await firstStored;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        return responseFor(url);
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+    const result = await runtime.warm();
+    assert.equal(result.rejected, 1);
+    assert.equal(runtime.state.version, "one");
+    assert.equal((await metaStore.get("manifest")).version, "one");
+    assert.ok(caches.cacheFor("veolms-editor-one"));
+    assert.ok(secondCache.entries.has(firstUrl));
+    assert.equal(secondCache.entries.has(secondUrl), false);
   });
 
   it("serializes overlapping warm runs so the newer build ends active", async () => {
@@ -643,8 +975,30 @@ describe("the editor cache", () => {
     const event = fetchEvent("/assets/editor.js");
     harness.runtime.handleFetch(event);
     await settle(event);
-    assert.equal((await event.response).status, 200);
-    assert.ok(cache.entries.has(`${SCOPE}assets/editor.js`));
+    const pageResponse = await event.response;
+    assert.equal(pageResponse.status, 200);
+    assert.equal(await pageResponse.text(), `// ${SCOPE}assets/editor.js`);
+    const cached = cache.entries.get(`${SCOPE}assets/editor.js`);
+    assert.ok(cached, "the quota retry populated the cache");
+    assert.equal(cached.status, 200);
+    assert.equal(await cached.text(), `// ${SCOPE}assets/editor.js`);
+  });
+
+  it("keeps the live response readable when an optional cache write fails", async () => {
+    const harness = createHarness();
+    await harness.runtime.init();
+    const cache = await harness.caches.open("veolms-editor-build-one");
+    cache.put = async (_input, response) => {
+      await response.arrayBuffer();
+      throw new Error("cache storage unavailable");
+    };
+    const event = fetchEvent("/assets/editor.js");
+    harness.runtime.handleFetch(event);
+    await settle(event);
+    const pageResponse = await event.response;
+    assert.equal(pageResponse.status, 200);
+    assert.equal(await pageResponse.text(), `// ${SCOPE}assets/editor.js`);
+    assert.equal(cache.entries.has(`${SCOPE}assets/editor.js`), false);
   });
 
   it("keeps loading when storage stays full", async () => {

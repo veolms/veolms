@@ -132,6 +132,10 @@
       version: null,
       cacheName: null,
       warmed: false,
+      /** Cache named by the manifest last confirmed saved in IndexedDB. */
+      savedCacheName: null,
+      /** Whether old builds may be pruned for the current active manifest. */
+      canPruneOldCaches: false,
     };
     /** URLs being fetched or written right now; never evicted. */
     const activeUrls = new Set();
@@ -141,6 +145,7 @@
     const inFlight = new Map();
     let manifestRequest = null;
     let initRequest = null;
+    let savedRestoreRequest = null;
     let initialized = false;
     let warmQueue = Promise.resolve();
 
@@ -159,9 +164,11 @@
       }
     }
 
-    function applyManifest(manifest, warmed) {
+    function applyManifest(manifest, warmed, persisted = false) {
       resetAssets(manifest.version, manifest.paths);
       state.warmed = warmed;
+      state.canPruneOldCaches = persisted;
+      if (persisted) state.savedCacheName = state.cacheName;
     }
 
     async function readSavedManifest() {
@@ -180,16 +187,28 @@
     }
 
     async function saveManifest(manifest) {
-      if (!metaStore) return;
+      if (!metaStore) return false;
       try {
-        await metaStore.put({
+        const saved = await metaStore.put({
           key: MANIFEST_META_KEY,
           version: manifest.version,
           paths: [...manifest.paths],
         });
+        return saved !== false;
       } catch {
         // Losing the saved manifest only means a restart needs the network.
+        return false;
       }
+    }
+
+    async function restoreSavedManifest() {
+      if (savedRestoreRequest) return savedRestoreRequest;
+      savedRestoreRequest = (async () => {
+        if (state.version) return;
+        const saved = await readSavedManifest();
+        if (saved && !state.version) applyManifest(saved, true, true);
+      })();
+      return savedRestoreRequest;
     }
 
     async function fetchManifest() {
@@ -222,10 +241,7 @@
     async function loadManifest() {
       // The last fully warmed build is restored first, so a restarted
       // offline worker can still route and serve its cached assets.
-      if (!state.version) {
-        const saved = await readSavedManifest();
-        if (saved) applyManifest(saved, true);
-      }
+      await restoreSavedManifest();
       const manifest = await fetchManifest();
       if (!manifest) {
         return state.version
@@ -261,7 +277,7 @@
       }
     }
 
-    async function touch(url, cacheName) {
+    async function touch(url, cacheName, version) {
       const at = now();
       let existing;
       if (metaStore) {
@@ -277,18 +293,22 @@
         cache: cacheName,
         cachedAt: existing ? existing.cachedAt || at : at,
         lastAccessedAt: at,
-        version: state.version,
+        version,
       });
     }
 
     async function evict(entries) {
       for (const entry of entries) {
+        let gone = false;
         try {
           const cache = await caches.open(entry.cache);
+          // Resolving with false means the resource is already absent.
           await cache.delete(entry.url);
+          gone = true;
         } catch {
-          // A cache that vanished with its version is already gone.
+          // Keep the row when the delete failed; the next cleanup retries it.
         }
+        if (!gone) continue;
         if (metaStore) {
           try {
             await metaStore.delete(
@@ -315,7 +335,7 @@
       return expired.length;
     }
 
-    async function makeRoom(cache, cacheName, url) {
+    async function makeRoom(cache, cacheName, url, protectedUrls) {
       if (!metaStore) return false;
       let entries;
       try {
@@ -324,45 +344,82 @@
         return false;
       }
       const mine = entries.filter((entry) => entry.cache === cacheName);
+      const protectedSet = new Set([
+        ...activeUrls,
+        url,
+        ...(protectedUrls || []),
+      ]);
       // Give up some of the cache, not all of it, so the editor still opens.
       const victims = quotaVictims(
         mine,
-        new Set([...activeUrls, url]),
+        protectedSet,
         Math.max(1, Math.floor(mine.length / 4)),
       );
       await evict(victims);
       return victims.length > 0;
     }
 
-    async function store(cache, cacheName, url, response) {
+    function releaseResponse(response) {
+      if (!response || !response.body) return;
+      try {
+        void response.body.cancel().catch(() => undefined);
+      } catch {
+        // A locked or already consumed body has nothing left to release.
+      }
+    }
+
+    async function store(
+      cache,
+      cacheName,
+      url,
+      response,
+      version,
+      protectedUrls,
+    ) {
+      let retry = null;
+      try {
+        // Cache.put consumes its response body. Keep an unread branch for a
+        // quota retry before the first put can disturb the original.
+        retry = response.clone();
+      } catch (error) {
+        releaseResponse(response);
+        log("editor cache: could not branch response", url, error);
+        return false;
+      }
       try {
         await cache.put(url, response);
       } catch (error) {
+        releaseResponse(response);
         if (!isQuotaError(error)) {
+          releaseResponse(retry);
           log("editor cache: could not store", url, error);
           return false;
         }
         // Storage is full: drop the least recently used quarter and retry
         // once. The failed response is still the page's to use.
-        const madeRoom = await makeRoom(cache, cacheName, url);
+        const madeRoom = await makeRoom(cache, cacheName, url, protectedUrls);
         if (!madeRoom) {
+          releaseResponse(retry);
           log("editor cache: storage full, keeping response uncached", url);
           return false;
         }
         try {
-          await cache.put(url, response);
+          await cache.put(url, retry);
+          retry = null;
         } catch (retryError) {
+          releaseResponse(retry);
           log("editor cache: still over quota", url, retryError);
           return false;
         }
       }
+      if (retry) releaseResponse(retry);
       await remember({
         key: metaKey(cacheName, url),
         url,
         cache: cacheName,
         cachedAt: now(),
         lastAccessedAt: now(),
-        version: state.version,
+        version,
       });
       return true;
     }
@@ -386,17 +443,30 @@
       return pending.then((response) => response.clone());
     }
 
-    async function warmOne(cache, cacheName, url) {
+    async function warmOne(cache, cacheName, version, url, protectedUrls) {
       const hit = await cache.match(url);
       if (hit) {
-        await touch(url, cacheName);
+        await touch(url, cacheName, version);
+        protectedUrls.add(url);
         return true;
       }
       const response = await fetchAsset(url);
-      if (!response.ok || response.type === "opaque") return false;
+      if (!response.ok || response.type === "opaque") {
+        releaseResponse(response);
+        return false;
+      }
       activeUrls.add(url);
       try {
-        return await store(cache, cacheName, url, response);
+        const stored = await store(
+          cache,
+          cacheName,
+          url,
+          response,
+          version,
+          protectedUrls,
+        );
+        if (stored) protectedUrls.add(url);
+        return stored;
       } finally {
         activeUrls.delete(url);
       }
@@ -431,7 +501,9 @@
       // active and before any previous build is dropped, so a failed warm
       // (offline, quota) leaves the previous build routed and usable.
       warmingCaches.add(cacheName);
-      const queue = manifest.paths.map((path) => new URL(path, scopeUrl).href);
+      const urls = manifest.paths.map((path) => new URL(path, scopeUrl).href);
+      const queue = [...urls];
+      const protectedUrls = new Set();
       let cached = 0;
       let rejected = 0;
       try {
@@ -441,7 +513,16 @@
             while (queue.length) {
               const url = queue.shift();
               try {
-                if (await warmOne(cache, cacheName, url)) cached += 1;
+                if (
+                  await warmOne(
+                    cache,
+                    cacheName,
+                    manifest.version,
+                    url,
+                    protectedUrls,
+                  )
+                )
+                  cached += 1;
                 else rejected += 1;
               } catch (error) {
                 rejected += 1;
@@ -451,15 +532,32 @@
           },
         );
         await Promise.all(workers);
+        // Quota recovery must never trade away an asset already counted for
+        // this build. Verify the whole set once more before promoting it.
+        if (rejected === 0) {
+          for (const url of urls) {
+            let present;
+            try {
+              present = Boolean(await cache.match(url));
+            } catch {
+              present = false;
+            }
+            if (!present) {
+              rejected += 1;
+              log("editor cache: warm lost an asset before promotion", url);
+            }
+          }
+        }
+        if (rejected === 0) {
+          const persisted = await saveManifest(manifest);
+          applyManifest(manifest, true, persisted);
+          if (persisted) await cleanup();
+          else await evictExpired();
+        } else {
+          await evictExpired();
+        }
       } finally {
         warmingCaches.delete(cacheName);
-      }
-      if (rejected === 0) {
-        applyManifest(manifest, true);
-        await saveManifest(manifest);
-        await cleanup();
-      } else {
-        await evictExpired();
       }
       return { cached, rejected, version: manifest.version };
     }
@@ -482,19 +580,25 @@
       }
       let removed = 0;
       for (const name of names) {
+        if (!name.startsWith(CACHE_PREFIX)) continue;
+        // A warm or another tab may have made this cache active while an
+        // earlier delete was in flight; re-check right before deleting.
         if (
-          !name.startsWith(CACHE_PREFIX) ||
           name === cacheName ||
+          name === state.cacheName ||
+          name === state.savedCacheName ||
           warmingCaches.has(name)
         ) {
           continue;
         }
+        let deleted;
         try {
-          await caches.delete(name);
-          removed += 1;
+          deleted = await caches.delete(name);
         } catch {
-          // Another tab may be deleting the same old build.
+          // Keep metadata when the cache could not be removed.
+          continue;
         }
+        if (deleted) removed += 1;
         if (metaStore) {
           try {
             await metaStore.deleteCache(name);
@@ -514,9 +618,10 @@
     async function cleanup() {
       const expired = await evictExpired();
       if (!state.cacheName) return { expired, oldCaches: 0 };
-      const oldCaches = state.warmed
-        ? await pruneOldCaches(state.cacheName)
-        : 0;
+      const oldCaches =
+        state.warmed && state.canPruneOldCaches
+          ? await pruneOldCaches(state.cacheName)
+          : 0;
       return { expired, oldCaches };
     }
 
@@ -536,6 +641,7 @@
     async function respond(event) {
       const request = event.request;
       const cacheName = state.cacheName;
+      const version = state.version;
       if (!cacheName) return fetchImpl(request);
       let cache;
       try {
@@ -551,13 +657,15 @@
         hit = null;
       }
       if (hit) {
-        event.waitUntil(touch(request.url, cacheName));
+        event.waitUntil(touch(request.url, cacheName, version));
         return hit;
       }
       const response = await fetchAsset(request.url);
       if (response && response.ok && response.type !== "opaque") {
         const cloned = response.clone();
-        event.waitUntil(store(cache, cacheName, request.url, cloned));
+        event.waitUntil(
+          store(cache, cacheName, request.url, cloned, version, null),
+        );
       }
       return response;
     }
@@ -582,7 +690,9 @@
      * so a restarted offline worker can still serve the cached editor.
      */
     async function respondWhenReady(event) {
-      await init();
+      // Wait only for the saved route to be restored, not for the live
+      // manifest refresh, so unrelated shell chunks keep hitting the network.
+      await restoreSavedManifest();
       if (!matches(event.request)) return fetchImpl(event.request);
       return respond(event);
     }
@@ -683,7 +793,8 @@
       all: async () => (await run("readonly", (store) => store.getAll())) || [],
       get: async (key) => run("readonly", (store) => store.get(key)),
       put: async (entry) => {
-        await run("readwrite", (store) => store.put(entry));
+        const key = await run("readwrite", (store) => store.put(entry));
+        return key !== undefined;
       },
       delete: async (key) => {
         await run("readwrite", (store) => store.delete(key));

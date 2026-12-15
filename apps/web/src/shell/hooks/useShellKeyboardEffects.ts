@@ -16,6 +16,7 @@ import {
   MOBILE_NAV_KEEP_ATTRIBUTE,
 } from "../academyShellConstants";
 import type { SidebarResize } from "../academyShellTypes";
+import { resumeCustomTheme } from "../../custom-themes/customThemeRuntime";
 
 export interface UseShellKeyboardEffectsArgs {
   page: string;
@@ -312,12 +313,17 @@ export function useShellKeyboardEffects({
   useEffect(() => {
     if (paletteMenu || mobilePaletteMenu) {
       void ensureAcademyPaletteCatalogStylesheet().catch(() => undefined);
+      return;
     }
-    if (!paletteMenu && !mobilePaletteMenu) setPalettePreviewTheme(null);
+    // Closing the menu without confirming or cancelling a preview must put a
+    // still-selected custom theme back before the preview state goes away.
+    resumeCustomTheme();
+    setPalettePreviewTheme(null);
   }, [mobilePaletteMenu, paletteMenu, setPalettePreviewTheme]);
 
   useEffect(() => {
     if (showSidebarThemeIcon || showSidebarAppearanceControl) return;
+    resumeCustomTheme();
     setPalettePreviewTheme(null);
     setPaletteMenu(false);
     setMobilePaletteMenu(false);

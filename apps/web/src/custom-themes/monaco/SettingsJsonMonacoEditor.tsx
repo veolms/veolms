@@ -34,7 +34,8 @@ import {
   getSettingsEditorJsonSchema,
   type SettingsValidationIssue,
 } from "../settingsDocument";
-import { parseThemeColor, type ThemeMode } from "../themeKit";
+import { parseThemeColor } from "../themeColors";
+import type { ThemeMode } from "../themeKit";
 import { markersForIssues, SETTINGS_MARKER_OWNER } from "./settingsDiagnostics";
 import {
   provideSettingsColorPresentations,
@@ -452,10 +453,20 @@ export default function SettingsJsonMonacoEditor({
     const editor = editorRef.current;
     const model = editor?.getModel();
     if (!editor || !model) return;
-    const [first] = monaco.editor.getModelMarkers({
-      owner: SETTINGS_MARKER_OWNER,
-      resource: model.uri,
-    });
+    const languageId = model.getLanguageId();
+    const [first] = monaco.editor
+      .getModelMarkers({ resource: model.uri })
+      .filter(
+        (marker) =>
+          marker.owner === SETTINGS_MARKER_OWNER || marker.owner === languageId,
+      )
+      .sort(
+        (left, right) =>
+          left.startLineNumber - right.startLineNumber ||
+          left.startColumn - right.startColumn ||
+          left.endLineNumber - right.endLineNumber ||
+          left.endColumn - right.endColumn,
+      );
     if (!first) return;
     editor.setPosition({
       lineNumber: first.startLineNumber,

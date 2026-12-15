@@ -168,12 +168,12 @@ await test("text a database cannot store is refused before it is saved", () => {
   );
   assert.match(nul.message, /cannot be stored/u);
 
-  const withKeyNul = { ...settings(), ["bad\u0000key"]: true };
-  assertAppError(
-    () => parseSettingsDocument(withKeyNul),
+  const keyNul = assertAppError(
+    () => parseSettingsDocument({ ...settings(), ["bad\u0000key"]: true }),
     400,
     "SETTINGS_DOCUMENT_INVALID",
   );
+  assert.match(keyNul.message, /cannot be stored/u);
 
   assertAppError(
     () =>

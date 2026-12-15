@@ -63,7 +63,7 @@ const COLOR_KEYWORD_PATTERN = /^transparent$/iu;
  * syntaxes), so a value that matches this pattern is not automatically valid.
  */
 const THEME_COLOR_PATTERN =
-  /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|[a-zA-Z]{3,32}|[tT][rR][aA][nN][sS][pP][aA][rR][eE][nN][tT]|(?:[rR][gG][bB]|[rR][gG][bB][aA]|[hH][sS][lL]|[hH][sS][lL][aA])\([0-9a-zA-Z%.,+\-\s/]+\))$/u;
+  /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|[a-zA-Z]{3,32}|[tT][rR][aA][nN][sS][pP][aA][rR][eE][nN][tT]|(?:[rR][gG][bB]|[rR][gG][bB][aA]|[hH][sS][lL]|[hH][sS][lL][aA])\([0-9a-zA-Z%.,+\- \t\n\r\f/]+\))$/u;
 
 const NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/u;
 const PERCENT_PATTERN = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))%$/u;
@@ -105,18 +105,40 @@ function isHue(value: string): boolean {
   return parseNumber(withoutUnit) !== null;
 }
 
+function isCssWhitespace(character: string | undefined): boolean {
+  return (
+    character === " " ||
+    character === "\t" ||
+    character === "\n" ||
+    character === "\r" ||
+    character === "\f"
+  );
+}
+
+function trimCssWhitespace(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isCssWhitespace(value[start])) start += 1;
+  while (end > start && isCssWhitespace(value[end - 1])) end -= 1;
+  return value.slice(start, end);
+}
+
+function splitCssWhitespace(value: string): string[] {
+  return value.split(/[ \t\n\r\f]+/u).filter(Boolean);
+}
+
 function splitArguments(
   body: string,
 ): { channels: string[]; alpha: string | null; legacy: boolean } | null {
-  const trimmed = body.trim();
+  const trimmed = trimCssWhitespace(body);
   if (trimmed.length === 0) return null;
-  if (!/^[0-9a-z%.,+\-\s/]+$/iu.test(trimmed)) return null;
+  if (!/^[0-9a-z%.,+\- \t\n\r\f/]+$/iu.test(trimmed)) return null;
 
   // Comma syntax: rgb(1, 2, 3) or rgba(1, 2, 3, 0.5). Mixing commas and a
   // slash is not a form browsers accept, so neither does the parser.
   if (trimmed.includes(",")) {
     if (trimmed.includes("/")) return null;
-    const parts = trimmed.split(",").map((part) => part.trim());
+    const parts = trimmed.split(",").map(trimCssWhitespace);
     if (parts.some((part) => part.length === 0)) return null;
     if (parts.length === 3) {
       return { channels: parts, alpha: null, legacy: true };
@@ -130,12 +152,12 @@ function splitArguments(
   // Modern syntax: rgb(1 2 3 / 0.5).
   const slashParts = trimmed.split("/");
   if (slashParts.length > 2) return null;
-  const channels = slashParts[0]!.trim().split(/\s+/u).filter(Boolean);
+  const channels = splitCssWhitespace(slashParts[0]!);
   if (channels.length !== 3) return null;
   if (slashParts.length === 1) {
     return { channels, alpha: null, legacy: false };
   }
-  const alpha = slashParts[1]!.trim();
+  const alpha = trimCssWhitespace(slashParts[1]!);
   if (alpha.length === 0) return null;
   return { channels, alpha, legacy: false };
 }
@@ -149,12 +171,12 @@ function splitArguments(
  */
 export function isParseableThemeColor(value: string): boolean {
   if (value.length === 0 || value.length > THEME_COLOR_MAX_LENGTH) return false;
-  if (value !== value.trim()) return false;
+  if (value !== trimCssWhitespace(value)) return false;
   if (COLOR_KEYWORD_PATTERN.test(value)) return true;
   if (HEX_COLOR_PATTERN.test(value)) return true;
   if (isCssNamedColor(value)) return true;
 
-  const functional = /^([a-z]+)\((.*)\)$/iu.exec(value);
+  const functional = /^([a-z]+)\(([\s\S]*)\)$/iu.exec(value);
   if (!functional) return false;
   const name = functional[1]!.toLowerCase();
   if (name !== "rgb" && name !== "rgba" && name !== "hsl" && name !== "hsla") {

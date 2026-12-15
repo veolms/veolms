@@ -3,10 +3,7 @@ import type { SettingsDocument, SettingsRecord } from "@veolms/contracts";
 import { getApiError } from "../lib/api-error";
 import { settingsService } from "../services/settings";
 import { authStore } from "../store/auth.store";
-import {
-  forgetSavedSettingsDocument,
-  hasSavedSettingsDocument,
-} from "./customThemeStorage";
+import { forgetSavedSettingsDocument } from "./customThemeStorage";
 import { extractPaletteTokens } from "./paletteTokens";
 
 export type SettingsPaletteSyncResult =
@@ -57,9 +54,7 @@ export async function syncSettingsToPalette(
   accountId: string | null,
   paletteId: string,
 ): Promise<SettingsPaletteSyncResult> {
-  if (!hasSavedSettingsDocument(accountId) || !accountId) {
-    return { status: "skipped" };
-  }
+  if (!accountId) return { status: "skipped" };
   if (!isCurrentAccount(accountId)) return { status: "skipped" };
 
   try {

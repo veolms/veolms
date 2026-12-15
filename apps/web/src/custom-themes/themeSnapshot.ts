@@ -4,7 +4,7 @@ import {
 } from "@veolms/contracts/theme-tokens";
 import type { ThemeDocument, ThemeTokenSet } from "@veolms/contracts/theme";
 
-import { parseThemeColor } from "./themeKit";
+import { parseThemeColor } from "./themeColors";
 
 function isTokenSet(value: unknown): value is ThemeTokenSet {
   if (typeof value !== "object" || value === null) return false;

@@ -2,7 +2,7 @@ import * as monaco from "monaco-editor/editor/editor.api";
 
 import { CSS_NAMED_COLORS } from "@veolms/contracts/css-colors";
 
-import { parseThemeColor } from "../themeKit";
+import { parseThemeColor } from "../themeColors";
 
 /**
  * The settings editor writes its model under this in-memory path. The color

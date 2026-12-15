@@ -5,11 +5,8 @@ import {
 import type { ThemeTokenSet } from "@veolms/contracts/theme";
 
 import { ensureAcademyPaletteStylesheets } from "../shell/academyPaletteStyles";
-import {
-  serializeThemeColor,
-  starterThemeTokens,
-  type ThemeMode,
-} from "./themeKit";
+import { serializeThemeColor } from "./themeColors";
+import { starterThemeTokens, type ThemeMode } from "./themeKit";
 
 export interface ExtractedPaletteTokens {
   light: ThemeTokenSet;

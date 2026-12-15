@@ -8,14 +8,20 @@ export interface CustomThemeApplyOptions {
   /** Animate only a committed change, after the backend has accepted a save. */
   animate?: boolean;
   origin?: ThemeRevealOrigin;
+  /**
+   * Only apply when no newer theme action has happened since this value was
+   * read. A save response that arrives after a palette choice is discarded.
+   */
+  expectedGeneration?: number;
 }
 
 interface CustomThemeActuator {
   activate: (
     snapshot: CustomThemeSnapshot,
-    options?: CustomThemeApplyOptions,
+    options: CustomThemeApplyOptions | undefined,
+    generation: number,
   ) => void;
-  deactivate: (options?: CustomThemeApplyOptions) => void;
+  deactivate: (options?: CustomThemeApplyOptions, generation?: number) => void;
   /** Take the painted theme off the screen but keep it selected. */
   suspend: () => void;
   /** Paint the still-selected theme again after a preview. */
@@ -23,6 +29,12 @@ interface CustomThemeActuator {
 }
 
 let actuator: CustomThemeActuator | null = null;
+/**
+ * Each theme action (apply, clear, preview) claims a new token. Animated
+ * commits and in-flight saves compare their token so a stale answer cannot
+ * paint over a later choice.
+ */
+let themeActionGeneration = 0;
 /**
  * A palette preview takes the custom theme off the screen while keeping it
  * selected. Suspended means selected but not painted, so a device light/dark
@@ -40,28 +52,48 @@ export function registerCustomThemeActuator(
   };
 }
 
+export function getThemeActionGeneration(): number {
+  return themeActionGeneration;
+}
+
+export function isCustomThemeActionCurrent(generation: number): boolean {
+  return generation === themeActionGeneration;
+}
+
+/** Returns false when a newer theme action already superseded this apply. */
 export function activateCustomTheme(
   snapshot: CustomThemeSnapshot,
-  options?: CustomThemeApplyOptions,
-): void {
+  options: CustomThemeApplyOptions = {},
+): boolean {
+  if (
+    options.expectedGeneration !== undefined &&
+    options.expectedGeneration !== themeActionGeneration
+  ) {
+    return false;
+  }
   // Applying a theme ends any palette preview that was on screen.
   suspended = false;
-  actuator?.activate(snapshot, options);
+  const generation = (themeActionGeneration += 1);
+  actuator?.activate(snapshot, options, generation);
+  return true;
 }
 
 export function deactivateCustomTheme(options?: CustomThemeApplyOptions): void {
   // Leaving the custom theme also ends a preview it was suspended for.
   suspended = false;
-  actuator?.deactivate(options);
+  const generation = (themeActionGeneration += 1);
+  actuator?.deactivate(options, generation);
 }
 
 export function suspendCustomTheme(): void {
   suspended = true;
+  themeActionGeneration += 1;
   actuator?.suspend();
 }
 
 export function resumeCustomTheme(): void {
   suspended = false;
+  themeActionGeneration += 1;
   actuator?.resume();
 }
 

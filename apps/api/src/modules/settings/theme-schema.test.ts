@@ -174,6 +174,8 @@ await test("only readable color formats are accepted", () => {
     "hsl(120, 50%, 50%)",
     "hsl(120deg 50% 50%)",
     "hsla(120 50% 50% / 25%)",
+    "rgb(1\t2\n3 / 0.5)",
+    "rgb(\r\n 1\f2 3 )",
   ];
   for (const color of accepted) {
     assert.equal(isParseableThemeColor(color), true, `${color} was refused`);
@@ -216,6 +218,11 @@ await test("only readable color formats are accepted", () => {
     "hsl(120, 50, 50)",
     "hsl(120, 120%, 50%)",
     "hsl(120 50% 50% 0.5)",
+    // Only CSS whitespace separates channels; NBSP and other Unicode spaces
+    // are not valid CSS whitespace.
+    "rgb(1\u00a02\u00a03)",
+    "\u00a0rgb(1 2 3)",
+    "rgb(1 2 3)\u00a0",
   ];
   for (const color of refused) {
     assert.equal(isParseableThemeColor(color), false, `${color} was accepted`);
