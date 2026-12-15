@@ -134,10 +134,10 @@ function SectionTitleInput({
   number: number;
   savedTitle: string;
   disabled: boolean;
-  onSave: (title: string) => void;
+  onSave: (title: string, onSaved: () => void) => void;
 }) {
   const [title, setTitle] = useState(savedTitle);
-  const { held } = useKeptValue<string>({
+  const { held, confirmSaved } = useKeptValue<string>({
     path: sectionTitlePath(sectionId),
     label: `Section ${number} title`,
     value: title,
@@ -155,7 +155,11 @@ function SectionTitleInput({
       onClick={(e) => e.stopPropagation()}
       // A title put back waits for Keep (or more typing) before it is sent.
       onBlur={(e) => {
-        if (!held) onSave(e.target.value);
+        if (held) return;
+        // What was typed (outer blanks and all) is what the saved title
+        // answers: it is forgotten once the save went, before this unmounts.
+        const typed = e.target.value;
+        onSave(typed, () => confirmSaved(typed));
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
@@ -397,6 +401,7 @@ export interface CurriculumStepPanelProps {
   handleSaveSectionTitle: (
     sectionId: string,
     newTitle: string,
+    onSaved?: () => void,
   ) => Promise<void>;
   handleStartEditSectionTitle: (sectionId: string) => void;
   reorderingLessonsSectionId: string | null;
@@ -1082,8 +1087,8 @@ export function CurriculumStepPanel({
                             sec.isPendingCreation ||
                               updatingSectionId === sec.id,
                           )}
-                          onSave={(title) =>
-                            handleSaveSectionTitle(sec.id, title)
+                          onSave={(title, onSaved) =>
+                            void handleSaveSectionTitle(sec.id, title, onSaved)
                           }
                         />
                       </div>
