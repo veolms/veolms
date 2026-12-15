@@ -136,10 +136,22 @@ export function stage(record: KeptRecord): void {
   schedule();
 }
 
+const forgotten = new Set<(key: string) => void>();
+
+/**
+ * Calls `listener` with the key of every record `remove` forgets, until the
+ * returned function is called (for an older copy of a draft kept elsewhere).
+ */
+export function onForgotten(listener: (key: string) => void): () => void {
+  forgotten.add(listener);
+  return () => void forgotten.delete(listener);
+}
+
 /** Forgets a record. */
 export function remove(key: string): void {
   listen();
   waiting.set(key, null);
+  for (const listener of forgotten) listener(key);
   schedule();
 }
 
