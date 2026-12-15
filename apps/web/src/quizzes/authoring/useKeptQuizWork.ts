@@ -7,7 +7,7 @@ import {
   type QuizQuestionCategory,
   type QuizQuestionType,
 } from "@veolms/contracts";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
   forgetKept,
   NO_LESSON,
@@ -15,6 +15,7 @@ import {
   useEditorDrafts,
   useKeptRecords,
   useKeptValue,
+  type KeptRecord,
 } from "../../editing/drafts";
 import {
   toDateTimeLocal,
@@ -70,6 +71,41 @@ export function keptQuestionOf(question: EditableQuestion): KeptQuestion {
       feedback: option.feedback ?? "",
     })),
   };
+}
+
+/**
+ * A question as it reads, without ids: the first edit of a published quiz
+ * copies every question and option under new ids.
+ */
+const wordsOf = (question: KeptQuestion) => ({
+  ...question,
+  options: (question.options ?? []).map(({ text, isCorrect, feedback }) => ({
+    text,
+    isCorrect,
+    feedback,
+  })),
+});
+
+/**
+ * The saved question a kept one (whose id is gone) was copied into: the only
+ * one that reads like what the kept question started from, held on the
+ * way, or said last. None when that is not one question, so deleted and
+ * copied are not told apart.
+ */
+function copyOf(
+  record: KeptRecord,
+  questions: readonly EditableQuestion[],
+): EditableQuestion | undefined {
+  const known = [record.base, ...(record.trail ?? []), record.value]
+    .filter(
+      (value): value is KeptQuestion =>
+        typeof value === "object" && value !== null,
+    )
+    .map(wordsOf);
+  const same = questions.filter((question) =>
+    known.some((words) => sameValue(words, wordsOf(keptQuestionOf(question)))),
+  );
+  return same.length === 1 ? same[0] : undefined;
 }
 
 const rulesOf = (assignment: QuizAssignment): KeptQuizRules => ({
@@ -134,10 +170,10 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
   type Part = "details" | "rules" | "question";
   const toSave = useRef(new Set<Part>());
   const heldParts = useRef(new Set<Part>());
-  const put = (part: Part) => {
+  const put = useCallback((part: Part) => {
     if (offerOpen.current) heldParts.current.add(part);
     else toSave.current.add(part);
-  };
+  }, []);
   /**
    * Saves of a question put back that went out of its editor before Keep
    * (Done, another question opened, the part hidden), by question: Keep sends
@@ -231,8 +267,11 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
       args.editsQuestions,
   });
 
-  // A question with kept work opens when the quiz loads. One whose
-  // question is gone (deleted since) cannot be put back.
+  // A question with kept work opens when the quiz loads. One whose id is
+  // gone was deleted, or copied under new ids (the first edit of a published
+  // quiz; a reload can come before the page hears of it): it is put into its
+  // copy when exactly one saved question reads like it, and otherwise kept
+  // until its owner discards it. Never dropped on a guess.
   const keptQuestions = useKeptRecords(`quiz:${quizId}.question:`);
   const openQuestion = args.openQuestion;
   useEffect(() => {
@@ -240,13 +279,33 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     for (const record of keptQuestions) {
       const id = record.path.slice(`quiz:${quizId}.question:`.length);
       const found = questions.find((q) => q.id === id);
-      // Saved since (or left behind by a question closed after its save):
-      // nothing to put back.
-      if (found && !sameValue(keptQuestionOf(found), record.value)) {
+      if (found) {
+        // Saved since (or left behind by a question closed after its save):
+        // nothing to put back.
+        if (sameValue(keptQuestionOf(found), record.value)) {
+          drafts?.forget([record]);
+          continue;
+        }
         openQuestion(found);
         return;
       }
+      const copy = copyOf(record, questions);
+      if (!copy) continue;
+      const value = record.value as KeptQuestion;
+      const saved = keptQuestionOf(copy);
       drafts?.forget([record]);
+      if (sameValue(wordsOf(saved), wordsOf(value))) continue;
+      // What was typed goes into the copy, and is saved there.
+      openQuestion(copy);
+      savers.current.applyQuestion({
+        ...value,
+        options: value.options.map((option, index) => ({
+          ...option,
+          id: saved.options[index]?.id,
+        })),
+      });
+      put("question");
+      return;
     }
   }, [
     args.editsQuestions,
@@ -255,6 +314,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     loaded,
     openQuestion,
     openQuestionId,
+    put,
     questions,
     quizId,
   ]);

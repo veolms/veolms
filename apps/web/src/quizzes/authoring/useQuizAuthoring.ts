@@ -332,6 +332,9 @@ export function useQuizAuthoring({
             if (editingQuestionIdRef.current === save.questionId) {
               editingQuestionIdRef.current = cloned.id;
               setEditingQuestionId(cloned.id);
+              // Its kept work follows to the copy's own key; the old one
+              // would be left behind with an id that is gone.
+              keptWorkRef.current?.forgetQuestion(save.questionId);
             }
             if (sentQuestionRef.current?.questionId === save.questionId) {
               sentQuestionRef.current = {
@@ -883,6 +886,7 @@ export function useQuizAuthoring({
                 if (editingQuestionIdRef.current === openId) {
                   editingQuestionIdRef.current = cloned.id;
                   setEditingQuestionId(cloned.id);
+                  keptWorkRef.current?.forgetQuestion(openId);
                 }
                 if (sentQuestionRef.current?.questionId === openId) {
                   sentQuestionRef.current = {
@@ -1830,10 +1834,11 @@ export function useQuizAuthoring({
       return;
     }
     if (quizId) {
-      deleteQuestion.mutate({
-        quizId,
-        questionId: question.id,
-      });
+      deleteQuestion.mutate(
+        { quizId, questionId: question.id },
+        // Its kept work is of a question that is gone now.
+        { onSuccess: () => keptWorkRef.current?.forgetQuestion(question.id) },
+      );
     }
   };
 
