@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import procodrr from "../../flavours/procodrr.json" with { type: "json" };
@@ -110,5 +110,19 @@ describe("package.json against the code", () => {
   it("leaves no bare veolms.* command string in the code", () => {
     for (const f of ["../extension.ts", "../tree-model.ts", "../panel-view.ts"])
       assert.ok(!/"veolms\./.test(read(f)), f);
+  });
+});
+
+describe("display name", () => {
+  it("leaves no quoted VeoLMS text in the code", () => {
+    const srcDir = new URL("../", import.meta.url);
+    for (const f of readdirSync(srcDir).filter(
+      (n) => n.endsWith(".ts") && n !== "flavour.ts",
+    )) {
+      const code = read(`../${f}`)
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/.*$/gm, "");
+      assert.ok(!/["'`][^"'`\n]*VeoLMS[^"'`\n]*["'`]/.test(code), f);
+    }
   });
 });

@@ -6,6 +6,7 @@ import {
 import type { z } from "zod";
 
 import { ApiError } from "./api.ts";
+import { FLAVOUR } from "./flavour.ts";
 import { createBridgeHost, type PlatformInfo } from "./bridge-host.ts";
 import type { LessonFolder } from "./open-file.ts";
 import { renderMessageHtml, renderPanelHtml } from "./panel-html.ts";
@@ -163,7 +164,7 @@ export function createPanel(deps: PanelDeps) {
     folder = undefined;
     ensureView().show(
       renderMessageHtml({ nonce: deps.nonce(), message }),
-      "VeoLMS",
+      FLAVOUR.displayName,
     );
   }
 
@@ -201,7 +202,9 @@ export function createPanel(deps: PanelDeps) {
         platform: deps.platform,
         openFile: async (path, content) => {
           if (!folder)
-            throw new Error("Open a lesson from the VeoLMS view first.");
+            throw new Error(
+              `Open a lesson from the ${FLAVOUR.displayName} view first.`,
+            );
           await deps.openFile(folder, path, content);
         },
       });
@@ -217,7 +220,7 @@ export function createPanel(deps: PanelDeps) {
       if (mine !== latest) return;
       showMessage(
         error instanceof ApiError && error.status === 401
-          ? `Signed out of ${request.site}. Sign in again from the VeoLMS view.`
+          ? `Signed out of ${request.site}. Sign in again from the ${FLAVOUR.displayName} view.`
           : "Could not open this page. Check your connection, then press Reload.",
       );
     }
@@ -228,7 +231,9 @@ export function createPanel(deps: PanelDeps) {
     /** Always through a fresh embed code and the frame address, never the frame's own reload. */
     async reload(): Promise<void> {
       if (!lastArgs) {
-        deps.showInfo("Open a lesson from the VeoLMS view first.");
+        deps.showInfo(
+          `Open a lesson from the ${FLAVOUR.displayName} view first.`,
+        );
         return;
       }
       await open(lastArgs);

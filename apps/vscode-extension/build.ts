@@ -13,7 +13,7 @@ const flavour = readJson(`flavours/${name}.json`);
 const out = `dist/${name}`;
 // Everything except the editor's own `vscode` module goes in one file,
 // including @veolms/contracts (and zod), so the extension has no node_modules.
-void build({
+build({
   entryPoints: ["src/extension.ts"],
   bundle: true,
   platform: "node",
@@ -24,17 +24,22 @@ void build({
   sourcemap: true,
   minify: process.argv.includes("--production"),
   define: { __VEOLMS_FLAVOUR__: JSON.stringify(flavour) },
-}).then(() => {
-  writeFileSync(
-    `${out}/package.json`,
-    JSON.stringify(makeManifest(readJson("package.json"), flavour), null, 2) +
-      "\n",
-  );
-  mkdirSync(`${out}/media`, { recursive: true });
-  for (const ext of ["svg", "png"])
-    try {
-      cpSync(`media/${name}.${ext}`, `${out}/media/${name}.${ext}`);
-    } catch {
-      // A build may ship no PNG.
-    }
-});
+})
+  .then(() => {
+    writeFileSync(
+      `${out}/package.json`,
+      JSON.stringify(makeManifest(readJson("package.json"), flavour), null, 2) +
+        "\n",
+    );
+    mkdirSync(`${out}/media`, { recursive: true });
+    for (const ext of ["svg", "png"])
+      try {
+        cpSync(`media/${name}.${ext}`, `${out}/media/${name}.${ext}`);
+      } catch {
+        // A build may ship no PNG.
+      }
+  })
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });

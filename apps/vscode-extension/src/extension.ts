@@ -158,8 +158,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const addSite = async () => {
     const input = await vscode.window.showInputBox({
       title: "Add a site",
-      prompt:
-        "The address of your VeoLMS site, for example https://learn.example.com",
+      prompt: `The address of your ${FLAVOUR.displayName} site, for example https://learn.example.com`,
       validateInput: (value) => {
         try {
           normaliseSite(value);

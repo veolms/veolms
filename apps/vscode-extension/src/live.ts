@@ -4,6 +4,7 @@ import {
 } from "@veolms/contracts";
 
 import { ApiError } from "./api.ts";
+import { FLAVOUR } from "./flavour.ts";
 
 /** `unavailable`: the site has the live stream switched off (503); the tree is read again on Refresh. */
 export type LiveState =
@@ -267,7 +268,7 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString();
 export function describeStatus(
   { state, site, lastSync }: LiveStatus,
   formatTime: (ms: number) => string = clock,
-  name = "VeoLMS",
+  name = FLAVOUR.displayName,
 ): { text: string; tooltip: string } | undefined {
   if (state === "off") return undefined;
   const synced =

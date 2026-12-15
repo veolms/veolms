@@ -1,3 +1,4 @@
+import { FLAVOUR } from "./flavour.ts";
 import { relayScript } from "./webview-script.ts";
 
 const escapes: Record<string, string> = {
@@ -41,7 +42,7 @@ export function renderPanelHtml({
   const policy = `default-src 'none'; frame-src ${frames}; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`;
   return `${head(policy, nonce, "html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0}")}
 <body>
-<iframe id="page" title="VeoLMS" src="${escapeHtml(address)}"></iframe>
+<iframe id="page" title="${escapeHtml(FLAVOUR.displayName)}" src="${escapeHtml(address)}"></iframe>
 <script nonce="${nonce}">${relayScript(site)}</script>
 </body>
 </html>`;
