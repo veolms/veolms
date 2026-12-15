@@ -206,12 +206,12 @@ export function CourseActionMenu({
           ? anchorPoint.y + courseMenuGap
           : anchorPoint.y - height - courseMenuGap;
       const left = Math.min(
-        Math.max(courseMenuViewportPadding, naturalLeft),
-        window.innerWidth - courseMenuViewportPadding - width,
+        Math.max(padLeft, naturalLeft),
+        window.innerWidth - padRight - width,
       );
       const top = Math.min(
-        Math.max(courseMenuViewportPadding, naturalTop),
-        window.innerHeight - courseMenuViewportPadding - height,
+        Math.max(padTop, naturalTop),
+        window.innerHeight - padBottom - height,
       );
 
       setMenuHorizontalPlacement(horizontalPlacement);
@@ -228,12 +228,10 @@ export function CourseActionMenu({
       return;
     }
 
-    const roomOnRight =
-      window.innerWidth - courseMenuViewportPadding - buttonBounds.right;
-    const roomOnLeft = buttonBounds.left - courseMenuViewportPadding;
-    const roomBelow =
-      window.innerHeight - courseMenuViewportPadding - buttonBounds.bottom;
-    const roomAbove = buttonBounds.top - courseMenuViewportPadding;
+    const roomOnRight = window.innerWidth - padRight - buttonBounds.right;
+    const roomOnLeft = buttonBounds.left - padLeft;
+    const roomBelow = window.innerHeight - padBottom - buttonBounds.bottom;
+    const roomAbove = buttonBounds.top - padTop;
     const horizontalPlacement: CourseMenuHorizontalPlacement =
       roomOnRight >= width + courseMenuGap
         ? "right"
@@ -258,12 +256,12 @@ export function CourseActionMenu({
         ? buttonBounds.top - height - alignmentGap
         : buttonBounds.bottom + alignmentGap;
     const left = Math.min(
-      Math.max(courseMenuViewportPadding, naturalLeft),
-      window.innerWidth - courseMenuViewportPadding - width,
+      Math.max(padLeft, naturalLeft),
+      window.innerWidth - padRight - width,
     );
     const top = Math.min(
-      Math.max(courseMenuViewportPadding, naturalTop),
-      window.innerHeight - courseMenuViewportPadding - height,
+      Math.max(padTop, naturalTop),
+      window.innerHeight - padBottom - height,
     );
 
     setMenuHorizontalPlacement(horizontalPlacement);
