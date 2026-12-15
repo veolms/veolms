@@ -92,10 +92,16 @@ export function useExerciseForm(exercise: CodingExercise) {
   });
   const confirmKept = useRef(kept.confirmSaved);
   confirmKept.current = kept.confirmSaved;
+  const heldRef = useRef(kept.held);
+  heldRef.current = kept.held;
 
   const send = useCallback(async (): Promise<CodingExercise | null> => {
     if (inFlight.current) await inFlight.current;
     if (!dirty.current) return latest.current;
+    // Every way to save (the timer, Check tests, Publish, Try as student, AI
+    // revise) comes through here: a value put back waits for Keep, and the
+    // caller gets null, as for a failed save, so it does not go on.
+    if (heldRef.current) return null;
     dirty.current = false;
     setSaveState("saving");
     const payload = formRef.current;
