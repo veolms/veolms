@@ -61,7 +61,7 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
           data-quiz-surface=""
           className="mx-auto w-full max-w-[1320px] px-0 py-0.5 sm:px-4 sm:py-6 lg:px-8"
         >
-          <KeptWorkNotice />
+          <KeptWorkNotice thing="quiz" />
           <Suspense fallback={<QuizAuthoringLoadingSkeleton />}>
             <QuizAuthoringPanel
               initialQuizId={quizId}

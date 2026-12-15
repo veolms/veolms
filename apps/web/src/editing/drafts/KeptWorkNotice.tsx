@@ -39,6 +39,11 @@ export interface KeptWorkNoticeProps {
    * when the lesson no longer exists.
    */
   lessonLink?: (lessonId: string) => KeptLessonLink | null;
+  /**
+   * What the page is, in the notice's words ("quiz"). Defaults to the kind
+   * of page: "lesson" or "course".
+   */
+  thing?: string;
 }
 
 /**
@@ -47,10 +52,13 @@ export interface KeptWorkNoticeProps {
  * / Keep theirs), the same page open in another tab, and, on the course
  * page, lessons whose own page holds kept work.
  */
-export function KeptWorkNotice({ lessonLink }: KeptWorkNoticeProps) {
+export function KeptWorkNotice({
+  lessonLink,
+  thing: named,
+}: KeptWorkNoticeProps) {
   const drafts = useEditorDrafts();
   if (!drafts?.ready) return null;
-  const thing = drafts.page === "lesson" ? "lesson" : "course";
+  const thing = named ?? (drafts.page === "lesson" ? "lesson" : "course");
   const time = drafts.offeredAt ? keptTime(drafts.offeredAt) : null;
 
   const offeredLabels = [...drafts.restored, ...drafts.pending.keys()].map(
