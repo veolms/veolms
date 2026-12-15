@@ -28,6 +28,11 @@ import type { DelayedRemoval } from "../../course-edit/useDelayedRemoval";
 import type { CourseToast } from "../courseToast";
 
 /** The Undo wait's key for a "This course includes" line. */
+
+/** A line the server has (its id is the server's), not one still being added. */
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const includeRemovalKey = (id: string) => `include:${id}`;
 
 export interface UseExtrasHandlersArgs {
@@ -97,6 +102,7 @@ export interface UseExtrasHandlersArgs {
   removeLater: DelayedRemoval["remove"];
   /** Sends the removal waiting behind the Undo message now. */
   sendRemovalNow: DelayedRemoval["flush"];
+  settleRemovals: DelayedRemoval["settle"];
   isRemovalWaiting: DelayedRemoval["isPending"];
   /** Ids of lines deleted on the server in this visit. */
   deletedIncludeIdsRef: RefObject<Set<string>>;
@@ -167,6 +173,7 @@ export function useExtrasHandlers({
   setSavingIncludeIds,
   removeLater,
   sendRemovalNow,
+  settleRemovals,
   isRemovalWaiting,
   deletedIncludeIdsRef,
   setIsSavingCertificate,
@@ -193,11 +200,19 @@ export function useExtrasHandlers({
     line: IncludeDraftItem;
     index: number;
   } | null>(null);
-  const [failedRestoreInclude, setFailedRestoreInclude] = useState<{
-    courseId: string;
-    line: IncludeDraftItem;
-    index: number;
-  } | null>(null);
+  // Lines that could not be put back after a failed add, oldest first.
+  // Each stays until it is put back or dismissed.
+  const [failedRestoreIncludes, setFailedRestoreIncludes] = useState<
+    {
+      courseId: string;
+      line: IncludeDraftItem;
+      index: number;
+    }[]
+  >([]);
+  const failedRestoreInclude =
+    failedRestoreIncludes.find(
+      (failed) => failed.courseId === currentCourseId,
+    ) ?? null;
   const [isRetryingRestoreInclude, setIsRetryingRestoreInclude] =
     useState(false);
 
@@ -246,25 +261,47 @@ export function useExtrasHandlers({
       return;
     }
 
-    // 3. Immediately trigger create mutation. A line removed behind the
-    // Undo message (or being removed) is still on the server until its
-    // DELETE is done. When the new line needs its place (the list was
-    // full), that DELETE goes first; otherwise both go on their own and
-    // Undo stays.
-    const waiting = lastRemovedIncludeIdRef.current;
-    const removalOpen =
-      waiting !== null &&
-      (isRemovalWaiting(includeRemovalKey(waiting)) ||
-        deletingIncludeIdsRef.current.has(waiting));
-    const needsItsPlace = removalOpen && linesBefore + 1 >= MAX_COURSE_INCLUDES;
-    const freedLine = needsItsPlace ? lastRemovedIncludeRef.current : null;
-    if (needsItsPlace && !(await sendRemovalNow())) {
-      // The DELETE failed: that line is back and its error shows; the new
-      // one would not fit.
+    // 3. Immediately trigger create mutation. Lines removed behind the
+    // Undo message or still being removed are on the server until their
+    // DELETE is done, so the server may hold more lines than the page
+    // shows. When the new line would not fit there, the DELETEs being sent
+    // are waited for first; only if it still does not fit is the line
+    // waiting behind Undo sent too. Otherwise Undo stays.
+    const waitingId = () => {
+      const id = lastRemovedIncludeIdRef.current;
+      return id !== null &&
+        UUID_REGEX.test(id) &&
+        isRemovalWaiting(includeRemovalKey(id))
+        ? id
+        : null;
+    };
+    const fitsOnServer = () =>
+      manualIncludesDraftRef.current.filter((item) => item.id !== tempId)
+        .length +
+        deletingIncludeIdsRef.current.size +
+        (waitingId() ? 1 : 0) <
+      MAX_COURSE_INCLUDES;
+    const dropNewLine = () =>
       setManualIncludesDraft((prev) =>
         prev.filter((item) => item.id !== tempId),
       );
-      return;
+    if (!fitsOnServer() && deletingIncludeIdsRef.current.size > 0) {
+      await settleRemovals();
+    }
+    let freedLine: { line: IncludeDraftItem; index: number } | null = null;
+    if (!fitsOnServer()) {
+      if (!waitingId()) {
+        // A removal failed and its line is back: the new one would not fit.
+        dropNewLine();
+        return;
+      }
+      freedLine = lastRemovedIncludeRef.current;
+      if (!(await sendRemovalNow()) || !fitsOnServer()) {
+        // The DELETE failed: that line is back and its error shows; the
+        // new one would not fit.
+        dropNewLine();
+        return;
+      }
     }
     try {
       const created = await createIncludeMutation.mutateAsync({
@@ -303,28 +340,30 @@ export function useExtrasHandlers({
     }
   };
 
-  const UUID_REGEX =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
   const putBackRemovedLine = async (
     courseId: string,
     { line, index }: { line: IncludeDraftItem; index: number },
     retry = false,
   ) => {
     const label = line.text.trim() || "Untitled line";
-    setFailedRestoreInclude(null);
+    // This line's own record of a failed put-back, if any.
+    const sameLine = (failed: { courseId: string; line: IncludeDraftItem }) =>
+      failed.courseId === courseId && failed.line.id === line.id;
     try {
+      // Added at the end of the server's list (its own last position), then
+      // moved into place below: no list index is sent as a position.
+      // Its icon and colour go as they were, null included.
       const restored = await createIncludeMutation.mutateAsync({
         courseId,
         payload: {
           text: line.text,
           detail: line.detail ?? null,
-          icon: (line.icon as CourseIncludeIcon | null) ?? undefined,
-          color: line.color ?? undefined,
+          icon: (line.icon as CourseIncludeIcon | null) ?? null,
+          color: line.color ?? null,
           kind: line.kind,
-          position: index,
         },
       });
+      setFailedRestoreIncludes((prev) => prev.filter((f) => !sameLine(f)));
       const existingIds = manualIncludesDraftRef.current
         .map((item) => item.id)
         .filter((id) => UUID_REGEX.test(id) && id !== restored.id);
@@ -369,6 +408,8 @@ export function useExtrasHandlers({
         }
         return next;
       });
+      // A put-back asked for with Try again ends the failure it showed.
+      if (retry && positionRestored) markExtrasControlSaved("inclusions");
       setToastMessage({
         message: positionRestored
           ? retry
@@ -380,11 +421,10 @@ export function useExtrasHandlers({
         type: retry && positionRestored ? "success" : "error",
       });
     } catch (err: unknown) {
-      setFailedRestoreInclude({
-        courseId,
-        line: structuredClone(line),
-        index,
-      });
+      setFailedRestoreIncludes((prev) => [
+        ...prev.filter((f) => !sameLine(f)),
+        { courseId, line: structuredClone(line), index },
+      ]);
       const errorMsg = (err as { message?: string })?.message;
       setToastMessage({
         message: retry
@@ -396,10 +436,7 @@ export function useExtrasHandlers({
   };
 
   const handleRetryRestoreInclude = async () => {
-    const failed =
-      failedRestoreInclude?.courseId === currentCourseId
-        ? failedRestoreInclude
-        : null;
+    const failed = failedRestoreInclude;
     if (!failed || isRetryingRestoreInclude) return;
     setIsRetryingRestoreInclude(true);
     try {
@@ -414,7 +451,9 @@ export function useExtrasHandlers({
   };
 
   const handleDismissFailedRestoreInclude = () => {
-    setFailedRestoreInclude(null);
+    const dismissed = failedRestoreInclude;
+    if (!dismissed) return;
+    setFailedRestoreIncludes((prev) => prev.filter((f) => f !== dismissed));
   };
 
   const handleUpdateManualInclusionText = (id: string, text: string) => {
@@ -489,9 +528,6 @@ export function useExtrasHandlers({
     ) {
       return;
     }
-
-    const UUID_REGEX =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     if (!currentCourseId || !UUID_REGEX.test(id)) {
       return;

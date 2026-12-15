@@ -229,5 +229,16 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
     retryThumbnailUpload: failedFile
       ? () => void uploadThumbnailFile(failedFile)
       : undefined,
+    /**
+     * Lets go of the file held after a failed upload (the creator removed
+     * the thumbnail instead) and returns it, so Undo can hold it again.
+     */
+    releaseFailedThumbnail: () => {
+      const held = failedFile;
+      setFailedFile(null);
+      return held;
+    },
+    /** Holds a file again for Try again (Undo of a removal). */
+    holdFailedThumbnail: (file: File) => setFailedFile(file),
   };
 }

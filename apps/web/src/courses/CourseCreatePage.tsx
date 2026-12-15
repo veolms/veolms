@@ -271,6 +271,8 @@ export function CourseCreatePage({
     thumbnailUploadPercent,
     cancelThumbnailUpload,
     retryThumbnailUpload,
+    releaseFailedThumbnail,
+    holdFailedThumbnail,
   } = useCourseThumbnailUpload({
     currentCourseId,
     currentCourseIdRef,
@@ -334,6 +336,9 @@ export function CourseCreatePage({
     // Any upload or removal after this one is the active one.
     const requestId = ++thumbnailRequestIdRef.current;
     const isActive = () => thumbnailRequestIdRef.current === requestId;
+    // A file held after a failed upload is let go: the creator chose no
+    // thumbnail, so Try again must not send it. Undo holds it again.
+    const heldFailedFile = releaseFailedThumbnail();
     // Held while the removal waits, so a read of the course does not put
     // the saved thumbnail back.
     thumbnailDirtyRef.current = true;
@@ -350,6 +355,7 @@ export function CourseCreatePage({
 
     const putBack = () => {
       if (!isActive()) return;
+      if (heldFailedFile) holdFailedThumbnail(heldFailedFile);
       thumbnailMediaIdRef.current = previousMediaId;
       setThumbnailMediaId(previousMediaId);
       setThumbnail(previousThumbnail);
@@ -987,6 +993,7 @@ export function CourseCreatePage({
     setSavingIncludeIds,
     removeLater: delayedRemoval.remove,
     sendRemovalNow: delayedRemoval.flush,
+    settleRemovals: delayedRemoval.settle,
     isRemovalWaiting: delayedRemoval.isPending,
     deletedIncludeIdsRef,
     setIsSavingCertificate,

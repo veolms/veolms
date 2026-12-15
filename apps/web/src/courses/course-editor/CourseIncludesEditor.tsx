@@ -19,6 +19,7 @@ import {
   COURSE_INCLUDE_PALETTE,
   COURSE_INCLUDE_TEXT_MAX,
   DEFAULT_COURSE_INCLUDES,
+  isReadyMadeIncludeTitle,
   MAX_COURSE_INCLUDE_OPTIONS,
   MAX_COURSE_INCLUDES,
   SUGGESTED_COURSE_INCLUDES,
@@ -170,10 +171,16 @@ export function CourseIncludesEditor({
   const updateOption = useUpdateCourseIncludeOption();
   const deleteOption = useDeleteCourseIncludeOption();
   const savingOption = createOption.isPending || updateOption.isPending;
+  // While one option is being deleted, no other confirmation opens: its
+  // result belongs to the option it was sent for.
+  const deletingOption = deleteOption.isPending;
   const listRef = useRef<HTMLUListElement | null>(null);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
   const addRef = useRef<HTMLButtonElement | null>(null);
   // Removing a line takes its button away: focus goes to "Write your own
-  // line", and back to the line's own button after Undo.
+  // line" (or, when that is hidden or off, to a line left or the first
+  // option that can be clicked), and back to the line's own button after
+  // Undo.
   // A line taken off from its ready-made option keeps focus on that option.
   const removeLine = (id: string, keepFocus = false) => {
     onDelete(id, () =>
@@ -183,7 +190,22 @@ export function CourseIncludesEditor({
         )
         ?.focus(),
     );
-    if (!keepFocus) requestAnimationFrame(() => addRef.current?.focus());
+    if (!keepFocus) requestAnimationFrame(focusAfterRemoval);
+  };
+  const focusAfterRemoval = () => {
+    const add = addRef.current;
+    if (add && !add.disabled) {
+      add.focus();
+      return;
+    }
+    (
+      listRef.current?.querySelector<HTMLButtonElement>(
+        "button[aria-expanded]",
+      ) ??
+      pickerRef.current?.querySelector<HTMLButtonElement>(
+        "button:not([disabled])",
+      )
+    )?.focus();
   };
   const full = items.length >= MAX_COURSE_INCLUDES;
   // The colour the next line gets (one no line uses), shown on the chips.
@@ -212,7 +234,7 @@ export function CourseIncludesEditor({
       : false;
 
   const openForm = (option?: CourseIncludeOption) => {
-    if (savingOption) return;
+    if (savingOption || deletingOption) return;
     setFormError(null);
     setConfirmDeleteId(null);
     setDeleteError(null);
@@ -244,7 +266,7 @@ export function CourseIncludesEditor({
       setFormError("Give the option a title.");
       return;
     }
-    if (READY_MADE_TITLES.has(payload.text.toLowerCase())) {
+    if (isReadyMadeIncludeTitle(payload.text)) {
       setFormError("That is already one of the ready-made options above.");
       return;
     }
@@ -289,6 +311,7 @@ export function CourseIncludesEditor({
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-2.5">
         <div
+          ref={pickerRef}
           role="group"
           aria-labelledby="course-includes-picker"
           className="flex flex-col gap-2"
@@ -318,7 +341,10 @@ export function CourseIncludesEditor({
                 picked={Boolean(line)}
                 pending={lineBusy(line)}
                 disabled={busy || lineBusy(line) || (!line && full)}
-                onClick={() => toggle(line, () => onAdd(preset))}
+                // A ready-made option takes the free colour its chip shows.
+                onClick={() =>
+                  toggle(line, () => onAdd({ ...preset, color: undefined }))
+                }
               />
             ))}
           </div>
@@ -413,6 +439,7 @@ export function CourseIncludesEditor({
                             </button>
                             <button
                               type="button"
+                              disabled={deletingOption}
                               onClick={() => {
                                 setConfirmDeleteId(null);
                                 setDeleteError(null);
@@ -426,7 +453,7 @@ export function CourseIncludesEditor({
                           <>
                             <button
                               type="button"
-                              disabled={savingOption}
+                              disabled={savingOption || deletingOption}
                               onClick={() => openForm(option)}
                               aria-label={`Edit option ${option.text}`}
                               title="Edit option"
@@ -436,7 +463,7 @@ export function CourseIncludesEditor({
                             </button>
                             <button
                               type="button"
-                              disabled={savingOption}
+                              disabled={savingOption || deletingOption}
                               onClick={() => {
                                 setDeleteError(null);
                                 setConfirmDeleteId(option.id);
@@ -689,13 +716,6 @@ const EMPTY_OPTION: OptionDraft = {
   icon: "check-circle",
   color: FALLBACK_INCLUDE_COLOR,
 };
-
-/** The ready-made options' titles: an own option may not repeat one. */
-const READY_MADE_TITLES = new Set(
-  [...DEFAULT_COURSE_INCLUDES, ...SUGGESTED_COURSE_INCLUDES].flatMap(
-    (preset) => (preset.kind === "custom" ? [preset.text.toLowerCase()] : []),
-  ),
-);
 
 const SUBHEAD = "text-[0.8125rem] font-semibold text-(--le-text-2)";
 
