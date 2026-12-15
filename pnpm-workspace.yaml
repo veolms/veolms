@@ -26,6 +26,7 @@ catalog:
 #   lookbehinds in the e-mail regex; 2.0.0 has none.
 patchedDependencies:
   "@atomic-editor/editor@0.6.2": patches/@atomic-editor__editor@0.6.2.patch
+  shaka-player@5.2.7: patches/shaka-player@5.2.7.patch
 
 overrides:
   mdast-util-gfm-autolink-literal: 2.0.0
