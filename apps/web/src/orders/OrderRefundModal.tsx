@@ -24,7 +24,7 @@ import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 // 3D design system surface tokens: 0 borders, pure tactile depth via theme-adaptive shadows & highlights
 const MODAL_FRAME_CLASS =
-  "relative flex max-h-[calc(100dvh-max(0.5rem,var(--app-inset-top))-max(0.5rem,var(--app-inset-bottom)))] w-full max-w-[480px] min-w-0 flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] border-none bg-(--card-surface,var(--surface)) text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:max-h-[calc(100dvh-32px)]";
+  "relative flex max-h-[calc(100dvh-max(0.5rem,var(--app-inset-top))-max(0.5rem,var(--app-inset-bottom)))] w-full max-w-[480px] min-w-0 flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] border-none bg-(--card-surface,var(--surface)) text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:max-h-[calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom)))]";
 
 const RAISED_CARD_CLASS =
   "rounded-[14px] sm:rounded-[16px] border-none bg-(--card-surface-raised,color-mix(in_srgb,var(--surface-strong,var(--surface))_85%,var(--surface))) shadow-(--card-shadow,var(--surface-depth-shadow))";
