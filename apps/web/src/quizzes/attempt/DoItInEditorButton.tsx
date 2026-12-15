@@ -99,7 +99,11 @@ export function DoItInEditorInstallLine({ shown }: { shown: boolean }) {
   return (
     <p
       role="status"
-      className="px-3.5 pb-2 text-[0.8125rem] text-(--text-secondary) empty:hidden sm:px-6 lg:px-8"
+      className={
+        shown
+          ? "px-3.5 pb-2 text-[0.8125rem] text-(--text-secondary) sm:px-6 lg:px-8"
+          : "sr-only"
+      }
     >
       {shown ? (
         <>
@@ -112,7 +116,7 @@ export function DoItInEditorInstallLine({ shown }: { shown: boolean }) {
           >
             VS Code Marketplace
           </a>
-          {" · "}
+          {" Â· "}
           <a
             href={links.openVsx}
             target="_blank"

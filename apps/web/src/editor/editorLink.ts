@@ -14,8 +14,8 @@ const EXTENSIONS: Record<string, EditorExtension> = {
  * build against a local site); any other value is ignored.
  */
 export function editorExtensionFor(siteOrigin: string): EditorExtension {
-  const override = EXTENSIONS[import.meta.env.VITE_EDITOR_EXTENSION ?? ""];
-  if (override) return override;
+  const configured = import.meta.env.VITE_EDITOR_EXTENSION ?? "";
+  if (Object.hasOwn(EXTENSIONS, configured)) return EXTENSIONS[configured]!;
   return siteOrigin === "https://procodrr.com"
     ? EXTENSIONS["procodrr.procodrr"]!
     : EXTENSIONS["veolms.veolms"]!;
