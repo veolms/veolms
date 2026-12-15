@@ -211,28 +211,38 @@ export function useLessonEditDraft(
   // such a change is kept as it goes, under a key of this page's own.
   const drafts = useEditorDrafts();
   const [sitting] = useState(newSitting);
-  /** The keys written before the drafts were read, in this sitting. */
-  const earlyKeys = useRef(new Set<string>());
+  /** The key written per field before the drafts were read, in this sitting. */
+  const earlyKeys = useRef(new Map<FieldName, string>());
   const unread = useRef({ drafts, draft: state.draft, saved });
   unread.current = { drafts, draft: state.draft, saved };
   useEffect(() => {
     const keepUnread = () => {
       const { drafts: now, draft, saved: server } = unread.current;
       if (!now || now.ready || !server) return;
-      const changed = FIELD_NAMES.filter(
-        (name) => name in draft && !sameValue(draft[name], server[name]),
-      );
-      for (const name of changed) {
-        earlyKeys.current.add(
-          keepEarly(now, sitting, {
-            path: LESSON_FIELD_KEPT[name].path,
-            label: LESSON_FIELD_KEPT[name].label,
-            value: draft[name],
-            base: server[name],
-          }),
-        );
+      let written = false;
+      for (const name of FIELD_NAMES) {
+        if (name in draft && !sameValue(draft[name], server[name])) {
+          earlyKeys.current.set(
+            name,
+            keepEarly(now, sitting, {
+              path: LESSON_FIELD_KEPT[name].path,
+              label: LESSON_FIELD_KEPT[name].label,
+              value: draft[name],
+              base: server[name],
+            }),
+          );
+          written = true;
+          continue;
+        }
+        // Back to the server's value (or saved): an earlier capture of this
+        // sitting would offer an edit that was undone. Other sittings' stay.
+        const earlier = earlyKeys.current.get(name);
+        if (earlier === undefined) continue;
+        earlyKeys.current.delete(name);
+        forgetKept(earlier);
+        written = true;
       }
-      if (changed.length > 0) void flushKeptWork(true);
+      if (written) void flushKeptWork(true);
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") keepUnread();
@@ -252,7 +262,7 @@ export function useLessonEditDraft(
   const ready = drafts?.ready ?? false;
   useEffect(() => {
     if (!ready || earlyKeys.current.size === 0) return;
-    const keys = [...earlyKeys.current];
+    const keys = [...earlyKeys.current.values()];
     earlyKeys.current.clear();
     void flushKeptWork(true).then(() => keys.forEach((key) => forgetKept(key)));
   }, [ready]);
