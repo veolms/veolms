@@ -5,6 +5,7 @@ import {
   type KeptRecord,
 } from "../../editing/drafts";
 import { putMany } from "../../editing/drafts/draftDb";
+import { onForgotten } from "../../editing/drafts/draftWriter";
 
 const LESSON_EDITOR_DRAFT_STORAGE_PREFIX = "veolms:lesson-editor-draft:";
 
@@ -56,6 +57,10 @@ export function isLegacyFieldValue(field: string, value: unknown): boolean {
 export interface LegacyDraft {
   storageKey: string;
   records: KeptRecord[];
+  /** Each record's field in the stored JSON, by the record's key. */
+  fields: Record<string, string>;
+  /** The stored JSON holds its fields under this name; otherwise at its top. */
+  under?: string;
 }
 
 function removeFromStorage(storageKey: string) {
@@ -64,6 +69,47 @@ function removeFromStorage(storageKey: string) {
   } catch {
     // Storage that cannot be reached cannot be cleaned.
   }
+}
+
+/** Each old draft's listener, so a draft read again does not add a second. */
+const watching = new Map<string, () => void>();
+
+function stopWatching(storageKey: string) {
+  watching.get(storageKey)?.();
+  watching.delete(storageKey);
+}
+
+/**
+ * While a draft is still in localStorage (its copy not confirmed stored), a
+ * record the person answers (Discard, Keep theirs, Use mine, saved) is taken
+ * out of it, and the draft itself once none is left: otherwise the next
+ * reload would offer a rejected draft again.
+ */
+function watchForgotten(draft: LegacyDraft) {
+  stopWatching(draft.storageKey);
+  const left = new Set(draft.records.map((record) => record.key));
+  const stop = onForgotten((key) => {
+    const field = draft.fields[key];
+    if (!field || !left.delete(key)) return;
+    if (left.size === 0) {
+      stopWatching(draft.storageKey);
+      removeFromStorage(draft.storageKey);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(draft.storageKey);
+      if (!raw) return;
+      const stored = JSON.parse(raw) as Record<string, unknown>;
+      const holder = draft.under
+        ? (stored[draft.under] as Record<string, unknown>)
+        : stored;
+      delete holder[field];
+      window.localStorage.setItem(draft.storageKey, JSON.stringify(stored));
+    } catch {
+      // A draft that cannot be rewritten is offered again, never lost.
+    }
+  });
+  watching.set(draft.storageKey, stop);
 }
 
 /**
@@ -78,13 +124,17 @@ export function moveLegacyDrafts(drafts: readonly LegacyDraft[]): KeptRecord[] {
   // Nothing in it to keep: nothing to lose.
   for (const draft of drafts) {
     if (draft.records.length === 0) removeFromStorage(draft.storageKey);
+    else watchForgotten(draft);
   }
   const records = drafts.flatMap((draft) => draft.records);
   if (records.length === 0) return [];
   void putMany(records, true).then((stored) => {
     // `putMany` also answers true where IndexedDB does not exist.
     if (stored !== true || typeof indexedDB === "undefined") return;
-    for (const draft of drafts) removeFromStorage(draft.storageKey);
+    for (const draft of drafts) {
+      stopWatching(draft.storageKey);
+      removeFromStorage(draft.storageKey);
+    }
   });
   return records;
 }
@@ -122,11 +172,14 @@ export function moveLegacyCardDrafts(
       const updatedAt =
         typeof parsed.savedAt === "number" ? parsed.savedAt : Date.now();
       const records: KeptRecord[] = [];
+      const fields: Record<string, string> = {};
       for (const [field, path, label] of CARD_FIELDS) {
         // A field of the wrong kind is dropped; the others are kept.
         if (!isLegacyFieldValue(field, parsed[field])) continue;
+        const key = keptKey(userId, courseId, lesson, path, LEGACY_TAB);
+        fields[key] = field;
         records.push({
-          key: keptKey(userId, courseId, lesson, path, LEGACY_TAB),
+          key,
           userId,
           courseId,
           lessonId: lesson,
@@ -138,7 +191,7 @@ export function moveLegacyCardDrafts(
           updatedAt,
         });
       }
-      drafts.push({ storageKey: key, records });
+      drafts.push({ storageKey: key, records, fields });
     } catch {
       // A broken old draft is left behind, never in the way.
     }

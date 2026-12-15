@@ -134,6 +134,12 @@ export function useKeptValue<T>({
   const restoredValue = useRef<unknown>(undefined);
   const resolvedSlot = useRef<string | null>(null);
   /**
+   * What the editor showed when a restore put the kept value over it: until
+   * it shows something else, that render is from before the restore, and
+   * staging from it would forget the restored record (see the effect below).
+   */
+  const beforeRestore = useRef<{ value: unknown } | null>(null);
+  /**
    * The slot this editor is on, or null once it is gone: a save that
    * finishes later must not touch what a newer editor keeps under the same
    * key (see `confirmSaved`).
@@ -171,6 +177,7 @@ export function useKeptValue<T>({
     hasRecord.current = false;
     written.current = undefined;
     restoredValue.current = undefined;
+    beforeRestore.current = null;
     trail.current = [];
     slotBases?.delete(slot);
     const {
@@ -202,6 +209,7 @@ export function useKeptValue<T>({
     written.current = record.value;
     trail.current = record.trail ?? [];
     restoredValue.current = record.value;
+    beforeRestore.current = { value: onScreen };
     latest.current.apply(record.value as T);
   }, [active, loaded, placed, ready, resolveSlot, slot, slotBases]);
 
@@ -261,6 +269,11 @@ export function useKeptValue<T>({
   }, []);
   // Every change: kept while it differs from the server's, forgotten after.
   useEffect(() => {
+    const before = beforeRestore.current;
+    // The render that was on screen when a restore began shows the old value,
+    // not a save or a Discard: it must not clear the record just put back.
+    if (before && Object.is(before.value, value)) return;
+    beforeRestore.current = null;
     keepValue(value, dirty ?? !sameValue(value, server));
   });
   const keepNow = useCallback(
