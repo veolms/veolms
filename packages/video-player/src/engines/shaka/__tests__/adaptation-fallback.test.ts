@@ -260,6 +260,45 @@ describe("AutoQualityPressureController", () => {
     assert.equal(action.type, "switch-codec-h264");
   });
 
+  it("switches software AV1 to H.264 before giving up any height, then steps H.264 down", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+
+    let now = ADAPTATION_GRACE_MS;
+    let totalFrames = 0;
+    let droppedFrames = 0;
+    const tick = (overrides: Partial<AdaptationSample> = {}) => {
+      now += 1_000;
+      totalFrames += 30;
+      droppedFrames += 15;
+      return controller.evaluateTick(
+        makeSample({
+          now,
+          currentTime: (now / 1000) * 1.5,
+          totalVideoFrames: totalFrames,
+          droppedVideoFrames: droppedFrames,
+          videoLagSeconds: 0.4,
+          av1Software: true,
+          ...overrides,
+        }),
+      );
+    };
+
+    tick(); // baseline
+    tick(); // severe #1
+    assert.equal(tick().type, "switch-codec-h264"); // at 1080, not 720
+
+    now += ADAPTATION_COOLDOWN_MS;
+    const h264 = { isAv1Active: false, canSwitchToH264: false };
+    tick(h264);
+    tick(h264);
+    assert.deepEqual(tick(h264), {
+      type: "step-down",
+      toHeight: 720,
+      reason: "av-lag+frame-drops",
+    });
+  });
+
   it("emits exhausted-strain once at >1x only after cooldown and all adaptations finish", () => {
     const controller = new AutoQualityPressureController();
     controller.reset(0);

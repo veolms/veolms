@@ -32,6 +32,7 @@ import {
 import {
   AV1_CODEC_PREFIX,
   H264_CODEC_PREFIX,
+  deviceVideoCodec,
   evaluateCodecSpeedCapability,
   isHandheldDevice,
   noteAv1Failure,
@@ -626,6 +627,35 @@ function variantsForSelectedAudio(
   }
 
   return [...byVisualQuality.values()];
+}
+
+/**
+ * Plays `toHeight` (or the lower height already downloading) from just
+ * ahead of the playhead, by dropping the video buffered beyond it. A new ABR
+ * cap alone only changes what is fetched next, and the buffer ahead can hold
+ * the whole lesson in the old height: on a decoder too slow for it, the
+ * picture kept lagging the sound for minutes after the step-down (15 Dec
+ * 2026). Shaka clears even when the variant is already the active one.
+ */
+export function selectStepDownVariant(
+  player: Pick<
+    ShakaPlayerLike,
+    "getVariantTracks" | "getAudioTracks" | "selectVariantTrack"
+  >,
+  toHeight: number,
+): void {
+  const candidates = variantsForSelectedAudio(
+    player.getVariantTracks(),
+    player.getAudioTracks(),
+  );
+  const active = candidates.find((track) => track.active);
+  const target =
+    active && (active.height ?? Infinity) <= toHeight
+      ? active
+      : variantForHeight(candidates, toHeight);
+  if (target) {
+    player.selectVariantTrack(target, true, AUTO_ADAPT_SAFE_MARGIN_SECONDS);
+  }
 }
 
 /**
@@ -4872,20 +4902,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.stopWatchingForHoldRelease();
     this.#autoQuality = true;
     this.#qualityChoice = "auto";
+    const fromHeight =
+      player.getVariantTracks().find((track) => track.active)?.height ?? null;
     player.configure({ abr: this.abrConfiguration(source, runtime) });
-    const candidates = variantsForSelectedAudio(
-      player.getVariantTracks(),
-      player.getAudioTracks(),
-    );
-    const activeBefore = candidates.find((track) => track.active);
-    const targetTrack = variantForHeight(candidates, toHeight);
-    if (targetTrack && (activeBefore?.height ?? Infinity) > toHeight) {
-      player.selectVariantTrack(
-        targetTrack,
-        true,
-        AUTO_ADAPT_SAFE_MARGIN_SECONDS,
-      );
-    }
+    selectStepDownVariant(player, toHeight);
     this.refreshTracks(false);
     const active =
       this.getQualities().find((quality) => quality.active) ?? null;
@@ -4898,7 +4918,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#framesStillSince = 0;
     this.resetStrainDetector();
     markPlayback("auto-quality-step-down", {
-      fromHeight: activeBefore?.height ?? null,
+      fromHeight,
       toHeight,
       reason,
     });
@@ -5014,6 +5034,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       autoQuality: this.#autoQuality,
       isAv1Active,
       canSwitchToH264,
+      av1Software:
+        isAv1Active && deviceVideoCodec().reason === "software-computer",
     });
 
     if (action.type === "step-down") {

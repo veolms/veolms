@@ -1141,6 +1141,12 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     ) {
       return;
     }
+    // A speed set on the element itself (a speed extension) is the learner's
+    // too: kept, or the next buffering pause or codec switch put the old one back.
+    if (!this.#snapshot.bufferingHold) {
+      this.#desiredPlaybackRate = media.playbackRate;
+      this.#hasDesiredPlaybackRate = true;
+    }
     this.updateSnapshot({ playbackRate: media.playbackRate });
     this.#events.emit("ratechange", { playbackRate: media.playbackRate });
   }
