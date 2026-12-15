@@ -2166,7 +2166,10 @@ html:has(.settings-profile__verification-dialog-overlay) {
 
 @media (min-width: 680px) {
   .settings-profile__avatar-dialog {
-    width: min(calc(100vw - 48px), 720px);
+    width: min(
+      calc(100vw - 48px - var(--app-inset-left) - var(--app-inset-right)),
+      720px
+    );
   }
 
   .settings-profile__avatar-dialog-subtitle {

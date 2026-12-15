@@ -110,7 +110,7 @@ export default function UpgradeCourseDialog({
       onClick={(event) => {
         if (event.target === event.currentTarget && !purchase.busy) onClose();
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none place-items-center overflow-y-auto border-0 bg-transparent p-4 pt-[max(1rem,var(--app-inset-top))] pb-[max(1rem,var(--app-inset-bottom))] text-(--text) open:grid backdrop:bg-black/60 backdrop:backdrop-blur-xs"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none place-items-center overflow-y-auto border-0 bg-transparent p-4 pt-[max(1rem,var(--app-inset-top))] pr-[max(1rem,var(--app-inset-right))] pb-[max(1rem,var(--app-inset-bottom))] pl-[max(1rem,var(--app-inset-left))] text-(--text) open:grid backdrop:bg-black/60 backdrop:backdrop-blur-xs"
     >
       <div className="w-full max-w-md rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6">
         <div className="grid size-11 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">

@@ -57,7 +57,7 @@ export function QuizSubmitDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-xs p-4 pt-[max(1rem,var(--app-inset-top))] pb-[max(1rem,var(--app-inset-bottom))]"
+      className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-xs p-4 pt-[max(1rem,var(--app-inset-top))] pr-[max(1rem,var(--app-inset-right))] pb-[max(1rem,var(--app-inset-bottom))] pl-[max(1rem,var(--app-inset-left))]"
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget) onCancel();
