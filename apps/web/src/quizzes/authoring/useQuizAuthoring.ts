@@ -61,7 +61,7 @@ import { useAuthStore } from "../../store/auth.store";
 import { useCapabilities } from "../../services/authorization";
 import type { QuizAiResult } from "../../services/question-ai";
 import { useQuizAiAvailable } from "../ai/QuizAiTools";
-import { useKeptQuizWork } from "./useKeptQuizWork";
+import { keptQuestionOf, useKeptQuizWork } from "./useKeptQuizWork";
 import {
   optionsForNewQuestion,
   type OptionDraft,
@@ -1210,18 +1210,15 @@ export function useQuizAuthoring({
       }));
       setOptions(openedOptions);
       // The values as opened: closing the question unchanged sends nothing.
+      // Taken from the saved question, not from what is shown: text put back
+      // and closed before Keep has not reached the server, and typing it
+      // again after Discard must still be sent.
       sentQuestionRef.current = {
         questionId: question.id,
         key: JSON.stringify(
           questionSavePayload({
-            questionType: question.questionType,
-            prompt: question.prompt,
-            points: question.points,
-            explanation: question.explanation ?? "",
-            importance: question.importance ?? null,
-            category: question.category ?? null,
-            answerLimits: limits,
-            options: openedOptions,
+            ...keptQuestionOf(saved),
+            importance: saved.importance ?? null,
           }),
         ),
       };
