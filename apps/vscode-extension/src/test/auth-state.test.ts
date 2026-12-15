@@ -42,6 +42,7 @@ function setup(opts: { confirm?: boolean; randomState?: () => string } = {}) {
     showError: () => {},
     showInfo: () => {},
     now: () => time,
+    fixedSite: null,
     ...(opts.randomState ? { randomState: opts.randomState } : {}),
   });
   /** The state on the connect page the extension opened last. */

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import procodrr from "../../flavours/procodrr.json" with { type: "json" };
@@ -123,6 +123,22 @@ describe("display name", () => {
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/\/\/.*$/gm, "");
       assert.ok(!/["'`][^"'`\n]*VeoLMS[^"'`\n]*["'`]/.test(code), f);
+    }
+  });
+});
+
+describe("icons", () => {
+  it("ships every icon a manifest names", () => {
+    for (const m of [pro, veo]) {
+      const paths = [
+        m.contributes.viewsContainers.activitybar[0].icon,
+        ...(m.icon ? [m.icon] : []),
+      ];
+      for (const path of paths)
+        assert.ok(
+          existsSync(new URL(`../../${path}`, import.meta.url)),
+          `${m.name}: ${path} is missing`,
+        );
     }
   });
 });

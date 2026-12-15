@@ -32,12 +32,13 @@ build({
         "\n",
     );
     mkdirSync(`${out}/media`, { recursive: true });
-    for (const ext of ["svg", "png"])
-      try {
-        cpSync(`media/${name}.${ext}`, `${out}/media/${name}.${ext}`);
-      } catch {
-        // A build may ship no PNG.
-      }
+    // The activity-bar icon is required; only the marketplace PNG may be absent.
+    cpSync(`media/${name}.svg`, `${out}/media/${name}.svg`);
+    try {
+      cpSync(`media/${name}.png`, `${out}/media/${name}.png`);
+    } catch {
+      // A build may ship no PNG.
+    }
   })
   .catch((e) => {
     console.error(e);

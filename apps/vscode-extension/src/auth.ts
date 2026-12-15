@@ -21,6 +21,8 @@ export interface AuthDeps {
   now(): number;
   /** A fresh unguessable value for one sign-in (default: 128 random bits, URL-safe). */
   randomState?(): string;
+  /** The one site this build opens, or null for any site. */
+  fixedSite: string | null;
 }
 
 /** Sign-in: open the site's connect page, then take the code the browser sends back. */
@@ -46,13 +48,19 @@ export function createAuth(deps: AuthDeps) {
     if (uri.path !== "/auth") return;
     const params = new URLSearchParams(uri.query);
     const code = params.get("code");
+    const refuse = () =>
+      deps.showError(
+        `This extension opens ${new URL(deps.fixedSite!).host} only.`,
+      );
     let origin: string;
     try {
       origin = normaliseSite(params.get("site") ?? "");
     } catch (error) {
+      if (deps.fixedSite) return refuse();
       deps.showError(`Could not sign in: ${(error as Error).message}`);
       return;
     }
+    if (deps.fixedSite && origin !== deps.fixedSite) return refuse();
     if (!code) {
       deps.showError("Could not sign in: the link had no code.");
       return;

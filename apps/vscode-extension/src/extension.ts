@@ -57,6 +57,7 @@ export function activate(context: vscode.ExtensionContext): void {
     showError,
     showInfo,
     now: Date.now,
+    fixedSite,
   });
 
   // The status bar: the live stream's state, and where to look when it is not live.
@@ -79,7 +80,7 @@ export function activate(context: vscode.ExtensionContext): void {
     onStatus: showStatus,
     timers: {
       setTimeout: (fn, ms) => setTimeout(fn, ms),
-      clearTimeout: (id) => clearTimeout(id as NodeJS.Timeout),
+      clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
     },
     random: Math.random,
     now: Date.now,

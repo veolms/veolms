@@ -9,7 +9,11 @@ import { createTokenStore } from "../tokens.ts";
 const SITE = "https://learn.example.com";
 
 function setup(
-  opts: { exchange?: () => Promise<unknown>; confirm?: boolean } = {},
+  opts: {
+    exchange?: () => Promise<unknown>;
+    confirm?: boolean;
+    fixedSite?: string;
+  } = {},
 ) {
   const data = new Map<string, unknown>();
   const sites = new SiteList({
@@ -49,6 +53,7 @@ function setup(
     showError: (m) => void log.errors.push(m),
     showInfo: (m) => void log.infos.push(m),
     now: () => time,
+    fixedSite: opts.fixedSite ?? null,
   });
   return {
     auth,
@@ -170,5 +175,33 @@ describe("auth", () => {
     await auth.handleUri(uri(q("garbage here")));
     assert.deepEqual(log.exchanged, []);
     assert.deepEqual(log.confirms, []);
+  });
+
+  describe("with a fixed site", () => {
+    const FIXED = "https://procodrr.com";
+    for (const site of [
+      "https://www.procodrr.com",
+      "http://procodrr.com",
+      "https://evil.example",
+      "not a site",
+    ])
+      it(`refuses ${site} before any confirm, network call or token`, async () => {
+        const { auth, tokens, log } = setup({ fixedSite: FIXED });
+        await auth.handleUri(uri(q(site)));
+        assert.deepEqual(log.errors, [
+          "This extension opens procodrr.com only.",
+        ]);
+        assert.deepEqual(log.confirms, []);
+        assert.deepEqual(log.exchanged, []);
+        assert.equal(await tokens.get(site), undefined);
+      });
+
+    it("still signs in to the fixed site", async () => {
+      const { auth, log } = setup({ fixedSite: FIXED });
+      await auth.startSignIn(FIXED);
+      await auth.handleUri(uri(q(FIXED, "c1", stateOf(log))));
+      assert.deepEqual(log.exchanged, [`${FIXED} c1`]);
+      assert.deepEqual(log.errors, []);
+    });
   });
 });
