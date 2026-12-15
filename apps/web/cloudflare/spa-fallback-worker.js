@@ -42,6 +42,13 @@ export default {
       return new Response("Not found", { status: 404 });
     }
 
+    // The build writes /editor/site.json (where the API is) for the VS Code
+    // extension. If it is missing the extension has to be told so: HTML here
+    // would be read as an answer that is not one.
+    if (url.pathname === "/editor/site.json") {
+      return new Response("Not found", { status: 404 });
+    }
+
     // A certificate's old address, /certificate/<code>: now /verify/<code>.
     const moved = oldCertificateRedirect(request);
     if (moved) return moved;
