@@ -1,4 +1,5 @@
 export * from "./auth/index.ts";
+export * from "./editor.ts";
 export * from "./navigation.ts";
 export * from "./course/index.ts";
 export * from "./academy-brand.ts";

@@ -1,4 +1,8 @@
 import type { Kysely, Transaction } from "kysely";
+import type {
+  EditorEmbedCodeTable,
+  EditorTokenTable,
+} from "./editor-tokens.schema.ts";
 
 // Re-export all domain schema types
 export * from "./auth.schema.ts";
@@ -25,6 +29,7 @@ export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
 export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
+export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
 export * from "./question-generation.schema.ts";
@@ -259,6 +264,8 @@ export interface Database {
   team_invitations: TeamInvitationTable;
   team_invitation_roles: TeamInvitationRoleTable;
   sessions: SessionTable;
+  editor_tokens: EditorTokenTable;
+  editor_embed_codes: EditorEmbedCodeTable;
   pending_device_sign_ins: PendingDeviceSignInTable;
   oauth_accounts: OauthAccountTable;
   otp_codes: OtpCodeTable;
