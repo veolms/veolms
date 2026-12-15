@@ -829,6 +829,8 @@ const serverConfigSchema = z.object({
     .min(0)
     .max(24 * 7)
     .default(6),
+  /** The daily 10:00 (India) reminder of open chat tasks. */
+  CHAT_TASK_REMINDERS: booleanEnvironmentValueSchema.default(true),
 
   // AI features (Platform → AI). The key an admin stores there wins; this
   // one is used when none is stored, so a server can be set up without

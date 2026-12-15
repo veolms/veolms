@@ -308,6 +308,8 @@ export const chatMessageSchema = z.object({
     .array(z.object({ kind: chatUploadKindSchema, name: z.string() }))
     .optional(),
   pinned: z.boolean(),
+  /** Marked as a task (staff-only chats): open or done. Absent when not a task. */
+  task: z.object({ done: z.boolean() }).nullable().optional(),
   createdAt: isoDate,
   editedAt: isoDate.nullable(),
   /** "This message was deleted" / "…deleted by admin X". */
@@ -388,6 +390,8 @@ export const chatRoomSummarySchema = z.object({
     .nullable()
     .optional(),
   unreadCount: z.number().int(),
+  /** Open tasks (only in chats where tasks are allowed, only when above 0). */
+  openTaskCount: z.number().int().optional(),
   /**
    * How far the others have received and read your messages (the ticks).
    * Private chats: the other person (read is null when either of you turned
@@ -452,6 +456,8 @@ export const chatRoomListResponseSchema = z.object({
 });
 
 export const chatRoomDetailSchema = chatRoomSummarySchema.extend({
+  /** Messages here can be made tasks (every active member is chat staff). */
+  tasksEnabled: z.boolean().optional(),
   description: z.string().nullable(),
   directMessagesAllowed: z.boolean(),
   attachmentsAllowed: z.boolean(),
@@ -898,6 +904,26 @@ export const chatStarListResponseSchema = z.object({
     chatMessageSchema.extend({ roomTitle: z.string(), starredAt: isoDate }),
   ),
 });
+
+/** Chat tasks (CHAT_TASKS_PLAN.md): a message marked as a task, open or done. */
+export const CHAT_TASKS_PAGE_SIZE = 30;
+export const chatTaskStatusSchema = z.enum(["open", "done"]);
+export type ChatTaskStatus = z.infer<typeof chatTaskStatusSchema>;
+export const chatTaskListQuerySchema = z.strictObject({
+  status: chatTaskStatusSchema.default("open"),
+  /** `nextCursor` of the previous page. */
+  cursor: seqSchema.optional(),
+});
+export const chatTaskUpdateRequestSchema = z.strictObject({
+  done: z.boolean(),
+});
+export type ChatTaskUpdateRequest = z.infer<typeof chatTaskUpdateRequestSchema>;
+export const chatTaskListResponseSchema = z.object({
+  /** Newest first. */
+  messages: z.array(chatMessageSchema),
+  nextCursor: z.number().int().nullable(),
+});
+export type ChatTaskListResponse = z.infer<typeof chatTaskListResponseSchema>;
 
 /**
  * Speak to text (staff only): record, get English, Hindi (Devanagari) or

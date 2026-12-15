@@ -37,6 +37,7 @@ import { DraftConversation, useDraftRoom } from "./DraftConversation";
 import { CourseGroupsPanel } from "./CourseGroupsPanel";
 import { MessageInfoPanel } from "./MessageInfoPanel";
 import { MessageSearchPanel } from "./MessageSearchPanel";
+import { TasksPanel } from "./TasksPanel";
 import { RoomInfoPanel } from "./RoomInfoPanel";
 import { useChatListWidth } from "./useChatListWidth";
 import { useChatPrefs } from "../store/chatPrefs.store";
@@ -70,6 +71,7 @@ function whenIdle(work: () => void): () => void {
 type Drawer =
   | { kind: "info" }
   | { kind: "search" }
+  | { kind: "tasks" }
   | { kind: "message"; message: ChatMessage };
 
 /**
@@ -168,6 +170,20 @@ export function ChatPage() {
       { replace: true },
     );
   }, [roomId, linkedSeq, jumpIn, setSearchParams]);
+
+  // A reminder's tap (`?tasks=1`) opens the chat's task list.
+  const openTasksFromLink = searchParams.get("tasks") === "1";
+  useEffect(() => {
+    if (!roomId || !openTasksFromLink) return;
+    setDrawer({ kind: "tasks" });
+    setSearchParams(
+      (params) => {
+        params.delete("tasks");
+        return params;
+      },
+      { replace: true },
+    );
+  }, [roomId, openTasksFromLink, setSearchParams]);
 
   const prefs = useChatPrefs();
   // A file dropped where Chats has no use for it is ignored, not opened by
@@ -516,6 +532,7 @@ export function ChatPage() {
                 setDrawer({ kind: "message", message })
               }
               onOpenSearch={() => setDrawer({ kind: "search" })}
+              onOpenTasks={() => setDrawer({ kind: "tasks" })}
               jumpRequest={jump?.roomId === current.id ? jump : null}
               mediaRequest={mediaRequest}
               onOpenChat={(id) => open(id)}
@@ -588,7 +605,14 @@ export function ChatPage() {
                   }))
                 }
               />
-            ) : !roomId || !current ? null : drawer.kind === "search" ? (
+            ) : !roomId || !current ? null : drawer.kind === "tasks" ? (
+              <TasksPanel
+                roomId={current.id}
+                onClose={() => setDrawer(null)}
+                onJumpTo={jumpTo}
+                onToast={setToast}
+              />
+            ) : drawer.kind === "search" ? (
               <MessageSearchPanel
                 roomId={current.id}
                 onClose={() => setDrawer(null)}

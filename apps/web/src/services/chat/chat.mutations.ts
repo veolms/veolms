@@ -140,6 +140,35 @@ export function useStarMessage() {
   });
 }
 
+/** Make a message a task, remove it, finish it, or open it again. */
+export function useChatTask() {
+  const client = useQueryClient();
+  const apply = useMessageResult();
+  return useMutation({
+    mutationFn: (v: {
+      roomId: string;
+      seq: number;
+      change: "make" | "remove" | "done" | "open";
+    }) =>
+      v.change === "make"
+        ? chatService.makeTask(v.roomId, v.seq)
+        : v.change === "remove"
+          ? chatService.removeTask(v.roomId, v.seq)
+          : chatService.setTaskDone(v.roomId, v.seq, v.change === "done"),
+    onSuccess: ({ message }) => {
+      apply(message);
+      // The task list and the open count (the chat's bar, the chat list).
+      void client.invalidateQueries({
+        queryKey: chatKeys.tasks(message.roomId),
+      });
+      void client.invalidateQueries({
+        queryKey: chatKeys.room(message.roomId),
+      });
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
 /**
  * Puts a chat's new header (a settings answer) in the cache at once, in its
  * page and its row in the list, then checks with the server in the

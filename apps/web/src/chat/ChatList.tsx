@@ -726,6 +726,15 @@ function ChatRow({
             >
               {room.title}
             </span>
+            {room.openTaskCount ? (
+              <span
+                className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-2 text-[0.7rem] leading-5 font-semibold text-(--accent-ink) tabular-nums"
+                aria-label={`${room.openTaskCount} open ${room.openTaskCount === 1 ? "task" : "tasks"}`}
+              >
+                {room.openTaskCount}{" "}
+                {room.openTaskCount === 1 ? "task" : "tasks"}
+              </span>
+            ) : null}
             <span
               className={cn(
                 "shrink-0 text-[0.74rem] tabular-nums",
