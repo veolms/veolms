@@ -1,5 +1,7 @@
 import { ArrowBendUpLeftIcon as ArrowBendUpLeft } from "@phosphor-icons/react/ArrowBendUpLeft";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { ShareFatIcon as ShareFat } from "@phosphor-icons/react/ShareFat";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
@@ -82,6 +84,8 @@ export interface BubbleContext {
   onCopyCode?: (code: string) => void;
   /** The message viewport: menus stay here, clear of the header and composer. */
   menuBoundary?: HTMLElement | null;
+  /** Messages here can be made tasks (the chat is staff only). */
+  tasksEnabled?: boolean;
 }
 
 /** Longer messages show this much, then "Read more". */
@@ -170,6 +174,7 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     Boolean(a.assistantInlineSeqs?.has(seq)) ===
       Boolean(b.assistantInlineSeqs?.has(seq)) &&
     a.starred.has(id) === b.starred.has(id) &&
+    a.tasksEnabled === b.tasksEnabled &&
     Boolean(a.selected) === Boolean(b.selected) &&
     Boolean(a.selected?.has(seq)) === Boolean(b.selected?.has(seq)) &&
     (!b.selected?.has(seq) ||
@@ -556,6 +561,16 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         ) : null}
 
+        {message.task && !deleted && message.seq > 0 ? (
+          <TaskChip
+            done={message.task.done}
+            className={hasMedia ? "mx-1.5 mt-1" : undefined}
+            onToggle={() =>
+              onAction(message.task!.done ? "task-open" : "task-done", message)
+            }
+          />
+        ) : null}
+
         {message.replyTo && !deleted ? (
           <button
             type="button"
@@ -868,6 +883,37 @@ export const MessageBubble = memo(function MessageBubble({
     </ContextMenu>
   );
 }, sameBubble);
+
+/** `○ Task` while open, `✓ Done` once finished; a tap switches between them. */
+function TaskChip({
+  done,
+  onToggle,
+  className,
+}: {
+  done: boolean;
+  onToggle: () => void;
+  className?: string | undefined;
+}) {
+  const Icon = done ? CheckCircle : Circle;
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={done}
+      title={done ? "Done. Tap to open it again" : "Tap to mark it done"}
+      className={cn(
+        "mb-1 inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-px text-[0.7rem] font-semibold",
+        done
+          ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent-ink)"
+          : "bg-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--text-secondary)",
+        className,
+      )}
+    >
+      <Icon size={13} weight={done ? "fill" : "regular"} aria-hidden="true" />
+      {done ? "Done" : "Task"}
+    </button>
+  );
+}
 
 function Meta({
   overlay,

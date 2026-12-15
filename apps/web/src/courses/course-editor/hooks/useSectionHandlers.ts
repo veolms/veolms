@@ -132,6 +132,7 @@ export interface UseSectionHandlersResult {
   handleSaveSectionTitle: (
     sectionId: string,
     newTitle: string,
+    onSaved?: () => void,
   ) => Promise<void>;
   handleDeleteSection: (sectionId: string) => void;
   handleSectionDragStart: (
@@ -304,15 +305,21 @@ export function useSectionHandlers({
     );
   };
 
+  /**
+   * `onSaved` runs once the title is the server's, before the input goes
+   * away: its kept copy (typed with outer blanks) is then forgotten.
+   */
   const handleSaveSectionTitle = async (
     sectionId: string,
     newTitle: string,
+    onSaved?: () => void,
   ) => {
     const trimmedTitle = newTitle.trim();
     const sec = sections.find((s) => s.id === sectionId);
     if (!sec) return;
 
     if (!trimmedTitle || trimmedTitle === sec.title) {
+      if (trimmedTitle) onSaved?.();
       setSections((prev) =>
         prev.map((s) =>
           s.id === sectionId ? { ...s, isEditingTitle: false } : s,
@@ -329,6 +336,7 @@ export function useSectionHandlers({
           sectionId,
           payload: { title: trimmedTitle },
         });
+        onSaved?.();
         setSections((prev) =>
           prev.map((s) =>
             s.id === sectionId

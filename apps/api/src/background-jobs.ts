@@ -38,6 +38,7 @@ import {
 import {
   createChatPushSource,
   createChatRetention,
+  createChatTaskReminders,
 } from "./modules/chat/index.ts";
 import { createStorageService } from "./modules/storage/index.ts";
 import { createWhatsAppService } from "./modules/whatsapp/index.ts";
@@ -148,6 +149,11 @@ export function registerBackgroundJobs(
       ? startChatRetention(app, database, services)
       : null;
 
+  const stopChatTaskReminders =
+    config.CHAT_ENABLED && config.CHAT_TASK_REMINDERS
+      ? startChatTaskReminders(app, database)
+      : null;
+
   // WhatsApp webhook deliveries the request path did not finish, and the
   // 30-day clean-up. Only where Meta can reach us (an app secret is set).
   const stopWhatsAppSweep = config.WHATSAPP_APP_SECRET
@@ -219,6 +225,7 @@ export function registerBackgroundJobs(
     await stopDiscussionUploadPurge?.();
     await stopInvoicePdfJob?.();
     await stopChatRetention?.();
+    await stopChatTaskReminders?.();
     await stopStorageRecount?.();
     await stopWhatsAppSweep?.();
     await stopYoutubeImportWorker?.();
@@ -349,6 +356,54 @@ function startChatRetention(
   return async () => {
     stopped = true;
     clearTimeout(first);
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const CHAT_TASK_REMINDER_JOB = "chat-task-reminders";
+const CHAT_TASK_REMINDER_INTERVAL_MS = 10 * 60 * 1000;
+
+/**
+ * Every 10 minutes: once it is past 10:00 in India and the day's reminders
+ * were not sent yet, queue them (see tasks.reminder.ts). The database says
+ * which server runs the day, so every instance may tick.
+ */
+function startChatTaskReminders(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+): () => Promise<void> {
+  const reminders = createChatTaskReminders();
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        const queued = await reminders.run(database);
+        if (queued > 0) {
+          app.log.info(
+            { job: CHAT_TASK_REMINDER_JOB, queued },
+            "Chat task reminders queued",
+          );
+        }
+      } catch (error) {
+        app.log.error(
+          { err: error, job: CHAT_TASK_REMINDER_JOB },
+          "Chat task reminders failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const timer = setInterval(runCycle, CHAT_TASK_REMINDER_INTERVAL_MS);
+  timer.unref();
+
+  return async () => {
+    stopped = true;
     clearInterval(timer);
     await activeCycle;
   };

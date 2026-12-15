@@ -4,7 +4,11 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import type { ChatRoomDetail, ChatRoomSummary } from "@veolms/contracts";
+import type {
+  ChatRoomDetail,
+  ChatRoomSummary,
+  ChatTaskStatus,
+} from "@veolms/contracts";
 import {
   useCallback,
   useEffect,
@@ -261,6 +265,17 @@ export function useStarredMessages(enabled: boolean) {
     queryKey: chatKeys.stars(),
     queryFn: () => chatService.listStars(),
     enabled,
+  });
+}
+
+/** A chat's open or done tasks, newest first, more on demand. */
+export function useChatTasks(roomId: string, status: ChatTaskStatus) {
+  return useInfiniteQuery({
+    queryKey: chatKeys.tasks(roomId, status),
+    queryFn: ({ pageParam }) =>
+      chatService.listTasks(roomId, status, pageParam ?? undefined),
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
 

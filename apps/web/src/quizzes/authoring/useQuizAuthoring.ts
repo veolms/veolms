@@ -12,6 +12,7 @@ import {
   type AssignQuizRequest,
   type Quiz,
   type QuizAnswerLimits,
+  type QuizAssignment,
   type QuizQuestionCategory,
   type QuizQuestionType,
 } from "@veolms/contracts";
@@ -60,6 +61,7 @@ import { useAuthStore } from "../../store/auth.store";
 import { useCapabilities } from "../../services/authorization";
 import type { QuizAiResult } from "../../services/question-ai";
 import { useQuizAiAvailable } from "../ai/QuizAiTools";
+import { keptQuestionOf, useKeptQuizWork } from "./useKeptQuizWork";
 import {
   optionsForNewQuestion,
   type OptionDraft,
@@ -236,6 +238,11 @@ export function useQuizAuthoring({
     "after_submit" | "after_attempt" | "never"
   >("after_submit");
   const [required, setRequired] = useState(true);
+  // The quiz's details and rules are in the fields (for kept work).
+  const [detailsLoadedFor, setDetailsLoadedFor] = useState<string | null>(null);
+  const [rulesLoadedFrom, setRulesLoadedFrom] = useState<QuizAssignment | null>(
+    null,
+  );
 
   // Auto-save states
   const [detailsSaveStatus, setDetailsSaveStatus] = useState<
@@ -274,6 +281,9 @@ export function useQuizAuthoring({
     number: number;
     problem: string;
   } | null>(null);
+  // A publish or assignment write was held back because kept work put back
+  // still waits for Keep or Discard.
+  const [keptWaits, setKeptWaits] = useState(false);
 
   const create = useCreateQuizWithQuestions();
   const addQuestion = useAddQuizQuestion();
@@ -292,6 +302,8 @@ export function useQuizAuthoring({
   // Counts each time the saves run out, so the publish steps below look again.
   const [questionSavesSettled, setQuestionSavesSettled] = useState(0);
   const sendQuestionSaveRef = useRef<(save: QuestionSave) => void>(() => {});
+  /** Set below, where the kept work is wired (it needs the open question). */
+  const keptWorkRef = useRef<ReturnType<typeof useKeptQuizWork> | null>(null);
   sendQuestionSaveRef.current = (save) => {
     questionSaveInFlightRef.current = true;
     if (updateQuestion.error) {
@@ -304,6 +316,12 @@ export function useQuizAuthoring({
     setQuestionSaveStatus("saving");
     updateQuestion.mutate(save, {
       onSuccess: (updatedQuiz) => {
+        // Closed before its save answered: its kept copy is saved now.
+        if (
+          editingQuestionIdRef.current !== save.questionId &&
+          !queuedQuestionSavesRef.current.has(save.questionId)
+        )
+          keptWorkRef.current?.forgetQuestion(save.questionId);
         // When the first edit on a published quiz clones it into a draft,
         // the server gives every question a new id. Remap the open id to
         // its clone so the question stays open in edit mode.
@@ -317,6 +335,9 @@ export function useQuizAuthoring({
             if (editingQuestionIdRef.current === save.questionId) {
               editingQuestionIdRef.current = cloned.id;
               setEditingQuestionId(cloned.id);
+              // Its kept work follows to the copy's own key; the old one
+              // would be left behind with an id that is gone.
+              keptWorkRef.current?.forgetQuestion(save.questionId);
             }
             if (sentQuestionRef.current?.questionId === save.questionId) {
               sentQuestionRef.current = {
@@ -530,6 +551,7 @@ export function useQuizAuthoring({
     setAvailableFrom(toDateTimeLocal(assignment.availableFrom));
     setAvailableUntil(toDateTimeLocal(assignment.availableUntil));
     setFeedbackMode(assignment.feedbackMode);
+    setRulesLoadedFrom(assignment);
   }, [assignment, courseId, lessonId, quizId]);
 
   useEffect(() => {
@@ -546,6 +568,7 @@ export function useQuizAuthoring({
         description: quiz.data.description ?? "",
         instructions: instr,
       };
+      setDetailsLoadedFor(quizId);
 
       if (
         !courseId &&
@@ -809,6 +832,8 @@ export function useQuizAuthoring({
   const flushDetailsPersistence = useCallback(
     (overrideTitle?: string, overrideDesc?: string, overrideInstr?: string) => {
       if (!quizId || !editsSettings) return;
+      // Put back and waiting for Keep: sent after it (see `useKeptQuizWork`).
+      if (keptWorkRef.current?.detailsHeld) return;
       const t = (
         overrideTitle !== undefined ? overrideTitle : quizTitle
       ).trim();
@@ -864,6 +889,7 @@ export function useQuizAuthoring({
                 if (editingQuestionIdRef.current === openId) {
                   editingQuestionIdRef.current = cloned.id;
                   setEditingQuestionId(cloned.id);
+                  keptWorkRef.current?.forgetQuestion(openId);
                 }
                 if (sentQuestionRef.current?.questionId === openId) {
                   sentQuestionRef.current = {
@@ -997,23 +1023,29 @@ export function useQuizAuthoring({
       const sent = sentQuestionRef.current;
       if (sent?.questionId === targetQuestionId && sent.key === payloadKey)
         return;
-      sentQuestionRef.current = {
-        questionId: targetQuestionId,
-        key: payloadKey,
-      };
       const save: QuestionSave = {
         quizId,
         questionId: targetQuestionId,
         payload,
       };
-      if (questionSaveInFlightRef.current) {
-        // Sent once the save on its way settles; a newer one replaces it.
-        queuedQuestionSavesRef.current.delete(targetQuestionId);
-        queuedQuestionSavesRef.current.set(targetQuestionId, save);
-        setQuestionSaveStatus("saving");
-        return;
-      }
-      sendQuestionSaveRef.current(save);
+      const send = () => {
+        sentQuestionRef.current = {
+          questionId: targetQuestionId,
+          key: payloadKey,
+        };
+        if (questionSaveInFlightRef.current) {
+          // Sent once the save on its way settles; a newer one replaces it.
+          queuedQuestionSavesRef.current.delete(targetQuestionId);
+          queuedQuestionSavesRef.current.set(targetQuestionId, save);
+          setQuestionSaveStatus("saving");
+          return;
+        }
+        sendQuestionSaveRef.current(save);
+      };
+      // Every way a question is saved ends here: one put back waits for Keep.
+      if (keptWorkRef.current) {
+        keptWorkRef.current.saveQuestionOrWait(targetQuestionId, send);
+      } else send();
     },
     [
       quizId,
@@ -1136,7 +1168,13 @@ export function useQuizAuthoring({
   };
 
   const editQuestion = useCallback(
-    (question: EditableQuestion) => {
+    (saved: EditableQuestion) => {
+      // A put-back question closed before Keep opens with the text it showed
+      // (its save still waits for Keep), not the server's older text.
+      const question = {
+        ...saved,
+        ...keptWorkRef.current?.deferredQuestion(saved.id),
+      };
       if (updateQuestion.error) {
         updateQuestion.reset();
       }
@@ -1172,18 +1210,15 @@ export function useQuizAuthoring({
       }));
       setOptions(openedOptions);
       // The values as opened: closing the question unchanged sends nothing.
+      // Taken from the saved question, not from what is shown: text put back
+      // and closed before Keep has not reached the server, and typing it
+      // again after Discard must still be sent.
       sentQuestionRef.current = {
         questionId: question.id,
         key: JSON.stringify(
           questionSavePayload({
-            questionType: question.questionType,
-            prompt: question.prompt,
-            points: question.points,
-            explanation: question.explanation ?? "",
-            importance: question.importance ?? null,
-            category: question.category ?? null,
-            answerLimits: limits,
-            options: openedOptions,
+            ...keptQuestionOf(saved),
+            importance: saved.importance ?? null,
           }),
         ),
       };
@@ -1391,6 +1426,7 @@ export function useQuizAuthoring({
 
   const flushAssignmentPersistence = useCallback(() => {
     if (!assignment || !editsSettings) return;
+    if (keptWorkRef.current?.rulesHeld) return;
     if (assignmentTimerRef.current !== null) {
       window.clearTimeout(assignmentTimerRef.current);
       assignmentTimerRef.current = null;
@@ -1440,6 +1476,7 @@ export function useQuizAuthoring({
     publishedQuiz: NonNullable<typeof quiz.data>,
   ) => {
     if (!effectiveCourseId || !effectiveLessonId) return;
+    if (heldByKeptWork(true)) return;
     const published = publishedQuiz.versions
       .filter((item) => item.publishedAt)
       .at(-1);
@@ -1477,9 +1514,22 @@ export function useQuizAuthoring({
     return Boolean(problem);
   };
 
+  /**
+   * True when kept work put back still waits for Keep or Discard, having told
+   * the author so: a publish would leave it out, and an assignment write
+   * (`rulesOnly`) would send the rules before they were kept.
+   */
+  function heldByKeptWork(rulesOnly = false) {
+    const kept = keptWorkRef.current;
+    const held = rulesOnly ? kept?.rulesHeld : kept?.waitsForKeep();
+    setKeptWaits(Boolean(held));
+    return Boolean(held);
+  }
+
   /** Points the lesson at a published version of this quiz. */
   const moveLessonToVersion = (versionId: string) => {
     if (!assignment || !editsSettings) return;
+    if (heldByKeptWork(true)) return;
     setAssignmentVersionId(versionId);
     setAssignmentSaveStatus("saving");
     updateAssignment.mutate(
@@ -1515,6 +1565,7 @@ export function useQuizAuthoring({
 
   const publishChanges = () => {
     if (!quizId || publish.isPending || updateAssignment.isPending) return;
+    if (heldByKeptWork()) return;
     if (heldByUnfinishedQuestion()) return;
     // Carried on by the effect below.
     setPublishStep("save");
@@ -1541,6 +1592,7 @@ export function useQuizAuthoring({
       return;
     }
     if (!version) return;
+    if (heldByKeptWork()) return;
     if (heldByUnfinishedQuestion()) return;
     if (
       version.publishedAt &&
@@ -1804,10 +1856,14 @@ export function useQuizAuthoring({
       return;
     }
     if (quizId) {
-      deleteQuestion.mutate({
-        quizId,
-        questionId: question.id,
-      });
+      deleteQuestion.mutate(
+        { quizId, questionId: question.id },
+        // Its kept work is of a question that is gone now.
+        {
+          onSuccess: () =>
+            keptWorkRef.current?.forgetDeletedQuestion(question.id),
+        },
+      );
     }
   };
 
@@ -1837,6 +1893,83 @@ export function useQuizAuthoring({
       );
     }
   };
+
+  // What is typed is kept on this computer until its save is confirmed.
+  const keptWork = useKeptQuizWork({
+    quizId,
+    quiz: quiz.data,
+    settled: !quiz.isFetching,
+    detailsLoaded: detailsLoadedFor === quizId,
+    rulesFrom: rulesLoadedFrom,
+    details: { title: quizTitle, description, instructions },
+    applyDetails: (details) => {
+      setQuizTitle(details.title);
+      setDescription(details.description);
+      setInstructions(details.instructions);
+    },
+    saveDetails: () => scheduleAutoSaveDetails(),
+    rules: {
+      passPercentage,
+      maxAttempts,
+      timeLimitMinutes,
+      shuffleQuestions,
+      shuffleOptions,
+      availableFrom,
+      availableUntil,
+      feedbackMode,
+      required,
+    },
+    applyRules: (rules) => {
+      setPassPercentage(rules.passPercentage);
+      setMaxAttempts(rules.maxAttempts);
+      setTimeLimitMinutes(rules.timeLimitMinutes);
+      setShuffleQuestions(rules.shuffleQuestions);
+      setShuffleOptions(rules.shuffleOptions);
+      setAvailableFrom(rules.availableFrom);
+      setAvailableUntil(rules.availableUntil);
+      setFeedbackMode(rules.feedbackMode as typeof feedbackMode);
+      setRequired(rules.required);
+    },
+    saveRules: () => scheduleAutoSaveAssignment(),
+    openQuestionId: editingQuestionId,
+    question: {
+      questionType,
+      prompt,
+      points,
+      explanation,
+      category,
+      answerLimits,
+      options,
+    },
+    applyQuestion: (question) => {
+      setQuestionType(question.questionType);
+      setPrompt(question.prompt);
+      setPoints(question.points);
+      setPointsInput(String(question.points));
+      setExplanation(question.explanation);
+      setCategory(question.category);
+      setAnswerLimits(question.answerLimits);
+      setAnswerLimitsInput({
+        minLength: String(question.answerLimits.minLength),
+        maxLength: String(question.answerLimits.maxLength),
+      });
+      setOptions(question.options);
+    },
+    saveQuestion: () => scheduleAutoSaveQuestion(),
+    openQuestion: editQuestion,
+    questions: version?.questions ?? [],
+    editsDetails,
+    editsSettings,
+    editsQuestions,
+  });
+  keptWorkRef.current = keptWork;
+  // Gone as soon as the kept work is answered.
+  const keptNotice =
+    keptWaits && keptWork.waitsForKeep()
+      ? keptWork.waitsForQuestions
+        ? "Kept changes to another question are not on screen yet. Finish the open question with Done, then try again."
+        : "Your kept changes wait for Keep or Discard at the top of the page. Answer that first, then try again."
+      : null;
 
   return {
     courseId,
@@ -1945,7 +2078,10 @@ export function useQuizAuthoring({
     publishStep,
     setPublishStep,
     unfinishedQuestion,
-    setUnfinishedQuestion,
+    setUnfinishedQuestion: (value: typeof unfinishedQuestion) => {
+      setUnfinishedQuestion(value);
+      setKeptWaits(false);
+    },
     create,
     addQuestion,
     updateQuestion,
@@ -2037,7 +2173,7 @@ export function useQuizAuthoring({
     noteQuizDraft,
     noteQuizHasUnpublishedChanges,
     editingProblem,
-    unfinishedNotice,
+    unfinishedNotice: keptNotice ?? unfinishedNotice,
     removeQuestion,
     setLessonPreview,
   };

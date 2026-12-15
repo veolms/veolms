@@ -292,9 +292,24 @@ export function createChatAccess(repository: ChatRepository) {
     return off;
   }
 
+  /**
+   * Tasks live only in private and team chats where every active member is
+   * chat staff (CHAT_TASKS_PLAN.md D-3): learners never see the feature.
+   */
+  async function allowsTasks(db: Executor, room: { id: string; kind: string }) {
+    if (room.kind === "course") return false;
+    const memberIds = await repository.listActiveMemberIds(db, room.id);
+    if (memberIds.length === 0) return false;
+    for (const memberId of memberIds) {
+      if (!(await isChatStaff(db, memberId))) return false;
+    }
+    return true;
+  }
+
   return {
     receiptsOff,
     receiptsOffIn,
+    allowsTasks,
     isPlatformModerator,
     isChatStaff,
     isManager,

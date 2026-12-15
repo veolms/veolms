@@ -12,11 +12,7 @@ import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
-import {
-  useBlockUser,
-  useChatPersonCard,
-  useStartDirect,
-} from "../services/chat";
+import { useBlockUser, useChatPersonCard } from "../services/chat";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatIconTheme } from "./ChatControls";
 import { teamBadge } from "../team/teamBadge";
@@ -24,12 +20,17 @@ import { roomAvatarUrl } from "./chatIcon";
 import { CHAT_THEME } from "./chatTheme";
 import { PersonTitleEditor } from "./PersonTitleEditor";
 import { useSwipeDownToClose } from "./useSwipeDownToClose";
-import { DIRECT_BLOCKED_REASON } from "./useStartDirectChat";
+import {
+  DIRECT_BLOCKED_REASON,
+  type DraftChatPerson,
+} from "./useStartDirectChat";
 
 export interface CardPerson {
   id: string;
   name: string;
   avatarUrl: string | null;
+  /** Known up front for message senders, so Profile is live at once. */
+  username?: string | null;
   role?: string;
   /** A team member's own badge ("Lead Engineer"). */
   title?: string | null;
@@ -49,6 +50,7 @@ export function PersonCard({
   viewerId,
   onMention,
   onOpenChat,
+  onMessagePerson,
   onClose,
   onToast,
 }: {
@@ -58,13 +60,14 @@ export function PersonCard({
   /** Put "@name" in the message being written (groups only). */
   onMention?: (person: CardPerson) => void;
   onOpenChat: (roomId: string) => void;
+  /** Message without a known chat: a draft chat with them, at once. */
+  onMessagePerson: (person: DraftChatPerson) => void;
   onClose: () => void;
   onToast: (message: string) => void;
 }) {
   const navigate = useNavigate();
   const card = useChatPersonCard(person.id);
   const assistant = useAssistantInfo(Boolean(person.id));
-  const startDirect = useStartDirect();
   const block = useBlockUser();
   const boxRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -124,7 +127,9 @@ export function PersonCard({
   const [title, setTitle] = useState(person.title ?? null);
   const role =
     teamBadge(person.role, title) ?? (isAssistant ? "Assistant" : undefined);
-  const profilePath = getPublicProfilePath(data?.person.username);
+  // The card's answer wins once in, even "none" (a deleted account).
+  const username = data ? data.person.username : person.username;
+  const profilePath = getPublicProfilePath(username);
   const blockedReason = data?.messageBlocked ?? null;
 
   function message() {
@@ -133,12 +138,8 @@ export function PersonCard({
       dismissThen(() => onOpenChat(roomId));
       return;
     }
-    startDirect.mutate(person.id, {
-      onSuccess: ({ room }) => {
-        dismissThen(() => onOpenChat(room.id));
-      },
-      onError: (error) => onToast(getApiError(error).message),
-    });
+    const { id, name, avatarUrl } = shown;
+    dismissThen(() => onMessagePerson({ id, name, avatarUrl }));
   }
 
   const action =
@@ -195,9 +196,7 @@ export function PersonCard({
               {self ? `${shown.name} (You)` : shown.name}
             </span>
             <span className="mt-0.5 flex items-center gap-1.5 text-[0.8rem] text-(--muted)">
-              {data?.person.username ? (
-                <span>@{data.person.username}</span>
-              ) : null}
+              {username ? <span>@{username}</span> : null}
               {role ? (
                 <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-2 py-px text-[0.7rem] font-semibold text-(--accent-ink)">
                   {role}
@@ -219,11 +218,7 @@ export function PersonCard({
                 type="button"
                 className={action}
                 onClick={message}
-                disabled={
-                  !data ||
-                  startDirect.isPending ||
-                  (blockedReason !== null && !data.directRoomId)
-                }
+                disabled={blockedReason !== null && !data?.directRoomId}
                 title={
                   blockedReason
                     ? DIRECT_BLOCKED_REASON[blockedReason]
@@ -247,18 +242,18 @@ export function PersonCard({
                 Mention
               </button>
             ) : null}
-            {profilePath ? (
-              <button
-                type="button"
-                className={action}
-                onClick={() => {
-                  dismissThen(() => navigate(profilePath));
-                }}
-              >
-                <UserCircle size={22} aria-hidden="true" />
-                Profile
-              </button>
-            ) : null}
+            {/* Always drawn so the row never jumps; off until a username is known. */}
+            <button
+              type="button"
+              className={action}
+              disabled={!profilePath}
+              onClick={() => {
+                if (profilePath) dismissThen(() => navigate(profilePath));
+              }}
+            >
+              <UserCircle size={22} aria-hidden="true" />
+              Profile
+            </button>
           </div>
 
           {blockedReason && blockedReason !== "self" && !data?.directRoomId ? (

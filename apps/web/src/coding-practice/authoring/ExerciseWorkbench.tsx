@@ -301,8 +301,13 @@ export function ExerciseWorkbench({
   onAiReplaced,
 }: ExerciseWorkbenchProps) {
   const ids = useId();
-  const { form, change, saveState, saveError, saveNow } =
+  const { form, change, saveState, saveError, saveNow, held } =
     useExerciseForm(exercise);
+  // A save that did not go: the lab's kept changes wait for Keep or Discard,
+  // or the connection failed.
+  const notSavedWords = held
+    ? "Your kept changes wait for Keep or Discard at the top of the page. Answer that first, then try again."
+    : "Your changes could not be saved. Check the connection and try again.";
   const courseId = exercise.assignments[0]?.courseId ?? "";
   const previewAssignment = exercise.assignments[0]?.id ?? null;
   /**
@@ -371,9 +376,7 @@ export function ExerciseWorkbench({
     try {
       const saved = await saveNow();
       if (!saved) {
-        setPublishError(
-          "Your changes could not be saved. Check the connection and try again.",
-        );
+        setPublishError(notSavedWords);
         return;
       }
       // Without tests there is nothing to check: learners run their code
@@ -463,9 +466,7 @@ export function ExerciseWorkbench({
   const reviseWithAi = async (instruction: string | null) => {
     const saved = await saveNow();
     if (!saved) {
-      setPublishError(
-        "Your changes could not be saved. Check the connection and try again.",
-      );
+      setPublishError(notSavedWords);
       return;
     }
     const report = describeCheck(checkReport, answerReport);

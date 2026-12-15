@@ -183,6 +183,11 @@ export const Composer = forwardRef<
     mediaSlot: HTMLElement | null;
     /** The assistant's chat: "/" offers its commands. */
     assistant?: boolean;
+    /**
+     * A draft private chat (not on the server yet): text only, and Send
+     * hands the text here; false (it failed) puts the text back.
+     */
+    onSendFirst?: (body: string) => Promise<boolean>;
   }
 >(function Composer(
   {
@@ -197,6 +202,7 @@ export const Composer = forwardRef<
     onError,
     mediaSlot,
     assistant = false,
+    onSendFirst,
   },
   ref,
 ) {
@@ -246,6 +252,8 @@ export const Composer = forwardRef<
     null,
   );
   const [slowUntil, setSlowUntil] = useState(0);
+  /** The draft chat's first message is on its way: one Send at a time. */
+  const [sendingFirst, setSendingFirst] = useState(false);
   const [now, setNow] = useState(Date.now());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
@@ -362,6 +370,7 @@ export const Composer = forwardRef<
     }
     if (
       room.kind !== "course" &&
+      !onSendFirst &&
       value &&
       Date.now() - lastTypingRef.current > TYPING_EVERY_MS
     ) {
@@ -551,6 +560,10 @@ export const Composer = forwardRef<
   }, [slowUntil]);
 
   async function addFiles(picked: File[], asDocument = false) {
+    if (onSendFirst) {
+      onError("Send a message first; files can follow once the chat starts.");
+      return;
+    }
     if (!room.attachmentsAllowed && !room.me.canModerate) {
       onError("Files can't be sent in this group.");
       return;
@@ -713,6 +726,26 @@ export const Composer = forwardRef<
       onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
       return;
     }
+    if (onSendFirst) {
+      if (!body || sendingFirst) return;
+      setSendingFirst(true);
+      // The rest of a long Speak to text, in the box as after any send; the
+      // draft chat takes the box's draft to the real chat once it exists.
+      const leftover = speechLeftoverRef.current;
+      speechLeftoverRef.current = "";
+      setText(leftover);
+      drafts.set(room.id, leftover);
+      void onSendFirst(body).then((sent) => {
+        setSendingFirst(false);
+        if (sent) return;
+        // Not sent: the text is back in the box, unless something new was
+        // typed meanwhile (that stays; the error says this one failed).
+        if ((drafts.get(room.id) ?? "").trim() !== leftover.trim()) return;
+        speechLeftoverRef.current = leftover;
+        updateText(body);
+      });
+      return;
+    }
     // Edited photos: the bubble shows them as edited from the start.
     // Claude's chat has no editor, and Claude gets screenshots in HD so
     // their text stays readable.
@@ -822,7 +855,9 @@ export const Composer = forwardRef<
 
   const slowLeft = Math.max(0, Math.ceil((slowUntil - now) / 1000));
   const canSend =
-    (text.trim().length > 0 || files.length > 0) && slowLeft === 0;
+    (text.trim().length > 0 || files.length > 0) &&
+    slowLeft === 0 &&
+    !sendingFirst;
   const iconButton =
     "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--chat-hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40";
   const mentionQueryText = mentionQuery ?? "";
@@ -1449,49 +1484,55 @@ export const Composer = forwardRef<
         <div className="h-10" aria-hidden="true" />
       ) : (
         <div className="flex items-end gap-1">
-          <DropdownMenu
-            onOpenChange={(open) => {
-              if (open) void preloadMediaScreen().catch(() => {});
-            }}
-          >
-            <DropdownMenuTrigger className={iconButton} aria-label="Attach">
-              <Plus size={24} />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              side="top"
-              align="start"
-              className="w-60 min-w-0 p-1.5"
+          {onSendFirst ? null : (
+            <DropdownMenu
+              onOpenChange={(open) => {
+                if (open) void preloadMediaScreen().catch(() => {});
+              }}
             >
-              {(
-                [
-                  ["Photos & videos", Images, "bg-[#007bfc]", mediaInputRef],
-                  ["Document", FileText, "bg-[#7f66ff]", documentInputRef],
-                  ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
-                  ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
-                ] as const
-              ).map(([label, Icon, tone, inputRef]) => (
-                <DropdownMenuItem
-                  key={label}
-                  onClick={() => inputRef.current?.click()}
-                  className="gap-3 py-2"
-                >
-                  <span
-                    className={cn(
-                      "flex size-8 items-center justify-center rounded-full text-white",
-                      tone,
-                    )}
-                    aria-hidden="true"
+              <DropdownMenuTrigger className={iconButton} aria-label="Attach">
+                <Plus size={24} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="top"
+                align="start"
+                className="w-60 min-w-0 p-1.5"
+              >
+                {(
+                  [
+                    ["Photos & videos", Images, "bg-[#007bfc]", mediaInputRef],
+                    ["Document", FileText, "bg-[#7f66ff]", documentInputRef],
+                    ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
+                    ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
+                  ] as const
+                ).map(([label, Icon, tone, inputRef]) => (
+                  <DropdownMenuItem
+                    key={label}
+                    onClick={() => inputRef.current?.click()}
+                    className="gap-3 py-2"
                   >
-                    <Icon size={17} weight="fill" />
-                  </span>
-                  {label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                    <span
+                      className={cn(
+                        "flex size-8 items-center justify-center rounded-full text-white",
+                        tone,
+                      )}
+                      aria-hidden="true"
+                    >
+                      <Icon size={17} weight="fill" />
+                    </span>
+                    {label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {emojiButton}
           {messageBox}
-          {canSend || editing || slowLeft > 0 || files.length > 0 ? (
+          {canSend ||
+          editing ||
+          slowLeft > 0 ||
+          files.length > 0 ||
+          onSendFirst ? (
             sendButton
           ) : (
             <button

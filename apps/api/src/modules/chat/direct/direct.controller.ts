@@ -1,3 +1,4 @@
+import type { ChatStartDirectRequest } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import type { DirectService } from "./direct.service.ts";
@@ -9,10 +10,14 @@ export function createDirectController({
 }) {
   return {
     async start(
-      request: FastifyRequest<{ Body: { userId: string } }>,
+      request: FastifyRequest<{ Body: ChatStartDirectRequest }>,
       reply: FastifyReply,
     ) {
-      const result = await service.start(request.user!.id, request.body.userId);
+      const result = await service.start(
+        request.user!.id,
+        request.body.userId,
+        request.body.message,
+      );
       reply.code(result.created ? 201 : 200);
       return result;
     },
