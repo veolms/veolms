@@ -25,6 +25,33 @@ const CARD_FIELDS = [
   ["isPreview", "lesson.isPreview", "Free preview"],
 ] as const;
 
+const isText = (value: unknown) => typeof value === "string";
+const isFlag = (value: unknown) => typeof value === "boolean";
+const isContentKind = (value: unknown) =>
+  value === "video" ||
+  value === "audio" ||
+  value === "image" ||
+  value === "document" ||
+  value === "quiz";
+
+const LEGACY_VALUE_CHECKS: Record<string, (value: unknown) => boolean> = {
+  title: isText,
+  description: isText,
+  contentType: isContentKind,
+  isPublished: isFlag,
+  isPreview: isFlag,
+  readingBody: isText,
+};
+
+/**
+ * Whether a value read from an old draft is what its field holds. Parsed
+ * JSON is not trusted: "Use mine" would hand a wrong kind (a number as the
+ * title) straight to the lesson.
+ */
+export function isLegacyFieldValue(field: string, value: unknown): boolean {
+  return LEGACY_VALUE_CHECKS[field]?.(value) === true;
+}
+
 /** One old localStorage draft, and the kept records read from it. */
 export interface LegacyDraft {
   storageKey: string;
@@ -96,7 +123,8 @@ export function moveLegacyCardDrafts(
         typeof parsed.savedAt === "number" ? parsed.savedAt : Date.now();
       const records: KeptRecord[] = [];
       for (const [field, path, label] of CARD_FIELDS) {
-        if (parsed[field] === undefined) continue;
+        // A field of the wrong kind is dropped; the others are kept.
+        if (!isLegacyFieldValue(field, parsed[field])) continue;
         records.push({
           key: keptKey(userId, courseId, lesson, path, LEGACY_TAB),
           userId,

@@ -9,6 +9,7 @@ import {
 import type { StudioLessonContentType } from "../curriculum/LessonContentTypeSelector";
 import {
   getLessonEditorDraftStorageKey,
+  isLegacyFieldValue,
   moveLegacyDrafts,
 } from "../course-editor/lessonEditorDraft";
 
@@ -72,8 +73,8 @@ export function moveLegacyLessonPageDraft(
     };
     const updatedAt = Date.parse(String(parsed.savedAt)) || Date.now();
     const fields = parsed.fields ?? {};
-    const records = FIELD_NAMES.filter(
-      (name) => fields[name] !== undefined,
+    const records = FIELD_NAMES.filter((name) =>
+      isLegacyFieldValue(name, fields[name]),
     ).map((name) => ({
       key: keptKey(
         userId,
