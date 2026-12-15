@@ -123,6 +123,8 @@ const rulesOf = (assignment: QuizAssignment): KeptQuizRules => ({
 export interface UseKeptQuizWorkArgs {
   quizId: string | null;
   quiz: Quiz | undefined;
+  /** The quiz is not being fetched: its questions are not a stale cache's. */
+  settled: boolean;
   /** The quiz's details were put in the editor from the server. */
   detailsLoaded: boolean;
   /** The lesson's assignment of this quiz, once its rules are in the editor. */
@@ -154,8 +156,15 @@ export interface UseKeptQuizWorkArgs {
  * quiz loads.
  */
 export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
-  const { quizId, quiz, detailsLoaded, rulesFrom, openQuestionId, questions } =
-    args;
+  const {
+    quizId,
+    quiz,
+    settled,
+    detailsLoaded,
+    rulesFrom,
+    openQuestionId,
+    questions,
+  } = args;
   const loaded = Boolean(quizId && quiz && quiz.id === quizId);
   const drafts = useEditorDrafts();
   // Put back while the restore offer is open: not saved until Keep.
@@ -292,6 +301,9 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
         openQuestion(found);
         return;
       }
+      // A question not found in a cache that is still being fetched may
+      // only be missing from the cache: wait, never set it aside on that.
+      if (!settled) continue;
       const copy = copyOf(record, questions);
       // Never onto a question that has kept work of its own.
       if (
@@ -341,6 +353,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     openQuestionId,
     questions,
     quizId,
+    settled,
   ]);
 
   /**

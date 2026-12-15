@@ -1873,6 +1873,7 @@ export function useQuizAuthoring({
   keptWorkRef.current = useKeptQuizWork({
     quizId,
     quiz: quiz.data,
+    settled: !quiz.isFetching,
     detailsLoaded: detailsLoadedFor === quizId,
     rulesFrom: rulesLoadedFrom,
     details: { title: quizTitle, description, instructions },
