@@ -2345,24 +2345,46 @@ function CourseOverviewContent({
   // open, and opening or closing one moves nothing. The section opens where
   // it is, downwards. (It used to close the others and then scroll to the
   // one opened, which took the page up as they shut and back down again.)
+  // Which sections are open is kept for this tab, per course, so coming
+  // back from a lesson finds the outline as it was left. Read after the
+  // page is drawn, as the document it was prerendered from has them shut.
+  const openSectionsKey = `veolms-open-sections:${courseSlug ?? ""}`;
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(
+        sessionStorage.getItem(openSectionsKey) ?? "null",
+      );
+      if (Array.isArray(saved) && saved.length > 0) {
+        setOpenSections(new Set(saved.filter(Number.isInteger)));
+      }
+    } catch {
+      // Private mode or a damaged value: the sections start shut.
+    }
+  }, [openSectionsKey]);
+  const changeOpenSections = (next: Set<number>) => {
+    setOpenSections(next);
+    try {
+      sessionStorage.setItem(openSectionsKey, JSON.stringify([...next]));
+    } catch {
+      // Not kept.
+    }
+  };
   const toggleSection = (index: number) => {
-    setOpenSections((open) => {
-      const next = new Set(open);
-      if (!next.delete(index)) next.add(index);
-      return next;
-    });
+    const next = new Set(openSections);
+    if (!next.delete(index)) next.add(index);
+    changeOpenSections(next);
   };
 
   // Opens the first `count` sections: the curriculum may show only its
   // first few, and "Expand all" opens what is on the page.
   const expandAllSections = (count: number) => {
-    setOpenSections(
+    changeOpenSections(
       new Set(courseSections.slice(0, count).map((_, index) => index)),
     );
   };
 
   const collapseAllSections = () => {
-    setOpenSections(new Set());
+    changeOpenSections(new Set());
   };
 
   const toggleWishlist = useCallback(
@@ -2773,6 +2795,12 @@ function CourseOverviewContent({
           onExpandAll={expandAllSections}
           onCollapseAll={collapseAllSections}
           onSelectLesson={handleSelectLesson}
+          lessonHref={
+            isReadOnlyPreview
+              ? undefined
+              : (lessonNumber) =>
+                  getCoursePlayerPath(getCourseRouteKey(course), lessonNumber)
+          }
           lessonIntentFor={lessonIntentFor}
           isReadOnlyPreview={isReadOnlyPreview}
           isPaidCourse={isPaidCourse}

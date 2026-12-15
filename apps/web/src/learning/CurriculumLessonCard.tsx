@@ -1,7 +1,7 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { memo } from "react";
-import type { RefObject } from "react";
+import type { ElementType, MouseEvent, RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import type { LessonCardMenuItem } from "@veolms/web-core";
 import type { Lesson } from "./courseContent";
@@ -17,6 +17,7 @@ import {
 } from "./lessonCardAction";
 import { NON_VIDEO_LESSON_LABELS } from "./lessonWithoutVideo";
 import { endsTextSelection, notePress } from "./textSelectionClick";
+import { leavesClickToBrowser } from "../shell/navigationLink";
 import { useLessonHoverPreload } from "./useLessonHoverPreload";
 import { useWebContributions } from "../lib/web-contributions";
 import {
@@ -95,7 +96,9 @@ export interface CurriculumLessonCardProps {
   isLocked?: boolean;
   onSelectLesson: (lessonNumber: number) => void;
   onClose?: () => void;
-  activeLessonRef?: RefObject<HTMLButtonElement | null>;
+  activeLessonRef?: RefObject<HTMLElement | null>;
+  /** The lesson's address: the card is a link to it. */
+  lessonHref?: string;
   resources?: readonly LessonResource[];
   /**
    * Course slug or id; resources are downloaded through this course, and
@@ -187,6 +190,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   onSelectLesson,
   onClose,
   activeLessonRef,
+  lessonHref,
   resources,
   resourceCourseKey,
   notes = null,
@@ -284,6 +288,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   const lengthLabel =
     (contentType && NON_VIDEO_LESSON_LABELS[contentType]) || duration;
 
+  const Main: ElementType = lessonHref ? "a" : "button";
   return (
     <div
       data-learning-radius-surface=""
@@ -303,10 +308,20 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             `${LESSON_CARD_REST_SURFACE} [&:not([data-unavailable])]:hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]`
       }`}
     >
-      <button
-        type="button"
-        ref={activeLessonRef}
-        disabled={!isAvailable}
+      <Main
+        {...(lessonHref
+          ? {
+              href: lessonHref,
+              // Its text is selected by dragging, not dragged as a link.
+              draggable: false,
+              "aria-disabled": isAvailable ? undefined : true,
+              tabIndex: isAvailable ? undefined : -1,
+            }
+          : { type: "button", disabled: !isAvailable })}
+        // A link or a button, whichever the tag below is.
+        ref={
+          activeLessonRef as RefObject<HTMLButtonElement & HTMLAnchorElement>
+        }
         title={isAvailable ? undefined : "Log in to watch this lecture"}
         aria-current={isActive ? "true" : undefined}
         onPointerEnter={hoverPreload?.onPointerEnter}
@@ -315,7 +330,11 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
         onBlur={hoverPreload?.onBlur}
         onPointerDownCapture={notePress}
         onPointerDown={hoverPreload?.onPointerDown}
-        onClick={(event) => {
+        onClick={(event: MouseEvent<HTMLElement>) => {
+          if (lessonHref) {
+            if (leavesClickToBrowser(event)) return;
+            event.preventDefault();
+          }
           // The card's text can be selected like any text; a drag, or a
           // click that only lets go of a selection, does not open the lesson.
           if (!isAvailable || endsTextSelection(event)) return;
@@ -407,7 +426,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             <span className={`sr-only ${WHEN_LOCKED}`}>, locked</span>
           </span>
         </span>
-      </button>
+      </Main>
       {hasActions ? (
         <div
           data-lesson-card-actions=""

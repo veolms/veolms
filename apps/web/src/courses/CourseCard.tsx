@@ -21,7 +21,12 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, type ReactNode } from "react";
+import {
+  Fragment,
+  type ElementType,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { courseOverviewBody } from "../routing/prerenderedBodies";
 import { prefetchCoursePage } from "../services/courses";
 import { getCourseRouteKey, hasBegunCourse } from "./catalogue";
@@ -32,6 +37,8 @@ import {
   type LessonOpenTarget,
 } from "../learning/lessonOpenIntent";
 import { formatCourseProgress } from "../learning/courseProgressFormat";
+import { getCoursePlayerPath } from "../learning/coursePlayerNavigation";
+import { leavesClickToBrowser } from "../shell/navigationLink";
 import type { Course, CourseRole } from "./catalogue";
 import { ALT_DRAG_TEXT_SELECT_CLASSES } from "./altDragTextSelect";
 import { CourseActionMenu, MenuAction, MenuDivider } from "./CourseActionMenu";
@@ -283,6 +290,36 @@ export function CourseCard({
       ? overviewPath
       : new URL(overviewPath, window.location.origin).toString();
 
+  // Where the picture's play button and the main button lead, as the
+  // address of a link: Ctrl/⌘ or middle click then opens it in a new tab,
+  // and a plain click still goes through the app.
+  const learnPath = `/learn/${encodeURIComponent(courseRouteKey)}`;
+  const playHref = isDeleting
+    ? undefined
+    : isPublic
+      ? overviewPath
+      : playTarget
+        ? typeof playTarget.lesson === "number"
+          ? getCoursePlayerPath(courseRouteKey, playTarget.lesson)
+          : learnPath
+        : undefined;
+  const mainHref =
+    isDeleting || viewerStatePending
+      ? undefined
+      : role === "creator"
+        ? isBin || course.deletedAt
+          ? undefined
+          : canEdit
+            ? `/courses/${encodeURIComponent(course.id)}/edit/basics`
+            : overviewPath
+        : course.enrolled
+          ? learnPath
+          : overviewPath;
+  // A link where the control leads to a page, a button otherwise (restore,
+  // deleting).
+  const MediaControl: ElementType = playHref ? "a" : "button";
+  const MainControl: ElementType = mainHref ? "a" : "button";
+
   const closeThen = (action: () => void) => {
     setMenuOpen(null);
     action();
@@ -397,8 +434,8 @@ export function CourseCard({
           />
         )}
 
-        <button
-          type="button"
+        <MediaControl
+          {...(playHref ? { href: playHref } : { type: "button" })}
           // On a device with no hover the button itself lets a touch through
           // and only the round play button inside it takes one: a tap
           // elsewhere on the thumbnail must not start the video (it reaches
@@ -407,7 +444,13 @@ export function CourseCard({
           aria-label={thumbnailActionLabel}
           title={thumbnailActionTooltip}
           {...(playTarget ? playIntent.handlers : {})}
-          onClick={openThumbnail}
+          onClick={(event: MouseEvent<HTMLElement>) => {
+            if (playHref) {
+              if (leavesClickToBrowser(event)) return;
+              event.preventDefault();
+            }
+            openThumbnail();
+          }}
           disabled={isDeleting}
         >
           {/* A device with no hover (a phone, a tablet without a mouse) can
@@ -424,7 +467,7 @@ export function CourseCard({
           <span className="relative flex min-h-16 min-w-16 scale-90 items-center justify-center rounded-full bg-black/70 text-white opacity-0 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:min-h-18 [@media(hover:none)]:min-w-18 [@media(hover:none)]:scale-100 [@media(hover:none)]:opacity-100 [@media(hover:none)]:[&>svg]:size-9 shadow-[0_10px_28px_rgba(0,0,0,0.5)] transition-[opacity,transform,backdrop-filter] duration-200 group-hover/media:scale-100 group-hover/media:opacity-100 group-hover/media:backdrop-blur-[2px] group-focus-visible/media:scale-100 group-focus-visible/media:opacity-100 group-focus-visible/media:backdrop-blur-[2px]">
             <Play size={30} weight="fill" />
           </span>
-        </button>
+        </MediaControl>
 
         {playIntent.pageLinks}
 
@@ -817,23 +860,27 @@ export function CourseCard({
           (role === "creator" &&
             (isBin || course.deletedAt) &&
             (!onRestoreRequested || !canRestore)) ? null : (
-            <button
-              type="button"
+            <MainControl
+              {...(mainHref ? { href: mainHref } : { type: "button" })}
               disabled={
                 isDeleting ||
                 (role === "creator" &&
                   Boolean(isBin || course.deletedAt) &&
                   (!onRestoreRequested || !canRestore))
               }
-              className={`${COURSE_CARD_BUTTON_CLASSES} ${
+              className={`${COURSE_CARD_BUTTON_CLASSES} no-underline ${
                 role === "creator"
                   ? "flex justify-center gap-2 hover:bg-(--accent-hover)"
                   : "flex justify-center gap-3 hover:bg-(--accent-hover)"
               }`}
               data-control-radius-action
               {...mainButtonIntent}
-              onClick={() => {
+              onClick={(event: MouseEvent<HTMLElement>) => {
                 if (isDeleting) return;
+                if (mainHref) {
+                  if (leavesClickToBrowser(event)) return;
+                  event.preventDefault();
+                }
                 if (role === "creator") {
                   if (isBin || course.deletedAt) {
                     if (onRestoreRequested && canRestore) {
@@ -895,7 +942,7 @@ export function CourseCard({
                   continueLabel={enrolledActionLabel}
                 />
               )}
-            </button>
+            </MainControl>
           )}
         </div>
       </div>

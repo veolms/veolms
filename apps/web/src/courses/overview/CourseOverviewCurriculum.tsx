@@ -8,11 +8,12 @@ import { Eye } from "@phosphor-icons/react/Eye";
 import { PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import {
   useContext,
-  useDeferredValue,
   useEffect,
   useRef,
   useState,
   type CSSProperties,
+  type ElementType,
+  type MouseEvent,
 } from "react";
 import { flushSync } from "react-dom";
 import type { CourseSection } from "../../learning/courseContent";
@@ -21,6 +22,7 @@ import {
   lessonContentTypeKind,
 } from "../curriculum/LessonContentTypeIcon";
 import { formatDuration } from "../courseAdapter";
+import { leavesClickToBrowser } from "../../shell/navigationLink";
 import {
   CurriculumIntentContext,
   useCurriculumIntent,
@@ -72,6 +74,7 @@ interface CurriculumSectionRowProps {
   animate: boolean;
   onToggle: () => void;
   onSelectLesson?: (lessonNumber: number) => void;
+  lessonHref?: (lessonNumber: number) => string;
   lessonIntentFor?: LessonIntentFor;
   isReadOnlyPreview?: boolean;
   isPaidCourse?: boolean;
@@ -105,6 +108,7 @@ function CurriculumSectionRow({
   animate,
   onToggle,
   onSelectLesson,
+  lessonHref,
   lessonIntentFor,
   isReadOnlyPreview = false,
   isPaidCourse = false,
@@ -124,12 +128,9 @@ function CurriculumSectionRow({
     (lesson) => lesson[3] === "done",
   ).length;
   const sectionDone = lessonCount > 0 && doneCount === lessonCount;
-  // The section opens at once, at its full height, and its lessons are
-  // drawn straight after as lower-priority work: the click is answered in
-  // the next frame however many sections open with it ("Expand all" opens
-  // them all).
-  //
-  // Every lesson of an open section is in the page: no virtual list, and
+  // Every lesson of a section is in the page, shut or open (hidden while
+  // shut), so each lesson's link can be read from the page without opening
+  // the section. No virtual list, and
   // nothing held back until the section is near the screen. Both left gaps
   // while scrolling, when the page moved faster than the rows could be put
   // back. A course's lessons are single-line rows (hundreds, not tens of
@@ -138,7 +139,6 @@ function CurriculumSectionRow({
   // (see below): the browser itself skips the layout and painting of the
   // lists that are off screen, and does them, within the same frame, when
   // they come into view.
-  const lessonsShown = useDeferredValue(isOpen) && isOpen;
   // The learning page's numbering: every section starts again at 1, or the
   // lessons are numbered straight through the course when the learner has
   // chosen that. A lesson's own number is its place in the course.
@@ -274,140 +274,144 @@ function CurriculumSectionRow({
               style={{ "--lesson-rows": lessonCount } as CSSProperties}
             >
               {section.lessons.length > 0 ? (
-                lessonsShown ? (
-                  section.lessons.map(
-                    ([
-                      number,
-                      title,
-                      duration,
-                      status,
-                      isPreview,
-                      contentType,
-                    ]) => {
-                      const isDoc = contentType === "document";
-                      const isQuiz = contentType === "quiz";
-                      const isAudio = contentType === "audio";
-                      const isImage = contentType === "image";
-                      const isDone = status === "done";
-                      // The kind it is shown as, from the one icon set
-                      // every lesson list uses (an unknown type shows as a
-                      // document).
-                      const kind = lessonContentTypeKind(contentType);
-                      const typeGlyph = lessonContentTypeGlyph(kind);
-                      // What the lesson is: a video, a document or a quiz,
-                      // or a tick once it is done. It leads the line under
-                      // the title, before the lesson's length.
-                      const TypeIcon = isDone ? CheckCircle : typeGlyph.Icon;
-                      const typeLabel = typeGlyph.label;
-                      return (
-                        // A lesson is a small card of its own, as on the
-                        // learning page: its title (two lines at most),
-                        // and under it what kind of lesson it is, how long
-                        // it takes and, on a paid course, whether it is a
-                        // free preview. On a wide screen, where such cards
-                        // would be long bars, it is one plain line instead
-                        // (filled only under the pointer): the kind, the
-                        // title, the free tag and the length, in that order;
-                        // the line under the title takes itself apart
-                        // (`contents`) so its pieces line up in the row.
-                        <button
-                          type="button"
-                          data-fixed-radius
-                          className={`group/lesson flex w-full flex-col gap-2 rounded-xl border-0 bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3.5 py-3 text-left transition-colors duration-140 lg:min-h-12 lg:flex-row lg:items-center lg:gap-3 lg:bg-transparent lg:py-2 ${
-                            isReadOnlyPreview
-                              ? "cursor-default"
-                              : "cursor-pointer hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] lg:hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)] focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none focus-visible:ring-inset"
+                section.lessons.map(
+                  ([
+                    number,
+                    title,
+                    duration,
+                    status,
+                    isPreview,
+                    contentType,
+                  ]) => {
+                    const isDoc = contentType === "document";
+                    const isQuiz = contentType === "quiz";
+                    const isAudio = contentType === "audio";
+                    const isImage = contentType === "image";
+                    const isDone = status === "done";
+                    // The kind it is shown as, from the one icon set
+                    // every lesson list uses (an unknown type shows as a
+                    // document).
+                    const kind = lessonContentTypeKind(contentType);
+                    const typeGlyph = lessonContentTypeGlyph(kind);
+                    // What the lesson is: a video, a document or a quiz,
+                    // or a tick once it is done. It leads the line under
+                    // the title, before the lesson's length.
+                    const TypeIcon = isDone ? CheckCircle : typeGlyph.Icon;
+                    const typeLabel = typeGlyph.label;
+                    // A link to the lesson's own address, so Ctrl/⌘ or
+                    // middle click opens it in a new tab and its address
+                    // can be read from the page.
+                    const href = lessonHref?.(number);
+                    const Row: ElementType = href ? "a" : "button";
+                    return (
+                      // A lesson is a small card of its own, as on the
+                      // learning page: its title (two lines at most),
+                      // and under it what kind of lesson it is, how long
+                      // it takes and, on a paid course, whether it is a
+                      // free preview. On a wide screen, where such cards
+                      // would be long bars, it is one plain line instead
+                      // (filled only under the pointer): the kind, the
+                      // title, the free tag and the length, in that order;
+                      // the line under the title takes itself apart
+                      // (`contents`) so its pieces line up in the row.
+                      <Row
+                        {...(href
+                          ? { href }
+                          : { type: "button", disabled: isReadOnlyPreview })}
+                        data-fixed-radius
+                        className={`group/lesson flex w-full flex-col gap-2 rounded-xl border-0 no-underline bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3.5 py-3 text-left transition-colors duration-140 lg:min-h-12 lg:flex-row lg:items-center lg:gap-3 lg:bg-transparent lg:py-2 ${
+                          isReadOnlyPreview
+                            ? "cursor-default"
+                            : "cursor-pointer hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] lg:hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)] focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none focus-visible:ring-inset"
+                        }`}
+                        key={number}
+                        // Only a video has anything to ready.
+                        {...(isDoc || isQuiz || isAudio || isImage
+                          ? undefined
+                          : lessonIntentFor?.(number, Boolean(isPreview)))}
+                        onClick={(event: MouseEvent<HTMLElement>) => {
+                          if (isReadOnlyPreview) return;
+                          if (href) {
+                            if (leavesClickToBrowser(event)) return;
+                            event.preventDefault();
+                          }
+                          onSelectLesson?.(number);
+                        }}
+                      >
+                        <span
+                          className={`line-clamp-2 text-[0.92rem] leading-[1.4] font-semibold lg:min-w-0 lg:flex-1 lg:line-clamp-1 ${
+                            isDone ? "text-(--muted)" : "text-(--text)"
                           }`}
-                          key={number}
-                          disabled={isReadOnlyPreview}
-                          // Only a video has anything to ready.
-                          {...(isDoc || isQuiz || isAudio || isImage
-                            ? undefined
-                            : lessonIntentFor?.(number, Boolean(isPreview)))}
-                          onClick={() => {
-                            if (isReadOnlyPreview) return;
-                            onSelectLesson?.(number);
-                          }}
                         >
-                          <span
-                            className={`line-clamp-2 text-[0.92rem] leading-[1.4] font-semibold lg:min-w-0 lg:flex-1 lg:line-clamp-1 ${
-                              isDone ? "text-(--muted)" : "text-(--text)"
-                            }`}
-                          >
-                            {/* Numbered as on the learning page. */}
-                            {number - lessonNumberBase}. {title}
-                          </span>
+                          {/* Numbered as on the learning page. */}
+                          {number - lessonNumberBase}. {title}
+                        </span>
 
-                          <span className="flex min-h-6 w-full items-center gap-2 text-[0.8rem] font-medium text-(--muted) tabular-nums lg:contents">
-                            {/* Filled and coloured by kind: a video in the
+                        <span className="flex min-h-6 w-full items-center gap-2 text-[0.8rem] font-medium text-(--muted) tabular-nums lg:contents">
+                          {/* Filled and coloured by kind: a video in the
                                 theme's own colour, a violet document, a
                                 sky-blue quiz, a rose audio lesson, an
                                 emerald image; green once done. */}
-                            {/* Named by the lesson's type for a screen
+                          {/* Named by the lesson's type for a screen
                                 reader, as the row's first words. */}
-                            <TypeIcon
-                              size={17}
-                              weight="fill"
-                              role="img"
-                              aria-label={typeLabel}
-                              className={`shrink-0 lg:order-first ${
-                                isDone
-                                  ? "text-emerald-500"
-                                  : kind === "document"
-                                    ? "text-violet-400 [:root[data-theme=light]_&]:text-violet-600"
-                                    : kind === "quiz"
-                                      ? "text-sky-400 [:root[data-theme=light]_&]:text-sky-600"
-                                      : kind === "audio"
-                                        ? "text-rose-400 [:root[data-theme=light]_&]:text-rose-600"
-                                        : kind === "image"
-                                          ? "text-emerald-400 [:root[data-theme=light]_&]:text-emerald-600"
-                                          : "text-(--accent-ink,var(--accent))"
-                              }`}
-                            />
-                            {/* A document with no length says what it is
+                          <TypeIcon
+                            size={17}
+                            weight="fill"
+                            role="img"
+                            aria-label={typeLabel}
+                            className={`shrink-0 lg:order-first ${
+                              isDone
+                                ? "text-emerald-500"
+                                : kind === "document"
+                                  ? "text-violet-400 [:root[data-theme=light]_&]:text-violet-600"
+                                  : kind === "quiz"
+                                    ? "text-sky-400 [:root[data-theme=light]_&]:text-sky-600"
+                                    : kind === "audio"
+                                      ? "text-rose-400 [:root[data-theme=light]_&]:text-rose-600"
+                                      : kind === "image"
+                                        ? "text-emerald-400 [:root[data-theme=light]_&]:text-emerald-600"
+                                        : "text-(--accent-ink,var(--accent))"
+                            }`}
+                          />
+                          {/* A document with no length says what it is
                                 instead. */}
-                            {/* On a wide screen the length is a column of
+                          {/* On a wide screen the length is a column of
                                 its own, as wide for every lesson, so the free
                                 tags beside it line up; a document with no
                                 length says "Doc" there. */}
-                            <span className="lg:order-2 lg:w-12 lg:shrink-0 lg:text-right">
-                              {duration || (
-                                <>
-                                  <span className="lg:hidden">{typeLabel}</span>
-                                  <span className="hidden lg:inline">
-                                    {kind === "document" ? "Doc" : typeLabel}
-                                  </span>
-                                </>
-                              )}
+                          <span className="lg:order-2 lg:w-12 lg:shrink-0 lg:text-right">
+                            {duration || (
+                              <>
+                                <span className="lg:hidden">{typeLabel}</span>
+                                <span className="hidden lg:inline">
+                                  {kind === "document" ? "Doc" : typeLabel}
+                                </span>
+                              </>
+                            )}
+                          </span>
+                          {isDone ? (
+                            <span className="text-emerald-500 lg:order-2">
+                              · Done
                             </span>
-                            {isDone ? (
-                              <span className="text-emerald-500 lg:order-2">
-                                · Done
-                              </span>
-                            ) : null}
+                          ) : null}
 
-                            {/* Free preview: only on a paid course, for a
+                          {/* Free preview: only on a paid course, for a
                                 lesson marked as one. Green, as the saving
                                 beside the price is. */}
-                            {isPaidCourse && isPreview ? (
-                              <span
-                                className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--success,#10b981)_14%,transparent)] lg:order-1 px-2.5 py-1 text-[0.72rem] leading-none font-bold text-[color-mix(in_srgb,var(--success,#10b981)_72%,var(--text))]"
-                                aria-label="Free preview"
-                              >
-                                <Eye
-                                  size={13}
-                                  weight="bold"
-                                  aria-hidden="true"
-                                />
-                                Free
-                              </span>
-                            ) : null}
-                          </span>
-                        </button>
-                      );
-                    },
-                  )
-                ) : null
+                          {isPaidCourse && isPreview ? (
+                            <span
+                              className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--success,#10b981)_14%,transparent)] lg:order-1 px-2.5 py-1 text-[0.72rem] leading-none font-bold text-[color-mix(in_srgb,var(--success,#10b981)_72%,var(--text))]"
+                              aria-label="Free preview"
+                            >
+                              <Eye size={13} weight="bold" aria-hidden="true" />
+                              Free
+                            </span>
+                          ) : null}
+                        </span>
+                      </Row>
+                    );
+                  },
+                )
               ) : (
                 <div className="px-3 py-3 text-[0.86rem] text-(--muted) italic">
                   No lessons added yet
@@ -429,6 +433,8 @@ interface CourseOverviewCurriculumProps {
   onExpandAll: (count: number) => void;
   onCollapseAll: () => void;
   onSelectLesson?: (lessonNumber: number) => void;
+  /** The address of a lesson, which its row links to. */
+  lessonHref?: (lessonNumber: number) => string;
   /** Readies a lesson while the pointer rests on its row. */
   lessonIntentFor?: LessonIntentFor;
   isReadOnlyPreview?: boolean;
@@ -459,6 +465,7 @@ export function CourseOverviewCurriculum({
   onExpandAll,
   onCollapseAll,
   onSelectLesson,
+  lessonHref,
   lessonIntentFor,
   isReadOnlyPreview = false,
   isPaidCourse = false,
@@ -595,6 +602,7 @@ export function CourseOverviewCurriculum({
                 onToggleSection(index);
               }}
               onSelectLesson={onSelectLesson}
+              lessonHref={lessonHref}
               lessonIntentFor={lessonIntentFor}
               isReadOnlyPreview={isReadOnlyPreview}
               isPaidCourse={isPaidCourse}
