@@ -1,4 +1,4 @@
-import { deleteMany, putMany, storageUnavailable } from "./draftDb";
+import { storageUnavailable, writeBatch } from "./draftDb";
 import type { KeptRecord } from "./types";
 
 /** While values keep changing, at most one write this often. */
@@ -36,23 +36,20 @@ async function writeOnce(strict: boolean): Promise<boolean> {
     if (record) puts.push(record);
     else deletes.push(key);
   }
-  const [putsDone, deletesDone] = await Promise.all([
-    putMany(puts, strict),
-    deleteMany(deletes, strict),
-  ]);
-  // Without any storage nothing can be kept, so nothing waits for it.
-  if (storageUnavailable()) return true;
+  // One transaction: a move (new key put, old key deleted) is whole or not at all.
+  const done = await writeBatch(puts, deletes, strict);
+  // No storage at all: nothing was kept, and trying again is pointless (the
+  // page says so: see the provider's `unavailable`).
+  if (storageUnavailable()) return false;
   // A failed write is tried again, never dropped: the key's newer change,
   // if one came meanwhile, is the one to keep.
-  if (!putsDone) {
+  if (!done) {
     for (const record of puts) {
       if (!waiting.has(record.key)) waiting.set(record.key, record);
     }
-  }
-  if (!deletesDone) {
     for (const key of deletes) if (!waiting.has(key)) waiting.set(key, null);
   }
-  return putsDone && deletesDone;
+  return done;
 }
 
 /**

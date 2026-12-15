@@ -460,7 +460,8 @@ export function EditorDraftsProvider({
           record.tabId,
         ),
       };
-      // Stored under the new path before the old one goes.
+      // The new key put and the old one deleted go in one transaction (see
+      // `writeBatch`), so a failed write leaves the old one.
       stage(moved);
       remove(record.key);
       const slot = slotOf(record.lessonId, to.path);

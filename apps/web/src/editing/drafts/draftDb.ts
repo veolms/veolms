@@ -113,20 +113,24 @@ export async function listForPage(
 }
 
 /**
- * Writes the records in one transaction: true only once it has completed.
- * False when it failed (or there is no storage: `storageUnavailable`).
+ * Puts and deletes the records in ONE transaction: a move (the new key put,
+ * the old one deleted) happens whole or not at all, never the delete alone.
+ * True only once it has completed. False when it failed (or there is no
+ * storage: `storageUnavailable`).
  */
-export async function putMany(
-  records: readonly KeptRecord[],
+export async function writeBatch(
+  puts: readonly KeptRecord[],
+  deletes: readonly string[],
   strict: boolean,
 ): Promise<boolean> {
-  if (records.length === 0) return true;
+  if (puts.length === 0 && deletes.length === 0) return true;
   const db = await openDb();
   if (!db) return false;
   try {
     const transaction = writeTransaction(db, strict);
     const store = transaction.objectStore(STORE);
-    for (const record of records) store.put(record);
+    for (const record of puts) store.put(record);
+    for (const key of deletes) store.delete(key);
     return await done(transaction);
   } catch {
     // Keeping work on the computer is best-effort: a full disk or a
@@ -135,24 +139,10 @@ export async function putMany(
   }
 }
 
-/**
- * Deletes the records with these keys in one transaction; `strict` and the
- * result as for `putMany`.
- */
-export async function deleteMany(
-  keys: readonly string[],
-  strict: boolean,
-): Promise<boolean> {
-  if (keys.length === 0) return true;
-  const db = await openDb();
-  if (!db) return false;
-  try {
-    const transaction = writeTransaction(db, strict);
-    const store = transaction.objectStore(STORE);
-    for (const key of keys) store.delete(key);
-    return await done(transaction);
-  } catch {
-    // See putMany.
-    return false;
-  }
-}
+/** Writes the records; `strict` and the result as for `writeBatch`. */
+export const putMany = (records: readonly KeptRecord[], strict: boolean) =>
+  writeBatch(records, [], strict);
+
+/** Deletes the records with these keys; `strict` and the result as for `writeBatch`. */
+export const deleteMany = (keys: readonly string[], strict: boolean) =>
+  writeBatch([], keys, strict);
