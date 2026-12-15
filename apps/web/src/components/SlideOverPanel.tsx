@@ -83,11 +83,14 @@ export function SlideOverFrame({
         onClick={onClose}
         aria-hidden="true"
       />
+      {/* It touches the screen's top, bottom and outer edge: its content
+          keeps clear of the iPhone's status bar, island and home indicator,
+          while its background runs under them (0 where the screen has none). */}
       <aside
         role="dialog"
         aria-label={label}
         aria-modal="true"
-        className={`relative z-10 flex h-full w-full flex-col border-(--border) bg-(--card-surface,var(--surface)) shadow-2xl animate-in duration-200 ${side === "left" ? "border-r slide-in-from-left" : "border-l slide-in-from-right"} ${className}`}
+        className={`relative z-10 flex h-full w-full flex-col border-(--border) bg-(--card-surface,var(--surface)) pt-(--app-inset-top) pb-(--app-inset-bottom) shadow-2xl animate-in duration-200 ${side === "left" ? "border-r pl-(--app-inset-left) slide-in-from-left" : "border-l pr-(--app-inset-right) slide-in-from-right"} ${className}`}
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
       >
         {children}

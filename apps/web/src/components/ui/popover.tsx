@@ -3,6 +3,7 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { screenEdgePadding } from "../../shell/readAppInsets";
 
 function Popover({
   open: openProp,
@@ -91,7 +92,11 @@ function PopoverContent({
         className="isolate z-220 outline-none"
         align={align}
         alignOffset={alignOffset}
-        collisionPadding={collisionPadding}
+        collisionPadding={
+          typeof collisionPadding === "number"
+            ? screenEdgePadding(collisionPadding)
+            : collisionPadding
+        }
         side={side}
         sideOffset={sideOffset}
       >

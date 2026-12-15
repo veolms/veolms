@@ -4,6 +4,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { screenEdgePadding } from "../../shell/readAppInsets";
 
 type DismissThen = (afterDismiss: () => void) => void;
 
@@ -116,6 +117,8 @@ function DropdownMenuContent({
       className="[&>[data-base-ui-inert]]:z-219"
     >
       <MenuPrimitive.Positioner
+        // Base UI's default margin, plus the screen's safe-area insets.
+        collisionPadding={screenEdgePadding(5)}
         className="isolate z-220 outline-none"
         align={align}
         alignOffset={alignOffset}

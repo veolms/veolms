@@ -3,6 +3,7 @@ import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { screenEdgePadding } from "../../shell/readAppInsets";
 
 export type ContextMenuAnchor = ContextMenuPrimitive.Positioner.Props["anchor"];
 
@@ -114,7 +115,13 @@ function ContextMenuContent({
         anchor={anchor}
         collisionAvoidance={collisionAvoidance}
         collisionBoundary={collisionBoundary}
-        collisionPadding={collisionPadding}
+        // Base UI's default margin (5) or the given one, plus the screen's
+        // safe-area insets.
+        collisionPadding={
+          collisionPadding === undefined || typeof collisionPadding === "number"
+            ? screenEdgePadding(collisionPadding ?? 5)
+            : collisionPadding
+        }
         side={side}
         sideOffset={sideOffset}
       >
