@@ -2018,14 +2018,23 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private hasH264Variant(player: ShakaPlayerLike | null): boolean {
     if (!player) return false;
     const manifest = player.getManifest?.();
-    if (manifest?.variants?.length) {
-      return manifest.variants.some((variant) =>
+    if (
+      manifest?.variants?.some((variant) =>
         variant.video?.codecs?.startsWith(H264_CODEC_PREFIX),
-      );
+      ) ||
+      player
+        .getVariantTracks()
+        .some((track) => track.videoCodec?.startsWith(H264_CODEC_PREFIX))
+    ) {
+      return true;
     }
-    return player
-      .getVariantTracks()
-      .some((track) => track.videoCodec?.startsWith(H264_CODEC_PREFIX));
+    // Shaka drops the other codec's variants from the loaded manifest, so
+    // with AV1 playing neither list above ever shows H.264 and the fallback
+    // never ran (15 Dec 2026). Every AV1 lesson is encoded on top of H.264.
+    // shortcut: assumes H.264 exists for any AV1 lesson; read the unfiltered
+    // manifest if AV1-only lessons are ever published (the reload then plays
+    // AV1 again, once).
+    return this.isAv1CurrentlyActive(player);
   }
 
   private supportsSmoothCodecSwitch(): boolean {
@@ -4905,7 +4914,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const fromHeight =
       player.getVariantTracks().find((track) => track.active)?.height ?? null;
     player.configure({ abr: this.abrConfiguration(source, runtime) });
-    selectStepDownVariant(player, toHeight);
+    // Only above normal speed: at 1x the cap shapes downloads as before, so a
+    // strained start does not leave the whole lesson at a low height.
+    if (this.desiredPlaybackRate > 1) selectStepDownVariant(player, toHeight);
     this.refreshTracks(false);
     const active =
       this.getQualities().find((quality) => quality.active) ?? null;
