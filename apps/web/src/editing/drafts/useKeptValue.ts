@@ -31,6 +31,13 @@ export interface KeptValueOptions<T> {
    * the editor a moment after it changes): a kept value is not put over it.
    */
   edited?: boolean;
+  /**
+   * The value's outer blanks are its own (code: an added indent is typing):
+   * compared exactly when the kept text arrives. Without it, an editor that
+   * words its text in its own way is told from typing with outer blanks
+   * ignored.
+   */
+  exact?: boolean;
   /** The lesson the value belongs to, when not the page's own. */
   lessonId?: string | null;
   enabled?: boolean;
@@ -71,6 +78,7 @@ export function useKeptValue<T>({
   apply,
   dirty,
   edited,
+  exact,
   lessonId,
   enabled = true,
 }: KeptValueOptions<T>): KeptValue<T> {
@@ -95,6 +103,7 @@ export function useKeptValue<T>({
     label,
     dirty,
     edited,
+    exact,
     active,
     loaded,
     placed,
@@ -170,17 +179,18 @@ export function useKeptValue<T>({
       value: onScreen,
       dirty: isDirty,
       edited: isEdited,
+      exact: isExact,
     } = latest.current;
     // Typing made before the kept text arrived is not written over by it.
     // Typing is what the editor shows beyond the server's value and beyond
     // what it showed when it opened: one that opens late, or words its value
     // in its own way, has not been typed in. (Compared with outer blanks
-    // ignored; an editor that can tell says so with `dirty`.)
+    // ignored unless `exact`; an editor that can tell says so with `dirty`.)
     const first = firstShown.current?.value;
+    const same = isExact ? sameValue : sameTrimmed;
     const typedOver =
       isEdited === true ||
-      (isDirty ??
-        (!sameTrimmed(onScreen, current) && !sameTrimmed(onScreen, first)));
+      (isDirty ?? (!same(onScreen, current) && !same(onScreen, first)));
     const record = resolveSlot(
       slot,
       current,
