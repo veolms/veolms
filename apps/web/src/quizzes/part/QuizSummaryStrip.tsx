@@ -17,6 +17,7 @@ function SummaryCard({
   value,
   colour,
   edge,
+  onClick,
 }: {
   icon: Icon;
   label: string;
@@ -25,10 +26,19 @@ function SummaryCard({
   colour: string;
   /** A coloured edge on the card's left. */
   edge?: string;
+  /** Makes the card a button (the count leads to the thing it counts). */
+  onClick?: () => void;
 }) {
+  const Root = onClick ? "button" : "div";
   return (
-    <div
-      className="le-card flex min-w-0 items-center gap-2.5 rounded-xl bg-(--le-card) px-3 py-2.5"
+    <Root
+      type={onClick ? "button" : undefined}
+      onClick={onClick}
+      className={`le-card flex min-w-0 items-center gap-2.5 rounded-xl bg-(--le-card) px-3 py-2.5 ${
+        onClick
+          ? "cursor-pointer text-left transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+          : ""
+      }`}
       style={edge ? { boxShadow: `inset 3px 0 0 ${edge}` } : undefined}
     >
       <span
@@ -50,7 +60,7 @@ function SummaryCard({
           {value}
         </span>
       </span>
-    </div>
+    </Root>
   );
 }
 
@@ -65,6 +75,7 @@ export function QuizSummaryStrip({
   mustKnow,
   required,
   needsWork,
+  onNeedsWork,
 }: {
   questions: number;
   points: number;
@@ -72,6 +83,8 @@ export function QuizSummaryStrip({
   /** Left out when the quiz has no Required setting (a note's quiz). */
   required?: boolean;
   needsWork: number;
+  /** Jumps to the first question that needs work. */
+  onNeedsWork?: () => void;
 }) {
   const core = CATEGORY_LOOK.core;
   return (
@@ -116,6 +129,7 @@ export function QuizSummaryStrip({
         label="Needs work"
         value={String(needsWork)}
         colour={needsWork > 0 ? "var(--status-changes)" : "var(--status-live)"}
+        onClick={needsWork > 0 ? onNeedsWork : undefined}
       />
     </section>
   );

@@ -1,21 +1,19 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
-import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
-import { Button } from "../../components/Button";
 import { STATUS_DOTS } from "../../components/lesson-editor/chips";
 import { InnerListItem } from "../../components/lesson-editor/InnerListItem";
 
 /**
- * Replaces the inner quiz list on the Quiz part: a switcher button showing
- * the active quiz with a non-modal popover of rows, and a "New quiz" helper
- * button beside it.
+ * A drop-down of rows on the Quiz part: a button showing the current row
+ * with a non-modal popover of the rows. It picks between the quizzes of a
+ * lesson, and (with `triggerLabel`) jumps to a question of the quiz.
  */
 export function QuizSwitcher({
   quizzes,
   currentId,
   onSelect,
-  onNew,
-  canCreate,
+  triggerLabel,
+  listLabel = "Quizzes in this lesson",
 }: {
   quizzes: {
     id: string;
@@ -25,12 +23,13 @@ export function QuizSwitcher({
   }[];
   currentId: string | null;
   onSelect: (id: string) => void;
-  onNew: () => void;
-  canCreate: boolean;
+  /** Words on the button in place of the current row's title and dot. */
+  triggerLabel?: string;
+  /** Names the list of rows for screen readers. */
+  listLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const popoverId = useId();
-  const whyNoNewId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -74,12 +73,16 @@ export function QuizSwitcher({
           onClick={() => setOpen((was) => !was)}
           className="le-field inline-flex h-9 max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-3 text-sm font-semibold text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
         >
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS[current.status.tone]}`}
-          />
-          <span className="sr-only">{current.status.label}</span>
-          <span className="truncate">{current.title}</span>
+          {triggerLabel ? null : (
+            <>
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS[current.status.tone]}`}
+              />
+              <span className="sr-only">{current.status.label}</span>
+            </>
+          )}
+          <span className="truncate">{triggerLabel ?? current.title}</span>
           <CaretDown
             size={14}
             weight="bold"
@@ -91,30 +94,11 @@ export function QuizSwitcher({
         </button>
       ) : null}
 
-      <Button
-        variant="helper"
-        elevation="flat"
-        disabled={!canCreate}
-        aria-describedby={canCreate ? undefined : whyNoNewId}
-        onClick={onNew}
-        className="h-9! gap-1.5! px-3! text-[0.8125rem]!"
-      >
-        <Plus size={15} weight="bold" aria-hidden="true" />
-        New quiz
-      </Button>
-      {/* Why the button is off, in plain sight (not only on hover). */}
-      {canCreate ? null : (
-        <span id={whyNoNewId} className="text-[0.8125rem] text-(--le-text-4)">
-          This lesson already has its quiz. A lesson holds one quiz; make more
-          from a note&apos;s Check yourself.
-        </span>
-      )}
-
       {open && quizzes.length > 0 ? (
         <div
           id={popoverId}
           role="region"
-          aria-label="Quizzes in this lesson"
+          aria-label={listLabel}
           className="lesson-editor-chrome absolute top-full left-0 z-20 mt-1.5 grid max-h-80 w-84 max-w-[calc(100vw-2.5rem)] gap-1 overflow-y-auto overscroll-contain rounded-xl border border-(--border) bg-(--canvas) p-2 shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
         >
           {quizzes.map((item, index) => (

@@ -173,6 +173,7 @@ export function useQuizAuthoring({
   const [quizId, setQuizId] = useState<string | null>(initialQuizId);
   const lastLoadedQuizIdRef = useRef<string | null>(null);
   const [quizTitle, setQuizTitle] = useState(lessonTitle ?? "");
+  const startingTitleRef = useRef(lessonTitle ?? "");
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [draftQuestions, setDraftQuestions] = useState<
@@ -497,8 +498,16 @@ export function useQuizAuthoring({
         feedbackMode,
       },
     };
+    // Nothing written yet: no draft is kept (and a kept one, emptied by the
+    // author, goes), so a lesson only looked at leaves nothing behind.
+    const untouched =
+      !draftQuestions.length &&
+      !description &&
+      !instructions &&
+      quizTitle === startingTitleRef.current;
     try {
-      window.localStorage.setItem(draftStorageKey, JSON.stringify(draft));
+      if (untouched) window.localStorage.removeItem(draftStorageKey);
+      else window.localStorage.setItem(draftStorageKey, JSON.stringify(draft));
     } catch {
       // The in-memory editor remains the source of truth for this session.
     }

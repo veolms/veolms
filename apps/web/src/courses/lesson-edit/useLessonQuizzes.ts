@@ -21,7 +21,14 @@ export function useLessonQuizzes(
   courseId: string,
   lessonId: string,
   enabled: boolean,
-): { items: LessonQuizItem[]; hasLessonQuiz: boolean; isLoading: boolean } {
+): {
+  items: LessonQuizItem[];
+  hasLessonQuiz: boolean;
+  isLoading: boolean;
+  /** The lesson's quizzes could not be read: not the same as "none". */
+  isError: boolean;
+  refetch: () => void;
+} {
   const assignments = useCourseQuizAssignments(courseId, {
     enabled,
     refetchOnWindowFocus: enabled,
@@ -66,5 +73,7 @@ export function useLessonQuizzes(
     items,
     hasLessonQuiz: Boolean(assignment),
     isLoading: enabled && (assignments.isPending || note.isPending),
+    isError: enabled && assignments.isError && !assignments.data,
+    refetch: () => void assignments.refetch(),
   };
 }

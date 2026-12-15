@@ -108,24 +108,20 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         isPending={authoring.deleteAssignmentMutation.isPending}
         onClose={() => authoring.setShowDetachConfirm(false)}
         onConfirm={authoring.handleDetachAssignment}
-        icon={Trash}
-        title="Detach Quiz from this Lesson?"
+        icon={X}
+        title="Take this quiz off the lesson?"
         description={
           <div className="space-y-2 text-xs sm:text-sm text-(--muted)">
             <p>
-              Are you sure you want to detach{" "}
               <strong className="font-semibold text-(--text)">
                 &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
               </strong>{" "}
-              from this lesson?
-            </p>
-            <p>
-              The quiz will remain safely in your quiz library and can be
-              re-assigned to any lesson later.
+              and its questions are kept. This lesson stops being a quiz lesson,
+              and learners no longer see the quiz.
             </p>
             {authoring.deleteAssignmentMutation.isError && (
               <p className="text-red-400 font-medium pt-1">
-                Failed to detach:{" "}
+                Could not take it off:{" "}
                 {authoring.deleteAssignmentMutation.error?.message ||
                   "Something went wrong."}
               </p>
@@ -133,9 +129,9 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
           </div>
         }
         cancelLabel="Cancel"
-        confirmLabel="Detach from Lesson"
-        pendingLabel="Detaching..."
-        tone="danger"
+        confirmLabel="Take quiz off lesson"
+        pendingLabel="Taking it off..."
+        tone="accent"
       />
     </>
   );

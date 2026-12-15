@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useEditorDrafts, useKeptRecords } from "../../../editing/drafts";
 import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
+import { Button } from "../../../components/Button";
 import { PartFrame } from "../../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../../components/lesson-editor/PartHeader";
 import { ResizeGrip } from "../../../components/lesson-editor/ResizeGrip";
@@ -122,11 +123,8 @@ export function LessonQuizPart({
   /** The Quiz part is the one on screen. */
   shown: boolean;
 }) {
-  const { items, hasLessonQuiz, isLoading } = useLessonQuizzes(
-    courseId,
-    lessonId,
-    true,
-  );
+  const { items, hasLessonQuiz, isLoading, isError, refetch } =
+    useLessonQuizzes(courseId, lessonId, true);
   const refreshNoteLinks = useRefreshNoteLinks(courseId, lessonId);
 
   // "Quiz settings": remembered, but closed when the page opens narrow
@@ -169,7 +167,7 @@ export function LessonQuizPart({
   const active =
     chosen === LESSON_QUIZ || (chosen !== null && keys.includes(chosen))
       ? chosen
-      : (keys[0] ?? null);
+      : (keys[0] ?? (isLoading || isError ? null : LESSON_QUIZ));
   const [opened, setOpened] = useState<readonly string[]>([]);
   if (active && !opened.includes(active)) setOpened([...opened, active]);
   const select = (key: string) => {
@@ -224,9 +222,9 @@ export function LessonQuizPart({
       ? [
           {
             id: LESSON_QUIZ,
-            title: "New quiz",
+            title: "This lesson's quiz",
             status: { tone: "draft" as const, label: "Draft" },
-            line: "No questions",
+            line: "Not attached yet",
           },
         ]
       : []),
@@ -307,27 +305,28 @@ export function LessonQuizPart({
         </SidePanel>
       }
     >
-      {!isLoading ? (
+      {switcherItems.length > 1 ? (
         <div className="max-w-230 px-5 pt-4.5 xl:px-7">
           <QuizSwitcher
             quizzes={switcherItems}
             currentId={active}
             onSelect={select}
-            onNew={() => select(LESSON_QUIZ)}
-            canCreate={!hasLessonQuiz}
           />
         </div>
       ) : null}
       {isLoading && !active ? FALLBACK : null}
-      {!isLoading && !active ? (
+      {isError ? (
         <div className="px-5 py-6 xl:px-7">
-          <div className="grid max-w-230 gap-1 rounded-xl bg-(--track) p-7">
+          <div
+            role="alert"
+            className="grid max-w-230 justify-items-start gap-3 rounded-xl bg-(--track) p-7"
+          >
             <strong className="text-[calc(0.94rem*var(--le-scale,1))] text-(--text)">
-              No quizzes yet
+              The quizzes could not be loaded
             </strong>
-            <span className="text-[calc(0.84rem*var(--le-scale,1))] text-(--muted)">
-              Make one with New quiz, or from a note&apos;s Check yourself.
-            </span>
+            <Button variant="helper" elevation="flat" onClick={refetch}>
+              Try again
+            </Button>
           </div>
         </div>
       ) : null}

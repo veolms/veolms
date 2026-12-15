@@ -1,10 +1,9 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
-import { X } from "@phosphor-icons/react/X";
 import { Button, buttonClassName } from "../../components/Button";
 import { StateButton } from "../../components/StateButton";
 import { StatusWord } from "../../components/lesson-editor/chips";
@@ -14,12 +13,16 @@ import { QuizRichTextField } from "../QuizRichTextField";
 import { markdownToPlainText } from "../../learning/discussion-editor/types";
 import { QuizAuthoringLoadingSkeleton } from "../QuizAuthoringLoadingSkeleton";
 import { QuizAiWriter } from "../ai/QuizAiTools";
-import { AddQuestionChoices } from "../part/AddQuestionChoices";
+import {
+  AddQuestionChoices,
+  QUESTION_TYPE_LABELS,
+} from "../part/AddQuestionChoices";
 import { QuizDetailsFold, QuizDetailsToggle } from "../part/QuizDetailsFold";
 import { QuizPartHeader } from "../part/QuizPartHeader";
 import { QuizReadingSheet } from "../part/QuizReadingSheet";
 import { QuizSummaryStrip } from "../part/QuizSummaryStrip";
 import { QuizSettingsBody } from "../part/QuizSettingsBody";
+import { QuizSwitcher } from "../part/QuizSwitcher";
 import {
   NOTE_QUESTION_TYPES,
   textareaClass,
@@ -61,6 +64,20 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
   const quizId = authoring.quizId;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsId = useId();
+  // Which button started the attach, so only that one says what it is doing.
+  const [attachAs, setAttachAs] = useState<"draft" | "published">("published");
+  // A question the author asked to jump to, scrolled to once it is drawn.
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!jumpTo) return;
+    const row = surfaceRef.current?.querySelector(
+      `[data-quiz-question-id="${CSS.escape(jumpTo)}"]`,
+    );
+    if (!row) return;
+    row.scrollIntoView({ block: "start" });
+    setJumpTo(null);
+  }, [jumpTo, authoring.editingQuestionId]);
 
   const ready = Boolean(
     !authoring.quizId ||
@@ -78,6 +95,13 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
     authoring.assignment && authoring.assignment.quizId === authoring.quizId,
   );
   const published = authoring.quiz.data?.status === "published";
+  const attachPending =
+    authoring.create.isPending ||
+    authoring.publish.isPending ||
+    authoring.assign.isPending;
+  // Attached, but hidden from learners until it is shown.
+  const draftWord =
+    assignedHere && !published ? "Draft, learners cannot see it" : "Draft";
   const unpublishedChanges = Boolean(
     authoring.hasUnpublishedChanges ||
     authoring.noteQuizHasUnpublishedChanges ||
@@ -102,7 +126,9 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
           activeLabel={
             authoring.latestPublishedVersion ? "Publish changes" : "Publish"
           }
-          restingLabel="Published"
+          restingLabel={
+            published ? "Published" : "Draft, learners cannot see it"
+          }
           busyLabel="Publishing..."
           name="Publish changes"
           activeIcon={UploadSimple}
@@ -140,6 +166,31 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       );
     }
     if (assignedHere) {
+      // Not read yet: say nothing rather than the wrong thing.
+      if (!authoring.quiz.data) return null;
+      if (!published) {
+        if (!authoring.publishesQuizzes || !quizId) return null;
+        return (
+          <StateButton
+            key={key}
+            resting={false}
+            busy={authoring.setQuizStatus.isPending}
+            activeLabel="Show to learners"
+            restingLabel="Published"
+            busyLabel="Showing..."
+            name="Show to learners"
+            activeIcon={Eye}
+            restingIcon={Check}
+            onClick={() =>
+              authoring.setQuizStatus.mutate(
+                { id: quizId, status: "published" },
+                { onSuccess: () => authoring.onPublished?.() },
+              )
+            }
+            className={cls}
+          />
+        );
+      }
       return (
         <StateButton
           key={key}
@@ -159,19 +210,18 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       <StateButton
         key={key}
         resting={false}
-        busy={
-          authoring.create.isPending ||
-          authoring.publish.isPending ||
-          authoring.assign.isPending
-        }
-        disabled={!authoring.editableQuestions.length}
+        busy={attachPending && attachAs === "published"}
+        disabled={!authoring.editableQuestions.length || attachPending}
         activeLabel="Publish"
         restingLabel="Published"
         busyLabel="Publishing..."
         name="Publish"
         activeIcon={UploadSimple}
         restingIcon={Check}
-        onClick={() => authoring.publishAndAssign()}
+        onClick={() => {
+          setAttachAs("published");
+          authoring.publishAndAssign();
+        }}
         className={cls}
       />
     );
@@ -188,15 +238,15 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       <Button
         variant="quiet"
         elevation="flat"
-        onClick={() => authoring.publishAndAssign("draft")}
-        disabled={
-          !authoring.editableQuestions.length ||
-          authoring.create.isPending ||
-          authoring.publish.isPending ||
-          authoring.assign.isPending
-        }
+        onClick={() => {
+          setAttachAs("draft");
+          authoring.publishAndAssign("draft");
+        }}
+        disabled={!authoring.editableQuestions.length || attachPending}
       >
-        Attach as draft
+        {attachPending && attachAs === "draft"
+          ? "Attaching…"
+          : "Attach as draft"}
       </Button>
     ) : null
   ) : !authoring.quizId && authoring.createsQuizzes ? (
@@ -216,7 +266,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
         {published ? (
           <StatusWord tone="live">Published</StatusWord>
         ) : (
-          <StatusWord tone="draft">Draft</StatusWord>
+          <StatusWord tone="draft">{draftWord}</StatusWord>
         )}
         {unpublishedChanges ? (
           <StatusWord tone="changes">Unpublished changes</StatusWord>
@@ -318,8 +368,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
         }
         className="h-8.5 px-3 text-[0.8125rem]"
       >
-        <X size={14} weight="bold" aria-hidden="true" />
-        Detach from lesson
+        Take quiz off this lesson
       </Button>
     ) : null;
   const remove =
@@ -355,10 +404,30 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
     problem: quizQuestionProblem(question),
   }));
   const needsWork = sheetQuestions.filter((q) => q.problem !== null).length;
+  const jump = (id: string) => {
+    if (authoring.editingQuestionId !== id) {
+      const question = authoring.editableQuestions.find(
+        (item) => item.id === id,
+      );
+      if (question) authoring.handleToggleExpandQuestion(question);
+    }
+    setJumpTo(id);
+  };
+  const jumpRows = sheetQuestions.map((question) => ({
+    id: question.id,
+    title: question.prompt || "Untitled question",
+    status: question.problem
+      ? { tone: "changes" as const, label: "Needs work" }
+      : { tone: "live" as const, label: "Ready" },
+    line: question.problem
+      ? question.problem.charAt(0).toUpperCase() + question.problem.slice(1)
+      : QUESTION_TYPE_LABELS[question.questionType],
+  }));
+  const firstNeedingWork = sheetQuestions.find((q) => q.problem !== null);
   const mustKnow = sheetQuestions.filter((q) => q.category === "core").length;
 
   return (
-    <div data-quiz-surface="" className="text-(--text)">
+    <div ref={surfaceRef} data-quiz-surface="" className="text-(--text)">
       <QuizPartHeader
         title={authoring.quizTitle}
         titlePlaceholder={authoring.lessonTitle || "Untitled quiz"}
@@ -371,6 +440,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
           if (authoring.quizId) authoring.flushDetailsPersistence();
         }}
         published={published}
+        draftLabel={draftWord}
         questionCount={authoring.editableQuestions.length}
         points={totalPoints}
         unpublishedChanges={unpublishedChanges}
@@ -458,12 +528,25 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
             </QuizDetailsFold>
 
             {authoring.editableQuestions.length ? (
+              <QuizSwitcher
+                triggerLabel="Jump to a question"
+                listLabel="Questions in this quiz"
+                quizzes={jumpRows}
+                currentId={authoring.editingQuestionId}
+                onSelect={jump}
+              />
+            ) : null}
+
+            {authoring.editableQuestions.length ? (
               <QuizSummaryStrip
                 questions={authoring.editableQuestions.length}
                 points={totalPoints}
                 mustKnow={mustKnow}
                 required={onLesson ? authoring.required : undefined}
                 needsWork={needsWork}
+                onNeedsWork={
+                  firstNeedingWork ? () => jump(firstNeedingWork.id) : undefined
+                }
               />
             ) : null}
 

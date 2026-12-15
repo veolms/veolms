@@ -27,6 +27,7 @@ export function QuizPartHeader({
   onTitleChange,
   onTitleBlur,
   published,
+  draftLabel = "Draft",
   questionCount,
   points,
   unpublishedChanges,
@@ -43,6 +44,8 @@ export function QuizPartHeader({
   onTitleChange: (title: string) => void;
   onTitleBlur: () => void;
   published: boolean;
+  /** What a draft is called: "Draft" until it is attached to a lesson. */
+  draftLabel?: string;
   questionCount: number;
   points: number;
   unpublishedChanges: boolean;
@@ -82,7 +85,7 @@ export function QuizPartHeader({
             published ? (
               <StatusWord tone="live">Published</StatusWord>
             ) : (
-              <StatusWord tone="draft">Draft</StatusWord>
+              <StatusWord tone="draft">{draftLabel}</StatusWord>
             )
           ) : null}
           <span>{count(questionCount, "question", "questions")}</span>
