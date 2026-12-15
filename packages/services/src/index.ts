@@ -1,5 +1,7 @@
 import type { ServerConfig } from "@veolms/config";
 import type { PaymentGateways } from "@veolms/contracts";
+import type { Database } from "@veolms/database";
+import type { Kysely } from "kysely";
 import { S3StorageService } from "@veolms/storage";
 import type { FastifyBaseLogger } from "fastify";
 
@@ -64,6 +66,12 @@ export interface AppServices {
 export interface CreateServicesOptions {
   config: ServerConfig;
   logger: FastifyBaseLogger;
+  /**
+   * The API's database. Only the "worker" video dispatch strategy uses it
+   * (to NOTIFY the built-in media workers); optional so CLIs and tests that
+   * never queue a video need not pass it.
+   */
+  database?: Kysely<Database>;
 }
 
 function resolveSmsTransport(config: ServerConfig): "http" | "console" {
@@ -85,6 +93,7 @@ function resolveSmsTransport(config: ServerConfig): "http" | "console" {
 export function createServices({
   config,
   logger,
+  database,
 }: CreateServicesOptions): AppServices {
   const smsTransport = resolveSmsTransport(config);
 
@@ -180,6 +189,7 @@ export function createServices({
       logger,
       triggerUrl: config.FLEET_MANAGER_TRIGGER_URL,
       lambdaName: config.PROBE_LAMBDA_NAME || config.FLEET_MANAGER_LAMBDA_NAME,
+      database,
     }),
     config,
     paymentGateways: createPaymentGateways(config),

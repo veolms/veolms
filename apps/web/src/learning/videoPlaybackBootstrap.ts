@@ -24,6 +24,7 @@ import {
   takeHeadStartedPlaybackBootstrap,
 } from "./playbackBootstrapHeadStart";
 import { isKnownWithoutVideo } from "./learningHlsBootstrap";
+import { hasMediaSource } from "./player/hasMediaSource";
 import { adoptAccountResumePosition } from "./player/lessonPlayerPersistence";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 
@@ -342,8 +343,9 @@ async function answerBootstrap(
   if (early) return early;
   // Asks for the master playlist inline, saving the player that request,
   // for the seek-preview storyboard when the video has one, for where the
-  // learner left the lesson, and for the video's subtitle tracks.
-  const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1`;
+  // learner left the lesson, and for the video's subtitle tracks. A browser
+  // that can play DASH says so, and gets the MPD of a video that has one.
+  const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1${hasMediaSource() ? "&dash=1" : ""}`;
   const askedBy = keptViewer();
   let response: Response;
   try {

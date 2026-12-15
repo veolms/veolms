@@ -78,13 +78,20 @@ import type {
   CourseDeletionStorageItemTable,
 } from "./courses.schema.ts";
 import type { CourseLessonNoteTable } from "./course-lesson-notes.schema.ts";
-import type { LessonChapterTable } from "./chapters.schema.ts";
+import type {
+  ChapterThumbnailJobTable,
+  LessonChapterTable,
+} from "./chapters.schema.ts";
 import type { LessonSubtitleTable } from "./subtitles.schema.ts";
 import type {
   ImageJobTable,
   MediaAssetTable,
   MediaSourceTable,
   VideoJobTable,
+  VideoRenditionTable,
+  TranscodingProfileTable,
+  MediaProcessingSettingsTable,
+  MediaWorkerTable,
   VideoOutputTable,
   YoutubeImportJobTable,
 } from "./media.schema.ts";
@@ -291,6 +298,10 @@ export interface Database {
   image_jobs: ImageJobTable;
   video_outputs: VideoOutputTable;
   video_jobs: VideoJobTable;
+  video_renditions: VideoRenditionTable;
+  transcoding_profiles: TranscodingProfileTable;
+  media_processing_settings: MediaProcessingSettingsTable;
+  media_workers: MediaWorkerTable;
   youtube_import_jobs: YoutubeImportJobTable;
   media_sources: MediaSourceTable;
 
@@ -442,6 +453,7 @@ export interface Database {
 
   // Derived from lesson descriptions
   lesson_chapters: LessonChapterTable;
+  chapter_thumbnail_jobs: ChapterThumbnailJobTable;
 
   // Subtitle tracks for lesson videos
   lesson_subtitles: LessonSubtitleTable;

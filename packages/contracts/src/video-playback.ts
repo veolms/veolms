@@ -84,6 +84,11 @@ export const videoPlaybackBootstrapQuerySchema = z.object({
   resume: z.enum(["0", "1"]).optional(),
   /** `1` asks for `subtitles`, the video's subtitle tracks. */
   subtitles: z.enum(["0", "1"]).optional(),
+  /**
+   * `1` says this browser can play DASH: `manifestUrl` (and
+   * `inlinedMasterManifest`) are then the video's MPD when it has one.
+   */
+  dash: z.enum(["0", "1"]).optional(),
 });
 
 /**

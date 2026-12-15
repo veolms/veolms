@@ -293,6 +293,25 @@ export const videoJobProgressResponseSchema = z.object({
   stage: z.string().nullable().optional(),
   /** Set for a video being imported from YouTube rather than transcoded. */
   source: z.enum(["upload", "youtube"]).optional(),
+  /**
+   * Per-quality status, only for jobs of the built-in media worker
+   * (`renditionProgressSchema` in media-processing.ts; declared here to
+   * avoid an import cycle between the two files).
+   */
+  renditions: z
+    .array(
+      z.strictObject({
+        quality: videoQualityLevelSchema,
+        status: z.enum([
+          "pending",
+          "processing",
+          "ready",
+          "failed",
+          "not_applicable",
+        ]),
+      }),
+    )
+    .optional(),
 });
 
 /** Where a video came from, e.g. the YouTube video it was imported from. */

@@ -1479,6 +1479,7 @@ ${bold("Examples:")}
   const services = createServices({
     config,
     logger: cliLogger as never,
+    database,
   });
   const mediaService = createMediaService({
     database,

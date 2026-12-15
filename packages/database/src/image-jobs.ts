@@ -16,7 +16,11 @@ export async function enqueueImageJob(
     .onConflict((oc) =>
       oc.column("media_id").doUpdateSet({
         status: "queued",
+        attempts: 0,
         error_message: null,
+        worker_id: null,
+        lease_expires_at: null,
+        started_at: null,
         completed_at: null,
         updated_at: new Date(),
       }),

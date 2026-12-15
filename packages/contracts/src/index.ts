@@ -14,6 +14,7 @@ export * from "./certificate.ts";
 export * from "./certificate-design.ts";
 export * from "./commerce/index.ts";
 export * from "./media.ts";
+export * from "./media-processing.ts";
 export * from "./youtube-import.ts";
 export * from "./video-playback.ts";
 export * from "./discussion.ts";

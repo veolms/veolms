@@ -1,5 +1,6 @@
 import type { Kysely } from "kysely";
 import type { Database } from "@veolms/database";
+import { chapterThumbnailKeyPrefix } from "../courses/chapters/chapters.service.ts";
 import * as mediaRepo from "./media.repository.ts";
 
 export interface MediaStorageObject {
@@ -50,8 +51,9 @@ export function createMediaRetentionService({
       databaseExecutor,
       mediaIds,
     );
+    // Audio assets get HLS outputs from the media worker too.
     const videoIds = media
-      .filter((asset) => asset.type === "video")
+      .filter((asset) => asset.type === "video" || asset.type === "audio")
       .map((asset) => asset.id);
     const outputs = await mediaRepo.findVideoOutputsByVideoIds(
       databaseExecutor,
@@ -76,6 +78,33 @@ export function createMediaRetentionService({
         mediaId: output.video_id,
         storageKey: isOwnFolder ? folder : output.master_playlist_path,
         deleteMode: isOwnFolder ? "prefix" : "object",
+      });
+    }
+
+    // Chapter frames (the MediaConvert capture or the built-in worker's).
+    for (const asset of media) {
+      if (asset.type !== "video") continue;
+      objects.push({
+        mediaId: asset.id,
+        storageKey: chapterThumbnailKeyPrefix(asset.id),
+        deleteMode: "prefix",
+      });
+    }
+
+    // A built-in worker job has a folder of its own, which may hold files of
+    // a run that never published. Its row goes with the media, so the
+    // sweeper could not find them later.
+    const jobs = await mediaRepo.findVideoJobFoldersByVideoIds(
+      databaseExecutor,
+      videoIds,
+    );
+    for (const job of jobs) {
+      const folder = job.output_prefix?.replace(/\/+$/u, "");
+      if (!folder?.endsWith(`/j-${job.id}`)) continue;
+      objects.push({
+        mediaId: job.video_id,
+        storageKey: `${folder}/`,
+        deleteMode: "prefix",
       });
     }
 
