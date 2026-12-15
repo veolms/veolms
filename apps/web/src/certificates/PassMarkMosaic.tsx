@@ -88,7 +88,7 @@ const sizeFor = (squares: number) =>
  * published lessons: 4 locked squares and 10 squares of 5% each. More than
  * 100 lessons: each square stands for g lessons.
  */
-function layoutFor(lessonCount: number | null): Layout {
+function layoutFor(lessonCount: number | null, titles?: string[]): Layout {
   if (!lessonCount) {
     const whose = lessonCount === null ? "each course's" : "the course's";
     return {
@@ -111,11 +111,21 @@ function layoutFor(lessonCount: number | null): Layout {
   const perSquare = total > MOST_SQUARES ? Math.ceil(total / MOST_SQUARES) : 1;
   const locked = Math.ceil(always / perSquare);
   const squares = Math.ceil((total - always) / perSquare);
-  /** "Lesson 4 of 6", or "Lessons 7 to 12 of 300" for a group. */
-  const lessonsTitle = (first: number, last: number) =>
-    first === last
-      ? `Lesson ${first} of ${total}`
-      : `Lessons ${first} to ${last} of ${total}`;
+  /** A lesson's title by its number, when the titles are known. */
+  const named = (lesson: number) => titles?.[lesson - 1]?.trim() || null;
+  /**
+   * "Lesson 4 of 6: Streams", or "Lessons 7 to 12 of 300: Buffers to
+   * Pipes" for a group (no names when the titles are not known).
+   */
+  const lessonsTitle = (first: number, last: number) => {
+    if (first === last) {
+      const name = named(first);
+      return `Lesson ${first} of ${total}${name ? `: ${name}` : ""}`;
+    }
+    const from = named(first);
+    const to = named(last);
+    return `Lessons ${first} to ${last} of ${total}${from && to ? `: ${from} to ${to}` : ""}`;
+  };
   return {
     locked,
     squares,
@@ -162,6 +172,7 @@ export function PassMarkMosaic({
   describedBy,
   disabled = false,
   lessonCount,
+  lessonTitles,
 }: {
   /** The saved share, or null while it loads. */
   value: number | null;
@@ -181,10 +192,12 @@ export function PassMarkMosaic({
   disabled?: boolean;
   /** Published lessons; null is the academy-wide view (Platform). */
   lessonCount: number | null;
+  /** The published lessons' titles in course order, to name the squares. */
+  lessonTitles?: string[];
 }) {
   const loading = value === null;
   const still = loading || disabled;
-  const layout = layoutFor(lessonCount);
+  const layout = layoutFor(lessonCount, lessonTitles);
   const readoutId = useId();
 
   const [whole, setWhole] = useState(() => value ?? LOADING_SHARE);
