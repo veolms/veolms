@@ -9,6 +9,7 @@ import { usePhotoZoom } from "../../components/photo-viewer/usePhotoZoom";
 import { useViewerSwipe } from "../../components/photo-viewer/useViewerSwipe";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
 import type { NotePicture } from "./notePictures";
+import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
 
 const BAR_BUTTON_CLASS =
   "inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white transition-colors hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent";
@@ -190,7 +191,7 @@ export function NotePictureViewer({
     pictures.length > 1 ? `${index + 1} of ${pictures.length}` : null;
 
   return createPortal(
-    <div
+    <FullScreenLayer
       ref={rootRef}
       role="dialog"
       aria-modal="true"
@@ -199,7 +200,7 @@ export function NotePictureViewer({
       // A lesson player behind (a note posted in the lesson's discussion)
       // leaves the viewer's keys alone: ← / → move pictures, not the video.
       data-video-player-shortcuts-off=""
-      className="fixed inset-0 z-1400 flex touch-none flex-col bg-black/95 text-white outline-none animate-in fade-in duration-150 motion-reduce:animate-none"
+      className="z-1400 touch-none bg-black/95 text-white outline-none animate-in fade-in duration-150 motion-reduce:animate-none"
       onClick={onClose}
       onKeyDown={(event) => {
         // Tab stays among the viewer's own buttons.
@@ -332,7 +333,7 @@ export function NotePictureViewer({
           {picture.caption}
         </p>
       ) : null}
-    </div>,
+    </FullScreenLayer>,
     document.body,
   );
 }

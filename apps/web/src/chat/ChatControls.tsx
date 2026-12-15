@@ -1,11 +1,12 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { IconContext } from "@phosphor-icons/react/dist/lib/context";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 
 import { cn } from "../lib/utils";
+import { ChatAvatar } from "./ChatAvatar";
 
 const CHAT_ICON_CONTEXT = { weight: "light" } as const;
 
@@ -89,6 +90,76 @@ export function ListPanelHeader({
       </h2>
       {children}
     </div>
+  );
+}
+
+/** A chat's header: back (phones), picture, name and status, then its buttons. */
+export function ChatHeader({
+  title,
+  subtitle,
+  active,
+  avatar,
+  infoLabel,
+  onBack,
+  onOpenInfo,
+  hidden = false,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  /** Online or typing: the status line in the accent colour. */
+  active: boolean;
+  avatar: Pick<
+    ComponentProps<typeof ChatAvatar>,
+    "url" | "group" | "assistant"
+  >;
+  infoLabel: string;
+  onBack: () => void;
+  onOpenInfo: () => void;
+  hidden?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <header
+      className={cn(
+        "z-10 flex h-16 shrink-0 items-center gap-1 border-b border-solid border-(--chat-line) bg-(--chat-panel) pr-2 pl-2 @[720px]/chat:pl-4",
+        hidden && "hidden",
+      )}
+    >
+      <button
+        type="button"
+        className={cn(chatIconButton, "@[720px]/chat:hidden")}
+        onClick={onBack}
+        aria-label="Back to chats"
+      >
+        <ArrowLeft size={24} />
+      </button>
+      <button
+        type="button"
+        onClick={onOpenInfo}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent py-1 pr-2 pl-0 text-left text-(--text)"
+        aria-label={infoLabel}
+      >
+        <ChatAvatar name={title} size="md" {...avatar} />
+        <span className="min-w-0">
+          <span className="block truncate text-[1rem] font-semibold">
+            {title}
+          </span>
+          <span
+            // Cut with "…" on the smallest screens; the whole line is in
+            // the tooltip (and contact info shows it too).
+            title={subtitle || undefined}
+            className={cn(
+              "block truncate text-[0.8rem]",
+              active ? "text-(--accent-ink)" : "text-(--muted)",
+            )}
+          >
+            {subtitle}
+          </span>
+        </span>
+      </button>
+      {children}
+    </header>
   );
 }
 

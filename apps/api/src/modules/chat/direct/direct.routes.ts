@@ -52,11 +52,16 @@ const directRoutes: RoutePlugin = async (app, options) => {
         operationId: "startPrivateChat",
         tags,
         summary: "Open a private chat (a request between learners)",
+        description:
+          "With `message`, also sends the first message (idempotent by its `clientId`); a refused message leaves no new chat behind.",
         body: chatStartDirectRequestSchema,
         response: {
           201: jsonResponse("New chat", chatStartDirectResponseSchema),
           200: jsonResponse("Existing chat", chatStartDirectResponseSchema),
-          429: errorResponse("Daily request limit"),
+          400: errorResponse("Invalid message"),
+          429: errorResponse(
+            "Daily request limit, slow mode or repeated message",
+          ),
           ...common,
         },
       },

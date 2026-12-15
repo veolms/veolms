@@ -3,6 +3,7 @@ import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 export interface WriteReviewModalProps {
   courseTitle: string;
@@ -71,8 +72,8 @@ export function WriteReviewModal({
   const currentDisplayRating = hoverRating ?? rating;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-in fade-in duration-150"
+    <ModalOverlay
+      tone="page"
       role="dialog"
       aria-modal="true"
       aria-labelledby="write-review-title"
@@ -223,6 +224,6 @@ export function WriteReviewModal({
           </div>
         </form>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

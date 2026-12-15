@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type RefObject } from "react";
+import { useRef, useState, type ChangeEvent, type RefObject } from "react";
 import { MEDIA_MAX_SIZES } from "@veolms/contracts";
 import { mediaService } from "../../services/media";
 import { waitForCourseThumbnailCdnUrl } from "../courseMedia";
@@ -41,6 +41,10 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
     null,
   );
 
+  // Counts every file chosen, a rejected one too: a file let go of before
+  // a newer choice is not held again.
+  const selectionRef = useRef(0);
+
   async function uploadThumbnailFile(file: File): Promise<void> {
     const {
       currentCourseId,
@@ -58,6 +62,7 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
       thumbnailMountedRef,
     } = deps;
     if (deps.isThumbnailBusy) return;
+    selectionRef.current += 1;
     setFailedFile(null);
 
     const contentType = file.type.toLowerCase();
@@ -229,5 +234,23 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
     retryThumbnailUpload: failedFile
       ? () => void uploadThumbnailFile(failedFile)
       : undefined,
+    /**
+     * Lets go of the file held after a failed upload (the creator removed
+     * the thumbnail instead) and returns it, so Undo can hold it again.
+     */
+    releaseFailedThumbnail: () => {
+      const held = failedFile
+        ? { file: failedFile, selection: selectionRef.current }
+        : null;
+      setFailedFile(null);
+      return held;
+    },
+    /**
+     * Holds a file again for Try again (Undo of a removal), unless a newer
+     * file was chosen since it was let go of.
+     */
+    holdFailedThumbnail: (held: { file: File; selection: number }) => {
+      if (held.selection === selectionRef.current) setFailedFile(held.file);
+    },
   };
 }

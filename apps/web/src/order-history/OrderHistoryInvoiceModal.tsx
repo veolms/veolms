@@ -9,6 +9,7 @@ import {
   formatOrderHistoryPayment,
   type OrderHistoryItem,
 } from "./orderHistoryData";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 export interface OrderHistoryInvoiceModalProps {
   order: OrderHistoryItem | null;
@@ -28,8 +29,8 @@ export function OrderHistoryInvoiceModal({
   if (!isOpen || !order) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150"
+    <ModalOverlay
+      className="z-50 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="order-history-receipt-title"
@@ -187,6 +188,6 @@ export function OrderHistoryInvoiceModal({
           </button>
         </div>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

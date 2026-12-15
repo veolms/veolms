@@ -694,11 +694,29 @@ export const chatMemberListResponseSchema = z.object({
 
 export const chatStartDirectRequestSchema = z.strictObject({
   userId: z.uuid(),
+  /**
+   * A first text message: opens the chat and sends it in one request.
+   * Idempotent by `clientId`, as POST /chat/rooms/:roomId/messages.
+   */
+  message: z
+    .strictObject({
+      clientId: z.uuid(),
+      body: z.string().trim().min(1).max(CHAT_BODY_MAX_CHARS),
+    })
+    .optional(),
 });
+export type ChatStartDirectRequest = z.infer<
+  typeof chatStartDirectRequestSchema
+>;
 export const chatStartDirectResponseSchema = z.object({
   room: chatRoomDetailSchema,
   created: z.boolean(),
+  /** The first message, when one was sent with the request. */
+  message: chatMessageSchema.optional(),
 });
+export type ChatStartDirectResponse = z.infer<
+  typeof chatStartDirectResponseSchema
+>;
 
 export const chatCandidatesQuerySchema = z.strictObject({
   search: z.string().trim().max(80).optional(),
@@ -734,6 +752,11 @@ export const chatPersonCardResponseSchema = z.object({
   messageBlocked: z
     .enum(["self", "deleted", "blocked", "staffFirst", "notAllowed"])
     .nullable(),
+  /** "online" / "last seen", as in a chat's header; null when hidden. */
+  peerPresence: z
+    .object({ online: z.boolean(), lastSeenAt: isoDate.nullable() })
+    .nullable()
+    .optional(),
   /** You blocked them. */
   blockedByMe: z.boolean(),
   commonGroups: z.array(

@@ -593,6 +593,7 @@ export function createRoomViews(
     filterReadableRooms,
     activeRestriction,
     cannotPostReason,
+    presenceBetween,
     summaries,
     visibleRoomIds,
     detail,

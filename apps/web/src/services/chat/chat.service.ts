@@ -10,6 +10,8 @@ import type {
   ChatUploadLink,
   ChatMessageSearchResponse,
   ChatPersonCardResponse,
+  ChatStartDirectRequest,
+  ChatStartDirectResponse,
   ChatProfile,
   ChatReason,
   ChatReport,
@@ -457,10 +459,9 @@ export const chatService = {
   /** A person's card: your chat with them and the groups you share. */
   personCard: (userId: string) =>
     api.get<ChatPersonCardResponse>(`/chat/people/${userId}`),
-  startDirect: (userId: string) =>
-    api.post<{ room: ChatRoomDetail; created: boolean }>("/chat/direct", {
-      userId,
-    }),
+  /** Opens (or reuses) your private chat; with `message`, sends it too. */
+  startDirect: (input: ChatStartDirectRequest) =>
+    api.post<ChatStartDirectResponse>("/chat/direct", input),
   acceptDirect: (roomId: string) =>
     api.post<{ room: ChatRoomDetail }>(`/chat/direct/${roomId}/accept`),
   declineDirect: (roomId: string) =>
