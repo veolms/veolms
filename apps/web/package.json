@@ -74,6 +74,7 @@
     "@veolms/image-editor": "workspace:*",
     "@veolms/lesson-notes": "workspace:*",
     "@veolms/react-webview-bridge": "workspace:*",
+    "@veolms/webview-bridge": "workspace:*",
     "@veolms/video-player": "workspace:*",
     "@veolms/web-core": "workspace:*",
     "class-variance-authority": "^0.7.1",
