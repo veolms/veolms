@@ -28,6 +28,7 @@ import {
 import type { PersistLessonOptions } from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
 import type { CourseToast } from "../courseToast";
+import { LESSON_FIELD_PATHS, useRestoreHold } from "./useKeptCourseForms";
 
 export interface UseLessonHandlersArgs {
   onLessonCreated: (sectionId: string, lessonId: string) => void;
@@ -410,6 +411,7 @@ export function useLessonHandlers({
   setToastMessage,
   setDeleteModalState,
 }: UseLessonHandlersArgs): UseLessonHandlersResult {
+  const isRestoreHeld = useRestoreHold();
   const setLessonContentMutation = useSetLessonContent();
   const { save: saveLesson } = useLessonSave(currentCourseId);
 
@@ -922,6 +924,9 @@ export function useLessonHandlers({
     const les = sec?.lessons.find((l) => l.id === lessonId);
     if (!les || les.isPendingCreation) return;
     if (!isLessonDirty(les)) return;
+    // A field put back from kept work and not answered yet: a blur does not
+    // send it, as Discard would come too late.
+    if (isRestoreHeld(lessonId, LESSON_FIELD_PATHS)) return;
 
     await persistLesson(sectionId, lessonId, {
       collapseOnSuccess: false,

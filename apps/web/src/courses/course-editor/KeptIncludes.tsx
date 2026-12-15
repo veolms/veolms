@@ -9,6 +9,9 @@ interface IncludeWords {
 
 const PREFIX = "include:";
 
+/** A highlight line's kept-work path. */
+export const includePath = (id: string) => `${PREFIX}${id}`;
+
 function KeptInclude({
   item,
   saved,
@@ -21,7 +24,7 @@ function KeptInclude({
   onDetail: (id: string, detail: string) => void;
 }) {
   useKeptValue<IncludeWords>({
-    path: `${PREFIX}${item.id}`,
+    path: includePath(item.id),
     label: `Highlight '${saved?.title || item.text}'`,
     value: { title: item.text, detail: item.detail ?? "" },
     server: saved,
