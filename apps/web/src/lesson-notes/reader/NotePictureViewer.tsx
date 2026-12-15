@@ -268,7 +268,9 @@ export function NotePictureViewer({
       </div>
       <div
         ref={stageRef}
-        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+        // With no caption below it, the stage itself stops above the home
+        // indicator (margin: its arrows are placed in its padding box).
+        className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden ${picture.caption ? "" : "mb-(--app-inset-bottom)"}`}
       >
         {canPrevious ? (
           <button
