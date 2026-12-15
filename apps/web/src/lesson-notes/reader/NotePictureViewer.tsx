@@ -330,13 +330,17 @@ export function NotePictureViewer({
         ) : null}
       </div>
       {picture.caption ? (
-        <p
-          ref={captionRef}
-          className="m-0 max-h-24 shrink-0 touch-pan-y overflow-y-auto overscroll-contain px-4 pb-[max(0.75rem,var(--app-inset-bottom))] text-center text-[0.92rem] leading-snug break-words text-white/88"
-          onClick={(event) => event.stopPropagation()}
-        >
-          {picture.caption}
-        </p>
+        // The space above the home indicator stays outside the scrolling
+        // text, so the text never scrolls into it.
+        <div className="shrink-0 pb-[max(0.75rem,var(--app-inset-bottom))]">
+          <p
+            ref={captionRef}
+            className="m-0 max-h-21 touch-pan-y overflow-y-auto overscroll-contain px-4 text-center text-[0.92rem] leading-snug break-words text-white/88"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {picture.caption}
+          </p>
+        </div>
       ) : null}
     </FullScreenLayer>,
     document.body,
