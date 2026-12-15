@@ -20,15 +20,19 @@ function setup(
     signedIn?: string[];
     known?: string[];
     time?: () => number;
+    fixedSite?: string;
   } = {},
 ) {
   const data = new Map<string, unknown>([
     ["veolms.sites", opts.known ?? [KNOWN]],
   ]);
-  const sites = new SiteList({
-    get: <T>(k: string, d: T) => (data.has(k) ? (data.get(k) as T) : d),
-    update: async (k, v) => void data.set(k, v),
-  });
+  const sites = new SiteList(
+    {
+      get: <T>(k: string, d: T) => (data.has(k) ? (data.get(k) as T) : d),
+      update: async (k, v) => void data.set(k, v),
+    },
+    opts.fixedSite ?? null,
+  );
   const signedIn = new Set(opts.signedIn ?? [KNOWN]);
   const log = {
     confirms: [] as string[],
@@ -39,6 +43,7 @@ function setup(
   let time = 1_000_000;
   const link = createDeepLink({
     sites,
+    fixedSite: opts.fixedSite ?? null,
     tokens: {
       get: async (site) =>
         signedIn.has(site)
@@ -304,5 +309,36 @@ describe("a link into the real panel", () => {
     await follow(t, p.panel, { ...t.good, kind: "quiz" });
     assert.equal(p.infos.length, 1);
     assert.deepEqual(p.shown, []);
+  });
+});
+
+describe("a link to a fixed-site extension", () => {
+  const PRO = "https://procodrr.com";
+  const fixed = (signedIn: string[] = []) =>
+    setup({ fixedSite: PRO, known: [], signedIn });
+
+  for (const site of ["https://www.procodrr.com", "http://procodrr.com"]) {
+    it(`refuses ${site} without asking or opening`, async () => {
+      const t = fixed([PRO]);
+      await t.open({ ...t.good, site });
+      assert.deepEqual(t.log.errors, [
+        "This extension opens procodrr.com only.",
+      ]);
+      assert.deepEqual(t.log.confirms, []);
+      assert.deepEqual(t.log.signIns, []);
+      assert.deepEqual(t.log.opened, []);
+    });
+  }
+
+  it("signs in to its own site without a question, then opens the quiz", async () => {
+    const t = fixed();
+    await t.open({ ...t.good, site: PRO, kind: "quiz" });
+    assert.deepEqual(t.log.confirms, []);
+    assert.deepEqual(t.log.signIns, [PRO]);
+    t.signedIn.add(PRO);
+    await t.link.resume();
+    assert.deepEqual(t.log.opened, [
+      { site: PRO, courseId: COURSE, lessonId: LESSON, kind: "quiz" },
+    ]);
   });
 });

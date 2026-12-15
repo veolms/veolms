@@ -106,3 +106,33 @@ describe("SiteList", () => {
     await assert.rejects(sites.setActive("https://c.example.com"));
   });
 });
+
+describe("SiteList with a fixed site", () => {
+  const PRO = "https://procodrr.com";
+
+  it("lists and activates only the fixed site", () => {
+    const sites = new SiteList(memento(), PRO);
+    assert.deepEqual(sites.list(), [PRO]);
+    assert.equal(sites.active(), PRO);
+  });
+
+  it("refuses any other site and accepts the fixed one", async () => {
+    const sites = new SiteList(memento(), PRO);
+    await assert.rejects(
+      sites.add("https://www.procodrr.com"),
+      /opens procodrr\.com only/,
+    );
+    await assert.rejects(
+      sites.setActive("https://www.procodrr.com"),
+      /opens procodrr\.com only/,
+    );
+    await sites.add(PRO);
+    await sites.setActive(PRO);
+  });
+
+  it("still remembers where the API is", async () => {
+    const sites = new SiteList(memento(), PRO);
+    await sites.setApiBase(PRO, "https://api.procodrr.com");
+    assert.equal(sites.apiBase(PRO), "https://api.procodrr.com");
+  });
+});

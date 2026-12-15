@@ -15,6 +15,8 @@ export interface DeepLinkDeps {
   /** Open the lesson in the panel (the panel looks it up in the outline). */
   open(args: OpenArgs): Promise<void>;
   now(): number;
+  /** The one site this build opens, or null for any site. */
+  fixedSite: string | null;
 }
 
 /**
@@ -32,10 +34,16 @@ export function createDeepLink(deps: DeepLinkDeps) {
   }): Promise<void> {
     if (uri.path !== "/open") return;
     const params = new URLSearchParams(uri.query);
+    const refuse = () =>
+      deps.showError(
+        `This extension opens ${new URL(deps.fixedSite!).host} only.`,
+      );
     let origin: string;
     try {
       origin = normaliseSite(params.get("site") ?? "");
     } catch (error) {
+      // A fixed-site build gives one answer for any other address.
+      if (deps.fixedSite) return refuse();
       deps.showError(`Could not open the link: ${(error as Error).message}`);
       return;
     }
@@ -51,6 +59,8 @@ export function createDeepLink(deps: DeepLinkDeps) {
       return;
     }
     const args: OpenArgs = { site: origin, courseId, lessonId, kind };
+
+    if (deps.fixedSite && origin !== deps.fixedSite) return refuse();
 
     if (!deps.sites.list().includes(origin)) {
       if (!(await deps.confirm(`Add ${origin} and sign in?`))) return;
