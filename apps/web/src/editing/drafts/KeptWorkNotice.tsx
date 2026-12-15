@@ -157,7 +157,9 @@ export function KeptWorkNotice({
             ) : (
               <>
                 <p className="m-0 min-w-0 flex-1">
-                  {`${records[0]?.label ?? "A lesson"} was deleted, so your unsaved changes to it can't be restored.`}
+                  {records.length > 1
+                    ? `${records.map((record) => record.label).join(", ")} were deleted, so your unsaved changes to them can't be restored.`
+                    : `${records[0]?.label ?? "A lesson"} was deleted, so your unsaved changes to it can't be restored.`}
                 </p>
                 <Button
                   className="h-8 px-3"
