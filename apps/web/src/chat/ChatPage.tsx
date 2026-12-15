@@ -520,7 +520,7 @@ export function ChatPage() {
           <div
             className={cn(
               "absolute inset-y-0 right-0 z-30 flex w-full border-l border-solid border-(--chat-line) shadow-[-8px_0_24px_rgb(0_0_0/0.18)]",
-              "min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:bg-(--chat-panel) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pr-(--app-inset-right)",
+              "min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:bg-(--chat-panel) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pr-(--app-inset-right) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pb-(--app-inset-bottom)",
               "@[720px]/chat:w-95 @[1180px]/chat:static @[1180px]/chat:[:root[data-content-layout=edge-to-edge]_&]:pt-0 @[1180px]/chat:[:root[data-content-layout=edge-to-edge]_&]:pr-0 @[1180px]/chat:w-[clamp(340px,30%,440px)] @[1180px]/chat:shrink-0 @[1180px]/chat:shadow-none",
               // Phones: full screen, its colour under the status bar, the home
               // indicator and the sides, its content inside them.
