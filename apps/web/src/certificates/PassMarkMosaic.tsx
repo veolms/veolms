@@ -280,6 +280,12 @@ export function PassMarkMosaic({
   const pointTo = (x: number, y: number) => {
     const square = squareAt(x, y);
     if (square === null) return;
+    // A course of one lesson has only its locked square: that square is
+    // also the last, so it reaches 100% like the End key.
+    if (square === 0 && latest.current.layout.squares === 0) {
+      moveTo(HIGHEST);
+      return;
+    }
     if (square === 0) {
       moveTo(LOWEST);
       showMinimum();

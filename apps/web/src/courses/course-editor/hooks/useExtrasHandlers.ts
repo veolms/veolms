@@ -437,8 +437,14 @@ export function useExtrasHandlers({
         }
         return next;
       });
-      // A put-back asked for with Try again ends the failure it showed.
-      if (retry && positionRestored) markExtrasControlSaved("inclusions");
+      // A put-back asked for with Try again ends the failure it showed,
+      // unless another line of this course still waits to be put back.
+      const othersWaiting = failedRestoreIncludes.some(
+        (failed) => failed.courseId === courseId && !sameLine(failed),
+      );
+      if (retry && positionRestored && !othersWaiting) {
+        markExtrasControlSaved("inclusions");
+      }
       setToastMessage({
         message: positionRestored
           ? retry
@@ -498,6 +504,12 @@ export function useExtrasHandlers({
     const dismissed = failedRestoreInclude;
     if (!dismissed) return;
     setFailedRestoreIncludes((prev) => prev.filter((f) => f !== dismissed));
+    // The last line of this course left to put back: its failure ends too.
+    const othersWaiting = failedRestoreIncludes.some(
+      (failed) =>
+        failed !== dismissed && failed.courseId === dismissed.courseId,
+    );
+    if (!othersWaiting) clearExtrasControlStatus("inclusions");
   };
 
   const handleUpdateManualInclusionText = (id: string, text: string) => {
