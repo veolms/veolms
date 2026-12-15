@@ -136,7 +136,9 @@
   padding-bottom: max(8px, var(--app-inset-bottom));
 }
 :root[data-compact-layout="true"] .courses-main {
-  min-height: calc(100dvh - 16px);
+  /* the screen less the frame's space above and below (16px where the
+     screen has no insets), so the frame is never taller than its room */
+  min-height: calc(100dvh - var(--shell-frame-block-space, 16px));
 }
 /* Edge to edge, and on a phone, the page itself takes the status bar's inset
    (--application-page-inset-top): above it the frame keeps its own 8px. */
