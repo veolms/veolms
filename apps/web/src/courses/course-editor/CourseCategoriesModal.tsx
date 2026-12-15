@@ -7,6 +7,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 import type { UseMutationResult } from "@tanstack/react-query";
 import type { ApiError } from "../../lib/api-error";
 import { useCapabilities } from "../../services/authorization/authorization.queries";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 
 export interface CourseCategoriesModalProps {
   handleCloseAddCategoryModal: () => void;
@@ -54,8 +55,8 @@ export function CourseCategoriesModal({
   );
   // prettier-ignore
   return (
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 [animation:deleteModalFadeIn_0.18s_ease-out]"
+    <ModalOverlay
+      tone="editor"
       onClick={handleCloseAddCategoryModal}
       role="dialog"
       aria-modal="true"
@@ -228,6 +229,6 @@ export function CourseCategoriesModal({
           </button>
         </div>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

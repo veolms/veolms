@@ -66,6 +66,33 @@ test("on a phone-width window the part button opens the list and changes part", 
   ).toBeVisible();
 });
 
+test("on a short phone screen every part, Publish too, can be reached in the part list", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 390, height: 390 });
+  const course = await academy.createCourse({
+    title: "Short screen parts",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await page
+    .getByRole("button", { name: /^Course parts/u })
+    .click({ timeout: 60_000 });
+  // The list is taller than the sheet: it scrolls, as a person scrolls it,
+  // until Publish shows whole.
+  await partTab(page, "Basics").hover();
+  await page.mouse.wheel(0, 400);
+  const publish = partTab(page, "Publish");
+  await expect(publish).toBeInViewport({ ratio: 1 });
+  await publish.click();
+  await expect(page).toHaveURL(new RegExp(`/edit/publish$`, "u"));
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Publish", exact: true }),
+  ).toBeVisible();
+});
+
 /**
  * Holds the course's own reads until `release` is called, so the page stays
  * in its first load for as long as the test needs.

@@ -42,6 +42,7 @@ import {
   type VideoSource,
 } from "../../components/youtube-import/YoutubeImportPanel";
 import type { YoutubeImportTarget } from "./youtube-import-target";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 
 export interface LessonVideoUploadProps {
   mediaAssetId?: string | null;
@@ -1521,8 +1522,9 @@ export const LessonVideoUpload = forwardRef<
 
       {isOpen && typeof document !== "undefined"
         ? createPortal(
-            <div
-              className="fixed inset-0 z-[1200] flex items-center justify-center overflow-y-auto bg-black/60 backdrop-blur-xs p-2 sm:p-4"
+            <ModalOverlay
+              padding="tight"
+              className="z-[1200] overflow-y-auto bg-black/60 backdrop-blur-xs"
               role="dialog"
               aria-modal="true"
               aria-labelledby="lesson-video-upload-title"
@@ -1715,7 +1717,7 @@ export const LessonVideoUpload = forwardRef<
                   ) : null}
                 </div>
               </div>
-            </div>,
+            </ModalOverlay>,
             document.body,
           )
         : null}

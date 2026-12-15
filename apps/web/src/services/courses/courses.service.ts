@@ -28,8 +28,11 @@ import type {
   LessonMediaLinkResponse,
   SetLessonContentRequest,
   CourseIncludeItem,
+  CourseIncludeOption,
+  CourseIncludeOptionsListResponse,
   CourseIncludesListResponse,
   CreateCategoryRequest,
+  CreateCourseIncludeOptionRequest,
   CreateCourseIncludeRequest,
   CreateCourseLessonRequest,
   CreateLessonResourceRequest,
@@ -55,6 +58,7 @@ import type {
   RestoreCourseResponse,
   UpdateCourseAccessRuleRequest,
   UpdateCourseBasicsRequest,
+  UpdateCourseIncludeOptionRequest,
   UpdateCourseIncludeRequest,
   UpdateCourseLessonRequest,
   UpdateCoursePricingRequest,
@@ -490,6 +494,32 @@ export const coursesService = {
     return api.post<{ success: boolean }>(
       `/courses/${courseId}/includes/reorder`,
       payload,
+    );
+  },
+
+  listIncludeOptions: (): Promise<CourseIncludeOptionsListResponse> => {
+    return api.get<CourseIncludeOptionsListResponse>("/course-include-options");
+  },
+
+  createIncludeOption: (
+    payload: CreateCourseIncludeOptionRequest,
+  ): Promise<CourseIncludeOption> => {
+    return api.post<CourseIncludeOption>("/course-include-options", payload);
+  },
+
+  updateIncludeOption: (
+    optionId: string,
+    payload: UpdateCourseIncludeOptionRequest,
+  ): Promise<CourseIncludeOption> => {
+    return api.patch<CourseIncludeOption>(
+      `/course-include-options/${optionId}`,
+      payload,
+    );
+  },
+
+  deleteIncludeOption: (optionId: string): Promise<{ success: boolean }> => {
+    return api.delete<{ success: boolean }>(
+      `/course-include-options/${optionId}`,
     );
   },
 

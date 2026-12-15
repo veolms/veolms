@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { Button } from "../components/Button";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { certificateInputClass } from "./certificateUi";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 /**
  * Asks why a certificate is being revoked. The reason stays with the staff;
@@ -47,8 +48,8 @@ export function RevokeCertificateDialog({
   const trimmed = reason.trim();
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out]"
+    <ModalOverlay
+      tone="editor"
       onClick={pending ? undefined : onCancel}
       role="dialog"
       aria-modal="true"
@@ -117,7 +118,7 @@ export function RevokeCertificateDialog({
           </Button>
         </div>
       </form>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }
