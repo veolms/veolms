@@ -90,6 +90,7 @@ import {
   setPendingPrivateReply,
   takePendingPrivateReply,
 } from "./privateReply";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 /** Your own reactions, remembered for this tab (the server keeps counts). */
 const myReactions = new Map<string, string>();
@@ -1278,11 +1279,11 @@ export function Conversation({
         />
       ) : null}
       {dialog?.kind === "react" ? (
-        <div
+        <ModalOverlay
           role="dialog"
           aria-modal="true"
           aria-label="React"
-          className="fixed inset-0 z-250 flex items-center justify-center bg-black/40 p-4"
+          className="z-250 bg-black/40"
           onClick={() => setDialog(null)}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -1299,7 +1300,7 @@ export function Conversation({
               }}
             />
           </div>
-        </div>
+        </ModalOverlay>
       ) : null}
       {forwarding ? (
         <ForwardDialog

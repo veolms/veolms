@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Button } from "../../components/Button";
 import { Checkbox } from "../../components/Checkbox";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 
 /**
  * Asked before a draft course is published: whether its learners are
@@ -35,8 +36,8 @@ export function PublishNotifyDialog({
 
   if (!open) return null;
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out]"
+    <ModalOverlay
+      tone="editor"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"
@@ -94,7 +95,7 @@ export function PublishNotifyDialog({
           </Button>
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

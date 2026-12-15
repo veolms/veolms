@@ -10,6 +10,7 @@ import {
 } from "../auth/LoginCardParts";
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 type ModalIconWeight = "bold" | "duotone" | "fill" | "regular";
 
@@ -251,8 +252,8 @@ export function ConfirmActionModal({
       </button>
     );
     return createPortal(
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+      <ModalOverlay
+        tone="page"
         onClick={dismissModal}
         role="dialog"
         aria-modal="true"
@@ -304,14 +305,14 @@ export function ConfirmActionModal({
               : [loginConfirmButton, loginCancelButton]}
           </div>
         </div>
-      </div>,
+      </ModalOverlay>,
       document.body,
     );
   }
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 animate-in fade-in duration-150"
+    <ModalOverlay
+      tone="page"
       onClick={dismissModal}
       role="dialog"
       aria-modal="true"
@@ -381,7 +382,7 @@ export function ConfirmActionModal({
             : [cancelButton, confirmButton]}
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }
