@@ -18,6 +18,7 @@ import {
   holdTabLock,
   isTabAlive,
   ownerTab,
+  releasePage,
   tabId,
 } from "./tabLock";
 import {
@@ -196,12 +197,14 @@ export function EditorDraftsProvider({
     // found clashing is not this page's, and "Use mine" must not carry it over.
     if (restoredRef.current.size > 0) changeRestored(new Set());
     setClashes((previous) => (previous.size > 0 ? new Map() : previous));
+    const pageName = `${userId}:${courseId}:${lessonId ?? NO_LESSON}`;
+    // Two tabs each making a new course are two courses.
+    const claims = courseId !== NEW_COURSE;
+    const claim = claims ? claimPage(pageName) : Promise.resolve(true);
     void (async () => {
       void holdTabLock();
-      const pageName = `${userId}:${courseId}:${lessonId ?? NO_LESSON}`;
       const [mine, records] = await Promise.all([
-        // Two tabs each making a new course are two courses.
-        courseId === NEW_COURSE ? Promise.resolve(true) : claimPage(pageName),
+        claim,
         listForPage(userId, courseId, page === "lesson" ? lessonId : null),
       ]);
       const alive = await Promise.all(
@@ -273,6 +276,7 @@ export function EditorDraftsProvider({
     })();
     return () => {
       cancelled = true;
+      if (claims) releasePage(pageName);
     };
   }, [changeRestored, courseId, lessonId, mountedAt, page, userId]);
 

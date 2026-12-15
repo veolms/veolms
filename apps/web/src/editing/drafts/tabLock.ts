@@ -21,11 +21,23 @@ export const tabId: string = newId();
 const locks = (): LockManager | null =>
   typeof navigator !== "undefined" && navigator.locks ? navigator.locks : null;
 
-/** Holds a lock until the page goes away, or until `release` is called. */
-function hold(name: string, ifAvailable: boolean): Promise<boolean> {
+/**
+ * Takes a lock (`held`: whether it was got) and keeps it until the page goes
+ * away, or until `release` is called (also before it was got).
+ */
+function hold(
+  name: string,
+  ifAvailable: boolean,
+): { held: Promise<boolean>; release: () => void } {
+  let released = false;
+  let end: (() => void) | null = null;
+  const release = () => {
+    released = true;
+    end?.();
+  };
   const manager = locks();
-  if (!manager) return Promise.resolve(true);
-  return new Promise((resolve) => {
+  if (!manager) return { held: Promise.resolve(true), release };
+  const held = new Promise<boolean>((resolve) => {
     manager
       .request(name, { ifAvailable }, (lock) => {
         if (!lock) {
@@ -33,18 +45,21 @@ function hold(name: string, ifAvailable: boolean): Promise<boolean> {
           return undefined;
         }
         resolve(true);
-        // Never settles: held for the page's life.
-        return new Promise<void>(() => {});
+        return new Promise<void>((done) => {
+          end = done;
+          if (released) done();
+        });
       })
       .catch(() => resolve(true));
   });
+  return { held, release };
 }
 
 let tabLockHeld: Promise<boolean> | null = null;
 
 /** Takes this tab's own lock (once). */
 export function holdTabLock(): Promise<boolean> {
-  tabLockHeld ??= hold(TAB_LOCK_PREFIX + tabId, false);
+  tabLockHeld ??= hold(TAB_LOCK_PREFIX + tabId, false).held;
   return tabLockHeld;
 }
 
@@ -72,17 +87,47 @@ export async function isTabAlive(recordTab: string): Promise<boolean> {
   }
 }
 
-const claimed = new Map<string, Promise<boolean>>();
+interface PageClaim {
+  held: Promise<boolean>;
+  release: () => void;
+  /** Editors on this page now (the page's provider, more than once while it remounts). */
+  users: number;
+  letGo: ReturnType<typeof setTimeout> | null;
+}
+const claimed = new Map<string, PageClaim>();
 
 /**
  * Claims a page (a lesson or a course) for this tab. False when another
- * open tab already has it.
+ * open tab already has it. Every call is paired with `releasePage`.
  */
 export function claimPage(name: string): Promise<boolean> {
   let claim = claimed.get(name);
   if (!claim) {
-    claim = hold(PAGE_LOCK_PREFIX + name, true);
+    claim = {
+      ...hold(PAGE_LOCK_PREFIX + name, true),
+      users: 0,
+      letGo: null,
+    };
     claimed.set(name, claim);
   }
-  return claim;
+  if (claim.letGo) clearTimeout(claim.letGo);
+  claim.letGo = null;
+  claim.users += 1;
+  return claim.held;
+}
+
+/**
+ * The page's editor has closed: another tab may have the page, and a claim
+ * that failed is not remembered for the next visit. Waits a moment, so an
+ * editor closing and opening again at once (a remount) keeps its claim.
+ */
+export function releasePage(name: string): void {
+  const claim = claimed.get(name);
+  if (!claim || claim.users === 0) return;
+  claim.users -= 1;
+  if (claim.users > 0) return;
+  claim.letGo = setTimeout(() => {
+    claimed.delete(name);
+    claim.release();
+  }, 0);
 }
