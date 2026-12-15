@@ -61,6 +61,82 @@ test("a learner on Antigravity connects it the same way", async ({
   expect(link.searchParams.get("code")?.length ?? 0).toBeGreaterThan(0);
 });
 
+const STATE = "Ab3_-Zq9Wk2Lm5Np8Rt1Vx";
+
+for (const { app, button } of [
+  { app: "vscode", button: "Connect VS Code" },
+  { app: "antigravity", button: "Connect Antigravity" },
+]) {
+  test(`the state the extension sent comes back unchanged in the ${app} link`, async ({
+    page,
+    academy,
+  }) => {
+    await academy.signedInLearner(`withstate${app}`);
+    const addresses = await watchRequestedAddresses(page);
+
+    await page.goto(`/editor/connect?state=${STATE}`);
+    await page.getByRole("button", { name: button }).click();
+
+    await expect.poll(() => editorLink(addresses, app)).not.toBeNull();
+    const link = editorLink(addresses, app)!;
+    expect(link.searchParams.get("state")).toBe(STATE);
+    expect(link.searchParams.get("code")?.length ?? 0).toBeGreaterThan(0);
+  });
+}
+
+for (const state of [
+  "short",
+  "has space and \u003cb\u003e",
+  `${STATE}!`,
+  "x".repeat(129),
+]) {
+  test(`a state that is not 16 to 128 letters, digits, - or _ is not passed on: ${state.slice(0, 12)}`, async ({
+    page,
+    academy,
+  }) => {
+    await academy.signedInLearner("badstate");
+    const addresses = await watchRequestedAddresses(page);
+
+    await page.goto(`/editor/connect?state=${encodeURIComponent(state)}`);
+    await page.getByRole("button", { name: "Connect VS Code" }).click();
+
+    await expect.poll(() => editorLink(addresses, "vscode")).not.toBeNull();
+    const link = editorLink(addresses, "vscode")!;
+    expect(link.searchParams.has("state")).toBe(false);
+    expect(link.searchParams.get("code")?.length ?? 0).toBeGreaterThan(0);
+  });
+}
+
+test("the connect page says what the extension is signed out by", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("copy");
+  await page.goto("/editor/connect");
+  await expect(page.getByText(/Sign out all other devices/u)).toBeVisible();
+  await expect(page.getByText(/active sessions/u)).toHaveCount(0);
+});
+
+test("when the sign-in check fails the learner sees why and can try again", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("retry");
+  await page.route("**/v1/auth/me", (route) => route.abort());
+
+  await page.goto("/editor/connect");
+  await expect(
+    page.getByRole("heading", { name: "We couldn't check your sign-in" }),
+  ).toBeVisible();
+  await expect(page.getByText("Checking your sign-in")).toHaveCount(0);
+
+  await page.unroute("**/v1/auth/me");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(
+    page.getByRole("heading", { name: /^Connect VS Code to .+\?$/u }),
+  ).toBeVisible();
+});
+
 test("a signed-out visitor signs in first and then lands on the connect page", async ({
   page,
   academy,

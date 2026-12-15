@@ -3,14 +3,17 @@ export type EditorApp = "vscode" | "antigravity";
 
 /**
  * The link the extension handles to finish signing in: the website's own
- * origin (never a fixed domain) and the one-time code.
+ * origin (never a fixed domain), the one-time code and, when the extension
+ * started this sign-in, the `state` it sent, handed back unchanged.
  */
 export function buildEditorSignInLink(
   app: EditorApp,
   siteOrigin: string,
   code: string,
+  state?: string,
 ): string {
   const query = new URLSearchParams({ site: siteOrigin, code });
+  if (state) query.set("state", state);
   return `${app}://veolms.veolms/auth?${query}`;
 }
 

@@ -1,3 +1,4 @@
+import { editorSignInStateSchema } from "@veolms/contracts";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
@@ -17,7 +18,10 @@ const EDITORS: { app: EditorApp; name: string }[] = [
 
 /**
  * Where the extension sends a learner to sign it in: they confirm, the site
- * makes a one-time code, and the browser opens the editor with it.
+ * makes a one-time code, and the browser opens the editor with it. The
+ * extension's `state` (from the address) goes back in the link as it came, so
+ * it can tell its own sign-in from a link someone made up; a value of any
+ * other shape is dropped.
  */
 export function EditorConnectPage() {
   const navigate = useNavigate();
@@ -25,12 +29,29 @@ export function EditorConnectPage() {
   const currentUser = useCurrentUser();
   const startSignIn = useStartEditorSignIn();
   const [opened, setOpened] = useState<string | null>(null);
+  const stateParam = new URLSearchParams(location.search).get("state");
+  const state = editorSignInStateSchema.safeParse(stateParam).success
+    ? (stateParam ?? undefined)
+    : undefined;
 
   useEffect(() => {
     if (currentUser.isSuccess && !currentUser.data) {
       void navigate(buildLoginPath(location.pathname), { replace: true });
     }
   }, [currentUser.isSuccess, currentUser.data, location.pathname, navigate]);
+
+  if (currentUser.isError) {
+    return (
+      <EditorCard
+        title="We couldn't check your sign-in"
+        note="Check your connection and try again."
+      >
+        <Button variant="quiet" onClick={() => void currentUser.refetch()}>
+          Try again
+        </Button>
+      </EditorCard>
+    );
+  }
 
   if (!currentUser.data) {
     return (
@@ -48,7 +69,7 @@ export function EditorConnectPage() {
       onSuccess: ({ code }) => {
         setOpened(name);
         window.location.assign(
-          buildEditorSignInLink(app, window.location.origin, code),
+          buildEditorSignInLink(app, window.location.origin, code, state),
         );
       },
     });
@@ -56,7 +77,7 @@ export function EditorConnectPage() {
   return (
     <EditorCard
       title={`Connect VS Code to ${productName}?`}
-      note="The VeoLMS extension will be signed in as you and can open your courses in the editor. You can sign it out any time from your active sessions."
+      note={`The VeoLMS extension will be signed in as you and can open your courses in the editor. It is signed out by "Sign out all other devices" on the website and by Sign out inside the extension.`}
     >
       <div className="flex flex-wrap justify-center gap-3">
         {EDITORS.map(({ app, name }) => (
