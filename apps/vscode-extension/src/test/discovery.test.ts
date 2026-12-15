@@ -62,6 +62,32 @@ describe("finding a site's API", () => {
     assert.equal(await discovery.discover(SITE), own);
   });
 
+  it("takes a path on the site itself, for a site whose API is served at the same address", async () => {
+    const { discovery, sites } = setup(() => json({ apiBaseUrl: "/v1" }));
+    assert.equal(await discovery.discover(SITE), `${SITE}/v1`);
+    assert.equal(sites.apiBase(SITE), `${SITE}/v1`);
+    const nested = setup(() => json({ apiBaseUrl: "/api/v1" }));
+    assert.equal(await nested.discovery.discover(SITE), `${SITE}/api/v1`);
+  });
+
+  it("refuses a path that is another site, has a query or does not end in /v1", async () => {
+    for (const bad of [
+      "//evil.example/v1",
+      "/\\evil.example/v1",
+      "/v1/",
+      "/v1?x=1",
+      "/v1#x",
+      "/a/../v1",
+      "/v2",
+      "v1",
+      "/ v1",
+    ]) {
+      const { discovery, sites } = setup(() => json({ apiBaseUrl: bad }));
+      await assert.rejects(discovery.discover(SITE), /cannot use/, bad);
+      assert.equal(sites.apiBase(SITE), undefined, bad);
+    }
+  });
+
   it("allows http for localhost and 127.0.0.1 only", async () => {
     for (const ok of ["http://localhost:4000/v1", "http://127.0.0.1:4000/v1"]) {
       const { discovery } = setup(() => json({ apiBaseUrl: ok }));
@@ -91,7 +117,7 @@ describe("finding a site's API", () => {
       {},
       { api: API },
       { apiBaseUrl: 5 },
-      { apiBaseUrl: "/v1" },
+      { apiBaseUrl: "v1" },
       { apiBaseUrl: "https://api.example.com" },
       { apiBaseUrl: "https://api.example.com/v1/" },
       { apiBaseUrl: "https://api.example.com/v1?x=1" },

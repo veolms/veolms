@@ -3,15 +3,19 @@ import { z } from "zod";
 /**
  * `GET <site>/editor/site.json`: where the website's API is. A deployed site
  * keeps its API on another origin, so the extension asks the site (and never
- * a link) before it sends anything to it. Absolute, ending in `/v1`, https
- * (http only for localhost and 127.0.0.1, as for a site), no credentials,
- * query or fragment.
+ * a link) before it sends anything to it. Either an absolute address ending
+ * in `/v1` (https; http only for localhost and 127.0.0.1, as for a site; no
+ * credentials, query or fragment) or, for a site that serves its API on its
+ * own origin, a path such as `/v1` that the extension reads against the site.
  */
 export const editorSiteInfoSchema = z.object({
   apiBaseUrl: z
     .string()
     .max(2000)
     .refine((value) => {
+      if (value.startsWith("/")) {
+        return /^\/(?:(?!\.+\/)[A-Za-z0-9._~-]+\/)*v1$/u.test(value);
+      }
       let url: URL;
       try {
         url = new URL(value);

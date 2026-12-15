@@ -39,8 +39,12 @@ export function createDiscovery({ fetch, sites }: DiscoveryDeps) {
       throw new Error(
         `${site} published an API address this extension cannot use.`,
       );
-    await sites.setApiBase(site, parsed.data.apiBaseUrl);
-    return parsed.data.apiBaseUrl;
+    // A path ("/v1") is on the site itself.
+    const api = parsed.data.apiBaseUrl.startsWith("/")
+      ? `${site}${parsed.data.apiBaseUrl}`
+      : parsed.data.apiBaseUrl;
+    await sites.setApiBase(site, api);
+    return api;
   }
 
   return {
