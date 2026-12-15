@@ -330,13 +330,16 @@ export function NotePictureViewer({
         ) : null}
       </div>
       {picture.caption ? (
-        // The space above the home indicator stays outside the scrolling
-        // text, so the text never scrolls into it.
-        <div className="shrink-0 pb-[max(0.75rem,var(--app-inset-bottom))]">
+        // The home indicator's room sits below the scrolling caption, so its
+        // text never scrolls into it (0 where the screen has none). A tap on
+        // the caption or that room does not close the viewer.
+        <div
+          className="shrink-0 pb-(--app-inset-bottom)"
+          onClick={(event) => event.stopPropagation()}
+        >
           <p
             ref={captionRef}
-            className="m-0 max-h-21 touch-pan-y overflow-y-auto overscroll-contain px-4 text-center text-[0.92rem] leading-snug break-words text-white/88"
-            onClick={(event) => event.stopPropagation()}
+            className="m-0 max-h-24 touch-pan-y overflow-y-auto overscroll-contain px-4 pb-3 text-center text-[0.92rem] leading-snug break-words text-white/88"
           >
             {picture.caption}
           </p>
