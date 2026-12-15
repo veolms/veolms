@@ -465,6 +465,15 @@ export function EditorDraftsProvider({
       stage(moved);
       remove(record.key);
       const slot = slotOf(record.lessonId, to.path);
+      // Other closed tabs' different text kept for the old slot goes with it.
+      const others = retained.current.get(from);
+      if (others) {
+        retained.current.delete(from);
+        retained.current.set(slot, [
+          ...(retained.current.get(slot) ?? []),
+          ...others,
+        ]);
+      }
       const next = new Map(pendingRef.current);
       next.delete(from);
       next.set(slot, moved);
