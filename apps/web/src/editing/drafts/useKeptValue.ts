@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { remove, stage } from "./draftWriter";
 import { slotOf, useEditorDrafts } from "./EditorDraftsProvider";
-import { extendTrail, sameValue } from "./restoreDecision";
+import { extendTrail, sameTrimmed, sameValue } from "./restoreDecision";
 import { tabId } from "./tabLock";
 import { earlierKey, NO_LESSON } from "./types";
 
@@ -26,6 +26,11 @@ export interface KeptValueOptions<T> {
    * better or more cheaply than comparing (the notes document).
    */
   dirty?: boolean;
+  /**
+   * The editor holds typing that `value` does not show yet (the notes read
+   * the editor a moment after it changes): a kept value is not put over it.
+   */
+  edited?: boolean;
   /** The lesson the value belongs to, when not the page's own. */
   lessonId?: string | null;
   enabled?: boolean;
@@ -65,6 +70,7 @@ export function useKeptValue<T>({
   stamp,
   apply,
   dirty,
+  edited,
   lessonId,
   enabled = true,
 }: KeptValueOptions<T>): KeptValue<T> {
@@ -88,6 +94,7 @@ export function useKeptValue<T>({
     apply,
     label,
     dirty,
+    edited,
     active,
     loaded,
     placed,
@@ -104,6 +111,11 @@ export function useKeptValue<T>({
   /** The newest render's values, for what runs outside a render. */
   const latest = useRef(now);
   latest.current = now;
+  /** What the editor showed when this slot first rendered: typing is a change from it. */
+  const firstShown = useRef<{ placed: string; value: unknown } | null>(null);
+  if (active && firstShown.current?.placed !== placed) {
+    firstShown.current = { placed, value };
+  }
   /** The value last written (as JSON), so an unchanged render writes nothing. */
   const written = useRef<unknown>(undefined);
   const hasRecord = useRef(false);
@@ -157,9 +169,18 @@ export function useKeptValue<T>({
       stamp: currentStamp,
       value: onScreen,
       dirty: isDirty,
+      edited: isEdited,
     } = latest.current;
     // Typing made before the kept text arrived is not written over by it.
-    const typedOver = isDirty ?? !sameValue(onScreen, current);
+    // Typing is what the editor shows beyond the server's value and beyond
+    // what it showed when it opened: one that opens late, or words its value
+    // in its own way, has not been typed in. (Compared with outer blanks
+    // ignored; an editor that can tell says so with `dirty`.)
+    const first = firstShown.current?.value;
+    const typedOver =
+      isEdited === true ||
+      (isDirty ??
+        (!sameTrimmed(onScreen, current) && !sameTrimmed(onScreen, first)));
     const record = resolveSlot(
       slot,
       current,

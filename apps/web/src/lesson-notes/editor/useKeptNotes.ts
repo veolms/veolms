@@ -3,17 +3,7 @@ import type { LessonNoteDraftResponse } from "@veolms/contracts";
 import { fromDoc } from "@veolms/lesson-notes";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import {
-  flushKeptWork,
-  forgetKept,
-  keepRecord,
-  NO_LESSON,
-  sameValue,
-  tabId,
-  useEditorDrafts,
-  useKeptValue,
-} from "../../editing/drafts";
-import { slotOf } from "../../editing/drafts/EditorDraftsProvider";
+import { flushKeptWork, sameValue, useKeptValue } from "../../editing/drafts";
 import { INTERNAL_CHANGE } from "./useNotesSaving";
 
 /** The note is read from the editor at most this often while typing. */
@@ -23,52 +13,6 @@ const EMPTY_NOTE = { type: "doc", content: [{ type: "paragraph" }] };
 
 const PATH = "notes.doc";
 const LABEL = "Notes";
-
-interface Latest {
-  drafts: ReturnType<typeof useEditorDrafts>;
-  server: unknown;
-  dirty: boolean;
-  stamp: unknown;
-}
-
-/**
- * The note typed since its last capture, kept as the page is left: no render
- * follows an unmount, so `useKeptValue` cannot stage it then.
- * shortcut: staged beside `useKeptValue`, so the record's trail restarts
- * empty; upgrade when `useKeptValue` can stage a value on demand.
- */
-function keepNow(
-  editor: Editor,
-  { drafts, server, dirty, stamp }: Latest,
-): void {
-  if (!drafts?.ready || !dirty || editor.isDestroyed) return;
-  const lessonId = drafts.lessonId ?? NO_LESSON;
-  const slot = slotOf(lessonId, PATH);
-  // A kept note not yet put back must not be written over.
-  if (drafts.pending.has(slot)) return;
-  const key = drafts.keyOf(lessonId, PATH);
-  const note = editor.getJSON();
-  if (sameValue(note, server)) {
-    forgetKept(key);
-    return;
-  }
-  const base = drafts.bases.get(slot) ?? stamp ?? server;
-  drafts.bases.set(slot, base);
-  keepRecord({
-    key,
-    userId: drafts.userId,
-    courseId: drafts.courseId,
-    lessonId,
-    path: PATH,
-    tabId,
-    label: LABEL,
-    value: note,
-    base,
-    trail: [],
-    updatedAt: Date.now(),
-  });
-  void flushKeptWork(true);
-}
 
 /**
  * Keeps the note being written on this computer until it is saved, and
@@ -93,9 +37,11 @@ export function useKeptNotes({
     [saved],
   );
   const [captured, setCaptured] = useState<unknown>(null);
-  const drafts = useEditorDrafts();
-  const latest = useRef<Latest>({ drafts, server, dirty, stamp: null });
-  latest.current = { drafts, server, dirty, stamp: saved?.updatedAt ?? null };
+  // The note typed since its last capture is kept as the page is left: no
+  // render follows an unmount, so `useKeptValue` cannot stage it then.
+  const dirtyNow = useRef(dirty);
+  dirtyNow.current = dirty;
+  const keepNow = useRef<(note: unknown) => void>(() => {});
 
   // A layout effect: its cleanup runs before the editor is destroyed.
   useLayoutEffect(() => {
@@ -150,7 +96,10 @@ export function useKeptNotes({
       document.removeEventListener("visibilitychange", onVisibility, true);
       const waiting = timer !== null || idle !== null;
       cancel();
-      if (waiting) keepNow(editor, latest.current);
+      if (waiting && dirtyNow.current && !editor.isDestroyed) {
+        keepNow.current(editor.getJSON());
+        void flushKeptWork(true);
+      }
     };
   }, [editor]);
 
@@ -166,6 +115,9 @@ export function useKeptNotes({
     server: editor ? server : undefined,
     stamp: saved?.updatedAt ?? null,
     dirty: dirty && captured !== null,
+    // Typed in the first moments, before the editor was first read: not
+    // written over by a kept note.
+    edited: dirty,
     apply: (json) => {
       if (!editor || editor.isDestroyed) return;
       if (sameValue(json, server)) {
@@ -180,6 +132,8 @@ export function useKeptNotes({
       setCaptured(json);
     },
   });
+
+  keepNow.current = kept.keepNow;
 
   // A save that answers while more was typed: what is kept now starts from
   // the version just saved.

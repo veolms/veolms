@@ -1,9 +1,10 @@
 import type { KeptRecord } from "./types";
 
 /** JSON with object keys in order; `undefined` reads as `null`. */
-function stable(value: unknown): string {
+function stable(value: unknown, trim = false): string {
   return JSON.stringify(value ?? null, (_key, inner: unknown) => {
     if (inner === undefined) return null;
+    if (trim && typeof inner === "string") return inner.trim();
     if (inner && typeof inner === "object" && !Array.isArray(inner)) {
       const sorted: Record<string, unknown> = {};
       for (const key of Object.keys(inner).sort()) {
@@ -21,6 +22,11 @@ function stable(value: unknown): string {
 export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   return stable(a) === stable(b);
+}
+
+/** `sameValue` with text trimmed: an editor may add or drop outer blanks. */
+export function sameTrimmed(a: unknown, b: unknown): boolean {
+  return a === b || stable(a, true) === stable(b, true);
 }
 
 export type RestoreOutcome = "saved" | "clean" | "own" | "clash";
