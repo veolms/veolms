@@ -379,9 +379,17 @@ export function ChatPage() {
   // unless another chat was opened while its first message was on its way.
   const draftUserIdRef = useRef(draftUserId);
   draftUserIdRef.current = draftUserId;
+  // Nor after the learner has left Chats altogether.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const openedFromDraft = useCallback(
     (id: string, userId: string) => {
-      if (draftUserIdRef.current !== userId) return;
+      if (!mountedRef.current || draftUserIdRef.current !== userId) return;
       navigate(`/chat/${id}`, {
         replace: true,
         state: { [OPENED_FROM_LIST]: openedFromList },

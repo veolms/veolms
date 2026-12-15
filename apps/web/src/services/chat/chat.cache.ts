@@ -341,6 +341,12 @@ export function applyStartedDirect(
 ) {
   client.setQueryData(chatKeys.room(room.id), room);
   if (message) {
+    const known = client.getQueryData<ChatThread>(chatKeys.messages(room.id));
+    // Messages between the cached ones and this one were missed: load the
+    // thread again rather than leave a hole behind a moved watermark.
+    if (known && message.seq > known.lastSeq + 1) {
+      void client.invalidateQueries({ queryKey: chatKeys.messages(room.id) });
+    }
     client.setQueryData<ChatThread>(chatKeys.messages(room.id), (thread) =>
       thread
         ? upsertMessages(thread, [message])
