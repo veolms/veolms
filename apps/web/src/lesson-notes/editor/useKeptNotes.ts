@@ -3,7 +3,18 @@ import type { LessonNoteDraftResponse } from "@veolms/contracts";
 import { fromDoc } from "@veolms/lesson-notes";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { flushKeptWork, sameValue, useKeptValue } from "../../editing/drafts";
+import {
+  flushKeptWork,
+  forgetKept,
+  keepRecord,
+  keptKey,
+  NO_LESSON,
+  sameValue,
+  tabId,
+  useEditorDrafts,
+  useKeptValue,
+} from "../../editing/drafts";
+import { EARLIER_SUFFIX } from "../../editing/drafts/tabLock";
 import { INTERNAL_CHANGE } from "./useNotesSaving";
 
 /** The note is read from the editor at most this often while typing. */
@@ -41,7 +52,12 @@ export function useKeptNotes({
   // render follows an unmount, so `useKeptValue` cannot stage it then.
   const dirtyNow = useRef(dirty);
   dirtyNow.current = dirty;
-  const keepNow = useRef<(note: unknown) => void>(() => {});
+  const drafts = useEditorDrafts();
+  const draftsNow = useRef(drafts);
+  draftsNow.current = drafts;
+  const keepFinal = useRef<(note: unknown) => void>(() => {});
+  /** The key of the note kept before the drafts were read (see `keepFinal`). */
+  const keptEarly = useRef<string | null>(null);
 
   // A layout effect: its cleanup runs before the editor is destroyed.
   useLayoutEffect(() => {
@@ -78,10 +94,15 @@ export function useKeptNotes({
     // note now, render it through `useKeptValue`, and write it before the page
     // goes. (Capturing first, so this runs ahead of the writer's own flush.)
     const onHide = () => {
-      if (timer === null && idle === null) return;
+      const waiting = timer !== null || idle !== null;
+      // Typed while what is kept is still being read: nothing stages it yet.
+      const unread = draftsNow.current?.ready === false && dirtyNow.current;
+      if (!waiting && !unread) return;
       cancel();
       if (editor.isDestroyed) return;
-      flushSync(() => setCaptured(editor.getJSON()));
+      const note = editor.getJSON();
+      if (waiting) flushSync(() => setCaptured(note));
+      if (unread) keepFinal.current(note);
       void flushKeptWork(true);
     };
     const onVisibility = () => {
@@ -94,10 +115,11 @@ export function useKeptNotes({
       editor.off("update", onUpdate);
       window.removeEventListener("pagehide", onHide, true);
       document.removeEventListener("visibilitychange", onVisibility, true);
-      const waiting = timer !== null || idle !== null;
+      const waiting =
+        timer !== null || idle !== null || draftsNow.current?.ready === false;
       cancel();
       if (waiting && dirtyNow.current && !editor.isDestroyed) {
-        keepNow.current(editor.getJSON());
+        keepFinal.current(editor.getJSON());
         void flushKeptWork(true);
       }
     };
@@ -133,7 +155,46 @@ export function useKeptNotes({
     },
   });
 
-  keepNow.current = kept.keepNow;
+  /**
+   * Keeps the note at once, as the page is left. While what is kept is still
+   * being read, `keepNow` stages nothing (an older note under this tab's key
+   * must be seen before it is written over), so the note goes under a key of
+   * its own: it overwrites no older note, and the next visit offers it.
+   */
+  keepFinal.current = (note) => {
+    const now = draftsNow.current;
+    if (!now) return;
+    if (now.ready) {
+      kept.keepNow(note);
+      return;
+    }
+    const owner = `${tabId}${EARLIER_SUFFIX}`;
+    const key = keptKey(now.userId, now.courseId, now.lessonId, PATH, owner);
+    keepRecord({
+      key,
+      userId: now.userId,
+      courseId: now.courseId,
+      lessonId: now.lessonId ?? NO_LESSON,
+      path: PATH,
+      tabId: owner,
+      label: LABEL,
+      value: note,
+      base: saved?.updatedAt ?? server,
+      trail: [],
+      updatedAt: Date.now(),
+    });
+    keptEarly.current = key;
+  };
+
+  // The note kept that way is not needed once the drafts are read and the
+  // usual record stands in its place (or the note was saved).
+  const ready = drafts?.ready ?? false;
+  useEffect(() => {
+    const key = keptEarly.current;
+    if (key === null || !ready || (dirty && captured === null)) return;
+    keptEarly.current = null;
+    void flushKeptWork(true).then(() => forgetKept(key));
+  }, [captured, dirty, ready]);
 
   // A save that answers while more was typed: what is kept now starts from
   // the version just saved.
