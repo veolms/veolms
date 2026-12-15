@@ -125,13 +125,15 @@
   font-size: 125%;
 }
 :root[data-compact-layout="true"] .courses-app {
-  --shell-frame-block-start: max(8px, var(--app-inset-top));
-  --shell-frame-block-end: max(8px, var(--app-inset-bottom));
+  /* the frame's own 8px, or the status bar's / home indicator's inset where
+     that is more. The overlays drawn at the frame's edges keep reading
+     --shell-frame-block-start/-end (12px and 10px, shell/foundation.css), as
+     they did before the insets. */
   --shell-frame-block-space: calc(
-    var(--shell-frame-block-start) + var(--shell-frame-block-end)
+    max(8px, var(--app-inset-top)) + max(8px, var(--app-inset-bottom))
   );
-  padding-top: var(--shell-frame-block-start);
-  padding-bottom: var(--shell-frame-block-end);
+  padding-top: max(8px, var(--app-inset-top));
+  padding-bottom: max(8px, var(--app-inset-bottom));
 }
 :root[data-compact-layout="true"] .courses-main {
   min-height: calc(100dvh - 16px);
