@@ -84,6 +84,8 @@ import { MessageList, type MessageFocus } from "./MessageList";
 import { PersonCard, type CardPerson } from "./PersonCard";
 import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
+import { VoiceMiniBar } from "./VoiceMiniBar";
+import { clearActiveVoice } from "./voicePlayback";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
 import {
@@ -367,7 +369,12 @@ export function Conversation({
     // Another chat opened (Forward to one chat, Reply privately): the
     // viewer showed this one's files.
     setViewer(null);
-    return () => setChatOnScreen(room.id, false);
+    return () => {
+      setChatOnScreen(room.id, false);
+      // A voice message must not go on playing, out of reach, once its
+      // chat is left.
+      clearActiveVoice();
+    };
   }, [room.id]);
 
   useEffect(() => {
@@ -1040,6 +1047,7 @@ export function Conversation({
           </span>
         </button>
       ) : null}
+      <VoiceMiniBar />
 
       <div
         ref={setMenuBoundary}
