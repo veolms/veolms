@@ -881,7 +881,13 @@ export function useLessonHandlers({
                     contentMediaId: persistedSnapshot.contentMediaId,
                     contents: savedContents,
                     detailsVersion: savedDetailsVersion,
-                    ...(movesLegacyReading ? { description: "" } : {}),
+                    // The server emptied the description; one put back from
+                    // kept work (held, not answered yet) stays on screen for
+                    // Keep or Discard instead of being cleared with it.
+                    ...(movesLegacyReading &&
+                    les.description === found.description
+                      ? { description: "" }
+                      : {}),
                     initialState: {
                       ...persistedSnapshot,
                     },
