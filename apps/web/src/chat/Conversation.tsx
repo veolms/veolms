@@ -85,6 +85,7 @@ import { PersonCard, type CardPerson } from "./PersonCard";
 import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
+import type { DraftChatPerson } from "./useStartDirectChat";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
 import {
   setPendingPrivateReply,
@@ -136,6 +137,7 @@ export function Conversation({
   jumpRequest,
   mediaRequest,
   onOpenChat,
+  onMessagePerson,
   onToast,
   focusComposerToken,
 }: {
@@ -149,6 +151,8 @@ export function Conversation({
   /** A photo or video tapped in the chat's info: open the viewer at it. */
   mediaRequest?: { url: string; token: number } | null;
   onOpenChat: (roomId: string) => void;
+  /** Message: your chat with them, or a draft chat, at once. */
+  onMessagePerson: (person: DraftChatPerson) => void;
   onToast: (message: string) => void;
   focusComposerToken: number;
 }) {
@@ -611,10 +615,8 @@ export function Conversation({
         return;
       case "message-sender":
         if (message.sender) {
-          startDirect.mutate(message.sender.id, {
-            onSuccess: ({ room: direct }) => onOpenChat(direct.id),
-            onError: fail,
-          });
+          const { id, name, avatarUrl } = message.sender;
+          onMessagePerson({ id, name, avatarUrl });
         }
         return;
     }
@@ -1328,6 +1330,7 @@ export function Conversation({
               : undefined
           }
           onOpenChat={onOpenChat}
+          onMessagePerson={onMessagePerson}
           onClose={() => setPerson(null)}
           onToast={onToast}
         />

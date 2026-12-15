@@ -1,0 +1,72 @@
+/**
+ * POST /chat/direct with a first message: a chat the request opened is
+ * removed again when that message is refused, so no empty chat or request
+ * is left behind; a chat that already existed is never removed.
+ */
+import assert from "node:assert/strict";
+import { it } from "node:test";
+
+import { sendIntoOpenedRoom } from "./direct.service.ts";
+
+void it("returns the sent message and keeps the new chat", async () => {
+  let removed = 0;
+  const sent = await sendIntoOpenedRoom(
+    true,
+    async () => ({ seq: 1 }),
+    async () => {
+      removed += 1;
+    },
+  );
+  assert.deepEqual(sent, { seq: 1 });
+  assert.equal(removed, 0);
+});
+
+void it("removes a chat it created when the first message is refused", async () => {
+  let removed = 0;
+  const refused = new Error("slow mode");
+  await assert.rejects(
+    sendIntoOpenedRoom(
+      true,
+      async () => {
+        throw refused;
+      },
+      async () => {
+        removed += 1;
+      },
+    ),
+    refused,
+  );
+  assert.equal(removed, 1);
+});
+
+void it("never removes a chat that already existed", async () => {
+  let removed = 0;
+  await assert.rejects(
+    sendIntoOpenedRoom(
+      false,
+      async () => {
+        throw new Error("blocked");
+      },
+      async () => {
+        removed += 1;
+      },
+    ),
+  );
+  assert.equal(removed, 0);
+});
+
+void it("reports the refusal, not a failed clean-up", async () => {
+  const refused = new Error("repeated");
+  await assert.rejects(
+    sendIntoOpenedRoom(
+      true,
+      async () => {
+        throw refused;
+      },
+      async () => {
+        throw new Error("database gone");
+      },
+    ),
+    refused,
+  );
+});

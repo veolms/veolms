@@ -1,6 +1,7 @@
-import type { ChatSenderRole } from "@veolms/contracts";
+import type { ChatSenderRole, ChatStartDirectRequest } from "@veolms/contracts";
 import { isAssistantUserId, isSystemNoticesUserId } from "@veolms/database";
 
+import { createMessagesService } from "../messages/messages.service.ts";
 import { encodeChatEvent } from "../realtime/chat-bus.ts";
 import { directKey } from "../shared/chat.access.ts";
 import { listPlatformPermissionHolders } from "../../authorization/index.ts";
@@ -15,12 +16,39 @@ const CANDIDATE_COURSES = 10;
 /** People a New chat search checks (each against the private-chat rules). */
 const SEARCH_LIMIT = 25;
 
+type FirstMessage = NonNullable<ChatStartDirectRequest["message"]>;
+
+/**
+ * Sends the first message into a chat just opened. A chat this request
+ * created is removed again when the send fails, so a refused message leaves
+ * no empty chat (or request) behind; an existing chat is left as it was.
+ */
+export async function sendIntoOpenedRoom<T>(
+  created: boolean,
+  send: () => Promise<T>,
+  removeRoom: () => Promise<unknown>,
+): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if (created) await removeRoom().catch(() => {});
+    throw error;
+  }
+}
+
 /**
  * Private chats (CHAT_ROOM_PLAN.md §4.3, decision 1: "course peers").
  * Learner → learner chats start as a request the other person accepts,
  * declines or blocks; anything involving staff opens straight away.
  */
-export function createDirectService(runtime: ChatRuntime) {
+export function createDirectService(
+  runtime: ChatRuntime,
+  // The normal send path: same checks, realtime, pushes and receipts.
+  messages: Pick<
+    ReturnType<typeof createMessagesService>,
+    "send"
+  > = createMessagesService(runtime),
+) {
   const { database, repository, access } = runtime;
   const views = createRoomViews(runtime);
 
@@ -163,6 +191,10 @@ export function createDirectService(runtime: ChatRuntime) {
         },
         directRoomId,
         messageBlocked,
+        // Same privacy rule as a chat's header: null when either hides it.
+        peerPresence: self
+          ? null
+          : await views.presenceBetween(database, userId, peerId),
         blockedByMe: blocks.some((b) => b.blocker_id === userId),
         commonGroups: groups.slice(0, 20).map((row) => ({
           id: row.id,
@@ -175,8 +207,11 @@ export function createDirectService(runtime: ChatRuntime) {
       };
     },
 
-    /** Opens (or returns) the private chat with `peerId`. */
-    async start(userId: string, peerId: string) {
+    /**
+     * Opens (or returns) the private chat with `peerId`, and sends `first`
+     * into it when given.
+     */
+    async start(userId: string, peerId: string, first?: FirstMessage) {
       if (peerId === userId) throw ChatErrors.self();
       // Assistant chats open only through the assistant's own route, which
       // checks who may use it; here the assistant does not exist.
@@ -205,10 +240,14 @@ export function createDirectService(runtime: ChatRuntime) {
             deleted_at: null,
           });
         }
+        const message = first
+          ? (await messages.send(userId, existing.id, first)).message
+          : undefined;
         const ctx = await views.assertCanRead(database, userId, existing.id);
         return {
           room: await views.detail(database, userId, ctx),
           created: false,
+          ...(message && { message }),
         };
       }
 
@@ -250,6 +289,16 @@ export function createDirectService(runtime: ChatRuntime) {
           state: isRequest ? "pending" : "active",
         },
       ]);
+      const message = first
+        ? (
+            await sendIntoOpenedRoom(
+              created,
+              () => messages.send(userId, roomRow.id, first),
+              () => repository.deleteRoom(database, roomRow.id),
+            )
+          ).message
+        : undefined;
+      // After the first message: a refused one removes the chat unseen.
       if (created) {
         await publish({
           type: "added",
@@ -258,7 +307,11 @@ export function createDirectService(runtime: ChatRuntime) {
         });
       }
       const ctx = await views.assertCanRead(database, userId, roomRow.id);
-      return { room: await views.detail(database, userId, ctx), created };
+      return {
+        room: await views.detail(database, userId, ctx),
+        created,
+        ...(message && { message }),
+      };
     },
 
     async accept(userId: string, roomId: string) {

@@ -13,10 +13,15 @@ import type {
   ChatRoomSummary,
   ChatSpeechOutput,
   ChatSpeechStatus,
+  ChatStartDirectRequest,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
 
-import { applyMessages, type ChatThread } from "./chat.cache";
+import {
+  applyMessages,
+  applyStartedDirect,
+  type ChatThread,
+} from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { chatService, type ChatRoomList } from "./chat.service";
 
@@ -276,9 +281,25 @@ export function useClearChat() {
 export function useStartDirect() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (userId: string) => chatService.startDirect(userId),
+    mutationFn: (userId: string) => chatService.startDirect({ userId }),
     onSuccess: ({ room }) => {
       client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
+/**
+ * The first message of a draft private chat: opens the chat and sends it
+ * in one request, then fills the cache so the real chat shows at once.
+ */
+export function useSendFirstDirectMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Required<ChatStartDirectRequest>) =>
+      chatService.startDirect(input),
+    onSuccess: (result) => {
+      applyStartedDirect(client, result);
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
     },
   });

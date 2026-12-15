@@ -381,6 +381,11 @@ export function createChatRepository() {
       return { room: inserted, created: Boolean(inserted) };
     },
 
+    /** Removes a room and (cascade) its members and messages. */
+    async deleteRoom(db: Executor, roomId: string) {
+      await db.deleteFrom("chat_rooms").where("id", "=", roomId).execute();
+    },
+
     async updateRoom(
       db: Executor,
       roomId: string,

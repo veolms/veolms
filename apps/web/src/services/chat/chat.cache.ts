@@ -2,8 +2,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   chatPreviewText,
   type ChatMessage,
+  type ChatPersonCardResponse,
   type ChatRoomDetail,
   type ChatRoomSummary,
+  type ChatStartDirectResponse,
 } from "@veolms/contracts";
 
 import { chatKeys } from "./chat.keys";
@@ -309,4 +311,68 @@ export function markRoomRead(client: QueryClient, roomId: string, seq: number) {
         .reduce((sum, r) => sum + r.unreadCount, 0),
     };
   });
+}
+
+/** Your private chat with this person, when this device already knows it. */
+export function knownDirectRoomId(
+  client: QueryClient,
+  userId: string,
+): string | null {
+  const card = client.getQueryData<ChatPersonCardResponse>(
+    chatKeys.person(userId),
+  );
+  if (card?.directRoomId) return card.directRoomId;
+  return (
+    client
+      .getQueryData<ChatRoomList>(chatKeys.rooms())
+      ?.rooms.find((room) => room.kind === "direct" && room.peer?.id === userId)
+      ?.id ?? null
+  );
+}
+
+/**
+ * A private chat just opened (POST /chat/direct): its details, its first
+ * message and its place in the list go into the cache, so the chat shows at
+ * once with nothing to load.
+ */
+export function applyStartedDirect(
+  client: QueryClient,
+  { room, created, message }: ChatStartDirectResponse,
+) {
+  client.setQueryData(chatKeys.room(room.id), room);
+  if (message) {
+    client.setQueryData<ChatThread>(chatKeys.messages(room.id), (thread) =>
+      thread
+        ? upsertMessages(thread, [message])
+        : // A chat that already existed has older messages: those load.
+          created
+          ? {
+              messages: [message],
+              hasMoreBefore: false,
+              hasMoreAfter: false,
+              lastSeq: message.seq,
+              lastEventSeq: message.eventSeq,
+              oldestSeq: message.seq,
+            }
+          : thread,
+    );
+  }
+  client.setQueryData<ChatRoomList>(chatKeys.rooms(), (list) =>
+    !list || list.rooms.some((known) => known.id === room.id)
+      ? list
+      : { ...list, rooms: [room, ...list.rooms] },
+  );
+  if (message) {
+    applyToRoomList(client, message, {
+      viewerId: message.sender?.id ?? null,
+      isNew: true,
+      open: true,
+    });
+  }
+  if (room.peer) {
+    client.setQueryData<ChatPersonCardResponse>(
+      chatKeys.person(room.peer.id),
+      (card) => (card ? { ...card, directRoomId: room.id } : card),
+    );
+  }
 }
