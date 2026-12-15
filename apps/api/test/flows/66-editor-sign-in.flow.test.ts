@@ -17,6 +17,10 @@ import { clearAllCaches } from "@veolms/api-core";
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import { config } from "../../src/config.ts";
 import {
+  deleteAllUserSessions,
+  revokeOtherUserSessions,
+} from "../../src/modules/auth/session/session.repository.ts";
+import {
   signedInAdmin,
   signedUpLearner,
   startFlowApp,
@@ -77,6 +81,9 @@ function embedUrl(code: string, next: string) {
 
 const SIGNED_OUT = `${config.WEB_URL}/editor/signed-out?embed=editor`;
 
+/** What a browser sends for a page loaded inside an iframe. */
+const IN_FRAME = { "sec-fetch-dest": "iframe" };
+
 /** Opens an embedded page the way the extension does, in a browser of its own. */
 async function openEmbed(
   editor: FlowClient,
@@ -86,7 +93,12 @@ async function openEmbed(
   const issued = await embedCodeAs(editor, token);
   assert.equal(issued.status, 200, JSON.stringify(issued.body));
   const page = flow.visitor();
-  const response = await page.get(embedUrl(issued.body.data!.code, next));
+  const response = await page.request(
+    "GET",
+    embedUrl(issued.body.data!.code, next),
+    undefined,
+    IN_FRAME,
+  );
   return { page, response, code: issued.body.data!.code };
 }
 
@@ -420,7 +432,12 @@ await test("a dot-segment path that becomes //host is refused before the code is
 
   // The refusals did not use the code up.
   const page = flow.visitor();
-  const opened = await page.get(embedUrl(code, "/courses"));
+  const opened = await page.request(
+    "GET",
+    embedUrl(code, "/courses"),
+    undefined,
+    IN_FRAME,
+  );
   assert.equal(opened.status, 302);
   assert.equal(page.signedIn, true);
 });
@@ -737,6 +754,148 @@ await test("handing a student's sign-in to the editor counts as a device, and th
       200,
     );
   }
+});
+
+await test("an embed link opened as a page instead of in a frame signs nobody in and keeps its code", async () => {
+  const { client, userId } = await signedUpLearner(flow);
+  const { editor, token } = await signInEditor(client);
+  const issued = await embedCodeAs(editor, token);
+  const url = embedUrl(issued.body.data!.code, "/lessons/1?embed=editor");
+
+  // A link someone else sent: the browser asks for a top-level page.
+  const notFrames: Record<string, string>[] = [
+    {},
+    { "sec-fetch-dest": "document" },
+    { "sec-fetch-dest": "empty" },
+  ];
+  for (const headers of notFrames) {
+    const victim = flow.visitor();
+    const refused = await victim.request("GET", url, undefined, headers);
+    assert.equal(refused.status, 302, JSON.stringify(headers));
+    assert.equal(refused.headers.location, SIGNED_OUT);
+    assert.equal(
+      cookiesSet(refused),
+      "",
+      "no cookie for a page that is no frame",
+    );
+    assert.equal(victim.signedIn, false);
+  }
+
+  // The code was not used up: the editor's frame still opens with it.
+  const frame = flow.visitor();
+  const opened = await frame.request("GET", url, undefined, IN_FRAME);
+  assert.equal(opened.status, 302);
+  assert.equal(
+    opened.headers.location,
+    `${config.WEB_URL}/lessons/1?embed=editor`,
+  );
+  assert.equal(await frame.whoAmI(), userId);
+});
+
+await test("signing out inside the editor's page also clears the cookie made for embedding", async () => {
+  const { client } = await signedUpLearner(flow);
+  const { page } = await embeddedPageOf(client);
+  const out = await page.post("/v1/auth/logout");
+  assert.equal(out.status, 200);
+  const cleared = ([] as unknown[])
+    .concat(out.headers["set-cookie"] ?? [])
+    .map(String)
+    .filter((line) => line.startsWith("veolms-session="));
+  assert.ok(
+    cleared.some((line) => !/partitioned/i.test(line)),
+    "the usual cookie is cleared",
+  );
+  const partitioned = cleared.filter((line) => /partitioned/i.test(line));
+  assert.equal(partitioned.length, 1, "the embedded cookie is cleared");
+  assert.match(partitioned[0]!, /Max-Age=0/i);
+  assert.match(partitioned[0]!, /SameSite=None/i);
+  assert.match(partitioned[0]!, /Secure/);
+});
+
+/** Opens the learner's active sessions, as the sign-out-others screen does. */
+async function signOutOtherDevices(client: FlowClient, email: string) {
+  assert.equal(
+    (await client.post("/v1/auth/sessions/verification/send")).status,
+    200,
+  );
+  const verified = await client.post("/v1/auth/sessions/verification/verify", {
+    code: flow.email.lastCodeFor(email),
+  });
+  assert.equal(verified.status, 200);
+  const revoked = await client.post("/v1/auth/sessions/revoke-all");
+  assert.equal(revoked.status, 200);
+}
+
+await test("signing out of every other device signs the editor and its embedded page out too", async () => {
+  const { client: phone, learner } = await signedUpLearner(flow);
+  const { editor, token } = await signInEditor(phone);
+  const { page } = await openEmbed(editor, token);
+  assert.equal(await accepted(editor, token), true);
+  assert.ok(await page.whoAmI());
+
+  await signOutOtherDevices(phone, learner.email);
+
+  assert.equal(await accepted(editor, token), false, "the token is refused");
+  assert.equal(await page.whoAmI(), null, "so is its embedded page");
+  assert.notEqual(await phone.whoAmI(), null, "this device stays");
+});
+
+await test("the other ways of signing a person out of other devices end the editor's token too", async () => {
+  // Contact change, two-factor enrolment and the mfa-reset command all go
+  // through these two repository calls.
+  const { client, userId } = await signedUpLearner(flow);
+  const first = await signInEditor(client);
+  const sessionId = (
+    await flow.database
+      .selectFrom("sessions")
+      .select("id")
+      .where("user_id", "=", userId)
+      .where("editor_token_id", "is", null)
+      .executeTakeFirstOrThrow()
+  ).id;
+  await revokeOtherUserSessions(flow.database, userId, sessionId);
+  assert.equal(await accepted(first.editor, first.token), false, "others");
+  assert.notEqual(await client.whoAmI(), null, "the kept session stays");
+
+  const second = await signInEditor(client);
+  assert.equal(await accepted(second.editor, second.token), true);
+  await deleteAllUserSessions(flow.database, userId);
+  assert.equal(await accepted(second.editor, second.token), false, "all");
+});
+
+await test("a new embed or handoff code clears that person's expired codes", async () => {
+  const { client, userId } = await signedUpLearner(flow);
+  const other = await signedUpLearner(flow);
+  const { editor, token } = await signInEditor(client);
+  await signInEditor(other.client);
+  const codesOf = (id: string) =>
+    flow.database
+      .selectFrom("editor_embed_codes")
+      .select("expires_at")
+      .where("user_id", "=", id)
+      .execute();
+  const expireAll = (id: string) =>
+    flow.database
+      .updateTable("editor_embed_codes")
+      .set({ expires_at: new Date(Date.now() - 1_000) })
+      .where("user_id", "=", id)
+      .execute();
+
+  await expireAll(userId);
+  await expireAll(other.userId);
+  assert.ok((await codesOf(userId)).length >= 1);
+  await embedCodeAs(editor, token);
+  const left = await codesOf(userId);
+  assert.equal(left.length, 1, "only the new code is left");
+  assert.ok(left[0]!.expires_at.getTime() > Date.now());
+  assert.ok(
+    (await codesOf(other.userId)).length >= 1,
+    "others are not touched",
+  );
+
+  await expireAll(userId);
+  assert.equal((await client.post("/v1/auth/editor/handoff")).status, 200);
+  assert.equal((await codesOf(userId)).length, 1, "a handoff code clears too");
 });
 
 await flow.close();

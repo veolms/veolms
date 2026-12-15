@@ -1,6 +1,9 @@
 import type { SessionLocation } from "../shared/request-location.ts";
 import type { Executor } from "../shared/repository.types.ts";
-import { revokeEditorTokenRow } from "../editor-tokens/editor-token.repository.ts";
+import {
+  revokeAllEditorTokensForUser,
+  revokeEditorTokenRow,
+} from "../editor-tokens/editor-token.repository.ts";
 import {
   evictCachedSession,
   evictCachedUserSessions,
@@ -94,10 +97,15 @@ export async function listRevokedSessionIds(
   return found;
 }
 
+/**
+ * Signed out everywhere includes the VS Code editor: its tokens go first, so
+ * none can start an embedded page's login after the sessions are gone.
+ */
 export async function deleteAllUserSessions(
   database: Executor,
   userId: string,
 ): Promise<void> {
+  await revokeAllEditorTokensForUser(database, userId, new Date());
   await database.deleteFrom("sessions").where("user_id", "=", userId).execute();
   evictCachedUserSessions(userId);
 }
@@ -120,13 +128,17 @@ export async function revokeUserSession(
   return Number(result.numUpdatedRows) > 0;
 }
 
-/** Every session of the user but `keepSessionId`; all of them without one. */
+/**
+ * Every session of the user but `keepSessionId`; all of them without one.
+ * The user's editor tokens end too: a token is a device that cannot be kept.
+ */
 export async function revokeOtherUserSessions(
   database: Executor,
   userId: string,
   keepSessionId: string | null,
   now: Date = new Date(),
 ): Promise<void> {
+  await revokeAllEditorTokensForUser(database, userId, now);
   await database
     .updateTable("sessions")
     .set({ revoked_at: now })

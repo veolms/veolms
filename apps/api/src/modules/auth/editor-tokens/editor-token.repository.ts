@@ -158,6 +158,13 @@ export async function insertEmbedCode(
     expiresAt: Date;
   },
 ): Promise<void> {
+  // Nothing else removes them: this person's expired codes go as a new one
+  // is made.
+  await database
+    .deleteFrom("editor_embed_codes")
+    .where("user_id", "=", input.userId)
+    .where("expires_at", "<", new Date())
+    .execute();
   await database
     .insertInto("editor_embed_codes")
     .values({

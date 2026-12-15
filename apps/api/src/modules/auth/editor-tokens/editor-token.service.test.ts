@@ -86,7 +86,7 @@ function setup() {
   return { ...fake, clock, service };
 }
 
-test("authenticates a fresh token", async () => {
+void test("authenticates a fresh token", async () => {
   const { service, tokens, clock } = setup();
   const { token, id } = await service.createEditorToken("user-1", "VS Code");
   assert.match(token, /^veo_ed_[A-Za-z0-9_-]{43}$/);
@@ -99,7 +99,7 @@ test("authenticates a fresh token", async () => {
   assert.equal(await service.authenticateEditorToken("other"), null);
 });
 
-test("remembers whether the login that made the token passed a second factor", async () => {
+void test("remembers whether the login that made the token passed a second factor", async () => {
   const { service } = setup();
   const { token } = await service.createEditorToken("user-1", "VS Code", {
     mfaVerified: true,
@@ -110,7 +110,7 @@ test("remembers whether the login that made the token passed a second factor", a
   );
 });
 
-test("rejects revoked token", async () => {
+void test("rejects revoked token", async () => {
   const { service } = setup();
   const { token, id } = await service.createEditorToken("user-1", "VS Code");
   await service.revokeEditorToken("user-2", id);
@@ -122,7 +122,7 @@ test("rejects revoked token", async () => {
   assert.equal(await service.authenticateEditorToken(token), null);
 });
 
-test("a token stops working 90 days after it was made", async () => {
+void test("a token stops working 90 days after it was made", async () => {
   const { service, clock } = setup();
   const { token } = await service.createEditorToken("user-1", "VS Code");
   assert.equal(EDITOR_TOKEN_TTL_MS, 90 * 24 * 60 * 60 * 1000);
@@ -133,7 +133,7 @@ test("a token stops working 90 days after it was made", async () => {
   assert.equal(await service.authenticateEditorToken(token), null);
 });
 
-test("stores only the hash", async () => {
+void test("stores only the hash", async () => {
   const { service, tokens } = setup();
   const { token } = await service.createEditorToken("user-1", "VS Code");
   assert.notEqual(tokens[0]!.tokenHash, token);
@@ -141,7 +141,7 @@ test("stores only the hash", async () => {
   assert.ok(!tokens[0]!.tokenHash.includes(token));
 });
 
-test("a code works once, and only for its own purpose", async () => {
+void test("a code works once, and only for its own purpose", async () => {
   const { service, codes } = setup();
   const handoff = await service.createHandoffCode("user-1", true);
   assert.ok(!codes.has(handoff), "raw code is not stored");
@@ -168,7 +168,7 @@ test("a code works once, and only for its own purpose", async () => {
   assert.equal(await service.consumeHandoffCode("unknown"), null);
 });
 
-test("a code expires after 60 s", async () => {
+void test("a code expires after 60 s", async () => {
   const { service, clock } = setup();
   const code = await service.createHandoffCode("user-1", false);
   clock.at = new Date(clock.at.getTime() + 60_000);

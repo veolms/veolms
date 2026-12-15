@@ -18,7 +18,6 @@ import type { EditorSignInService } from "./editor-sign-in.service.ts";
  * inside an address, so "/\t/host" would mean "//host").
  */
 export function sameSitePath(next: string): string | null {
-  // eslint-disable-next-line no-control-regex
   if (!/^\/(?![/\\])[^\\\u0000-\u001f\u007f]*$/u.test(next)) return null;
   const base = new URL(config.WEB_URL);
   const target = new URL(next, base);
@@ -29,6 +28,8 @@ export function sameSitePath(next: string): string | null {
     ? `${target.pathname}${target.search}${target.hash}`
     : null;
 }
+
+const signedOutPage = () => `${config.WEB_URL}/editor/signed-out?embed=editor`;
 
 export function createEditorTokenController(
   context: AuthContext,
@@ -82,19 +83,22 @@ export function createEditorTokenController(
         );
     }
 
+    // Only the editor's frame may sign a page in. A link someone else sent
+    // loads as a top-level page: a code in it would sign the visitor into
+    // the sender's account. Checked before the code is used.
+    if (request.headers["sec-fetch-dest"] !== "iframe") {
+      void reply.header("Cache-Control", "no-store");
+      return reply.redirect(signedOutPage(), 302);
+    }
+
     const started = await service.startEmbedSession(request.query.code, {
       ip: request.ip,
       userAgent: request.headers["user-agent"] ?? null,
       location: requestLocation(request.headers),
     });
     void reply.header("Cache-Control", "no-store");
-    if (!started) {
-      // Nobody is signed in: a page the editor's frame is allowed to show.
-      return reply.redirect(
-        `${config.WEB_URL}/editor/signed-out?embed=editor`,
-        302,
-      );
-    }
+    // Nobody is signed in: a page the editor's frame is allowed to show.
+    if (!started) return reply.redirect(signedOutPage(), 302);
 
     setEmbeddedSessionCookie(reply, started.token);
     return reply.redirect(new URL(path, config.WEB_URL).toString(), 302);

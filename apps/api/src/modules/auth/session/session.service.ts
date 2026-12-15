@@ -51,7 +51,6 @@ import {
   createEditorTokenService,
   databaseEditorTokenStore,
 } from "../editor-tokens/editor-token.service.ts";
-import { revokeAllEditorTokensForUser } from "../editor-tokens/editor-token.repository.ts";
 import { createTaSignInService } from "../../ta-accounts/index.ts";
 import type {
   LearningProgressPlayback,
@@ -634,9 +633,14 @@ export function createSessionService({
     userId: string,
     executor: Executor = database,
   ): Promise<void> {
-    await sessionRepository.deleteAllUserSessions(executor, userId);
-    // Signed out everywhere includes the editor.
-    await revokeAllEditorTokensForUser(executor, userId, new Date());
+    // Sessions and the editor's tokens end together or not at all.
+    if (executor.isTransaction) {
+      await sessionRepository.deleteAllUserSessions(executor, userId);
+      return;
+    }
+    await executor
+      .transaction()
+      .execute((trx) => sessionRepository.deleteAllUserSessions(trx, userId));
   }
 
   async function purgeOldSessions(cutoffDays = 30): Promise<number> {
