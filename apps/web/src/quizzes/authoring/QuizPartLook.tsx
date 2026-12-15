@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
+import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { Button, buttonClassName } from "../../components/Button";
@@ -95,13 +96,25 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
     authoring.assignment && authoring.assignment.quizId === authoring.quizId,
   );
   const published = authoring.quiz.data?.status === "published";
+  const onLesson =
+    !authoring.forNote &&
+    Boolean(authoring.effectiveCourseId && authoring.effectiveLessonId);
+  // New things start as a draft: on the lesson, before it is attached,
+  // "Save as draft" is the main button and "Publish" the second.
+  const draftFirst =
+    onLesson &&
+    authoring.mayPublishAndAssign &&
+    !assignedHere &&
+    !authoring.version?.publishedAt;
   const attachPending =
     authoring.create.isPending ||
     authoring.publish.isPending ||
     authoring.assign.isPending;
   // Attached, but hidden from learners until it is shown.
   const draftWord =
-    assignedHere && !published ? "Draft, learners cannot see it" : "Draft";
+    assignedHere && authoring.quiz.data && !published
+      ? "Draft, learners cannot see it"
+      : "Draft";
   const unpublishedChanges = Boolean(
     authoring.hasUnpublishedChanges ||
     authoring.noteQuizHasUnpublishedChanges ||
@@ -206,6 +219,27 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       );
     }
     if (!authoring.mayPublishAndAssign) return null;
+    if (draftFirst) {
+      return (
+        <StateButton
+          key={key}
+          resting={false}
+          busy={attachPending && attachAs === "draft"}
+          disabled={!authoring.editableQuestions.length || attachPending}
+          activeLabel="Save as draft"
+          restingLabel="Draft, learners cannot see it"
+          busyLabel="Attaching…"
+          name="Save as draft"
+          activeIcon={FloppyDisk}
+          restingIcon={Check}
+          onClick={() => {
+            setAttachAs("draft");
+            authoring.publishAndAssign("draft");
+          }}
+          className={cls}
+        />
+      );
+    }
     return (
       <StateButton
         key={key}
@@ -227,26 +261,18 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
     );
   })();
 
-  const onLesson =
-    !authoring.forNote &&
-    Boolean(authoring.effectiveCourseId && authoring.effectiveLessonId);
-
   const secondaryAction = onLesson ? (
-    authoring.mayPublishAndAssign &&
-    !assignedHere &&
-    !authoring.version?.publishedAt ? (
+    draftFirst ? (
       <Button
         variant="quiet"
         elevation="flat"
         onClick={() => {
-          setAttachAs("draft");
-          authoring.publishAndAssign("draft");
+          setAttachAs("published");
+          authoring.publishAndAssign();
         }}
         disabled={!authoring.editableQuestions.length || attachPending}
       >
-        {attachPending && attachAs === "draft"
-          ? "Attaching…"
-          : "Attach as draft"}
+        {attachPending && attachAs === "published" ? "Publishing…" : "Publish"}
       </Button>
     ) : null
   ) : !authoring.quizId && authoring.createsQuizzes ? (

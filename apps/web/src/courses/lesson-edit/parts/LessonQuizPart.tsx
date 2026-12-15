@@ -214,11 +214,12 @@ export function LessonQuizPart({
 
   const lessonItem = items.find((item) => item.usedIn === "lesson");
   const published = items.filter((item) => item.status === "published").length;
-  // The lesson's quiz being made: a row in the switcher until attached.
-  const making = opened.includes(LESSON_QUIZ) && !hasLessonQuiz;
+  // The lesson's own quiz, until it has one: a row to write it in, beside
+  // the quizzes its notes use.
+  const lessonRow = !isLoading && !isError && !hasLessonQuiz;
 
   const switcherItems = [
-    ...(making
+    ...(lessonRow
       ? [
           {
             id: LESSON_QUIZ,

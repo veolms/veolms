@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Button } from "../../components/Button";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import { BookOpen } from "@phosphor-icons/react/BookOpen";
@@ -34,6 +35,12 @@ import { PublishChangesButton } from "./PublishChangesButton";
 
 /** The quiz builder's cards (the classic look). */
 export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
+  // Which button started the attach, so only that one says what it is doing.
+  const [attachAs, setAttachAs] = useState<"draft" | "published">("published");
+  const attachPending =
+    authoring.create.isPending ||
+    authoring.publish.isPending ||
+    authoring.assign.isPending;
   // Render: Unified Quiz Authoring Panel
   return (
     <div data-quiz-surface="" className="space-y-3 sm:space-y-5 text-(--text)">
@@ -672,48 +679,82 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                   ) : authoring.mayPublishAndAssign ? (
                     <>
                       {!authoring.version?.publishedAt ? (
+                        // New things start as a draft: "Save as draft" is
+                        // the main button, "Publish & assign" the second.
+                        <>
+                          <Button
+                            onClick={() => {
+                              setAttachAs("draft");
+                              authoring.publishAndAssign("draft");
+                            }}
+                            disabled={
+                              !authoring.editableQuestions.length ||
+                              attachPending
+                            }
+                            className="h-9.5 sm:h-10 px-4 sm:px-5 font-semibold text-xs sm:text-sm"
+                          >
+                            {attachPending && attachAs === "draft" ? (
+                              <>
+                                <CircleNotch
+                                  size={15}
+                                  className="animate-spin mr-2"
+                                />
+                                Attaching…
+                              </>
+                            ) : (
+                              "Save as draft"
+                            )}
+                          </Button>
+                          <Button
+                            variant="quiet"
+                            onClick={() => {
+                              setAttachAs("published");
+                              authoring.publishAndAssign();
+                            }}
+                            disabled={
+                              !authoring.editableQuestions.length ||
+                              attachPending
+                            }
+                            className="h-9.5 sm:h-10 px-4 sm:px-5 font-semibold text-xs sm:text-sm"
+                          >
+                            {attachPending && attachAs === "published" ? (
+                              <>
+                                <CircleNotch
+                                  size={15}
+                                  className="animate-spin mr-2"
+                                />
+                                {authoring.create.isPending
+                                  ? "Saving quiz..."
+                                  : "Assigning..."}
+                              </>
+                            ) : (
+                              "Publish & assign"
+                            )}
+                          </Button>
+                        </>
+                      ) : (
                         <Button
-                          variant="quiet"
-                          onClick={() => authoring.publishAndAssign("draft")}
+                          onClick={() => authoring.publishAndAssign()}
                           disabled={
-                            !authoring.editableQuestions.length ||
-                            authoring.create.isPending ||
-                            authoring.publish.isPending ||
-                            authoring.assign.isPending
+                            !authoring.editableQuestions.length || attachPending
                           }
                           className="h-9.5 sm:h-10 px-4 sm:px-5 font-semibold text-xs sm:text-sm"
                         >
-                          Attach as draft
+                          {attachPending ? (
+                            <>
+                              <CircleNotch
+                                size={15}
+                                className="animate-spin mr-2"
+                              />
+                              {authoring.create.isPending
+                                ? "Saving quiz..."
+                                : "Assigning..."}
+                            </>
+                          ) : (
+                            "Assign to lesson"
+                          )}
                         </Button>
-                      ) : null}
-                      <Button
-                        onClick={() => authoring.publishAndAssign()}
-                        disabled={
-                          !authoring.editableQuestions.length ||
-                          authoring.create.isPending ||
-                          authoring.publish.isPending ||
-                          authoring.assign.isPending
-                        }
-                        className="h-9.5 sm:h-10 px-4 sm:px-5 font-semibold text-xs sm:text-sm"
-                      >
-                        {authoring.create.isPending ||
-                        authoring.publish.isPending ||
-                        authoring.assign.isPending ? (
-                          <>
-                            <CircleNotch
-                              size={15}
-                              className="animate-spin mr-2"
-                            />
-                            {authoring.create.isPending
-                              ? "Saving quiz..."
-                              : "Assigning..."}
-                          </>
-                        ) : authoring.version?.publishedAt ? (
-                          "Assign to lesson"
-                        ) : (
-                          "Publish & assign"
-                        )}
-                      </Button>
+                      )}
                     </>
                   ) : null}
                 </div>
