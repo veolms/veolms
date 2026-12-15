@@ -31,16 +31,12 @@ export async function up(database: Kysely<unknown>): Promise<void> {
 
   // 2. One link per (user, provider). Older rows beyond the most recently
   // used one are kept aside, not lost, so the unique index can be built.
+  // The archive is made `like` oauth_accounts and filled with every column,
+  // so a database where each row already belongs to an academy keeps that
+  // academy_id on the archived row (Core alone has no such column).
   await sql`
-    create table oauth_accounts_archived (
-      id uuid primary key,
-      user_id uuid not null,
-      provider text not null,
-      provider_user_id text not null,
-      created_at timestamptz not null,
-      updated_at timestamptz not null,
-      archived_at timestamptz not null default current_timestamp
-    )
+    create table oauth_accounts_archived
+      (like oauth_accounts including defaults)
   `.execute(database);
 
   await sql`
@@ -56,12 +52,15 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     moved as (
       delete from oauth_accounts
       where id in (select id from ranked where position > 1)
-      returning id, user_id, provider, provider_user_id, created_at, updated_at
+      returning *
     )
     insert into oauth_accounts_archived
-      (id, user_id, provider, provider_user_id, created_at, updated_at)
-    select id, user_id, provider, provider_user_id, created_at, updated_at
-    from moved
+    select * from moved
+  `.execute(database);
+
+  await sql`
+    alter table oauth_accounts_archived
+      add column archived_at timestamptz not null default current_timestamp
   `.execute(database);
 
   await sql`
@@ -129,9 +128,22 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
     alter table sessions add column auth_method text null
   `.execute(database);
+
+  // 6. The platform switch. Without its row the console cannot turn Google
+  // sign-in off (a feature it cannot find is refused), so it is made here,
+  // on.
+  await sql`
+    insert into features (feature_key, description, enabled)
+    values ('google_sign_in', 'Google sign-in', true)
+    on conflict (feature_key) do nothing
+  `.execute(database);
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
+  await sql`
+    delete from features where feature_key = 'google_sign_in'
+  `.execute(database);
+
   await sql`alter table sessions drop column if exists auth_method`.execute(
     database,
   );
@@ -151,11 +163,25 @@ export async function down(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
 
   // A Google account linked since may hold an archived row's id: leave
-  // those rows out rather than fail.
+  // those rows out rather than fail. The columns are those the archive and
+  // oauth_accounts share (academy_id too, where the database has it), so
+  // the rows go back whole.
+  const shared = await sql<{ column_name: string }>`
+    select a.column_name
+    from information_schema.columns a
+    join information_schema.columns o
+      on o.table_schema = a.table_schema
+      and o.column_name = a.column_name
+      and o.table_name = 'oauth_accounts'
+    where a.table_schema = current_schema()
+      and a.table_name = 'oauth_accounts_archived'
+      and a.column_name <> 'archived_at'
+    order by a.ordinal_position
+  `.execute(database);
+  const columns = sql.join(shared.rows.map((row) => sql.id(row.column_name)));
   await sql`
-    insert into oauth_accounts
-      (id, user_id, provider, provider_user_id, created_at, updated_at)
-    select id, user_id, provider, provider_user_id, created_at, updated_at
+    insert into oauth_accounts (${columns})
+    select ${columns}
     from oauth_accounts_archived
     on conflict do nothing
   `.execute(database);
