@@ -55,7 +55,7 @@ export function AttachmentViewerDialog({
       ref={dialogRef}
       aria-label={attachment ? `${label}: ${attachment.fileName}` : label}
       data-testid="discussion-image-viewer"
-      className="fixed inset-0 z-150 m-auto max-h-[calc(92dvh-var(--app-inset-top)-var(--app-inset-bottom))] max-w-[calc(94vw-var(--app-inset-left)-var(--app-inset-right))] overflow-visible border-0 bg-transparent p-0 text-(--text) backdrop:bg-black/75 backdrop:backdrop-blur-xs"
+      className="fixed top-(--app-inset-top) right-(--app-inset-right) bottom-(--app-inset-bottom) left-(--app-inset-left) z-150 m-auto max-h-[calc(92dvh-var(--app-inset-top)-var(--app-inset-bottom))] max-w-[calc(94vw-var(--app-inset-left)-var(--app-inset-right))] overflow-visible border-0 bg-transparent p-0 text-(--text) backdrop:bg-black/75 backdrop:backdrop-blur-xs"
       onCancel={(event) => {
         event.preventDefault();
         closeViewer();
