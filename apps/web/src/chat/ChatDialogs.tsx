@@ -12,6 +12,7 @@ import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { ChatIconTheme } from "./ChatControls";
 import { CHAT_THEME } from "./chatTheme";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 /** A centred dialog in WhatsApp's shape: title, text, actions right-aligned. */
 export function ChatDialog({
@@ -40,11 +41,8 @@ export function ChatDialog({
   }, [onClose]);
   return createPortal(
     <ChatIconTheme>
-      <div
-        className={cn(
-          "fixed inset-0 z-250 flex items-center justify-center bg-black/50 p-4",
-          CHAT_THEME,
-        )}
+      <ModalOverlay
+        className={cn("z-250 bg-black/50", CHAT_THEME)}
         onClick={onClose}
       >
         <div
@@ -58,7 +56,7 @@ export function ChatDialog({
           <h2 className="m-0 mb-3 text-lg font-semibold">{title}</h2>
           {children}
         </div>
-      </div>
+      </ModalOverlay>
     </ChatIconTheme>,
     document.body,
   );

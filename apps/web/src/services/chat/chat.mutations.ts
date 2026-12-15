@@ -13,10 +13,15 @@ import type {
   ChatRoomSummary,
   ChatSpeechOutput,
   ChatSpeechStatus,
+  ChatStartDirectRequest,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
 
-import { applyMessages, type ChatThread } from "./chat.cache";
+import {
+  applyMessages,
+  applyStartedDirect,
+  type ChatThread,
+} from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { chatService, type ChatRoomList } from "./chat.service";
 
@@ -132,6 +137,35 @@ export function useStarMessage() {
       chatService.star(v.roomId, v.seq, v.starred),
     onSuccess: () =>
       void client.invalidateQueries({ queryKey: chatKeys.stars() }),
+  });
+}
+
+/** Make a message a task, remove it, finish it, or open it again. */
+export function useChatTask() {
+  const client = useQueryClient();
+  const apply = useMessageResult();
+  return useMutation({
+    mutationFn: (v: {
+      roomId: string;
+      seq: number;
+      change: "make" | "remove" | "done" | "open";
+    }) =>
+      v.change === "make"
+        ? chatService.makeTask(v.roomId, v.seq)
+        : v.change === "remove"
+          ? chatService.removeTask(v.roomId, v.seq)
+          : chatService.setTaskDone(v.roomId, v.seq, v.change === "done"),
+    onSuccess: ({ message }) => {
+      apply(message);
+      // The task list and the open count (the chat's bar, the chat list).
+      void client.invalidateQueries({
+        queryKey: chatKeys.tasks(message.roomId),
+      });
+      void client.invalidateQueries({
+        queryKey: chatKeys.room(message.roomId),
+      });
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
   });
 }
 
@@ -276,9 +310,25 @@ export function useClearChat() {
 export function useStartDirect() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (userId: string) => chatService.startDirect(userId),
+    mutationFn: (userId: string) => chatService.startDirect({ userId }),
     onSuccess: ({ room }) => {
       client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
+/**
+ * The first message of a draft private chat: opens the chat and sends it
+ * in one request, then fills the cache so the real chat shows at once.
+ */
+export function useSendFirstDirectMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Required<ChatStartDirectRequest>) =>
+      chatService.startDirect(input),
+    onSuccess: (result) => {
+      applyStartedDirect(client, result);
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
     },
   });

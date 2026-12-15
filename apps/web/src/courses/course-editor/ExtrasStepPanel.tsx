@@ -61,8 +61,12 @@ export interface ExtrasStepPanelProps {
     id: string,
     focusAfterUndo?: () => void,
   ) => void;
+  failedRestoreInclude: { label: string } | null;
+  isRetryingRestoreInclude: boolean;
+  handleRetryRestoreInclude: () => Promise<void>;
+  handleDismissFailedRestoreInclude: () => void;
   handleAddManualInclusion: (
-    preset?: Partial<Omit<CourseIncludePreset, "color">>,
+    preset?: Partial<CourseIncludePreset>,
   ) => Promise<void>;
   /** The course being edited; none before its first save. */
   courseId?: string | null;
@@ -103,6 +107,10 @@ export function ExtrasStepPanel({
   handleSetInclusionStyle,
   handleDeleteManualInclusion,
   handleAddManualInclusion,
+  failedRestoreInclude,
+  isRetryingRestoreInclude,
+  handleRetryRestoreInclude,
+  handleDismissFailedRestoreInclude,
   courseId,
   children,
 }: ExtrasStepPanelProps) {
@@ -165,6 +173,16 @@ export function ExtrasStepPanel({
           onCommit={(id) => void handleManualInclusionBlur(id)}
           onStyle={(id, style) => void handleSetInclusionStyle(id, style)}
           onDelete={handleDeleteManualInclusion}
+          failedRestore={
+            failedRestoreInclude
+              ? {
+                  label: failedRestoreInclude.label,
+                  retrying: isRetryingRestoreInclude,
+                  onRetry: () => void handleRetryRestoreInclude(),
+                  onDismiss: handleDismissFailedRestoreInclude,
+                }
+              : null
+          }
           onDragStart={handleInclusionDragStart}
           onDragOver={handleInclusionDragOver}
           onDragEnd={() => void handleInclusionDragEnd()}

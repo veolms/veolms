@@ -538,6 +538,14 @@ export function renderNotificationTemplate(
         body: stringValue(data, "snippet"),
       };
       break;
+    case "chat.task_reminder": {
+      const count = Number(data.openCount);
+      inApp = {
+        title: `${count} open ${count === 1 ? "task" : "tasks"} in ${stringValue(data, "roomTitle")}`,
+        body: "Open the chat to see them.",
+      };
+      break;
+    }
     case "chat.platform_restriction": {
       const restriction = stringValue(data, "restriction");
       const action =
@@ -549,6 +557,17 @@ export function renderNotificationTemplate(
       inApp = {
         title: `${stringValue(data, "actorName")} ${action} ${stringValue(data, "targetName")} in all chats`,
         body: `Reason: ${stringValue(data, "reason")}. Review or lift it in chat restrictions.`,
+      };
+      break;
+    }
+    case "support.ticket_created": {
+      const label =
+        stringValue(data, "ticketKind") === "feedback"
+          ? "feedback"
+          : "support report";
+      inApp = {
+        title: "New " + label + " #" + stringValue(data, "ticketNumber"),
+        body: stringValue(data, "ticketTitle"),
       };
       break;
     }

@@ -1,5 +1,7 @@
 import { ArrowBendUpLeftIcon as ArrowBendUpLeft } from "@phosphor-icons/react/ArrowBendUpLeft";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { ShareFatIcon as ShareFat } from "@phosphor-icons/react/ShareFat";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
@@ -82,6 +84,8 @@ export interface BubbleContext {
   onCopyCode?: (code: string) => void;
   /** The message viewport: menus stay here, clear of the header and composer. */
   menuBoundary?: HTMLElement | null;
+  /** Messages here can be made tasks (the chat is staff only). */
+  tasksEnabled?: boolean;
 }
 
 /** Longer messages show this much, then "Read more". */
@@ -170,6 +174,7 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     Boolean(a.assistantInlineSeqs?.has(seq)) ===
       Boolean(b.assistantInlineSeqs?.has(seq)) &&
     a.starred.has(id) === b.starred.has(id) &&
+    a.tasksEnabled === b.tasksEnabled &&
     Boolean(a.selected) === Boolean(b.selected) &&
     Boolean(a.selected?.has(seq)) === Boolean(b.selected?.has(seq)) &&
     (!b.selected?.has(seq) ||
@@ -321,7 +326,7 @@ export const MessageBubble = memo(function MessageBubble({
     id: `chat-message-${message.seq}`,
     className: cn(
       // No colour fade: selecting tints the row at once, as on WhatsApp.
-      "group/message relative flex px-[4%]",
+      "group/message relative flex px-2 sm:px-3",
       // Off-screen messages skip layout and paint (sizes are remembered),
       // so a chat with thousands of messages scrolls as lightly as a short one.
       // The row with the reaction bar paints outside itself (the bar
@@ -490,16 +495,14 @@ export const MessageBubble = memo(function MessageBubble({
       ) : null}
       <div
         className={cn(
-          "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-3.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
+          "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-2.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
           outgoing
-            ? // Yours: deep indigo from the accent; links, mentions, quotes,
-              // ticks and the time turn light on it.
-              "bg-[color-mix(in_srgb,var(--accent)_70%,#312e81)] text-white [--text:#fff] [--accent-ink:#fff] [--chat-read:#7dd3fc] [--muted:rgb(255_255_255/0.72)] [--text-secondary:rgb(255_255_255/0.85)]"
+            ? "bg-(--chat-out) text-(--text)"
             : "bg-(--chat-in) text-(--text)",
           // Leaf: soft corners all round but one, the same on every
           // message: tight at the top on the sender's side.
           outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]",
-          onlyMedia && "p-1",
+          hasMedia && "p-1",
           // A photo or video with a caption: the caption wraps at the
           // photo's width instead of widening the bubble (WhatsApp).
           hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
@@ -507,13 +510,18 @@ export const MessageBubble = memo(function MessageBubble({
           // Claude's reply: wide like the Claude app, but on the bubble's
           // own background so it never sits on the chat wallpaper.
           asReply &&
-            "w-full max-w-[min(100%,46rem)] px-3 pt-2 pb-1.5 max-[640px]:max-w-[94%]",
+            "w-full max-w-[min(100%,46rem)] px-2.5 pt-2 pb-1.5 max-[640px]:max-w-[94%]",
         )}
         data-bubble
         ref={swipe.bubbleRef}
       >
         {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
-          <div className="mb-0.5 flex items-baseline gap-1.5 px-0.5 text-[0.8rem] font-semibold">
+          <div
+            className={cn(
+              "mb-0.5 flex items-baseline gap-1.5 text-[0.8rem] font-semibold",
+              hasMedia && "px-1.5 pt-1 pb-0.5",
+            )}
+          >
             {ctx.onOpenPerson ? (
               <button
                 type="button"
@@ -542,10 +550,25 @@ export const MessageBubble = memo(function MessageBubble({
 
         {message.forwarded && !deleted ? (
           // WhatsApp: a small "Forwarded" over the message.
-          <div className="mb-0.5 flex items-center gap-1 px-0.5 text-[0.74rem] text-(--muted) italic">
+          <div
+            className={cn(
+              "mb-0.5 flex items-center gap-1 text-[0.74rem] text-(--muted) italic",
+              hasMedia && "px-1.5 pt-1",
+            )}
+          >
             <ShareFat size={12} aria-hidden="true" />
             Forwarded
           </div>
+        ) : null}
+
+        {message.task && !deleted && message.seq > 0 ? (
+          <TaskChip
+            done={message.task.done}
+            className={hasMedia ? "mx-1.5 mt-1" : undefined}
+            onToggle={() =>
+              onAction(message.task!.done ? "task-open" : "task-done", message)
+            }
+          />
         ) : null}
 
         {message.replyTo && !deleted ? (
@@ -560,7 +583,10 @@ export const MessageBubble = memo(function MessageBubble({
                   )
                 : onJumpTo(message.replyTo!.seq, message.seq)
             }
-            className="mb-1 block w-full cursor-pointer overflow-hidden rounded-lg border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left"
+            className={cn(
+              "mb-1 block w-full cursor-pointer overflow-hidden rounded-lg border-0 border-l-4 border-solid border-(--accent) bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2 py-1 text-left",
+              hasMedia && "mx-1 mt-0.5 w-[calc(100%-0.5rem)]",
+            )}
           >
             <ReplyQuoteBody
               title={quoteTitle(
@@ -595,7 +621,12 @@ export const MessageBubble = memo(function MessageBubble({
             {message.removedFiles?.length ? (
               // WhatsApp: the message stays; its file is gone for everyone
               // (the sender deleted it to free their storage).
-              <div className="px-0.5 text-[0.88rem] break-words text-(--muted) italic">
+              <div
+                className={cn(
+                  "text-[0.88rem] break-words text-(--muted) italic",
+                  hasMedia && "px-1.5 pt-1.5 pb-1",
+                )}
+              >
                 <Prohibit
                   size={15}
                   aria-hidden="true"
@@ -610,6 +641,7 @@ export const MessageBubble = memo(function MessageBubble({
                 {!message.body && !card ? (
                   <Meta
                     spacer
+                    inset={hasMedia && !onlyMedia && !asReply}
                     overlay={false}
                     edited={message.editedAt !== null}
                     pinned={message.pinned}
@@ -621,7 +653,7 @@ export const MessageBubble = memo(function MessageBubble({
               </div>
             ) : null}
             {card ? (
-              <div className="px-0.5">
+              <div>
                 <AssistantCard
                   card={card}
                   onError={ctx.onAssistantError ?? (() => {})}
@@ -657,7 +689,8 @@ export const MessageBubble = memo(function MessageBubble({
             ) : message.body ? (
               <div
                 className={cn(
-                  "px-0.5 whitespace-pre-wrap break-words",
+                  "whitespace-pre-wrap break-words",
+                  hasMedia && "px-1.5 pt-1.5 pb-1",
                   // WhatsApp: a message of only 1-3 emoji is shown large.
                   bigEmoji === 1 && "text-[2.6rem] leading-[1.15]",
                   bigEmoji > 1 && "text-[2rem] leading-[1.2]",
@@ -698,6 +731,7 @@ export const MessageBubble = memo(function MessageBubble({
                     they are, so the last line never runs under them. */}
                 <Meta
                   spacer
+                  inset={hasMedia && !onlyMedia && !asReply}
                   overlay={false}
                   edited={message.editedAt !== null}
                   pinned={message.pinned}
@@ -712,6 +746,7 @@ export const MessageBubble = memo(function MessageBubble({
 
         <Meta
           overlay={onlyMedia}
+          inset={hasMedia && !onlyMedia && !asReply}
           // A status card changes as the work goes on: not an "edit".
           edited={!deleted && !card && message.editedAt !== null}
           pinned={message.pinned}
@@ -849,8 +884,40 @@ export const MessageBubble = memo(function MessageBubble({
   );
 }, sameBubble);
 
+/** `○ Task` while open, `✓ Done` once finished; a tap switches between them. */
+function TaskChip({
+  done,
+  onToggle,
+  className,
+}: {
+  done: boolean;
+  onToggle: () => void;
+  className?: string | undefined;
+}) {
+  const Icon = done ? CheckCircle : Circle;
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={done}
+      title={done ? "Done. Tap to open it again" : "Tap to mark it done"}
+      className={cn(
+        "mb-1 inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-px text-[0.7rem] font-semibold",
+        done
+          ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent-ink)"
+          : "bg-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--text-secondary)",
+        className,
+      )}
+    >
+      <Icon size={13} weight={done ? "fill" : "regular"} aria-hidden="true" />
+      {done ? "Done" : "Task"}
+    </button>
+  );
+}
+
 function Meta({
   overlay,
+  inset = false,
   edited,
   pinned,
   starred,
@@ -859,6 +926,8 @@ function Meta({
   spacer = false,
 }: {
   overlay: boolean;
+  /** Keep captioned media metadata clear of the bubble's rounded corner. */
+  inset?: boolean;
   edited: boolean;
   pinned: boolean;
   starred: boolean;
@@ -871,7 +940,10 @@ function Meta({
     return (
       <span
         aria-hidden="true"
-        className="invisible ml-2 inline-flex items-center gap-1 align-baseline text-[0.68rem] leading-none tabular-nums select-none"
+        className={cn(
+          "invisible ml-2 inline-flex items-center gap-1 align-baseline text-[0.68rem] leading-none tabular-nums select-none",
+          inset && "pr-0.5",
+        )}
       >
         {starred ? <Star size={11} /> : null}
         {pinned ? <PushPin size={11} /> : null}
@@ -883,11 +955,14 @@ function Meta({
   }
   return (
     <span
+      data-meta
       className={cn(
         "float-right -mt-3.5 ml-2 flex items-center gap-1 text-[0.68rem] leading-none tabular-nums",
         overlay
           ? "absolute right-2.5 bottom-2 mt-0 rounded-full bg-black/40 px-1.5 py-0.5 text-white"
-          : "relative top-1 text-(--muted)",
+          : inset
+            ? "relative -top-0.5 mr-2 text-(--muted)"
+            : "relative top-1 text-(--muted)",
       )}
     >
       {starred ? <Star size={11} weight="fill" aria-label="Starred" /> : null}

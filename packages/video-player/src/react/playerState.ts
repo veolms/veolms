@@ -14,11 +14,14 @@ export type PlayerSettingsView =
   | "theme"
   | "advanced";
 
+export const MIN_PLAYER_BRIGHTNESS = 0.1;
+export const MAX_PLAYER_BRIGHTNESS = 1;
+
 export interface PlayerHudOptions {
   /** The second, smaller line of a `playback-notice`. */
   detail?: string;
   direction?: -1 | 1;
-  /** The volume shown by the `volume` variant, from 0 to 1. */
+  /** The volume or brightness shown by a HUD pill, from 0 to 1. */
   level?: number;
   variant?:
     | "default"
@@ -27,6 +30,8 @@ export interface PlayerHudOptions {
     | "outside-speed"
     | "playback-notice"
     | "playback-rate"
+    | "swipe-brightness"
+    | "swipe-volume"
     | "temporary-speed"
     | "volume";
 }
@@ -83,6 +88,7 @@ export interface PlayerUiState {
   pictureInPicture: boolean;
   theater: boolean;
   hud: PlayerHudMessage | null;
+  brightness: number;
   strainNotice: PlayerStrainNotice | null;
   zoom: PlayerZoomState;
 }
@@ -110,6 +116,7 @@ export function createInitialPlayerUiState(): PlayerUiState {
     pictureInPicture: false,
     theater: false,
     hud: null,
+    brightness: MAX_PLAYER_BRIGHTNESS,
     strainNotice: null,
     zoom: createInitialPlayerZoomState(),
   };

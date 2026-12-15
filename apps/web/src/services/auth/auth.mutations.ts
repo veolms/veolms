@@ -152,6 +152,7 @@ function clearSignedOutState(queryClient: QueryClient, sessionEnded: boolean) {
   queryClient.removeQueries({ queryKey: authKeys.avatars() });
   queryClient.removeQueries({ queryKey: authKeys.sessions() });
   queryClient.removeQueries({ queryKey: learningInteractionKeys.all });
+  queryClient.removeQueries({ queryKey: courseKeys.includeOptionsAll() });
   if (!sessionEnded) {
     queryClient.invalidateQueries({ queryKey: authKeys.me() });
   }

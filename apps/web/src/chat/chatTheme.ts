@@ -19,14 +19,18 @@ export const CHAT_THEME = [
   "[--chat-line:color-mix(in_srgb,var(--text)_9%,transparent)]",
   "[--chat-line-strong:color-mix(in_srgb,var(--text)_20%,transparent)]",
   "[--chat-read:#53bdeb]",
+  "[--chat-mention:var(--accent-ink)]",
   // By day the panel is white and inputs a step darker, as in WhatsApp.
   "[:root[data-theme=light]_&]:[--chat-panel:var(--surface)]",
   "[:root[data-theme=light]_&]:[--chat-input:var(--surface-strong)]",
   "[:root[data-theme=light]_&]:[--chat-out:color-mix(in_srgb,var(--accent)_15%,var(--surface))]",
   "[:root[data-theme=light]_&]:[--chat-read:#0f9fe6]",
-  // Veo Onyx's accent is near-white, so mixing it in made your bubbles grey
-  // on the black chat. In its dark mode they are the incoming bubble's own
-  // charcoal, a little darker: 30% of the way to the chat's background
-  // (#171719 beside #1b1b1d).
-  "[:root[data-theme=dark][data-palette=codex]_&]:[--chat-out:color-mix(in_srgb,var(--canvas)_30%,var(--surface))]",
+  // Veo Onyx (codex) has a neutral accent (white in dark mode, near-black in
+  // light mode), so @mentions use blue here while all other themes keep their
+  // own accents. In dark mode, lift its outgoing bubble a subtle grayish-dark
+  // step (10% accent -> #313133) above the #1b1b1d incoming bubble so text,
+  // timestamps, and blue ticks keep high contrast without looking washed out.
+  "[:root[data-palette=codex]_&]:[--chat-mention:#6cb4ff]",
+  "[:root[data-theme=light][data-palette=codex]_&]:[--chat-mention:#1d4ed8]",
+  "[:root[data-theme=dark][data-palette=codex]_&]:[--chat-out:color-mix(in_srgb,var(--accent)_10%,var(--surface))]",
 ].join(" ");

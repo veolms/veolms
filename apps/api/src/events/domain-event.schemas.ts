@@ -180,6 +180,14 @@ export const chatMentionedEventSchema = z.strictObject({
   deepLink: internalDeepLink,
 });
 
+/** The daily 10:00 note: this many open tasks in one chat. */
+export const chatTaskReminderEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  roomTitle: z.string().min(1).max(255),
+  openCount: z.number().int().min(1),
+  deepLink: internalDeepLink,
+});
+
 /** A learner was restricted across all chats by someone who is not a chat manager. */
 export const chatPlatformRestrictionEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
@@ -218,6 +226,15 @@ export const supportAssignedEventSchema = z.strictObject({
   ticketKind: z.enum(["problem", "feedback"]),
   ticketTitle: z.string().max(200),
   assignedByName: z.string().min(1).max(255),
+});
+
+/** A new report or feedback item was sent to the support team. */
+export const supportTicketCreatedEventSchema = z.strictObject({
+  recipientUserIds: z.array(z.uuid()).min(1).max(200),
+  ticketId: z.uuid(),
+  ticketNumber: z.number().int(),
+  ticketKind: z.enum(["problem", "feedback"]),
+  ticketTitle: z.string().max(200),
 });
 
 export const quizAttemptPassedEventSchema = z.strictObject({

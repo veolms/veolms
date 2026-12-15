@@ -10,7 +10,7 @@ import type { NavigateTo } from "../routing/navigation";
 import { useCurrentUser } from "../services/auth/auth.queries";
 import { authKeys } from "../services/auth/auth.keys";
 import { authService } from "../services/auth/auth.service";
-import { useStartDirect } from "../services/chat/chat.mutations";
+import { knownDirectRoomId } from "../services/chat/chat.cache";
 import { useChatPersonCard } from "../services/chat/chat.queries";
 
 /** Human-readable explanation when a direct chat cannot be opened. */
@@ -26,75 +26,75 @@ export const DIRECT_BLOCKED_REASON: Record<
   notAllowed: "Private chats with this person aren’t allowed here.",
 };
 
+/** Who a draft chat is with, shown in its header before their card loads. */
+export interface DraftChatPerson {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+/** A private chat not started yet: it opens at once, and starts on Send. */
+export const draftChatPath = (userId: string) =>
+  `/chat?to=${encodeURIComponent(userId)}`;
+
 interface UseStartDirectChatOptions {
   /** Navigate using academy shell router (preserves origin history) when available. */
   onNavigatePage?: NavigateTo | null;
   /** Inside the chat workspace, select an opened room directly. */
   onOpenChat?: (roomId: string) => void;
+  /** Inside the chat workspace, open the draft chat directly. */
+  onOpenDraft?: (userId: string, person?: DraftChatPerson) => void;
   /** Report a blocked reason or API failure. */
   onError?: (message: string) => void;
 }
 
 /**
- * Starts or opens a direct message conversation by user ID or public username
- * and redirects to `/chat/:roomId`.
+ * Opens a private chat by user ID or public username, without waiting for
+ * the server: your chat with them when this device knows it, else a draft
+ * chat (`/chat?to=`) that is created with its first message.
  */
 export function useStartDirectChat({
   onNavigatePage,
   onOpenChat,
+  onOpenDraft,
   onError,
 }: UseStartDirectChatOptions = {}) {
   const queryClient = useQueryClient();
   const routerNavigate = useNavigate();
-  const startDirect = useStartDirect();
   const [resolvingKey, setResolvingKey] = useState<string | null>(null);
 
-  const goToRoom = useCallback(
-    (roomId: string, leave?: (then: () => void) => void) => {
-      const navigateToRoom = () => {
-        if (onOpenChat) {
-          onOpenChat(roomId);
-          return;
-        }
-        const target = `/chat/${roomId}`;
-        if (onNavigatePage) {
-          onNavigatePage(target);
-          return;
-        }
-        routerNavigate(target);
-      };
-      if (leave) {
-        leave(navigateToRoom);
-        return;
-      }
-      navigateToRoom();
+  const go = useCallback(
+    (target: string, leave?: (then: () => void) => void) => {
+      const navigateTo = () =>
+        onNavigatePage ? onNavigatePage(target) : routerNavigate(target);
+      if (leave) leave(navigateTo);
+      else navigateTo();
     },
-    [onNavigatePage, onOpenChat, routerNavigate],
+    [onNavigatePage, routerNavigate],
   );
 
   const openDirectByUserId = useCallback(
-    async (
+    (
       userId: string,
       options?: {
         directRoomId?: string | null;
         leave?: (then: () => void) => void;
+        person?: DraftChatPerson;
       },
     ) => {
-      if (options?.directRoomId) {
-        goToRoom(options.directRoomId, options.leave);
-        return;
-      }
-      setResolvingKey(userId);
-      try {
-        const { room } = await startDirect.mutateAsync(userId);
-        goToRoom(room.id, options?.leave);
-      } catch (error) {
-        onError?.(getApiError(error).message);
-      } finally {
-        setResolvingKey((current) => (current === userId ? null : current));
+      const leave = options?.leave ?? ((then: () => void) => then());
+      const roomId =
+        options?.directRoomId ?? knownDirectRoomId(queryClient, userId);
+      if (roomId) {
+        if (onOpenChat) leave(() => onOpenChat(roomId));
+        else go(`/chat/${roomId}`, leave);
+      } else if (onOpenDraft) {
+        leave(() => onOpenDraft(userId, options?.person));
+      } else {
+        go(draftChatPath(userId), leave);
       }
     },
-    [goToRoom, onError, startDirect],
+    [go, onOpenChat, onOpenDraft, queryClient],
   );
 
   const openDirectByUsername = useCallback(
@@ -117,21 +117,20 @@ export function useStartDirectChat({
           onError?.("Could not resolve this user's ID to start a chat.");
           return;
         }
-        const { room } = await startDirect.mutateAsync(profile.id);
-        goToRoom(room.id, options?.leave);
+        openDirectByUserId(profile.id, options);
       } catch (error) {
         onError?.(getApiError(error).message);
       } finally {
         setResolvingKey((current) => (current === normalized ? null : current));
       }
     },
-    [goToRoom, onError, queryClient, startDirect],
+    [onError, openDirectByUserId, queryClient],
   );
 
   return {
     openDirectByUserId,
     openDirectByUsername,
-    isPending: startDirect.isPending || resolvingKey !== null,
+    isPending: resolvingKey !== null,
     pendingKey: resolvingKey,
   };
 }
@@ -176,7 +175,7 @@ export function useProfileDirectMessage({
         return;
       }
       setHint(null);
-      void openDirectByUserId(profileId, {
+      openDirectByUserId(profileId, {
         directRoomId: personCard.data?.directRoomId ?? null,
         leave,
       });

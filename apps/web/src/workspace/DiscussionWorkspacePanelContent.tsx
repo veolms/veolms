@@ -1,5 +1,4 @@
 import {
-  useContext,
   useEffect,
   useRef,
   useState,
@@ -7,15 +6,19 @@ import {
 } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
-import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { useStartDirectChat } from "../chat/useStartDirectChat";
 import type { DiscussionReactionType, LearningReply } from "@veolms/contracts";
+import {
+  CommentActionMenu,
+  shareDiscussionEntry,
+} from "../learning/CommentCard";
+import { discussionCommentPath } from "../learning/discussionLinks";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
-import { ProfileLink, ProfileNavigationContext } from "../profiles/ProfileLink";
+import { UndoDeleteButton } from "../learning/useUndoableDeletion";
+import { ProfileLink } from "../profiles/ProfileLink";
 import { ThreadReplyComposer } from "../learning/ThreadReplyComposer";
 import {
   DiscussionEditor,
@@ -27,12 +30,15 @@ import {
   type DiscussionDraft,
 } from "../learning/discussion-editor/types";
 import { useCurrentUser } from "../services/auth";
-import { getUserRoles, isStaffRole } from "../shell/workspaceRole";
 import {
   learningInteractionKeys,
   learningInteractionsService,
+  optimisticDeletionCoordinator,
+  removeFromDiscussionsWorkspaceCache,
   useCreateReply,
+  useDeleteReply,
   useNoteDetails,
+  useOptimisticDeletion,
   useThreadDetails,
   useThreadReplies,
   useUpdateNote,
@@ -334,6 +340,13 @@ function PanelReply({
   onLike,
   canHeart,
   onHeart,
+  canEdit,
+  canDelete,
+  canShare,
+  onEdit,
+  onShare,
+  onDelete,
+  onReport,
   edit,
 }: {
   reply: LearningReply;
@@ -347,11 +360,42 @@ function PanelReply({
   /** Course staff on a public post: may give the creator's heart. */
   canHeart: boolean;
   onHeart: (reply: LearningReply, give: boolean) => void;
+  canEdit: boolean;
+  canDelete: boolean;
+  canShare: boolean;
+  onEdit: (reply: LearningReply) => void;
+  onShare: (reply: LearningReply) => void | Promise<boolean | undefined>;
+  onDelete: (reply: LearningReply) => void;
+  onReport: (reply: LearningReply) => void;
   /** Given, the reply's text is shown in the editor to change it. */
   edit?: PanelEditHandlers;
 }) {
   const [whoReactedOpen, setWhoReactedOpen] = useState(false);
   const tapGestures = useCommentTapGestures({});
+  const deletion = useOptimisticDeletion("reply", reply.id, reply.id);
+  const authorName = reply.author.displayName || "this user";
+
+  if (deletion.phase === "deleting" || deletion.phase === "deleted") {
+    return null;
+  }
+
+  if (deletion.pending) {
+    return (
+      <article
+        data-deletion-pending="true"
+        className="flex items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 py-2 text-xs text-(--muted)"
+      >
+        <span>Reply deleted</span>
+        <UndoDeleteButton
+          name={authorName}
+          seconds={deletion.seconds}
+          onUndo={deletion.undo}
+          compact
+        />
+      </article>
+    );
+  }
+
   return (
     <article
       data-tap-gesture=""
@@ -374,18 +418,37 @@ function PanelReply({
         />
       </ProfileLink>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <ProfileLink
-            username={reply.author.username}
-            variant="name"
-            className="text-sm font-bold text-(--text)"
-          >
-            {reply.isOwn
-              ? `${reply.author.displayName || "You"} (You)`
-              : reply.author.displayName}
-          </ProfileLink>
-          <RoleBadge role={reply.author.role} />
-          <TimeAgo value={reply.createdAt} className="text-xs text-(--muted)" />
+        <div className="relative flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <ProfileLink
+              username={reply.author.username}
+              variant="name"
+              className="text-sm font-bold text-(--text)"
+            >
+              {reply.isOwn
+                ? `${reply.author.displayName || "You"} (You)`
+                : reply.author.displayName}
+            </ProfileLink>
+            <RoleBadge role={reply.author.role} />
+            <TimeAgo
+              value={reply.createdAt}
+              className="text-xs text-(--muted)"
+            />
+          </div>
+          <CommentActionMenu
+            name={authorName}
+            kind="reply"
+            isOwn={Boolean(reply.isOwn)}
+            canEdit={canEdit && !edit}
+            canDelete={canDelete && !edit}
+            canShare={canShare}
+            textToCopy={reply.content || reply.plainText}
+            onEdit={() => onEdit(reply)}
+            onShare={() => onShare(reply)}
+            onDelete={() => onDelete(reply)}
+            onReport={() => onReport(reply)}
+            className="-mt-1 -mr-1.5 shrink-0"
+          />
         </div>
         {edit ? (
           <PanelEditForm
@@ -530,7 +593,6 @@ export function DiscussionPanelContent({
   onEditingChange,
   onClose,
   onEscape,
-  onLeavePanel,
   onOpenInCourse,
   onReport,
   setNotice,
@@ -558,7 +620,9 @@ export function DiscussionPanelContent({
   );
   const updateThread = useUpdateThread(threadId);
   const updateReply = useUpdateReply(threadId);
+  const deleteReply = useDeleteReply(threadId);
   const updateNote = useUpdateNote(isNote ? card.id : undefined);
+  const [editingReplyId, setEditingReplyId] = useState<string | null>(null);
   const postActions = useDiscussionWorkspaceCardActions({
     card,
     destination,
@@ -619,13 +683,6 @@ export function DiscussionPanelContent({
       ? card.authorUsername
       : (author?.username ?? card.authorUsername)) ?? ""
   ).replace(/^@+/, "");
-  const navContext = useContext(ProfileNavigationContext);
-  const isStaff = isStaffRole(getUserRoles(currentUser));
-  const directChat = useStartDirectChat({
-    onNavigatePage: navContext,
-    onError: (message) => setNotice?.(message),
-  });
-  const canMessageAuthor = Boolean(!isOwnPost && authorUsername && isStaff);
   const postContent = post?.content ?? card.content;
   // A note written in the notes editor: drawn from its document, its
   // pictures in it rather than under it.
@@ -645,6 +702,7 @@ export function DiscussionPanelContent({
   // A new discussion starts at its top, and keyboard users land in the
   // panel (unless "Edit" has already put them in the editor).
   useEffect(() => {
+    setEditingReplyId(null);
     scrollRef.current?.scrollTo({ top: 0 });
     const panel = panelRef.current;
     if (panel && !panel.contains(document.activeElement)) {
@@ -724,9 +782,13 @@ export function DiscussionPanelContent({
     });
   };
 
-  const isEditingReply = editing && isReplyCard;
-  const isEditingPost = editing && !isEditingReply;
-  const stopEditing = () => onEditingChange(false);
+  const activeEditingReplyId =
+    editingReplyId ?? (editing && isReplyCard ? card.id : null);
+  const isEditingPost = editing && !isReplyCard && editingReplyId === null;
+  const stopEditing = () => {
+    setEditingReplyId(null);
+    if (editing) onEditingChange(false);
+  };
   const afterEdit = {
     onSuccess: () => {
       stopEditing();
@@ -750,9 +812,9 @@ export function DiscussionPanelContent({
       updateThread.isPending || updateReply.isPending || updateNote.isPending,
     onCancel: stopEditing,
     onSave: (content) => {
-      if (isEditingReply) {
+      if (activeEditingReplyId) {
         updateReply.mutate(
-          { replyId: card.id, payload: { content } },
+          { replyId: activeEditingReplyId, payload: { content } },
           afterEdit,
         );
       } else if (isNote) {
@@ -1115,21 +1177,6 @@ export function DiscussionPanelContent({
                 />
               )}
             </div>
-            {canMessageAuthor && (
-              <button
-                type="button"
-                disabled={directChat.isPending}
-                onClick={() =>
-                  void directChat.openDirectByUsername(authorUsername, {
-                    leave: onLeavePanel,
-                  })
-                }
-                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) px-2.5 text-xs font-semibold text-(--accent) transition-colors hover:border-(--accent) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <ChatCircleText size={14} weight="bold" aria-hidden="true" />
-                <span>{directChat.isPending ? "Opening…" : "Message"}</span>
-              </button>
-            )}
           </div>
 
           {post?.title && (
@@ -1186,7 +1233,7 @@ export function DiscussionPanelContent({
               />
             )}
             {/* The images and files posted with it, as under the video. */}
-            {!editing && postAttachments.length > 0 && (
+            {!isEditingPost && postAttachments.length > 0 && (
               <DiscussionAttachmentsList
                 attachments={postAttachments}
                 className="mt-3"
@@ -1244,21 +1291,92 @@ export function DiscussionPanelContent({
               </p>
             )}
             <div className="flex flex-col gap-5">
-              {replyList.map((reply) => (
-                <PanelReply
-                  key={reply.id}
-                  reply={reply}
-                  highlighted={isReplyCard && reply.id === card.id}
-                  onLike={likeReply}
-                  canHeart={canHeartReplies}
-                  onHeart={heartReply}
-                  edit={
-                    isEditingReply && reply.id === card.id
-                      ? editHandlers
-                      : undefined
-                  }
-                />
-              ))}
+              {replyList.map((reply) => {
+                const replySaved =
+                  Boolean(reply.id) && !reply.id.startsWith("client-");
+                const replyShareUrl =
+                  replySaved && threadId && card.courseId
+                    ? discussionCommentPath({
+                        courseId: card.courseId,
+                        lessonId: card.lessonId,
+                        threadId,
+                        replyId: reply.id,
+                      })
+                    : undefined;
+                return (
+                  <PanelReply
+                    key={reply.id}
+                    reply={reply}
+                    highlighted={isReplyCard && reply.id === card.id}
+                    onLike={likeReply}
+                    canHeart={canHeartReplies}
+                    onHeart={heartReply}
+                    canEdit={!isLocked && replySaved}
+                    canDelete={replySaved}
+                    canShare={Boolean(replyShareUrl)}
+                    onEdit={(targetReply) => {
+                      if (editing && !isReplyCard) onEditingChange(false);
+                      setEditingReplyId(targetReply.id);
+                    }}
+                    onShare={(targetReply) =>
+                      replyShareUrl && threadId
+                        ? shareDiscussionEntry(
+                            targetReply.id,
+                            targetReply.author.displayName || "User",
+                            targetReply.content || targetReply.plainText,
+                            { parentThreadId: threadId, url: replyShareUrl },
+                          )
+                        : undefined
+                    }
+                    onDelete={(targetReply) => {
+                      optimisticDeletionCoordinator.begin({
+                        kind: "reply",
+                        clientId: targetReply.id,
+                        serverId: targetReply.id,
+                        parentClientId: threadId,
+                        parentServerId: threadId,
+                        parentRepliesCount: thread.data?.repliesCount,
+                        queryClient,
+                        commit: async () => {
+                          await deleteReply.mutateAsync(targetReply.id);
+                          removeFromDiscussionsWorkspaceCache(queryClient, {
+                            itemType: "reply",
+                            id: targetReply.id,
+                          });
+                          refreshAfterChange();
+                        },
+                        onBegin: () => {
+                          if (activeEditingReplyId === targetReply.id) {
+                            stopEditing();
+                          }
+                        },
+                        onFailure: () => {
+                          setNotice?.("Couldn't delete reply");
+                        },
+                      });
+                    }}
+                    onReport={(targetReply) => {
+                      onReport?.({
+                        ...card,
+                        id: targetReply.id,
+                        itemType: "reply",
+                        parentThreadId: threadId ?? card.id,
+                        author:
+                          targetReply.author.displayName ||
+                          targetReply.author.username ||
+                          "",
+                        authorUsername: targetReply.author.username || "",
+                        isOwn: Boolean(targetReply.isOwn),
+                      });
+                    }}
+                    edit={
+                      activeEditingReplyId === reply.id
+                        ? editHandlers
+                        : undefined
+                    }
+                  />
+                );
+              })}
               {replies.hasNextPage && (
                 <button
                   type="button"

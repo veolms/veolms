@@ -25,7 +25,7 @@ export function ChatThreadSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="relative flex flex-1 flex-col justify-end gap-2 px-[4%] py-4"
+      className="relative flex flex-1 flex-col justify-end gap-2 px-2 py-4 sm:px-3"
     >
       {[44, 30, 56, 38, 50, 26].map((width, index) => (
         <span

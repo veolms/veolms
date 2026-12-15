@@ -767,7 +767,7 @@ export function MessageList({
             </section>
           ))}
           {typing.length > 0 ? (
-            <div className="mt-2.5 flex px-[4%]" aria-live="polite">
+            <div className="mt-2.5 flex px-2 sm:px-3" aria-live="polite">
               <div
                 className="relative rounded-lg rounded-tl-none bg-(--chat-in) px-3 py-2.5 shadow-[0_1px_0.5px_rgb(0_0_0/0.13)]"
                 role="status"
@@ -863,7 +863,7 @@ function PendingStatus({
     return (
       <>
         {storageCode ? (
-          <div className="flex justify-end px-[4%] pt-1">
+          <div className="flex justify-end px-2 pt-1 sm:px-3">
             <StorageFullNotice
               code={storageCode}
               message={outgoing.error}
@@ -871,7 +871,7 @@ function PendingStatus({
             />
           </div>
         ) : null}
-        <div className="flex items-center justify-end gap-2 px-[4%] pt-0.5 text-[0.75rem] text-red-500">
+        <div className="flex items-center justify-end gap-2 px-2 pt-0.5 text-[0.75rem] text-red-500 sm:px-3">
           <FailedMark />
           <span>
             {storageCode ? "Not sent." : (outgoing.error ?? "Not sent.")}
@@ -899,7 +899,7 @@ function PendingStatus({
     // connection is back (or the app is opened again). Not sent yet.
     return (
       <div
-        className="flex items-center justify-end gap-2 px-[4%] pt-0.5 text-[0.72rem] text-(--muted)"
+        className="flex items-center justify-end gap-2 px-2 pt-0.5 text-[0.72rem] text-(--muted) sm:px-3"
         aria-live="polite"
       >
         <span>Waiting for connection. It sends when you’re back online.</span>
@@ -920,7 +920,7 @@ function PendingStatus({
     uploading.reduce((sum, f) => sum + f.progress, 0) / uploading.length;
   return (
     <div
-      className="flex justify-end px-[4%] pt-0.5 text-[0.72rem] text-(--muted)"
+      className="flex justify-end px-2 pt-0.5 text-[0.72rem] text-(--muted) sm:px-3"
       aria-live="polite"
     >
       {preparing

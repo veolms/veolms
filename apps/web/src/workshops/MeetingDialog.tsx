@@ -44,6 +44,7 @@ import {
   selectTriggerClass,
   wallValueToInstant,
 } from "./workshopHelpers";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 type Person = Pick<MeetingPerson, "userId" | "name" | "avatarUrl"> & {
   email?: string | null;
@@ -87,8 +88,10 @@ export function MeetingDialog({
   if (!open) return null;
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out] max-[480px]:items-end max-[480px]:p-0"
+    <ModalOverlay
+      tone="editor"
+      bottomBelow="480"
+      flushBelow="480"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -145,7 +148,7 @@ export function MeetingDialog({
           />
         )}
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

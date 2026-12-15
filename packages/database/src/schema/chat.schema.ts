@@ -211,6 +211,20 @@ export interface ChatStarTable {
   created_at: Generated<Date>;
 }
 
+export interface ChatTaskTable {
+  room_id: string;
+  message_seq: BigIntColumn;
+  created_by: string;
+  created_at: Generated<Date>;
+  done_at: Date | null;
+  done_by: string | null;
+}
+
+export interface ChatTaskReminderRunTable {
+  run_date: string;
+  ran_at: Generated<Date>;
+}
+
 export interface ChatHiddenMessageTable {
   user_id: string;
   room_id: string;

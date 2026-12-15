@@ -31,6 +31,8 @@ import {
 import {
   createInitialPlayerUiState,
   createInitialPlayerZoomState,
+  MAX_PLAYER_BRIGHTNESS,
+  MIN_PLAYER_BRIGHTNESS,
   type PlayerHudOptions,
   type PlayerSettingsView,
   type PlayerSnapshot,
@@ -1032,6 +1034,17 @@ export class PlayerController {
     this.updateUi({ controlsLocked });
   }
 
+  setBrightness(brightness: number): void {
+    if (!Number.isFinite(brightness)) return;
+    const clamped = Math.min(
+      MAX_PLAYER_BRIGHTNESS,
+      Math.max(MIN_PLAYER_BRIGHTNESS, Math.round(brightness * 100) / 100),
+    );
+    if (this.#snapshot.ui.brightness === clamped) return;
+    this.updateUi({ brightness: clamped });
+    this.emit({ type: "brightnesschange", detail: { brightness: clamped } });
+  }
+
   setTemporarySpeedBoost(temporarySpeedBoost: boolean): void {
     this.updateUi({ temporarySpeedBoost });
   }
@@ -1175,7 +1188,16 @@ export class PlayerController {
     this.updateUi({ strainNotice: null });
   }
 
-  async enterFullscreen(): Promise<void> {
+  /**
+   * Full screen for the player. A browser's own full screen is granted only
+   * to a finger lifted or a click, so a swipe the system took over before
+   * the finger lifted (up at the phone's top edge, where the notification
+   * shade starts) is refused. `pageFallback` then covers the screen with
+   * the page's own full screen instead of doing nothing.
+   */
+  async enterFullscreen(
+    options: { pageFallback?: boolean } = {},
+  ): Promise<void> {
     const container =
       this.getPresentationContainer() as WebkitFullscreenElement | null;
     if (!container) return;
@@ -1204,19 +1226,26 @@ export class PlayerController {
           // press works.
         }
       } else {
-        this.#pageFullscreenShell = container;
-        enterPageFullscreen(container, {
-          contentLandscape: () => this.isContentLandscape(),
-          onExitRequest: () =>
-            void this.exitFullscreen().catch(() => undefined),
-        });
+        this.enterPageFullscreenShell(container);
       }
-    } else if (container.requestFullscreen) {
-      await container.requestFullscreen();
     } else {
-      await container.webkitRequestFullscreen?.();
+      try {
+        if (container.requestFullscreen) await container.requestFullscreen();
+        else await container.webkitRequestFullscreen?.();
+      } catch (error) {
+        if (!options.pageFallback) throw error;
+        this.enterPageFullscreenShell(container);
+      }
     }
     this.syncFullscreen();
+  }
+
+  private enterPageFullscreenShell(container: HTMLElement): void {
+    this.#pageFullscreenShell = container;
+    enterPageFullscreen(container, {
+      contentLandscape: () => this.isContentLandscape(),
+      onExitRequest: () => void this.exitFullscreen().catch(() => undefined),
+    });
   }
 
   async exitFullscreen(): Promise<void> {

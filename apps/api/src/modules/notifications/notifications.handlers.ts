@@ -6,6 +6,7 @@ import {
   certificateGeneratedEventSchema,
   learningLessonCompletedEventSchema,
   chatMentionedEventSchema,
+  chatTaskReminderEventSchema,
   chatPlatformRestrictionEventSchema,
   coursePublishedEventSchema,
   discussionAnswerAcceptedEventSchema,
@@ -17,6 +18,7 @@ import {
   moderationReportResolvedEventSchema,
   supportAssignedEventSchema,
   supportReplyPostedEventSchema,
+  supportTicketCreatedEventSchema,
   accessValidityExtendedEventSchema,
   moderationUserSuspendedEventSchema,
   moderationUserUnsuspendedEventSchema,
@@ -448,6 +450,25 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
+  "chat.task_reminder": async (payload) => {
+    const event = chatTaskReminderEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "chat.task_reminder",
+        category: "social",
+        templateKey: "chat.task_reminder",
+        templateData: {
+          roomTitle: event.roomTitle,
+          openCount: event.openCount,
+        },
+        // In the app, and a phone push (PUSH_ROUTES); never email.
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
   "chat.platform_restriction": async (payload) => {
     const event = chatPlatformRestrictionEventSchema.parse(payload);
     return [
@@ -489,6 +510,27 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         deepLink: `/support/${event.ticketId}`,
       },
     ];
+  },
+  "support.ticket_created": async (payload) => {
+    const event = supportTicketCreatedEventSchema.parse(payload);
+    return event.recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "support.ticket_created",
+      category: "transactional",
+      templateKey: "support.ticket_created",
+      templateData: {
+        ticketNumber: String(event.ticketNumber),
+        ticketKind: event.ticketKind,
+        ticketTitle: event.ticketTitle,
+      },
+      channels: commonChannels,
+      // Every support team member should know when new work arrives.
+      mandatory: true,
+      deepLink:
+        event.ticketKind === "feedback"
+          ? "/support-inbox/feedback?ticket=" + event.ticketId
+          : "/support-inbox?ticket=" + event.ticketId,
+    }));
   },
   "access.validity_extended": async (payload) => {
     const event = accessValidityExtendedEventSchema.parse(payload);

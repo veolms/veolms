@@ -33,8 +33,13 @@ export interface EdgeResizeGripProps {
   onDoubleClick: () => void;
 }
 
+// Widths storage refused to keep, by key, so each still holds until the
+// page is left.
+const refused = new Map<string, number | null>();
+
 function readStored(key: string): number | null {
   if (typeof window === "undefined") return null;
+  if (refused.has(key)) return refused.get(key) ?? null;
   try {
     const value = Number(window.localStorage.getItem(key));
     return Number.isFinite(value) && value > 0 ? value : null;
@@ -47,8 +52,10 @@ function store(key: string, value: number | null) {
   try {
     if (value === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, String(value));
+    refused.delete(key);
   } catch {
     // Storage refused: the width still holds until the page is left.
+    refused.set(key, value);
   }
 }
 
@@ -110,9 +117,10 @@ export function useEdgeResize({
   // The drag in progress: where it started, so the grip stays under the
   // pointer wherever on it the press was.
   const drag = useRef<{ x: number; width: number; last: number } | null>(null);
-  // Ends a drag the panel is taken away in the middle of.
+  // Ends a drag the panel is taken away in the middle of, or whose part
+  // changes under it (the drag belongs to the part it started on).
   const endDrag = useRef<(() => void) | null>(null);
-  useEffect(() => () => endDrag.current?.(), []);
+  useEffect(() => () => endDrag.current?.(), [storageKey]);
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
