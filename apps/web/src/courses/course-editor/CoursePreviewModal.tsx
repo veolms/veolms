@@ -57,7 +57,7 @@ export function CoursePreviewModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Top Bar */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--surface) shrink-0 max-[640px]:px-3.5 max-[640px]:py-2.5 max-[640px]:pt-[calc(0.625rem+var(--app-inset-top))]">
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--surface) shrink-0 max-[640px]:pr-[max(0.875rem,var(--app-inset-right))] max-[640px]:pl-[max(0.875rem,var(--app-inset-left))] max-[640px]:py-2.5 max-[640px]:pt-[calc(0.625rem+var(--app-inset-top))]">
           <div className="flex items-center flex-wrap gap-x-3 gap-y-2 min-w-0 flex-1 max-[640px]:gap-1.5">
             <div className="inline-flex items-center gap-2 text-[0.92rem] font-bold text-(--text) tracking-[-0.01em] whitespace-nowrap overflow-hidden text-ellipsis max-[640px]:text-[0.85rem]">
               <Eye size={18} weight="bold" />
