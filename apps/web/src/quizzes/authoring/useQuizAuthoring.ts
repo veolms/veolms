@@ -281,6 +281,9 @@ export function useQuizAuthoring({
     number: number;
     problem: string;
   } | null>(null);
+  // A publish or assignment write was held back because kept work put back
+  // still waits for Keep or Discard.
+  const [keptWaits, setKeptWaits] = useState(false);
 
   const create = useCreateQuizWithQuestions();
   const addQuestion = useAddQuizQuestion();
@@ -1476,6 +1479,7 @@ export function useQuizAuthoring({
     publishedQuiz: NonNullable<typeof quiz.data>,
   ) => {
     if (!effectiveCourseId || !effectiveLessonId) return;
+    if (heldByKeptWork(true)) return;
     const published = publishedQuiz.versions
       .filter((item) => item.publishedAt)
       .at(-1);
@@ -1513,9 +1517,22 @@ export function useQuizAuthoring({
     return Boolean(problem);
   };
 
+  /**
+   * True when kept work put back still waits for Keep or Discard, having told
+   * the author so: a publish would leave it out, and an assignment write
+   * (`rulesOnly`) would send the rules before they were kept.
+   */
+  function heldByKeptWork(rulesOnly = false) {
+    const kept = keptWorkRef.current;
+    const held = rulesOnly ? kept?.rulesHeld : kept?.waitsForKeep();
+    setKeptWaits(Boolean(held));
+    return Boolean(held);
+  }
+
   /** Points the lesson at a published version of this quiz. */
   const moveLessonToVersion = (versionId: string) => {
     if (!assignment || !editsSettings) return;
+    if (heldByKeptWork(true)) return;
     setAssignmentVersionId(versionId);
     setAssignmentSaveStatus("saving");
     updateAssignment.mutate(
@@ -1551,6 +1568,7 @@ export function useQuizAuthoring({
 
   const publishChanges = () => {
     if (!quizId || publish.isPending || updateAssignment.isPending) return;
+    if (heldByKeptWork()) return;
     if (heldByUnfinishedQuestion()) return;
     // Carried on by the effect below.
     setPublishStep("save");
@@ -1577,6 +1595,7 @@ export function useQuizAuthoring({
       return;
     }
     if (!version) return;
+    if (heldByKeptWork()) return;
     if (heldByUnfinishedQuestion()) return;
     if (
       version.publishedAt &&
@@ -1879,7 +1898,7 @@ export function useQuizAuthoring({
   };
 
   // What is typed is kept on this computer until its save is confirmed.
-  keptWorkRef.current = useKeptQuizWork({
+  const keptWork = useKeptQuizWork({
     quizId,
     quiz: quiz.data,
     settled: !quiz.isFetching,
@@ -1946,6 +1965,12 @@ export function useQuizAuthoring({
     editsSettings,
     editsQuestions,
   });
+  keptWorkRef.current = keptWork;
+  // Gone as soon as the kept work is answered.
+  const keptNotice =
+    keptWaits && keptWork.waitsForKeep()
+      ? "Your kept changes wait for Keep or Discard at the top of the page. Answer that first, then try again."
+      : null;
 
   return {
     courseId,
@@ -2054,7 +2079,10 @@ export function useQuizAuthoring({
     publishStep,
     setPublishStep,
     unfinishedQuestion,
-    setUnfinishedQuestion,
+    setUnfinishedQuestion: (value: typeof unfinishedQuestion) => {
+      setUnfinishedQuestion(value);
+      setKeptWaits(false);
+    },
     create,
     addQuestion,
     updateQuestion,
@@ -2146,7 +2174,7 @@ export function useQuizAuthoring({
     noteQuizDraft,
     noteQuizHasUnpublishedChanges,
     editingProblem,
-    unfinishedNotice,
+    unfinishedNotice: keptNotice ?? unfinishedNotice,
     removeQuestion,
     setLessonPreview,
   };

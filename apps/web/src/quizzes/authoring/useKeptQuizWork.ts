@@ -407,10 +407,18 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
   const deferredQuestion = (questionId: string): KeptQuestion | undefined =>
     offerOpen.current ? deferred.current.get(questionId)?.value : undefined;
 
+  /** Kept work put back is not answered yet: publishing now would leave it out. */
+  const waitsForKeep = () =>
+    detailsKept.held ||
+    rulesKept.held ||
+    questionKept.held ||
+    deferred.current.size > 0;
+
   return {
     forgetQuestion,
     forgetDeletedQuestion,
     deferredQuestion,
+    waitsForKeep,
     saveQuestionOrWait,
     /** Put back and waiting for Keep: a save of it goes out after Keep. */
     detailsHeld: detailsKept.held,
