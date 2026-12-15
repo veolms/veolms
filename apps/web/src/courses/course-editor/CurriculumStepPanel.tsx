@@ -97,6 +97,10 @@ import { useCapabilities } from "../../services/authorization";
 import { useLessonThumbnail } from "./hooks/useLessonThumbnail";
 import { lessonPictureUrl } from "../lessonPicture";
 import { useAuthStore } from "../../store/auth.store";
+import {
+  hasActiveLessonVideoUpload,
+  setLessonVideoUploadActive,
+} from "../../store/lessonVideoUploads";
 import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
 import type { CourseToast } from "./courseToast";
 import { useKeptValue } from "../../editing/drafts";
@@ -1233,13 +1237,18 @@ export function CurriculumStepPanel({
                 }`}
               >
                 <div
+                  // A collapsed section may stay mounted to keep an upload.
+                  inert={!sec.isExpanded}
                   className={`min-h-0 overflow-hidden border-t border-transparent transition-[padding,border-color] duration-280 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                     sec.isExpanded
                       ? "px-3 pt-3 pb-3 border-t-(--le-card-line)"
                       : "px-4 py-0"
                   }`}
                 >
-                  {sec.isExpanded && (
+                  {(sec.isExpanded ||
+                    hasActiveLessonVideoUpload(
+                      sec.lessons.map((lesson) => lesson.id),
+                    )) && (
                     <VirtualizedLessonList
                       items={sec.lessons}
                       getItemKey={getCurriculumLessonKey}
@@ -1931,6 +1940,9 @@ export function CurriculumStepPanel({
                                                   les.id,
                                                   les.isPendingCreation,
                                                 ) : null}
+                                                onVideoUploadActiveChange={(active) =>
+                                                  setLessonVideoUploadActive(les.id, active)
+                                                }
                                                 onProcessingComplete={() =>
                                                   handleLessonProcessingComplete()
                                                 }
@@ -2313,6 +2325,9 @@ export function CurriculumStepPanel({
                                                               les.id,
                                                               les.isPendingCreation,
                                                             ) : null}
+                                                            onActiveChange={(active) =>
+                                                              setLessonVideoUploadActive(les.id, active)
+                                                            }
                                                             onProcessingComplete={() =>
                                                               handleLessonProcessingComplete()
                                                             }

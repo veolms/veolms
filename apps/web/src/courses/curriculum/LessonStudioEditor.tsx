@@ -83,6 +83,8 @@ export interface LessonStudioEditorProps {
   onProcessingComplete?: () => void | Promise<void>;
   /** Where "Import from YouTube" imports to; null hides the option. */
   youtubeImport?: YoutubeImportTarget | null;
+  /** The video uploader holds a picked, uploading or unattached video. */
+  onVideoUploadActiveChange?: (active: boolean) => void;
   onChangeVideoClick?: () => void;
   /** Uploads and saves a picture of the lesson's own; left out, no button. */
   onUploadThumbnail?: (file: File) => void | Promise<void>;
@@ -186,6 +188,7 @@ export const LessonStudioEditor = forwardRef<
     onMediaAttached,
     onProcessingComplete,
     youtubeImport = null,
+    onVideoUploadActiveChange,
     onUploadThumbnail,
     onRemoveThumbnail,
     customThumbnailUrl,
@@ -601,6 +604,7 @@ export const LessonStudioEditor = forwardRef<
         onMediaAttached={onMediaAttached}
         onProcessingComplete={onProcessingComplete}
         youtubeImport={youtubeImport}
+        onVideoUploadActiveChange={onVideoUploadActiveChange}
         onUploadThumbnail={onUploadThumbnail}
         onRemoveThumbnail={onRemoveThumbnail}
         customThumbnailUrl={customThumbnailUrl}

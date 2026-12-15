@@ -345,7 +345,9 @@ export function LessonMediaWorkspace({
       !courseSlug ||
       !lessonNumber ||
       contentType !== "video" ||
-      previewFile
+      previewFile ||
+      // No video yet: there is nothing to play, and asking is a 404.
+      !mediaInfo?.id
     ) {
       setPlaybackBootstrap(null);
       return;
@@ -426,12 +428,16 @@ export function LessonMediaWorkspace({
   const hasVideoSource = hasMediaAttached || hasVideoPreview;
   const hasVideoStage = hasVideoSource || hasPendingVideoPreview;
   const isAttachedVideo = hasMediaAttached && contentType === "video";
+  // The Edit lesson page draws a video as one "Video" card from the start,
+  // empty or not: the uploader must keep one place in the tree, or choosing
+  // a file would remount it and drop the file.
+  const pageVideoCard =
+    onLessonPage && contentType === "video" && Boolean(videoUploadSection);
   const isGroupedVideo =
     contentType === "video" &&
-    (isAttachedVideo || (hasVideoStage && Boolean(videoUploadSection)));
-  // The Edit lesson page draws a video as one "Video" card.
-  const pageVideoCard =
-    onLessonPage && contentType === "video" && isGroupedVideo;
+    (isAttachedVideo ||
+      pageVideoCard ||
+      (hasVideoStage && Boolean(videoUploadSection)));
   const thumbnailUrl =
     mediaInfo?.thumbnailUrl && mediaInfo.thumbnailUrl !== failedThumbnailUrl
       ? mediaInfo.thumbnailUrl
@@ -684,7 +690,13 @@ export function LessonMediaWorkspace({
                 </p>
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-4 p-4 sm:p-4.5 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <div
+              className={`grid grid-cols-1 gap-4 p-4 sm:p-4.5 ${
+                isAttachedVideo
+                  ? "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
+                  : ""
+              }`}
+            >
               <div className="min-w-0">
                 <div className="overflow-hidden rounded-[12px]">
                   {videoPlayer}
