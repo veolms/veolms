@@ -234,7 +234,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("veolms.signIn", signIn),
     vscode.commands.registerCommand("veolms.signOut", signOut),
     vscode.commands.registerCommand("veolms.switchSite", switchSite),
-    vscode.commands.registerCommand("veolms.refresh", () => model.refresh()),
+    vscode.commands.registerCommand("veolms.refresh", () => {
+      model.refresh();
+      // A site that had live updates off is asked again.
+      syncLive();
+    }),
     vscode.commands.registerCommand(
       "veolms.lockedInfo",
       (text: string) => void vscode.window.showInformationMessage(text),

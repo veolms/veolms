@@ -5,7 +5,9 @@ import {
 
 import { ApiError } from "./api.ts";
 
-export type LiveState = "off" | "live" | "reconnecting" | "signed-out";
+/** `unavailable`: the site has the live stream switched off (503); the tree is read again on Refresh. */
+export type LiveState =
+  "off" | "live" | "reconnecting" | "signed-out" | "unavailable";
 
 export interface LiveStatus {
   state: LiveState;
@@ -42,6 +44,8 @@ const RECONNECT_SPREAD_MS = 4_000;
 /** The server pings every 25 s; this long with nothing at all and the connection is dead. */
 const SILENCE_MS = 60_000;
 const MAX_PENDING_CHARS = 1_000_000;
+/** One event's data: a progress signal is tiny, so this is far more than it needs. */
+const MAX_EVENT_CHARS = 64 * 1024;
 
 export interface SseEvent {
   event: string;
@@ -56,6 +60,7 @@ export function createSseParser(
   let buffer = "";
   let event = "";
   let data: string[] = [];
+  let dataChars = 0;
   return (chunk: string): void => {
     buffer += chunk.replace(/\r\n?/g, "\n");
     if (buffer.length > MAX_PENDING_CHARS)
@@ -68,14 +73,19 @@ export function createSseParser(
           onEvent({ event: event || "message", data: data.join("\n") });
         event = "";
         data = [];
+        dataChars = 0;
       } else if (!line.startsWith(":")) {
         const colon = line.indexOf(":");
         const field = colon < 0 ? line : line.slice(0, colon);
         let value = colon < 0 ? "" : line.slice(colon + 1);
         if (value.startsWith(" ")) value = value.slice(1);
         if (field === "event") event = value;
-        else if (field === "data") data.push(value);
-        else if (field === "retry" && /^\d+$/.test(value))
+        else if (field === "data") {
+          dataChars += value.length + 1;
+          if (dataChars > MAX_EVENT_CHARS)
+            throw new Error("The event stream sent an event that is too long.");
+          data.push(value);
+        } else if (field === "retry" && /^\d+$/.test(value))
           onRetry(Number(value));
       }
     }
@@ -113,6 +123,7 @@ export function createLive(deps: LiveDeps) {
     site: string,
     signal: AbortSignal,
     onRetry: (ms: number) => void,
+    onReady: () => void,
   ): Promise<void> {
     const connection = new AbortController();
     const close = () => connection.abort();
@@ -136,6 +147,7 @@ export function createLive(deps: LiveDeps) {
         if (event.event === "ready") {
           lastSync = deps.now();
           emit("live", site);
+          onReady();
           deps.onReady();
         } else if (event.event === EDITOR_LEARNING_CHANGED_EVENT) {
           let payload: unknown;
@@ -168,10 +180,17 @@ export function createLive(deps: LiveDeps) {
   async function run(site: string, abort: AbortController): Promise<void> {
     const { signal } = abort;
     let serverRetry = 0;
+    // Refusals in a row (429 and other 4xx): each doubles the wait.
+    let refused = 0;
     emit("reconnecting", site);
     while (!signal.aborted) {
       try {
-        await connect(site, signal, (ms) => void (serverRetry = ms));
+        await connect(
+          site,
+          signal,
+          (ms) => void (serverRetry = ms),
+          () => void (refused = 0),
+        );
       } catch (error) {
         if (signal.aborted) return;
         if (error instanceof ApiError && error.status === 401) {
@@ -180,13 +199,29 @@ export function createLive(deps: LiveDeps) {
           emit("signed-out", site);
           return;
         }
+        if (error instanceof ApiError && error.status === 503) {
+          // The site has the stream switched off: polling is the way, not retrying.
+          if (current?.abort === abort) current = undefined;
+          emit("unavailable", site);
+          return;
+        }
+        if (
+          error instanceof ApiError &&
+          error.status >= 400 &&
+          error.status < 500
+        )
+          refused++;
       }
       if (signal.aborted) return;
       emit("reconnecting", site);
-      // The server's retry is the floor (clamped, it is untrusted); the jitter
-      // goes on top so clients do not all return at the same moment.
+      // The server's retry is the floor (clamped, it is untrusted); a refusal
+      // doubles it each time; the jitter goes on top so clients do not all
+      // return at the same moment.
       const floor = Math.min(
-        Math.max(serverRetry, RECONNECT_MIN_MS),
+        Math.max(
+          serverRetry,
+          RECONNECT_MIN_MS * 2 ** Math.max(0, Math.min(refused, 10) - 1),
+        ),
         RECONNECT_CAP_MS,
       );
       await wait(floor + deps.random() * RECONNECT_SPREAD_MS, signal);
@@ -251,6 +286,11 @@ export function describeStatus(
       return {
         text: "● VeoLMS signed out",
         tooltip: `Signed out of ${site}. Click, then press Sign in.`,
+      };
+    case "unavailable":
+      return {
+        text: "● VeoLMS live updates off",
+        tooltip: `${site} has live updates switched off.${synced} Press Refresh in the VeoLMS view to see new progress.`,
       };
   }
 }

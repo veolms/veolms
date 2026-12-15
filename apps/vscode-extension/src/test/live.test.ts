@@ -206,7 +206,7 @@ describe("the live stream", () => {
   });
 
   it("keeps trying after a failed attempt, at the same pace", async () => {
-    const t = setup([new ApiError(0, "no answer"), new ApiError(503, "down")]);
+    const t = setup([new ApiError(0, "no answer"), new ApiError(502, "down")]);
     t.live.start(A);
     await settle();
     assert.equal(t.states().at(-1), "reconnecting");

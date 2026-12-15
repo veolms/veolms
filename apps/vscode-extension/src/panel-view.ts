@@ -8,7 +8,12 @@ export function createWebviewView(): PanelView {
     "veolms.panel",
     "VeoLMS",
     { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
-    { enableScripts: true, retainContextWhenHidden: true },
+    {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      // The page is the site's and loads nothing from this computer.
+      localResourceRoots: [],
+    },
   );
   return {
     show(html, title) {
