@@ -85,7 +85,7 @@ export function MediaSendLoader(props: Props) {
           <CenteredLoadingSpinner label="Opening the preview" />
         )}
       </div>
-      <div className="flex shrink-0 items-end gap-2 px-3 pb-[max(0.5rem,var(--app-inset-bottom))]">
+      <div className="flex shrink-0 items-end gap-2 px-3 pb-[max(0.5rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-2">
         <div className="min-w-0 flex-1">{props.caption}</div>
         {props.sendButton}
       </div>
