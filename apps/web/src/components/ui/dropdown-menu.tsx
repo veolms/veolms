@@ -4,7 +4,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
-import { screenEdgePadding } from "../../shell/readAppInsets";
+import { useScreenEdgePadding } from "../../shell/useScreenEdgePadding";
 
 type DismissThen = (afterDismiss: () => void) => void;
 
@@ -103,6 +103,7 @@ function DropdownMenuContent({
     /** Keeps the items in the page while the menu is closed (and hidden). */
     keepMounted?: MenuPrimitive.Portal.Props["keepMounted"];
   }) {
+  const edgePadding = useScreenEdgePadding(5);
   return (
     // While the menu is open Base UI lays a backdrop over the page (a sibling
     // of the positioner, `data-base-ui-inert`) so that a press anywhere else
@@ -118,7 +119,7 @@ function DropdownMenuContent({
     >
       <MenuPrimitive.Positioner
         // Base UI's default margin, plus the screen's safe-area insets.
-        collisionPadding={screenEdgePadding(5)}
+        collisionPadding={edgePadding}
         className="isolate z-220 outline-none"
         align={align}
         alignOffset={alignOffset}

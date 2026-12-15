@@ -3,7 +3,7 @@ import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
-import { screenEdgePadding } from "../../shell/readAppInsets";
+import { useScreenEdgePadding } from "../../shell/useScreenEdgePadding";
 
 export type ContextMenuAnchor = ContextMenuPrimitive.Positioner.Props["anchor"];
 
@@ -100,6 +100,9 @@ function ContextMenuContent({
   > & {
     portalContainer?: ContextMenuPrimitive.Portal.Props["container"];
   }) {
+  const edgePadding = useScreenEdgePadding(
+    typeof collisionPadding === "number" ? collisionPadding : 5,
+  );
   return (
     // Base UI's backdrop (see dropdown-menu.tsx) raised over raised content,
     // so a press outside the menu only closes it.
@@ -119,7 +122,7 @@ function ContextMenuContent({
         // safe-area insets.
         collisionPadding={
           collisionPadding === undefined || typeof collisionPadding === "number"
-            ? screenEdgePadding(collisionPadding ?? 5)
+            ? edgePadding
             : collisionPadding
         }
         side={side}
