@@ -2,6 +2,7 @@ import { CERTIFICATE_COURSE_NOTE_MAX_LENGTH } from "@veolms/contracts/certificat
 import { useId, useRef, useState } from "react";
 
 import { useReportSave } from "../courses/course-edit/useCourseSaveState";
+import { useKeptValue } from "../editing/drafts";
 import {
   useCourseCertificates,
   useUpdateCertificateSettings,
@@ -54,10 +55,20 @@ export function CourseCertificateNote({
     );
   };
 
-  if (list.error?.status === 403) return null;
-
   const loading = page === undefined;
   const value = draft ?? saved ?? "";
+  // Typed and not yet sent: kept on this computer and offered back.
+  useKeptValue<string>({
+    path: "certificate.note",
+    label: "Certificate line",
+    value,
+    server: loading ? undefined : (saved ?? ""),
+    apply: (next) => setDraft(next === (saved ?? "") ? null : next),
+    enabled: list.error?.status !== 403,
+  });
+
+  if (list.error?.status === 403) return null;
+
   const changed = draft !== null && draft.trim() !== (saved ?? "");
 
   return (

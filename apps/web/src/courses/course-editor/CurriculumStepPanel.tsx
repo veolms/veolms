@@ -2,6 +2,7 @@ import {
   Fragment,
   Suspense,
   lazy,
+  useState,
   type LazyExoticComponent,
   type Dispatch,
   type SetStateAction,
@@ -70,7 +71,11 @@ import {
 } from "./curriculumItems";
 import { FieldSaveFailedMark } from "./statusIndicators";
 import type { ApiError } from "../../lib/api-error";
-import type { PersistLessonOptions } from "./editorLocalTypes";
+import {
+  lessonSaveToast,
+  type PersistLessonOptions,
+  type PersistLessonResult,
+} from "./editorLocalTypes";
 import {
   lessonUploadKind,
   uploadLessonContentFile,
@@ -94,6 +99,8 @@ import { lessonPictureUrl } from "../lessonPicture";
 import { useAuthStore } from "../../store/auth.store";
 import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
 import type { CourseToast } from "./courseToast";
+import { useKeptValue } from "../../editing/drafts";
+import { sectionTitlePath } from "./KeptCurriculum";
 
 /**
  * The open lesson card's Save and Cancel: the Edit lesson page's "Save
@@ -112,6 +119,57 @@ const SECTION_ICON_BUTTON =
  * curriculum, so the lesson counts as changed. An empty title is not
  * copied: the row keeps its last title.
  */
+/**
+ * A section's title while it is typed: kept on this computer until it is
+ * saved (on blur or Enter) and offered back if the page closes first.
+ */
+function SectionTitleInput({
+  sectionId,
+  number,
+  savedTitle,
+  disabled,
+  onSave,
+}: {
+  sectionId: string;
+  number: number;
+  savedTitle: string;
+  disabled: boolean;
+  onSave: (title: string, onSaved: () => void) => void;
+}) {
+  const [title, setTitle] = useState(savedTitle);
+  const { held, confirmSaved } = useKeptValue<string>({
+    path: sectionTitlePath(sectionId),
+    label: `Section ${number} title`,
+    value: title,
+    server: savedTitle,
+    apply: setTitle,
+  });
+  return (
+    <input
+      type="text"
+      className="border border-(--accent) rounded-md px-2 py-0.75 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.9rem] font-semibold outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+      value={title}
+      autoFocus
+      disabled={disabled}
+      onChange={(e) => setTitle(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      // A title put back waits for Keep (or more typing) before it is sent.
+      onBlur={(e) => {
+        if (held) return;
+        // What was typed (outer blanks and all) is what the saved title
+        // answers: it is forgotten once the save went, before this unmounts.
+        const typed = e.target.value;
+        onSave(typed, () => confirmSaved(typed));
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+}
+
 function liftLessonFields(
   patch: LessonEditorFieldsPatch,
 ): Partial<CurriculumLessonItem> {
@@ -258,7 +316,7 @@ export interface CurriculumStepPanelProps {
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ) => Promise<boolean>;
+  ) => Promise<PersistLessonResult>;
   setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   handleDeleteLesson: (sectionId: string, lessonId: string) => void;
   currentCourseId: string | null;
@@ -343,6 +401,7 @@ export interface CurriculumStepPanelProps {
   handleSaveSectionTitle: (
     sectionId: string,
     newTitle: string,
+    onSaved?: () => void,
   ) => Promise<void>;
   handleStartEditSectionTitle: (sectionId: string) => void;
   reorderingLessonsSectionId: string | null;
@@ -670,11 +729,9 @@ export function CurriculumStepPanel({
                   { collapseOnSuccess: false },
                 );
                 if (saved) {
-                  setToastMessage({
-                    message: "Lesson changes saved successfully.",
-                    type: "success",
-                  });
-                  setEditingLessonTarget(null);
+                  setToastMessage(lessonSaveToast(saved));
+                  // Kept changes still waiting: the editor stays open.
+                  if (saved === true) setEditingLessonTarget(null);
                 }
               }}
               onContentTypeChange={(contentType) => {
@@ -1022,27 +1079,17 @@ export function CurriculumStepPanel({
                         className="flex items-center gap-2 max-[768px]:w-full"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <input
-                          type="text"
-                          className="border border-(--accent) rounded-md px-2 py-0.75 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.9rem] font-semibold outline-none disabled:opacity-60 disabled:cursor-not-allowed"
-                          defaultValue={sec.title}
-                          autoFocus
-                          disabled={
+                        <SectionTitleInput
+                          sectionId={sec.id}
+                          number={secIndex + 1}
+                          savedTitle={sec.title}
+                          disabled={Boolean(
                             sec.isPendingCreation ||
-                            updatingSectionId === sec.id
+                              updatingSectionId === sec.id,
+                          )}
+                          onSave={(title, onSaved) =>
+                            void handleSaveSectionTitle(sec.id, title, onSaved)
                           }
-                          onClick={(e) => e.stopPropagation()}
-                          onBlur={(e) =>
-                            handleSaveSectionTitle(
-                              sec.id,
-                              e.target.value,
-                            )
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              (e.target as HTMLInputElement).blur();
-                            }
-                          }}
                         />
                       </div>
                     ) : (
@@ -1851,10 +1898,9 @@ export function CurriculumStepPanel({
                                                       },
                                                     );
                                                   if (saved) {
-                                                    setToastMessage({
-                                                      message: "Lesson changes saved successfully.",
-                                                      type: "success",
-                                                    });
+                                                    setToastMessage(
+                                                      lessonSaveToast(saved),
+                                                    );
                                                     // The card stays open with its editor, so Save
                                                     // and Cancel stay too: closing the editor here
                                                     // left the editor showing without them.

@@ -7,7 +7,11 @@ import {
   accessRulesValidity,
   isAccessRuleConfigEqual,
 } from "./course-editor/accessRulesState";
-import { pricingSaleNote, validatePricing } from "./course-editor/pricingState";
+import {
+  isPricingEqual,
+  pricingSaleNote,
+  validatePricing,
+} from "./course-editor/pricingState";
 import "../styles/features/course-wizard.css";
 import { createPortal } from "react-dom";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
@@ -136,6 +140,19 @@ import { UndoToast } from "./course-edit/UndoToast";
 import { AnimatePresence } from "motion/react";
 import { useCapabilities } from "../services/authorization/authorization.queries";
 import { useAuthStore } from "../store/auth.store";
+import {
+  EditorDraftsProvider,
+  KeptWorkNotice,
+  NEW_COURSE,
+} from "../editing/drafts";
+import { KeptCurriculum } from "./course-editor/KeptCurriculum";
+import { KeptIncludes } from "./course-editor/KeptIncludes";
+import { getLessonEditPath } from "./courseEditorRouting";
+import { moveLegacyCardDrafts } from "./course-editor/lessonEditorDraft";
+import {
+  useFormsHydrated,
+  useKeptCourseForms,
+} from "./course-editor/hooks/useKeptCourseForms";
 
 const getCurriculumLessonKey = (lesson: CurriculumLessonItem) => lesson.id;
 
@@ -172,11 +189,36 @@ export interface CourseCreatePageProps {
   onNavigatePage?: NavigateTo;
 }
 
-export function CourseCreatePage({
+/**
+ * The Edit course page (and the new-course page), with unsaved work kept
+ * on this computer under the course it belongs to ("new" until the title
+ * makes the course).
+ */
+export function CourseCreatePage(props: CourseCreatePageProps) {
+  const [keptCourseId, setKeptCourseId] = useState<string>(NEW_COURSE);
+  return (
+    <EditorDraftsProvider
+      page="course"
+      courseId={keptCourseId}
+      legacy={(userId) =>
+        keptCourseId === NEW_COURSE
+          ? []
+          : moveLegacyCardDrafts(userId, keptCourseId)
+      }
+    >
+      <CourseEditorPage {...props} onCourseIdChange={setKeptCourseId} />
+    </EditorDraftsProvider>
+  );
+}
+
+function CourseEditorPage({
   courseId: propCourseId,
   editCourseId: propEditCourseId,
   onNavigatePage,
-}: CourseCreatePageProps) {
+  onCourseIdChange,
+}: CourseCreatePageProps & {
+  onCourseIdChange: (courseId: string) => void;
+}) {
   const {
     navigate,
     routeEditTab,
@@ -217,6 +259,7 @@ export function CourseCreatePage({
 
   const {
     serverBasics,
+    basicsDraft,
     setServerBasics,
     setBasicsDraft,
     isBasicsDirty,
@@ -805,6 +848,7 @@ export function CourseCreatePage({
   });
 
   const {
+    serverPricing,
     setServerPricing,
     serverPricingRef,
     pricingDraft,
@@ -949,6 +993,51 @@ export function CourseCreatePage({
     setManualIncludesDraft,
     setExtras,
     isExtrasDirtyRef,
+  });
+
+  // Unsaved Basics text, price and access length are kept on this computer.
+  useEffect(() => {
+    onCourseIdChange(currentCourseId ?? NEW_COURSE);
+  }, [currentCourseId, onCourseIdChange]);
+  const formsHydrated = useFormsHydrated(
+    isEditing,
+    editorData,
+    currentCourseId,
+  );
+  useKeptCourseForms({
+    hydrated: formsHydrated,
+    basicsDraft,
+    serverBasics,
+    applyBasics: (basics) => {
+      basicsDraftRef.current = { ...basicsDraftRef.current, ...basics };
+      setBasicsDraft((previous) => ({ ...previous, ...basics }));
+    },
+    pricingDraft,
+    serverPricing,
+    applyPricing: (pricing) => {
+      pricingDraftRef.current = pricing;
+      setPricingDraft(pricing);
+      // A kept price put back on a published course waits for Save price,
+      // as if it had been typed.
+      if (!isPricingEqual(pricing, serverPricingRef.current)) {
+        stagedChanges.gate.stagesEdit("pricing");
+      }
+    },
+    accessRulesDraft,
+    serverAccessRules,
+    applyAccessRules: (accessRules) => {
+      accessRulesDraftRef.current = accessRules;
+      setAccessRulesDraft(accessRules);
+      if (!isAccessRuleConfigEqual(accessRules, serverAccessRules)) {
+        stagedChanges.gate.stagesEdit("access");
+      }
+    },
+    saving: {
+      basics: createCourseMutation.isPending || updateBasicsMutation.isPending,
+      pricing: upsertPricingMutation.isPending,
+      accessRules:
+        upsertAccessRulesMutation.isPending || upsertSettingsMutation.isPending,
+    },
   });
 
   const {
@@ -2192,6 +2281,32 @@ export function CourseCreatePage({
     >
       <CourseStaticPageRefreshNotice
         courseId={followsPageRefresh ? currentCourseId : null}
+      />
+      {formsHydrated ? (
+        <KeptWorkNotice
+          lessonLink={(lessonId) => {
+            const lessons = sections.flatMap((section) => section.lessons);
+            const index = lessons.findIndex((lesson) => lesson.id === lessonId);
+            if (index < 0 || !currentCourseId) return null;
+            return {
+              name: `Lesson ${index + 1} '${lessons[index]!.title}'`,
+              href: getLessonEditPath(currentCourseId, lessonId),
+            };
+          }}
+        />
+      ) : null}
+      <KeptCurriculum
+        sections={sections}
+        hydrated={formsHydrated}
+        onLessonChange={handleUpdateLesson}
+        onEditSectionTitle={handleStartEditSectionTitle}
+      />
+      <KeptIncludes
+        items={manualIncludesDraft}
+        saved={serverIncludes}
+        hydrated={formsHydrated}
+        onText={handleUpdateManualInclusionText}
+        onDetail={handleUpdateManualInclusionDetail}
       />
       <CourseSaveReporterContext.Provider value={reportSave}>
         <CourseEditFrame

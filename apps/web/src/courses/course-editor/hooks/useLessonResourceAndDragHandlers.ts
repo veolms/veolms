@@ -18,7 +18,10 @@ import {
   isLessonDirty,
 } from "../curriculumItems";
 import { setCustomDragImage, lessonGhostHtml } from "../dragGhosts";
-import type { PersistLessonOptions } from "../editorLocalTypes";
+import type {
+  PersistLessonOptions,
+  PersistLessonResult,
+} from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
 import type { CourseToast } from "../courseToast";
 
@@ -89,7 +92,7 @@ export interface UseLessonResourceAndDragHandlersArgs {
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ) => Promise<boolean>;
+  ) => Promise<PersistLessonResult>;
 }
 
 export interface UseLessonResourceAndDragHandlersResult {

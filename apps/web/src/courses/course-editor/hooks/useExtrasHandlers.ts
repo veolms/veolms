@@ -26,6 +26,8 @@ import type { ApiError } from "../../../lib/api-error";
 import type { IncludeDraftItem } from "../editorLocalTypes";
 import type { DelayedRemoval } from "../../course-edit/useDelayedRemoval";
 import type { CourseToast } from "../courseToast";
+import { includePath } from "../KeptIncludes";
+import { useRestoreHold } from "./useKeptCourseForms";
 
 /** The Undo wait's key for a "This course includes" line. */
 
@@ -184,6 +186,7 @@ export function useExtrasHandlers({
   extras,
   setExtras,
 }: UseExtrasHandlersArgs): UseExtrasHandlersResult {
+  const isRestoreHeld = useRestoreHold();
   // Extras Inclusions Handlers
   const [draggedInclusionIndex, setDraggedInclusionIndex] = useState<
     number | null
@@ -577,6 +580,8 @@ export function useExtrasHandlers({
 
   const handleManualInclusionBlur = async (id: string) => {
     setFocusedInclusionId(null);
+    // Put back from kept work and not answered yet: Discard would come too late.
+    if (isRestoreHeld(null, includePath(id))) return;
 
     if (
       savingIncludeIdsRef.current.has(id) ||
