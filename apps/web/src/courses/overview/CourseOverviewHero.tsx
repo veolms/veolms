@@ -151,7 +151,9 @@ export const heroPlacementClasses: Record<
     pill: "right-5",
   },
   edge: {
-    surface: `${heroSurfaceClasses} -mx-(--application-page-inline-gutter) -mt-(--application-page-block-start)`,
+    // Edge to edge above 640px it reaches the screen's top: its content starts
+    // below the status bar (iPad; 0 elsewhere). Phones keep their own room.
+    surface: `${heroSurfaceClasses} -mx-(--application-page-inline-gutter) -mt-(--application-page-block-start) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top)`,
     controls:
       "px-(--application-page-inline-gutter) py-3 @3xl/hero:py-5 @3xl/hero:pl-[max(var(--application-page-inline-gutter),(100cqi_-_68.75rem)/2)]",
     // The first box under the hero overlaps its last 1rem: the hero is that
@@ -295,7 +297,7 @@ export function CourseOverviewHero({
       ) : null}
 
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 ${placed.controls}`}
+        className={`pointer-events-none absolute inset-x-0 top-0 max-[640px]:top-(--app-inset-top) [:root[data-content-layout=edge-to-edge]_&]:top-(--app-inset-top) z-20 flex items-start justify-between gap-3 ${placed.controls}`}
       >
         {onBack ? (
           <>

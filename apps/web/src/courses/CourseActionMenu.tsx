@@ -16,6 +16,7 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { readAppInsets } from "../shell/readAppInsets";
 
 const courseMenuWidth = 238;
 const courseMenuGap = 8;
@@ -173,23 +174,25 @@ export function CourseActionMenu({
 
     const buttonBounds = button.getBoundingClientRect();
     const menuBounds = menu.getBoundingClientRect();
-    const maxHeight = Math.max(
-      80,
-      window.innerHeight - courseMenuViewportPadding * 2,
-    );
+    // The window's edges, and the iPhone's status bar, cutout and home
+    // indicator (0 elsewhere).
+    const edge = readAppInsets();
+    const padTop = courseMenuViewportPadding + edge.top;
+    const padRight = courseMenuViewportPadding + edge.right;
+    const padBottom = courseMenuViewportPadding + edge.bottom;
+    const padLeft = courseMenuViewportPadding + edge.left;
+    const maxHeight = Math.max(80, window.innerHeight - padTop - padBottom);
     const width = Math.min(
       menu.offsetWidth || menuBounds.width || courseMenuWidth,
-      window.innerWidth - courseMenuViewportPadding * 2,
+      window.innerWidth - padLeft - padRight,
     );
     const measuredHeight =
       menu.scrollHeight || menu.offsetHeight || menuBounds.height;
     const height = Math.min(measuredHeight || maxHeight, maxHeight);
 
     if (anchorPoint) {
-      const roomOnRight =
-        window.innerWidth - courseMenuViewportPadding - anchorPoint.x;
-      const roomBelow =
-        window.innerHeight - courseMenuViewportPadding - anchorPoint.y;
+      const roomOnRight = window.innerWidth - padRight - anchorPoint.x;
+      const roomBelow = window.innerHeight - padBottom - anchorPoint.y;
       const horizontalPlacement: CourseMenuHorizontalPlacement =
         roomOnRight >= width + courseMenuGap ? "right" : "left";
       const verticalPlacement: CourseMenuVerticalPlacement =

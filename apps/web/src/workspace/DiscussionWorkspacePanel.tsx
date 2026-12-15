@@ -352,7 +352,7 @@ function PhonePanel({
       <DrawerContent
         aria-label="Discussion details"
         finalFocus={false}
-        className="bg-(--surface) data-[swipe-direction=down]:rounded-none data-[swipe-axis=y]:[--drawer-content-height:100dvh] data-[swipe-axis=y]:[--drawer-content-max-height:100dvh]"
+        className="bg-(--surface) pt-(--app-inset-top) data-[swipe-direction=down]:rounded-none data-[swipe-axis=y]:[--drawer-content-height:100dvh] data-[swipe-axis=y]:[--drawer-content-max-height:100dvh]"
       >
         <div
           ref={swipe.surfaceRef}
