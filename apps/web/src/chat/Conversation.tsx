@@ -1,4 +1,3 @@
-import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
@@ -60,7 +59,6 @@ import type { ChatThread } from "../services/chat/chat.cache";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
 import { chatKeys } from "../services/chat/chat.keys";
-import { ChatAvatar } from "./ChatAvatar";
 import { copyImage } from "./copyImage";
 import { roomAvatarUrl } from "./chatIcon";
 import {
@@ -70,7 +68,7 @@ import {
   ReportDialog,
   RestrictDialog,
 } from "./ChatDialogs";
-import { chatIconButton } from "./ChatControls";
+import { ChatHeader, chatIconButton } from "./ChatControls";
 import { teamBadge } from "../team/teamBadge";
 import { copiedMessagesText, lastSeenLabel } from "./chatFormat";
 import { copyTextToClipboard } from "../lib/clipboard";
@@ -842,55 +840,25 @@ export function Conversation({
           }}
         />
       ) : null}
-      <header
-        className={cn(
-          "z-10 flex h-16 shrink-0 items-center gap-1 border-b border-solid border-(--chat-line) bg-(--chat-panel) pr-2 pl-2 @[720px]/chat:pl-4",
-          selected && "hidden",
-        )}
+      <ChatHeader
+        title={room.title}
+        subtitle={subtitle}
+        active={
+          typing.length > 0 ||
+          !!(isAssistantRoom
+            ? assistant.data?.online && !assistant.data.problem
+            : presence?.online)
+        }
+        avatar={{
+          url: roomAvatarUrl(room),
+          group: room.kind !== "direct",
+          assistant: isAssistantRoom,
+        }}
+        infoLabel={room.kind === "direct" ? "Contact info" : "Group info"}
+        onBack={onBack}
+        onOpenInfo={onOpenInfo}
+        hidden={!!selected}
       >
-        <button
-          type="button"
-          className={cn(iconButton, "@[720px]/chat:hidden")}
-          onClick={onBack}
-          aria-label="Back to chats"
-        >
-          <ArrowLeft size={24} />
-        </button>
-        <button
-          type="button"
-          onClick={onOpenInfo}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent py-1 pr-2 pl-0 text-left text-(--text)"
-          aria-label={room.kind === "direct" ? "Contact info" : "Group info"}
-        >
-          <ChatAvatar
-            name={room.title}
-            url={roomAvatarUrl(room)}
-            group={room.kind !== "direct"}
-            assistant={isAssistantRoom}
-            size="md"
-          />
-          <span className="min-w-0">
-            <span className="block truncate text-[1rem] font-semibold">
-              {room.title}
-            </span>
-            <span
-              // Cut with "…" on the smallest screens; the whole line is in
-              // the tooltip (and contact info shows it too).
-              title={subtitle || undefined}
-              className={cn(
-                "block truncate text-[0.8rem]",
-                typing.length > 0 ||
-                  (isAssistantRoom
-                    ? assistant.data?.online && !assistant.data.problem
-                    : presence?.online)
-                  ? "text-(--accent-ink)"
-                  : "text-(--muted)",
-              )}
-            >
-              {subtitle}
-            </span>
-          </span>
-        </button>
         {/* On a phone the name and "last seen" need the room; Search
             messages stays in the ⋮ menu. */}
         <button
@@ -1000,7 +968,7 @@ export function Conversation({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-      </header>
+      </ChatHeader>
 
       {shownPin ? (
         <button

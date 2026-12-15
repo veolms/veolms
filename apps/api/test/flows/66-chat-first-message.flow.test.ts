@@ -20,6 +20,7 @@ import {
   type FlowClient,
 } from "./setup/flow-app.ts";
 import { createChatRepository } from "../../src/modules/chat/shared/chat.repository.ts";
+import { getChatRuntime } from "../../src/modules/chat/shared/chat.runtime.ts";
 import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
@@ -334,6 +335,63 @@ await test("a chat another request opened but has not announced is announced bef
   ]);
   assert.deepEqual(await bodies(c.client, room.id), [
     "Hello from f, reused chat",
+  ]);
+});
+
+await test("a request that loses the insert race announces the chat before its first message", async (t) => {
+  const g = await signedUpLearner(flow, "firstg");
+  const h = await signedUpLearner(flow, "firsth");
+  for (const learner of [g, h]) await enrollForFree(learner.client, course);
+  const key = [g.userId, h.userId].sort().join(":");
+  const repository = createChatRepository();
+  const stream = await openStream(h.client);
+  t.after(() => stream.close());
+
+  // Request A made the chat (g → h) and has not sent or announced yet.
+  const { room } = await repository.insertRoom(flow.database, {
+    id: crypto.randomUUID(),
+    kind: "direct",
+    direct_key: key,
+    direct_status: "requested",
+    requested_by: g.userId,
+    created_by: g.userId,
+  });
+  assert.ok(room);
+  await repository.ensureMembers(flow.database, [
+    { roomId: room.id, userId: g.userId },
+    { roomId: room.id, userId: h.userId, state: "pending" },
+  ]);
+
+  // Request B's first look finds no chat (A's insert was not visible yet),
+  // so its insert hits the unique key and loses: created is false.
+  const live = getChatRuntime(flow.app, flow.database).repository;
+  const realFind = live.findDirectRoom;
+  let blinded = true;
+  live.findDirectRoom = async (...args) =>
+    blinded ? ((blinded = false), undefined) : realFind.apply(live, args);
+  t.after(() => {
+    live.findDirectRoom = realFind;
+  });
+  const lost = ok<Started>(
+    await start(g.client, h.userId, "Hello from g, lost the race"),
+  );
+  assert.equal(blinded, false, "the first look was blinded");
+  assert.equal(lost.created, false);
+  assert.equal(lost.room.id, room.id);
+  await stream.waitFor(
+    "Hello from g, lost the race",
+    "the message arrived live",
+  );
+  assertAddedFirst(stream.text(), room.id, "Hello from g, lost the race");
+
+  // Request A's own send is then refused: its clean-up keeps the chat.
+  assert.equal(
+    await repository.deleteRoomIfEmpty(flow.database, room.id),
+    false,
+  );
+  assert.equal((await directRoomsBetween(g.userId, h.userId)).length, 1);
+  assert.deepEqual(await bodies(h.client, room.id), [
+    "Hello from g, lost the race",
   ]);
 });
 

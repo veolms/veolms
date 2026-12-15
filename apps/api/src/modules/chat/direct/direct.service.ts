@@ -320,9 +320,12 @@ export function createDirectService(
       // Announced only once the first message is saved (a refused one
       // removes the chat unseen), and before that message is published, so
       // the other person's stream has joined the chat when it arrives.
-      const announce = created
-        ? announcer(roomRow.id, [userId, peerId])
-        : async () => {};
+      // Also when another request won the insert and has not announced yet:
+      // a chat with no messages is announced by whoever sends into it.
+      const announce =
+        created || roomRow.last_message_at === null
+          ? announcer(roomRow.id, [userId, peerId])
+          : async () => {};
       const message = first
         ? (
             await sendIntoOpenedRoom(

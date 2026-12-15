@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page, Route } from "@playwright/test";
 
 import { PORTS } from "./support/ports";
 import { expect, test, type TestLearner } from "./support/test";
@@ -241,4 +241,129 @@ test("leaving a draft while its first message is sending does not pull the learn
       .getByRole("list", { name: "Chats" })
       .getByRole("button", { name: new RegExp(`^${ravi.displayName} `, "u") }),
   ).toBeVisible();
+});
+
+/** Asha's new chat with Ravi, its first message held until the test answers. */
+async function sendFirstAndHold(
+  page: Page,
+  request: APIRequestContext,
+  academy: Academy,
+) {
+  const { asha, ravi, group } = await setUpClassmates(academy, request);
+  await academy.signInAs(asha);
+  await page.goto(`/chat/${group.id}`);
+  await page
+    .getByRole("region", { name: "Message Person Course" })
+    .getByRole("button", { name: ravi.displayName, exact: true })
+    .click();
+  await page.getByRole("button", { name: "Message", exact: true }).click();
+  const chat = page.getByRole("region", {
+    name: ravi.displayName,
+    exact: true,
+  });
+  const box = chat.getByRole("textbox", { name: "Type a message" });
+  const messages = chat.getByRole("log", { name: "Messages" });
+
+  type Reply = (route: Route) => Promise<void>;
+  let answer: (reply: Reply) => void = () => {};
+  const reply = new Promise<Reply>((resolve) => (answer = resolve));
+  await page.route("**/chat/direct", async (route) => (await reply)(route));
+
+  await box.fill("Are we studying today?");
+  await chat.getByRole("button", { name: "Send" }).click();
+  await expect(messages.getByText("Are we studying today?")).toBeVisible();
+  await expect(box).toHaveValue("");
+  return { ravi, box, messages, answer };
+}
+
+test("text typed while a failing first message sends stays in the box", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { box, messages, answer } = await sendFirstAndHold(
+    page,
+    request,
+    academy,
+  );
+
+  await box.fill("And tomorrow?");
+  answer((route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { message: "Something went wrong" } }),
+    }),
+  );
+
+  // The failed message is gone, and the new text is not overwritten by it.
+  await expect(messages.getByText("Are we studying today?")).toBeHidden();
+  await expect(box).toHaveValue("And tomorrow?");
+  await expect(page).toHaveURL(/\/chat\?to=/u);
+});
+
+test("text typed while the first message sends goes with it to the real chat", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { ravi, box, messages, answer } = await sendFirstAndHold(
+    page,
+    request,
+    academy,
+  );
+
+  await box.fill("And tomorrow?");
+  answer((route) => route.continue());
+
+  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/u);
+  await expect(
+    messages.getByRole("img", { name: /^(Sent|Delivered|Read)$/u }),
+  ).toBeVisible();
+
+  // Once Ravi accepts, the box is back, with what was typed still in it.
+  const roomId = new URL(page.url()).pathname.split("/").pop()!;
+  await call(request, ravi, "post", `/chat/direct/${roomId}/accept`);
+  await expect(box).toHaveValue("And tomorrow?");
+});
+
+test("a first message the server saved but never answered opens that chat, not a second copy", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { asha, ravi, group } = await setUpClassmates(academy, request);
+  await academy.signInAs(asha);
+  await page.goto(`/chat/${group.id}`);
+  const groupChat = page.getByRole("region", { name: "Message Person Course" });
+  await groupChat
+    .getByRole("button", { name: ravi.displayName, exact: true })
+    .click();
+  await page.getByRole("button", { name: "Message", exact: true }).click();
+  const chat = page.getByRole("region", {
+    name: ravi.displayName,
+    exact: true,
+  });
+
+  // The server takes the message, but its answer never arrives.
+  let sent = 0;
+  await page.route("**/chat/direct", async (route) => {
+    sent += 1;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await chat
+    .getByRole("textbox", { name: "Type a message" })
+    .fill("Did my first message arrive?");
+  await chat.getByRole("button", { name: "Send" }).click();
+
+  // The draft finds the chat that now exists and opens it, with the one
+  // message already there.
+  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/u);
+  await expect(
+    chat
+      .getByRole("log", { name: "Messages" })
+      .getByText("Did my first message arrive?"),
+  ).toHaveCount(1);
+  expect(sent).toBe(1);
 });

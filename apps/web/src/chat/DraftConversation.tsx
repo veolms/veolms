@@ -1,9 +1,7 @@
-import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import type { ChatRoomDetail } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getApiError } from "../lib/api-error";
-import { cn } from "../lib/utils";
 import {
   CHAT_DRAFT_MAX_LENGTH,
   chatDrafts as drafts,
@@ -15,8 +13,7 @@ import {
   type OutgoingMessage,
 } from "../services/chat";
 import { lastSeenLabel } from "./chatFormat";
-import { ChatAvatar } from "./ChatAvatar";
-import { chatIconButton } from "./ChatControls";
+import { ChatHeader } from "./ChatControls";
 import { Composer } from "./Composer";
 import type { BubbleContext } from "./MessageBubble";
 import { MessageList } from "./MessageList";
@@ -201,6 +198,9 @@ export function DraftConversation({
     } catch (error) {
       setPending(null);
       onToast(getApiError(error).message);
+      // The answer may be what was lost, not the message: if the chat now
+      // exists, the card says so and this draft opens it (no second copy).
+      void card.refetch();
       return false;
     }
   }
@@ -222,37 +222,15 @@ export function DraftConversation({
       aria-label={name || "New chat"}
       className="relative flex h-full min-w-0 flex-1 flex-col bg-(--chat-bg) [container-type:size]"
     >
-      <header className="z-10 flex h-16 shrink-0 items-center gap-1 border-b border-solid border-(--chat-line) bg-(--chat-panel) pr-2 pl-2 @[720px]/chat:pl-4">
-        <button
-          type="button"
-          className={cn(chatIconButton, "@[720px]/chat:hidden")}
-          onClick={onBack}
-          aria-label="Back to chats"
-        >
-          <ArrowLeft size={24} />
-        </button>
-        <button
-          type="button"
-          onClick={onOpenInfo}
-          aria-label="Contact info"
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent py-1 pr-2 pl-0 text-left text-(--text)"
-        >
-          <ChatAvatar name={name} url={avatarUrl} size="md" />
-          <span className="min-w-0">
-            <span className="block truncate text-[1rem] font-semibold">
-              {name}
-            </span>
-            <span
-              className={cn(
-                "block truncate text-[0.8rem]",
-                presence?.online ? "text-(--accent-ink)" : "text-(--muted)",
-              )}
-            >
-              {subtitle}
-            </span>
-          </span>
-        </button>
-      </header>
+      <ChatHeader
+        title={name}
+        subtitle={subtitle}
+        active={!!presence?.online}
+        avatar={{ url: avatarUrl }}
+        infoLabel="Contact info"
+        onBack={onBack}
+        onOpenInfo={onOpenInfo}
+      />
 
       <div className="relative flex min-h-0 flex-1 flex-col [background:var(--chat-wall,var(--chat-bg))]">
         <div className="chat-wallpaper" aria-hidden="true" />
