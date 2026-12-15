@@ -130,13 +130,15 @@ export function ClosedSettingsSection({
         <motion.div
           id={bodyId}
           initial={{ height: 0, opacity: 0 }}
+          // Hidden by visibility, not display: none, so Motion can still
+          // measure "auto" when the row opens again.
           animate={
             open
-              ? { display: "block", height: "auto", opacity: 1 }
+              ? { visibility: "visible", height: "auto", opacity: 1 }
               : {
                   height: 0,
                   opacity: 0,
-                  transitionEnd: { display: "none" },
+                  transitionEnd: { visibility: "hidden" },
                 }
           }
           transition={{ duration: reduceMotion ? 0 : 0.22 }}

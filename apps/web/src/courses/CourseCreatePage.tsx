@@ -992,7 +992,7 @@ export function CourseCreatePage({
     savingIncludeIdsRef,
     setSavingIncludeIds,
     removeLater: delayedRemoval.remove,
-    sendRemovalNow: delayedRemoval.flush,
+    sendRemovalNow: delayedRemoval.sendNow,
     settleRemovals: delayedRemoval.settle,
     isRemovalWaiting: delayedRemoval.isPending,
     deletedIncludeIdsRef,

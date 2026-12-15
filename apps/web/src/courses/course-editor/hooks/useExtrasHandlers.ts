@@ -100,8 +100,8 @@ export interface UseExtrasHandlersArgs {
   setSavingIncludeIds: Dispatch<SetStateAction<Set<string>>>;
   /** Removes a line behind the Undo message (useDelayedRemoval). */
   removeLater: DelayedRemoval["remove"];
-  /** Sends the removal waiting behind the Undo message now. */
-  sendRemovalNow: DelayedRemoval["flush"];
+  /** Sends this key's removal now, if it waits behind the Undo message. */
+  sendRemovalNow: DelayedRemoval["sendNow"];
   settleRemovals: DelayedRemoval["settle"];
   isRemovalWaiting: DelayedRemoval["isPending"];
   /** Ids of lines deleted on the server in this visit. */
@@ -215,6 +215,28 @@ export function useExtrasHandlers({
     ) ?? null;
   const [isRetryingRestoreInclude, setIsRetryingRestoreInclude] =
     useState(false);
+  // A line being put back: an add waits for it, so the two never count the
+  // same free place.
+  const restoringIncludeRef = useRef<Promise<void> | null>(null);
+
+  // Lines removed behind the Undo message or still being removed are on the
+  // server until their DELETE is done, so the server may hold more lines
+  // than the page shows.
+  const waitingIncludeId = () => {
+    const id = lastRemovedIncludeIdRef.current;
+    return id !== null &&
+      UUID_REGEX.test(id) &&
+      isRemovalWaiting(includeRemovalKey(id))
+      ? id
+      : null;
+  };
+  /** True when one more line fits on the server (`exceptId` not counted). */
+  const oneMoreFits = (exceptId?: string) =>
+    manualIncludesDraftRef.current.filter((item) => item.id !== exceptId)
+      .length +
+      deletingIncludeIdsRef.current.size +
+      (waitingIncludeId() ? 1 : 0) <
+    MAX_COURSE_INCLUDES;
 
   // A line from a preset (a suggestion) or a blank one to fill in. Its
   // colour is one no other line uses.
@@ -261,42 +283,33 @@ export function useExtrasHandlers({
       return;
     }
 
-    // 3. Immediately trigger create mutation. Lines removed behind the
-    // Undo message or still being removed are on the server until their
-    // DELETE is done, so the server may hold more lines than the page
-    // shows. When the new line would not fit there, the DELETEs being sent
-    // are waited for first; only if it still does not fit is the line
-    // waiting behind Undo sent too. Otherwise Undo stays.
-    const waitingId = () => {
-      const id = lastRemovedIncludeIdRef.current;
-      return id !== null &&
-        UUID_REGEX.test(id) &&
-        isRemovalWaiting(includeRemovalKey(id))
-        ? id
-        : null;
-    };
-    const fitsOnServer = () =>
-      manualIncludesDraftRef.current.filter((item) => item.id !== tempId)
-        .length +
-        deletingIncludeIdsRef.current.size +
-        (waitingId() ? 1 : 0) <
-      MAX_COURSE_INCLUDES;
+    // 3. Immediately trigger create mutation. A line being put back is
+    // waited for first. When the new line would not fit on the server, the
+    // line DELETEs being sent are waited for (not other removals); only if
+    // it still does not fit is the line waiting behind Undo sent too.
+    // Otherwise Undo stays.
+    if (restoringIncludeRef.current) await restoringIncludeRef.current;
+    const fitsOnServer = () => oneMoreFits(tempId);
     const dropNewLine = () =>
       setManualIncludesDraft((prev) =>
         prev.filter((item) => item.id !== tempId),
       );
     if (!fitsOnServer() && deletingIncludeIdsRef.current.size > 0) {
-      await settleRemovals();
+      await settleRemovals(includeRemovalKey(""));
     }
     let freedLine: { line: IncludeDraftItem; index: number } | null = null;
     if (!fitsOnServer()) {
-      if (!waitingId()) {
+      const waiting = waitingIncludeId();
+      if (!waiting) {
         // A removal failed and its line is back: the new one would not fit.
         dropNewLine();
         return;
       }
       freedLine = lastRemovedIncludeRef.current;
-      if (!(await sendRemovalNow()) || !fitsOnServer()) {
+      if (
+        !(await sendRemovalNow(includeRemovalKey(waiting))) ||
+        !fitsOnServer()
+      ) {
         // The DELETE failed: that line is back and its error shows; the
         // new one would not fit.
         dropNewLine();
@@ -342,8 +355,24 @@ export function useExtrasHandlers({
 
   const putBackRemovedLine = async (
     courseId: string,
-    { line, index }: { line: IncludeDraftItem; index: number },
+    removed: { line: IncludeDraftItem; index: number },
     retry = false,
+  ) => {
+    const restoring = sendPutBack(courseId, removed, retry);
+    restoringIncludeRef.current = restoring;
+    try {
+      await restoring;
+    } finally {
+      if (restoringIncludeRef.current === restoring) {
+        restoringIncludeRef.current = null;
+      }
+    }
+  };
+
+  const sendPutBack = async (
+    courseId: string,
+    { line, index }: { line: IncludeDraftItem; index: number },
+    retry: boolean,
   ) => {
     const label = line.text.trim() || "Untitled line";
     // This line's own record of a failed put-back, if any.
@@ -440,6 +469,21 @@ export function useExtrasHandlers({
     if (!failed || isRetryingRestoreInclude) return;
     setIsRetryingRestoreInclude(true);
     try {
+      const label = failed.line.text.trim() || "Untitled line";
+      // Try again only when the line fits on the server: lines being
+      // removed are waited for, but the one behind Undo is not sent for it.
+      if (!oneMoreFits() && deletingIncludeIdsRef.current.size > 0) {
+        await settleRemovals(includeRemovalKey(""));
+      }
+      if (!oneMoreFits()) {
+        setToastMessage({
+          message: waitingIncludeId()
+            ? `“${label}” can go back once the line you just removed is gone. Wait for its Undo message to end, then use Try again.`
+            : `The list is full. Remove a line, then use Try again to put “${label}” back.`,
+          type: "error",
+        });
+        return;
+      }
       await putBackRemovedLine(
         failed.courseId,
         { line: failed.line, index: failed.index },

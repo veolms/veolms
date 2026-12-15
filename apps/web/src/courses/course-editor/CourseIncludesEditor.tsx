@@ -250,10 +250,28 @@ export function CourseIncludesEditor({
         : { ...EMPTY_OPTION, color: nextColor },
     );
   };
+  // Focus goes back to the button that opened the form: the option's own
+  // Edit button, or "Write your own line". If that one is gone or off, to the
+  // first option button that can be clicked.
   const closeForm = () => {
+    const openedFrom = formFor;
     setFormFor(null);
     setFormError(null);
-    requestAnimationFrame(() => addRef.current?.focus());
+    requestAnimationFrame(() => {
+      const opener =
+        openedFrom && openedFrom !== "new"
+          ? pickerRef.current?.querySelector<HTMLButtonElement>(
+              `button[data-edit-option="${CSS.escape(openedFrom)}"]`,
+            )
+          : addRef.current;
+      if (opener && !opener.disabled) {
+        opener.focus();
+        return;
+      }
+      pickerRef.current
+        ?.querySelector<HTMLButtonElement>("button:not([disabled])")
+        ?.focus();
+    });
   };
   const saveForm = () => {
     const payload = {
@@ -455,6 +473,7 @@ export function CourseIncludesEditor({
                               type="button"
                               disabled={savingOption || deletingOption}
                               onClick={() => openForm(option)}
+                              data-edit-option={option.id}
                               aria-label={`Edit option ${option.text}`}
                               title="Edit option"
                               className={ICON_BUTTON}
