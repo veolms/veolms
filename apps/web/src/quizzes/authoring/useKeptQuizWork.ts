@@ -138,12 +138,22 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     if (offerOpen.current) heldParts.current.add(part);
     else toSave.current.add(part);
   };
+  /**
+   * Saves of a question put back that went out of its editor before Keep
+   * (Done, another question opened, the part hidden), by question: Keep sends
+   * them, Discard drops them. The newest of a question replaces its older.
+   */
+  const deferred = useRef(new Map<string, () => void>());
   const answer = drafts?.answer;
   useEffect(() => {
     if (answer === "kept") {
       for (const part of heldParts.current) toSave.current.add(part);
+      for (const send of deferred.current.values()) send();
     }
-    if (answer !== "open") heldParts.current.clear();
+    if (answer !== "open") {
+      heldParts.current.clear();
+      deferred.current.clear();
+    }
   }, [answer]);
   const savers = useRef(args);
   savers.current = args;
@@ -169,7 +179,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
         : undefined,
     [detailsLoaded, loaded, quiz],
   );
-  useKeptValue<KeptQuizDetails>({
+  const detailsKept = useKeptValue<KeptQuizDetails>({
     path: `quiz:${quizId}.details`,
     label: "Quiz details",
     value: args.details,
@@ -188,7 +198,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
         : undefined,
     [loaded, quizId, rulesFrom],
   );
-  useKeptValue<KeptQuizRules>({
+  const rulesKept = useKeptValue<KeptQuizRules>({
     path: `quiz:${quizId}.rules`,
     label: "Quiz rules",
     value: args.rules,
@@ -206,7 +216,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     () => (openSaved ? keptQuestionOf(openSaved) : undefined),
     [openSaved],
   );
-  useKeptValue<KeptQuestion>({
+  const questionKept = useKeptValue<KeptQuestion>({
     path: `quiz:${quizId}.question:${openQuestionId}`,
     label: `Question ${openIndex + 1}`,
     value: args.question,
@@ -262,5 +272,27 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
       ),
     );
   };
-  return { forgetQuestion };
+
+  /**
+   * Runs a question's save now, or after Keep when that question was put
+   * back and still waits (Done, blur, another question opened and the
+   * rest all save through here). Put off by question, so the save stays
+   * its own when another is opened; a newer save of it replaces the older.
+   */
+  const saveQuestionOrWait = (questionId: string, send: () => void) => {
+    if (questionKept.held && questionId === openQuestionId) {
+      deferred.current.set(questionId, send);
+      return;
+    }
+    deferred.current.delete(questionId);
+    send();
+  };
+
+  return {
+    forgetQuestion,
+    saveQuestionOrWait,
+    /** Put back and waiting for Keep: a save of it goes out after Keep. */
+    detailsHeld: detailsKept.held,
+    rulesHeld: rulesKept.held,
+  };
 }

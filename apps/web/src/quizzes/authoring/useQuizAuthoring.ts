@@ -300,9 +300,7 @@ export function useQuizAuthoring({
   const [questionSavesSettled, setQuestionSavesSettled] = useState(0);
   const sendQuestionSaveRef = useRef<(save: QuestionSave) => void>(() => {});
   /** Set below, where the kept work is wired (it needs the open question). */
-  const keptWorkRef = useRef<{
-    forgetQuestion: (questionId: string) => void;
-  } | null>(null);
+  const keptWorkRef = useRef<ReturnType<typeof useKeptQuizWork> | null>(null);
   sendQuestionSaveRef.current = (save) => {
     questionSaveInFlightRef.current = true;
     if (updateQuestion.error) {
@@ -828,6 +826,8 @@ export function useQuizAuthoring({
   const flushDetailsPersistence = useCallback(
     (overrideTitle?: string, overrideDesc?: string, overrideInstr?: string) => {
       if (!quizId || !editsSettings) return;
+      // Put back and waiting for Keep: sent after it (see `useKeptQuizWork`).
+      if (keptWorkRef.current?.detailsHeld) return;
       const t = (
         overrideTitle !== undefined ? overrideTitle : quizTitle
       ).trim();
@@ -1016,23 +1016,29 @@ export function useQuizAuthoring({
       const sent = sentQuestionRef.current;
       if (sent?.questionId === targetQuestionId && sent.key === payloadKey)
         return;
-      sentQuestionRef.current = {
-        questionId: targetQuestionId,
-        key: payloadKey,
-      };
       const save: QuestionSave = {
         quizId,
         questionId: targetQuestionId,
         payload,
       };
-      if (questionSaveInFlightRef.current) {
-        // Sent once the save on its way settles; a newer one replaces it.
-        queuedQuestionSavesRef.current.delete(targetQuestionId);
-        queuedQuestionSavesRef.current.set(targetQuestionId, save);
-        setQuestionSaveStatus("saving");
-        return;
-      }
-      sendQuestionSaveRef.current(save);
+      const send = () => {
+        sentQuestionRef.current = {
+          questionId: targetQuestionId,
+          key: payloadKey,
+        };
+        if (questionSaveInFlightRef.current) {
+          // Sent once the save on its way settles; a newer one replaces it.
+          queuedQuestionSavesRef.current.delete(targetQuestionId);
+          queuedQuestionSavesRef.current.set(targetQuestionId, save);
+          setQuestionSaveStatus("saving");
+          return;
+        }
+        sendQuestionSaveRef.current(save);
+      };
+      // Every way a question is saved ends here: one put back waits for Keep.
+      if (keptWorkRef.current) {
+        keptWorkRef.current.saveQuestionOrWait(targetQuestionId, send);
+      } else send();
     },
     [
       quizId,
@@ -1410,6 +1416,7 @@ export function useQuizAuthoring({
 
   const flushAssignmentPersistence = useCallback(() => {
     if (!assignment || !editsSettings) return;
+    if (keptWorkRef.current?.rulesHeld) return;
     if (assignmentTimerRef.current !== null) {
       window.clearTimeout(assignmentTimerRef.current);
       assignmentTimerRef.current = null;
