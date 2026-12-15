@@ -23,6 +23,8 @@ export interface MarketingEmailTable {
   id: Generated<string>;
   kind: MarketingEmailKind;
   automation_key: string | null;
+  /** Which email of an automation sequence this is (1 or 2). */
+  step: Generated<number>;
   name: string;
   subject: Generated<string>;
   preheader: Generated<string>;
@@ -52,10 +54,16 @@ export interface MarketingEmailTable {
 
 /** One person's copy of a marketing email: the send queue and the report. */
 export interface MarketingEmailRecipientTable {
+  id: Generated<string>;
   email_id: string;
   user_id: string;
   email: string;
   course_id: string | null;
+  /** The unpaid order a checkout reminder is about; null for other rows. */
+  order_id: string | null;
+  step: Generated<number>;
+  skip_reason: string | null;
+  coupon_id: string | null;
   status: Generated<MarketingRecipientStatus>;
   due_at: Generated<Date>;
   attempt_count: Generated<number>;

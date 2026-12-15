@@ -17,6 +17,7 @@ export interface MarketingEmailRow {
   id: string;
   kind: MarketingEmailKind;
   automation_key: string | null;
+  step: number;
   name: string;
   subject: string;
   preheader: string;
@@ -38,6 +39,7 @@ const emailColumns = [
   "id",
   "kind",
   "automation_key",
+  "step",
   "name",
   "subject",
   "preheader",
@@ -97,11 +99,13 @@ export async function findEmail(
 export async function findAutomationEmail(
   database: DatabaseExecutor,
   key: string,
+  step: 1 | 2 = 1,
 ): Promise<MarketingEmailRow | null> {
   return ((await database
     .selectFrom("marketing_emails")
     .select(emailColumns)
     .where("automation_key", "=", key)
+    .where("step", "=", step)
     .where("deleted_at", "is", null)
     .executeTakeFirst()) ?? null) as MarketingEmailRow | null;
 }
@@ -109,6 +113,8 @@ export async function findAutomationEmail(
 export interface NewMarketingEmail {
   kind: MarketingEmailKind;
   automationKey: string | null;
+  /** The email of a sequence this is; 1 when not given. */
+  step?: 1 | 2;
   name: string;
   subject: string;
   preheader: string;
@@ -130,6 +136,7 @@ export async function insertEmail(
     .values({
       kind: input.kind,
       automation_key: input.automationKey,
+      step: input.step ?? 1,
       name: input.name,
       subject: input.subject,
       preheader: input.preheader,
@@ -150,7 +157,12 @@ export async function insertAutomationEmailOnce(
   database: DatabaseExecutor,
   input: NewMarketingEmail,
 ): Promise<MarketingEmailRow> {
-  const existing = await findAutomationEmail(database, input.automationKey!);
+  const step = input.step ?? 1;
+  const existing = await findAutomationEmail(
+    database,
+    input.automationKey!,
+    step,
+  );
   if (existing) return existing;
   try {
     return await insertEmail(database, input);
@@ -158,7 +170,7 @@ export async function insertAutomationEmailOnce(
     // Opened twice at once: the other request made it (the unique rule on
     // the key, which a multi-academy install widens per academy).
     if ((error as { code?: unknown } | null)?.code !== "23505") throw error;
-    const row = await findAutomationEmail(database, input.automationKey!);
+    const row = await findAutomationEmail(database, input.automationKey!, step);
     if (!row) throw error;
     return row;
   }
