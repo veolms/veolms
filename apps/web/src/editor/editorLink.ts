@@ -13,3 +13,21 @@ export function buildEditorSignInLink(
   const query = new URLSearchParams({ site: siteOrigin, code });
   return `${app}://veolms.veolms/auth?${query}`;
 }
+
+/**
+ * Where the editor's frame address (`/editor/frame?next=…`) sends the page:
+ * `next` on this website, marked `embed=editor`; null for anything else.
+ * The same rule as the API's `sameSitePath` (editor-token.controller.ts): a
+ * single leading slash, no backslash, no control character (a browser drops
+ * tabs and line breaks inside an address, so "/\t/host" would mean "//host").
+ */
+export function embeddedPagePath(next: string | null): string | null {
+  if (!next || !/^\/(?![/\\])[^\\\u0000-\u001f\u007f]*$/u.test(next)) {
+    return null;
+  }
+  const base = new URL("https://site.invalid");
+  const target = new URL(next, base);
+  if (target.origin !== base.origin) return null;
+  target.searchParams.set("embed", "editor");
+  return `${target.pathname}${target.search}${target.hash}`;
+}

@@ -6,6 +6,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { WEB_URL } from "./support/ports";
 import { expect, test } from "./support/test";
 
 /** The addresses the page asks the browser to open, as it asks for them. */
@@ -91,4 +92,36 @@ test("the signed-out page tells the learner to sign in again from VS Code", asyn
   await expect(
     page.getByText("sign in again from the VeoLMS panel in VS Code"),
   ).toBeVisible();
+});
+
+test("the editor's frame address opens the page asked for, still marked as embedded", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("framed");
+  const course = await academy.createCourse({ title: "Framed course" });
+
+  await page.goto(
+    `/editor/frame?embed=editor&next=${encodeURIComponent(`/courses/${course.slug}/overview`)}`,
+  );
+
+  await expect(
+    page.getByRole("heading", { name: "Framed course" }).first(),
+  ).toBeVisible();
+  const address = new URL(page.url());
+  expect(address.pathname).toBe(`/courses/${course.slug}/overview`);
+  expect(address.searchParams.get("embed")).toBe("editor");
+});
+
+test("the editor's frame address never leaves the site for another one", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("notleaving");
+  await page.goto("/editor/frame?embed=editor&next=//evil.example/steal");
+
+  await expect(
+    page.getByText("sign in again from the VeoLMS panel in VS Code"),
+  ).toBeVisible();
+  expect(new URL(page.url()).origin).toBe(WEB_URL);
 });

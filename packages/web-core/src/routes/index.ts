@@ -30,5 +30,11 @@ export function getCoreRoutes(): RouteConfigEntry[] {
       id: "editor-signed-out",
       caseSensitive: true,
     }),
+    // The only address the extension's panel loads: never prerendered (see
+    // staticApplicationPages), so the Worker serves it with the framing headers.
+    route("editor/frame", "routes/editor/frame.tsx", {
+      id: "editor-frame",
+      caseSensitive: true,
+    }),
   ];
 }
