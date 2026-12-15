@@ -13,6 +13,9 @@
     "Education"
   ],
   "main": "./dist/extension.js",
+  "activationEvents": [
+    "onUri"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -59,9 +62,29 @@
         "title": "Refresh",
         "category": "VeoLMS",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "veolms.open",
+        "title": "Open lesson item",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.lockedInfo",
+        "title": "Show why a lesson is locked",
+        "category": "VeoLMS"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "veolms.open",
+          "when": "false"
+        },
+        {
+          "command": "veolms.lockedInfo",
+          "when": "false"
+        }
+      ],
       "view/title": [
         {
           "command": "veolms.switchSite",
