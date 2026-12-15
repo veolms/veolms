@@ -10,6 +10,7 @@ import { useNavigate } from "react-router";
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { screenBox } from "../shell/readAppInsets";
+import { useAppInsetsKey } from "../shell/useScreenEdgePadding";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
@@ -95,6 +96,8 @@ export function PersonCard({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  // Placed again when the insets change (the phone is turned) while open.
+  const insetsKey = useAppInsetsKey();
   // Beside the name: right of it when there is room, else left; kept on screen.
   useLayoutEffect(() => {
     const narrow = window.innerWidth < 640;
@@ -109,7 +112,7 @@ export function PersonCard({
     if (left < box.left) left = Math.min(at.left, box.right - CARD_WIDTH);
     const top = Math.max(box.top, Math.min(at.top - 12, box.bottom - height));
     setPlace({ left: Math.max(box.left, left), top });
-  }, [anchor, card.data]);
+  }, [anchor, card.data, insetsKey]);
 
   const data = card.data;
   const shown = data?.person ?? person;
