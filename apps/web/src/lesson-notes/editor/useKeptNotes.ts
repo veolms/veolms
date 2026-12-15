@@ -57,7 +57,10 @@ export function useKeptNotes({
   const keepFinal = useRef<(note: unknown) => void>(() => {});
   /** The key of the note kept before the drafts were read (see `keepFinal`). */
   const keptEarly = useRef<string | null>(null);
-  /** The notes read while the drafts were being read: the early note's `trail`. */
+  /**
+   * The notes read since the last save the server confirmed: the early note's
+   * `trail`, and the usual record's when it first stages that note.
+   */
   const earlier = useRef<EarlyTrail | undefined>(undefined);
   /** This editor's own, so a later one on the page never overwrites its early note. */
   const [sitting] = useState(newSitting);
@@ -143,6 +146,9 @@ export function useKeptNotes({
     // Typed in the first moments, before the editor was first read: not
     // written over by a kept note.
     edited: dirty,
+    // The usual record starts with the notes read before the drafts were, so
+    // a save sent from one of them is still read as this typing's own.
+    earlyTrail: (note) => moveEarlyTrail(earlier.current, note).trail,
     apply: (json) => {
       if (!editor || editor.isDestroyed) return;
       if (sameValue(json, server)) {
@@ -187,12 +193,11 @@ export function useKeptNotes({
   // usual record stands in its place (or the note was saved).
   const ready = drafts?.ready ?? false;
   useEffect(() => {
-    // Only until the drafts are read: after that the usual record has its own.
+    // Kept past the drafts being read: the usual record starts from it when it
+    // first stages a note (once the note is read, if that is later).
     earlier.current =
-      !ready && captured !== null
-        ? moveEarlyTrail(earlier.current, captured)
-        : undefined;
-  }, [captured, ready]);
+      captured !== null ? moveEarlyTrail(earlier.current, captured) : undefined;
+  }, [captured]);
   useEffect(() => {
     const key = keptEarly.current;
     if (key === null || !ready || (dirty && captured === null)) return;

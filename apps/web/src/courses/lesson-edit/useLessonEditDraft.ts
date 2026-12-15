@@ -129,6 +129,7 @@ function useKeptLessonField<F extends FieldName>(
   draft: LessonPageDraft,
   saved: LessonPageFields | undefined,
   setField: (name: F, value: LessonPageFields[F]) => void,
+  trails: { current: Map<FieldName, EarlyTrail> },
 ) {
   const { path, label } = LESSON_FIELD_KEPT[name];
   return useKeptValue<LessonPageFields[F]>({
@@ -137,6 +138,8 @@ function useKeptLessonField<F extends FieldName>(
     value: (draft[name] ?? saved?.[name]) as LessonPageFields[F],
     server: saved?.[name],
     apply: (value) => setField(name, value),
+    // A change made before the drafts were read keeps the values it went through.
+    earlyTrail: (next) => moveEarlyTrail(trails.current.get(name), next).trail,
   });
 }
 
@@ -177,32 +180,52 @@ export function useLessonEditDraft(
     [setDraft],
   );
 
+  // The values each changed field held, for an early record's `trail`: a save
+  // sent one of them, so a reload that finds it on the server knows it as this
+  // typing's own, not someone else's. The usual record starts from it too.
+  const valueTrails = useRef(new Map<FieldName, EarlyTrail>());
   const kept = {
-    title: useKeptLessonField("title", state.draft, saved, setField),
+    title: useKeptLessonField(
+      "title",
+      state.draft,
+      saved,
+      setField,
+      valueTrails,
+    ),
     description: useKeptLessonField(
       "description",
       state.draft,
       saved,
       setField,
+      valueTrails,
     ),
     contentType: useKeptLessonField(
       "contentType",
       state.draft,
       saved,
       setField,
+      valueTrails,
     ),
     isPublished: useKeptLessonField(
       "isPublished",
       state.draft,
       saved,
       setField,
+      valueTrails,
     ),
-    isPreview: useKeptLessonField("isPreview", state.draft, saved, setField),
+    isPreview: useKeptLessonField(
+      "isPreview",
+      state.draft,
+      saved,
+      setField,
+      valueTrails,
+    ),
     readingBody: useKeptLessonField(
       "readingBody",
       state.draft,
       saved,
       setField,
+      valueTrails,
     ),
   };
   const keptRef = useRef(kept);
@@ -217,10 +240,6 @@ export function useLessonEditDraft(
   const earlyKeys = useRef(new Map<FieldName, string>());
   const unread = useRef({ drafts, draft: state.draft, saved });
   unread.current = { drafts, draft: state.draft, saved };
-  // The values each changed field held, for an early record's `trail`: a save
-  // sent one of them, so a reload that finds it on the server knows it as this
-  // typing's own, not someone else's.
-  const valueTrails = useRef(new Map<FieldName, EarlyTrail>());
   useEffect(() => {
     for (const name of FIELD_NAMES) {
       if (name in state.draft) {

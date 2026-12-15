@@ -38,6 +38,12 @@ export interface KeptValueOptions<T> {
    * ignored.
    */
   exact?: boolean;
+  /**
+   * The earlier values `next` went through before the kept work was read (an
+   * early record's `trail`): a record first staged for it starts with them,
+   * so a save sent from one of them is still read as this typing's own.
+   */
+  earlyTrail?: (next: T) => readonly unknown[] | undefined;
   /** The lesson the value belongs to, when not the page's own. */
   lessonId?: string | null;
   enabled?: boolean;
@@ -80,6 +86,7 @@ export function useKeptValue<T>({
   edited,
   exact,
   lessonId,
+  earlyTrail,
   enabled = true,
 }: KeptValueOptions<T>): KeptValue<T> {
   const drafts = useEditorDrafts();
@@ -104,6 +111,7 @@ export function useKeptValue<T>({
     dirty,
     edited,
     exact,
+    earlyTrail,
     active,
     loaded,
     placed,
@@ -248,9 +256,9 @@ export function useKeptValue<T>({
       current.keep?.();
     }
     if (!baseOf.has(at)) baseOf.set(at, current.stamp ?? current.server);
-    if (hasRecord.current) {
-      trail.current = extendTrail(trail.current, written.current);
-    }
+    trail.current = hasRecord.current
+      ? extendTrail(trail.current, written.current)
+      : [...(current.earlyTrail?.(next) ?? [])];
     stage({
       key,
       userId: owner,
