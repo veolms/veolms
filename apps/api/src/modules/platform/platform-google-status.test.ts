@@ -34,6 +34,8 @@ const configured: GoogleSignInSettings = {
   clientSecret: "secret",
   promptsOnPage: true,
   unavailableReason: null,
+  relay: null,
+  returnOrigins: [],
 };
 
 await test("the status reports the setting, availability and learners who connected Google", async () => {

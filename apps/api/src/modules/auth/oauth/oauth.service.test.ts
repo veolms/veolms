@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import {
-  DummyDriver,
   Kysely,
   PostgresAdapter,
   PostgresIntrospector,
   PostgresQueryCompiler,
   type CompiledQuery,
   type DatabaseConnection,
+  type Driver,
   type QueryResult,
 } from "kysely";
 import crypto from "node:crypto";
@@ -185,23 +185,27 @@ function createFakeNonceDatabase() {
     }
   }
 
-  class FakeDriver extends DummyDriver {
-    override async acquireConnection(): Promise<DatabaseConnection> {
+  class FakeDriver implements Driver {
+    async init() {}
+    async releaseConnection() {}
+    async destroy() {}
+
+    async acquireConnection(): Promise<DatabaseConnection> {
       return new FakeConnection();
     }
 
-    override async beginTransaction(connection: DatabaseConnection) {
+    async beginTransaction(connection: DatabaseConnection) {
       (connection as FakeConnection).pending = [];
     }
 
-    override async commitTransaction(connection: DatabaseConnection) {
+    async commitTransaction(connection: DatabaseConnection) {
       const fake = connection as FakeConnection;
       queries.push(...(fake.pending ?? []));
       fake.pending = null;
       transactions.push("commit");
     }
 
-    override async rollbackTransaction(connection: DatabaseConnection) {
+    async rollbackTransaction(connection: DatabaseConnection) {
       (connection as FakeConnection).pending = null;
       transactions.push("rollback");
     }

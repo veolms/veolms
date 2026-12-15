@@ -118,7 +118,9 @@ export function createOauthController(context: AuthContext) {
       request.body,
       signInRequest(request),
     );
-    return answerSignIn(result, reply);
+    // A confirmed link always signs in: there is no second challenge.
+    setSessionCookie(reply, result.session.token);
+    return presentLogin(result.user, result.session.mfa);
   }
 
   async function getGoogleOneTapNonce(
