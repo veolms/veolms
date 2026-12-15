@@ -285,9 +285,13 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
         description:
           "One-click unsubscribe: the body, if any, is ignored. A browser " +
           "(Accept: text/html) is sent back to the page's confirmation. " +
-          "`?m=` names the marketing email the link came from, for its report.",
+          "`?m=` names the marketing email the link came from, and `?r=` the " +
+          "exact copy sent to this person, for its report.",
         params: emailUnsubscribeParamsSchema,
-        querystring: z.object({ m: z.uuid().optional() }),
+        querystring: z.object({
+          m: z.uuid().optional(),
+          r: z.uuid().optional(),
+        }),
         response: {
           200: jsonResponse(
             "Emails of that group are turned off for the person the link names",

@@ -626,3 +626,39 @@ test("a mark from a sender whose lease ran out changes nothing", async () => {
       .execute();
   }
 });
+
+test("an unsubscribe link naming the recipient counts on exactly that row", async () => {
+  const { unsubscribeUrlFor } =
+    await import("../../src/modules/notifications/email-unsubscribe.ts");
+  const person = await signedUpLearner(flow, "byrecipient");
+  const ids = { legacy: crypto.randomUUID(), order: crypto.randomUUID() };
+  const orderId = ok(await enrollForFree(person.client, course)).order.id;
+  for (const [key, id] of Object.entries(ids)) {
+    await flow.database
+      .insertInto("marketing_email_recipients")
+      .values({
+        id,
+        email_id: sentEmailId,
+        user_id: person.userId,
+        email: person.learner.email.toLowerCase(),
+        status: "sent",
+        sent_at: new Date(),
+        ...(key === "order" ? { order_id: orderId } : {}),
+      })
+      .execute();
+  }
+  const url = unsubscribeUrlFor(person.userId, "marketing.email")!;
+  const path = url.slice(url.indexOf("/v1/"));
+  assert.equal(
+    (await visitor.post(`${path}?m=${sentEmailId}&r=${ids.order}`, {})).status,
+    200,
+  );
+  const rows = await flow.database
+    .selectFrom("marketing_email_recipients")
+    .select(["id", "unsubscribed_at"])
+    .where("id", "in", [ids.legacy, ids.order])
+    .execute();
+  const byId = new Map(rows.map((row) => [row.id, row.unsubscribed_at]));
+  assert.ok(byId.get(ids.order), "the named copy counted");
+  assert.equal(byId.get(ids.legacy), null, "the other copy did not");
+});

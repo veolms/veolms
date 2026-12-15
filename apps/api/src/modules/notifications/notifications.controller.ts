@@ -25,8 +25,6 @@ import {
   type RecipientRef,
 } from "../marketing/marketing.repository.ts";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
 export function createNotificationController({
   service,
   stream,
@@ -131,12 +129,11 @@ export function createNotificationController({
     // From a marketing email: its report counts the unsubscribe.
     const claims = result ? readUnsubscribeToken(request.params.token) : null;
     const { m, r } = request.query;
-    const ref: RecipientRef | null =
-      r && UUID.test(r)
-        ? { recipientId: r }
-        : m
-          ? { emailId: m, userId: claims?.userId ?? "" }
-          : null;
+    const ref: RecipientRef | null = r
+      ? { recipientId: r }
+      : m
+        ? { emailId: m, userId: claims?.userId ?? "" }
+        : null;
     if (claims && result?.group === "marketing" && ref) {
       await recordMarketingUnsubscribe(database, ref, claims.userId).catch(
         (error: unknown) =>
