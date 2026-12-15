@@ -440,14 +440,19 @@ test("an own option shows on the creator's other course, and clicking adds it", 
   expect(savedResponse.ok()).toBe(true);
   const optionId = ((await savedResponse.json()) as { data: { id: string } })
     .data.id;
+  let cleanupStatus = 0;
   try {
     await useOwnOptionOnSecondCourse(page, title, second.id);
   } finally {
     // The admin is shared by every journey: its options are kept to 30.
-    await page.request.delete(
+    const cleanup = await page.request.delete(
       `http://127.0.0.1:${PORTS.api}/v1/course-include-options/${optionId}`,
     );
+    cleanupStatus = cleanup.status();
   }
+  // Checked only after the journey itself passed, so a failure above is
+  // the one reported.
+  expect(cleanupStatus, "the option written here was deleted").toBe(200);
 });
 
 async function useOwnOptionOnSecondCourse(
