@@ -29,11 +29,12 @@ export async function sendIntoOpenedRoom<T>(
   created: boolean,
   send: () => Promise<T>,
   removeIfEmpty: () => Promise<unknown>,
+  onCleanupFailed: (error: unknown) => void,
 ): Promise<T> {
   try {
     return await send();
   } catch (error) {
-    if (created) await removeIfEmpty().catch(() => {});
+    if (created) await removeIfEmpty().catch(onCleanupFailed);
     throw error;
   }
 }
@@ -60,6 +61,20 @@ export function createDirectService(
     } catch {
       // Best effort.
     }
+  }
+
+  /**
+   * Tells both people's open streams about a chat, once, before its first
+   * message is published, so the other person has joined it when it comes.
+   * Only once a message is saved: a refused one announces nothing.
+   */
+  function announcer(roomId: string, userIds: [string, string]) {
+    let announced = false;
+    return async () => {
+      if (announced) return;
+      announced = true;
+      await publish({ type: "added", roomId, userIds });
+    };
   }
 
   async function staffRole(userId: string): Promise<ChatSenderRole> {
@@ -193,10 +208,13 @@ export function createDirectService(
         },
         directRoomId,
         messageBlocked,
-        // Same privacy rule as a chat's header: null when either hides it.
-        peerPresence: self
-          ? null
-          : await views.presenceBetween(database, userId, peerId),
+        // Same privacy rule as a chat's header, which only exists where a
+        // private chat does or may: null when either hides it, or when you
+        // may not message them.
+        peerPresence:
+          self || (messageBlocked !== null && !directRoomId)
+            ? null
+            : await views.presenceBetween(database, userId, peerId),
         blockedByMe: blocks.some((b) => b.blocker_id === userId),
         commonGroups: groups.slice(0, 20).map((row) => ({
           id: row.id,
@@ -242,8 +260,16 @@ export function createDirectService(
             deleted_at: null,
           });
         }
+        // A chat with no messages yet may be one another request just
+        // opened and has not announced: announce it before this message.
         const message = first
-          ? (await messages.send(userId, existing.id, first)).message
+          ? (
+              await messages.send(userId, existing.id, first, {
+                ...(existing.last_message_at === null && {
+                  beforePublish: announcer(existing.id, [userId, peerId]),
+                }),
+              })
+            ).message
           : undefined;
         const ctx = await views.assertCanRead(database, userId, existing.id);
         return {
@@ -294,16 +320,9 @@ export function createDirectService(
       // Announced only once the first message is saved (a refused one
       // removes the chat unseen), and before that message is published, so
       // the other person's stream has joined the chat when it arrives.
-      let announced = !created;
-      const announce = async () => {
-        if (announced) return;
-        announced = true;
-        await publish({
-          type: "added",
-          roomId: roomRow.id,
-          userIds: [userId, peerId],
-        });
-      };
+      const announce = created
+        ? announcer(roomRow.id, [userId, peerId])
+        : async () => {};
       const message = first
         ? (
             await sendIntoOpenedRoom(
@@ -313,6 +332,11 @@ export function createDirectService(
                   beforePublish: announce,
                 }),
               () => repository.deleteRoomIfEmpty(database, roomRow.id),
+              (error) =>
+                runtime.logger.warn(
+                  { err: error, roomId: roomRow.id },
+                  "Chat left empty by a refused first message could not be removed",
+                ),
             )
           ).message
         : undefined;

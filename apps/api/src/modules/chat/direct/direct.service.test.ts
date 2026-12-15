@@ -11,6 +11,10 @@ import { it } from "node:test";
 
 import { sendIntoOpenedRoom } from "./direct.service.ts";
 
+function unexpectedCleanupFailure(error: unknown) {
+  assert.fail(`the clean-up failed: ${String(error)}`);
+}
+
 void it("returns the sent message and keeps the new chat", async () => {
   let removed = 0;
   const sent = await sendIntoOpenedRoom(
@@ -19,6 +23,7 @@ void it("returns the sent message and keeps the new chat", async () => {
     async () => {
       removed += 1;
     },
+    unexpectedCleanupFailure,
   );
   assert.deepEqual(sent, { seq: 1 });
   assert.equal(removed, 0);
@@ -36,6 +41,7 @@ void it("removes a chat it created when the first message is refused", async () 
       async () => {
         removed += 1;
       },
+      unexpectedCleanupFailure,
     ),
     refused,
   );
@@ -53,13 +59,16 @@ void it("never removes a chat that already existed", async () => {
       async () => {
         removed += 1;
       },
+      unexpectedCleanupFailure,
     ),
   );
   assert.equal(removed, 0);
 });
 
-void it("reports the refusal, not a failed clean-up", async () => {
+void it("reports the refusal, and logs a failed clean-up", async () => {
   const refused = new Error("repeated");
+  const gone = new Error("database gone");
+  const logged: unknown[] = [];
   await assert.rejects(
     sendIntoOpenedRoom(
       true,
@@ -67,11 +76,13 @@ void it("reports the refusal, not a failed clean-up", async () => {
         throw refused;
       },
       async () => {
-        throw new Error("database gone");
+        throw gone;
       },
+      (error) => logged.push(error),
     ),
     refused,
   );
+  assert.deepEqual(logged, [gone]);
 });
 
 void it("keeps a chat another request wrote in meanwhile, and reports the refusal", async () => {
@@ -90,6 +101,7 @@ void it("keeps a chat another request wrote in meanwhile, and reports the refusa
         rooms -= 1;
         return true;
       },
+      unexpectedCleanupFailure,
     ),
     refused,
   );

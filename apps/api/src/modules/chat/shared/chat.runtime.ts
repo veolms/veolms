@@ -1,5 +1,5 @@
 import type { Database } from "@veolms/database";
-import type { FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 
 import { config } from "../../../config.ts";
@@ -43,6 +43,7 @@ export interface ChatRuntime {
   presence: PresenceTracker;
   /** Reply / mark-as-read tokens from chat pushes to phones. */
   actionTokens: PushActionTokenService;
+  logger: FastifyBaseLogger;
 }
 
 const runtimes = new WeakMap<Kysely<Database>, ChatRuntime>();
@@ -88,6 +89,7 @@ export function getChatRuntime(
       logger: app.log,
     }),
     actionTokens,
+    logger: app.log,
   };
   // A new message pushed to someone's open app counts as delivered.
   hub.setDeliveryHook((roomId, userId, seq) =>
