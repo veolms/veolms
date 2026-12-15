@@ -56,6 +56,15 @@ export interface EditorDraftsContextValue {
   /** Deletes kept records for good (Discard on a line of the notice). */
   forget(records: readonly KeptRecord[]): void;
   /**
+   * Re-addresses a record not yet put back to another path of the same page
+   * (a question copied under a new id). It stays offered, and is put back
+   * and held for Keep like any other once that path's editor opens.
+   */
+  moveKept(
+    record: KeptRecord,
+    to: Pick<KeptRecord, "path" | "label" | "value" | "base" | "trail">,
+  ): void;
+  /**
    * Moves kept records whose lesson or section is gone off the restore
    * offer, to a "was deleted" line with Discard.
    */
@@ -402,6 +411,42 @@ export function EditorDraftsProvider({
     [settleAnswer],
   );
 
+  const moveKept = useCallback(
+    (
+      record: KeptRecord,
+      to: Pick<KeptRecord, "path" | "label" | "value" | "base" | "trail">,
+    ) => {
+      const from = slotOf(record.lessonId, record.path);
+      if (pendingRef.current.get(from)?.key !== record.key) return;
+      const moved: KeptRecord = {
+        ...record,
+        ...to,
+        key: keptKey(
+          record.userId,
+          record.courseId,
+          record.lessonId,
+          to.path,
+          record.tabId,
+        ),
+      };
+      // Stored under the new path before the old one goes.
+      stage(moved);
+      remove(record.key);
+      const slot = slotOf(record.lessonId, to.path);
+      const next = new Map(pendingRef.current);
+      next.delete(from);
+      next.set(slot, moved);
+      pendingRef.current = next;
+      setPending(next);
+      setLabels((previous) => {
+        const words = new Map(previous);
+        words.delete(from);
+        return words.set(slot, to.label);
+      });
+    },
+    [],
+  );
+
   const setAside = useCallback(
     (records: readonly KeptRecord[]) => {
       if (records.length === 0) return;
@@ -443,6 +488,7 @@ export function EditorDraftsProvider({
             labels,
             elsewhere,
             forget,
+            moveKept,
             setAside,
             keyOf,
             bases,
@@ -462,6 +508,7 @@ export function EditorDraftsProvider({
       discard,
       elsewhere,
       forget,
+      moveKept,
       keep,
       keepTheirs,
       keyOf,

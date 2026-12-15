@@ -73,6 +73,9 @@ export function keptQuestionOf(question: EditableQuestion): KeptQuestion {
   };
 }
 
+const isQuestion = (value: unknown): value is KeptQuestion =>
+  typeof value === "object" && value !== null;
+
 /**
  * A question as it reads, without ids: the first edit of a published quiz
  * copies every question and option under new ids.
@@ -88,20 +91,15 @@ const wordsOf = (question: KeptQuestion) => ({
 
 /**
  * The saved question a kept one (whose id is gone) was copied into: the only
- * one that reads like what the kept question started from, held on the
- * way, or said last. None when that is not one question, so deleted and
- * copied are not told apart.
+ * one that reads exactly like what the kept question started from, or said
+ * last. None when that is not one question, so deleted and copied are not
+ * told apart.
  */
 function copyOf(
   record: KeptRecord,
   questions: readonly EditableQuestion[],
 ): EditableQuestion | undefined {
-  const known = [record.base, ...(record.trail ?? []), record.value]
-    .filter(
-      (value): value is KeptQuestion =>
-        typeof value === "object" && value !== null,
-    )
-    .map(wordsOf);
+  const known = [record.base, record.value].filter(isQuestion).map(wordsOf);
   const same = questions.filter((question) =>
     known.some((words) => sameValue(words, wordsOf(keptQuestionOf(question)))),
   );
@@ -269,44 +267,71 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
 
   // A question with kept work opens when the quiz loads. One whose id is
   // gone was deleted, or copied under new ids (the first edit of a published
-  // quiz; a reload can come before the page hears of it): it is put into its
-  // copy when exactly one saved question reads like it, and otherwise kept
-  // until its owner discards it. Never dropped on a guess.
+  // quiz; a reload can come before the page hears of it): it is moved to its
+  // copy when exactly one saved question reads exactly like it, and offered
+  // there like any kept text (held until Keep or Discard). Otherwise it goes
+  // to the "was deleted" line, kept until its owner discards it. Never
+  // dropped on a guess.
   const keptQuestions = useKeptRecords(`quiz:${quizId}.question:`);
   const openQuestion = args.openQuestion;
   useEffect(() => {
-    if (!loaded || !quizId || openQuestionId || !args.editsQuestions) return;
+    if (!loaded || !quizId || openQuestionId || !args.editsQuestions || !drafts)
+      return;
+    const prefix = `quiz:${quizId}.question:`;
+    const unmatched: KeptRecord[] = [];
     for (const record of keptQuestions) {
-      const id = record.path.slice(`quiz:${quizId}.question:`.length);
+      const id = record.path.slice(prefix.length);
       const found = questions.find((q) => q.id === id);
       if (found) {
         // Saved since (or left behind by a question closed after its save):
         // nothing to put back.
         if (sameValue(keptQuestionOf(found), record.value)) {
-          drafts?.forget([record]);
+          drafts.forget([record]);
           continue;
         }
         openQuestion(found);
         return;
       }
       const copy = copyOf(record, questions);
-      if (!copy) continue;
-      const value = record.value as KeptQuestion;
+      // Never onto a question that has kept work of its own.
+      if (
+        !copy ||
+        !isQuestion(record.value) ||
+        keptQuestions.some((other) => other.path === `${prefix}${copy.id}`)
+      ) {
+        unmatched.push(record);
+        continue;
+      }
       const saved = keptQuestionOf(copy);
-      drafts?.forget([record]);
-      if (sameValue(wordsOf(saved), wordsOf(value))) continue;
-      // What was typed goes into the copy, and is saved there.
-      openQuestion(copy);
-      savers.current.applyQuestion({
-        ...value,
-        options: value.options.map((option, index) => ({
-          ...option,
-          id: saved.options[index]?.id,
-        })),
+      if (sameValue(wordsOf(saved), wordsOf(record.value))) {
+        // Already saved there: nothing is put on screen, so nothing is held.
+        drafts.forget([record]);
+        continue;
+      }
+      // What was typed goes to the copy's own slot, with the copy's option
+      // ids; its editor puts it back and holds it for Keep or Discard.
+      const intoCopy = (value: unknown): unknown => {
+        if (!isQuestion(value) || !Array.isArray(value.options)) return value;
+        return {
+          ...value,
+          options: value.options.map((option, index) => ({
+            ...option,
+            id: saved.options[index]?.id,
+          })),
+        };
+      };
+      drafts.moveKept(record, {
+        path: `${prefix}${copy.id}`,
+        label: `Question ${questions.indexOf(copy) + 1}`,
+        value: intoCopy(record.value),
+        base: intoCopy(record.base),
+        trail: (record.trail ?? []).map(intoCopy),
       });
-      put("question");
+      openQuestion(copy);
       return;
     }
+    // Not any saved question: offered as "was deleted", not as a restore.
+    if (unmatched.length > 0) drafts.setAside(unmatched);
   }, [
     args.editsQuestions,
     drafts,
@@ -314,7 +339,6 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     loaded,
     openQuestion,
     openQuestionId,
-    put,
     questions,
     quizId,
   ]);
