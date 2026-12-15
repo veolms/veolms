@@ -35,3 +35,64 @@ export const editorEmbedQuerySchema = z.object({
 });
 export type EditorEmbedQuery = z.infer<typeof editorEmbedQuerySchema>;
 export type EditorTokenParams = z.infer<typeof editorTokenParamsSchema>;
+
+/** One course in the extension's tree. */
+export const editorCourseSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  slug: z.string(),
+});
+export type EditorCourse = z.infer<typeof editorCourseSchema>;
+
+/** The courses the signed-in learner holds, for the tree's top level. */
+export const editorCoursesSchema = z.object({
+  courses: z.array(editorCourseSchema),
+});
+export type EditorCourses = z.infer<typeof editorCoursesSchema>;
+
+export const editorCourseParamsSchema = z.object({
+  courseId: z.uuid().describe("The course to read the outline of."),
+});
+export type EditorCourseParams = z.infer<typeof editorCourseParamsSchema>;
+
+export const editorOutlineLessonSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  /** The lesson's number in the course, as text: the end of its web address. */
+  slug: z.string(),
+  /** The learner cannot open it (the player refuses it). */
+  locked: z.boolean(),
+  /** Why, when locked: `not_in_access`, the lesson is outside what they hold. */
+  lockReason: z.string().nullable(),
+  /** Watched to the end (or its quiz passed), as the course's progress counts it. */
+  done: z.boolean(),
+  /** Has published notes. */
+  hasNotes: z.boolean(),
+  /** The quiz the learner may take on this lesson; null when none or locked. */
+  quizAssignmentId: z.uuid().nullable(),
+});
+
+/** A course's sections and lessons, as the extension's tree shows them. */
+export const editorOutlineSchema = z.object({
+  course: editorCourseSchema,
+  sections: z.array(
+    z.object({
+      id: z.uuid(),
+      title: z.string(),
+      lessons: z.array(editorOutlineLessonSchema),
+    }),
+  ),
+});
+export type EditorOutline = z.infer<typeof editorOutlineSchema>;
+
+/**
+ * `event: learning.changed` on GET /notifications/stream: this learner
+ * finished a lesson or submitted a quiz in the course. Read the outline again.
+ */
+export const EDITOR_LEARNING_CHANGED_EVENT = "learning.changed";
+export const editorLearningChangedEventSchema = z.object({
+  courseId: z.uuid(),
+});
+export type EditorLearningChangedEvent = z.infer<
+  typeof editorLearningChangedEventSchema
+>;

@@ -13,6 +13,7 @@ import { cacheTags, createCache } from "@veolms/api-core";
 import { AppError } from "../../../lib/errors.ts";
 import { scopeOpensSection } from "../../access/index.ts";
 import { createAiService } from "../../ai/index.ts";
+import { createLearningSignalService } from "../../notifications/learning-signal.service.ts";
 import { createWrittenGradingService } from "../grading/written-grading.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import * as pricingRepo from "../shared/quiz-pricing.repository.ts";
@@ -109,6 +110,8 @@ function checkRateLimit(
 
 export function createAttemptService(options: QuizServiceOptions) {
   const { database, accessService, courseService } = options;
+  const learningSignal =
+    options.learningSignal ?? createLearningSignalService({ database });
   const findCourse = (courseId: string) =>
     courseService.findCourseById(courseId);
   const grading = createWrittenGradingService({
@@ -803,8 +806,10 @@ export function createAttemptService(options: QuizServiceOptions) {
     if (!graded) return result(userId, attemptId);
     if (graded.outcome === "submitted") {
       await scoreNow(attemptId);
+      learningSignal.changed(userId, assignment.course_id);
       return result(userId, attemptId);
     }
+    learningSignal.changed(userId, assignment.course_id);
     // Built from what was just graded; nothing is read a second time.
     return presentAttemptResult({ ...graded, assignment });
   }

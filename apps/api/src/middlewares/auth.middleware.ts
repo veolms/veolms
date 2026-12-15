@@ -13,6 +13,13 @@ import {
 } from "../modules/auth/shared/mfa-policy.ts";
 import type { SessionService } from "../modules/auth/index.ts";
 
+/** The VS Code extension's token in `Authorization: Bearer veo_ed_…`, if any. */
+export function editorBearerToken(request: FastifyRequest): string | undefined {
+  return /^Bearer (veo_ed_\S+)$/u.exec(
+    request.headers.authorization ?? "",
+  )?.[1];
+}
+
 export interface AuthMiddleware {
   authenticate: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
   requireAuthenticated: (
@@ -154,9 +161,7 @@ export function createAuthMiddleware(
     if (!sessionCookie) {
       // The VS Code extension has no cookie. Its token is kept aside: it
       // signs nobody in until a route opts in (requireUserOrEditor).
-      const bearer = /^Bearer (veo_ed_\S+)$/u.exec(
-        request.headers.authorization ?? "",
-      )?.[1];
+      const bearer = editorBearerToken(request);
       if (bearer) {
         request.editorBearer =
           await sessionService.authenticateEditorBearer(bearer);

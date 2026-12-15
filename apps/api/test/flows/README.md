@@ -62,6 +62,7 @@ app does; nothing is mocked inside the API.
 | `64-discussions-several-courses.flow.test.ts`       | Discussions course filter with several courses: only their discussions and their count, the filter still lists every course, one id same as `courseId`, unknown or bad ids refused                                                                                               |
 | `65-discussions-qna-team-answered.flow.test.ts`     | Discussions Q&A filter: Answered = a team member replied (or solved), Unanswered = the rest, including questions only learners replied to; together every question                                                                                                               |
 | `66-editor-sign-in.flow.test.ts`                    | VS Code extension sign-in: handoff code, token, one-time embed link; no account settings                                                                                                                                                                                         |
+| `67-editor-outline.flow.test.ts`                    | VS Code extension tree: courses and a course outline by cookie or token; lock as the player has it, done as progress has it, notes and quiz marks; not enrolled 403; `learning.changed` to that learner's streams only                                                           |
 
 ## Running them
 
