@@ -7,9 +7,12 @@ import {
 } from "../../../editing/drafts";
 import { slotOf } from "../../../editing/drafts/EditorDraftsProvider";
 import { LESSON_FIELD_KEPT } from "../../lesson-edit/useLessonEditDraft";
-import type { AccessRulesFormState } from "../accessRulesState";
+import {
+  isAccessRulesEqual,
+  type AccessRulesFormState,
+} from "../accessRulesState";
 import type { BasicsFormState } from "../basicsState";
-import type { PricingFormState } from "../pricingState";
+import { isPricingEqual, type PricingFormState } from "../pricingState";
 
 /** The Basics text kept on this computer; the pickers save at once. */
 type KeptBasics = Pick<
@@ -70,9 +73,6 @@ export function useRestoreHold() {
   );
 }
 
-/** How many of the values a form showed are remembered by `useKeptForm`. */
-const SHOWN_VALUES = 30;
-
 /** A value as a save stores it: text trimmed. */
 const asSaved = (value: unknown): unknown =>
   JSON.parse(
@@ -81,12 +81,18 @@ const asSaved = (value: unknown): unknown =>
     ),
   );
 
+const sameText = (a: unknown, b: unknown) => sameValue(asSaved(a), asSaved(b));
+
 interface KeptFormOptions<T> {
   path: string;
   label: string;
   value: T;
   server: T | undefined;
   apply: (value: T) => void;
+  /** Whether two values are the same once the server has saved them. */
+  same: (a: T, b: T) => boolean;
+  /** A save of this form is on its way (a mutation of it is pending). */
+  saving: boolean;
 }
 
 /**
@@ -101,6 +107,8 @@ function useKeptForm<T>({
   value,
   server,
   apply,
+  same,
+  saving,
 }: KeptFormOptions<T>) {
   const { confirmSaved } = useKeptValue<T>({
     path,
@@ -109,28 +117,44 @@ function useKeptForm<T>({
     server,
     apply,
   });
-  // The values the form showed, newest last.
-  const shown = useRef<unknown[]>([]);
+  // What a save of this form can have sent: the value shown as the save
+  // began (the render before it was pending) and every one shown while it
+  // ran. Forgotten once the form matches the server again, or a save lands.
+  // The server's value turning into one of these is the form's own save; a
+  // refetch after someone else's save brings another one, and leaves the
+  // starting point, so a reload still finds the clash.
+  // shortcut: the save is told by its value, as the pages' own saves (about
+  // ten, queued and retried in four hooks) do not report here; wire each
+  // save's success to `confirmSaved` with the snapshot it sent to make it
+  // exact.
+  const sent = useRef<T[]>([]);
+  const before = useRef(value);
   useEffect(() => {
-    shown.current = [...shown.current, asSaved(value)].slice(-SHOWN_VALUES);
-  }, [value]);
-  // A save the page made moves the starting point, so typing that went on
-  // during it is not later taken for someone else's change. Only its own
-  // save does: the server's value turning into one the form showed. A
-  // refetch after someone else's save brings a value it never showed, and
-  // leaves the starting point, so a reload still finds the clash.
-  // shortcut: the save is told by its value, as the pages' own saves do not
-  // report here; wire each save's success to `confirmSaved` to make it exact.
+    if (saving) {
+      for (const seen of [before.current, value]) {
+        if (!sent.current.some((known) => same(known, seen))) {
+          sent.current.push(seen);
+        }
+      }
+    } else if (server !== undefined && same(value, server)) {
+      sent.current = [];
+    }
+    before.current = value;
+  }, [same, saving, server, value]);
+  const now = useRef({ value, same, confirmSaved });
+  now.current = { value, same, confirmSaved };
   const lastServer = useRef(server);
   useEffect(() => {
-    const before = lastServer.current;
+    const was = lastServer.current;
     lastServer.current = server;
-    if (before === undefined || server === undefined) return;
-    if (sameValue(before, server)) return;
-    const saved = asSaved(server);
-    if (!shown.current.some((seen) => sameValue(seen, saved))) return;
-    confirmSaved(server, server);
-  }, [confirmSaved, server]);
+    const { value: shown, same: alike, confirmSaved: confirm } = now.current;
+    if (was === undefined || server === undefined || alike(was, server)) return;
+    if (!sent.current.some((seen) => alike(seen, server))) return;
+    sent.current = [];
+    // Nothing typed since: the kept record goes. Otherwise it goes on from
+    // what was saved.
+    confirm(alike(shown, server) ? shown : server, server);
+  }, [server]);
 }
 
 export interface UseKeptCourseFormsArgs {
@@ -145,6 +169,8 @@ export interface UseKeptCourseFormsArgs {
   accessRulesDraft: AccessRulesFormState;
   serverAccessRules: AccessRulesFormState;
   applyAccessRules: (accessRules: AccessRulesFormState) => void;
+  /** A save of each form is on its way. */
+  saving: { basics: boolean; pricing: boolean; accessRules: boolean };
 }
 
 /** Basics text, price and access length, kept until saved. */
@@ -159,6 +185,7 @@ export function useKeptCourseForms({
   accessRulesDraft,
   serverAccessRules,
   applyAccessRules,
+  saving,
 }: UseKeptCourseFormsArgs) {
   const basicsValue = useMemo(() => basicsText(basicsDraft), [basicsDraft]);
   const basicsServer = useMemo(() => basicsText(serverBasics), [serverBasics]);
@@ -177,6 +204,8 @@ export function useKeptCourseForms({
     value: basicsValue,
     server: hydrated ? basicsServer : undefined,
     apply: applyBasics,
+    same: sameText,
+    saving: saving.basics,
   });
   useKeptForm<PricingFormState>({
     path: "course.pricing",
@@ -195,6 +224,8 @@ export function useKeptCourseForms({
             }
           : pricing,
       ),
+    same: isPricingEqual,
+    saving: saving.pricing,
   });
   useKeptForm<AccessRulesFormState>({
     path: "course.access",
@@ -202,6 +233,8 @@ export function useKeptCourseForms({
     value: accessRulesDraft,
     server: hydrated ? serverAccessRules : undefined,
     apply: applyAccessRules,
+    same: isAccessRulesEqual,
+    saving: saving.accessRules,
   });
 }
 

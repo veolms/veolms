@@ -1032,6 +1032,12 @@ function CourseEditorPage({
         stagedChanges.gate.stagesEdit("access");
       }
     },
+    saving: {
+      basics: createCourseMutation.isPending || updateBasicsMutation.isPending,
+      pricing: upsertPricingMutation.isPending,
+      accessRules:
+        upsertAccessRulesMutation.isPending || upsertSettingsMutation.isPending,
+    },
   });
 
   const {
