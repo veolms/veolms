@@ -64,7 +64,11 @@ export function useHeroLampHotspot(
       const visibleWidth = hero
         ? Math.min(boxWidth, hero.clientWidth - origin.left)
         : boxWidth;
-      const safeTop = Math.max(0, insets.top - origin.top);
+      // The status bar covers the hero's top only where the hero reaches the
+      // screen's top (on a phone; framed, it starts below it). Scrolled
+      // away, it counts as at the top, as before.
+      const heroTop = hero ? Math.max(0, hero.getBoundingClientRect().top) : 0;
+      const safeTop = Math.max(0, insets.top - heroTop - origin.top);
 
       // Where the lamp is, held inside the hero.
       let left = clamp(
