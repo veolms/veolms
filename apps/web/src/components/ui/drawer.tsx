@@ -395,8 +395,10 @@ function DrawerContent({
             // border its background paints under, so each sheet keeps its
             // own side padding.
             "data-[swipe-axis=y]:inset-x-0 data-[swipe-axis=y]:border-l-(length:--app-inset-left) data-[swipe-axis=y]:border-r-(length:--app-inset-right) data-[swipe-axis=y]:border-x-transparent data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height)",
-            // Axis: x.
-            "data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row",
+            // Axis: x. Its content keeps clear of the cutout on the screen
+            // edge it opens from (an iPhone held sideways; 0 elsewhere): a
+            // transparent border its background paints under.
+            "data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row data-[swipe-direction=left]:border-l-(length:--app-inset-left) data-[swipe-direction=left]:border-l-transparent data-[swipe-direction=right]:border-r-(length:--app-inset-right) data-[swipe-direction=right]:border-r-transparent",
             // Direction: down.
             "data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:origin-bottom data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100%+var(--drawer-inset,0px)+2px),0)] data-[swipe-direction=down]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)-var(--stack-peek-offset)-(var(--stack-shrink)*var(--stack-height)))]",
             // Direction: up.

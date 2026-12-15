@@ -19,14 +19,14 @@ it themselves.
 
 ## Who handles the insets
 
-| What you build                                                 | Handled by                                                                                                    |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Page content in the shell (normal flow inside `.courses-main`) | The shell. Nothing to do                                                                                      |
-| A modal card on a backdrop                                     | `components/layers/ModalOverlay.tsx`: each side keeps `max(its space, the inset)`                             |
-| A full-screen viewer, editor or page                           | `components/layers/FullScreenLayer.tsx`: pads by all four insets (`insets="all"`, the default)                |
-| A bottom sheet or side drawer                                  | `components/ui/drawer.tsx` keeps the sides clear; the sheet's own bottom content pads by `--app-inset-bottom` |
-| A panel sliding in from a side                                 | `components/SlideOverPanel.tsx` (top, bottom and its outer side)                                              |
-| A menu, popover or context menu                                | `dropdown-menu.tsx`, `popover.tsx`, `context-menu.tsx` keep the menu on the safe part of the screen           |
+| What you build                                                 | Handled by                                                                                                                                                                      |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page content in the shell (normal flow inside `.courses-main`) | The shell. Nothing to do                                                                                                                                                        |
+| A modal card on a backdrop                                     | `components/layers/ModalOverlay.tsx`: each side keeps `max(its space, the inset)`                                                                                               |
+| A full-screen viewer, editor or page                           | `components/layers/FullScreenLayer.tsx`: pads by all four insets (`insets="all"`, the default)                                                                                  |
+| A bottom sheet or side drawer                                  | `components/ui/drawer.tsx` keeps the sides clear (a bottom sheet both sides, a side drawer the edge it opens from); the sheet's own bottom content pads by `--app-inset-bottom` |
+| A panel sliding in from a side                                 | `components/SlideOverPanel.tsx` (top, bottom and its outer side)                                                                                                                |
+| A menu, popover or context menu                                | `dropdown-menu.tsx`, `popover.tsx`, `context-menu.tsx` keep the menu on the safe part of the screen                                                                             |
 
 A `fixed` or portalled element leaves the shell, and an `absolute inset-0` box
 ignores its parent's padding: neither gets the shell's handling. Build those on

@@ -63,7 +63,7 @@ export function CourseReorderPanel({
         aria-label="Reorder courses"
         className="m-0! border-l border-(--border) data-[swipe-direction=right]:rounded-none! [--drawer-content-width:100%]! sm:[--drawer-content-width:min(36rem,92vw)]! xl:[--drawer-content-width:40rem]!"
       >
-        <header className="flex items-start gap-3 border-b border-(--border) px-4 pt-[max(1rem,var(--app-inset-top))] pb-4 sm:px-6 sm:py-5">
+        <header className="flex items-start gap-3 border-b border-(--border) px-4 pt-[max(1rem,var(--app-inset-top))] pb-4 sm:px-6 sm:pt-[max(1.25rem,var(--app-inset-top))] sm:pb-5">
           <div className="min-w-0 flex-1">
             <DrawerTitle className="text-base font-semibold text-(--text)">
               Reorder courses
@@ -179,7 +179,7 @@ export function CourseReorderPanel({
           })}
         </ol>
 
-        <footer className="flex items-center justify-end gap-2 border-t border-(--border) px-4 pt-3 pb-[max(0.75rem,var(--app-inset-bottom))] sm:px-6 sm:py-4">
+        <footer className="flex items-center justify-end gap-2 border-t border-(--border) px-4 pt-3 pb-[max(0.75rem,var(--app-inset-bottom))] sm:px-6 sm:pt-4 sm:pb-[max(1rem,var(--app-inset-bottom))]">
           <button
             type="button"
             className="min-h-11 rounded-(--control-radius-action) px-4 text-[0.85rem] font-semibold text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
