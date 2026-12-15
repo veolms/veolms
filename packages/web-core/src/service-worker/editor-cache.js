@@ -58,16 +58,21 @@
    * The resources a cleanup may drop: unused for seven days and not part of
    * an operation in progress.
    */
-  function expiredEntries(entries, now, activeUrls) {
+  function expiredEntries(entries, now, activeUrls, protectedScope) {
     const active = activeUrls || new Set();
-    return entries.filter(
-      (entry) =>
-        entry &&
-        entry.url &&
-        entry.cache &&
-        !active.has(entry.url) &&
-        isExpired(entry, now),
-    );
+    return entries.filter((entry) => {
+      if (!entry || !entry.url || !entry.cache) return false;
+      if (active.has(entry.url)) return false;
+      if (
+        protectedScope &&
+        protectedScope.urls &&
+        entry.cache === protectedScope.cacheName &&
+        protectedScope.urls.has(entry.url)
+      ) {
+        return false;
+      }
+      return isExpired(entry, now);
+    });
   }
 
   /** Least recently used first, for making room after a quota failure. */
@@ -321,7 +326,7 @@
       }
     }
 
-    async function evictExpired() {
+    async function evictExpired(protectedScope) {
       if (!metaStore) return 0;
       let entries;
       try {
@@ -329,7 +334,12 @@
       } catch {
         return 0;
       }
-      const expired = expiredEntries(entries, now(), activeUrls);
+      const expired = expiredEntries(
+        entries,
+        now(),
+        activeUrls,
+        protectedScope,
+      );
       if (expired.length === 0) return 0;
       await evict(expired);
       return expired.length;
@@ -503,7 +513,11 @@
       warmingCaches.add(cacheName);
       const urls = manifest.paths.map((path) => new URL(path, scopeUrl).href);
       const queue = [...urls];
-      const protectedUrls = new Set();
+      // Protect every candidate asset from concurrent quota eviction, even
+      // before its own worker has written it, while leaving other entries in
+      // the cache eligible for eviction.
+      const protectedUrls = new Set(urls);
+      const verifiedUrls = new Set();
       let cached = 0;
       let rejected = 0;
       try {
@@ -521,9 +535,10 @@
                     url,
                     protectedUrls,
                   )
-                )
+                ) {
                   cached += 1;
-                else rejected += 1;
+                  verifiedUrls.add(url);
+                } else rejected += 1;
               } catch (error) {
                 rejected += 1;
                 log("editor cache: warm failed", url, error);
@@ -544,17 +559,22 @@
             }
             if (!present) {
               rejected += 1;
+              cached = Math.max(0, cached - 1);
+              verifiedUrls.delete(url);
               log("editor cache: warm lost an asset before promotion", url);
             }
           }
         }
+        // Expiry cleanup during promotion must keep the assets just verified
+        // for this build, scoped to this build's own cache.
+        const expiryProtection = { cacheName, urls: verifiedUrls };
         if (rejected === 0) {
           const persisted = await saveManifest(manifest);
           applyManifest(manifest, true, persisted);
-          if (persisted) await cleanup();
-          else await evictExpired();
+          if (persisted) await cleanup(expiryProtection);
+          else await evictExpired(expiryProtection);
         } else {
-          await evictExpired();
+          await evictExpired(expiryProtection);
         }
       } finally {
         warmingCaches.delete(cacheName);
@@ -615,8 +635,8 @@
      * only once the current one has something cached (so an offline or
      * quota-limited warm never throws away the only working copy).
      */
-    async function cleanup() {
-      const expired = await evictExpired();
+    async function cleanup(protectedScope) {
+      const expired = await evictExpired(protectedScope);
       if (!state.cacheName) return { expired, oldCaches: 0 };
       const oldCaches =
         state.warmed && state.canPruneOldCaches

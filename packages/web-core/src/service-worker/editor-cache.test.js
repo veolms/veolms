@@ -599,6 +599,43 @@ describe("the editor cache", () => {
     );
   });
 
+  it("retains the saved build cache when the manifest write is not committed", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+
+    const originalPut = metaStore.put.bind(metaStore);
+    let rejectManifest = false;
+    metaStore.put = async (entry) => {
+      if (rejectManifest && entry.key === "manifest") return false;
+      return originalPut(entry);
+    };
+    const second = createHarness({
+      caches,
+      metaStore,
+      version: "two",
+      assets: ["/assets/editor-two.js"],
+    });
+    await second.runtime.init();
+    rejectManifest = true;
+    const result = await second.runtime.warm();
+    assert.equal(result.rejected, 0);
+    assert.equal((await metaStore.get("manifest")).version, "one");
+    assert.ok(caches.cacheFor("veolms-editor-one"));
+    assert.ok(caches.cacheFor("veolms-editor-two"));
+
+    const cleaned = await second.runtime.cleanup();
+    assert.equal(cleaned.oldCaches, 0);
+    assert.ok(caches.cacheFor("veolms-editor-one"));
+    assert.ok(
+      (await metaStore.all()).some(
+        (entry) => entry.cache === "veolms-editor-one" && entry.url,
+      ),
+    );
+  });
+
   it("keeps expired metadata when deleting the cached resource fails", async () => {
     let now = 10 * DAY;
     const harness = createHarness({ now });
@@ -957,6 +994,246 @@ describe("the editor cache", () => {
         (entry) => entry.url === `${SCOPE}assets/editor.js`,
       ),
       "the hit wrote the missing row back",
+    );
+  });
+
+  it("protects every candidate manifest asset from quota eviction", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const cacheName = "veolms-editor-two";
+    const cache = await caches.open(cacheName);
+    const aUrl = `${SCOPE}assets/a.js`;
+    const bUrl = `${SCOPE}assets/b.js`;
+    const oldUrl = `${SCOPE}assets/old.js`;
+    const aResponse = responseFor(aUrl);
+    cache.entries.set(aUrl, aResponse);
+    cache.entries.set(oldUrl, responseFor(oldUrl));
+    const now = 1_000_000_000;
+    await metaStore.put({
+      key: `${cacheName}|${aUrl}`,
+      url: aUrl,
+      cache: cacheName,
+      cachedAt: now - 200,
+      lastAccessedAt: now - 200,
+      version: "two",
+    });
+    await metaStore.put({
+      key: `${cacheName}|${oldUrl}`,
+      url: oldUrl,
+      cache: cacheName,
+      cachedAt: now - 100,
+      lastAccessedAt: now - 100,
+      version: "two",
+    });
+
+    let releaseA;
+    const aGate = new Promise((resolve) => {
+      releaseA = resolve;
+    });
+    let markABlocked;
+    const aBlocked = new Promise((resolve) => {
+      markABlocked = resolve;
+    });
+    const originalMatch = cache.match.bind(cache);
+    cache.match = async (input) => {
+      if (cache.key(input) === aUrl) {
+        markABlocked();
+        await aGate;
+      }
+      return originalMatch(input);
+    };
+    const deleted = [];
+    const originalDelete = cache.delete.bind(cache);
+    let markVictimEvicted;
+    const victimEvicted = new Promise((resolve) => {
+      markVictimEvicted = resolve;
+    });
+    cache.delete = async (input) => {
+      deleted.push(cache.key(input));
+      const result = await originalDelete(input);
+      markVictimEvicted();
+      return result;
+    };
+    cache.failPutCounts.set(bUrl, 1);
+
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "two",
+              assets: ["/assets/a.js", "/assets/b.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        return responseFor(url);
+      },
+      now: () => now,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+    const warming = runtime.warm();
+    await aBlocked;
+    await victimEvicted;
+    releaseA();
+    const result = await warming;
+    assert.equal(result.rejected, 0);
+    assert.equal(result.cached, 2);
+    assert.deepEqual(deleted, [oldUrl]);
+    assert.equal(cache.entries.get(aUrl), aResponse);
+    assert.equal(cache.entries.has(oldUrl), false);
+    assert.ok(cache.entries.has(bUrl));
+  });
+
+  it("does not count a missing verified asset as cached", async () => {
+    const harness = createHarness({ assets: ["/assets/editor.js"] });
+    await harness.runtime.init();
+    const cache = await harness.caches.open("veolms-editor-build-one");
+    let matches = 0;
+    const originalMatch = cache.match.bind(cache);
+    cache.match = async (input) => {
+      matches += 1;
+      if (matches === 2) return null;
+      return originalMatch(input);
+    };
+    const result = await harness.runtime.warm();
+    assert.equal(result.rejected, 1);
+    assert.equal(result.cached, 0);
+    assert.equal(await harness.metaStore.get("manifest"), undefined);
+  });
+
+  it("keeps verified assets when cleanup expires rows after a saved warm", async () => {
+    let now = 10 * DAY;
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const assetUrl = `${SCOPE}assets/editor.js`;
+    const unrelatedCache = "unrelated-cache";
+    const unrelated = await caches.open(unrelatedCache);
+    unrelated.entries.set(assetUrl, responseFor(assetUrl));
+    await metaStore.put({
+      key: `${unrelatedCache}|${assetUrl}`,
+      url: assetUrl,
+      cache: unrelatedCache,
+      cachedAt: now - 8 * DAY,
+      lastAccessedAt: now - 8 * DAY,
+      version: "other",
+    });
+    const originalPut = metaStore.put.bind(metaStore);
+    metaStore.put = async (entry) => {
+      const result = await originalPut(entry);
+      // Expire the asset row just before the post-warm cleanup runs.
+      if (entry.key === "manifest") now += 8 * DAY;
+      return result;
+    };
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        return responseFor(url);
+      },
+      now: () => now,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+    const result = await runtime.warm();
+    assert.equal(result.rejected, 0);
+    const cache = caches.cacheFor("veolms-editor-one");
+    assert.ok(cache.entries.has(assetUrl));
+    const rows = await metaStore.all();
+    assert.ok(
+      rows.some(
+        (entry) =>
+          entry.cache === "veolms-editor-one" && entry.url === assetUrl,
+      ),
+      "the verified asset's metadata was not expired",
+    );
+    assert.equal(unrelated.entries.has(assetUrl), false);
+    assert.equal(
+      rows.some((entry) => entry.key === `${unrelatedCache}|${assetUrl}`),
+      false,
+      "the same URL in another cache is still eligible for expiry",
+    );
+  });
+
+  it("keeps verified assets when expiry runs after an unsaved warm", async () => {
+    let now = 10 * DAY;
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const assetUrl = `${SCOPE}assets/editor.js`;
+    const unrelatedCache = "unrelated-cache";
+    const unrelated = await caches.open(unrelatedCache);
+    unrelated.entries.set(assetUrl, responseFor(assetUrl));
+    await metaStore.put({
+      key: `${unrelatedCache}|${assetUrl}`,
+      url: assetUrl,
+      cache: unrelatedCache,
+      cachedAt: now - 8 * DAY,
+      lastAccessedAt: now - 8 * DAY,
+      version: "other",
+    });
+    const originalPut = metaStore.put.bind(metaStore);
+    metaStore.put = async (entry) => {
+      if (entry.key === "manifest") {
+        now += 8 * DAY;
+        return false;
+      }
+      return originalPut(entry);
+    };
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        return responseFor(url);
+      },
+      now: () => now,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+    const result = await runtime.warm();
+    assert.equal(result.rejected, 0);
+    assert.equal(await metaStore.get("manifest"), undefined);
+    const cache = caches.cacheFor("veolms-editor-one");
+    assert.ok(cache.entries.has(assetUrl));
+    const rows = await metaStore.all();
+    assert.ok(
+      rows.some(
+        (entry) =>
+          entry.cache === "veolms-editor-one" && entry.url === assetUrl,
+      ),
+      "the verified asset's metadata was not expired",
+    );
+    assert.equal(unrelated.entries.has(assetUrl), false);
+    assert.equal(
+      rows.some((entry) => entry.key === `${unrelatedCache}|${assetUrl}`),
+      false,
+      "the same URL in another cache is still eligible for expiry",
     );
   });
 

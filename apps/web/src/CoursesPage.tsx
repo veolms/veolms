@@ -629,7 +629,7 @@ export function CoursesPage({
     setSidebarOverlaySwipeOffset,
     compactNavigation,
     setEdgeSidebarOpen,
-    setPalettePreviewTheme,
+    revertPalettePreviewRef,
     mobileSidebarNavigationActive,
     showSidebarAppearanceControl,
     showSidebarThemeIcon,

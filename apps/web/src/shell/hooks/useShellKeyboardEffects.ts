@@ -16,7 +16,7 @@ import {
   MOBILE_NAV_KEEP_ATTRIBUTE,
 } from "../academyShellConstants";
 import type { SidebarResize } from "../academyShellTypes";
-import { resumeCustomTheme } from "../../custom-themes/customThemeRuntime";
+import type { ThemeRevealOrigin } from "../themeViewTransition";
 
 export interface UseShellKeyboardEffectsArgs {
   page: string;
@@ -25,7 +25,9 @@ export interface UseShellKeyboardEffectsArgs {
   setSidebarOverlaySwipeOffset: Dispatch<SetStateAction<number | null>>;
   compactNavigation: boolean;
   setEdgeSidebarOpen: Dispatch<SetStateAction<boolean>>;
-  setPalettePreviewTheme: Dispatch<SetStateAction<string | null>>;
+  revertPalettePreviewRef: RefObject<
+    ((origin?: ThemeRevealOrigin) => void) | null
+  >;
   mobileSidebarNavigationActive: boolean;
   showSidebarAppearanceControl: boolean;
   showSidebarThemeIcon: boolean;
@@ -48,7 +50,7 @@ export function useShellKeyboardEffects({
   setSidebarOverlaySwipeOffset,
   compactNavigation,
   setEdgeSidebarOpen,
-  setPalettePreviewTheme,
+  revertPalettePreviewRef,
   mobileSidebarNavigationActive,
   showSidebarAppearanceControl,
   showSidebarThemeIcon,
@@ -315,23 +317,22 @@ export function useShellKeyboardEffects({
       void ensureAcademyPaletteCatalogStylesheet().catch(() => undefined);
       return;
     }
-    // Closing the menu without confirming or cancelling a preview must put a
-    // still-selected custom theme back before the preview state goes away.
-    resumeCustomTheme();
-    setPalettePreviewTheme(null);
-  }, [mobilePaletteMenu, paletteMenu, setPalettePreviewTheme]);
+    // Closing the menu without confirming or cancelling must cancel any
+    // active preview, invalidate a pending preview load, and put a
+    // still-selected custom theme back.
+    revertPalettePreviewRef.current?.();
+  }, [mobilePaletteMenu, paletteMenu, revertPalettePreviewRef]);
 
   useEffect(() => {
     if (showSidebarThemeIcon || showSidebarAppearanceControl) return;
-    resumeCustomTheme();
-    setPalettePreviewTheme(null);
+    revertPalettePreviewRef.current?.();
     setPaletteMenu(false);
     setMobilePaletteMenu(false);
   }, [
     showSidebarAppearanceControl,
     showSidebarThemeIcon,
+    revertPalettePreviewRef,
     setMobilePaletteMenu,
     setPaletteMenu,
-    setPalettePreviewTheme,
   ]);
 }

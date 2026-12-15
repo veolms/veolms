@@ -15,6 +15,14 @@ export interface CustomThemeApplyOptions {
   expectedGeneration?: number;
 }
 
+export interface ResumeCustomThemeOptions {
+  /**
+   * Count the call as a theme action even when no preview suspended the
+   * theme, so restoring an account invalidates any pending save.
+   */
+  invalidate?: boolean;
+}
+
 interface CustomThemeActuator {
   activate: (
     snapshot: CustomThemeSnapshot,
@@ -91,8 +99,14 @@ export function suspendCustomTheme(): void {
   actuator?.suspend();
 }
 
-export function resumeCustomTheme(): void {
+export function resumeCustomTheme(
+  options: ResumeCustomThemeOptions = {},
+): void {
+  const wasSuspended = suspended;
   suspended = false;
+  // Closing an untouched palette menu calls this without a preview to undo.
+  // That is not a theme action, so it must not invalidate a pending save.
+  if (!wasSuspended && !options.invalidate) return;
   themeActionGeneration += 1;
   actuator?.resume();
 }

@@ -216,7 +216,7 @@ export function useCustomThemeControls({
       clearCustomThemeFromRoot();
       restorePreferredAppearance();
       setActiveCustomThemeSnapshot(null);
-      resumeCustomTheme();
+      resumeCustomTheme({ invalidate: true });
       return;
     }
 
@@ -226,7 +226,7 @@ export function useCustomThemeControls({
       clearCustomThemeFromRoot();
       restorePreferredAppearance();
       setActiveCustomThemeSnapshot(null);
-      resumeCustomTheme();
+      resumeCustomTheme({ invalidate: true });
       return;
     }
 
@@ -241,7 +241,7 @@ export function useCustomThemeControls({
     setActiveCustomThemeSnapshot(normalized);
     // A fresh account restore is not a palette preview suspension; clear any
     // leftover suspension so later mode changes can repaint the theme.
-    resumeCustomTheme();
+    resumeCustomTheme({ invalidate: true });
     // A restored snapshot proves the account has a saved settings.json, even
     // before the editor has been opened in this browser. That lets a later
     // manual palette choice keep the file in step.
