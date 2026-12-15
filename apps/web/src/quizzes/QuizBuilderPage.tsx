@@ -5,6 +5,7 @@ import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { PuzzlePieceIcon as PuzzlePiece } from "@phosphor-icons/react/PuzzlePiece";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 
+import { EditorDraftsProvider, KeptWorkNotice } from "../editing/drafts";
 import { useMyCourses } from "../services/courses";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
@@ -47,18 +48,28 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
   };
 
   if (quizId) {
+    // This page has no course or lesson of its own: what is typed here is
+    // kept under the quiz, as a page of its own.
     return (
-      <main
-        data-quiz-surface=""
-        className="mx-auto w-full max-w-[1320px] px-0 py-0.5 sm:px-4 sm:py-6 lg:px-8"
+      <EditorDraftsProvider
+        key={quizId}
+        page="lesson"
+        courseId="quizzes"
+        lessonId={quizId}
       >
-        <Suspense fallback={<QuizAuthoringLoadingSkeleton />}>
-          <QuizAuthoringPanel
-            initialQuizId={quizId}
-            onBack={() => onNavigatePage?.("/quizzes")}
-          />
-        </Suspense>
-      </main>
+        <main
+          data-quiz-surface=""
+          className="mx-auto w-full max-w-[1320px] px-0 py-0.5 sm:px-4 sm:py-6 lg:px-8"
+        >
+          <KeptWorkNotice />
+          <Suspense fallback={<QuizAuthoringLoadingSkeleton />}>
+            <QuizAuthoringPanel
+              initialQuizId={quizId}
+              onBack={() => onNavigatePage?.("/quizzes")}
+            />
+          </Suspense>
+        </main>
+      </EditorDraftsProvider>
     );
   }
 
