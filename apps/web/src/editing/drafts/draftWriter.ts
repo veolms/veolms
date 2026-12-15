@@ -16,6 +16,8 @@ const unsynced = new Map<string, KeptRecord | null>();
 let running: Promise<void> | null = null;
 let batchTimer: ReturnType<typeof setTimeout> | null = null;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
+/** When the last write began (ms since 1970), for the BATCH_MS spacing. */
+let lastWriteAt = 0;
 /** A strict write was asked for while one was running. */
 let strictAsked = false;
 let listening = false;
@@ -55,6 +57,7 @@ export function flush(strict: boolean): Promise<void> {
     return Promise.resolve();
   }
   strictAsked = false;
+  lastWriteAt = Date.now();
   const current = writeOnce(strict).finally(() => {
     running = null;
     if (waiting.size > 0) schedule();
@@ -64,11 +67,20 @@ export function flush(strict: boolean): Promise<void> {
 }
 
 function schedule() {
-  if (!batchTimer) {
-    batchTimer = setTimeout(() => {
-      batchTimer = null;
+  // While a write runs, what arrives goes as soon as it ends (see flush).
+  // Otherwise a change goes at once, or BATCH_MS after the last write
+  // began: a timer alone can fire too late, after a reload has begun, and
+  // a write begun on pagehide does not always reach the disk.
+  if (!batchTimer && !running) {
+    const wait = lastWriteAt + BATCH_MS - Date.now();
+    if (wait <= 0) {
       void flush(false);
-    }, BATCH_MS);
+    } else {
+      batchTimer = setTimeout(() => {
+        batchTimer = null;
+        void flush(false);
+      }, wait);
+    }
   }
   if (settleTimer) clearTimeout(settleTimer);
   settleTimer = setTimeout(() => {
