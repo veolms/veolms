@@ -811,7 +811,7 @@ export const Composer = forwardRef<
 
   if (!room.me.canPost) {
     return (
-      <div className="border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 py-4 text-center text-[0.88rem] text-(--muted)">
+      <div className="border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 pt-4 pb-[max(1rem,var(--app-inset-bottom))] text-center text-[0.88rem] text-(--muted)">
         {room.me.cannotPostReason === "muted" && room.me.restriction?.until
           ? `You can't send messages to this group until ${new Date(room.me.restriction.until).toLocaleString()}.`
           : (CANNOT_POST_TEXT[room.me.cannotPostReason ?? ""] ??
