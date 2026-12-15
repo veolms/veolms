@@ -34,9 +34,8 @@ export function usePictureAdjust(options: {
   shape: keyof typeof PICTURE_SHAPES;
   title: string;
   description: string;
-  guide?: "banner-title";
 }) {
-  const { shape, title, description, guide } = options;
+  const { shape, title, description } = options;
   const [pending, setPending] = useState<Pending | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +71,6 @@ export function usePictureAdjust(options: {
         aspect={PICTURE_SHAPES[shape].aspect}
         title={title}
         description={description}
-        guide={guide}
         isSaving={working}
         error={error}
         onClose={() => setPending(null)}

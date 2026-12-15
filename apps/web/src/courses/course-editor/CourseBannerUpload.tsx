@@ -71,8 +71,7 @@ export function CourseBannerUpload({
     shape: "banner",
     title: "Adjust your banner",
     description:
-      "Drag the picture and zoom to frame it. Keep the subject out of the left third: the course title sits there.",
-    guide: "banner-title",
+      "Drag the picture and zoom to frame it. It is shown 3:1 across the top of the course page.",
   });
 
   // The server's banner wins whenever nothing of ours is in flight.
@@ -281,11 +280,10 @@ export function CourseBannerUpload({
                     {bannerFacts}
                   </span>
                 ) : null}
-                Across the top of the course page on desktop. Keep the left
-                third calm: the title sits there.
+                Shown 3:1 across the top of the course page on desktop.
               </>
             ) : (
-              "Drop a picture here, or choose a file. 1920 × 640 (3:1), up to 10 MB. Keep the left third calm: the title sits there."
+              "Drop a picture here, or choose a file. 1920 × 640 (3:1), up to 10 MB. Shown 3:1 across the top of the course page."
             )
           }
           preview={

@@ -21,11 +21,6 @@ export interface PictureAdjustDialogProps {
   aspect: number;
   title: string;
   description: string;
-  /**
-   * `banner-title` marks the part of the frame the course page's title
-   * sits beside, so the picture's subject is kept off it.
-   */
-  guide?: "banner-title";
   isSaving: boolean;
   error: string | null;
   onClose: () => void;
@@ -45,7 +40,6 @@ export function PictureAdjustDialog({
   aspect,
   title,
   description,
-  guide,
   isSaving,
   error,
   onClose,
@@ -132,14 +126,6 @@ export function PictureAdjustDialog({
           onCropComplete={handleCropComplete}
           onZoomChange={setZoom}
         />
-        {guide === "banner-title" ? (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 flex w-1/3 items-center justify-center border-r border-dashed border-white/80 bg-black/35 px-1 text-center text-[0.72rem] leading-tight font-semibold text-white"
-          >
-            Title sits here
-          </div>
-        ) : null}
       </div>
 
       <div className="mt-3">
