@@ -154,8 +154,10 @@ export const heroPlacementClasses: Record<
     // Edge to edge above 640px it reaches the screen's top: its content starts
     // below the status bar (iPad; 0 elsewhere). Phones keep their own room.
     surface: `${heroSurfaceClasses} -mx-(--application-page-inline-gutter) -mt-(--application-page-block-start) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top)`,
+    // Its controls stay below the status bar where the hero reaches the
+    // screen's top (a phone, or edge to edge).
     controls:
-      "px-(--application-page-inline-gutter) py-3 @3xl/hero:py-5 @3xl/hero:pl-[max(var(--application-page-inline-gutter),(100cqi_-_68.75rem)/2)]",
+      "max-[640px]:top-(--app-inset-top) [:root[data-content-layout=edge-to-edge]_&]:top-(--app-inset-top) px-(--application-page-inline-gutter) py-3 @3xl/hero:py-5 @3xl/hero:pl-[max(var(--application-page-inline-gutter),(100cqi_-_68.75rem)/2)]",
     // The first box under the hero overlaps its last 1rem: the hero is that
     // much taller here (`pb-10` and the `min-h`, which is `heroTextClasses`'
     // own plus 1rem, written out because Tailwind reads whole class names),
@@ -243,7 +245,9 @@ export function CourseOverviewHero({
   const summary = shortDescription?.replace(/\s+/g, " ").trim();
   // Stacked, the text tucks up into the picture's fading lower edge. With no
   // picture it starts below the buttons in the corners instead.
-  const stackedTop = thumbnail ? "-mt-[7cqi]" : "pt-18";
+  const stackedTop = thumbnail
+    ? "-mt-[7cqi]"
+    : "pt-18 max-[640px]:pt-[calc(4.5rem+var(--app-inset-top))]";
   // The picture is 56.25cqi tall and the title starts 7cqi up into it; the
   // heart (2.75rem) sits a little above that line. With no picture it goes
   // back to the top corner.
@@ -297,7 +301,7 @@ export function CourseOverviewHero({
       ) : null}
 
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 max-[640px]:top-(--app-inset-top) [:root[data-content-layout=edge-to-edge]_&]:top-(--app-inset-top) z-20 flex items-start justify-between gap-3 ${placed.controls}`}
+        className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 ${placed.controls}`}
       >
         {onBack ? (
           <>
