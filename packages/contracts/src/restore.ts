@@ -37,13 +37,16 @@ export type RestoreQuizRequest = z.infer<typeof restoreQuizRequestSchema>;
 
 /**
  * Restores a lab: where it was on the lectures, as the page that deleted it
- * showed them. Deleting a lab removes its placements, so nothing on the
- * server remembers them; they are put back as they were.
+ * showed them. Deleting a lab keeps its placements (hidden with it), so a
+ * placement on the same lecture comes back with its id, and the notes that
+ * show the lab by that id still do. `id` is the placement's id as the page
+ * saw it: used for a placement the server no longer has.
  */
 export const restoreCodingExerciseRequestSchema = z.strictObject({
   links: z
     .array(
       z.strictObject({
+        id: z.uuid().optional(),
         lessonId: z.uuid().nullable(),
         exerciseVersionId: z.uuid().nullable(),
         required: z.boolean(),

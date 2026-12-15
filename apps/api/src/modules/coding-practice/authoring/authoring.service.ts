@@ -548,22 +548,23 @@ export function createAuthoringService(options: CodingServiceOptions) {
         );
     }
     const now = new Date();
-    await database.transaction().execute(async (trx) => {
-      for (const link of links) await repo.deleteAssignment(trx, link.id);
-      // Only `deleted_at`: nothing else on the row changes, so a restore
-      // brings it back exactly as it was.
-      await repo.updateExercise(trx, exerciseId, { deleted_at: now });
-    });
+    // Only `deleted_at`: nothing else on the row changes, so a restore
+    // brings it back exactly as it was. Its placements stay, hidden with it
+    // (every read skips a deleted lab), so a restore keeps their ids and the
+    // notes that show the lab by them. Nobody has worked on them (above).
+    await repo.updateExercise(database, exerciseId, { deleted_at: now });
     return { success: true as const };
   }
 
   /**
-   * Brings a deleted lab back. `remove` deleted its placements on the
-   * lectures and nothing here remembers them, so the page that deleted it
-   * sends them back; each is checked (a lecture of the lab's course that is
-   * not deleted, a version of this lab) and inserted again with the lab, in
-   * one transaction. A lab that is not deleted is left as it is. Learners
-   * are told nothing: no notice is sent when a lab is deleted either.
+   * Brings a deleted lab back, placed as the page that deleted it showed it:
+   * each link is checked (a lecture of the lab's course that is not deleted,
+   * a version of this lab). A placement `remove` kept on the same lecture
+   * comes back with its id; a new one takes the page's id when it is free,
+   * so notes that show the lab by it still do; kept placements the page did
+   * not send go. All in one transaction. A lab that is not deleted is left
+   * as it is. Learners are told nothing: no notice is sent when a lab is
+   * deleted either.
    */
   async function restore(
     actor: CodingActor,
@@ -621,9 +622,32 @@ export function createAuthoringService(options: CodingServiceOptions) {
     await database.transaction().execute(async (trx) => {
       // False when a restore sent a moment ago already did it.
       if (!(await repo.restoreExercise(trx, exerciseId))) return;
+      const kept = new Map(
+        (await repo.listLinksByExercise(trx, exerciseId)).map((row) => [
+          row.lesson_id,
+          row,
+        ]),
+      );
       for (const link of payload.links) {
+        const row = kept.get(link.lessonId);
+        if (row) {
+          kept.delete(link.lessonId);
+          await repo.updateAssignment(trx, row.id, {
+            exercise_version_id: link.exerciseVersionId,
+            required: link.required,
+            note_only: link.noteOnly,
+            solution_policy: link.solutionPolicy,
+            solution_after_failed_submits: link.solutionAfterFailedSubmits,
+            updated_at: now,
+          });
+          continue;
+        }
+        const id =
+          link.id && !(await repo.assignmentIdTaken(trx, link.id))
+            ? link.id
+            : crypto.randomUUID();
         await repo.insertAssignment(trx, {
-          id: crypto.randomUUID(),
+          id,
           exercise_id: exerciseId,
           exercise_version_id: link.exerciseVersionId,
           course_id: course.id,
@@ -636,6 +660,8 @@ export function createAuthoringService(options: CodingServiceOptions) {
           updated_at: now,
         });
       }
+      // Placed nowhere else, as the page showed it.
+      for (const row of kept.values()) await repo.deleteAssignment(trx, row.id);
     });
     return { success: true as const };
   }

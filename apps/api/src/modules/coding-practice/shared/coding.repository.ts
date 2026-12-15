@@ -212,13 +212,22 @@ export function findAssignmentRow(database: DatabaseExecutor, id: string) {
 
 /** A live assignment (published version), as learners and results see it. */
 export function findAssignment(database: DatabaseExecutor, id: string) {
-  return database
-    .selectFrom("coding_assignments as a")
-    .innerJoin("coding_exercise_versions as v", "v.id", "a.exercise_version_id")
-    .select(assignmentColumns)
-    .where("a.id", "=", id)
-    .$narrowType<{ exercise_version_id: string }>()
-    .executeTakeFirst();
+  return (
+    database
+      .selectFrom("coding_assignments as a")
+      .innerJoin(
+        "coding_exercise_versions as v",
+        "v.id",
+        "a.exercise_version_id",
+      )
+      // A deleted lab keeps its placements until it is restored: hidden.
+      .innerJoin("coding_exercises as e", "e.id", "a.exercise_id")
+      .select(assignmentColumns)
+      .where("a.id", "=", id)
+      .where("e.deleted_at", "is", null)
+      .$narrowType<{ exercise_version_id: string }>()
+      .executeTakeFirst()
+  );
 }
 
 /**
@@ -244,9 +253,11 @@ export function listCourseLinks(database: DatabaseExecutor, courseId: string) {
     .selectFrom("coding_assignments as a")
     .leftJoin("coding_exercise_versions as v", "v.id", "a.exercise_version_id")
     .innerJoin("course_lessons as l", "l.id", "a.lesson_id")
+    .innerJoin("coding_exercises as e", "e.id", "a.exercise_id")
     .select([...assignmentColumns, "l.title as lesson_title"])
     .where("a.course_id", "=", courseId)
     .where("a.lesson_id", "is not", null)
+    .where("e.deleted_at", "is", null)
     .orderBy("a.created_at")
     .$narrowType<{ lesson_id: string }>()
     .execute();
@@ -353,6 +364,32 @@ export async function insertAssignment(
   values: Insertable<CodingAssignmentTable>,
 ) {
   await database.insertInto("coding_assignments").values(values).execute();
+}
+
+/** A restore puts a kept placement back as the page showed it. */
+export async function updateAssignment(
+  database: DatabaseExecutor,
+  id: string,
+  values: Updateable<CodingAssignmentTable>,
+) {
+  await database
+    .updateTable("coding_assignments")
+    .set(values)
+    .where("id", "=", id)
+    .execute();
+}
+
+/** Whether any placement, of any lab, has this id. */
+export async function assignmentIdTaken(
+  database: DatabaseExecutor,
+  id: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("coding_assignments")
+    .select("id")
+    .where("id", "=", id)
+    .executeTakeFirst();
+  return Boolean(row);
 }
 
 export async function deleteAssignment(database: DatabaseExecutor, id: string) {
