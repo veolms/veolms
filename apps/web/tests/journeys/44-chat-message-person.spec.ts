@@ -21,11 +21,10 @@ async function call<T>(
   return (JSON.parse(body) as { data: T }).data;
 }
 
-test("a learner messages a classmate from their card: the chat opens at once and the first message arrives", async ({
-  page,
-  request,
-  academy,
-}) => {
+type Academy = Parameters<Parameters<typeof test>[2]>[0]["academy"];
+
+/** Two classmates and their course group, where Ravi has written. */
+async function setUpClassmates(academy: Academy, request: APIRequestContext) {
   const course = await academy.createCourse({
     title: "Message Person Course",
     pricing: "free",
@@ -58,6 +57,15 @@ test("a learner messages a classmate from their card: the chat opens at once and
     clientId: crypto.randomUUID(),
     body: "Anyone stuck on lesson 2?",
   });
+  return { asha, ravi, group };
+}
+
+test("a learner messages a classmate from their card: the chat opens at once and the first message arrives", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { asha, ravi, group } = await setUpClassmates(academy, request);
 
   await academy.signInAs(asha);
   await page.goto(`/chat/${group.id}`);
@@ -135,4 +143,102 @@ test("a learner messages a classmate from their card: the chat opens at once and
   expect(received.messages.map((message) => message.body)).toContain(
     "Yes! Want to go through it together?",
   );
+});
+
+test("a first message that fails keeps its text, and sending again works", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { asha, ravi, group } = await setUpClassmates(academy, request);
+  await academy.signInAs(asha);
+  await page.goto(`/chat/${group.id}`);
+  const groupChat = page.getByRole("region", { name: "Message Person Course" });
+  await groupChat
+    .getByRole("button", { name: ravi.displayName, exact: true })
+    .click();
+  await page.getByRole("button", { name: "Message", exact: true }).click();
+  const chat = page.getByRole("region", {
+    name: ravi.displayName,
+    exact: true,
+  });
+  const box = chat.getByRole("textbox", { name: "Type a message" });
+
+  // The server refuses the first try.
+  await page.route("**/chat/direct", (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { message: "Something went wrong" } }),
+    }),
+  );
+  await box.fill("Shall we study together?");
+  await chat.getByRole("button", { name: "Send" }).click();
+
+  // Still a draft, and nothing typed is lost.
+  await expect(box).toHaveValue("Shall we study together?");
+  await expect(page).toHaveURL(/\/chat\?to=/u);
+
+  await page.unroute("**/chat/direct");
+  await chat.getByRole("button", { name: "Send" }).click();
+  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/u);
+  await expect(
+    chat
+      .getByRole("log", { name: "Messages" })
+      .getByText("Shall we study together?"),
+  ).toBeVisible();
+});
+
+test("leaving a draft while its first message is sending does not pull the learner back", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { asha, ravi, group } = await setUpClassmates(academy, request);
+  await academy.signInAs(asha);
+  await page.goto(`/chat/${group.id}`);
+  const groupChat = page.getByRole("region", { name: "Message Person Course" });
+  await groupChat
+    .getByRole("button", { name: ravi.displayName, exact: true })
+    .click();
+  await page.getByRole("button", { name: "Message", exact: true }).click();
+  const chat = page.getByRole("region", {
+    name: ravi.displayName,
+    exact: true,
+  });
+
+  // Hold the request, as on a slow connection.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/chat/direct", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await chat
+    .getByRole("textbox", { name: "Type a message" })
+    .fill("Are you there?");
+  await chat.getByRole("button", { name: "Send" }).click();
+
+  // The learner goes back to the course group before it finishes.
+  await page
+    .getByRole("list", { name: "Chats" })
+    .getByRole("button", { name: /^Message Person Course/u })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/chat/${group.id}$`, "u"));
+
+  const done = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/chat/direct") &&
+      response.request().method() === "POST",
+  );
+  release();
+  await done;
+
+  // The message went through, and the learner stays where they are.
+  await expect(page).toHaveURL(new RegExp(`/chat/${group.id}$`, "u"));
+  await expect(
+    page
+      .getByRole("list", { name: "Chats" })
+      .getByRole("button", { name: new RegExp(`^${ravi.displayName} `, "u") }),
+  ).toBeVisible();
 });
