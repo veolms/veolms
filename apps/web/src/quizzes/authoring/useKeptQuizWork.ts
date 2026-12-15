@@ -407,11 +407,20 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
   const deferredQuestion = (questionId: string): KeptQuestion | undefined =>
     offerOpen.current ? deferred.current.get(questionId)?.value : undefined;
 
+  /**
+   * Questions with kept work still not on screen (another question is
+   * open): they open one after another as it is closed, and Keep does not
+   * put them back. Publishing now would leave their kept text out.
+   */
+  const questionsWait =
+    Boolean(args.editsQuestions) && keptQuestions.length > 0;
+
   /** Kept work put back is not answered yet: publishing now would leave it out. */
   const waitsForKeep = () =>
     detailsKept.held ||
     rulesKept.held ||
     questionKept.held ||
+    questionsWait ||
     // The ref is emptied in an effect after the answer: read the answer now.
     (offerOpen.current && deferred.current.size > 0);
 
@@ -420,6 +429,8 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     forgetDeletedQuestion,
     deferredQuestion,
     waitsForKeep,
+    /** Kept, and the questions still to open are all that publishing waits for. */
+    waitsForQuestions: questionsWait && drafts?.answer !== "open",
     saveQuestionOrWait,
     /** Put back and waiting for Keep: a save of it goes out after Keep. */
     detailsHeld: detailsKept.held,

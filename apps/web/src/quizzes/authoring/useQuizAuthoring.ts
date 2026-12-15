@@ -1966,7 +1966,9 @@ export function useQuizAuthoring({
   // Gone as soon as the kept work is answered.
   const keptNotice =
     keptWaits && keptWork.waitsForKeep()
-      ? "Your kept changes wait for Keep or Discard at the top of the page. Answer that first, then try again."
+      ? keptWork.waitsForQuestions
+        ? "Kept changes to another question are not on screen yet. Finish the open question with Done, then try again."
+        : "Your kept changes wait for Keep or Discard at the top of the page. Answer that first, then try again."
       : null;
 
   return {
