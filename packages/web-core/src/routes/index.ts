@@ -20,5 +20,15 @@ export function getCoreRoutes(): RouteConfigEntry[] {
       "routes/workshops/live.tsx",
       { id: "workshop-live", caseSensitive: true },
     ),
+    // The VS Code extension's sign-in (docs/superpowers/plans/
+    // 2026-12-15-vscode-extension-phase-1.md): single-card pages with no shell.
+    route("editor/connect", "routes/editor/connect.tsx", {
+      id: "editor-connect",
+      caseSensitive: true,
+    }),
+    route("editor/signed-out", "routes/editor/signed-out.tsx", {
+      id: "editor-signed-out",
+      caseSensitive: true,
+    }),
   ];
 }
