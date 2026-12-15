@@ -536,4 +536,183 @@ await test("a token made before two-factor was needed is signed out when it beco
   }
 });
 
+/** A learner's embedded page: signed in by an embed link, as the editor does. */
+async function embeddedPageOf(browser: FlowClient) {
+  const { editor, token, tokenId } = await signInEditor(browser);
+  const { page, response } = await openEmbed(editor, token);
+  assert.equal(response.status, 302);
+  return { editor, token, tokenId, page };
+}
+
+await test("an embedded page starts, answers and submits a quiz like the browser does", async () => {
+  const admin = await signedInAdmin(flow);
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}],
+  });
+  const { client } = await signedUpLearner(flow, "embedquiz");
+  assert.equal((await enrollForFree(client, course)).status, 200);
+
+  const created = await admin.post<{ id: string }>("/v1/quizzes/complete", {
+    title: "Embedded quiz",
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "2 + 2 = ?",
+        points: 1,
+        options: [
+          { text: "4", isCorrect: true },
+          { text: "5", isCorrect: false },
+        ],
+      },
+    ],
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const published = await admin.post<{
+    versions: { id: string; publishedAt: string | null }[];
+  }>(`/v1/quizzes/${created.body.data!.id}/publish`, {});
+  assert.equal(published.status, 200, JSON.stringify(published.body));
+  const versionId = published.body.data!.versions.find(
+    (v) => v.publishedAt,
+  )!.id;
+  const attached = await admin.post<{ id: string }>(
+    `/v1/courses/${course.id}/lessons/${course.lessons[1]!.id}/quiz-assignment`,
+    { quizVersionId: versionId, feedbackMode: "after_submit" },
+  );
+  assert.equal(attached.status, 201, JSON.stringify(attached.body));
+
+  const { page } = await embeddedPageOf(client);
+  const mine = await page.get("/v1/me/quizzes");
+  assert.equal(mine.status, 200, JSON.stringify(mine.body));
+  const started = await page.post<{
+    id: string;
+    questions: { id: string; options: { id: string; text: string }[] }[];
+  }>(`/v1/quiz-assignments/${attached.body.data!.id}/attempts`, {});
+  assert.ok([200, 201].includes(started.status), JSON.stringify(started.body));
+  const attempt = started.body.data!;
+  const question = attempt.questions[0]!;
+  const saved = await page.put(`/v1/quiz-attempts/${attempt.id}/answers`, {
+    answers: [
+      {
+        questionId: question.id,
+        responseValue: {
+          selectedOptionIds: [
+            question.options.find((option) => option.text === "4")!.id,
+          ],
+        },
+      },
+    ],
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const submitted = await page.post(
+    `/v1/quiz-attempts/${attempt.id}/submit`,
+    {},
+  );
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  assert.equal(
+    (await page.get(`/v1/quiz-attempts/${attempt.id}/result`)).status,
+    200,
+  );
+});
+
+await test("an embedded page is still refused handoff, contact changes, two-factor and the sign-in list", async () => {
+  const { client } = await signedUpLearner(flow);
+  const { page } = await embeddedPageOf(client);
+  for (const [method, path, body] of [
+    ["POST", "/v1/auth/editor/handoff", {}],
+    ["POST", "/v1/auth/me/contact-changes", { channel: "email" }],
+    ["POST", "/v1/auth/totp/setup", {}],
+    ["GET", "/v1/auth/sessions", undefined],
+    ["POST", "/v1/auth/sessions/revoke-all", {}],
+  ] as const) {
+    const refused = await page.request(method, path, body);
+    assert.equal(refused.status, 401, `${method} ${path}`);
+  }
+});
+
+await test("a second embedded page of the same token signs the first one out", async () => {
+  const { client } = await signedUpLearner(flow);
+  const { editor, token, tokenId, page: first } = await embeddedPageOf(client);
+  assert.ok(await first.whoAmI());
+
+  const { page: second } = await openEmbed(editor, token);
+  assert.ok(await second.whoAmI(), "the new one is signed in");
+  assert.equal(await first.whoAmI(), null, "the old one is signed out");
+  const live = await flow.database
+    .selectFrom("sessions")
+    .select("id")
+    .where("editor_token_id", "=", tokenId)
+    .where("revoked_at", "is", null)
+    .execute();
+  assert.equal(live.length, 1, "one live embedded login per token");
+});
+
+await test("handing a student's sign-in to the editor counts as a device, and the device used longest ago makes way", async () => {
+  const admin = await signedInAdmin(flow);
+  assert.equal(
+    (
+      await admin.patch("/v1/platform/settings", {
+        security: { maxDevicesPerStudent: 2 },
+      })
+    ).status,
+    200,
+  );
+  try {
+    const { client: phone, learner, userId } = await signedUpLearner(flow);
+    const laptop = flow.visitor();
+    assert.equal((await laptop.signIn(learner.email)).status, 200);
+    // The phone is in use; the laptop was used longest ago.
+    await flow.database
+      .updateTable("sessions")
+      .set({ last_used_at: new Date(Date.now() + 60_000) })
+      .where("user_id", "=", userId)
+      .where(
+        "id",
+        "=",
+        (
+          await flow.database
+            .selectFrom("sessions")
+            .select("id")
+            .where("user_id", "=", userId)
+            .orderBy("created_at")
+            .executeTakeFirstOrThrow()
+        ).id,
+      )
+      .execute();
+
+    const { editor, token, tokenId } = await signInEditor(phone);
+    assert.equal(await laptop.whoAmI(), null, "the laptop made way");
+    assert.equal(await phone.whoAmI(), userId);
+    assert.equal(await accepted(editor, token), true);
+
+    // An embedded page is not another device.
+    const { page } = await openEmbed(editor, token);
+    assert.equal(await page.whoAmI(), userId);
+    assert.equal(await phone.whoAmI(), userId);
+
+    // A new browser sign-in: the editor (used after the laptop, before the
+    // phone's later use) is now the one used longest ago, and goes with its page.
+    await flow.database
+      .updateTable("editor_tokens")
+      .set({ last_used_at: new Date(Date.now() - 3_600_000) })
+      .where("id", "=", tokenId)
+      .execute();
+    const tablet = flow.visitor();
+    assert.equal((await tablet.signIn(learner.email)).status, 200);
+    assert.equal(await accepted(editor, token), false, "the token made way");
+    assert.equal(await page.whoAmI(), null, "and so did its embedded page");
+    assert.equal(await phone.whoAmI(), userId);
+    assert.equal(await tablet.whoAmI(), userId);
+  } finally {
+    assert.equal(
+      (
+        await admin.patch("/v1/platform/settings", {
+          security: { maxDevicesPerStudent: null },
+        })
+      ).status,
+      200,
+    );
+  }
+});
+
 await flow.close();

@@ -42,7 +42,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           ),
         },
       },
-      preHandler: context.authenticated,
+      preHandler: context.browserAuthenticated,
     },
     controller.setupTotp,
   );
@@ -70,7 +70,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           ),
         },
       },
-      preHandler: context.authenticated,
+      preHandler: context.browserAuthenticated,
     },
     controller.enableTotp,
   );
@@ -100,7 +100,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           403: errorResponse("Step-up MFA required."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.regenerateBackupCodes,
   );
@@ -125,7 +125,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           403: errorResponse("Step-up MFA required."),
         },
       },
-      preHandler: context.authenticated,
+      preHandler: context.browserAuthenticated,
     },
     controller.disableTotp,
   );
@@ -150,7 +150,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           403: errorResponse("Step-up MFA required."),
         },
       },
-      preHandler: context.authenticated,
+      preHandler: context.browserAuthenticated,
     },
     controller.deletePasskeys,
   );
@@ -182,7 +182,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           429: errorResponse("Too many failed attempts."),
         },
       },
-      preHandler: context.authenticated,
+      preHandler: context.browserAuthenticated,
     },
     controller.verifyTotp,
   );
@@ -208,7 +208,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           ),
         },
       },
-      preHandler: context.authenticated,
+      preHandler: context.browserAuthenticated,
     },
     controller.registerOptions,
   );
@@ -235,7 +235,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           401: errorResponse("Unauthorized."),
         },
       },
-      preHandler: context.authenticated,
+      preHandler: context.browserAuthenticated,
     },
     controller.registerVerify,
   );
@@ -260,7 +260,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           401: errorResponse("Unauthorized."),
         },
       },
-      preHandler: context.authenticated,
+      preHandler: context.browserAuthenticated,
     },
     controller.loginOptions,
   );
@@ -296,7 +296,7 @@ const mfaRoutes: RoutePlugin = async (app, options) => {
           401: errorResponse("Incorrect code or signature validation failed."),
         },
       },
-      preHandler: context.authenticated,
+      preHandler: context.browserAuthenticated,
     },
     controller.loginVerify,
   );

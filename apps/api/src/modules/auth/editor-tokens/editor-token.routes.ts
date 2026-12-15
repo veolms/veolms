@@ -48,7 +48,7 @@ const editorTokenRoutes: RoutePlugin = async (app, options) => {
           401: errorResponse("Unauthorized."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.handoff,
   );

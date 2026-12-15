@@ -53,6 +53,7 @@ function fakeStore() {
       const row = tokens.find((t) => t.id === id);
       return row ? live(row, now) : null;
     },
+    async revokeEmbedSessions() {},
     async touchToken(id, at) {
       tokens.find((t) => t.id === id)!.lastUsedAt = at;
     },

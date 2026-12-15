@@ -57,11 +57,18 @@ export function createEditorSignInService({
       ) {
         throw invalidCode();
       }
-      const { token, id } = await tokens.createEditorToken(
-        user.id,
-        EDITOR_TOKEN_LABEL,
-        { mfaVerified: handoff.mfaVerified },
-      );
+      // A new device, like a browser sign-in: at a student's limit the
+      // device used longest ago makes way.
+      const { token, id } = await database
+        .transaction()
+        .execute(async (trx) => {
+          await sessionService.makeRoomForEditorDevice(user, trx);
+          return createEditorTokenService(
+            databaseEditorTokenStore(trx),
+          ).createEditorToken(user.id, EDITOR_TOKEN_LABEL, {
+            mfaVerified: handoff.mfaVerified,
+          });
+        });
       return {
         token,
         tokenId: id,
@@ -97,6 +104,8 @@ export function createEditorSignInService({
       const user = await userRepository.findUserById(database, embed.userId);
       if (!user) return null;
 
+      // One embedded page's login per token: a new one ends the earlier.
+      await tokens.endEmbedSessions(editorToken.userId, editorToken.id);
       const session = await sessionService.establishSession(user, {
         ...request,
         editor: { tokenId: editorToken.id, expiresAt: editorToken.expiresAt },

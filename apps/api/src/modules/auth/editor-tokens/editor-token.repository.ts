@@ -119,6 +119,20 @@ export async function revokeEditorTokenRow(
     .execute();
 }
 
+/** Signs out the embedded pages' logins of one token. */
+export async function revokeEmbedSessionsOfToken(
+  database: Executor,
+  tokenId: string,
+  at: Date,
+): Promise<void> {
+  await database
+    .updateTable("sessions")
+    .set({ revoked_at: at })
+    .where("editor_token_id", "=", tokenId)
+    .where("revoked_at", "is", null)
+    .execute();
+}
+
 /** Signs out every token of the user (the user was signed out everywhere). */
 export async function revokeAllEditorTokensForUser(
   database: Executor,

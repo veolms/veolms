@@ -39,14 +39,18 @@ export interface AuthContext {
   setupService: SetupService;
   /** The academy's sign-in and enrolment rules (Platform > Security). */
   platformSettings: PlatformSettingsService;
-  /**
-   * Requires a valid cookie session, without asserting MFA step-up. A VS Code
-   * extension token is refused: every auth route (two-factor, contact
-   * changes, sessions, profile) is for a signed-in browser only.
-   */
+  /** Requires a valid session, without asserting MFA step-up. */
   authenticated: AuthMiddleware["authenticate"][];
   /** Requires a valid session that has cleared MFA where the account has it. */
   mfaVerified: AuthMiddleware["authenticate"][];
+  /**
+   * `authenticated` for account settings (two-factor, contact changes, the
+   * sign-in list, handing a sign-in to the editor): a browser sign-in only,
+   * not the login of a page shown inside the VS Code editor.
+   */
+  browserAuthenticated: AuthMiddleware["authenticate"][];
+  /** `mfaVerified`, for the same account settings. */
+  browserMfaVerified: AuthMiddleware["authenticate"][];
 }
 
 /**
@@ -93,8 +97,8 @@ export function createAuthContext({
   const authenticated = [
     middleware.authenticate,
     middleware.requireAuthenticated,
-    middleware.requireSession,
   ];
+  const browserAuthenticated = [...authenticated, middleware.requireSession];
 
   return {
     middleware,
@@ -107,5 +111,10 @@ export function createAuthContext({
     platformSettings: createPlatformSettingsService({ database }),
     authenticated,
     mfaVerified: [...authenticated, middleware.requireMfaVerified],
+    browserAuthenticated,
+    browserMfaVerified: [
+      ...browserAuthenticated,
+      middleware.requireMfaVerified,
+    ],
   };
 }

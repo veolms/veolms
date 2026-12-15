@@ -809,6 +809,30 @@ export function createSessionService({
     return user ? { user, tokenId: found.tokenId } : null;
   }
 
+  /**
+   * An editor token is a device, like a browser sign-in: at a student's
+   * limit, the device used longest ago is signed out to make room (a token
+   * too, with its embedded pages). Call it inside the transaction that
+   * makes the token.
+   */
+  async function makeRoomForEditorDevice(
+    user: { id: string; email: string | null },
+    executor: Executor,
+  ): Promise<void> {
+    const roles = await userRepository.listUserRoleNames(database, user.id);
+    const limit =
+      isStaffAccount(roles) || isTestLoginAccount(user.email)
+        ? null
+        : await platformSettings.maxDevicesPerStudent();
+    if (limit === null) return;
+    await sessionRepository.lockUserForSignIn(executor, user.id);
+    await sessionRepository.revokeLeastRecentlyUsedSessions(
+      executor,
+      user.id,
+      limit - 1,
+    );
+  }
+
   /** Marks a login as having cleared its second step. */
   async function markMfaVerified(sessionId: string): Promise<void> {
     await sessionRepository.markSessionMfaVerified(database, sessionId);
@@ -926,6 +950,7 @@ export function createSessionService({
     authenticateSessionById,
     authenticateEditorBearer,
     editorUserFor,
+    makeRoomForEditorDevice,
     markMfaVerified,
     reportPlayback,
     /**

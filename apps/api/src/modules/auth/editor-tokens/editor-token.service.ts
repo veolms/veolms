@@ -10,6 +10,7 @@ import {
   insertEditorToken,
   insertEmbedCode,
   revokeEditorTokenRow,
+  revokeEmbedSessionsOfToken,
   touchEditorToken,
   type EditorCodePurpose,
   type LiveEditorToken,
@@ -35,6 +36,8 @@ export interface EditorTokenStore {
   findLiveTokenById(id: string, now: Date): Promise<LiveEditorToken | null>;
   touchToken(id: string, at: Date): Promise<void>;
   revokeToken(userId: string, id: string, at: Date): Promise<void>;
+  /** Signs out the embedded pages' logins of a token (not the token). */
+  revokeEmbedSessions(userId: string, tokenId: string, at: Date): Promise<void>;
   insertCode(input: {
     codeHash: string;
     userId: string;
@@ -63,6 +66,10 @@ export function databaseEditorTokenStore(database: Executor): EditorTokenStore {
     revokeToken: async (userId, id, at) => {
       await revokeEditorTokenRow(database, userId, id, at);
       // The embedded pages' logins just ended; forget them at once.
+      evictCachedUserSessions(userId);
+    },
+    revokeEmbedSessions: async (userId, tokenId, at) => {
+      await revokeEmbedSessionsOfToken(database, tokenId, at);
       evictCachedUserSessions(userId);
     },
     insertCode: (input) => insertEmbedCode(database, input),
@@ -137,6 +144,11 @@ export function createEditorTokenService(
 
     async revokeEditorToken(userId: string, id: string): Promise<void> {
       await store.revokeToken(userId, id, now());
+    },
+
+    /** A token has one embedded page's login at a time: ends the earlier. */
+    async endEmbedSessions(userId: string, tokenId: string): Promise<void> {
+      await store.revokeEmbedSessions(userId, tokenId, now());
     },
 
     /** The website's code for the editor, to be swapped for a token. */
