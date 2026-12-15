@@ -62,7 +62,7 @@ const surfaces = {
   shell: {
     group:
       "hidden [--main-surface-inline-start:inherit] min-[641px]:pointer-coarse:[:root[data-content-layout=framed]_&]:contents",
-    box: "top-[12px] right-[12px] bottom-[10px] left-(--main-surface-inline-start) [--main-surface-inline-start:inherit]",
+    box: "top-(--shell-frame-block-start) right-[calc(12px+var(--app-inset-right))] bottom-(--shell-frame-block-end) left-(--main-surface-inline-start) [--main-surface-inline-start:inherit]",
   },
   // Children of the main frame, which is the page's card while a
   // SplitFramePane splits it. Only then are they shown, on touch devices

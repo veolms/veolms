@@ -250,8 +250,9 @@
     & [data-split-frame-pane] {
       position: fixed;
       z-index: 40;
-      top: 12px;
-      right: var(--split-frame-gap);
+      top: var(--shell-frame-block-start, 12px);
+      /* plus the Dynamic Island's strip on this side (landscape iPhone) */
+      right: calc(var(--split-frame-gap) + var(--app-inset-right));
       width: var(--split-frame-width);
       height: calc(100dvh - var(--shell-frame-block-space, 22px));
       border-radius: 18px;
