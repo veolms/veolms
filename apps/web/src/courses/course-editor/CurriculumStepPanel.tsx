@@ -71,7 +71,11 @@ import {
 } from "./curriculumItems";
 import { FieldSaveFailedMark } from "./statusIndicators";
 import type { ApiError } from "../../lib/api-error";
-import type { PersistLessonOptions } from "./editorLocalTypes";
+import {
+  lessonSaveToast,
+  type PersistLessonOptions,
+  type PersistLessonResult,
+} from "./editorLocalTypes";
 import {
   lessonUploadKind,
   uploadLessonContentFile,
@@ -308,7 +312,7 @@ export interface CurriculumStepPanelProps {
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ) => Promise<boolean>;
+  ) => Promise<PersistLessonResult>;
   setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   handleDeleteLesson: (sectionId: string, lessonId: string) => void;
   currentCourseId: string | null;
@@ -720,11 +724,9 @@ export function CurriculumStepPanel({
                   { collapseOnSuccess: false },
                 );
                 if (saved) {
-                  setToastMessage({
-                    message: "Lesson changes saved successfully.",
-                    type: "success",
-                  });
-                  setEditingLessonTarget(null);
+                  setToastMessage(lessonSaveToast(saved));
+                  // Kept changes still waiting: the editor stays open.
+                  if (saved === true) setEditingLessonTarget(null);
                 }
               }}
               onContentTypeChange={(contentType) => {
@@ -1891,10 +1893,9 @@ export function CurriculumStepPanel({
                                                       },
                                                     );
                                                   if (saved) {
-                                                    setToastMessage({
-                                                      message: "Lesson changes saved successfully.",
-                                                      type: "success",
-                                                    });
+                                                    setToastMessage(
+                                                      lessonSaveToast(saved),
+                                                    );
                                                     // The card stays open with its editor, so Save
                                                     // and Cancel stay too: closing the editor here
                                                     // left the editor showing without them.

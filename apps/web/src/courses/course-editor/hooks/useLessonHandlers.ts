@@ -29,7 +29,10 @@ import {
   getLessonInitialState,
   isLessonDirty,
 } from "../curriculumItems";
-import type { PersistLessonOptions } from "../editorLocalTypes";
+import type {
+  PersistLessonOptions,
+  PersistLessonResult,
+} from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
 import type { CourseToast } from "../courseToast";
 import { LESSON_FIELD_PATHS, useRestoreHold } from "./useKeptCourseForms";
@@ -356,7 +359,7 @@ export interface UseLessonHandlersResult {
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ) => Promise<boolean>;
+  ) => Promise<PersistLessonResult>;
   handleLessonFieldBlur: (sectionId: string, lessonId: string) => Promise<void>;
   handleStartEditLessonTitle: (sectionId: string, lessonId: string) => void;
   handleCancelEditLessonTitle: (sectionId: string, lessonId: string) => void;
@@ -765,7 +768,7 @@ export function useLessonHandlers({
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ): Promise<boolean> => {
+  ): Promise<PersistLessonResult> => {
     // If a save is already in-flight for this lesson, await it, then persist any subsequent edits
     const existingSave = inFlightLessonSavesRef.current.get(lessonId);
     if (existingSave) {
@@ -773,17 +776,19 @@ export function useLessonHandlers({
       return persistLesson(sectionId, lessonId, options);
     }
 
-    const savePromise = (async () => {
+    const savePromise = (async (): Promise<PersistLessonResult> => {
       // 1. Find the freshest lesson draft
       const currentSections = sectionsRef.current || sections;
       const sec = currentSections.find((s) => s.id === sectionId);
       const found = sec?.lessons.find((l) => l.id === lessonId);
       if (!found || found.isPendingCreation) return false;
       const les = withoutHeldFields(found);
+      // Held fields were left out: the save must not claim they were saved.
+      const sentAll: PersistLessonResult = les === found ? true : "partly-held";
 
       // 2. Check whether it is dirty
       if (!isLessonDirty(les)) {
-        return true;
+        return les === found ? true : "held";
       }
 
       // 3. Validate existing lesson title rules
@@ -889,7 +894,7 @@ export function useLessonHandlers({
           });
 
           markCurriculumItemSaved(lessonId);
-          return true;
+          return sentAll;
         } catch (err: unknown) {
           const errorMsg =
             (err as { message?: string })?.message ||
@@ -921,11 +926,11 @@ export function useLessonHandlers({
           sectionsRef.current = next;
           return next;
         });
-        return true;
+        return sentAll;
       }
     })();
 
-    inFlightLessonSavesRef.current.set(lessonId, savePromise);
+    inFlightLessonSavesRef.current.set(lessonId, savePromise.then(Boolean));
     savePromise.finally(() => {
       inFlightLessonSavesRef.current.delete(lessonId);
     });
@@ -937,10 +942,12 @@ export function useLessonHandlers({
     sectionId: string,
     lessonId: string,
   ): Promise<boolean> => {
-    return await persistLesson(sectionId, lessonId, {
-      collapseOnSuccess: true,
-      showCleanToast: true,
-    });
+    return Boolean(
+      await persistLesson(sectionId, lessonId, {
+        collapseOnSuccess: true,
+        showCleanToast: true,
+      }),
+    );
   };
 
   const handleLessonFieldBlur = async (sectionId: string, lessonId: string) => {
@@ -1072,7 +1079,7 @@ export function useLessonHandlers({
         pendingContentType: undefined,
       });
     }
-    return persisted;
+    return Boolean(persisted);
   };
 
   const handleLessonMediaAttached = async (
