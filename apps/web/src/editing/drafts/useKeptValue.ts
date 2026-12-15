@@ -40,8 +40,16 @@ export interface KeptValue<T> {
   /**
    * After a save the server confirmed: forgets the kept value if it is
    * still what was sent; otherwise keeps it, starting from what was sent.
+   * Does nothing once the editor has gone or moved to another value: what
+   * is kept under that key then belongs to a newer editor.
    */
   confirmSaved: (sent: T, newStamp?: unknown) => void;
+  /**
+   * Keeps this value at once (or forgets the record when it is the
+   * server's), without waiting for a render: for an editor that is going
+   * away. Its trail of earlier values carries on.
+   */
+  keepNow: (value: T) => void;
 }
 
 /**
@@ -68,8 +76,34 @@ export function useKeptValue<T>({
   const placed = `${drafts?.courseId ?? ""}|${slot}`;
   const active = Boolean(drafts) && enabled;
 
-  const latest = useRef({ value, server, stamp, apply, label });
-  latest.current = { value, server, stamp, apply, label };
+  const loaded = server !== undefined;
+  const keyOf = drafts?.keyOf;
+  const bases = drafts?.bases;
+  const userId = drafts?.userId;
+  const courseId = drafts?.courseId;
+  const now = {
+    value,
+    server,
+    stamp,
+    apply,
+    label,
+    dirty,
+    active,
+    loaded,
+    placed,
+    path,
+    slot,
+    slotLesson,
+    keyOf,
+    bases,
+    userId,
+    courseId,
+    keep: drafts?.keep,
+    answer: drafts?.answer,
+  };
+  /** The newest render's values, for what runs outside a render. */
+  const latest = useRef(now);
+  latest.current = now;
   /** The value last written (as JSON), so an unchanged render writes nothing. */
   const written = useRef<unknown>(undefined);
   const hasRecord = useRef(false);
@@ -78,6 +112,18 @@ export function useKeptValue<T>({
   /** The value a restore put on screen; typing past it answers Keep. */
   const restoredValue = useRef<unknown>(undefined);
   const resolvedSlot = useRef<string | null>(null);
+  /**
+   * The slot this editor is on, or null once it is gone: a save that
+   * finishes later must not touch what a newer editor keeps under the same
+   * key (see `confirmSaved`).
+   */
+  const placedNow = useRef<string | null>(placed);
+  useEffect(() => {
+    placedNow.current = placed;
+    return () => {
+      placedNow.current = null;
+    };
+  }, [placed]);
 
   // Known to the page, so Discard and "Use mine" can reach this editor.
   const register = drafts?.register;
@@ -92,7 +138,6 @@ export function useKeptValue<T>({
   }, [active, label, register, slot]);
 
   // Once the server's value is known: what was kept for this slot.
-  const loaded = server !== undefined;
   const ready = drafts?.ready ?? false;
   const resolveSlot = drafts?.resolve;
   const slotBases = drafts?.bases;
@@ -107,8 +152,20 @@ export function useKeptValue<T>({
     restoredValue.current = undefined;
     trail.current = [];
     slotBases?.delete(slot);
-    const { server: current, stamp: currentStamp } = latest.current;
-    const record = resolveSlot(slot, current, currentStamp ?? current);
+    const {
+      server: current,
+      stamp: currentStamp,
+      value: onScreen,
+      dirty: isDirty,
+    } = latest.current;
+    // Typing made before the kept text arrived is not written over by it.
+    const typedOver = isDirty ?? !sameValue(onScreen, current);
+    const record = resolveSlot(
+      slot,
+      current,
+      currentStamp ?? current,
+      typedOver,
+    );
     if (!record) return;
     hasRecord.current = true;
     written.current = record.value;
@@ -117,60 +174,68 @@ export function useKeptValue<T>({
     latest.current.apply(record.value as T);
   }, [active, loaded, placed, ready, resolveSlot, slot, slotBases]);
 
-  // Every change: kept while it differs from the server's, forgotten after.
-  const keyOf = drafts?.keyOf;
-  const bases = drafts?.bases;
-  const userId = drafts?.userId;
-  const courseId = drafts?.courseId;
-  const keep = drafts?.keep;
-  const answer = drafts?.answer;
-  useEffect(() => {
-    if (!active || !keyOf || !bases || !userId || !courseId) return;
-    if (!loaded || resolvedSlot.current !== placed) return;
-    const key = keyOf(slotLesson, path);
-    const differs = dirty ?? !sameValue(value, server);
+  /**
+   * Keeps `next` while `differs`, forgets the record when not. Reads the
+   * newest render's values, so an editor going away can call it too.
+   */
+  const keepValue = useCallback((next: T, differs: boolean) => {
+    const current = latest.current;
+    const { keyOf: keyFor, bases: baseOf } = current;
+    const { userId: owner, courseId: course } = current;
+    if (!current.active || !keyFor || !baseOf || !owner || !course) return;
+    if (!current.loaded || resolvedSlot.current !== current.placed) return;
+    const { slot: at, path: where } = current;
+    const key = keyFor(current.slotLesson, where);
     if (!differs) {
       if (hasRecord.current) remove(key);
       hasRecord.current = false;
       written.current = undefined;
       trail.current = [];
-      bases.delete(slot);
+      baseOf.delete(at);
       return;
     }
-    if (hasRecord.current && sameValue(written.current, value)) return;
+    if (hasRecord.current && sameValue(written.current, next)) return;
     if (
-      answer === "open" &&
+      current.answer === "open" &&
       restoredValue.current !== undefined &&
-      !sameValue(restoredValue.current, value)
+      !sameValue(restoredValue.current, next)
     ) {
       // Typing in a restored box is a yes to keeping it.
       restoredValue.current = undefined;
-      keep?.();
+      current.keep?.();
     }
-    if (!bases.has(slot)) bases.set(slot, stamp ?? server);
+    if (!baseOf.has(at)) baseOf.set(at, current.stamp ?? current.server);
     if (hasRecord.current) {
       trail.current = extendTrail(trail.current, written.current);
     }
     stage({
       key,
-      userId,
-      courseId,
-      lessonId: slotLesson,
-      path,
+      userId: owner,
+      courseId: course,
+      lessonId: current.slotLesson,
+      path: where,
       tabId,
-      label,
-      value,
-      base: bases.get(slot),
+      label: current.label,
+      value: next,
+      base: baseOf.get(at),
       trail: trail.current,
       updatedAt: Date.now(),
     });
     hasRecord.current = true;
-    written.current = value;
+    written.current = next;
+  }, []);
+  // Every change: kept while it differs from the server's, forgotten after.
+  useEffect(() => {
+    keepValue(value, dirty ?? !sameValue(value, server));
   });
+  const keepNow = useCallback(
+    (next: T) => keepValue(next, !sameValue(next, latest.current.server)),
+    [keepValue],
+  );
 
   const confirmSaved = useCallback(
     (sent: T, newStamp?: unknown) => {
-      if (!active || !keyOf || !bases) return;
+      if (!active || !keyOf || !bases || placedNow.current !== placed) return;
       const key = keyOf(slotLesson, path);
       if (sameValue(latest.current.value, sent)) {
         remove(key);
@@ -202,11 +267,11 @@ export function useKeptValue<T>({
         written.current = latest.current.value;
       }
     },
-    [active, bases, courseId, keyOf, path, slot, slotLesson, userId],
+    [active, bases, courseId, keyOf, path, placed, slot, slotLesson, userId],
   );
 
   const held =
     active && drafts?.answer === "open" && (drafts.restored.has(slot) ?? false);
 
-  return { held, confirmSaved };
+  return { held, confirmSaved, keepNow };
 }

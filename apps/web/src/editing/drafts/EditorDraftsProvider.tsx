@@ -64,8 +64,17 @@ export interface EditorDraftsContextValue {
   /** The base the unsaved change of a slot started from. */
   bases: Map<string, unknown>;
   register(slot: string, owner: KeptOwner): () => void;
-  /** Matches a slot's kept record to the server's value, once. */
-  resolve(slot: string, server: unknown, stamp: unknown): KeptRecord | null;
+  /**
+   * Matches a slot's kept record to the server's value, once. `typedOver`:
+   * the editor already shows typing the server does not have; a kept record
+   * is then never put over it (it stays kept, for the next time).
+   */
+  resolve(
+    slot: string,
+    server: unknown,
+    stamp: unknown,
+    typedOver?: boolean,
+  ): KeptRecord | null;
   keep(): void;
   discard(): void;
   useMine(): void;
@@ -270,7 +279,12 @@ export function EditorDraftsProvider({
   }, []);
 
   const resolve = useCallback(
-    (slot: string, server: unknown, stamp: unknown): KeptRecord | null => {
+    (
+      slot: string,
+      server: unknown,
+      stamp: unknown,
+      typedOver = false,
+    ): KeptRecord | null => {
       const record = takePending(slot);
       if (!record) return null;
       const outcome = decideRestore(record, server, stamp);
@@ -284,10 +298,6 @@ export function EditorDraftsProvider({
         settleAnswer();
         return null;
       }
-      // Clean: this tab takes it over under its own key. When the server
-      // has an earlier value of this typing, it starts from there now.
-      const taken: KeptRecord =
-        outcome === "own" ? { ...record, base: stamp, trail: [] } : record;
       const own = keptKey(
         record.userId,
         record.courseId,
@@ -295,6 +305,32 @@ export function EditorDraftsProvider({
         record.path,
         tabId,
       );
+      if (typedOver) {
+        // Typed in while this loaded: the kept text is not put over the
+        // typing. It stays stored and comes up when the page opens again.
+        // This tab's own key is about to hold the typing, so a record kept
+        // under it moves aside first.
+        if (record.key === own) {
+          const apart = `${tabId}:earlier`;
+          stage({
+            ...record,
+            key: keptKey(
+              record.userId,
+              record.courseId,
+              record.lessonId,
+              record.path,
+              apart,
+            ),
+            tabId: apart,
+          });
+        }
+        settleAnswer();
+        return null;
+      }
+      // Clean: this tab takes it over under its own key. When the server
+      // has an earlier value of this typing, it starts from there now.
+      const taken: KeptRecord =
+        outcome === "own" ? { ...record, base: stamp, trail: [] } : record;
       stage({ ...taken, key: own, tabId, updatedAt: Date.now() });
       if (own !== record.key) remove(record.key);
       bases.set(slot, taken.base);
