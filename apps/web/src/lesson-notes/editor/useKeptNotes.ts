@@ -210,7 +210,12 @@ export function useKeptNotes({
     lastSavedAt.current = savedAt;
     // Only a note already read and kept starts from the version just saved;
     // one still to be read does so when it is.
-    if (dirty && captured !== null) confirmSaved(null, savedAt);
+    if (dirty && captured !== null) {
+      confirmSaved(null, savedAt);
+      // Confirmed: the notes read before it are no longer this typing's
+      // earlier values (an early note's `trail` starts from the version saved).
+      earlier.current = { last: captured, trail: [] };
+    }
   }, [captured, confirmSaved, dirty, savedAt]);
 
   return kept;

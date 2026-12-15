@@ -312,6 +312,13 @@ export function useLessonEditDraft(
       });
       for (const name of FIELD_NAMES) {
         if (name in sent) {
+          // Confirmed: what was typed since starts from what was sent, so the
+          // values before it (the save's own and older) are no longer this
+          // typing's: another author's save of one of them is a clash.
+          const typed = unread.current.draft[name];
+          if (name in unread.current.draft && typed !== sent[name]) {
+            valueTrails.current.set(name, { last: typed, trail: [] });
+          } else valueTrails.current.delete(name);
           (keptRef.current[name].confirmSaved as (value: unknown) => void)(
             sent[name],
           );
