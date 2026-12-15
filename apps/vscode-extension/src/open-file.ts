@@ -31,8 +31,10 @@ const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 /**
  * The segments of a relative path the page may ask for: 1 to 4 of
- * `[A-Za-z0-9._-]+`, none made only of dots, ending in an allowed extension.
- * Anything else (absolute, drive letter, UNC, backslash, NUL, `..`) is refused.
+ * `[A-Za-z0-9._-]+`, none starting with a dot, ending in an allowed
+ * extension. Anything else (absolute, drive letter, UNC, backslash, NUL,
+ * `..`) is refused. No dot-leading name: `.vscode/tasks.json` or
+ * `.vscode/settings.json` would run code once the folder is trusted.
  */
 export function checkRelativePath(path: unknown): string[] {
   const refuse = () =>
@@ -45,7 +47,7 @@ export function checkRelativePath(path: unknown): string[] {
   for (const segment of segments) {
     if (
       !SEGMENT.test(segment) ||
-      /^\.+$/.test(segment) ||
+      segment.startsWith(".") ||
       DEVICE_NAME.test(segment)
     )
       throw refuse();
