@@ -2,6 +2,7 @@ import type {
   ChatAttachment,
   ChatBlockListResponse,
   ChatChangesResponse,
+  ChatCreateTeamRoomRequest,
   ChatForwardRequest,
   ChatForwardResponse,
   ChatMessage,
@@ -481,6 +482,8 @@ export const chatService = {
   /** Opens (or reuses) your private chat; with `message`, sends it too. */
   startDirect: (input: ChatStartDirectRequest) =>
     api.post<ChatStartDirectResponse>("/chat/direct", input),
+  createTeamRoom: (input: ChatCreateTeamRoomRequest) =>
+    api.post<{ room: ChatRoomDetail }>("/chat/team-rooms", input),
   acceptDirect: (roomId: string) =>
     api.post<{ room: ChatRoomDetail }>(`/chat/direct/${roomId}/accept`),
   declineDirect: (roomId: string) =>

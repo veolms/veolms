@@ -63,6 +63,7 @@ app does; nothing is mocked inside the API.
 | `65-discussions-qna-team-answered.flow.test.ts`     | Discussions Q&A filter: Answered = a team member replied (or solved), Unanswered = the rest, including questions only learners replied to; together every question                                                                                                               |
 | `66-chat-first-message.flow.test.ts`                | Opening a private chat with its first message in one request: made once, a double click sends once, an existing chat reused (and accepted), a block refuses it and leaves no chat                                                                                                |
 | `67-chat-tasks.flow.test.ts`                        | Chat tasks: a message made a task, listed, done, re-opened, removed; the open count; learners in the group or strangers refused; a deleted message drops out; the 10:00 reminder once a day to the right people                                                                  |
+| `68-chat-team-room-create.flow.test.ts`             | Creating a team group: a chat manager makes one with picked people and it lists for them and the members; a learner gets 403                                                                                                                                                     |
 
 ## Running them
 
