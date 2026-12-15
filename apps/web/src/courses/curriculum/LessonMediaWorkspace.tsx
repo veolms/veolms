@@ -45,6 +45,7 @@ import {
   useMediaImageVariantManifest,
 } from "../../services/media";
 import { Button } from "../../components/Button";
+import { usePictureAdjust } from "../course-edit/basics/usePictureAdjust";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { useInLessonEditorDepth } from "../../components/lesson-editor/LessonEditorDepthContext";
 import { IconTile } from "../../components/lesson-editor/IconTile";
@@ -500,6 +501,15 @@ export function LessonMediaWorkspace({
     return `${m}:${s.toString().padStart(2, "0")}`;
   };
 
+  // A picked or dropped picture is framed in the thumbnail's 16:9 first; the
+  // framed copy is what is sent, and what the row previews while it goes.
+  const { request: requestAdjust, dialog: adjustDialog } = usePictureAdjust({
+    shape: "thumbnail",
+    title: "Adjust the lesson thumbnail",
+    description:
+      "Drag the picture and zoom to frame it. Learners see this 16:9 shape on the lesson.",
+  });
+
   const applyThumbnail = useCallback(
     (file: File) => {
       if (disabled || isThumbnailBusy || !onUploadThumbnail) return;
@@ -508,10 +518,12 @@ export function LessonMediaWorkspace({
         return;
       }
       setNotAPicture(false);
-      setThumbnailPreviewFile(file);
-      void onUploadThumbnail?.(file);
+      requestAdjust(file, (adjusted) => {
+        setThumbnailPreviewFile(adjusted);
+        void onUploadThumbnail?.(adjusted);
+      });
     },
-    [disabled, isThumbnailBusy, onUploadThumbnail],
+    [disabled, isThumbnailBusy, onUploadThumbnail, requestAdjust],
   );
 
   const handleFileDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -639,6 +651,7 @@ export function LessonMediaWorkspace({
 
   return (
     <div className="flex min-w-0 w-full flex-1 flex-col gap-4">
+      {adjustDialog}
       {/* Hidden File Inputs */}
       <input
         ref={fileInputRef}

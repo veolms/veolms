@@ -1,0 +1,232 @@
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
+import { MinusIcon as Minus } from "@phosphor-icons/react/Minus";
+import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
+import { XIcon as X } from "@phosphor-icons/react/X";
+import Cropper, { type Area, type Point } from "react-easy-crop";
+import { Button } from "./Button";
+import type { PictureCropArea } from "../lib/crop-picture";
+
+const DEFAULT_CROP: Point = { x: 0, y: 0 };
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3;
+
+const zoomButtonClasses =
+  "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-transparent text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-45";
+
+export interface PictureAdjustDialogProps {
+  imageUrl: string;
+  /** The frame's shape, width over height: 3 for the banner, 16 / 9 for a thumbnail. */
+  aspect: number;
+  title: string;
+  description: string;
+  /**
+   * `banner-title` marks the part of the frame the course page's title
+   * sits beside, so the picture's subject is kept off it.
+   */
+  guide?: "banner-title";
+  isSaving: boolean;
+  error: string | null;
+  onClose: () => void;
+  /** The part of the picture inside the frame, in the picture's own pixels. */
+  onConfirm: (area: PictureCropArea) => void;
+}
+
+/**
+ * Where a picture sits in the frame it will be shown in: the person drags it
+ * under the frame and zooms in, and the part inside the frame is what is
+ * kept. One dialog for every picture that has a fixed shape (the course
+ * banner and thumbnails, the laptop wallpaper). Moves with the arrow keys
+ * once the frame has focus; the slider and the buttons zoom.
+ */
+export function PictureAdjustDialog({
+  imageUrl,
+  aspect,
+  title,
+  description,
+  guide,
+  isSaving,
+  error,
+  onClose,
+  onConfirm,
+}: PictureAdjustDialogProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [crop, setCrop] = useState<Point>(DEFAULT_CROP);
+  const [zoom, setZoom] = useState(MIN_ZOOM);
+  const [area, setArea] = useState<PictureCropArea | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  const handleCropComplete = useCallback((_area: Area, pixels: Area) => {
+    setArea(pixels);
+  }, []);
+
+  const close = () => {
+    if (isSaving) return;
+    dialogRef.current?.close();
+    onClose();
+  };
+
+  const stepZoom = (delta: number) =>
+    setZoom((current) =>
+      Math.min(
+        MAX_ZOOM,
+        Math.max(MIN_ZOOM, Number((current + delta).toFixed(2))),
+      ),
+    );
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      className="fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[min(calc(100vw-2rem),36rem)] max-w-none overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-5 text-(--text) shadow-(--card-floating-shadow) backdrop:bg-[color-mix(in_srgb,var(--canvas)_72%,transparent)] backdrop:backdrop-blur-xs max-[430px]:p-4"
+    >
+      <button
+        type="button"
+        aria-label={`Close: ${title}`}
+        disabled={isSaving}
+        onClick={close}
+        className="absolute top-3 right-3 inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-50"
+      >
+        <X size={18} />
+      </button>
+
+      <h2
+        id={titleId}
+        className="m-0 pr-8 text-[1.1rem] font-bold tracking-tight"
+      >
+        {title}
+      </h2>
+      <p className="m-0 mt-1 text-[0.84rem] leading-snug text-(--muted)">
+        {description}
+      </p>
+
+      {/* The frame is the picture's real shape and fills this box, so what is
+          inside it is what is kept. */}
+      <div
+        className="relative mx-auto mt-4 w-full touch-none overflow-hidden rounded-xl bg-(--canvas) ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] [&_.reactEasyCrop_Container]:rounded-[inherit] [&_.reactEasyCrop_CropArea]:border-0! [&_.reactEasyCrop_CropArea]:shadow-none!"
+        style={{ aspectRatio: aspect }}
+        role="group"
+        aria-label="Picture frame. Use the arrow keys to move the picture."
+      >
+        <Cropper
+          image={imageUrl}
+          crop={crop}
+          zoom={zoom}
+          aspect={aspect}
+          showGrid={false}
+          minZoom={MIN_ZOOM}
+          maxZoom={MAX_ZOOM}
+          objectFit="cover"
+          onCropChange={setCrop}
+          onCropComplete={handleCropComplete}
+          onZoomChange={setZoom}
+        />
+        {guide === "banner-title" ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 flex w-1/3 items-center justify-center border-r border-dashed border-white/80 bg-black/35 px-1 text-center text-[0.72rem] leading-tight font-semibold text-white"
+          >
+            Title sits here
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mt-3">
+        <div className="flex items-center justify-between text-[0.72rem] font-bold text-(--text-secondary)">
+          <label htmlFor={`${titleId}-zoom`}>Zoom</label>
+          <span aria-live="polite" className="text-(--text) tabular-nums">
+            {Math.round(zoom * 100)}%
+          </span>
+        </div>
+        <div className="mt-1 flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Zoom out"
+            className={zoomButtonClasses}
+            disabled={isSaving || zoom <= MIN_ZOOM}
+            onClick={() => stepZoom(-0.1)}
+          >
+            <Minus size={16} weight="bold" />
+          </button>
+          <input
+            id={`${titleId}-zoom`}
+            type="range"
+            min={MIN_ZOOM}
+            max={MAX_ZOOM}
+            step={0.05}
+            value={zoom}
+            disabled={isSaving}
+            onChange={(event) => setZoom(Number(event.target.value))}
+            className="min-w-0 flex-1 accent-(--accent)"
+          />
+          <button
+            type="button"
+            aria-label="Zoom in"
+            className={zoomButtonClasses}
+            disabled={isSaving || zoom >= MAX_ZOOM}
+            onClick={() => stepZoom(0.1)}
+          >
+            <Plus size={16} weight="bold" />
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <p role="alert" className="m-0 mt-3 text-[0.8rem] text-(--danger)">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <Button
+          variant="quiet"
+          className="h-9 rounded-lg px-3 text-[0.84rem] font-semibold"
+          disabled={isSaving}
+          onClick={() => {
+            setCrop(DEFAULT_CROP);
+            setZoom(MIN_ZOOM);
+          }}
+        >
+          Reset
+        </Button>
+        <Button
+          variant="quiet"
+          className="h-9 rounded-lg px-3 text-[0.84rem] font-semibold"
+          disabled={isSaving}
+          onClick={close}
+        >
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-[0.84rem] font-semibold"
+          disabled={isSaving || !area}
+          onClick={() => area && onConfirm(area)}
+        >
+          {isSaving ? (
+            <>
+              <CircleNotch size={15} className="animate-spin" />
+              Preparing…
+            </>
+          ) : (
+            <>
+              <Check size={15} weight="bold" />
+              Use picture
+            </>
+          )}
+        </Button>
+      </div>
+    </dialog>
+  );
+}
