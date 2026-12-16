@@ -39,18 +39,7 @@ export function QuizAlerts({ authoring }: { authoring: QuizAuthoring }) {
           </div>
           <button
             type="button"
-            onClick={() => {
-              authoring.create.reset();
-              authoring.addQuestion.reset();
-              authoring.updateQuestion.reset();
-              authoring.deleteQuestion.reset();
-              authoring.deleteQuizMutation.reset();
-              authoring.deleteAssignmentMutation.reset();
-              authoring.publish.reset();
-              authoring.assign.reset();
-              authoring.updateAssignment.reset();
-              authoring.updateQuiz.reset();
-            }}
+            onClick={authoring.dismissErrors}
             className="flex size-6 shrink-0 items-center justify-center rounded-lg hover:bg-rose-500/20 text-rose-500 transition-colors cursor-pointer"
             aria-label="Dismiss error"
             title="Dismiss error"

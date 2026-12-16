@@ -272,7 +272,7 @@ export function useQuizAuthoring({
   // Why Save changes / Publish changes did nothing: a question's save failed,
   // or someone else changed whether the quiz is shown.
   const [publishNotice, setPublishNotice] = useState<
-    "failed-save" | "status-changed" | null
+    "failed-save" | "status-changed" | "question-gone" | null
   >(null);
   const publishingNowRef = useRef(false);
   const questionDebounceRef = useRef<number | null>(null);
@@ -393,7 +393,7 @@ export function useQuizAuthoring({
           setQuestionSaveStatus((curr) => (curr === "saved" ? null : curr));
         }, 1500);
       },
-      onError: () => {
+      onError: (error) => {
         // A save of another quiz answering late: nothing of it belongs here.
         if (save.quizId !== currentQuizIdRef.current) return;
         if (deletedQuestionIdsRef.current.has(save.questionId)) {
@@ -405,6 +405,20 @@ export function useQuizAuthoring({
           setQuestionSaveStatus((curr) =>
             curr === "saving" ? (otherFailed ? "failed" : null) : curr,
           );
+          return;
+        }
+        if ((error as { code?: unknown }).code === "QUESTION_NOT_FOUND") {
+          // Someone else deleted the question: there is nothing to retry, and
+          // its failed save must not hold up Save changes.
+          deletedQuestionIdsRef.current.add(save.questionId);
+          queuedQuestionSavesRef.current.delete(save.questionId);
+          failedQuestionSavesRef.current.delete(save.questionId);
+          // (Another question's failed save still blocks Save changes by its
+          // own entry, so the error shown for this one can go.)
+          updateQuestion.reset();
+          setQuestionSaveStatus(hasFailedSave(save.quizId) ? "failed" : null);
+          setPublishNotice("question-gone");
+          void qc.invalidateQueries({ queryKey: quizKeys.detail(save.quizId) });
           return;
         }
         failedQuestionSavesRef.current.set(save.questionId, save);
@@ -1626,6 +1640,9 @@ export function useQuizAuthoring({
     return Boolean(problem);
   };
 
+  const heldByUnfinishedQuestionRef = useRef(heldByUnfinishedQuestion);
+  heldByUnfinishedQuestionRef.current = heldByUnfinishedQuestion;
+
   /**
    * True when kept work put back still waits for Keep or Discard, having told
    * the author so: a publish would leave it out, and an assignment write
@@ -1694,6 +1711,9 @@ export function useQuizAuthoring({
           setPublishNotice("failed-save");
           return;
         }
+        // Something typed meanwhile may not be fit to save: say so, as at
+        // the click, rather than publish without it.
+        if (heldByUnfinishedQuestionRef.current()) return;
         if (status && status !== quiz.data?.status) {
           setPublishNotice("status-changed");
           void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
@@ -1937,6 +1957,66 @@ export function useQuizAuthoring({
     updateQuiz.error ||
     updateLessonMutation.error ||
     quiz.error;
+  // The server gives every question a new id when it first clones a published
+  // quiz into a draft (from any save). A failed save follows its question to
+  // the copy, so a later Retry writes where the question is now. Mapped by
+  // position, and only while the list is as long as before and the prompt at
+  // that position is the same: anything else (a question deleted or changed
+  // by someone else) drops the save rather than send it to a stranger.
+  const editableNow = (version?.questions ?? []).map((q) => ({
+    id: q.id,
+    prompt: q.prompt,
+  }));
+  const editableKey = `${quizId}|${editableNow.map((q) => q.id).join(",")}`;
+  const editableThenRef = useRef<{
+    quizId: string | null;
+    questions: typeof editableNow;
+  }>({ quizId, questions: editableNow });
+  useEffect(() => {
+    const then = editableThenRef.current;
+    editableThenRef.current = { quizId, questions: editableNow };
+    if (then.quizId !== quizId) return;
+    const nowIds = new Set(editableNow.map((q) => q.id));
+    let dropped = false;
+    for (const [id, failed] of [...failedQuestionSavesRef.current]) {
+      if (failed.quizId !== quizId || nowIds.has(id)) continue;
+      failedQuestionSavesRef.current.delete(id);
+      const at = then.questions.findIndex((q) => q.id === id);
+      const copy =
+        at >= 0 && then.questions.length === editableNow.length
+          ? editableNow[at]
+          : undefined;
+      if (copy && copy.prompt === then.questions[at]?.prompt)
+        failedQuestionSavesRef.current.set(copy.id, {
+          ...failed,
+          questionId: copy.id,
+        });
+      else dropped = true;
+    }
+    if (dropped) {
+      setQuestionSaveStatus((curr) =>
+        curr === "failed" && !hasFailedSave(quizId) ? null : curr,
+      );
+      setPublishNotice("question-gone");
+    }
+    // Driven by the list of ids; the rest is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editableKey]);
+
+  /** The banner's X: the question save on its way keeps its callbacks. */
+  const dismissErrors = () => {
+    create.reset();
+    addQuestion.reset();
+    if (!questionSaveInFlightRef.current) updateQuestion.reset();
+    deleteQuestion.reset();
+    deleteQuizMutation.reset();
+    deleteAssignmentMutation.reset();
+    publish.reset();
+    assign.reset();
+    updateAssignment.reset();
+    updateQuiz.reset();
+    setPublishNotice(null);
+  };
   // The failed-save notice goes once none is left (retried, or its question
   // deleted); each of those changes the status or the delete's pending state.
   useEffect(() => {
@@ -1946,10 +2026,12 @@ export function useQuizAuthoring({
   const errorMessage =
     quizErrorMessage(anyError) ??
     (publishNotice === "failed-save"
-      ? "A question's edit did not save. Open it and choose Retry saving, then try again."
-      : publishNotice === "status-changed"
-        ? "Someone else changed whether this quiz is shown to learners, so nothing was published. The quiz is refreshed; check it, then try again."
-        : null);
+      ? "A question's edit did not save. Open that question and save it again, then try again."
+      : publishNotice === "question-gone"
+        ? "A question was changed or deleted by someone else, so its unsaved edit was dropped."
+        : publishNotice === "status-changed"
+          ? "Someone else changed whether this quiz is shown to learners, so nothing was published. The quiz is refreshed; check it, then try again."
+          : null);
   const editableQuestions: readonly EditableQuestion[] = quizId
     ? (version?.questions ?? [])
     : draftQuestions;
@@ -2325,6 +2407,7 @@ export function useQuizAuthoring({
     scheduleAutoSaveDetails,
     flushQuestionSave,
     retryQuestionSave,
+    dismissErrors,
     flushQuestionSaveRef,
     editingQuestionIdRef,
     scheduleAutoSaveQuestion,
