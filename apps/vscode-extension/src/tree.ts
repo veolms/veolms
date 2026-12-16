@@ -20,7 +20,7 @@ export class CoursesTreeProvider
 
   constructor(model: TreeModel) {
     this.model = model;
-    this.stopListening = model.onDidChange(() => this.changed.fire(undefined));
+    this.stopListening = model.onDidChange((node) => this.changed.fire(node));
   }
 
   getChildren(node?: TreeNode): Promise<TreeNode[]> {

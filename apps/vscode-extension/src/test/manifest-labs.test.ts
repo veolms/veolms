@@ -46,7 +46,7 @@ describe("lab commands in the manifest", () => {
 
   it("puts the buttons on the rows they belong to", () => {
     const [setup] = inMenu(pro, "view/item/context", "procodrr.setupCourse");
-    assert.ok(setup.when.includes("viewItem == course"));
+    assert.ok(setup.when.endsWith("viewItem == course-labs"));
     for (const name of ["runLab", "runTests"]) {
       const [entry] = inMenu(pro, "view/item/context", `procodrr.${name}`);
       assert.ok(entry.when.includes("viewItem == lab"), name);

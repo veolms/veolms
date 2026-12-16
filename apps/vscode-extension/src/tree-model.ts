@@ -56,7 +56,7 @@ export interface NodeView {
   tooltip?: string;
   collapsible: "none" | "collapsed" | "expanded";
   /** What the view's menus match on (`viewItem == ...`). */
-  contextValue?: "course" | "lab";
+  contextValue?: "course" | "course-labs" | "lab";
   command?: { command: string; title: string; arguments?: unknown[] };
 }
 
@@ -138,7 +138,10 @@ function failure(nodeId: string, error: unknown, forbidden: string): TreeNode {
 export function createTreeModel({ sites, tokens, api }: TreeDeps) {
   const courses = new Map<string, EditorCourse[]>();
   const outlines = new Map<string, EditorOutline>();
-  const listeners = new Set<() => void>();
+  // Whether each course's outline has labs: kept across refresh, so the row's button does not flicker.
+  const hasLabsByCourse = new Map<string, boolean>();
+  const courseRows = new Map<string, TreeNode>();
+  const listeners = new Set<(node?: TreeNode) => void>();
 
   async function outline(
     site: string,
@@ -153,6 +156,13 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
       editorOutlineSchema,
     );
     outlines.set(key, fresh);
+    const labs = hasLabs(fresh);
+    if ((hasLabsByCourse.get(key) ?? false) !== labs) {
+      hasLabsByCourse.set(key, labs);
+      // The button shows or goes: draw that one row again.
+      const row = courseRows.get(key);
+      if (row) for (const listener of listeners) listener(row);
+    }
     return fresh;
   }
 
@@ -183,12 +193,16 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
           }
           if (list.length === 0)
             return [message(`${node.id}:none`, "No courses yet")];
-          return list.map((course) => ({
-            kind: "course",
-            id: `${node.id}/c:${course.id}`,
-            site: node.site,
-            course,
-          }));
+          return list.map((course) => {
+            const row: TreeNode = {
+              kind: "course",
+              id: `${node.id}/c:${course.id}`,
+              site: node.site,
+              course,
+            };
+            courseRows.set(`${node.site}|${course.id}`, row);
+            return row;
+          });
         } catch (error) {
           return [
             failure(
@@ -284,13 +298,14 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
           collapsible: "expanded",
         };
       case "course":
-        // Once the outline is read, an older server's course offers no local actions.
-        const known = outlines.get(`${node.site}|${node.course.id}`);
         return {
           id: node.id,
           label: node.course.title,
           collapsible: "collapsed",
-          contextValue: known && !hasLabs(known) ? undefined : "course",
+          // Only a course known to have labs gets the Set up button.
+          contextValue: hasLabsByCourse.get(`${node.site}|${node.course.id}`)
+            ? "course-labs"
+            : "course",
         };
       case "section":
         return {
@@ -403,7 +418,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
       }
       for (const listener of listeners) listener();
     },
-    onDidChange(listener: () => void): () => void {
+    onDidChange(listener: (node?: TreeNode) => void): () => void {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },

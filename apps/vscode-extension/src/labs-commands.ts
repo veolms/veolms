@@ -20,8 +20,8 @@ export interface LabsDeps {
   model: Pick<TreeModel, "outline">;
   setup: ReturnType<typeof createLabSetup>;
   pending: {
-    set(action: PendingSetup): Promise<void>;
-    take(): PendingSetup | undefined;
+    set(action: PendingSetup, folder: string): Promise<void>;
+    take(workspaceFolders: string[]): PendingSetup | undefined;
   };
   workspaceState: vscode.Memento;
   showInfo(message: string): void;
@@ -71,10 +71,18 @@ export function createLabs(deps: LabsDeps) {
         `Open a folder for your ${FLAVOUR.displayName} practice`,
         "Open Folder…",
       );
-      if (choice) {
-        await pending.set(action);
-        await vscode.commands.executeCommand("vscode.openFolder");
-      }
+      if (!choice) return undefined;
+      const [picked] =
+        (await vscode.window.showOpenDialog({
+          canSelectFolders: true,
+          canSelectFiles: false,
+          canSelectMany: false,
+          openLabel: "Open Folder",
+        })) ?? [];
+      // Cancel saves nothing: another window must not pick the request up.
+      if (!picked) return undefined;
+      await pending.set(action, picked.fsPath);
+      await vscode.commands.executeCommand("vscode.openFolder", picked);
       return undefined;
     }
     if (paths.length === 1) return paths[0];
@@ -162,7 +170,7 @@ export function createLabs(deps: LabsDeps) {
     /** After the window reloaded onto a folder: do what the learner asked for. */
     async resume(): Promise<void> {
       if (folderPaths().length === 0) return;
-      const action = pending.take();
+      const action = pending.take(folderPaths());
       if (!action) return;
       if (action.kind === "course")
         await setupCourseOf(action.site, action.courseId);

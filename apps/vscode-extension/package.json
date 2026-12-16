@@ -178,7 +178,7 @@
       "view/item/context": [
         {
           "command": "veolms.setupCourse",
-          "when": "view == veolms.courses && viewItem == course",
+          "when": "view == veolms.courses && viewItem == course-labs",
           "group": "inline"
         },
         {

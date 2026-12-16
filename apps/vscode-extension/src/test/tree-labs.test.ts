@@ -142,20 +142,52 @@ describe("lab rows", () => {
 });
 
 describe("row menus", () => {
-  it("match a course and a local lab only", async () => {
-    const local = lab("Double it", "function");
-    const online = lab("Page", "react");
+  const local = lab("Double it", "function");
+  const online = lab("Page", "react");
+
+  it("match a local lab only, and a course known to have labs", async () => {
     const { model } = setup([lesson({ labs: [local, online] })]);
     const { courseNode, lessonNode } = await dig(model);
     const [, a, b] = await model.children(lessonNode);
-    assert.equal(model.describe(courseNode).contextValue, "course");
+    assert.equal(model.describe(courseNode).contextValue, "course-labs");
     assert.equal(model.describe(a!).contextValue, "lab");
     assert.equal(model.describe(b!).contextValue, undefined);
   });
 
-  it("show no course action for an older server", async () => {
+  it("show no Set up button on a course before it is opened", async () => {
+    const { model } = setup([lesson({ labs: [local] })]);
+    const [siteNode] = await model.children(undefined);
+    const [courseNode] = await model.children(siteNode!);
+    assert.equal(model.describe(courseNode!).contextValue, "course");
+  });
+
+  it("add the button to that one course row once its outline has labs", async () => {
+    const { model } = setup([lesson({ labs: [] })]);
+    const [siteNode] = await model.children(undefined);
+    const [courseNode] = await model.children(siteNode!);
+    const changed: unknown[] = [];
+    model.onDidChange((node) => void changed.push(node));
+    await model.children(courseNode!);
+    assert.deepEqual(changed, [courseNode]);
+    assert.equal(model.describe(courseNode!).contextValue, "course-labs");
+  });
+
+  it("never show the button for an older server, even after a refresh", async () => {
     const { model } = setup([lesson()]);
     const { courseNode } = await dig(model);
-    assert.equal(model.describe(courseNode).contextValue, undefined);
+    assert.equal(model.describe(courseNode).contextValue, "course");
+    model.refresh();
+    assert.equal(model.describe(courseNode).contextValue, "course");
+    await model.children(courseNode);
+    assert.equal(model.describe(courseNode).contextValue, "course");
+  });
+
+  it("keep the button through a refresh, until the outline says otherwise", async () => {
+    const { model } = setup([lesson({ labs: [local] })]);
+    const { courseNode } = await dig(model);
+    model.refresh(course.id);
+    assert.equal(model.describe(courseNode).contextValue, "course-labs");
+    model.refresh();
+    assert.equal(model.describe(courseNode).contextValue, "course-labs");
   });
 });
