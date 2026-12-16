@@ -75,6 +75,11 @@ export interface LessonVideoUploadProps {
    * from YouTube, the picker also offers "Import from YouTube".
    */
   youtubeImport?: YoutubeImportTarget | null;
+  /**
+   * Whether a file is picked, uploading, or uploaded but not yet attached:
+   * closing the uploader then would lose the video.
+   */
+  onActiveChange?: (active: boolean) => void;
 }
 
 function toTitleCase(words: string): string {
@@ -148,6 +153,7 @@ export const LessonVideoUpload = forwardRef<
     onProcessingComplete,
     onThumbnailAvailable,
     youtubeImport = null,
+    onActiveChange,
   },
   ref,
 ) {
@@ -260,6 +266,22 @@ export const LessonVideoUpload = forwardRef<
   useEffect(() => {
     onPreviewFile?.(selectedFile);
   }, [onPreviewFile, selectedFile]);
+
+  const hasVideoAtRisk =
+    phase === "uploading" ||
+    phase === "confirming" ||
+    (Boolean(selectedFile) && (phase === "idle" || phase === "failed")) ||
+    (Boolean(candidateMediaId) &&
+      candidateMediaId !== mediaAssetId &&
+      (phase === "transcoding" || phase === "ready"));
+  const onActiveChangeRef = useRef(onActiveChange);
+  useEffect(() => {
+    onActiveChangeRef.current = onActiveChange;
+  }, [onActiveChange]);
+  useEffect(() => {
+    onActiveChangeRef.current?.(hasVideoAtRisk);
+  }, [hasVideoAtRisk]);
+  useEffect(() => () => onActiveChangeRef.current?.(false), []);
 
   const commitCandidate = useCallback(async (candidateId: string) => {
     if (
