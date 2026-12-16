@@ -35,6 +35,7 @@ const {
   abandonCheckout,
   payOrder,
   activateCheckoutReminders,
+  queuedFor,
 } = checkoutReminderHelpers(flow, admin);
 
 /** Every test starts from the same settings: no quiet hours to wait out. */
@@ -154,12 +155,18 @@ test("owning one of the two courses on the order skips the run", async () => {
     createdHoursAgo: 3,
   });
   await sender().prepare();
-  assert.equal((await rowsFor(orderId)).length, 2);
+  const queued = await queuedFor(orderId);
+  assert.equal(queued.length, 2);
 
-  // The second course is theirs now (bought on its own, or given by staff).
+  // The course the run is NOT about is theirs now (bought on its own, or
+  // given by staff): owning any course on the order ends the run.
+  const queuedCourse = queued[0]!.course_id;
+  const owned = queuedCourse === first.id ? second : first;
+  assert.notEqual(owned.id, queuedCourse);
+  assert.ok(queued.every((row) => row.course_id === queuedCourse));
   await sql`
     insert into enrollments (id, user_id, course_id, status, source, access_starts_at)
-    values (gen_random_uuid(), ${learner.userId}::uuid, ${second.id}::uuid, 'active', 'admin_grant', now())
+    values (gen_random_uuid(), ${learner.userId}::uuid, ${owned.id}::uuid, 'active', 'admin_grant', now())
   `.execute(flow.database);
   await sendAll();
 
