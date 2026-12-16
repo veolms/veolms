@@ -61,8 +61,7 @@ test("Edit course opened from the course page goes Back to it", async ({
   // The Curriculum band's "Edit course" (the price card's "Edit" opens the
   // same page).
   await page
-    .getByRole("button", { name: "Edit course", exact: true })
-    .first()
+    .getByRole("button", { name: "Edit course: Curriculum", exact: true })
     .click({ timeout: 90_000 });
   await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/edit/`, "u"), {
     timeout: 60_000,
