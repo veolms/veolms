@@ -319,7 +319,11 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token saves drafts too; everything else needs a cookie.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.saveDraft,
   );

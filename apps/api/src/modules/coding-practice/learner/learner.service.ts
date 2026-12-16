@@ -19,6 +19,7 @@ import { AppError } from "../../../lib/errors.ts";
 import { isOpenFreeCourse, scopeOpensSection } from "../../access/index.ts";
 import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
 import type { StreakThresholdPolicy } from "../../platform/index.ts";
+import { createLearningSignalService } from "../../notifications/learning-signal.service.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
   presentState,
@@ -171,6 +172,8 @@ export function streakOf(days: readonly string[], today: string) {
 
 export function createLearnerService(options: CodingServiceOptions) {
   const { database, courseService, accessService, activityCredit } = options;
+  const learningSignal =
+    options.learningSignal ?? createLearningSignalService({ database });
 
   async function loadVersion(versionId: string) {
     return await publishedVersions.fetch(versionId, async () => {
@@ -839,6 +842,7 @@ export function createLearnerService(options: CodingServiceOptions) {
     const { state, firstPass } = passed
       ? await database.transaction().execute(work)
       : await withLocalCommit(database, work);
+    if (firstPass) learningSignal.changed(actor.id, assignment.course_id);
     return {
       submissionId,
       passed,

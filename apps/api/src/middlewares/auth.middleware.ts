@@ -39,6 +39,14 @@ export interface AuthMiddleware {
     request: FastifyRequest,
     reply: FastifyReply,
   ) => Promise<void>;
+  /**
+   * For routes anonymous visitors may also read: a token becomes the user
+   * when there is no cookie user. Never answers 401.
+   */
+  adoptEditorBearer: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<void>;
   /** The request must carry a VS Code extension token (not a cookie). */
   requireEditorToken: (
     request: FastifyRequest,
@@ -189,13 +197,20 @@ export function createAuthMiddleware(
     }
   }
 
-  async function requireUserOrEditor(
+  async function adoptEditorBearer(
     request: FastifyRequest,
-    reply: FastifyReply,
+    _reply: FastifyReply,
   ): Promise<void> {
     if (!request.user && request.editorBearer) {
       request.user = request.editorBearer.user;
     }
+  }
+
+  async function requireUserOrEditor(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<void> {
+    await adoptEditorBearer(request, reply);
     if (!request.user) {
       return reply
         .code(401)
@@ -331,6 +346,7 @@ export function createAuthMiddleware(
     requireMfaVerified: sessionGuard(requireMfaVerified),
     requireSession: sessionGuard(requireSession),
     requireUserOrEditor: sessionGuard(requireUserOrEditor),
+    adoptEditorBearer: sessionGuard(adoptEditorBearer),
     requireEditorToken: sessionGuard(requireEditorToken),
     sessionHasPendingMfa,
     requireMfaVerifiedIfAuthenticated: sessionGuard(

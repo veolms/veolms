@@ -1,4 +1,6 @@
 /**
+ * (Also: the token saves a lab's draft and reads lesson notes; a learner's
+ * first lab pass tells their streams.)
  * The labs the VS Code extension shows: the editor outline lists each open
  * lesson's published labs with whether the learner passed them (none on a
  * locked lesson), and a lab's files come by the extension's token with the
@@ -9,6 +11,7 @@ import "./setup/flow-env.ts";
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { clearAllCaches } from "@veolms/api-core";
 
@@ -19,7 +22,12 @@ import {
   type FlowClient,
 } from "./setup/flow-app.ts";
 import { createCourse, type FlowCourse } from "./setup/flow-courses.ts";
-import { bearer, createLab, editorTokenFor } from "./setup/flow-labs.ts";
+import {
+  bearer,
+  createLab,
+  editorTokenFor,
+  openStream,
+} from "./setup/flow-labs.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -333,6 +341,200 @@ await test("the token gets the same lock answers as the cookie", async () => {
       .status,
     401,
   );
+});
+
+const draftBy = (
+  client: FlowClient,
+  assignmentId: string,
+  body: unknown,
+  token?: string,
+) =>
+  client.request<{ savedAt: string }>(
+    "PUT",
+    `/v1/coding-assignments/${assignmentId}/draft`,
+    body,
+    token ? bearer(token) : undefined,
+  );
+
+interface Practice {
+  exercise: {
+    versionId: string;
+    suiteHash: string;
+    tests: { cases: { id: string }[] };
+  };
+}
+
+/** A passing submit by the browser cookie, as the lab page sends it. */
+async function submitPassing(client: FlowClient, assignmentId: string) {
+  const practice = await client.get<Practice>(
+    `/v1/coding-assignments/${assignmentId}`,
+  );
+  assert.equal(practice.status, 200, JSON.stringify(practice.body));
+  const { exercise } = practice.body.data!;
+  return client.post(`/v1/coding-assignments/${assignmentId}/submissions`, {
+    versionId: exercise.versionId,
+    suiteHash: exercise.suiteHash,
+    files: [{ path: "index.js", content: PASSING_CODE }],
+    results: exercise.tests.cases.map((c) => ({ id: c.id, passed: true })),
+  });
+}
+
+await test("a token saves a lab draft with the cookie's lock answers", async () => {
+  const learner = await grantedLearner(course, "labsdraft");
+  const { editor, token } = await editorTokenFor(flow, learner);
+  const before = await labFilesBy(editor, lab2.assignmentId, token);
+  const versionId = before.body.data!.versionId;
+  const files = [{ path: "index.js", content: "// by token" }];
+
+  const saved = await draftBy(
+    editor,
+    lab2.assignmentId,
+    { versionId, files },
+    token,
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.ok(saved.body.data!.savedAt);
+  const after = await labFilesBy(editor, lab2.assignmentId, token);
+  assert.deepEqual(after.body.data!.draft!.files, files);
+
+  const bad = {
+    versionId,
+    files: [{ path: "elsewhere.js", content: "x" }],
+  };
+  for (const [who, answer] of [
+    ["token", await draftBy(editor, lab2.assignmentId, bad, token)],
+    ["cookie", await draftBy(learner, lab2.assignmentId, bad)],
+  ] as const) {
+    assert.equal(answer.status, 400, who);
+    assert.equal(answer.body.error?.code, "CODING_UNKNOWN_FILE", who);
+  }
+
+  // No grant: the lock answers the same for a cookie and a token.
+  const outsider = (await signedUpLearner(flow, "labsdraftout")).client;
+  const outsiderEditor = await editorTokenFor(flow, outsider);
+  const byToken = await draftBy(
+    outsiderEditor.editor,
+    lab2.assignmentId,
+    { versionId, files },
+    outsiderEditor.token,
+  );
+  const byCookie = await draftBy(outsider, lab2.assignmentId, {
+    versionId,
+    files,
+  });
+  assert.equal(byCookie.status, 403);
+  assert.equal(byToken.status, 403);
+  assert.equal(byCookie.body.error?.code, "COURSE_ACCESS_REQUIRED");
+  assert.equal(byToken.body.error?.code, "COURSE_ACCESS_REQUIRED");
+  // Nothing is signed in: still 401.
+  assert.equal(
+    (await draftBy(flow.visitor(), lab2.assignmentId, { versionId, files }))
+      .status,
+    401,
+  );
+});
+
+await test("a page signed in by an embed code reads a lab, saves a draft and submits", async () => {
+  const learner = await grantedLearner(course, "labsembed");
+  const { editor, token } = await editorTokenFor(flow, learner);
+  const issued = await editor.request<{ code: string }>(
+    "POST",
+    "/v1/auth/editor/embed-code",
+    {},
+    bearer(token),
+  );
+  assert.equal(issued.status, 200, JSON.stringify(issued.body));
+  const page = flow.visitor();
+  await page.request(
+    "GET",
+    `/v1/auth/editor/embed?code=${encodeURIComponent(issued.body.data!.code)}&next=${encodeURIComponent("/lessons/1?embed=editor")}`,
+    undefined,
+    { "sec-fetch-dest": "iframe" },
+  );
+  const practice = await page.get<Practice>(
+    `/v1/coding-assignments/${lab2.assignmentId}`,
+  );
+  assert.equal(practice.status, 200, JSON.stringify(practice.body));
+  const saved = await draftBy(page, lab2.assignmentId, {
+    versionId: practice.body.data!.exercise.versionId,
+    files: [{ path: "index.js", content: "// in the page" }],
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const submitted = await submitPassing(page, lab2.assignmentId);
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+});
+
+await test("a token reads a lesson's published notes; anonymous previews still read", async () => {
+  for (const index of [0, 1]) {
+    const path = `/v1/courses/${course.id}/lessons/${course.lessons[index]!.id}/notes`;
+    const body = {
+      doc: {
+        schemaVersion: 1,
+        blocks: [
+          { type: "paragraph", content: [{ type: "text", text: "Notes" }] },
+        ],
+      },
+    };
+    assert.equal((await admin.put(`${path}/draft`, body)).status, 200);
+    assert.equal((await admin.post(`${path}/publish`, {})).status, 200);
+  }
+  const notesPath = (index: number) =>
+    `/v1/courses/${course.id}/lessons/${course.lessons[index]!.id}/notes`;
+  const notesBy = (client: FlowClient, index: number, token?: string) =>
+    client.request<unknown>(
+      "GET",
+      notesPath(index),
+      undefined,
+      token ? bearer(token) : undefined,
+    );
+
+  const learner = await grantedLearner(course, "labsnotes");
+  const mine = await editorTokenFor(flow, learner);
+  for (const index of [0, 1]) {
+    assert.equal(
+      (await notesBy(mine.editor, index, mine.token)).status,
+      200,
+      `token, lesson ${index + 1}`,
+    );
+  }
+
+  const outsider = (await signedUpLearner(flow, "labsnotesout")).client;
+  const theirs = await editorTokenFor(flow, outsider);
+  assert.equal((await notesBy(theirs.editor, 0, theirs.token)).status, 200);
+  const byCookie = await notesBy(outsider, 1);
+  const byToken = await notesBy(theirs.editor, 1, theirs.token);
+  assert.equal(byToken.status, byCookie.status);
+  assert.equal(byToken.body.error?.code, byCookie.body.error?.code);
+  assert.equal(byToken.status, 403);
+
+  const anonymous = flow.visitor();
+  assert.equal((await notesBy(anonymous, 0)).status, 200);
+  assert.equal((await notesBy(anonymous, 1)).status, 401);
+});
+
+await test("a learner's first lab pass tells their streams, a second pass does not", async () => {
+  const learner = await grantedLearner(course, "labssignal");
+  const { editor, token } = await editorTokenFor(flow, learner);
+  const stream = await openStream(flow, bearer(token));
+  const event = `event: learning.changed\ndata: {"courseId":"${course.id}"}\n\n`;
+  const count = () => stream.text().split(event).length - 1;
+  const settle = async (wanted: number) => {
+    for (let i = 0; i < 80 && count() < wanted; i += 1) await sleep(100);
+    await sleep(500); // a stray extra event would land by now
+    assert.equal(count(), wanted);
+  };
+  try {
+    assert.equal((await submitPassing(learner, lab1.assignmentId)).status, 200);
+    await settle(1);
+    // The same lab again: not a first pass.
+    assert.equal((await submitPassing(learner, lab1.assignmentId)).status, 200);
+    await settle(1);
+    // A different lab's first pass is signalled again, so the count moves.
+    assert.equal((await submitPassing(learner, lab2.assignmentId)).status, 200);
+    await settle(2);
+  } finally {
+    stream.close();
+  }
 });
 
 await flow.close();
