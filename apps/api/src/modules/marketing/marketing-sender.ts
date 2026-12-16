@@ -4,7 +4,6 @@ import {
   marketingAudienceSchema,
   marketingAutomationKeySchema,
   marketingAutomationSettingsSchema,
-  type MarketingAutomationSettings,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { EmailService } from "@veolms/services/email";
@@ -17,74 +16,20 @@ import {
   unsubscribeHeaders,
   unsubscribeUrlFor,
 } from "../notifications/email-unsubscribe.ts";
+import { queueCheckoutReminders } from "./checkout-reminder-queue.ts";
 import {
-  applyQuietHours,
-  CHECKOUT_REMINDER_TIME_ZONE,
-  checkoutReminderPlan,
-} from "./checkout-reminder-schedule.ts";
+  checkCheckoutReminder,
+  loadCheckoutReminderAutomation,
+  logCheckoutReminderCycle,
+  newCheckoutReminderCycle,
+  type CheckoutReminderAutomation,
+} from "./checkout-reminder-send.ts";
 import {
-  checkoutReminderCandidatesQuery,
   qualifyingQuery,
   stillQualifiesQuery,
 } from "./marketing-automations.ts";
 import { renderMarketingEmail } from "./marketing-render.ts";
 import * as repository from "./marketing.repository.ts";
-
-/** Rows per insert statement. */
-const QUEUE_BATCH_ROWS = 1000;
-
-/**
- * Queues each unpaid order's reminders: one row per order and step, so a
- * person with two abandoned courses gets two runs. The queue's own key
- * (email, order) makes running it again, or from two senders, add nothing.
- */
-export async function queueCheckoutReminders(
-  database: Kysely<Database>,
-  automation: repository.MarketingEmailRow,
-  settings: MarketingAutomationSettings,
-): Promise<number> {
-  if (!automation.enabled_at) return 0;
-  const plan = checkoutReminderPlan(settings);
-  const second =
-    plan.step2Hours === null
-      ? null
-      : await repository.findAutomationEmail(database, "checkout_reminder", 2);
-  const candidates = await checkoutReminderCandidatesQuery(
-    settings,
-    automation.enabled_at,
-    plan.step2Hours ?? plan.step1Hours,
-  ).execute(database);
-  if (candidates.rows.length === 0) return 0;
-
-  const due = (createdAt: Date, hours: number) => {
-    const at = new Date(createdAt.getTime() + hours * 3_600_000);
-    return plan.quietHours
-      ? applyQuietHours(at, CHECKOUT_REMINDER_TIME_ZONE)
-      : at;
-  };
-  const rows = candidates.rows.flatMap((candidate) => {
-    const row = (emailId: string, step: number, hours: number) =>
-      sql`(${emailId}::uuid, ${candidate.user_id}::uuid, ${candidate.email}, ${candidate.course_id}::uuid, ${candidate.order_id}::uuid, ${step}::smallint, ${due(candidate.created_at, hours)}::timestamptz)`;
-    return [
-      row(automation.id, 1, plan.step1Hours),
-      ...(second && plan.step2Hours !== null
-        ? [row(second.id, 2, plan.step2Hours)]
-        : []),
-    ];
-  });
-
-  let inserted = 0;
-  for (let from = 0; from < rows.length; from += QUEUE_BATCH_ROWS) {
-    const result = await sql`
-      insert into marketing_email_recipients
-        (email_id, user_id, email, course_id, order_id, step, due_at)
-      values ${sql.join(rows.slice(from, from + QUEUE_BATCH_ROWS))}
-      on conflict do nothing
-    `.execute(database);
-    inserted += Number(result.numAffectedRows ?? 0);
-  }
-  return inserted;
-}
 
 /**
  * Sends marketing email (creator-features/34 §3). It runs inside the
@@ -307,6 +252,9 @@ export function createMarketingSender({
       database,
       claimed.flatMap((row) => (row.course_id ? [row.course_id] : [])),
     );
+    // Step 1 of Finish your checkout, read when the first reminder needs it.
+    let checkoutAutomation: CheckoutReminderAutomation | null | undefined;
+    const cycle = newCheckoutReminderCycle();
 
     for (const copy of claimed) {
       const key = { id: copy.id, lease: copy.locked_until };
@@ -337,40 +285,66 @@ export function createMarketingSender({
             result.skipped += 1;
             return;
           }
-          if (
-            !(await repository.canStillReceive(
-              database,
-              copy.user_id,
-              person.email,
-            ))
-          ) {
-            await repository.markRecipient(database, key, {
-              status: "skipped",
-              error: "Unsubscribed or address bounced",
+          if (copy.order_id !== null) {
+            // A checkout reminder: the order is checked again (spec §5.3).
+            if (checkoutAutomation === undefined) {
+              checkoutAutomation =
+                await loadCheckoutReminderAutomation(database);
+            }
+            const outcome = await checkCheckoutReminder(database, {
+              copy: { ...copy, order_id: copy.order_id },
+              key,
+              automation: checkoutAutomation,
+              now,
+              cycle,
             });
-            result.skipped += 1;
-            return;
-          }
-          const automationKey = marketingAutomationKeySchema.safeParse(
-            message.automation_key,
-          );
-          const settings = marketingAutomationSettingsSchema.safeParse(
-            message.settings,
-          );
-          if (automationKey.success && settings.success) {
-            const check = stillQualifiesQuery(
-              automationKey.data,
-              settings.data,
-              copy.user_id,
-              copy.course_id,
-            );
-            if (check && (await check.execute(database)).rows[0]?.ok !== true) {
+            if (outcome === "deferred") {
+              result.retried += 1;
+              return;
+            }
+            if (outcome === "skipped") {
+              result.skipped += 1;
+              return;
+            }
+          } else {
+            if (
+              !(await repository.canStillReceive(
+                database,
+                copy.user_id,
+                person.email,
+              ))
+            ) {
               await repository.markRecipient(database, key, {
                 status: "skipped",
-                error: "No longer needed",
+                error: "Unsubscribed or address bounced",
               });
               result.skipped += 1;
               return;
+            }
+            const automationKey = marketingAutomationKeySchema.safeParse(
+              message.automation_key,
+            );
+            const settings = marketingAutomationSettingsSchema.safeParse(
+              message.settings,
+            );
+            if (automationKey.success && settings.success) {
+              const check = stillQualifiesQuery(
+                automationKey.data,
+                settings.data,
+                copy.user_id,
+                copy.course_id,
+              );
+              if (
+                check &&
+                (await check.execute(database)).rows[0]?.ok !== true
+              ) {
+                await repository.markRecipient(database, key, {
+                  status: "skipped",
+                  error: "No longer needed",
+                });
+                result.skipped += 1;
+                return;
+              }
             }
           }
 
@@ -410,6 +384,7 @@ export function createMarketingSender({
               );
             }
             result.sent += 1;
+            if (copy.order_id !== null) cycle.sent += 1;
           } catch (error) {
             const text = errorMessage(error);
             const failure = classifyEmailFailure(error);
@@ -466,6 +441,7 @@ export function createMarketingSender({
         },
       );
     }
+    logCheckoutReminderCycle(log, cycle);
     await repository.failExhausted(
       database,
       new Date(),

@@ -8,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 
 import { grantPlatformRole } from "@veolms/database";
-import type { FastifyBaseLogger } from "fastify";
 import { sql, type Kysely } from "kysely";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
@@ -16,29 +15,16 @@ import {
   down,
   up,
 } from "../../../../packages/database/migrations/20261215100000-checkout-reminder-sequences.ts";
+import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
 import {
-  signedUpLearner,
-  startFlowApp,
-  type FlowClient,
-  type FlowResponse,
-} from "./setup/flow-app.ts";
-import { createCourse, type FlowCourse } from "./setup/flow-courses.ts";
-
-const { config } = await import("../../src/config.ts");
-const { createMarketingSender } =
-  await import("../../src/modules/marketing/marketing-sender.ts");
+  checkoutReminderHelpers,
+  HOUR,
+  ok,
+} from "./setup/flow-checkout-reminders.ts";
+import { createCourse } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
 after(() => flow.close());
-
-function ok<T>(response: FlowResponse<T>, status = 200): T {
-  assert.equal(
-    response.status,
-    status,
-    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
-  );
-  return response.body.data as T;
-}
 
 const adminAccount = await signedUpLearner(flow, "crdadmin");
 await grantPlatformRole(flow.database, {
@@ -47,6 +33,14 @@ await grantPlatformRole(flow.database, {
 });
 const admin = flow.visitor();
 await admin.signIn(adminAccount.learner.email);
+
+const {
+  sender,
+  abandonCheckout,
+  payOrder,
+  activateCheckoutReminders,
+  queuedFor,
+} = checkoutReminderHelpers(flow, admin);
 
 async function insertOrder(userId: string): Promise<string> {
   const id = randomUUID();
@@ -250,123 +244,6 @@ test("the two-hour gap also holds when the second step is left at its default", 
     }),
   );
 });
-
-const silentLogger = {
-  level: "silent",
-  fatal() {},
-  error() {},
-  warn() {},
-  info() {},
-  debug() {},
-  trace() {},
-  silent() {},
-  child() {
-    return silentLogger;
-  },
-} as unknown as FastifyBaseLogger;
-
-/** A fresh sender: its five-minute automation throttle starts open. */
-function sender() {
-  return createMarketingSender({
-    database: flow.database,
-    email: flow.email,
-    logger: silentLogger,
-    config,
-  });
-}
-
-const HOUR = 3_600_000;
-
-/**
- * "Buy now" and walk away: the order is backdated and lapses (checkout
- * reuses an open order, so it would not make a second one); `open` keeps it
- * pending. Its id is returned.
- */
-async function abandonCheckout(
-  client: FlowClient,
-  course: FlowCourse,
-  {
-    createdHoursAgo,
-    createdAt,
-    open,
-  }: { createdHoursAgo?: number; createdAt?: Date; open?: boolean },
-): Promise<string> {
-  const response = await client.post<{ order: { id: string } }>(
-    "/v1/checkout/orders",
-    { items: [{ itemType: "course", courseId: course.id }] },
-  );
-  const id = ok(response).order.id;
-  const at = createdAt ?? new Date(Date.now() - (createdHoursAgo ?? 0) * HOUR);
-  await sql`
-    update orders set created_at = ${at}, status = ${open ? "pending" : "expired"}
-    where id = ${id}::uuid
-  `.execute(flow.database);
-  // The gateway window opened then too, not just now (a window opened a
-  // moment ago would hold back the next checkout of the same course).
-  await sql`
-    update payment_attempts set created_at = ${at}
-    where payment_id in (select id from payments where order_id = ${id}::uuid)
-  `.execute(flow.database);
-  return id;
-}
-
-/** Pays an order through the fake gateway, as the buying flow does. */
-async function payOrder(client: FlowClient, orderId: string): Promise<void> {
-  const row = await sql<{ gateway_order_id: string }>`
-    select gateway_order_id from payments where order_id = ${orderId}::uuid
-    order by created_at desc limit 1
-  `.execute(flow.database);
-  const gatewayOrderId = row.rows[0]!.gateway_order_id;
-  const paid = flow.gateway.pay(gatewayOrderId);
-  ok(
-    await client.post("/v1/payments/verify", {
-      orderId,
-      gatewayOrderId,
-      ...paid,
-    }),
-  );
-}
-
-/** Opens, sets and switches on Finish your checkout, as if on for ten days. */
-async function activateCheckoutReminders(
-  settings: Record<string, unknown> = {},
-): Promise<string> {
-  const email = ok<{ id: string }>(
-    await admin.post("/v1/marketing/automations/checkout_reminder/email"),
-  );
-  ok(
-    await admin.patch(`/v1/marketing/emails/${email.id}`, {
-      settings: { wait: 1, courseId: null, ...settings },
-    }),
-  );
-  ok(
-    await admin.post("/v1/marketing/automations/checkout_reminder/active", {
-      active: true,
-    }),
-  );
-  await sql`
-    update marketing_emails
-    set enabled_at = now() - interval '10 days'
-    where automation_key = 'checkout_reminder' and deleted_at is null
-  `.execute(flow.database);
-  return email.id;
-}
-
-interface QueuedRow {
-  step: number;
-  email_id: string;
-  due_at: Date;
-  course_id: string | null;
-}
-
-async function queuedFor(orderId: string): Promise<QueuedRow[]> {
-  return (
-    await sql<QueuedRow>`
-      select step, email_id, due_at, course_id from marketing_email_recipients
-      where order_id = ${orderId}::uuid order by step
-    `.execute(flow.database)
-  ).rows;
-}
 
 test("two abandoned courses make two runs; three checkouts of one course make one", async () => {
   await activateCheckoutReminders();

@@ -605,6 +605,29 @@ export async function markRecipient(
   return Number(result.numUpdatedRows) > 0;
 }
 
+/**
+ * Ends the rest of a checkout reminder run: every other still-pending step
+ * of the order is skipped with the same reason, its lease let go. Call it
+ * in the transaction that marked the step that decided it.
+ */
+export async function skipOtherSteps(
+  trx: DatabaseExecutor,
+  orderId: string,
+  reason: CheckoutReminderSkipReason,
+): Promise<void> {
+  await trx
+    .updateTable("marketing_email_recipients")
+    .set({
+      status: "skipped",
+      skip_reason: reason,
+      locked_until: null,
+      last_error: `No longer needed: ${reason}`,
+    })
+    .where("order_id", "=", orderId)
+    .where("status", "=", "pending")
+    .execute();
+}
+
 /** Copies that ran out of tries while their lease was lost count as failed. */
 export async function failExhausted(
   database: DatabaseExecutor,
